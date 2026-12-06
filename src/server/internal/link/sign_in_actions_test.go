@@ -35,6 +35,12 @@ func TestSignInCommandsKeepTheirFields(t *testing.T) {
 		{CommandSignInInput, &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
 			AttemptId: signInAttempt, Sequence: 3, Data: bytes.Repeat([]byte("k"), SignInInputLimit),
 		}}}},
+		{CommandSignInInput, &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
+			AttemptId: signInAttempt, Sequence: 1, Cols: 43, Rows: 19,
+		}}}},
+		{CommandSignInInput, &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
+			AttemptId: signInAttempt, Sequence: 2, Data: []byte("code\r"), AuthorizationCode: true,
+		}}}},
 		{CommandCancelSignIn, &linkv1.Command{Action: &linkv1.Command_CancelSignIn{CancelSignIn: &linkv1.CancelSignIn{AttemptId: signInAttempt}}}},
 	} {
 		kind, clean, err := commandAction(accepted.command)

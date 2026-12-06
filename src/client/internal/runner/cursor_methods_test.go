@@ -36,7 +36,7 @@ func TestCursorTerminalLoginStoresTheMachineSession(t *testing.T) {
 	request := terminalBegin()
 	request.Harness = cursorHarness
 	conversation := &signInConversation{runner: r, request: request, master: master,
-		attempt: &signInAttempt{input: make(chan []byte)}, readDone: make(chan struct{}),
+		attempt: &signInAttempt{input: make(chan *linkv1.SignInInput)}, readDone: make(chan struct{}),
 		relay: signInRelay{attempt: signInAttemptID, emit: func(ctx context.Context, event *linkv1.Event) (uint64, error) {
 			number, err := reports.emit(ctx, event)
 			select {

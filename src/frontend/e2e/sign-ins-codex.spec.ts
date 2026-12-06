@@ -163,7 +163,7 @@ codexTest('"Add account" for Codex starts the device sign-in on the chosen machi
   expect(start.body.loginFolder, 'The device sign-in names no login folder.').toBeUndefined();
   expect(start.key, 'The change carries a request key.').toBeTruthy();
   // The device sign-in has no terminal: no output is followed and no terminal is shown.
-  await expect(dialog.getByRole('log', { name: 'Sign-in output', ...exact })).toHaveCount(0);
+  await expect(dialog.getByRole('region', { name: 'Sign-in terminal', ...exact })).toHaveCount(0);
   expect(rig.output.attempts.length).toBe(0);
   await expect(dialog).toBeVisible();
 

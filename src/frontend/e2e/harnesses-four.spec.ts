@@ -102,7 +102,7 @@ async function peer(pageOrigin: string) {
         : {};
     });
     router.rpc(SignInService.method.followSignInOutput, async function* (_, { signal }) {
-      yield { offset: 0n, data: new TextEncoder().encode('https://sign-in.example.test/authorize\nAuthorization code: ') };
+      yield { offset: 0n, data: new TextEncoder().encode('https://sign-in.example.test/authorize\r\n'), authorizationUrl: 'https://sign-in.example.test/authorize' };
       await untilAborted(signal);
     });
     router.rpc(SignInService.method.sendSignInInput, (body) => {
@@ -227,9 +227,11 @@ harnessTest('Google sign-in and import belong to the chosen machine', async ({ p
   await expect(dialog.getByLabel('Kind', exact).getByRole('option')).toHaveText(['Google sign-in', 'Gemini API key', 'Cloud platform']);
   await dialog.getByLabel('Machine', exact).selectOption(office.id);
   await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
-  await expect(dialog.getByRole('link', { name: 'https://sign-in.example.test/authorize', ...exact })).toBeVisible();
-  await dialog.getByRole('textbox', { name: 'Sign-in terminal keys', ...exact }).press('Enter');
-  await expect.poll(() => rig.calls.input).toEqual(['\r']);
+  await expect(dialog.getByRole('link', { name: 'Open the sign-in page of Google', ...exact })).toHaveAttribute('href', 'https://sign-in.example.test/authorize');
+  await expect(dialog.locator('.xterm')).toHaveCount(0);
+  await dialog.getByLabel('Code from that page', exact).fill('fixture-google-code');
+  await dialog.getByRole('button', { name: 'Finish sign-in', ...exact }).click();
+  await expect.poll(() => rig.calls.input).toEqual(['fixture-google-code\r']);
   expect(rig.calls.add).toMatchObject([{ harness: 'antigravity', name: 'Google account', secret: { case: undefined } }]);
   expect(rig.calls.start[1]).toMatchObject({ signInId: 'added', clientId: office.id, method: SignInMethod.TERMINAL });
   expect(rig.calls.replace).toEqual([]);

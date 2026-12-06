@@ -193,29 +193,44 @@ func TestTerminalAttemptStoresTheToken(t *testing.T) {
 	f.settleBegin(t, studio, begin, link.OutcomeDone)
 	f.requireState(t, signIn.GetId(), lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_WAITING_FOR_OWNER)
 
-	f.report(t, studio, output(attempt.GetId(), 0, "Open this address: https://claude.ai/oauth\n"))
-	f.report(t, studio, output(attempt.GetId(), 0, "Open this address: https://claude.ai/oauth\n"))
-	f.report(t, laptop, output(attempt.GetId(), 43, "another machine's piece\n"))
-	if got := f.outputOf(attempt.GetId()); got != "Open this address: https://claude.ai/oauth\n" {
-		t.Fatalf("The kept output is %q, want the one piece of the attempt's machine once.", got)
+	const address = "https://claude.example/authorize?state=example"
+	prompt := "Paste code here."
+	reported := output(attempt.GetId(), 0, prompt)
+	reported.GetSignInOutput().AuthorizationUrl = address
+	f.report(t, studio, reported)
+	f.report(t, studio, reported)
+	f.report(t, laptop, output(attempt.GetId(), uint64(len(prompt)), "another machine's piece\n"))
+	pieces, _ := f.service.outputs.since(attempt.GetId(), 0)
+	if len(pieces) != 1 || string(pieces[0].data) != prompt || pieces[0].authorizationURL != address {
+		t.Fatalf("The kept output is %v, want one copy of the attempt's prompt and complete address.", pieces)
+	}
+
+	if _, err := f.service.SendSignInInput(t.Context(), request(f.fixture, &lgtmv1.SendSignInInputRequest{
+		AttemptId: attempt.GetId(), Sequence: 1, Cols: 43, Rows: 19,
+	})); err != nil {
+		t.Fatalf("Resizing the terminal errored: %v", err)
+	}
+	resize := f.link.last(t).command.GetSignInInput()
+	if resize.GetSequence() != 1 || resize.GetCols() != 43 || resize.GetRows() != 19 || len(resize.GetData()) != 0 {
+		t.Fatalf("The machine got %v, want the terminal size as SignInInput 1.", resize)
 	}
 
 	const pasted = "code#state-of-the-owner"
 	if _, err := f.service.SendSignInInput(t.Context(), request(f.fixture, &lgtmv1.SendSignInInputRequest{
-		AttemptId: attempt.GetId(), Sequence: 1, Data: []byte(pasted + "\r"),
+		AttemptId: attempt.GetId(), Sequence: 2, Data: []byte(pasted + "\r"), AuthorizationCode: true,
 	})); err != nil {
 		t.Fatalf("SendSignInInput failed: %v", err)
 	}
 	input := f.link.last(t)
-	if input.machineID != studio || input.ttl != 2*time.Minute || input.command.GetSignInInput().GetSequence() != 1 ||
-		string(input.command.GetSignInInput().GetData()) != pasted+"\r" {
-		t.Fatalf("The machine got %v, want the keys as SignInInput 1.", input.command)
+	if input.machineID != studio || input.ttl != 2*time.Minute || input.command.GetSignInInput().GetSequence() != 2 ||
+		string(input.command.GetSignInInput().GetData()) != pasted+"\r" || !input.command.GetSignInInput().GetAuthorizationCode() {
+		t.Fatalf("The machine got %v, want the authorization code as SignInInput 2.", input.command)
 	}
 	_, err = f.service.SendSignInInput(t.Context(), request(f.fixture, &lgtmv1.SendSignInInputRequest{AttemptId: attempt.GetId(), Data: []byte("x")}))
 	requireCode(t, err, connect.CodeInvalidArgument)
 
 	// A piece that reached the server unmasked is scrubbed when the token arrives.
-	f.report(t, studio, output(attempt.GetId(), 43, "Your token: "+firstToken+"\n"))
+	f.report(t, studio, output(attempt.GetId(), uint64(len(prompt)), "Your token: "+firstToken+"\n"))
 	put := func(machineID string, document *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
 		attemptID := attempt.GetId()
 		document.SignInId, document.AttemptId = signIn.GetId(), &attemptID
@@ -246,7 +261,7 @@ func TestTerminalAttemptStoresTheToken(t *testing.T) {
 	_, err = put(studio, &linkv1.PutSignInRequest{Document: &linkv1.PutSignInRequest_ClaudeToken{ClaudeToken: secondToken}})
 	requireCode(t, err, connect.CodeFailedPrecondition)
 	_, err = f.service.SendSignInInput(t.Context(), request(f.fixture, &lgtmv1.SendSignInInputRequest{
-		AttemptId: attempt.GetId(), Sequence: 2, Data: []byte("late"),
+		AttemptId: attempt.GetId(), Sequence: 3, Data: []byte("late"),
 	}))
 	requireCode(t, err, connect.CodeFailedPrecondition)
 

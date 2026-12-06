@@ -17,6 +17,7 @@ import (
 
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -53,9 +54,9 @@ const (
 	// signInReaderWait is how long the client waits for the reader of the terminal after the
 	// program's group ended, before it closes the terminal.
 	signInReaderWait = 2 * time.Second
-	// The size of the pseudo-terminal. The width keeps the token on one line.
-	signInTerminalRows    = 40
-	signInTerminalColumns = 2000
+	// The initial size applies until the website opens its terminal and sends its dimensions.
+	signInTerminalRows    = 24
+	signInTerminalColumns = 80
 
 	claudeSignInProgram   = "claude"
 	claudeSetupToken      = "setup-token"
@@ -98,11 +99,11 @@ type signInAttempts struct {
 type signInAttempt struct {
 	cancel   context.CancelCauseFunc
 	terminal bool
-	input    chan []byte
+	input    chan *linkv1.SignInInput
 
 	mu   sync.Mutex
 	next uint64
-	held map[uint64][]byte
+	held map[uint64]*linkv1.SignInInput
 }
 
 // BeginSignIn starts an attempt and returns the outcome of its command at once: done when the
@@ -123,7 +124,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 	ctx, cancel := context.WithCancelCause(r.ctx)
 	attempt := &signInAttempt{
 		cancel: cancel, terminal: request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL,
-		input: make(chan []byte, signInHeldInputs), next: 1, held: make(map[uint64][]byte),
+		input: make(chan *linkv1.SignInInput, signInHeldInputs), next: 1, held: make(map[uint64]*linkv1.SignInInput),
 	}
 	attempts := &r.signInAttempts
 	attempts.mu.Lock()
@@ -167,12 +168,17 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 // their sequence. An input whose sequence was taken already is done again; one after a gap waits
 // for the gap.
 func (r *Runner) SignInInput(request *linkv1.SignInInput) linkv1.CommandOutcome {
+	cols, rows := request.GetCols(), request.GetRows()
 	data := request.GetData()
-	if request.GetSequence() == 0 || len(data) == 0 || len(data) > signInInputLimit {
+	if request.GetSequence() == 0 || (len(data) == 0 && (cols < 10 || cols > 500 || rows < 5 || rows > 300 || request.GetAuthorizationCode())) ||
+		(len(data) > 0 && (len(data) > signInInputLimit || cols != 0 || rows != 0)) {
+		return actionFailed
+	}
+	if request.GetAuthorizationCode() && (len(data) < 2 || data[len(data)-1] != '\r' || bytes.ContainsAny(data[:len(data)-1], "\r\n")) {
 		return actionFailed
 	}
 	attempt := r.signInAttempts.find(request.GetAttemptId())
-	if attempt == nil || !attempt.terminal || !attempt.accept(request.GetSequence(), data) {
+	if attempt == nil || !attempt.terminal || !attempt.accept(request) {
 		return actionFailed
 	}
 	return actionDone
@@ -194,7 +200,8 @@ func (a *signInAttempts) find(id string) *signInAttempt {
 }
 
 // accept queues the input of sequence, and every held input that follows it without a gap.
-func (a *signInAttempt) accept(sequence uint64, data []byte) bool {
+func (a *signInAttempt) accept(input *linkv1.SignInInput) bool {
+	sequence := input.GetSequence()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
@@ -205,11 +212,11 @@ func (a *signInAttempt) accept(sequence uint64, data []byte) bool {
 			return false
 		}
 		if _, ok := a.held[sequence]; !ok {
-			a.held[sequence] = bytes.Clone(data)
+			a.held[sequence] = proto.CloneOf(input)
 		}
 		return true
 	}
-	if !a.queue(bytes.Clone(data)) {
+	if !a.queue(proto.CloneOf(input)) {
 		return false
 	}
 	a.next++
@@ -223,9 +230,9 @@ func (a *signInAttempt) accept(sequence uint64, data []byte) bool {
 	}
 }
 
-func (a *signInAttempt) queue(data []byte) bool {
+func (a *signInAttempt) queue(input *linkv1.SignInInput) bool {
 	select {
-	case a.input <- data:
+	case a.input <- input:
 		return true
 	default:
 		return false
@@ -270,6 +277,12 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 		outcome, message = r.codexSignIn(ctx, limit, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
 		outcome = r.terminalSignIn(ctx, limit, attempt, request, emit)
+		switch outcome {
+		case linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING:
+			message = "The sign-in program is unavailable on this machine."
+		case linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER:
+			message = "The sign-in program ended before it could save the sign-in."
+		}
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
 		if request.GetHarness() == antigravityHarness {
 			outcome = r.importAntigravitySignIn(ctx, request)
@@ -392,6 +405,7 @@ type signInConversation struct {
 	attempt *signInAttempt
 	master  *os.File
 	relay   signInRelay
+	code    keeperFilter
 
 	readStarted bool
 	readDone    chan struct{}
@@ -430,6 +444,8 @@ func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
 	pieces := c.startIO(ctx)
 	stream := c.runner.opts.Filter.NewText()
 	var scanner claudeTokenScanner
+	var address claudeSignInAddress
+	code := keeperText{filter: &c.code}
 	outcome := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
 	var grace <-chan time.Time
 	for {
@@ -456,7 +472,11 @@ func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
 		if final {
 			text += stream.Flush()
 		}
-		c.relay.send(ctx, text)
+		text = code.Push([]byte(text))
+		if final {
+			text += code.Flush()
+		}
+		c.relay.sendOutput(ctx, text, address.push(text))
 		if final {
 			return outcome
 		}
@@ -467,8 +487,16 @@ func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
 func (c *signInConversation) write() {
 	for {
 		select {
-		case data := <-c.attempt.input:
-			if c.request.GetHarness() == antigravityHarness {
+		case input := <-c.attempt.input:
+			if input.GetCols() != 0 {
+				c.resize(input.GetCols(), input.GetRows())
+				continue
+			}
+			data := input.GetData()
+			if input.GetAuthorizationCode() {
+				// An authorization code belongs to this attempt's output only.
+				c.code.add([][]byte{data[:len(data)-1]})
+			} else if c.request.GetHarness() == antigravityHarness {
 				if input := strings.TrimSpace(string(data)); len(input) >= 4 {
 					c.runner.opts.SignInStore.MaskSignIn(input)
 				}
@@ -479,6 +507,16 @@ func (c *signInConversation) write() {
 		case <-c.stopWrite:
 			return
 		}
+	}
+}
+
+// resize changes the window without taking the terminal reader out of Go's poller.
+func (c *signInConversation) resize(cols, rows uint32) {
+	conn, err := c.master.SyscallConn()
+	if err == nil {
+		_ = conn.Control(func(fd uintptr) {
+			_ = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, &unix.Winsize{Col: uint16(cols), Row: uint16(rows)})
+		})
 	}
 }
 
@@ -523,6 +561,10 @@ type signInRelay struct {
 }
 
 func (o *signInRelay) send(ctx context.Context, text string) {
+	o.sendOutput(ctx, text, "")
+}
+
+func (o *signInRelay) sendOutput(ctx context.Context, text, address string) {
 	if o.stopped || text == "" {
 		return
 	}
@@ -536,12 +578,13 @@ func (o *signInRelay) send(ctx context.Context, text string) {
 	for len(data) > 0 {
 		piece := data[:min(len(data), signInPieceLimit)]
 		_, err := o.emit(ctx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInOutput{
-			SignInOutput: &linkv1.SignInOutput{AttemptId: o.attempt, Offset: o.offset, Data: piece},
+			SignInOutput: &linkv1.SignInOutput{AttemptId: o.attempt, Offset: o.offset, Data: piece, AuthorizationUrl: address},
 		}})
 		if err != nil {
 			o.stopped = true
 			return
 		}
+		address = ""
 		o.offset += uint64(len(piece))
 		data = data[len(piece):]
 	}

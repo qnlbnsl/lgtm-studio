@@ -408,19 +408,19 @@ func TestSignInAttemptAdmission(t *testing.T) {
 		t.Errorf("a runner without PutSignIn answered %v", got)
 	}
 
-	attempt := &signInAttempt{terminal: true, input: make(chan []byte, signInHeldInputs), next: 1, held: map[uint64][]byte{}}
+	attempt := &signInAttempt{terminal: true, input: make(chan *linkv1.SignInInput, signInHeldInputs), next: 1, held: map[uint64]*linkv1.SignInInput{}}
 	for _, step := range []struct {
 		sequence uint64
 		data     string
 		ok       bool
 	}{{3, "c", true}, {2, "b", true}, {1, "a", true}, {1, "a", true}, {4, "d", true}, {200, "z", false}} {
-		if got := attempt.accept(step.sequence, []byte(step.data)); got != step.ok {
+		if got := attempt.accept(&linkv1.SignInInput{Sequence: step.sequence, Data: []byte(step.data)}); got != step.ok {
 			t.Fatalf("input %d answered %v", step.sequence, got)
 		}
 	}
 	var order []string
 	for len(attempt.input) > 0 {
-		order = append(order, string(<-attempt.input))
+		order = append(order, string((<-attempt.input).GetData()))
 	}
 	if strings.Join(order, "") != "abcd" {
 		t.Fatalf("the program would receive %q, want abcd", order)

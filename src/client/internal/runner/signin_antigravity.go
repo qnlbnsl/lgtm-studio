@@ -505,14 +505,16 @@ func antigravityAuthorizationLink(line []byte) string {
 
 func (c *signInConversation) runAntigravity(ctx context.Context, home string) {
 	stream := c.runner.opts.Filter.NewText()
-	c.relay.send(ctx, "Open the Google authorization link in your browser. Paste the returned code here and press Enter.\n")
 	var line []byte
-	cut := false
+	cut, sent := false, false
 	sendLink := func() {
-		if !cut {
-			if link := antigravityAuthorizationLink(line); link != "" {
-				c.relay.send(ctx, stream.Push([]byte(link+"\n"))+stream.Flush())
-				stream = c.runner.opts.Filter.NewText()
+		if !cut && !sent {
+			if link := antigravityAuthorizationLink(line); link != "" && len(link) <= signInAddressLimit {
+				text := stream.Push([]byte(link)) + stream.Flush()
+				if text == link {
+					c.relay.sendOutput(ctx, link+"\r\n", link)
+					sent = true
+				}
 			}
 		}
 		line, cut = line[:0], false

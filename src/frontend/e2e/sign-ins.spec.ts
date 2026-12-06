@@ -1,5 +1,6 @@
 // Stage 2, part 6, item s2-signin-web: the sign-ins that the server holds, on the Harnesses page, in New project, in
 // a refused start's thread and on a machine's details, against a scripted server that offers the SignInService.
+import { readFileSync } from 'node:fs';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -12,7 +13,7 @@ import { ProjectService, type CreateProjectRequest } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
   SignInAttemptState, SignInMachineState, SignInMethod, SignInService,
-  type AddSignInRequest, type SignInSchema, type StartMachineSignInRequest, type WatchSignInsResponseSchema,
+  type AddSignInRequest, type SendSignInInputRequest, type SignInSchema, type StartMachineSignInRequest, type WatchSignInsResponseSchema,
 } from '@lgtm/api/signins';
 import { AccountLimitSignal } from '@lgtm/api/usage';
 import { expect, type Page } from '@playwright/test';
@@ -23,6 +24,11 @@ type SignInInit = MessageInitShape<typeof SignInSchema>;
 type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
+const capture: { output: string; url: string } = JSON.parse(readFileSync(new URL(
+  '../../client/internal/runner/testdata/signin-terminal/claude-2.1.331.json', import.meta.url,
+), 'utf8'));
+const address = capture.url + 'x'.repeat(512);
+const terminalOutput = new TextEncoder().encode(capture.output.replaceAll(capture.url, address));
 const NOW = Date.parse('2026-12-02T09:00:00Z');
 const MIN = 60_000;
 const ts = (ms: number) => timestampFromMs(ms);
@@ -79,11 +85,11 @@ async function peer(pageOrigin: string) {
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const signIns = controlledWatch<MessageInitShape<typeof WatchSignInsResponseSchema>>();
-  const output = controlledWatch<{ offset: bigint; data: Uint8Array }>();
+  const output = controlledWatch<{ offset: bigint; data: Uint8Array; authorizationUrl?: string }>();
   const replies = { update: Promise.resolve() };
   const calls = {
     add: [] as Recorded<AddSignInRequest>[], update: [] as Recorded<unknown>[], remove: [] as Recorded<unknown>[],
-    preferred: [] as Recorded<unknown>[], start: [] as Recorded<StartMachineSignInRequest>[], input: [] as Recorded<{ sequence: bigint; data: Uint8Array }>[],
+    preferred: [] as Recorded<unknown>[], start: [] as Recorded<StartMachineSignInRequest>[], input: [] as Recorded<SendSignInInputRequest>[],
     project: [] as Recorded<CreateProjectRequest>[], check: [] as Recorded<unknown>[],
   };
   const key = (header: Headers) => header.get('Lgtm-Request-Key');
@@ -125,11 +131,11 @@ async function peer(pageOrigin: string) {
       router.rpc(SignInService.method.setMachinePreferred, (body, context) => { calls.preferred.push({ body, key: key(context.requestHeader) }); return {}; });
       router.rpc(SignInService.method.startMachineSignIn, (body, context) => {
         calls.start.push({ body, key: key(context.requestHeader) });
-        return { attempt: { id: 'attempt-1', clientId: body.clientId, state: SignInAttemptState.STARTING, expiresAt: ts(NOW + 15 * MIN) } };
+        return { attempt: { id: 'attempt-' + calls.start.length, clientId: body.clientId, state: SignInAttemptState.STARTING, expiresAt: ts(NOW + 15 * MIN) } };
       });
       router.rpc(SignInService.method.followSignInOutput, (_, { signal }) => output.read(signal));
       router.rpc(SignInService.method.sendSignInInput, (body, context) => {
-        calls.input.push({ body: { sequence: body.sequence, data: body.data }, key: key(context.requestHeader) });
+        calls.input.push({ body, key: key(context.requestHeader) });
         return {};
       });
       router.rpc(ProjectService.method.createProject, (body, context) => {
@@ -288,35 +294,80 @@ signInTest('the row\'s actions reach the server, and a removal names the agents 
   await expect(dialog).toHaveCount(0);
 });
 
-signInTest('"Sign in here" runs the sign-in terminal on the chosen machine and sends the owner\'s keys', async ({ page, rig }) => {
+signInTest('Claude Code has two sign-in steps and submits a pasted code once', async ({ page, rig }) => {
   await enter(page, rig, '/harnesses');
   await row(page, 'Team').getByRole('button', { name: 'Sign in', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
-  await expect(dialog.getByRole('combobox', { name: 'Machine', ...exact })).toHaveValue(desk.id);
   await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
   const start = await recorded(rig.calls.start, 0, 'StartMachineSignIn reached the server.');
   expect(start.body).toMatchObject({ signInId: TEAM, clientId: desk.id, method: SignInMethod.TERMINAL });
+  await expect(dialog.getByText('Starting sign-in…', exact)).toBeVisible();
+  await expect(dialog.locator('ol')).toHaveCSS('list-style-type', 'decimal');
+  await expect(dialog.locator('ol > li')).toHaveCount(2);
+  const open = dialog.getByRole('link', { name: 'Open the sign-in page of Claude Code', ...exact });
+  await expect(open).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Show terminal', ...exact })).toBeVisible();
+  await expect(dialog.locator('.xterm')).toHaveCount(0);
 
   await expect.poll(() => rig.output.attempts.length).toBe(1);
-  rig.output.attempts[0]!.send({ offset: 0n, data: new TextEncoder().encode('Open https://claude.example/oauth and paste the code\r\nCode: ') });
-  const log = dialog.getByRole('log', { name: 'Sign-in output', ...exact });
-  await expect(log).toContainText('paste the code');
-  // A piece that repeats output already shown adds nothing.
-  rig.output.attempts[0]!.send({ offset: 0n, data: new TextEncoder().encode('Open https://claude.example/oauth and paste the code\r\nCode: ') });
-  await dialog.getByRole('textbox', { name: 'Sign-in terminal keys', ...exact }).press('a');
-  await dialog.getByRole('textbox', { name: 'Sign-in terminal keys', ...exact }).press('Enter');
-  const first = await recorded(rig.calls.input, 0, 'The first key');
-  const second = await recorded(rig.calls.input, 1, 'The second key');
-  expect([first.body.sequence, new TextDecoder().decode(first.body.data)]).toEqual([1n, 'a']);
-  expect([second.body.sequence, new TextDecoder().decode(second.body.data)]).toEqual([2n, '\r']);
-  await expect(log).toHaveText('Open https://claude.example/oauth and paste the code\nCode: ');
+  rig.output.attempts[0]!.send({ offset: 0n, data: terminalOutput, authorizationUrl: address });
+  await expect(open).toHaveAttribute('href', address);
+  await expect(open).toHaveAttribute('target', '_blank');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: (value: string) => Promise.resolve(sessionStorage.setItem('copied', value)) },
+    });
+  });
+  await dialog.getByRole('button', { name: 'Copy', ...exact }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toBe(address);
+  expect(await dialog.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+
+  const field = dialog.getByLabel('Code from that page', exact);
+  await expect(field).toHaveAttribute('type', 'password');
+  await field.evaluate((input) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'fixture-authorization-code\r\n');
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(field).toHaveValue('fixture-authorization-code');
+  expect(rig.calls.input).toHaveLength(0);
+  const finish = dialog.getByRole('button', { name: 'Finish sign-in', ...exact });
+  await finish.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  const sent = await recorded(rig.calls.input, 0, 'The authorization code');
+  expect([sent.body.sequence, new TextDecoder().decode(sent.body.data), sent.body.authorizationCode]).toEqual([1n, 'fixture-authorization-code\r', true]);
+  expect(rig.calls.input).toHaveLength(1);
+  await expect(field).toHaveValue('');
 
   rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: {
-    ...team, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS }, { clientId: laptop.id, state: SignInMachineState.WORKS }],
+    ...team, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS, account: 'owner@example.com' }],
     attempt: { id: 'attempt-1', clientId: desk.id, state: SignInAttemptState.SIGNED_IN, expiresAt: ts(NOW + 15 * MIN) },
   } } });
-  await expect(dialog.getByRole('status').filter({ hasText: 'Signed in' })).toBeVisible();
-  await expect(row(page, 'Team')).toContainText('Desk machine · Works');
+  await expect(dialog.getByRole('status')).toContainText('Signed in. owner@example.com');
+  await expect(field).toHaveCount(0);
+});
+
+signInTest('Claude Code opens the real terminal on demand and sends its keys', async ({ page, rig }) => {
+  await enter(page, rig, '/harnesses');
+  await row(page, 'Team').getByRole('button', { name: 'Sign in', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
+  await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
+  await expect.poll(() => rig.output.attempts.length).toBe(1);
+  rig.output.attempts[0]!.send({ offset: 0n, data: terminalOutput, authorizationUrl: address });
+  await expect(dialog.locator('.xterm')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Show terminal', ...exact }).click();
+  const terminal = dialog.getByRole('region', { name: 'Sign-in terminal', ...exact });
+  await expect(terminal).toBeVisible();
+  const viewport = await recorded(rig.calls.input, 0, 'The resized terminal.');
+  expect(viewport.body.cols).toBeLessThanOrEqual(100);
+  expect(viewport.body.rows).toBeGreaterThan(0);
+  const keys = terminal.locator('.xterm-helper-textarea');
+  await keys.press('ArrowLeft');
+  await expect.poll(() => rig.calls.input.some(({ body }) => new TextDecoder().decode(body.data) === '\x1b[D')).toBe(true);
+  await expect(terminal.locator('.xterm-rows')).toContainText('Paste code here if prompted');
+  await expect(terminal.locator('.xterm-rows')).toContainText('╭');
+  await dialog.getByRole('button', { name: 'Hide terminal', ...exact }).click();
+  await expect(terminal).toBeHidden();
 });
 
 signInTest('New project chooses the preferred sign-in, and a refused start names its sign-in in the thread', async ({ page, rig }) => {
@@ -354,12 +405,20 @@ signInTest('New project chooses the preferred sign-in, and a refused start names
   expect(created.body).toMatchObject({ clientId: desk.id, repositoryId: repository.id, harness: 'claude', signInId: SPARE });
 });
 
-signInTest('the failed sign-in shows the screened vendor message', async ({ page, rig }) => {
+signInTest('an errored sign-in shows the screened cause and can be retried', async ({ page, rig }) => {
   const message = 'Device approval was refused for [redacted].';
-  await enter(page, rig, '/harnesses', [lead], [max, spare, { ...team, attempt: {
-    id: 'failed-attempt', clientId: desk.id, state: SignInAttemptState.FAILED, expiresAt: ts(NOW + MIN), errorMessage: message,
-  } }]);
+  await enter(page, rig, '/harnesses');
   await row(page, 'Team').getByRole('button', { name: 'Sign in', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
-  await expect(dialog.getByText(message, exact)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
+  await recorded(rig.calls.start, 0, 'The first sign-in starts.');
+  rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+    ...team, attempt: { id: 'attempt-1', clientId: desk.id, state: SignInAttemptState.FAILED, expiresAt: ts(NOW + MIN), errorMessage: message },
+  } } });
+  const error = dialog.getByRole('alert');
+  await expect(error).toContainText(message);
+  await error.getByRole('button', { name: 'Try again', ...exact }).click();
+  const retry = await recorded(rig.calls.start, 1, 'Retry starts a terminal.');
+  expect(retry.body).toMatchObject({ signInId: TEAM, clientId: desk.id, method: SignInMethod.TERMINAL });
+  await expect(dialog.getByLabel('Code from that page', exact)).toHaveValue('');
 });

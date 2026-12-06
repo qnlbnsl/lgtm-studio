@@ -1804,9 +1804,11 @@ type FollowSignInOutputResponse struct {
 	// The offset of the first byte of the piece in the attempt's output.
 	Offset uint64 `protobuf:"varint,1,opt,name=offset,proto3" json:"offset,omitempty"`
 	// The masked output.
-	Data          []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Data []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	// The full browser authorization address of this terminal attempt, when found.
+	AuthorizationUrl string `protobuf:"bytes,3,opt,name=authorization_url,json=authorizationUrl,proto3" json:"authorization_url,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *FollowSignInOutputResponse) Reset() {
@@ -1853,6 +1855,13 @@ func (x *FollowSignInOutputResponse) GetData() []byte {
 	return nil
 }
 
+func (x *FollowSignInOutputResponse) GetAuthorizationUrl() string {
+	if x != nil {
+		return x.AuthorizationUrl
+	}
+	return ""
+}
+
 // SendSignInInputRequest sends the owner's keys to an attempt's sign-in program.
 type SendSignInInputRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1861,9 +1870,14 @@ type SendSignInInputRequest struct {
 	// The order of this input in the attempt, from 1, without gaps.
 	Sequence uint64 `protobuf:"varint,2,opt,name=sequence,proto3" json:"sequence,omitempty"`
 	// The bytes the owner typed, at most 4,096 bytes.
-	Data          []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	// The displayed terminal's dimensions. Set both to resize the terminal, with empty data.
+	Cols uint32 `protobuf:"varint,4,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows uint32 `protobuf:"varint,5,opt,name=rows,proto3" json:"rows,omitempty"`
+	// Data holds a complete authorization code and one Return.
+	AuthorizationCode bool `protobuf:"varint,6,opt,name=authorization_code,json=authorizationCode,proto3" json:"authorization_code,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SendSignInInputRequest) Reset() {
@@ -1915,6 +1929,27 @@ func (x *SendSignInInputRequest) GetData() []byte {
 		return x.Data
 	}
 	return nil
+}
+
+func (x *SendSignInInputRequest) GetCols() uint32 {
+	if x != nil {
+		return x.Cols
+	}
+	return 0
+}
+
+func (x *SendSignInInputRequest) GetRows() uint32 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
+}
+
+func (x *SendSignInInputRequest) GetAuthorizationCode() bool {
+	if x != nil {
+		return x.AuthorizationCode
+	}
+	return false
 }
 
 // SendSignInInputResponse is the empty receipt of the input.
@@ -2600,15 +2635,19 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x1bCancelMachineSignInResponse\":\n" +
 	"\x19FollowSignInOutputRequest\x12\x1d\n" +
 	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\"H\n" +
+	"attempt_id\x18\x01 \x01(\tR\tattemptId\"u\n" +
 	"\x1aFollowSignInOutputResponse\x12\x16\n" +
 	"\x06offset\x18\x01 \x01(\x04R\x06offset\x12\x12\n" +
-	"\x04data\x18\x02 \x01(\fR\x04data\"g\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\x12+\n" +
+	"\x11authorization_url\x18\x03 \x01(\tR\x10authorizationUrl\"\xbe\x01\n" +
 	"\x16SendSignInInputRequest\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x1a\n" +
 	"\bsequence\x18\x02 \x01(\x04R\bsequence\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\"\x19\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\x12\x12\n" +
+	"\x04cols\x18\x04 \x01(\rR\x04cols\x12\x12\n" +
+	"\x04rows\x18\x05 \x01(\rR\x04rows\x12-\n" +
+	"\x12authorization_code\x18\x06 \x01(\bR\x11authorizationCode\"\x19\n" +
 	"\x17SendSignInInputResponse\"k\n" +
 	"\x1bSignInServiceSignOutRequest\x12\x1c\n" +
 	"\n" +

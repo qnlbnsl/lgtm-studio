@@ -516,7 +516,7 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		if !validSignInOutput(report.SignInOutput) {
 			return nil, errInvalidReport
 		}
-		if f.containsSecret(string(report.SignInOutput.GetData())) {
+		if f.containsSecret(string(report.SignInOutput.GetData())) || f.containsSecret(report.SignInOutput.GetAuthorizationUrl()) {
 			return nil, errStaleOutputFilter
 		}
 	case *linkv1.Event_HarnessInstallOutput:
@@ -953,7 +953,8 @@ const (
 func validSignInOutput(output *linkv1.SignInOutput) bool {
 	data := output.GetData()
 	return output != nil && validCommandID(output.GetAttemptId()) && len(data) > 0 && len(data) <= signInOutputLimit &&
-		output.GetOffset()+uint64(len(data)) <= signInOffsetLimit
+		output.GetOffset() <= signInOffsetLimit-uint64(len(data)) &&
+		validReportString(output.GetAuthorizationUrl(), 8192)
 }
 
 // validSignInFinished checks the end of an attempt: its attempt and an outcome of the fixed list.

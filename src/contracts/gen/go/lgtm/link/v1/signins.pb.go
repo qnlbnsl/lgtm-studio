@@ -299,9 +299,14 @@ type SignInInput struct {
 	// The order of this input in the attempt, from 1, without gaps.
 	Sequence uint64 `protobuf:"varint,2,opt,name=sequence,proto3" json:"sequence,omitempty"`
 	// The bytes the owner typed, at most 4,096 bytes.
-	Data          []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	// Resize the pseudo-terminal instead of writing keys. Set both dimensions, with empty data.
+	Cols uint32 `protobuf:"varint,4,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows uint32 `protobuf:"varint,5,opt,name=rows,proto3" json:"rows,omitempty"`
+	// Data holds a complete authorization code and one Return. Mask the code before writing it.
+	AuthorizationCode bool `protobuf:"varint,6,opt,name=authorization_code,json=authorizationCode,proto3" json:"authorization_code,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SignInInput) Reset() {
@@ -353,6 +358,27 @@ func (x *SignInInput) GetData() []byte {
 		return x.Data
 	}
 	return nil
+}
+
+func (x *SignInInput) GetCols() uint32 {
+	if x != nil {
+		return x.Cols
+	}
+	return 0
+}
+
+func (x *SignInInput) GetRows() uint32 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
+}
+
+func (x *SignInInput) GetAuthorizationCode() bool {
+	if x != nil {
+		return x.AuthorizationCode
+	}
+	return false
 }
 
 // SignInCode reports the address and the code of a device sign-in.
@@ -436,9 +462,11 @@ type SignInOutput struct {
 	// The offset of the first byte of the piece in the attempt's output.
 	Offset uint64 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
 	// The masked output, at most 16,384 bytes.
-	Data          []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	// The program's full browser authorization address, when found in the masked output.
+	AuthorizationUrl string `protobuf:"bytes,4,opt,name=authorization_url,json=authorizationUrl,proto3" json:"authorization_url,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SignInOutput) Reset() {
@@ -490,6 +518,13 @@ func (x *SignInOutput) GetData() []byte {
 		return x.Data
 	}
 	return nil
+}
+
+func (x *SignInOutput) GetAuthorizationUrl() string {
+	if x != nil {
+		return x.AuthorizationUrl
+	}
+	return ""
 }
 
 // SignInFinished reports how an attempt ended.
@@ -1107,12 +1142,15 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\r_login_folder\"-\n" +
 	"\fCancelSignIn\x12\x1d\n" +
 	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\"\\\n" +
+	"attempt_id\x18\x01 \x01(\tR\tattemptId\"\xb3\x01\n" +
 	"\vSignInInput\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x1a\n" +
 	"\bsequence\x18\x02 \x01(\x04R\bsequence\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\"\xae\x01\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\x12\x12\n" +
+	"\x04cols\x18\x04 \x01(\rR\x04cols\x12\x12\n" +
+	"\x04rows\x18\x05 \x01(\rR\x04rows\x12-\n" +
+	"\x12authorization_code\x18\x06 \x01(\bR\x11authorizationCode\"\xae\x01\n" +
 	"\n" +
 	"SignInCode\x12\x1d\n" +
 	"\n" +
@@ -1120,12 +1158,13 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\x10verification_url\x18\x02 \x01(\tR\x0fverificationUrl\x12\x1b\n" +
 	"\tuser_code\x18\x03 \x01(\tR\buserCode\x129\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"Y\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x86\x01\n" +
 	"\fSignInOutput\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\"\x8b\x01\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\x12+\n" +
+	"\x11authorization_url\x18\x04 \x01(\tR\x10authorizationUrl\"\x8b\x01\n" +
 	"\x0eSignInFinished\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x125\n" +

@@ -125,6 +125,25 @@ export declare type SignInInput = Message<"lgtm.link.v1.SignInInput"> & {
    * @generated from field: bytes data = 3;
    */
   data: Uint8Array;
+
+  /**
+   * Resize the pseudo-terminal instead of writing keys. Set both dimensions, with empty data.
+   *
+   * @generated from field: uint32 cols = 4;
+   */
+  cols: number;
+
+  /**
+   * @generated from field: uint32 rows = 5;
+   */
+  rows: number;
+
+  /**
+   * Data holds a complete authorization code and one Return. Mask the code before writing it.
+   *
+   * @generated from field: bool authorization_code = 6;
+   */
+  authorizationCode: boolean;
 };
 
 /**
@@ -200,6 +219,13 @@ export declare type SignInOutput = Message<"lgtm.link.v1.SignInOutput"> & {
    * @generated from field: bytes data = 3;
    */
   data: Uint8Array;
+
+  /**
+   * The program's full browser authorization address, when found in the masked output.
+   *
+   * @generated from field: string authorization_url = 4;
+   */
+  authorizationUrl: string;
 };
 
 /**

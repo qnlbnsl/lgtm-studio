@@ -11,7 +11,7 @@ import { Icon, ago, cx, go, href, useNow } from './lib';
 import { HARNESSES, USAGE_WARN_PERCENT, byId, routeForAgent } from './data';
 import * as act from './actions';
 import { CodeBox, Dialog, Empty, Menu, registerDialog, type MenuItem } from './ui';
-import { TerminalPanel, type SignIn as TerminalState } from './live/signin';
+import { outputAddress, SignInPanel, usesAuthorizationCode, webAddress } from './live/signin';
 import { currentChoices, retainedAgent } from './server/agent-records';
 import { captureSession, reason, type SessionScope } from './server/sync';
 import { accountRestriction, clearAccountUsageRestriction, useAccountUsage, usageOffered, windowState,
@@ -386,91 +386,111 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
 }
 
 // ---- the sign-in terminal --------------------------------------------------------------------------
-// A bounded plain-text terminal: carriage returns, backspaces and line feeds move the cursor, and every escape
-// sequence is dropped. No output becomes HTML. The text keeps at most 500 lines and 64 kibibytes.
-function plainTerminal(): (text: string) => string {
-  let lines = [''], column = 0, escape = '';
-  return (text) => {
-    for (const ch of text) {
-      if (escape) {
-        escape += ch;
-        const csi = escape.startsWith('\x1b['), osc = escape.startsWith('\x1b]');
-        if (escape.length > 256 || (csi && escape.length > 2 && /[\x40-\x7e]/.test(ch)) || (osc && (ch === '\x07' || escape.endsWith('\x1b\\'))) || (!csi && !osc && escape.length >= 2)) escape = '';
-        continue;
-      }
-      if (ch === '\x1b') { escape = ch; continue; }
-      if (ch === '\r') { column = 0; continue; }
-      if (ch === '\n') { lines.push(''); column = 0; continue; }
-      if (ch === '\b') { column = Math.max(0, column - 1); continue; }
-      if (ch < ' ' && ch !== '\t') continue;
-      const line = lines[lines.length - 1]!;
-      lines[lines.length - 1] = line.padEnd(column, ' ').slice(0, column) + ch + line.slice(column + 1);
-      column++;
-    }
-    if (lines.length > 500) lines = lines.slice(-500);
-    let joined = lines.join('\n');
-    if (joined.length > 65536) { joined = joined.slice(-65536); lines = joined.split('\n'); }
-    return joined;
-  };
-}
-
-/**
- * One sign-in attempt on a machine. For Claude Code it runs in the sign-in terminal, with its output and the owner's
- * keys. For Codex it is the device sign-in, whose address and code arrive through the watch and which has no terminal.
- * A waiting device sign-in outlives its dialog, because the owner approves the code in another tab, so a dialog opened
- * again takes up the open attempt that the watch reports and can cancel it.
- */
+/** Terminal attempts belong to the dialog. A waiting Codex device sign-in outlives it. */
 function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefined, harness: string) {
   const method = machineMethod(harness);
   const device = method === SignInMethod.DEVICE_CODE;
-  const [attemptId, setAttemptId] = useState<string | null>(null);
-  const [output, setOutput] = useState('');
+  const [started, setStarted] = useState<SignInAttempt>();
+  const [output, setOutput] = useState<Uint8Array[]>([]);
+  const [address, setAddress] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const render = useRef(plainTerminal());
   const sequence = useRef(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const follow = useRef<AbortController | null>(null);
-  const decoder = useRef(new TextDecoder());
-  useEffect(() => () => follow.current?.abort(), []);
-  const current = attemptId ?? (device && attempt && attemptOpen(attempt) ? attempt.id : null);
-  const running = !!current && (attempt?.id !== current || attemptOpen(attempt));
+  const starting = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; follow.current?.abort(); }, []);
+  const own = started && attempt?.id === started.id ? attempt : started;
+  const current = own ?? (device && attempt && attemptOpen(attempt) ? attempt : undefined);
+  const running = !!current && attemptOpen(current);
   const start = async (signInId: string, clientId: string) => {
-    if (!scope || pending || running) return;
-    setPending(true); setError(''); setOutput(''); render.current = plainTerminal(); sequence.current = 0; decoder.current = new TextDecoder();
+    if (!scope || starting.current || (running && !error)) return;
+    starting.current = true;
+    setPending(true);
+    setError('');
     try {
+      if (running && current) await cancelMachineSignIn(scope, current.id);
+      follow.current?.abort();
+      setStarted(undefined);
+      setAddress('');
+      setOutput([]);
+      sequence.current = 0;
       const begun = await startMachineSignIn(scope, signInId, clientId, method);
       if (!begun) return;
-      setAttemptId(begun.id);
+      if (!mounted.current) {
+        if (!device) await cancelMachineSignIn(scope, begun.id);
+        return;
+      }
+      setStarted(begun);
       if (device) return;
-      follow.current?.abort();
       const controller = new AbortController();
       follow.current = controller;
-      void followOutput(scope, begun.id, controller.signal, (data) => setOutput(render.current(decoder.current.decode(data, { stream: true }))))
-        .catch((e) => { if (!controller.signal.aborted && scope.isCurrent()) setError(reason(e)); });
+      const decoder = new TextDecoder();
+      let cursorText = '';
+      void followOutput(scope, begun.id, controller.signal, (data) => {
+        setOutput((pieces) => [...pieces, data]);
+        if (harness === 'cursor') {
+          cursorText += decoder.decode(data, { stream: true });
+          const found = outputAddress(cursorText);
+          if (found) setAddress(found);
+        }
+      }, (found) => setAddress(webAddress(found))).catch((e) => {
+        if (!controller.signal.aborted && scope.isCurrent()) setError(reason(e));
+      });
     } catch (e) {
-      if (scope.isCurrent()) setError(reason(e));
+      if (mounted.current && scope.isCurrent()) setError(reason(e));
     } finally {
-      setPending(false);
+      starting.current = false;
+      if (mounted.current) setPending(false);
     }
   };
-  const write = (text: string) => {
-    if (!scope || !attemptId || !text) return;
-    const data = new TextEncoder().encode(text).slice(0, INPUT_BYTES);
+  const enqueue = (input: Parameters<typeof sendInput>[3]) => {
+    const controller = follow.current;
+    if (!scope || !own || !running || !controller || controller.signal.aborted) return;
     const next = ++sequence.current;
-    queue.current = queue.current.then(() => sendInput(scope, attemptId, next, data)).catch((e) => { if (scope.isCurrent()) setError(reason(e)); });
+    queue.current = queue.current.then(async () => {
+      if (!controller.signal.aborted) await sendInput(scope, own.id, next, input);
+    }).catch((e) => {
+      if (!controller.signal.aborted && scope.isCurrent()) {
+        controller.abort();
+        setError(reason(e));
+      }
+    });
+  };
+  const write = (text: string | Uint8Array, authorizationCode = false) => {
+    const data = typeof text === 'string' ? new TextEncoder().encode(text) : text;
+    for (let i = 0; i < data.length; i += INPUT_BYTES) enqueue({ data: data.subarray(i, i + INPUT_BYTES), authorizationCode });
   };
   const stop = () => {
-    if (!scope || !current || !running) return;
-    void cancelMachineSignIn(scope, current).catch((e) => { if (scope.isCurrent()) setError(reason(e)); });
+    if (scope && current && running) void cancelMachineSignIn(scope, current.id).catch((e) => {
+      if (mounted.current && scope.isCurrent()) setError(reason(e));
+    });
   };
-  /** Closing the dialog ends a terminal, whose program needs the open page, and leaves a device sign-in waiting. */
   const leave = () => { if (!device) stop(); };
-  // The mock's terminal panel reads this shape. A server's attempt has no local check, so `check` stays empty.
-  const panel: TerminalState = { start: async () => {}, stop, write, session: attemptId, output, check: null, error, pending, running };
-  /** True while the sign-in terminal of this dialog shows. */
-  const shown = !device && !!attemptId;
-  return { start, stop, leave, panel, shown, device, running, pending, error };
+  const panel = own && !device ? { stop, write, output, running, resize: (cols: number, rows: number) => enqueue({ cols, rows }) } : undefined;
+  return { start, stop, leave, panel, own, address, device, running, pending, error };
+}
+
+function failedAttempt(attempt: SignInAttempt | undefined): string {
+  if (!attempt) return '';
+  if (attempt.state === SignInAttemptState.FAILED) return attempt.errorMessage || t('signins.program_ended');
+  if (attempt.state === SignInAttemptState.EXPIRED || attempt.state === SignInAttemptState.CANCELLED) return ATTEMPT_WORD[attempt.state] ?? '';
+  return '';
+}
+
+function TerminalAttempt({ terminal, harness, signIn, account, retry }: {
+  terminal: ReturnType<typeof useAttempt>; harness: string; signIn?: SignIn; account: string; retry: () => void;
+}) {
+  if (terminal.device) return null;
+  const own = terminal.own;
+  const failure = terminal.error || (terminal.pending ? '' : failedAttempt(own));
+  if (!own && !failure && !terminal.pending) return null;
+  if (!own && terminal.pending) return <p class="muted" role="status">{t('live.signin.terminal_panel.starting_sign_in')}</p>;
+  return <SignInPanel key={own?.id} terminal={terminal.panel} address={terminal.address}
+    guided={usesAuthorizationCode(harness)} harness={harness === 'antigravity' ? t('signins.google') : harnessName(harness)} retry={retry} error={failure}
+    success={own?.state === SignInAttemptState.SIGNED_IN}
+    account={(own && signIn && machineEntry(signIn, own.clientId)?.account) || account} />;
 }
 
 /** The button that ends a waiting device sign-in. */
@@ -591,9 +611,10 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
     if (made) setAdded(made.id);
     return made?.id;
   };
-  const attempt = signIn?.attempt;
+  const attempt = signIn?.attempt?.clientId === machine ? signIn.attempt : undefined;
+  const inTerminal = !terminal.device && !!(terminal.own || terminal.error || terminal.pending);
   const attemptBusy = attemptOpen(attempt) || terminal.pending || terminal.running;
-  const blocked = !kind || !!why || pending || (subscription
+  const blocked = inTerminal || !kind || !!why || pending || (subscription
     ? attemptBusy || (pastes && !secret)
     : !credentials.ready);
   const submit = async () => {
@@ -617,7 +638,7 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
     } catch (e) { if (current()) setError(reason(e)); } finally { if (current()) setPending(false); }
   };
   const startFromDialog = async (importExisting = false) => {
-    if (!scope || !subscription || nameWhy || machineWhy || pending || attemptBusy) return;
+    if (!scope || !subscription || nameWhy || machineWhy || pending || (attemptBusy && !terminal.error)) return;
     setPending(true); setError('');
     try {
       const id = await ensure();
@@ -626,11 +647,12 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
       else await terminal.start(id, machine);
     } catch (e) { if (current()) setError(reason(e)); } finally { if (current()) setPending(false); }
   };
-  return <Dialog title={t('service.add_subscription.add_account_name', { name: harnessName(harness) })} size={terminal.shown ? 'signin-wide' : ''}
+  return <Dialog title={t('service.add_subscription.add_account_name', { name: harnessName(harness) })} size={inTerminal ? 'signin-wide' : ''}
     onClose={pending ? () => {} : close} onSubmit={submit} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{added ? t('service.add_subscription.done') : t('service.add_subscription.cancel')}</button>
-      {!(antigravity && subscription) && <button type="submit" class="btn primary" disabled={blocked}>{t('service.add_subscription.add_account')}</button>}
+      {!inTerminal && !(antigravity && subscription) && <button type="submit" class="btn primary" disabled={blocked}>{t('service.add_subscription.add_account')}</button>}
     </>}>
+    {!inTerminal && <>
     {kinds.length > 0 && <div class="field">
       <label for="si-kind">{t('signins.kind')}</label>
       <select id="si-kind" class="select" value={kind} disabled={!!added || pending} onChange={(e) => {
@@ -672,7 +694,6 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
         <input id="si-home" aria-label={t('service.add_subscription.absolute_login_folder')} class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
       </details>
     </fieldset>}
-    {!antigravity && <p>{t('service.add_subscription.sign_in_here_or_run_the')}</p>}
     <CodeBox text={COMMAND[harness] ?? ''} label={t('service.add_subscription.sign_in_command')} />
     {pastes && <SubscriptionSecretField value={secretText} onInput={setSecretText} invalid={!!secretText && !secret} pending={pending || attemptBusy} />}
     <div class="row" style="gap:8px;flex-wrap:wrap">
@@ -683,11 +704,13 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
         {t('service.add_subscription.use_my_existing_sign_in')}
       </button>}
     </div>
-    {terminal.shown && <TerminalPanel terminal={terminal.panel} showHint={!antigravity} />}
-    {attempt && attempt.clientId === machine && <AttemptLine attempt={attempt} />}
+    {attempt && <AttemptLine attempt={attempt} />}
     <CancelAttempt attempt={terminal} />
-    {!terminal.shown && terminal.error && <p role="alert">{antigravity ? terminal.error : t('service.add_subscription.error_you_can_use_the_command', { error: terminal.error })}</p>}
+    {terminal.device && terminal.error && <p role="alert" class="error-text">{terminal.error}</p>}
     </>}
+    </>}
+    {subscription && <TerminalAttempt terminal={terminal} harness={harness} signIn={signIn} account={name.trim()}
+      retry={() => void startFromDialog()} />}
     {error && <p role="alert" class="error-text">{error}</p>}
   </Dialog>;
 }
@@ -782,12 +805,15 @@ function SubscriptionSignIn({ s, d, scope, x }: { s: State; d: DialogState; scop
   const action = replaceWord(SignInKind.SUBSCRIPTION);
   const title = t('service.harness_sign_in.sign_in_name', { name: x.name });
   const attemptBusy = terminal.pending || terminal.running || (antigravity && attemptOpen(own));
-  return <Dialog title={title} size={terminal.shown ? 'signin-wide' : ''} onClose={pending ? () => {} : close}
-    onSubmit={() => { if (secret && !attemptBusy) void run(() => replaceSignInSecret(scope, x.id, secret), true); }} foot={<>
+  const inTerminal = !terminal.device && !!(terminal.own || terminal.error || terminal.pending);
+  const start = () => void terminal.start(x.id, machine);
+  return <Dialog title={title} size={inTerminal ? 'signin-wide' : ''} onClose={pending ? () => {} : close}
+    onSubmit={() => { if (!inTerminal && secret && !attemptBusy) void run(() => replaceSignInSecret(scope, x.id, secret), true); }} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{t('service.harness_sign_in.done')}</button>
-      <button type="button" class="btn" disabled={pending || attemptBusy} onClick={() => void run(() => checkSignIn(scope, x.id))}>{t('service.harness_sign_in.check_again')}</button>
-      {pastes && <button type="submit" class="btn primary" disabled={pending || attemptBusy || !secret}>{action}</button>}
+      {!inTerminal && <button type="button" class="btn" disabled={pending || attemptBusy} onClick={() => void run(() => checkSignIn(scope, x.id))}>{t('service.harness_sign_in.check_again')}</button>}
+      {!inTerminal && pastes && <button type="submit" class="btn primary" disabled={pending || attemptBusy || !secret}>{action}</button>}
     </>}>
+    {!inTerminal && <>
     {!d.token && <div class="field">
       <label for="si-machine">{t('service.add_subscription.machine')}</label>
       <select id="si-machine" class="select" value={machine} disabled={pending || attemptBusy} onChange={(e) => setMachine(e.currentTarget.value)}>
@@ -795,24 +821,21 @@ function SubscriptionSignIn({ s, d, scope, x }: { s: State; d: DialogState; scop
         {candidates.map((y) => <option key={y.id} value={y.id} disabled={y.status !== 'online'}>{y.name}{y.status !== 'online' ? (" " + t('service.add_subscription.offline')) : ''}</option>)}
       </select>
     </div>}
-    {!antigravity && <p>{t('service.harness_sign_in.sign_in_here_or_run_this')}</p>}
     <CodeBox text={COMMAND[x.harness] ?? ''} label={t('service.harness_sign_in.sign_in_command')} />
     {pastes && <SubscriptionSecretField value={secretText} onInput={setSecretText} invalid={!!secretText && !secret} pending={pending || attemptBusy} />}
     {!d.token && <div class="row" style="gap:8px;flex-wrap:wrap">
-      <button type="button" class="btn primary" disabled={offline || pending || attemptBusy} onClick={() => void terminal.start(x.id, machine)}>
+      <button type="button" class="btn primary" disabled={offline || pending || attemptBusy} onClick={start}>
         {t('service.harness_sign_in.sign_in_here')}
       </button>
       {(antigravity || usesLoginFolder(x.harness)) && <button type="button" class="btn" disabled={offline || pending || attemptBusy} onClick={() => void run(() => startMachineSignIn(scope, x.id, machine, SignInMethod.EXISTING_FOLDER))}>
         {t('service.add_subscription.use_my_existing_sign_in')}
       </button>}
     </div>}
-    {terminal.shown && <TerminalPanel terminal={terminal.panel} showHint={!antigravity} />}
-    {own && <AttemptLine attempt={own} />}
+    {own && !d.token && <AttemptLine attempt={own} />}
     <CancelAttempt attempt={terminal} />
-    {error && antigravity && <p role="alert" class="error-text">{error}</p>}
-    {(antigravity ? terminal.error : error || terminal.error) && !terminal.shown && <p role="alert">{antigravity
-      ? terminal.error
-      : t('service.harness_sign_in.error_use_the_command_in_your', { error: error || terminal.error })}</p>}
+    </>}
+    {!d.token && <TerminalAttempt terminal={terminal} harness={x.harness} signIn={x} account={x.name} retry={start} />}
+    {(error || terminal.device && terminal.error) && <p role="alert" class="error-text">{error || terminal.error}</p>}
   </Dialog>;
 }
 

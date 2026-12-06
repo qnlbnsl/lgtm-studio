@@ -347,6 +347,8 @@ message FollowSignInOutputResponse {
   uint64 offset = 1;
   // The masked output.
   bytes data = 2;
+  // The full browser authorization address of this terminal attempt, when found.
+  string authorization_url = 3;
 }
 
 // SendSignInInputRequest sends the owner's keys to an attempt's sign-in program.
@@ -357,6 +359,11 @@ message SendSignInInputRequest {
   uint64 sequence = 2;
   // The bytes the owner typed, at most 4,096 bytes.
   bytes data = 3;
+  // The displayed terminal's dimensions. Set both to resize the terminal, with empty data.
+  uint32 cols = 4;
+  uint32 rows = 5;
+  // Data holds a complete authorization code and one Return.
+  bool authorization_code = 6;
 }
 
 // SendSignInInputResponse is the empty receipt of the input.
