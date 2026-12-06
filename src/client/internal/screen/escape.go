@@ -216,6 +216,11 @@ func (s *Screen) csi(final byte, raw string) {
 	case 'u':
 		b.cursor = b.saved
 		return
+	case 'm':
+		if !private {
+			s.graphics(args)
+		}
+		return
 	case 'h', 'l':
 		for i := range args {
 			s.mode(private, arg(i, 0), final == 'h')
@@ -225,6 +230,34 @@ func (s *Screen) csi(final byte, raw string) {
 		return
 	}
 	p.wrap = false
+}
+
+// graphics tracks the attributes that distinguish a program hint from editable text.
+func (s *Screen) graphics(args []string) {
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "", "0":
+			s.faint, s.inverse = false, false
+		case "2":
+			s.faint = true
+		case "22":
+			s.faint = false
+		case "7":
+			s.inverse = true
+		case "27":
+			s.inverse = false
+		case "38", "48", "58":
+			// The selectors and channels of a colour are parameters, too.
+			if i+1 < len(args) {
+				switch args[i+1] {
+				case "2":
+					i += 4
+				case "5":
+					i += 2
+				}
+			}
+		}
+	}
 }
 
 func (s *Screen) eraseDisplay(mode int) {

@@ -220,6 +220,9 @@ func (r *Rules) editor(s *Screen, lines []string, footer int) (first, last int, 
 	if first+1 != last || b.cursor.col != 2 || b.cursor.wrap {
 		return first, last, Occupied
 	}
+	if claudeEditorHint(b.lines[row][2:]) {
+		return first, last, Empty
+	}
 	if c := b.lines[row][2]; c.text != "" && c.text != " " {
 		return first, last, Occupied
 	}
@@ -229,4 +232,23 @@ func (r *Rules) editor(s *Screen, lines []string, footer int) (first, last int, 
 		}
 	}
 	return first, last, Empty
+}
+
+// Claude 2.1.331 draws an editor hint in faint text with its first character
+// under the inverse cursor. A draft at the start of the line also inverts that
+// character, so the rest of the hint must be faint.
+func claudeEditorHint(cells []cell) bool {
+	if len(cells) < 2 || cells[0].text == "" || !(cells[0].inverse || cells[0].faint) {
+		return false
+	}
+	faint := false
+	for _, c := range cells[1:] {
+		if c.text != "" {
+			if !c.faint {
+				return false
+			}
+			faint = true
+		}
+	}
+	return faint
 }

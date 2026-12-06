@@ -2,14 +2,79 @@ package runner
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
+
+func TestInteractiveCompactUsesTheTranscriptBoundary(t *testing.T) {
+	f := newTranscriptReviewFixture(t)
+	f.l.agent, f.l.id = runnerAgent, runnerStart
+	f.l.turn = newRunnerTurn(1)
+	f.l.latest, f.l.native = 1, f.nativeSession
+	f.exited, f.reported = make(chan struct{}), nativeIdle
+	submit := func(number uint64) {
+		f.host = nativeHoldHost(t)
+		action, err := f.r.admitNative(&linkv1.Command{Action: &linkv1.Command_Compact{Compact: &linkv1.Compact{
+			AgentId: runnerAgent, StartId: runnerStart, Turn: number,
+		}}}, f.l, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if outcome, err := action(ctx); err != nil || outcome != actionDone {
+			t.Fatalf("The keeper did not submit the interactive compact command: %v %v.", outcome, err)
+		}
+	}
+
+	submit(2)
+	f.append(t, `{"type":"system","subtype":"compact_boundary","uuid":"earlier","timestamp":"2001-01-01T00:00:00Z","compactMetadata":{"trigger":"manual"}}
+{"type":"system","subtype":"compact_boundary","uuid":"automatic","compactMetadata":{"trigger":"auto"}}`)
+	f.pollTranscript()
+	if turn := f.currentTranscriptTurn(); turn == nil || turn.t.number != 2 {
+		t.Fatal("An unrelated boundary ended the pending compact command.")
+	}
+	f.append(t, `{"type":"system","subtype":"compact_boundary","uuid":"requested","compactMetadata":{"trigger":"manual"}}`)
+	f.pollTranscript()
+
+	submit(3)
+	f.append(t, `{"type":"system","subtype":"local_command","uuid":"failed","commandRun":{"command":"compact"}}`)
+	f.pollTranscript()
+
+	submit(4)
+	f.currentTranscriptTurn().compactAt = time.Now().Add(-nativeGoalLimit)
+	f.pollTranscript()
+
+	f.append(t, `{"type":"system","subtype":"compact_boundary","uuid":"terminal","compactMetadata":{"trigger":"manual"}}`)
+	f.pollTranscript()
+	var turns []uint64
+	var ended []uint64
+	var failed []uint64
+	for _, event := range f.events {
+		out := event.GetThreadOutput()
+		if out.GetNote().GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED {
+			turns = append(turns, out.GetTurn())
+		}
+		if out.GetNote().GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTION_FAILED {
+			failed = append(failed, out.GetTurn())
+		}
+		if end := event.GetTurnEnded(); end.GetOutcome() == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+			ended = append(ended, end.GetTurn())
+		}
+	}
+	if len(turns) != 4 || turns[0] != 0 || turns[1] != 0 || turns[2] != 2 || turns[3] != 0 ||
+		len(failed) != 2 || failed[0] != 3 || failed[1] != 4 ||
+		len(ended) != 3 || ended[0] != 2 || ended[1] != 3 || ended[2] != 4 {
+		t.Fatalf("Compaction notes went to turns %v, failures went to %v, and turns %v ended.", turns, failed, ended)
+	}
+}
 
 // compactionUpdate is a report of one compaction in the adapters' shape: the kind comes first.
 // A completed update of Claude Code can carry the summary, which the thread never shows.

@@ -180,13 +180,17 @@ SELECT model_id = $2 AND effort_id = $3 AND observed_model_id = $4 AND observed_
 	})
 	choices("second", "second-effort", "fixture-model", "second-effort", "second", "second-effort")
 
-	apply(&linkv1.ThreadOutput{ItemId: recordsID(t), Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE,
-		Part: &linkv1.ThreadOutput_Note{Note: &linkv1.OutputNote{Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED}}})
+	compact := &linkv1.ThreadOutput{ItemId: recordsID(t), Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_NOTE,
+		Part: &linkv1.ThreadOutput_Note{Note: &linkv1.OutputNote{Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED}}}
+	apply(compact)
 	if !storetest.Scalar[bool](t, f.observer, `
-SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND turn = $2 AND kind = 'note' AND note_kind = $3)
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND turn = number AND turn > $2 AND kind = 'note' AND note_kind = $3)
 `, f.agentID, turn, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTED)) {
-		t.Fatal("An idle compaction with turn zero did not bind to the last turn.")
+		t.Fatal("The idle compaction did not get a thread item outside the last turn.")
 	}
+	compacted := f.state(t)
+	apply(proto.CloneOf(compact))
+	f.requireUnchanged(t, compacted)
 
 	// A prompt that the server sent and that the program has not taken gives way to a turn that the
 	// owner typed. It waits as a message with its command, and the keeper's report that it began

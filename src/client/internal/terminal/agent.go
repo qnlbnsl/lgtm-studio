@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
@@ -26,6 +29,9 @@ import (
 
 // agentEndedHold is how long an agent's terminal keeps the end of its program for an attachment.
 const agentEndedHold = 2 * time.Second
+
+// SubmitPause separates a line of input from the Return that submits it in Claude's editor.
+const SubmitPause = 500 * time.Millisecond
 
 // ErrAgentTerminal says that an agent's terminal could not be served.
 var ErrAgentTerminal = errors.New("terminal: the agent's terminal could not be served")
@@ -190,11 +196,35 @@ func (k *keeper) input(data []byte) {
 
 // writeOwnerKeys writes keys of an attachment to the program. The input lock is held.
 func (k *keeper) writeOwnerKeys(data []byte) {
+	a := k.agent
 	k.mu.Lock()
-	k.agent.noteOwnerInput(data)
+	a.noteOwnerInput(data)
+	split := a.rules != nil && !a.ownerPaste && batchedReturn(data)
 	k.mu.Unlock()
+	if split {
+		last := len(data) - 1
+		if _, err := k.master.Write(data[:last]); err != nil {
+			return
+		}
+		time.Sleep(SubmitPause)
+		data = data[last:]
+	}
 	_, _ = k.master.Write(data)
-	k.agent.lastInput.Store(time.Now().UnixNano())
+	a.lastInput.Store(time.Now().UnixNano())
+}
+
+// batchedReturn recognizes text and its final Return. Leave control key sequences
+// and Returns inside bracketed pastes to the program's input decoder.
+func batchedReturn(data []byte) bool {
+	if len(data) < 2 || data[len(data)-1] != '\r' {
+		return false
+	}
+	text := data[:len(data)-1]
+	if bytes.HasSuffix(text, []byte(pasteEnd)) {
+		return true
+	}
+	last, _ := utf8.DecodeLastRune(text)
+	return unicode.IsPrint(last) && !bytes.ContainsRune(text, '\x1b')
 }
 
 // Write types bytes into the program, as the keeper does with a prompt. It is not interleaved with

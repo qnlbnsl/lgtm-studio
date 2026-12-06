@@ -106,4 +106,28 @@ func TestInteractiveLeadReportsBothTerminalTurns(t *testing.T) {
 	if len(prompts) != 2 || goalPart(prompts[0]) != goal || strings.Count(prompts[0], "\n") < 3 || prompts[1] != owner {
 		t.Fatalf("The program read %q, want the goal with the steps of its phase, and the owner's prompt.", prompts)
 	}
+
+	compact := connect.NewRequest(&webv1.CompactAgentRequest{AgentId: id})
+	compact.Header().Set("Lgtm-Request-Key", newPairedID())
+	requested, err := f.agents.CompactAgent(ctx, compact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiTurn := requested.Msg.GetTurn()
+	f.waitThread(t, id, "the interactive compaction result", func(items []*webv1.ThreadItem) bool {
+		notes := stageTwoNotes(items, webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTED)
+		return len(notes) == 1 && notes[0].GetTurn() == apiTurn
+	})
+	f.log.wait(t, 15*time.Second, "the interactive compaction turn to end", id, sprintFiveIdle)
+
+	if _, err := terminal.WriteTerminal(ctx, connect.NewRequest(&webv1.WriteTerminalRequest{
+		TerminalId: start.GetTerminalId(), AttachId: attach, Sequence: 2, Data: []byte("/compact\r"),
+	})); err != nil {
+		t.Fatal(err)
+	}
+	f.waitThread(t, id, "the separate terminal compaction result", func(items []*webv1.ThreadItem) bool {
+		notes := stageTwoNotes(items, webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTED)
+		return len(notes) == 2 && notes[0].GetTurn() == apiTurn &&
+			notes[1].GetTurn() > apiTurn && notes[1].GetTurn() == notes[1].GetNumber()
+	})
 }

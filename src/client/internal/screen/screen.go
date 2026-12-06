@@ -13,6 +13,8 @@ type cell struct {
 	text         string
 	wide         bool
 	continuation bool
+	faint        bool
+	inverse      bool
 }
 
 type position struct {
@@ -33,6 +35,7 @@ type Screen struct {
 	alternateMode                     int
 	title                             string
 	visible, autowrap, origin, insert bool
+	faint, inverse                    bool
 	modes                             map[int]bool
 	pending                           []byte
 	discard, stringEscape             bool
@@ -49,6 +52,7 @@ func (s *Screen) reset() {
 	s.main, s.alt = s.blank(), s.blank()
 	s.alternate, s.origin, s.insert = false, false, false
 	s.visible, s.autowrap = true, true
+	s.faint, s.inverse = false, false
 	s.modes = make(map[int]bool)
 	s.title = ""
 	s.alternateMode = 0
@@ -160,7 +164,7 @@ func (s *Screen) put(r rune) {
 		shiftCells(line, p.col, w)
 	}
 	eraseCells(line, p.col, p.col+w)
-	line[p.col] = cell{text: string(r), wide: w == 2}
+	line[p.col] = cell{text: string(r), wide: w == 2, faint: s.faint, inverse: s.inverse}
 	if w == 2 {
 		line[p.col+1] = cell{continuation: true}
 	}

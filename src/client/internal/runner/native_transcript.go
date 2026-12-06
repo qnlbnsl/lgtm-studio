@@ -171,15 +171,21 @@ type nativeTranscriptRecord struct {
 	SessionAlt  string `json:"session_id"`
 	PromptID    string `json:"promptId"`
 	// PromptSource is "queued" for a prompt that the program took from its queue.
-	PromptSource string          `json:"promptSource"`
-	RowSource    string          `json:"rowSource"`
-	At           time.Time       `json:"timestamp"`
-	Mode         string          `json:"permissionMode"`
-	Sidechain    bool            `json:"isSidechain"`
-	Meta         bool            `json:"isMeta"`
-	Summary      bool            `json:"isCompactSummary"`
-	APIError     bool            `json:"isApiErrorMessage"`
-	ToolResult   json.RawMessage `json:"toolUseResult"`
+	PromptSource    string          `json:"promptSource"`
+	RowSource       string          `json:"rowSource"`
+	At              time.Time       `json:"timestamp"`
+	Mode            string          `json:"permissionMode"`
+	Sidechain       bool            `json:"isSidechain"`
+	Meta            bool            `json:"isMeta"`
+	Summary         bool            `json:"isCompactSummary"`
+	APIError        bool            `json:"isApiErrorMessage"`
+	ToolResult      json.RawMessage `json:"toolUseResult"`
+	CompactMetadata struct {
+		Trigger string `json:"trigger"`
+	} `json:"compactMetadata"`
+	CommandRun struct {
+		Command string `json:"command"`
+	} `json:"commandRun"`
 	// Attachment is the content of a record of the type attachment. The pinned program writes one
 	// of the type queued_command, with the queued prompt, when it delivers a prompt that it queued
 	// inside the running turn beside a tool result.

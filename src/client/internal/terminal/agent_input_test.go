@@ -8,7 +8,61 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 )
+
+func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
+	master, program, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer program.Close()
+	raw := exec.Command("stty", "raw", "-echo")
+	raw.Stdin = program
+	if err := raw.Run(); err != nil {
+		t.Fatal(err)
+	}
+	host, err := ServeAgent(AgentOptions{ID: "1c9e2b4f-6a8d-4e3b-9f70-5d2a1b3c4e6f", Agent: "agent-1",
+		Records: RecordsFolder(t.TempDir()), Master: master, Folder: t.TempDir(), Rules: screen.ForHarness("claude")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.End(0)
+
+	start := time.Now()
+	done := make(chan struct{})
+	go func() {
+		host.k.input([]byte("Check the result\r"))
+		close(done)
+	}()
+	_ = program.SetReadDeadline(time.Now().Add(3 * time.Second))
+	data := make([]byte, 64)
+	var got string
+	for got != "Check the result\r" {
+		n, err := program.Read(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got += string(data[:n])
+		if strings.Contains(got, "\r") && time.Since(start) < 400*time.Millisecond {
+			t.Fatalf("Return arrived with the paste: %q.", got)
+		}
+		if !strings.HasPrefix("Check the result\r", got) {
+			t.Fatalf("The program read unexpected input %q.", got)
+		}
+	}
+	<-done
+
+	start = time.Now()
+	host.k.input([]byte("\r"))
+	if n, err := program.Read(data); err != nil || string(data[:n]) != "\r" {
+		t.Fatalf("The program read %q for a single Return: %v.", data[:n], err)
+	}
+	if time.Since(start) >= 400*time.Millisecond {
+		t.Fatal("A single Return waited for the paste pause.")
+	}
+}
 
 // TestAgentTerminalRefusesKeys checks the gate of rule 4 of the interactive parity design: while
 // the keeper waits to close the program, a page's keys do not reach it, the keeper's own keys do,

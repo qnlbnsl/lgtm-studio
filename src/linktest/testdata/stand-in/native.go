@@ -166,10 +166,21 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 			display.show("stand-in program ready")
 			continue
 		}
+		if strings.TrimSpace(text) == "/compact" {
+			recordNativeCommand(dir, session, text)
+			transcript.turn++
+			if err := transcript.appendRow("system", "compact", nil, map[string]any{
+				"subtype": "compact_boundary", "compactMetadata": map[string]string{"trigger": "manual"},
+			}); err != nil {
+				return err
+			}
+			display.show("stand-in program ready")
+			continue
+		}
 		// The pinned program runs a text that begins with ! as a shell command, with no prompt hook
 		// (an owner's shell command, issue 1913 part B). The keeper never types such a text or
 		// another command for a message: the stand-in records each one, and it refuses every
-		// command other than /exit, /clear and a shell command, so that the check fails.
+		// command other than the commands handled here.
 		command, shell := strings.CutPrefix(text, "!")
 		if shell {
 			recordNativeCommand(dir, session, text)

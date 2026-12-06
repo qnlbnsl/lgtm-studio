@@ -203,6 +203,7 @@ func (s *nativeSession) pollTranscript() {
 		return
 	}
 	s.drainTranscript(s.currentTranscriptTurn())
+	s.expireNativeCompact()
 	s.readTranscriptStatus()
 	s.flushTranscriptEnd(false)
 }
@@ -260,7 +261,27 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 		}
 		s.transcriptProgress(turn, model, "", record.Mode, false)
 		if record.Kind == "system" && record.Subtype == "compact_boundary" {
-			s.transcriptNote(turn, linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED)
+			const compacted = linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED
+			if record.CompactMetadata.Trigger == "manual" {
+				if compact := s.takeNativeCompact(record.At); compact != nil {
+					s.finishNativeCompact(compact, compacted)
+					turn = s.currentTranscriptTurn()
+				} else {
+					s.transcriptNote(nil, compacted)
+				}
+			} else if turn != nil && turn.compact {
+				s.transcriptNote(nil, compacted)
+			} else {
+				s.transcriptNote(turn, compacted)
+			}
+		}
+		// The pinned program uses a system local-command record when /compact
+		// cannot run, for example when the conversation is empty.
+		if record.Kind == "system" && record.Subtype == "local_command" && record.CommandRun.Command == "compact" {
+			if failed := s.takeNativeCompact(record.At); failed != nil {
+				s.finishNativeCompact(failed, linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTION_FAILED)
+				turn = s.currentTranscriptTurn()
+			}
 		}
 		if turn != nil {
 			s.transcriptContent(turn, record, blocks)
