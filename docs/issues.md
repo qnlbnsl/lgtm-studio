@@ -878,40 +878,17 @@ What must hold: the mark is read through the checked Git association, and every 
 Where: `readAttachmentMark` and `checkMark` in `src/client/internal/folders/attachment_mark.go`; `OpenAttached` in `src/client/internal/folders/reserved.go`; `openAttachedWorktree` in `src/client/internal/runner/worktree.go`; `packCheckout` in `src/client/internal/link/folder_command.go`; `src/client/internal/folders/merge.go`; `src/client/internal/link/commands.go`; `src/client/internal/actions/run.go`; `src/client/internal/labels/labels.go`; `src/client/internal/previews/run.go`; `terminalFolder` in `src/client/internal/serve/dispatch.go`.
 It does not block the move.
 
-## 1977. A look at a folder is refused while the server cannot answer the call `FindAttachedFolder`
-
-Found on 2026-12-05 by the second review of issue 1718. State: open, narrowed on 2026-12-06 at the merge of the owner's decisions of 2026-12-05.
-A look or an Add whose command names no saved folder asks the server with the link call `FindAttachedFolder` for the attached folder at the root that the client resolved, before it returns facts or writes a mark.
-A saved folder found there is compared with its stored mark, and an Add writes no mark into it.
-The server compares the facts of every inspection and every Add with the saved attachment at the resolved path.
-An unanswered call refuses the look as not readable, although the command arrived on the stream.
-An Add through any spelling of a folder that the server holds without a mark is refused as a changed folder, which follows the owner's decision of 2026-12-05 that no folder takes a mark after it was attached.
-What must hold: a look whose call cannot be answered is not refused as an unreadable folder, or the call goes away with the mark under issue 2033.
-Where: `FindAttachedFolder` in `src/client/internal/link/calls.go` and in `src/server/internal/link/unary.go`; `Inspect` in `src/client/internal/folders/inspect.go`; `startFolderOperation` in `src/server/internal/projects/operations.go`.
-It does not block the move.
-
 ## 1978. A refused preview first shows a generic failure, and keeps it when the detailed report is lost
 
-Found on 2026-12-05 by the second review of issue 1718. State: open.
+Found on 2026-12-05 by the second review of issue 1718. State: open, narrowed on 2026-12-06 at the merge of the removal of the attachment mark (issue 2033), which replaced the sentence of a refused folder.
 The client refuses a preview whose folder fails its target, and it sends the refusal's report beside the command's outcome.
 The link can settle the failed `RunPreview` command before that report has a number.
 The server then stores "The machine did not start the preview.", and the page shows that sentence.
-The page shows "The folder at this path is not the folder that was attached." only when the later report arrives.
+The page shows the client's sentence of the fault, such as "The folder at this path holds another repository.", only when the later report arrives.
 It keeps the generic sentence when the client stops in between.
 An action run reports the changed folder through its durable end record and has no such gap.
 What must hold: the report of a refusal has its number before the command settles.
 Where: `Run` in `src/client/internal/previews/run.go`; `settleRun` in `src/server/internal/previews/service.go`; `src/frontend/src/screens/browser.tsx`.
-It does not block the move.
-
-## 1980. External Git metadata can outlive the working folder that it marks
-
-Found on 2026-12-05 by the second review of issue 1718. State: open.
-The attachment mark lies in the Git folder of a checkout.
-A checkout whose Git folder lies outside its working tree is accepted.
-A working folder that is rebuilt from a backup and still points to the original external Git folder has the same root and first commit, and it finds the old mark, so it passes.
-An external Git folder that lies under an ordinary path of another working tree can also be tracked by that other repository, which `gitFolderTrackable` does not see.
-What must hold: the mark proves the working folder as well as the Git folder, and a Git folder that another working tree can track is refused; or such layouts are refused for attachment.
-Where: `gitFolderTrackable` and `checkMark` in `src/client/internal/folders/attachment_mark.go`; `checkoutAssociationAt` in `src/client/internal/folders/checkout.go`; `src/client/internal/folders/reserved.go`.
 It does not block the move.
 
 ## 1981. The calls of the checkout service, a branch log and an agent's test snapshot name no folder target
@@ -1411,17 +1388,6 @@ What must hold: the detail of the run shows the stored reason through the text c
 Where: `testSourcePacked` in `src/server/internal/testruns/owner_runs.go`; `RunDetail` in `src/frontend/src/screens/tests.tsx`.
 It does not block the move.
 
-## 2033. The attachment mark is removed
-
-Found on 2026-12-06 when the owner decided how an attached folder is identified. State: decided by the owner on 2026-12-06, to be built.
-Today the client writes a hidden mark file into the Git folder of each attached checkout, and the server stores the mark with the attachment.
-A start, a look, an Add, the pack of a test run's source, a preview, the labels of files and the other commands for an attached folder check that mark.
-The owner decided on 2026-12-06 that a folder is identified by its Git information instead: its path, its first commit and its remote.
-What must hold: the hidden mark file and every check of it go away, and every command for an attached folder compares the folder's path, first commit and remote with the saved attachment.
-Where: `src/client/internal/folders/attachment_mark.go`; `src/server/internal/foldertarget/target.go`; `FolderTarget` in `src/contracts/proto/lgtm/link/v1/serve.proto`; the link call `FindAttachedFolder`; the column `attachment_mark` of `src/server/internal/projects/migrations/0016_attachment_mark.sql`.
-Issues 1977 and 1980 are about the mark and change or end with this work.
-It does not block the move.
-
 ## 2034. A qualified label of a sprint or a task in a board post does not link to the server's record
 
 Found on 2026-12-06 by the second review of the owner's four decisions of that day (finding M2). State: open.
@@ -1464,22 +1430,6 @@ The reply to an approval of a machine can show the machine as Offline while its 
 No test covers a frame of a displaced stream that arrives while the publication of its replacement is held.
 What must hold: the reply to an approval shows the state of a machine whose stream is live, and a test sends a frame on a displaced stream while the replacement's publication is held.
 Where: `ApproveClient` in `src/server/internal/machines/records.go`; `src/server/internal/link/stream.go`.
-It does not block the move.
-
-## 2038. Eight paired checks of the attachment mark fail when run alone
-
-Found on 2026-12-06 on the trial branch at `e8dacafe`, when every paired check ran in its own process. State: repaired with issue 2033.
-Eight checks fail when each runs alone under a disposable PostgreSQL database, because they depend on the attachment mark: `TestBotIdentityG1VerifiedPush`, `TestBotIdentityG2OwnerRefresh`, `TestBotIdentityG3ModeSwitch`, `TestBotIdentityG4OwnerSigning`, `TestBotIdentityG5MachineCredentials`, `TestBotIdentityG6Failures`, `TestSprintFourWaitingReplay` and `TestSprintFourPendingRun`.
-The entry named seven more checks, and the merge of `wt/w9-paired` repairs them.
-In the Agent Client Protocol (ACP) mode, a prompt to an idle agent now reports on its receipt that it began its turn, in `src/client/internal/runner/turn.go`, so `TestSprintSevenNotices` sees the notice to an idle lead read as begun.
-The server now settles a message whose direct prompt was cancelled before its first write as not delivered, in `src/server/internal/agents/settlement.go`.
-`TestSprintFiveConversation` and `TestSprintFivePermission` now expect the receipt of the opening goal once per watch, as the merge of `wt/x6` decided on 2026-12-05.
-`TestOwnerSeesScreenedStartAndTurnDiagnostics`, `TestSprintFiveOutput` and `TestSprintFiveOutputFilter` now expect the lead's whole opening input, which is the goal and then the steps of the first phase.
-`TestSprintFiveHistoryEffects` now waits for the goal's receipt before a lead is ready, and it accepts a start's result that names its start report or the goal's receipt after it (issue 2045).
-At the merge commit of `wt/w9-paired`, six of the seven passed on their first run alone.
-`TestSprintFiveHistoryEffects` failed once there, in its case `LostCancellationTerminal/LostEnd`, with "The fresh cancellation result did not name its terminal evidence.", and it passed on a second run alone.
-What must hold: every paired check passes when it runs alone.
-Where: `src/linktest/`; the attachment mark of issue 2033.
 It does not block the move.
 
 ## 2039. A machine paired through a moved website port is stranded by the next move
@@ -1544,6 +1494,107 @@ The result's last event number is the client's watermark when the result is save
 The server applies the result correctly either way, and `TestSprintFiveHistoryEffects` accepts both.
 What must hold: a later change that stages work on the watermark of a start's result does not assume that the watermark names the start report.
 Where: `takeStarted` in `src/client/internal/runner/keeper_client.go`; `writeFinishedReceipt` in `src/client/internal/link/receipts.go`; `testHistoryRetainedStart` in `src/linktest/sprint_five_history_test.go`.
+It does not block the move.
+
+## 2046. Terminals and previews refuse an attached linked worktree outside the managed folder
+
+Found on 2026-12-06 by the second review of issue 2033. State: open.
+An attached folder can be a linked worktree outside the client's folder of worktrees.
+Its roots pass the rule of identity, and a start opens it.
+A terminal and a preview then open the folder through `Locator.Open`, which requires an attached checkout's Git folder to equal its common Git folder.
+The terminal reports that the checkout was not found, and the preview reports an unknown checkout.
+What must hold: a checked attached target opens through a locator path that accepts a linked worktree and keeps the checkout's permissions, and a test drives both entry points with an attached linked worktree.
+Where: `src/client/internal/serve/dispatch.go`; `Run` in `src/client/internal/previews/run.go`; `src/client/internal/app/client.go`; `Open` in `src/client/internal/checkout/paths.go`.
+It does not block the move.
+
+## 2047. Ordinary folder commands do not report the roots that they saw
+
+Found on 2026-12-06 by the second review of issue 2033. State: open.
+The server learns the root commits of a folder from a look, an Add, a clone and the start of an agent.
+A terminal, a preview, a label update, an action, the pack of a test source, a branch log, a merge, a push and the sync after a hosted merge each open the folder and see its roots, but none of them reports the roots.
+A folder that got its first commit outside an agent therefore keeps an empty saved set, and the server keeps sending targets without roots.
+A later checkout with another history at the same path then passes the rule of identity.
+What must hold: each of these commands returns the roots that it observed through its existing reply or report, and the server applies them to the exact attachment with `foldertarget.RecordRoots`.
+Where: `RecordRoots` in `src/server/internal/foldertarget/target.go`; `CheckTarget` in `src/client/internal/folders/identity.go`; the handlers of these commands under `src/client/internal/`.
+It does not block the move.
+
+## 2048. Set Up can attach a clone whose history shares no root with the repository's
+
+Found on 2026-12-06 by the second review of issue 2033. State: open.
+The owner tracks an address and adds a checkout without starting a repository agent.
+When the hosted repository is created again from scratch, Set Up on another machine can clone a history that shares no root with the stored set.
+The clone's report inserts the folder and schedules the agent.
+An Add would refuse the same roots for that repository.
+What must hold: the server compares the clone's roots with the locked set of the repository before it stores the folder or starts the agent, and the roots are checked while the clone is staged, so that a refused clone leaves the destination free.
+Where: `SettleCloneCommand` in `src/server/internal/projects/setup.go`; `src/server/internal/projects/repository_reports.go`.
+It does not block the move.
+
+## 2049. Make treats a matching base name in a home-relative workspace as occupied, and a late creation report is not matched to its creation
+
+Found on 2026-12-06 by the second review of issue 2033. State: open.
+With the workspace set to the home folder (`~`), Make for a name is refused when any attached checkout elsewhere has the same base name.
+The refusal comes before the machine is asked, even when the real destination is unused.
+The form `~/name` can also confuse two absolute paths that share that ending.
+A late creation report reuses any attachment found at the resulting path, with no evidence that it came from that creation.
+What must hold: the exact destination is resolved on the machine before the server checks whether it is taken, and a late report is matched to the operation that published that destination.
+Where: `attachedDestination` and `repositoryCreationRoot` in `src/server/internal/projects/create_repository.go`; `src/server/internal/projects/repository_reports.go`.
+It does not block the move.
+
+## 2050. A refused file-label command gives the owner no folder reason
+
+Found on 2026-12-06 by the reviews of issue 2033. State: open.
+The client refuses a `FileLabels` command whose folder is gone, is not a Git repository or holds another repository.
+`fileLabelsOutcome` then ends the command as failed without a reason.
+The client's log keeps the sentence of the fault.
+`CommandResult` of the link contract has no field for it, so the website cannot show which fault the folder has.
+What must hold: a new field of the link's command result carries the reason, and a place on the website shows it.
+Where: `fileLabelsOutcome` in `src/client/internal/link/runner_commands.go`; `CommandResult` in `src/contracts/proto/lgtm/link/v1/commands.proto`.
+It does not block the move.
+
+## 2051. The lead's banner groups two folder faults under one reason
+
+Found on 2026-12-06 by the reviews of issue 2033. State: open.
+A start whose attached folder is not a Git repository and a start whose folder holds another repository both report `AGENT_REPORT_REASON_FOLDER_CHANGED`.
+The banner of the failed lead shows "The repository folder changed." for both.
+Only the note under the banner carries the client's sentence of the fault.
+What must hold: two new values of `AgentReportReason`, their mapping on the server and two texts in the catalog let the banner name each fault.
+Where: `AgentReportReason` in `src/contracts/proto/lgtm/link/v1/agents.proto`; `src/server/internal/agents/reports.go`; the lead's failure banner in `src/frontend/src/screens/chat.tsx`; `mission.lead_failure.folder_changed` in `src/frontend/src/texts/en.json`.
+It does not block the move.
+
+## 2052. A folder renamed during a running sweep can have its files moved
+
+Found on 2026-12-06 by the narrow look at the scratch sweep of issue 2033. State: open, for the penetration testing sprint.
+The sweep checks the main checkout and each linked worktree with `folders.OpenBound`, closes the checked directory, and later opens the checkout again by its path to move files.
+A folder renamed into that path between the check and the move is swept without a check.
+A disposable test in the look did this with the main checkout while `git worktree list` ran, and the sweep moved the only copy of the replacement's scratch file.
+A linked worktree has the same gap, and so does a restore, which opens the checked destination again by its name.
+What must hold: the sweep keeps each checked checkout open and works through that directory descriptor, checks before each move that the held directory has the accepted Git association, and checks the main checkout again just before expiry.
+Where: `Sweep`, `worktrees`, `archiveOld` and `RestoreArchived` in `src/client/internal/labels/archive.go`.
+It does not block the move.
+
+## 2053. The remote of a repository is refreshed from any of its folders
+
+Found on 2026-12-06 by the first review of issue 2033. State: open.
+The server replaces a repository's stored remote when a folder of that repository reports a usable remote that differs from it.
+A repository can have two folders whose remotes differ, for example one through the Hypertext Transfer Protocol Secure (HTTPS) and one through the Secure Shell (SSH).
+Each look or Add of one of those folders then changes the stored remote back to its own.
+What must hold: a look or an Add of one folder does not replace a remote that another folder of the same repository reports.
+Where: `recordFolderReport` in `src/server/internal/projects/reports.go`.
+It does not block the move.
+
+## 2054. Checks of the interactive mode and of history that fail under load
+
+Found on 2026-12-06 at the merge of the removal of the attachment mark (issue 2033). State: open.
+`TestInteractiveKeeperTypesMessagesInTheProgramsForms` of the client's runner fails also alone when the host's load is near 20.
+In that failure, the agent's start fails, and its outcome is FAILED instead of DONE.
+The paired check `TestSprintFiveHistoryEffects` still races in its case `LostCancellationTerminal/LostEnd`, with "The fresh cancellation result did not name its terminal evidence."
+The paired check `TestStageTwoRestA5MergesAndConflicts` failed once in a full run with "The agent of this checkout is working".
+In the run of every paired check at this merge, four at a time beside the server's pool, `TestIsolationPrivateNetwork` failed once, with the messages that the first agent's fetches were refused and that its resume on the machine without the network helper pasta was refused as unavailable.
+In the same run, the case `StopOffline` of `TestSprintFiveTermination` timed out waiting for the final stopped lead, which is its second such failure after issue 1840.
+Both passed on their first run alone.
+`TestSprintFiveHistoryEffects` and `TestStageTwoRestA5MergesAndConflicts` passed in that run.
+What must hold: each of these checks passes under the load of a full run, without a longer fixed wait hiding a fault.
+Where: `src/client/internal/runner/native_prompt_forms_test.go`; `src/linktest/sprint_five_history_test.go`; `src/linktest/stage_two_rest_a_git_test.go`; `src/linktest/isolation_network_test.go`; `src/linktest/sprint_five_lifecycle_test.go`.
 It does not block the move.
 
 ## Waits for the owner
@@ -1781,6 +1832,19 @@ Found on 2026-12-06 by the builder of plain Hypertext Transfer Protocol (HTTP) o
 Another computer of the local network reaches the website only after the owner sets `LGTM_WEB_ADDRESS=0.0.0.0` in `stack.env` and updates the stack.
 The Remote access screen in Settings does not show which address the website listens on.
 The builder kept the loopback default, because many deploy checks and the launcher assume it.
+The owner was asked on 2026-12-06 whether the default becomes every address of the network.
 What must hold: the owner decides whether the default stays loopback, and whether Remote access shows the address that the website listens on.
 Where: `LGTM_WEB_ADDRESS` in `deploy/compose.yaml`, in `deploy/example.env` and in `write_settings` of `deploy/stack-service.sh`; `Remote` in `src/frontend/src/screens/service.tsx`.
+It does not block the move.
+
+## 2055. A local repository cannot be detached after the owner replaced its folder on purpose
+
+Found on 2026-12-06 by the first review of issue 2033. State: waits for the owner.
+The owner adds a local repository from a folder, moves the folder aside, and puts a different repository at the same path.
+The Add dialog's inspection refuses the saved path with "The folder at this path holds another repository.", so Add stays disabled.
+The repository's Remove button calls Untrack, and the server refuses Untrack for a repository that a local Add or Make created, because such a row starts with `tracked = false`.
+The recovery that works for a tracked repository removes all of its folders.
+The website therefore offers no way to detach or replace the one stale folder.
+What must hold: the owner decides whether the website gets a way to detach or replace one folder, which settles its holds and updates its references in the same write, and keeps the other folders and the history of projects.
+Where: `src/server/internal/projects/reports.go`; `src/server/internal/projects/track.go`; `src/frontend/src/screens/service.tsx`; `src/frontend/src/screens/repo.tsx`.
 It does not block the move.

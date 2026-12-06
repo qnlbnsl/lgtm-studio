@@ -26320,6 +26320,20 @@ It does not block the move, because the Agent Client Protocol mode stays the def
 
 State: closed on 2026-12-05 as fixed, in the commits `692b7fc1` and `41d75469` of part A of issue 1913, which the merge commit `43bf8e58` brought into the trial branch. `samePrompt` is gone. `newNativePrompt` in `src/client/internal/runner/interactive.go` decides by the program's own rule whether a typed text becomes a pasted block: more than two line breaks or more than 800 characters, and fewer line breaks on a screen of fewer than 12 rows. `reportedAs` recognises the keeper's prompt in the wrapped form, with any identifier of four hexadecimal digits, and with the backslash that the program writes into a tag named `pasted_content`. Both stand-ins report a paste as the pinned program does. `TestInteractiveKeeperOwnsItsOpeningPaste` types a goal, a blank line and steps into the stand-in program and requires that the goal's turn ends as the keeper's turn and that no turn of the owner opens. The paired check `TestInteractiveLeadReportsBothTerminalTurns` requires the same against the Go server: the opening input stays the message of turn 1, and no later turn holds the wrapped text. The real-program check `keeper_forms` typed such an opening input into Claude Code 2.1.331 on the merged tree, and the hook and the transcript named it in the form that the keeper expects. Issue 1999 holds the texts whose form the keeper still cannot tell.
 
+## 1977. A look at a folder is refused while the server cannot answer the call `FindAttachedFolder`
+
+Found on 2026-12-05 by the second review of issue 1718. State: open, narrowed on 2026-12-06 at the merge of the owner's decisions of 2026-12-05.
+A look or an Add whose command names no saved folder asks the server with the link call `FindAttachedFolder` for the attached folder at the root that the client resolved, before it returns facts or writes a mark.
+A saved folder found there is compared with its stored mark, and an Add writes no mark into it.
+The server compares the facts of every inspection and every Add with the saved attachment at the resolved path.
+An unanswered call refuses the look as not readable, although the command arrived on the stream.
+An Add through any spelling of a folder that the server holds without a mark is refused as a changed folder, which follows the owner's decision of 2026-12-05 that no folder takes a mark after it was attached.
+What must hold: a look whose call cannot be answered is not refused as an unreadable folder, or the call goes away with the mark under issue 2033.
+Where: `FindAttachedFolder` in `src/client/internal/link/calls.go` and in `src/server/internal/link/unary.go`; `Inspect` in `src/client/internal/folders/inspect.go`; `startFolderOperation` in `src/server/internal/projects/operations.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 as obsolete, at the merge of the removal of the attachment mark (issue 2033) into the trial branch, in the merge commit `0b1fd674`. The link call `FindAttachedFolder` is removed from the link contract, the client and the server, so no look waits for it and no unanswered call refuses a look. A look names no saved folder. The server compares the facts of every look and every Add with the folder that it holds at the resolved path, in `savedFolderHolds` and `attachRepository` in `src/server/internal/projects/reports.go`, under the rule of identity of `SharesRoot` in `src/server/internal/foldertarget/target.go`. A saved folder reached through another spelling of its path is accepted when its roots share one with the saved set, and is otherwise refused with "The folder at this path holds another repository." `TestInspectThroughAnotherSpellingComparesTheSavedFolder` in `src/server/internal/projects/folder_identity_test.go` covers this. `src/contracts/revision_four_test.go` checks that the link contract declares no `FindAttachedFolder`.
+
 ## 1979. A preview or a label command holds the link loop while its mark is offered
 
 Found on 2026-12-05 by the second review of issue 1718. State: open.
@@ -26333,6 +26347,19 @@ Where: `previewOutcome` and `fileLabelsOutcome` in `src/client/internal/link/run
 It does not block the move.
 
 State: closed on 2026-12-06 as obsolete. The call `AdoptAttachmentMark` that this entry names was removed with the merge of the owner's decisions of 2026-12-05, in the commit `85919a35`, which the merge commit `b5a44f7b` brought into the trial branch. No preview and no label command offers a mark any longer, so no such offer holds the link loop. `src/contracts/revision_four_test.go` checks that the link contract declares no `AdoptAttachmentMark`.
+
+## 1980. External Git metadata can outlive the working folder that it marks
+
+Found on 2026-12-05 by the second review of issue 1718. State: open.
+The attachment mark lies in the Git folder of a checkout.
+A checkout whose Git folder lies outside its working tree is accepted.
+A working folder that is rebuilt from a backup and still points to the original external Git folder has the same root and first commit, and it finds the old mark, so it passes.
+An external Git folder that lies under an ordinary path of another working tree can also be tracked by that other repository, which `gitFolderTrackable` does not see.
+What must hold: the mark proves the working folder as well as the Git folder, and a Git folder that another working tree can track is refused; or such layouts are refused for attachment.
+Where: `gitFolderTrackable` and `checkMark` in `src/client/internal/folders/attachment_mark.go`; `checkoutAssociationAt` in `src/client/internal/folders/checkout.go`; `src/client/internal/folders/reserved.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 as obsolete, at the merge of the removal of the attachment mark (issue 2033) into the trial branch, in the merge commit `0b1fd674`. No mark lies in a Git folder, so no mark can outlive its working folder. `gitFolderTrackable` is removed with the refusal `FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE`, whose value and name are reserved in `src/contracts/proto/lgtm/link/v1/folders.proto`. The owner decided on 2026-12-06 that a folder is identified by its Git information and that protection against a tampered disk or a lying client is not wanted. A working folder rebuilt from a backup that points to the same external Git folder is therefore the same folder by that decision.
 
 ## 1982. The first adoption of an older attachment can accept a clone with the same history
 
@@ -26470,3 +26497,34 @@ Where: `createProbeRepository` and the creations of `TestServerLinkRevisionThree
 It does not block the move.
 
 State: closed on 2026-12-05 as fixed, in the commit `0d42d502`. The three creations of `src/server/servertest/link_v3_test.go` report each new repository with an attachment mark, as the client does when it makes a repository. The mark is 32 lowercase hexadecimal characters from 128 random bits, new for each repository (`fixtureAttachmentMark`). The server's refusal of a new repository without a mark is unchanged, and no assertion was weakened. The seven tests passed once together under PostgreSQL, and the whole package `src/server/servertest` passed once. `TestServerLinkRevisionThreeRepositoryRoot` failed without the change, with the sentence that this entry names.
+
+## 2033. The attachment mark is removed
+
+Found on 2026-12-06 when the owner decided how an attached folder is identified. State: decided by the owner on 2026-12-06, to be built.
+Today the client writes a hidden mark file into the Git folder of each attached checkout, and the server stores the mark with the attachment.
+A start, a look, an Add, the pack of a test run's source, a preview, the labels of files and the other commands for an attached folder check that mark.
+The owner decided on 2026-12-06 that a folder is identified by its Git information instead: its path, its first commit and its remote.
+What must hold: the hidden mark file and every check of it go away, and every command for an attached folder compares the folder's path, first commit and remote with the saved attachment.
+Where: `src/client/internal/folders/attachment_mark.go`; `src/server/internal/foldertarget/target.go`; `FolderTarget` in `src/contracts/proto/lgtm/link/v1/serve.proto`; the link call `FindAttachedFolder`; the column `attachment_mark` of `src/server/internal/projects/migrations/0016_attachment_mark.sql`.
+Issues 1977 and 1980 are about the mark and change or end with this work.
+It does not block the move.
+
+State: closed on 2026-12-06 as built, at the merge of `wt/w7-nomark` into the trial branch, in the merge commit `0b1fd674`. The client writes, reads and checks no mark. A folder is identified by one rule on both sides: the path holds a Git repository, the saved set of root commits and the folder's set share a root when both are known, an empty or unknown saved set takes the folder's roots, and the remote is not compared. The rule lives in `sharesRoot` and `CheckTarget` in `src/client/internal/folders/identity.go`, and in `SharesRoot` and `RecordRoots` in `src/server/internal/foldertarget/target.go`. A refused folder is named with "The folder at this path is gone.", "The folder at this path is not a Git repository." or "The folder at this path holds another repository." Projects migration 18 drops `repository_folders.attachment_mark`, migration 19 adds the root commits of folders and repositories, and migration 20 allows two new reasons of a refused merge. Test runs migration 5 keeps the three folder faults. The link call `FindAttachedFolder`, the mark's fields and the mark's refusals are removed, and their values and names are reserved. The scratch sweep, the archive list, restore and expiry touch only a checkout that a label positively matched, and an archive entry is never overwritten. The fixtures of four server packages were brought to the rule in the commit `eeb1a055`. The client pool, the server pool and every paired check ran on the merged tree.
+
+## 2038. Eight paired checks of the attachment mark fail when run alone
+
+Found on 2026-12-06 on the trial branch at `e8dacafe`, when every paired check ran in its own process. State: repaired with issue 2033.
+Eight checks fail when each runs alone under a disposable PostgreSQL database, because they depend on the attachment mark: `TestBotIdentityG1VerifiedPush`, `TestBotIdentityG2OwnerRefresh`, `TestBotIdentityG3ModeSwitch`, `TestBotIdentityG4OwnerSigning`, `TestBotIdentityG5MachineCredentials`, `TestBotIdentityG6Failures`, `TestSprintFourWaitingReplay` and `TestSprintFourPendingRun`.
+The entry named seven more checks, and the merge of `wt/w9-paired` repairs them.
+In the Agent Client Protocol (ACP) mode, a prompt to an idle agent now reports on its receipt that it began its turn, in `src/client/internal/runner/turn.go`, so `TestSprintSevenNotices` sees the notice to an idle lead read as begun.
+The server now settles a message whose direct prompt was cancelled before its first write as not delivered, in `src/server/internal/agents/settlement.go`.
+`TestSprintFiveConversation` and `TestSprintFivePermission` now expect the receipt of the opening goal once per watch, as the merge of `wt/x6` decided on 2026-12-05.
+`TestOwnerSeesScreenedStartAndTurnDiagnostics`, `TestSprintFiveOutput` and `TestSprintFiveOutputFilter` now expect the lead's whole opening input, which is the goal and then the steps of the first phase.
+`TestSprintFiveHistoryEffects` now waits for the goal's receipt before a lead is ready, and it accepts a start's result that names its start report or the goal's receipt after it (issue 2045).
+At the merge commit of `wt/w9-paired`, six of the seven passed on their first run alone.
+`TestSprintFiveHistoryEffects` failed once there, in its case `LostCancellationTerminal/LostEnd`, with "The fresh cancellation result did not name its terminal evidence.", and it passed on a second run alone.
+What must hold: every paired check passes when it runs alone.
+Where: `src/linktest/`; the attachment mark of issue 2033.
+It does not block the move.
+
+State: closed on 2026-12-06 as fixed, at the merge of the removal of the attachment mark (issue 2033) into the trial branch, in the merge commit `0b1fd674`. The two checks of sprint 4 pass, because an Add no longer asks the machine to mark the folder. The six bot identity checks pass, because their fixture's push now names its folder as the server's queue does, in `src/linktest/bot_identity_test_test.go`. All eight passed in their own processes under a disposable PostgreSQL database in the run of every paired check on the merged tree. The seven checks that the merge of `wt/w9-paired` repaired passed in the same run, `TestSprintFiveHistoryEffects` among them.
