@@ -1129,8 +1129,8 @@ func boardToolDefinitions(str func(string) map[string]any,
 	sprint := str("The identifier of a sprint of your project.")
 	task := str("The identifier of a task of your project.")
 	priority := words("The sprint's priority. Absent for normal.", "low", "normal", "high")
-	complexity := words("How demanding the task is, which chooses the model and effort of its worker: low, medium or high.",
-		"low", "medium", "high")
+	complexity := words("The task's size, which chooses the model and effort of its worker: low, medium or high. "+
+		"Your role text says what each size means.", "low", "medium", "high")
 	taskStates := []string{"queued", "claimed", "review", "blocked", "done", "dropped"}
 	finding := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
 		"properties": map[string]any{
@@ -1142,7 +1142,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 				"its risk score. Under 150 is a minor, 150 to 399 a major, and 400 or more a blocker."},
 			"text": text(384, "The finding."),
 		}}
-	spec := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title", "brief", "kind"},
+	spec := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title", "brief", "kind", "complexity"},
 		"properties": map[string]any{
 			"title": text(256, "The task's title."),
 			"brief": text(16384, "The task's brief. The worker receives it as its first message."),
@@ -1152,7 +1152,6 @@ func boardToolDefinitions(str func(string) map[string]any,
 				"of a claimed task of the same sprint waits."),
 			"depends_on":   list(32, path, "The tasks that must be done first: task identifiers, or #n for the n-th task of this call."),
 			"done_when":    text(4096, "The checks that show the task is done."),
-			"points":       whole(0, 100, "The task's points."),
 			"complexity":   complexity,
 			"plan_section": text(256, "The section of the sprint's plan that the task builds."),
 			"tests_task_id": str("For a build task, the tests task of the same item: a task identifier, or #n for the n-th " +
@@ -1204,7 +1203,6 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"title":         text(256, "The task's new title."),
 			"brief":         text(16384, "The task's new brief."),
 			"done_when":     text(4096, "The task's new checks."),
-			"points":        whole(0, 100, "The task's new points."),
 			"complexity":    complexity,
 			"plan_section":  text(256, "The section of the plan that the task builds."),
 			"files":         list(64, path, "The files that the task may edit. It replaces the whole list."),
@@ -1217,7 +1215,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"task_id":   task,
 			"worker_id": str("The identifier of one of your workers."),
 		}, "task_id", "worker_id")},
-		{"list_tasks", object("List up to 128 tasks of your project with their label, title, kind, state, holder and points. "+
+		{"list_tasks", object("List up to 128 tasks of your project with their label, title, kind, state, holder and size. "+
 			"more says that more tasks exist.", map[string]any{
 			"sprint_id": str("A sprint whose tasks to list. Absent for every sprint."),
 			"states": list(6, map[string]any{"type": "string", "enum": taskStates},

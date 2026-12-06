@@ -163,6 +163,13 @@ const (
 
 func newOverridesFixture(t *testing.T, schema string) *overridesFixture {
 	t.Helper()
+	return newUpgradedOverridesFixture(t, schema, "", nil)
+}
+
+// newUpgradedOverridesFixture is newOverridesFixture on a database that holds the rows that old
+// stores while the schema is at the migration before the file named from, then migrates.
+func newUpgradedOverridesFixture(t *testing.T, schema, from string, old func(context.Context, *store.Tx) error) *overridesFixture {
+	t.Helper()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, schema), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")
@@ -177,6 +184,14 @@ INSERT INTO repository_folders VALUES ('f1', '`+repoOne+`', 'machine-1', '`+chec
 		return err
 	}); err != nil {
 		t.Fatalf("The stand-in tables could not be made: %v", err)
+	}
+	if old != nil {
+		if err := db.Migrate(t.Context(), migrationsBefore(t, from)); err != nil {
+			t.Fatalf("The schema could not migrate to before %s: %v", from, err)
+		}
+		if err := db.Write(t.Context(), old); err != nil {
+			t.Fatalf("The old rows could not be stored: %v", err)
+		}
 	}
 	if err := db.Migrate(t.Context(), workflow.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)

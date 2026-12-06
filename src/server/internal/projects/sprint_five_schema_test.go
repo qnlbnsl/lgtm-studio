@@ -28,14 +28,15 @@ func TestSprintFiveProjectSchema(t *testing.T) {
 				t.Fatalf("Projects manifest application %d failed.", run)
 			}
 			if version := storetest.Scalar[int](t, observer,
-				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 20 {
+				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 21 {
 				// Sprint 6 adds the table of folder holds as migration 3, stage 1 the kinds of a project as 4 and the plan as 7,
 				// stage 2 the read-only folders of a project as 9 and the lead settings of sprint I as 10, and the
 				// settings of a project of sprint B as 11, the GitHub delivery of a merge review as 12, removed machine names as 13, and removed repositories as 14.
 				// Migration 15 assigns the permanent repository letters and project codes, migration 16 adds the attachment mark of a folder, and migration 17 gives a repository's internal project the code ZZZ.
 				// Migration 18 removes the attachment mark again, and migration 19 adds the root commits of a
 				// folder and a repository (issue 2033), and migration 20 allows the merge refusals of that rule.
-				t.Errorf("Projects manifest application %d recorded version %d, want 20.", run, version)
+				// Migration 21 drops a lead's cap of points (issue 1635).
+				t.Errorf("Projects manifest application %d recorded version %d, want 21.", run, version)
 			}
 			if !storetest.Scalar[bool](t, observer, "SELECT to_regclass('projects') IS NOT NULL") {
 				t.Errorf("Projects manifest application %d left the projects table absent.", run)

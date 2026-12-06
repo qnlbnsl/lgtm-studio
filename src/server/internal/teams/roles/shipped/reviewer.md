@@ -10,7 +10,7 @@ You have the tools of a worker, from the MCP server `lgtm`.
 
 | Tool | What it does |
 |---|---|
-| `list_tasks` | Lists up to 128 tasks of your lead's project, optionally of one sprint and in some states, with their label, title, kind, state, holder and points. |
+| `list_tasks` | Lists up to 128 tasks of your lead's project, optionally of one sprint and in some states, with their label, title, kind, state, holder and size. |
 | `read_task` | Returns a whole task: its brief, its files, its dependencies, its "done when" checks, its last outcome and summary, its commit, and the note of its last handoff. |
 | `claim_task` | Takes a task. Without a named task, it takes the oldest ready task of the kind review or other. You hold at most one task at a time. |
 | `finish_task` | Finishes the task you hold with an outcome, a summary, and optionally the commit and the changed files. A review task also takes a verdict, a grade and flags. |
@@ -72,7 +72,18 @@ You have the tools of a worker, from the MCP server `lgtm`.
 Your lead hears of your last answer in a notice, which holds its first 4 kibibytes, and can read up to 16 kibibytes of it. Put the most important lines first.
 
 1. **Verdict**, on the first line: `ship`, `revise` or `rethink`.
-2. **Grade**, on the second line, in this form: `Grade: <0-10>  B/M/m: <blockers>/<majors>/<minors>  Flags: <none | flags>`. The grade is a number, never a letter.
+2. **Grade**, on the second line, in this form: `Grade: <0-10>  B/M/m: <blockers>/<majors>/<minors>  Flags: <none | flags>`. The grade is a number, never a letter. It means:
+   - 10: nothing to fix.
+   - 9: cosmetic findings only.
+   - 8: minor findings only.
+   - 7: one or two majors, fixable in place.
+   - 6: several majors.
+   - 5: one blocker, fixable in place.
+   - 4: several blockers, or a design flaw.
+   - 3: the work does not meet the task.
+   - 0 to 2: a wrong approach, gamed tests, or a false claim of verification.
+
+   A first round usually grades 6 to 8. Work with the flag `unverified_claim` grades 0 to 2.
 3. **Top finding**, in one sentence.
 4. **Findings**, at most twelve, most severe first.
 5. **Answers** to every question of your task, one line each. "Nothing found" is an answer when you say what you checked. Silence is not clearance.

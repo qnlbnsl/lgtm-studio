@@ -45,8 +45,8 @@ VALUES ($1, $2, $3, 1, 'Sprint', 'Build', 1, 'build', 1, 1, '{}', '', $4, 1)`, s
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO tasks
-(id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, points, complexity, state, holder_agent_id, added_by_owner)
-VALUES ($1, $2, $3, 1, 'Build', 'Build it.', $4, '{}', '{}', '', 1, 1, 'claimed', $5, false)`,
+(id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, complexity, state, holder_agent_id, added_by_owner)
+VALUES ($1, $2, $3, 1, 'Build', 'Build it.', $4, '{}', '{}', '', 1, 'claimed', $5, false)`,
 			taskID, f.project, sprintID, int32(linkv1.TaskKind_TASK_KIND_BUILD), workerID)
 		return err
 	})

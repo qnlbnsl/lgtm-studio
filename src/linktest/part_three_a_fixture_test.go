@@ -193,7 +193,7 @@ func partThreeAStartOnTask(taskID string) map[string]any {
 // empty.
 func partThreeATask(title, kind string, files []string, dependsOn ...string) map[string]any {
 	task := map[string]any{"title": title, "brief": "Build the " + strings.ToLower(title) + ".", "kind": kind,
-		"files": files, "done_when": "The " + strings.ToLower(title) + " checks pass.", "points": 3, "complexity": "medium"}
+		"files": files, "done_when": "The " + strings.ToLower(title) + " checks pass.", "complexity": "medium"}
 	if len(dependsOn) > 0 {
 		task["depends_on"] = dependsOn
 	}

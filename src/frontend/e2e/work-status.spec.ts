@@ -77,7 +77,7 @@ type SprintInit = MessageInitShape<typeof SprintSchema>;
 const building: SprintInit = {
   id: 'st-sprint-1', projectId: project.id, number: 1, label: '1', name: 'Phases on the Status view', goal: 'Show the phases.',
   phaseId: 'build', lane: SprintLane.IN_PROGRESS, priority: SprintPriority.NORMAL, rank: 1n, teamId: 'st-team-1', statements: [1],
-  taskCounts: { claimed: 1, done: 2 }, pointsTotal: 8, pointsDone: 5,
+  taskCounts: { claimed: 1, done: 2 },
   outputs: [{ phaseId: 'plan', text: 'Three tasks are planned.', at: timestampFromMs(now - 2 * hour) }],
   createdAt: timestampFromMs(now - 3 * hour), phaseEnteredAt: timestampFromMs(now - 2 * hour),
   nextMoves: [
@@ -88,7 +88,7 @@ const building: SprintInit = {
 const fixing: SprintInit = {
   id: 'st-sprint-2', projectId: project.id, number: 2, label: '2', name: 'Banner wording', goal: 'Fix the banner.',
   phaseId: 'handover', lane: SprintLane.REVIEW, priority: SprintPriority.HIGH, rank: 2n, teamId: 'st-team-0', statements: [2],
-  fix: true, fixReason: 'The banner said Offline too early.', taskCounts: { done: 1 }, pointsTotal: 2, pointsDone: 2,
+  fix: true, fixReason: 'The banner said Offline too early.', taskCounts: { done: 1 },
   outputs: [{ phaseId: 'review', text: 'The review is closed.', url: 'https://example.com/pull/7', at: timestampFromMs(now - 20 * minute) }],
   createdAt: timestampFromMs(now - 2 * hour), phaseEnteredAt: timestampFromMs(now - 20 * minute),
   nextMoves: [
@@ -105,11 +105,11 @@ const finished: SprintInit = {
 type TaskInit = MessageInitShape<typeof TaskSchema>;
 const finishedAt = (ms: number) => [{ at: timestampFromMs(now - ms), kind: TaskEventKind.FINISHED, outcome: TaskOutcome.COMPLETE }];
 const tasks: TaskInit[] = [
-  { id: 'st-task-1', projectId: project.id, sprintId: building.id, number: 1, label: '1.1', title: 'Draw the strip', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, points: 3, history: finishedAt(hour) },
-  { id: 'st-task-2', projectId: project.id, sprintId: building.id, number: 2, label: '1.2', title: 'Name the gates', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, points: 2, history: finishedAt(2 * day) },
-  { id: 'st-task-3', projectId: project.id, sprintId: building.id, number: 3, label: '1.3', title: 'Show the agents', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.CLAIMED, points: 3, holderAgentId: builder.id },
-  { id: 'st-task-4', projectId: project.id, sprintId: fixing.id, number: 1, label: '2.1', title: 'Reword the banner', kind: TaskKind.BUILD, complexity: WorkerComplexity.LOW, state: TaskState.DONE, points: 2, history: finishedAt(30 * minute) },
-  { id: 'st-task-5', projectId: project.id, sprintId: finished.id, number: 1, label: '3.1', title: 'Old task', kind: TaskKind.OTHER, complexity: WorkerComplexity.LOW, state: TaskState.DONE, points: 1, history: finishedAt(4 * day) },
+  { id: 'st-task-1', projectId: project.id, sprintId: building.id, number: 1, label: '1.1', title: 'Draw the strip', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, history: finishedAt(hour) },
+  { id: 'st-task-2', projectId: project.id, sprintId: building.id, number: 2, label: '1.2', title: 'Name the gates', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, history: finishedAt(2 * day) },
+  { id: 'st-task-3', projectId: project.id, sprintId: building.id, number: 3, label: '1.3', title: 'Show the agents', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.CLAIMED, holderAgentId: builder.id },
+  { id: 'st-task-4', projectId: project.id, sprintId: fixing.id, number: 1, label: '2.1', title: 'Reword the banner', kind: TaskKind.BUILD, complexity: WorkerComplexity.LOW, state: TaskState.DONE, history: finishedAt(30 * minute) },
+  { id: 'st-task-5', projectId: project.id, sprintId: finished.id, number: 1, label: '3.1', title: 'Old task', kind: TaskKind.OTHER, complexity: WorkerComplexity.LOW, state: TaskState.DONE, history: finishedAt(4 * day) },
 ];
 
 type TeamInit = MessageInitShape<typeof TeamSchema>;

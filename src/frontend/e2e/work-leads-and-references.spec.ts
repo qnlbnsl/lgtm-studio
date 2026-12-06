@@ -69,8 +69,8 @@ const sprint: MessageInitShape<typeof SprintSchema> = {
   taskCounts: { claimed: 1, queued: 1 }, createdAt: timestampFromMs(now - 3 * hour), phaseEnteredAt: timestampFromMs(now - 2 * hour),
 };
 const tasks: MessageInitShape<typeof TaskSchema>[] = [
-  { id: 'tl-task-1', projectId: project.id, sprintId: sprint.id, number: 1, label: '1.1', title: 'Start the team lead', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.CLAIMED, points: 2, holderAgentId: teamBuilder.id },
-  { id: 'tl-task-2', projectId: project.id, sprintId: sprint.id, number: 2, label: '1.2', title: 'Name the tasks in a message', kind: TaskKind.BUILD, complexity: WorkerComplexity.LOW, state: TaskState.QUEUED, points: 1 },
+  { id: 'tl-task-1', projectId: project.id, sprintId: sprint.id, number: 1, label: '1.1', title: 'Start the team lead', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.CLAIMED, holderAgentId: teamBuilder.id },
+  { id: 'tl-task-2', projectId: project.id, sprintId: sprint.id, number: 2, label: '1.2', title: 'Name the tasks in a message', kind: TaskKind.BUILD, complexity: WorkerComplexity.LOW, state: TaskState.QUEUED },
 ];
 const teams: MessageInitShape<typeof TeamSchema>[] = [
   { id: 'tl-team-0', projectId: project.id, name: project.name, leadAgentId: lead.id, createdAt: timestampFromMs(now - 3 * hour) },

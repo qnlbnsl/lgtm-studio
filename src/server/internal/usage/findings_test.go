@@ -81,9 +81,9 @@ INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, points, complexity,
+INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, complexity,
     state, outcome, added_by_owner, series_id, round, completed_by_agent_id)
-VALUES ($1, $2, $3, 1, 'Review', 'Review the plan.', 3, '{}', '{}', '', 1, 1, 'done', 1, false, $4, 1, $5)`,
+VALUES ($1, $2, $3, 1, 'Review', 'Review the plan.', 3, '{}', '{}', '', 1, 'done', 1, false, $4, 1, $5)`,
 			task, project.project, s.sprint, s.id, s.reviewer)
 		if err != nil {
 			return err

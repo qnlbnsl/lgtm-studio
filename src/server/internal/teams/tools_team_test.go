@@ -128,15 +128,15 @@ func TestTeamLeadTools(t *testing.T) {
 	// The team lead works on its own sprint only, and the project lead's own tools are refused.
 	refused(teamLead, &linkv1.PlanSprintRequest{Name: "Three", Goal: "Another goal."}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)
 	refused(teamLead, &linkv1.AddTasksRequest{SprintId: two, Tasks: []*linkv1.TaskSpec{
-		{Title: "Printer", Brief: "Write the printer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD},
+		{Title: "Printer", Brief: "Write the printer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
 	}}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)
 	refused(teamLead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{{Text: "A parser exists."}}},
 		linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)
 	refused(teamLead, &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD, Harness: "claude", Task: "Lead.",
 		SprintId: proto.String(two)}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)
 	own := mustCall(teamLead, &linkv1.AddTasksRequest{SprintId: one, Tasks: []*linkv1.TaskSpec{
-		{Title: "Lexer", Brief: "Write the lexer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Files: []string{"lexer.go"}},
-		{Title: "Parser", Brief: "Write the parser.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Files: []string{"parser.go"}},
+		{Title: "Lexer", Brief: "Write the lexer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, Files: []string{"lexer.go"}},
+		{Title: "Parser", Brief: "Write the parser.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, Files: []string{"parser.go"}},
 	}}).GetAddTasks().GetTasks()
 	told = nil
 	mustCall(teamLead, &linkv1.MoveSprintRequest{SprintId: one, ToPhaseId: "build"})
@@ -151,7 +151,7 @@ func TestTeamLeadTools(t *testing.T) {
 
 	// The project lead's workers take the tasks of the project lead's sprints only.
 	printer := mustCall(testLead, &linkv1.AddTasksRequest{SprintId: two, Tasks: []*linkv1.TaskSpec{
-		{Title: "Printer", Brief: "Write the printer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Files: []string{"printer.go"}},
+		{Title: "Printer", Brief: "Write the printer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, Files: []string{"printer.go"}},
 	}}).GetAddTasks().GetTasks()
 	refused(teamLead, &linkv1.UpdateTaskRequest{TaskId: printer[0].GetTaskId(), Title: proto.String("Pretty printer")},
 		linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD)

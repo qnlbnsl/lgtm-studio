@@ -242,20 +242,6 @@ export declare type Sprint = Message<"lgtm.v1.Sprint"> & {
   taskCounts?: TaskCounts | undefined;
 
   /**
-   * The points of every task that is not dropped.
-   *
-   * @generated from field: uint32 points_total = 17;
-   */
-  pointsTotal: number;
-
-  /**
-   * The points of the tasks that are done.
-   *
-   * @generated from field: uint32 points_done = 18;
-   */
-  pointsDone: number;
-
-  /**
    * The server time at which the sprint was planned.
    *
    * @generated from field: google.protobuf.Timestamp created_at = 19;
@@ -665,14 +651,7 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
   doneWhen: string;
 
   /**
-   * The task's points.
-   *
-   * @generated from field: uint32 points = 12;
-   */
-  points: number;
-
-  /**
-   * How demanding the task is.
+   * The task's size: low, medium or high.
    *
    * @generated from field: lgtm.v1.WorkerComplexity complexity = 13;
    */
@@ -1815,14 +1794,7 @@ export declare type TaskSpec = Message<"lgtm.v1.TaskSpec"> & {
   doneWhen: string;
 
   /**
-   * The task's points, at most 100.
-   *
-   * @generated from field: uint32 points = 7;
-   */
-  points: number;
-
-  /**
-   * How demanding the task is.
+   * The task's size: low, medium or high. It is required.
    *
    * @generated from field: lgtm.v1.WorkerComplexity complexity = 8;
    */
@@ -2211,13 +2183,6 @@ export declare type WorkflowSettings = Message<"lgtm.v1.WorkflowSettings"> & {
    * @generated from field: bool tests_first = 5;
    */
   testsFirst: boolean;
-
-  /**
-   * The cap of a team's claimed points. Zero for no cap.
-   *
-   * @generated from field: uint32 lead_cap_points = 6;
-   */
-  leadCapPoints: number;
 
   /**
    * The points in one round at which a statement is stuck.
@@ -4110,7 +4075,7 @@ export enum SprintLane {
 export declare const SprintLaneSchema: GenEnum<SprintLane>;
 
 /**
- * WorkerComplexity is how demanding a task is.
+ * WorkerComplexity is how demanding a task is. It is the size of a task.
  *
  * @generated from enum lgtm.v1.WorkerComplexity
  */
@@ -4121,21 +4086,21 @@ export enum WorkerComplexity {
   UNSPECIFIED = 0,
 
   /**
-   * A small, mechanical task.
+   * One file or a mechanical change, with a clear check and no design choice.
    *
    * @generated from enum value: WORKER_COMPLEXITY_LOW = 1;
    */
   LOW = 1,
 
   /**
-   * An ordinary task.
+   * A few files that follow an existing pattern, with a known approach.
    *
    * @generated from enum value: WORKER_COMPLEXITY_MEDIUM = 2;
    */
   MEDIUM = 2,
 
   /**
-   * A hard task to do.
+   * Many files, a boundary between parts, an unknown cause, a new design, or a risky subject.
    *
    * @generated from enum value: WORKER_COMPLEXITY_HIGH = 3;
    */

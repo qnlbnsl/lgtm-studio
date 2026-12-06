@@ -3,6 +3,7 @@
 This document is a design.
 It is part 9 of stage 2 of the work after the move, in `.plans/epics/go-rewrite/epic.md`, "The work after the move".
 It was written on 2026-12-02 against the code at commit `1d6ac963`, after the five parts of stage 1 were built, and it was not reviewed.
+The owner decided on 2026-12-06 (issue 1635) that work is sized low, medium or high by a task's complexity, that a task has no points and a lead has no cap of points, and that the reviewer's role holds the table of what a grade means; where this document describes points of a task or a cap, it records what was true before that decision.
 The part makes real, on the Go server, the screens that the website already shows with sample data: Files, Git, the terminals, Actions, the workflow editor, the Design view, the settings of the service and of a project, the notifications and the first run.
 
 It builds on the designs of stage 1 in `docs/specs/2026-12-01-*-design.md` and on the designs of parts 6 and 8 in `docs/specs/2026-12-02-*-design.md`.

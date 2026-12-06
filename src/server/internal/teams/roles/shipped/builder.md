@@ -9,7 +9,7 @@ You have the tools of a worker, from the MCP server `lgtm`.
 
 | Tool | What it does |
 |---|---|
-| `list_tasks` | Lists up to 128 tasks of your lead's project, optionally of one sprint and in some states, with their label, title, kind, state, holder and points. |
+| `list_tasks` | Lists up to 128 tasks of your lead's project, optionally of one sprint and in some states, with their label, title, kind, state, holder and size. |
 | `read_task` | Returns a whole task: its brief, its files, its dependencies, its "done when" checks, its last outcome and summary, its commit, and the note of its last handoff. |
 | `claim_task` | Takes a task. Without a named task, it takes the oldest ready task of the kind build or other. You hold at most one task at a time. |
 | `finish_task` | Finishes the task you hold with an outcome, a summary, and optionally the commit and the changed files. |

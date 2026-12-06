@@ -66,8 +66,8 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE id = 'folder' AND repository
 SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'repository_folders' AND column_name = 'attachment_mark')`) {
 		t.Fatal("The migration kept the column of the attachment mark.")
 	}
-	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 20 {
-		t.Fatalf("The upgraded database records Projects version %d, want 20.", got)
+	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 21 {
+		t.Fatalf("The upgraded database records Projects version %d, want 21.", got)
 	}
 	got := storetest.Scalar[[]string](t, observer, `
 SELECT ARRAY(SELECT id || '=' || array_to_string(root_commits, ',') FROM repository_folders ORDER BY id)

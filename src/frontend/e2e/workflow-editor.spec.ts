@@ -40,7 +40,7 @@ const shipped = {
     { fromPhaseId: 'build', toPhaseId: 'done', by: MoveActor.LEAD, gate: 'tasks_done', label: 'All teams merged' },
   ],
   settings: { tests: true, agentReview: true, planReview: true, reviewVendor: ReviewVendorRule.OTHER_PREFERRED, testsFirst: true,
-    leadCapPoints: 0, stuckPoints: 12, stuckSharePercent: 30, stuckRounds: 3, fullRounds: 3, approvalFromRound: 5 },
+    stuckPoints: 12, stuckSharePercent: 30, stuckRounds: 3, fullRounds: 3, approvalFromRound: 5 },
 };
 // The mock's values of the stall watch.
 const stall = { on: true, workerMinutes: 10, leadMinutes: 20, assignedMinutes: 5, wakeOnce: true, replaceAfter: 3, usageWaitMinutes: 5, usageTries: 12, crashRestarts: 1, teamIdleMinutes: 60 };

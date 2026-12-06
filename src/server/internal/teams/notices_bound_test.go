@@ -79,7 +79,7 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 			for i := first; i < first+16; i++ {
 				title := fmt.Sprintf("Task %03d ", i+1)
 				title += strings.Repeat("t", 256-len(title))
-				specs = append(specs, &linkv1.TaskSpec{Title: title, Brief: "Do it.", Kind: linkv1.TaskKind_TASK_KIND_BUILD})
+				specs = append(specs, &linkv1.TaskSpec{Title: title, Brief: "Do it.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM})
 			}
 			added, err := work.AddTasks(ctx, tx, "lead-1", &linkv1.AddTasksRequest{SprintId: sprint.GetSprintId(), Tasks: specs})
 			if err != nil {

@@ -120,7 +120,7 @@ function fixture() {
       controlledAgentWatch(method).register(router);
     }
     router.rpc(WorkService.method.getWorkflow, () => ({
-      workflow: { version: 1, name: 'Build loop', settings: { agentReview: true, fullRounds: 3, stuckPoints: 9, leadCapPoints: 0 } },
+      workflow: { version: 1, name: 'Build loop', settings: { agentReview: true, fullRounds: 3, stuckPoints: 9 } },
     }));
 
     router.service(SettingsService, {
@@ -382,6 +382,9 @@ settingsTest('a project’s Workflow page sets review and merging over the workf
   const review = page.getByRole('switch', { name: 'Agent review', ...exact });
   await expect(review, 'The workflow’s value shows while the project sets none.').toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('.wf-step').first()).toContainText('3');
+  // A lead has no cap of points since the owner's decision of 2026-12-06 (issue 1635).
+  await expect(page.getByRole('spinbutton')).toHaveCount(0);
+  await expect(page.locator('.page')).not.toContainText('cap of points');
   await review.click();
   await expect(review).toHaveAttribute('aria-checked', 'false');
   await page.getByRole('button', { name: 'One round more', ...exact }).click();

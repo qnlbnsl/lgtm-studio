@@ -269,7 +269,7 @@ const INFO: Record<string, PhaseInfo> = {
       // The mockups are made from the agreed end result, in 2 Design and teams (issue 1545).
       p.hasMocks && { icon: 'frame', label: 'Design', sub: 'Screens drawn by the Design team', to: `/p/${p.id}/design` },
       { icon: 'test-tube-diagonal', label: 'Full-run report for the starting commit', sub: w.runs.length ? 'Kept with the runs in Actions' : 'No run', to: `/p/${p.id}/actions` },
-      { icon: 'kanban', label: tx('workflow.stage_checklist.sprints', { count: sp.length }), sub: 'Sized in points and ordered by what depends on what', to: `/p/${p.id}/board` },
+      { icon: 'kanban', label: tx('workflow.stage_checklist.sprints', { count: sp.length }), sub: 'Sized low, medium or high and ordered by what depends on what', to: `/p/${p.id}/board` },
       { icon: 'users', label: tx('workflow.stage_checklist.teams', { count: tm.length }), sub: tm.map(teamName).join(', ') || tx('workflow.stage_checklist.no_teams'), to: `/p/${p.id}/status` },
       { icon: 'route', label: 'User-flow tests', sub: 'Written before any code' }]; } },
   plan: { ran: [tx('workflow.ran.planning_lead'), tx('workflow.ran.planners'), tx('workflow.ran.reviewer')], yours: tx('workflow.info.answer_a_planning_question_settle_a'), ends: tx('workflow.info.ends_when_each_plan_review_is'),

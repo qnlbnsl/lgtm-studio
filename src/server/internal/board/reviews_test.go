@@ -2,13 +2,13 @@ package board
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -26,7 +26,12 @@ var (
 // reviewFixture adds a reviewer, a builder of project p2's lead, and the branch of each worker. The
 // builder of p1 runs on Claude Code and the test writer and the reviewer on Codex.
 func newReviewFixture(t *testing.T) *fixture {
-	f := newFixture(t)
+	return newReviewFixtureAt(t, workflow.Migrations(), Migrations())
+}
+
+// newReviewFixtureAt is newReviewFixture with the schema at the given migrations.
+func newReviewFixtureAt(t *testing.T, migrations ...store.Migrations) *fixture {
+	f := newFixtureAt(t, migrations...)
 	f.write("The review agents could not be added", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
 ALTER TABLE agents ADD COLUMN branch text;
@@ -65,7 +70,7 @@ func TestReviews(t *testing.T) {
 	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Reviews")
 	tests := &linkv1.TaskSpec{Title: "the tests", Brief: "Write the tests of the store.", Kind: linkv1.TaskKind_TASK_KIND_TESTS,
-		Files: []string{"store_test.go"}, DoneWhen: "Each test fails on its assertion.", Points: 2,
+		Files: []string{"store_test.go"}, DoneWhen: "Each test fails on its assertion.",
 		Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH}
 	storeTask := build("the store", []string{"store.go"})
 	storeTask.TestsTaskId = proto.String("#1")
@@ -219,52 +224,78 @@ func TestReviews(t *testing.T) {
 	}
 }
 
-// The cap of points: with a cap in the workflow, a claim or an assignment that would put the team's
-// claimed points above it is refused. Without agent review, a complete task is done at once.
-func TestPointsCapAndNoReview(t *testing.T) {
-	f := newReviewFixture(t)
-	capped := proto.CloneOf(workflow.Shipped().Workflow)
-	capped.Settings.LeadCapPoints = 5
-	capped.Settings.AgentReview = false
-	body, err := protojson.Marshal(capped)
-	if err != nil {
-		t.Fatal(err)
-	}
-	folder := t.TempDir()
-	file, _ := workflow.RepositoryFile("r2")
-	if err := os.MkdirAll(filepath.Join(folder, filepath.Dir(file)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(folder, file), body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	f.board.workflows = workflow.NewService(f.db, workflow.New(folder, nil))
-
+// TestNoCapAndNoReview upgrades a sprint that had a lead's cap of points (the owner's decision of
+// 2026-12-06, issue 1635, review finding 6). Before the upgrade the sprint kept the shipped workflow
+// of revision 04a905fa with a cap of 5 points and no agent review, and its three tasks had 3 points
+// each: the old check refused a second task to the team, because 6 points are above the cap. After
+// the Workflow and Board migrations of this change, the team's workers claim the first and the
+// second task, the lead assigns the third, and a complete task is done without a review.
+func TestNoCapAndNoReview(t *testing.T) {
+	f := newReviewFixtureAt(t, migrationsBefore(t, workflow.Migrations(), "0004_"), migrationsBefore(t, Migrations(), "0011_"))
+	f.write("The third worker of the team could not be added", func(ctx context.Context, tx *store.Tx) error {
+		// Before the upgrade a task had points. The column's default stands in for them while the
+		// code of this change adds the tasks, and the update below gives each its 3 points.
+		_, err := tx.Exec(ctx, `
+INSERT INTO agents VALUES ('builder-5', 'p2', 'm1', 'Builder 3', 'builder', 'lead-2', 'claude', 'opus', 'high', 'idle', NULL);
+ALTER TABLE tasks ALTER COLUMN points SET DEFAULT 0`)
+		return err
+	})
 	sprint := f.plan("lead-2", "Capped")
 	refs := must(f, "add_tasks", func(ctx context.Context, tx *store.Tx) (*linkv1.AddTasksResult, error) {
 		return f.board.AddTasks(ctx, tx, "lead-2", &linkv1.AddTasksRequest{SprintId: sprint.GetSprintId(), Tasks: []*linkv1.TaskSpec{
-			build("x", []string{"x.go"}), build("y", []string{"y.go"}),
+			build("x", []string{"x.go"}), build("y", []string{"y.go"}), build("z", []string{"z.go"}),
 		}})
 	}).GetTasks()
+
+	old, err := os.ReadFile("../workflow/testdata/build-loop-04a905fa.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]any
+	if err := json.Unmarshal(old, &file); err != nil {
+		t.Fatal(err)
+	}
+	settings := file["settings"].(map[string]any)
+	settings["lead_cap_points"], settings["agent_review"] = 5, false
+	capped, err := json.MarshalIndent(file, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(capped)
+	f.write("The sprint could not keep the capped workflow", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO workflow_copies (sha256, body) VALUES ($1, $2)", sum[:], capped); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET workflow_sha256 = $2 WHERE id = $1", sprint.GetSprintId(), sum[:]); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE tasks SET points = 3 WHERE sprint_id = $1", sprint.GetSprintId())
+		return err
+	})
+	if err := f.db.Migrate(t.Context(), workflow.Migrations(), Migrations()); err != nil {
+		t.Fatalf("The schema could not migrate: %v", err)
+	}
+
 	if _, err := f.claim("builder-3", proto.String(refs[0].GetTaskId())); err != nil {
-		t.Fatalf("A claim within the cap was refused: %v", err)
+		t.Fatalf("The first claim of the team was refused: %v", err)
 	}
-	if _, err := f.claim("builder-4", nil); !refusedAs(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_POINTS_CAP) {
-		t.Errorf("A claim above the cap returned %v, want points cap.", err)
+	if _, err := f.claim("builder-4", proto.String(refs[1].GetTaskId())); err != nil {
+		t.Fatalf("The second claim of the team, above the old cap, was refused: %v", err)
 	}
-	refused(f, "An assignment above the cap", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_POINTS_CAP,
-		func(ctx context.Context, tx *store.Tx) (Assigned, error) {
-			return f.board.AssignTask(ctx, tx, "lead-2", &linkv1.AssignTaskRequest{TaskId: refs[1].GetTaskId(), WorkerId: "builder-4"})
-		})
+	must(f, "The assignment of a third task to the same team", func(ctx context.Context, tx *store.Tx) (Assigned, error) {
+		return f.board.AssignTask(ctx, tx, "lead-2", &linkv1.AssignTaskRequest{TaskId: refs[2].GetTaskId(), WorkerId: "builder-5"})
+	})
+	for i, holder := range []string{"builder-3", "builder-4", "builder-5"} {
+		if got := f.task(refs[i].GetTaskId()); got.GetState() != webv1.TaskState_TASK_STATE_CLAIMED || got.GetHolderAgentId() != holder {
+			t.Fatalf("Task %d is %v held by %q, want claimed by %s.", i+1, got.GetState(), got.GetHolderAgentId(), holder)
+		}
+	}
 	if got := f.finish("builder-3", &linkv1.FinishTaskRequest{TaskId: refs[0].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
 		Summary: "Done."}); got.GetState() != linkv1.TaskState_TASK_STATE_DONE {
 		t.Fatalf("Without agent review a complete task is %v, want done.", got.GetState())
 	}
 	if got := f.task(refs[0].GetTaskId()); len(got.GetReviewTaskIds()) != 0 {
 		t.Fatalf("Without agent review the task has the reviews %v.", got.GetReviewTaskIds())
-	}
-	if _, err := f.claim("builder-4", nil); err != nil {
-		t.Fatalf("A claim within the cap was refused after the first task was done: %v", err)
 	}
 }
 

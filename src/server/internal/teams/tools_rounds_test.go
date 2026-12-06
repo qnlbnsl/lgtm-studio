@@ -66,8 +66,8 @@ INSERT INTO agents VALUES ($1, 'p1', $2, 'Reviewer 1', 'reviewer', $3, 'codex', 
 	}
 
 	added := mustSend(testLead, boardCall(testLead, "", &linkv1.AddTasksRequest{SprintId: sprintID, Tasks: []*linkv1.TaskSpec{
-		{Title: "Lens of the data", Brief: "Review the plan's data.", Kind: linkv1.TaskKind_TASK_KIND_REVIEW},
-		{Title: "Other work", Brief: "Not a review.", Kind: linkv1.TaskKind_TASK_KIND_OTHER},
+		{Title: "Lens of the data", Brief: "Review the plan's data.", Kind: linkv1.TaskKind_TASK_KIND_REVIEW, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
+		{Title: "Other work", Brief: "Not a review.", Kind: linkv1.TaskKind_TASK_KIND_OTHER, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
 	}})).GetAddTasks().GetTasks()
 	mustSend(reviewer, boardCall(reviewer, "", &linkv1.ClaimTaskRequest{TaskId: &added[0].TaskId}))
 	finish := &linkv1.FinishTaskRequest{TaskId: added[0].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,

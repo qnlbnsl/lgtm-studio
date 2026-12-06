@@ -865,16 +865,16 @@ func (SprintLane) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_work_proto_rawDescGZIP(), []int{13}
 }
 
-// WorkerComplexity is how demanding a task is.
+// WorkerComplexity is how demanding a task is. It is the size of a task.
 type WorkerComplexity int32
 
 const (
 	WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED WorkerComplexity = 0
-	// A small, mechanical task.
+	// One file or a mechanical change, with a clear check and no design choice.
 	WorkerComplexity_WORKER_COMPLEXITY_LOW WorkerComplexity = 1
-	// An ordinary task.
+	// A few files that follow an existing pattern, with a known approach.
 	WorkerComplexity_WORKER_COMPLEXITY_MEDIUM WorkerComplexity = 2
-	// A hard task to do.
+	// Many files, a boundary between parts, an unknown cause, a new design, or a risky subject.
 	WorkerComplexity_WORKER_COMPLEXITY_HIGH WorkerComplexity = 3
 )
 
@@ -1542,10 +1542,6 @@ type Sprint struct {
 	Outputs []*PhaseOutput `protobuf:"bytes,15,rep,name=outputs,proto3" json:"outputs,omitempty"`
 	// The counts of the sprint's tasks by state.
 	TaskCounts *TaskCounts `protobuf:"bytes,16,opt,name=task_counts,json=taskCounts,proto3" json:"task_counts,omitempty"`
-	// The points of every task that is not dropped.
-	PointsTotal uint32 `protobuf:"varint,17,opt,name=points_total,json=pointsTotal,proto3" json:"points_total,omitempty"`
-	// The points of the tasks that are done.
-	PointsDone uint32 `protobuf:"varint,18,opt,name=points_done,json=pointsDone,proto3" json:"points_done,omitempty"`
 	// The server time at which the sprint was planned.
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// The server time at which the sprint entered its phase.
@@ -1710,20 +1706,6 @@ func (x *Sprint) GetTaskCounts() *TaskCounts {
 		return x.TaskCounts
 	}
 	return nil
-}
-
-func (x *Sprint) GetPointsTotal() uint32 {
-	if x != nil {
-		return x.PointsTotal
-	}
-	return 0
-}
-
-func (x *Sprint) GetPointsDone() uint32 {
-	if x != nil {
-		return x.PointsDone
-	}
-	return 0
 }
 
 func (x *Sprint) GetCreatedAt() *timestamppb.Timestamp {
@@ -2290,9 +2272,7 @@ type Task struct {
 	DependsOnTaskIds []string `protobuf:"bytes,10,rep,name=depends_on_task_ids,json=dependsOnTaskIds,proto3" json:"depends_on_task_ids,omitempty"`
 	// The checks that say the task is done.
 	DoneWhen string `protobuf:"bytes,11,opt,name=done_when,json=doneWhen,proto3" json:"done_when,omitempty"`
-	// The task's points.
-	Points uint32 `protobuf:"varint,12,opt,name=points,proto3" json:"points,omitempty"`
-	// How demanding the task is.
+	// The task's size: low, medium or high.
 	Complexity WorkerComplexity `protobuf:"varint,13,opt,name=complexity,proto3,enum=lgtm.v1.WorkerComplexity" json:"complexity,omitempty"`
 	// The section of the plan that the task builds. Absent without one.
 	PlanSection *string `protobuf:"bytes,14,opt,name=plan_section,json=planSection,proto3,oneof" json:"plan_section,omitempty"`
@@ -2451,13 +2431,6 @@ func (x *Task) GetDoneWhen() string {
 		return x.DoneWhen
 	}
 	return ""
-}
-
-func (x *Task) GetPoints() uint32 {
-	if x != nil {
-		return x.Points
-	}
-	return 0
 }
 
 func (x *Task) GetComplexity() WorkerComplexity {
@@ -4384,9 +4357,7 @@ type TaskSpec struct {
 	DependsOn []string `protobuf:"bytes,5,rep,name=depends_on,json=dependsOn,proto3" json:"depends_on,omitempty"`
 	// The checks that say the task is done, at most 4,096 bytes.
 	DoneWhen string `protobuf:"bytes,6,opt,name=done_when,json=doneWhen,proto3" json:"done_when,omitempty"`
-	// The task's points, at most 100.
-	Points uint32 `protobuf:"varint,7,opt,name=points,proto3" json:"points,omitempty"`
-	// How demanding the task is.
+	// The task's size: low, medium or high. It is required.
 	Complexity WorkerComplexity `protobuf:"varint,8,opt,name=complexity,proto3,enum=lgtm.v1.WorkerComplexity" json:"complexity,omitempty"`
 	// The section of the plan that the task builds. Absent without one.
 	PlanSection *string `protobuf:"bytes,9,opt,name=plan_section,json=planSection,proto3,oneof" json:"plan_section,omitempty"`
@@ -4466,13 +4437,6 @@ func (x *TaskSpec) GetDoneWhen() string {
 		return x.DoneWhen
 	}
 	return ""
-}
-
-func (x *TaskSpec) GetPoints() uint32 {
-	if x != nil {
-		return x.Points
-	}
-	return 0
 }
 
 func (x *TaskSpec) GetComplexity() WorkerComplexity {
@@ -5063,8 +5027,6 @@ type WorkflowSettings struct {
 	ReviewVendor ReviewVendorRule `protobuf:"varint,4,opt,name=review_vendor,json=reviewVendor,proto3,enum=lgtm.v1.ReviewVendorRule" json:"review_vendor,omitempty"`
 	// True when tests are written first.
 	TestsFirst bool `protobuf:"varint,5,opt,name=tests_first,json=testsFirst,proto3" json:"tests_first,omitempty"`
-	// The cap of a team's claimed points. Zero for no cap.
-	LeadCapPoints uint32 `protobuf:"varint,6,opt,name=lead_cap_points,json=leadCapPoints,proto3" json:"lead_cap_points,omitempty"`
 	// The points in one round at which a statement is stuck.
 	StuckPoints uint32 `protobuf:"varint,7,opt,name=stuck_points,json=stuckPoints,proto3" json:"stuck_points,omitempty"`
 	// The share of a round's points, in percent, at which a statement is stuck.
@@ -5142,13 +5104,6 @@ func (x *WorkflowSettings) GetTestsFirst() bool {
 		return x.TestsFirst
 	}
 	return false
-}
-
-func (x *WorkflowSettings) GetLeadCapPoints() uint32 {
-	if x != nil {
-		return x.LeadCapPoints
-	}
-	return 0
 }
 
 func (x *WorkflowSettings) GetStuckPoints() uint32 {
@@ -7540,7 +7495,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x06change\"7\n" +
 	"\n" +
 	"SprintList\x12)\n" +
-	"\asprints\x18\x01 \x03(\v2\x0f.lgtm.v1.SprintR\asprints\"\x8a\b\n" +
+	"\asprints\x18\x01 \x03(\v2\x0f.lgtm.v1.SprintR\asprints\"\xed\a\n" +
 	"\x06Sprint\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -7560,10 +7515,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\tplan_path\x18\x0e \x01(\tH\x01R\bplanPath\x88\x01\x01\x12.\n" +
 	"\aoutputs\x18\x0f \x03(\v2\x14.lgtm.v1.PhaseOutputR\aoutputs\x124\n" +
 	"\vtask_counts\x18\x10 \x01(\v2\x13.lgtm.v1.TaskCountsR\n" +
-	"taskCounts\x12!\n" +
-	"\fpoints_total\x18\x11 \x01(\rR\vpointsTotal\x12\x1f\n" +
-	"\vpoints_done\x18\x12 \x01(\rR\n" +
-	"pointsDone\x129\n" +
+	"taskCounts\x129\n" +
 	"\n" +
 	"created_at\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12D\n" +
 	"\x10phase_entered_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\x0ephaseEnteredAt\x12'\n" +
@@ -7582,7 +7534,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x05_epicB\f\n" +
 	"\n" +
 	"_plan_pathB\r\n" +
-	"\v_fix_reason\"\xcb\x01\n" +
+	"\v_fix_reasonJ\x04\b\x11\x10\x12J\x04\b\x12\x10\x13R\fpoints_totalR\vpoints_done\"\xcb\x01\n" +
 	"\vPhaseOutput\x12\x19\n" +
 	"\bphase_id\x18\x01 \x01(\tR\aphaseId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x15\n" +
@@ -7616,7 +7568,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"/\n" +
 	"\bTaskList\x12#\n" +
-	"\x05tasks\x18\x01 \x03(\v2\r.lgtm.v1.TaskR\x05tasks\"\xc7\v\n" +
+	"\x05tasks\x18\x01 \x03(\v2\r.lgtm.v1.TaskR\x05tasks\"\xbd\v\n" +
 	"\x04Task\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -7630,8 +7582,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x05files\x18\t \x03(\tR\x05files\x12-\n" +
 	"\x13depends_on_task_ids\x18\n" +
 	" \x03(\tR\x10dependsOnTaskIds\x12\x1b\n" +
-	"\tdone_when\x18\v \x01(\tR\bdoneWhen\x12\x16\n" +
-	"\x06points\x18\f \x01(\rR\x06points\x129\n" +
+	"\tdone_when\x18\v \x01(\tR\bdoneWhen\x129\n" +
 	"\n" +
 	"complexity\x18\r \x01(\x0e2\x19.lgtm.v1.WorkerComplexityR\n" +
 	"complexity\x12&\n" +
@@ -7674,7 +7625,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\n" +
 	"_series_idB\b\n" +
 	"\x06_roundB\x0e\n" +
-	"\f_test_run_id\"\xfa\x02\n" +
+	"\f_test_run_idJ\x04\b\f\x10\rR\x06points\"\xfa\x02\n" +
 	"\tTaskEvent\x12*\n" +
 	"\x02at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.lgtm.v1.TaskEventKindR\x04kind\x12\x1e\n" +
@@ -7820,7 +7771,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12%\n" +
 	"\x04task\x18\x02 \x01(\v2\x11.lgtm.v1.TaskSpecR\x04task\"4\n" +
 	"\x0fAddTaskResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.lgtm.v1.TaskR\x04task\"\xf6\x02\n" +
+	"\x04task\x18\x01 \x01(\v2\r.lgtm.v1.TaskR\x04task\"\xec\x02\n" +
 	"\bTaskSpec\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x14\n" +
 	"\x05brief\x18\x02 \x01(\tR\x05brief\x12%\n" +
@@ -7828,8 +7779,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x05files\x18\x04 \x03(\tR\x05files\x12\x1d\n" +
 	"\n" +
 	"depends_on\x18\x05 \x03(\tR\tdependsOn\x12\x1b\n" +
-	"\tdone_when\x18\x06 \x01(\tR\bdoneWhen\x12\x16\n" +
-	"\x06points\x18\a \x01(\rR\x06points\x129\n" +
+	"\tdone_when\x18\x06 \x01(\tR\bdoneWhen\x129\n" +
 	"\n" +
 	"complexity\x18\b \x01(\x0e2\x19.lgtm.v1.WorkerComplexityR\n" +
 	"complexity\x12&\n" +
@@ -7837,7 +7787,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\rtests_task_id\x18\n" +
 	" \x01(\tH\x01R\vtestsTaskId\x88\x01\x01B\x0f\n" +
 	"\r_plan_sectionB\x10\n" +
-	"\x0e_tests_task_id\"3\n" +
+	"\x0e_tests_task_idJ\x04\b\a\x10\bR\x06points\"3\n" +
 	"\x12GetWorkflowRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"\xd7\x01\n" +
@@ -7877,7 +7827,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x04gate\x18\x04 \x01(\tR\x04gate\x12\x14\n" +
 	"\x05label\x18\x05 \x01(\tR\x05label\x12\"\n" +
 	"\rfrom_block_id\x18\x06 \x01(\tR\vfromBlockId\x12\x1e\n" +
-	"\vto_block_id\x18\a \x01(\tR\ttoBlockId\"\xbc\x03\n" +
+	"\vto_block_id\x18\a \x01(\tR\ttoBlockId\"\xab\x03\n" +
 	"\x10WorkflowSettings\x12\x14\n" +
 	"\x05tests\x18\x01 \x01(\bR\x05tests\x12!\n" +
 	"\fagent_review\x18\x02 \x01(\bR\vagentReview\x12\x1f\n" +
@@ -7885,15 +7835,14 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"planReview\x12>\n" +
 	"\rreview_vendor\x18\x04 \x01(\x0e2\x19.lgtm.v1.ReviewVendorRuleR\freviewVendor\x12\x1f\n" +
 	"\vtests_first\x18\x05 \x01(\bR\n" +
-	"testsFirst\x12&\n" +
-	"\x0flead_cap_points\x18\x06 \x01(\rR\rleadCapPoints\x12!\n" +
+	"testsFirst\x12!\n" +
 	"\fstuck_points\x18\a \x01(\rR\vstuckPoints\x12.\n" +
 	"\x13stuck_share_percent\x18\b \x01(\rR\x11stuckSharePercent\x12!\n" +
 	"\fstuck_rounds\x18\t \x01(\rR\vstuckRounds\x12\x1f\n" +
 	"\vfull_rounds\x18\n" +
 	" \x01(\rR\n" +
 	"fullRounds\x12.\n" +
-	"\x13approval_from_round\x18\v \x01(\rR\x11approvalFromRound\"2\n" +
+	"\x13approval_from_round\x18\v \x01(\rR\x11approvalFromRoundJ\x04\b\x06\x10\aR\x0flead_cap_points\"2\n" +
 	"\x11WatchTeamsRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"\xc0\x01\n" +

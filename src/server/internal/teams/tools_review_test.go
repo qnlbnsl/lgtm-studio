@@ -70,7 +70,7 @@ func TestStartReviewerThroughTools(t *testing.T) {
 	}
 	sprint := mustCall(testLead, &linkv1.PlanSprintRequest{Name: "Reviews", Goal: "Review the work."}).GetPlanSprint()
 	task := mustCall(testLead, &linkv1.AddTasksRequest{SprintId: sprint.GetSprintId(), Tasks: []*linkv1.TaskSpec{
-		{Title: "Lexer", Brief: "Write the lexer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Files: []string{"lexer.go"}},
+		{Title: "Lexer", Brief: "Write the lexer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, Files: []string{"lexer.go"}},
 	}}).GetAddTasks().GetTasks()[0].GetTaskId()
 	builder := mustCall(testLead, &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_BUILDER, TaskId: proto.String(task)}).
 		GetStartWorker().GetWorkerId()

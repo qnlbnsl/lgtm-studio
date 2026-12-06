@@ -57,19 +57,19 @@ const sprint = (over: SprintInit): SprintInit => ({
 const first = sprint({
   id: 'sprint-1', number: 1, label: '1', name: 'Board from the server', goal: 'The owner follows the work without Herdr Synapse.',
   epic: 'Website', priority: SprintPriority.HIGH, rank: 1n, plan: 'Read the sprints.\nDraw the lanes.', planPath: 'docs/plans/board.md',
-  taskCounts: { queued: 1, claimed: 1, done: 1 }, pointsTotal: 8, pointsDone: 3,
+  taskCounts: { queued: 1, claimed: 1, done: 1 },
 });
 const second = sprint({ id: 'sprint-2', number: 2, label: '2', name: 'Message board', goal: 'Posts between agents.', epic: 'Website', rank: 2n });
 const third = sprint({
   id: 'sprint-3', number: 3, label: '3', name: 'Roadmap lanes', goal: 'A time line.', priority: SprintPriority.LOW,
-  phaseId: 'build', lane: SprintLane.IN_PROGRESS, rank: 1n, taskCounts: { claimed: 2 }, pointsTotal: 5,
+  phaseId: 'build', lane: SprintLane.IN_PROGRESS, rank: 1n, taskCounts: { claimed: 2 },
 });
 const otherSprint = sprint({ id: 'sprint-9', projectId: other.id, number: 1, label: '1', name: 'Other work', goal: 'Elsewhere.', rank: 1n });
 
 const task = (over: TaskInit): TaskInit => ({ projectId: project.id, sprintId: first.id, kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, ...over });
 const tasks: TaskInit[] = [
   task({
-    id: 'task-1', number: 1, label: '1.1', title: 'Read the sprints', brief: 'Follow WatchSprints.', points: 3, state: TaskState.CLAIMED,
+    id: 'task-1', number: 1, label: '1.1', title: 'Read the sprints', brief: 'Follow WatchSprints.', state: TaskState.CLAIMED,
     holderAgentId: builder.id, files: ['src/frontend/src/server/work-records.ts'], doneWhen: 'The lanes show the sprints.',
     history: [
       { at: timestampFromMs(now - 3 * hour), kind: TaskEventKind.ADDED, agentId: lead.id },
@@ -77,12 +77,12 @@ const tasks: TaskInit[] = [
     ],
   }),
   task({
-    id: 'task-2', number: 2, label: '1.2', title: 'Draw the cards', brief: 'Cards with points.', points: 3, state: TaskState.DONE,
+    id: 'task-2', number: 2, label: '1.2', title: 'Draw the cards', brief: 'Cards with points.', state: TaskState.DONE,
     outcome: TaskOutcome.COMPLETE, summary: 'The cards show their priority and points.', commit: 'a'.repeat(40),
     filesChanged: ['src/frontend/src/screens/project.tsx'],
     history: [{ at: timestampFromMs(now - hour), kind: TaskEventKind.FINISHED, agentId: builder.id, outcome: TaskOutcome.COMPLETE, commit: 'a'.repeat(40) }],
   }),
-  task({ id: 'task-3', number: 3, label: '1.3', title: 'Order the cards', brief: 'Rank them.', points: 2, state: TaskState.QUEUED, dependsOnTaskIds: ['task-1'] }),
+  task({ id: 'task-3', number: 3, label: '1.3', title: 'Order the cards', brief: 'Rank them.', state: TaskState.QUEUED, dependsOnTaskIds: ['task-1'] }),
 ];
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -182,7 +182,9 @@ boardTest('the board shows the server sprints, and the owner moves and orders th
   await expect(planned.locator('.sprint-card h3')).toHaveText([first.name!, second.name!]);
   await expect(inProgress.locator('.sprint-card h3')).toHaveText([third.name!]);
   const one = card(planned, first.name!);
-  for (const text of ['3 Plan', '1/3', '3/8 points', 'Website']) await expect(one.getByText(text, exact)).toBeVisible();
+  for (const text of ['3 Plan', '1/3', 'Website']) await expect(one.getByText(text, exact)).toBeVisible();
+  // A sprint counts no points since the owner's decision of 2026-12-06 (issue 1635).
+  await expect(one).not.toContainText('points');
   await expect(one.getByTitle('Priority: High', exact)).toBeVisible();
   await expect(card(inProgress, third.name!).getByText('4 Build', exact)).toBeVisible();
   await expect(card(inProgress, third.name!).getByTitle('Priority: Low', exact)).toBeVisible();
@@ -216,10 +218,10 @@ boardTest('the board shows the server sprints, and the owner moves and orders th
 
   await page.getByRole('link', { name: 'Table', ...exact }).click();
   const table = page.getByRole('table');
-  await expect(table.getByRole('columnheader')).toHaveText(['Title', 'Epic', 'Priority', 'Team', 'Phase', 'Status', 'Tasks', 'Points']);
+  await expect(table.getByRole('columnheader')).toHaveText(['Title', 'Epic', 'Priority', 'Team', 'Phase', 'Status', 'Tasks']);
   const row = table.getByRole('row').filter({ hasText: first.name! });
-  for (const text of ['Website', 'High', '4 Build', 'In progress', '1 of 3']) await expect(row.getByText(text, exact)).toBeVisible();
-  await expect(row.getByRole('cell').last()).toHaveText('3 of 8');
+  for (const text of ['Website', 'High', '4 Build', 'In progress']) await expect(row.getByText(text, exact)).toBeVisible();
+  await expect(row.getByRole('cell').last()).toHaveText('1 of 3');
 
   await page.getByRole('link', { name: 'Roadmap', ...exact }).click();
   await expect(page.getByRole('link', { name: `${third.name}`, exact: false }).first()).toBeVisible();
@@ -267,17 +269,21 @@ boardTest('the sprint page shows the goal, plan and tasks, a task history, and a
   await expect(submit).toBeDisabled();
   await form.getByRole('textbox', { name: 'Brief', ...exact }).fill('List each claim with its harness.');
   await form.getByRole('combobox', { name: 'Kind', ...exact }).selectOption({ label: 'Tests' });
-  await form.getByRole('spinbutton', { name: 'Points', ...exact }).fill('2');
+  // The size is the task's complexity, and the form has no points (issue 1635).
+  await expect(form.getByRole('spinbutton')).toHaveCount(0);
+  await form.getByRole('combobox', { name: 'Size', ...exact }).selectOption({ label: 'High' });
   await submit.click();
-  await expect.poll(() => rig.add.calls.map(({ body }) => [body.sprintId, body.task?.title, body.task?.brief, body.task?.kind, body.task?.points, body.task?.complexity]))
-    .toEqual([[first.id, 'Show the history', 'List each claim with its harness.', TaskKind.TESTS, 2, WorkerComplexity.MEDIUM]]);
+  await expect.poll(() => rig.add.calls.map(({ body }) => [body.sprintId, body.task?.title, body.task?.brief, body.task?.kind, body.task?.complexity]))
+    .toEqual([[first.id, 'Show the history', 'List each claim with its harness.', TaskKind.TESTS, WorkerComplexity.HIGH]]);
   expect(rig.add.calls[0]!.requestKey).toBeTruthy();
-  const added = task({ id: 'task-4', number: 4, label: '1.4', title: 'Show the history', brief: 'List each claim with its harness.', kind: TaskKind.TESTS, points: 2, state: TaskState.QUEUED, addedByOwner: true });
+  const added = task({ id: 'task-4', number: 4, label: '1.4', title: 'Show the history', brief: 'List each claim with its harness.', kind: TaskKind.TESTS, complexity: WorkerComplexity.HIGH, state: TaskState.QUEUED, addedByOwner: true });
   rig.add.calls[0]!.reply({ task: added });
   await expect(page.getByText('Task added. The project lead was told.', exact)).toBeVisible();
   rig.tasks.attempts[0]!.send({ change: { case: 'saved', value: added } });
   await expect(rows).toHaveCount(4);
   await expect(rows.nth(3)).toContainText('Show the history');
+  await expect(rows.nth(3)).toContainText('High');
+  await expect(page.locator('table.tk-tasks thead th').nth(4)).toHaveText('Size');
 
   // The owner moves the sprint by a move of its workflow, from the sprint's own page.
   await page.getByRole('button', { name: '3 Plan, move to another phase', ...exact }).first().click();

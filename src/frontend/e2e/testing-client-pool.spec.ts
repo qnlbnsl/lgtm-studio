@@ -135,11 +135,11 @@ const SERIES = 'pool-series';
 const tasks: MessageInitShape<typeof TaskSchema>[] = [
   {
     id: 'pool-build', projectId: PROJECT, sprintId: sprint.id!, number: 1, label: '2.1', title: 'Plan the parts', kind: TaskKind.BUILD,
-    complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, points: 3, holderAgentId: 'pool-builder', testRunId: CHECK_RUN,
+    complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, holderAgentId: 'pool-builder', testRunId: CHECK_RUN,
   },
   {
     id: 'pool-review', projectId: PROJECT, sprintId: sprint.id!, number: 2, label: '2.2', title: 'Review round 1', kind: TaskKind.REVIEW,
-    complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, points: 1, holderAgentId: reviewer.id, holderVendor: 'Anthropic',
+    complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, holderAgentId: reviewer.id, holderVendor: 'Anthropic',
     seriesId: SERIES, round: 1, subjectTaskId: 'pool-build', verdict: ReviewVerdict.PASS, grade: 9,
   },
 ];

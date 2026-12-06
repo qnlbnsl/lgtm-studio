@@ -11,6 +11,8 @@ GitHub draws from this note's step lines. This note holds the same steps as
 text, plus the reasons and the evidence. After changing a step line, redraw
 the chart with `node packages/contracts/scripts/build-loop-chart.ts`.
 
+The owner decided on 2026-12-06 (issue 1635) that work is sized low, medium or high by a task's complexity, that a task has no points and a lead has no cap of points, and that the reviewer's role holds the table of what a grade means; where this document describes points of a task or a cap, it records what was true before that decision.
+
 This is a design draft. None of it is built, and no skill has been changed.
 Measurements, model choices and round-by-round tuning were kept out of the
 session on purpose.

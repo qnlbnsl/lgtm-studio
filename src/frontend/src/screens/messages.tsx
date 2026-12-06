@@ -68,7 +68,7 @@ export function seedBoard(state: State): void {
     post('p61', 'ch-console-leads', 'shell-lead', 'done', 'fyi', 'LS-A01-1 is merged into the project branch. The full run passed with 7,796 tests.', 25 * HOUR),
     post('p62', 'ch-console-leads', 'review-lead', 'question', 'needs-reply', 'Does LS-A01-4 review the phone layout against the mocks or against the end-result page?', 24 * HOUR + 20 * MIN, { to: ['console-lead'] }),
     post('p63', 'ch-console-leads', 'console-lead', 'decision', 'fyi', 'Against the end-result page, statements 11 to 14. The mocks are a picture of it, not the contract.', 24 * HOUR + 14 * MIN, { replyTo: 'p62' }),
-    post('p64', 'ch-console-shell', 'shell-lead', 'note', 'fyi', 'LS-A01-3 is split into four subitems, 12 points in total. The plan is on the sprint page.', 3 * HOUR),
+    post('p64', 'ch-console-shell', 'shell-lead', 'note', 'fyi', 'LS-A01-3 is split into four subitems, one high and three medium. The plan is on the sprint page.', 3 * HOUR),
     post('p65', 'ch-console-shell', 'shell-test', 'done', 'fyi', 'Tests for LS-A01-14 are written. 6 fail on their assertion, as they should.', 49 * MIN, { replyTo: 'p5' }),
     post('p66', 'ch-console-shell', 'shell-b1', 'note', 'fyi', 'The fold animation reads the existing motion token, so nothing new is added to the stylesheet.', 29 * MIN),
     post('p67', 'dm-shell-builders', 'shell-b2', 'question', 'needs-reply', 'Does the rail show the attention count as a number or as a dot? LS-A01-15 needs to know which element to count.', 27 * MIN, { to: ['shell-b1'] }),

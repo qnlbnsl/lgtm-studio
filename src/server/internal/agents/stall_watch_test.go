@@ -368,9 +368,9 @@ VALUES ($1, $2, $3, 1, 'Sprint 1', 'Parse the input.', 2, 'build', 2, 1, '{}', '
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, points, complexity,
+INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, complexity,
     state, holder_agent_id, added_by_owner, last_event_number)
-VALUES ($1, $2, $3, 1, 'Build the parser', 'Build it.', 1, '{}', '{}', '', 1, 1, 'claimed', $4, false, 1)`,
+VALUES ($1, $2, $3, 1, 'Build the parser', 'Build it.', 1, '{}', '{}', '', 1, 'claimed', $4, false, 1)`,
 			task, lead.project, sprint, workerID); err != nil {
 			return err
 		}

@@ -42,7 +42,7 @@ func TestSendMessageTaskReferences(t *testing.T) {
 			return err
 		}
 		added, err := work.AddTasks(ctx, tx, lead.agent, &linkv1.AddTasksRequest{SprintId: sprint.GetSprintId(), Tasks: []*linkv1.TaskSpec{
-			{Title: "Lexer", Brief: "Write the lexer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD},
+			{Title: "Lexer", Brief: "Write the lexer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
 		}})
 		if err != nil {
 			return err

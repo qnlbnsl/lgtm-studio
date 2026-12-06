@@ -251,11 +251,6 @@ func settingsWords(s *webv1.WorkflowSettings) string {
 	if s.GetTestsFirst() {
 		words = append(words, "Tests are written first.")
 	}
-	if s.GetLeadCapPoints() == 0 {
-		words = append(words, "There is no cap of points.")
-	} else {
-		words = append(words, fmt.Sprintf("A team holds at most %d points of claimed tasks.", s.GetLeadCapPoints()))
-	}
 	words = append(words,
 		fmt.Sprintf("A statement is stuck at %d points and %d%% of a round, or after a major or a blocker in %d rounds.",
 			s.GetStuckPoints(), s.GetStuckSharePercent(), s.GetStuckRounds()),

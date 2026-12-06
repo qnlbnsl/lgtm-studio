@@ -38,7 +38,7 @@ func TestSprintCopyCarriesProjectValues(t *testing.T) {
 		t.Fatalf("The copy has agent review %v and %d full rounds, want off and 2.", got.GetAgentReview(), got.GetFullRounds())
 	}
 	shipped := workflow.Shipped().Workflow.GetSettings()
-	if got := kept(first); got.GetStuckPoints() != shipped.GetStuckPoints() || got.GetLeadCapPoints() != shipped.GetLeadCapPoints() {
+	if got := kept(first); got.GetStuckPoints() != shipped.GetStuckPoints() {
 		t.Errorf("The copy changed values that the project leaves to the file: %v.", got)
 	}
 

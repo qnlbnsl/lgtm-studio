@@ -132,7 +132,7 @@ func partThreeCFindingOf(round *webv1.ReviewRound, reviewTaskID, statement strin
 // partThreeCReviewTask is one review task of add_tasks's arguments: a reviewer of a round with its
 // lens and the statements that it may name.
 func partThreeCReviewTask(lens string) map[string]any {
-	return map[string]any{"title": "Review: " + lens, "kind": "review", "points": 1, "complexity": "medium",
+	return map[string]any{"title": "Review: " + lens, "kind": "review", "complexity": "medium",
 		"brief": "Review the sprint through the lens " + lens + ". Name the statement of each finding: E1 to E3 of the " +
 			"end result, or P and the line of the plan.",
 		"done_when": "Finish with your findings, your grade and your flags."}

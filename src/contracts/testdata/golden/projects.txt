@@ -263,7 +263,6 @@ message lgtm.v1.ProjectSettings
   1 agent_review bool optional
   2 full_rounds uint32 optional
   3 stuck_points uint32 optional
-  4 lead_cap_points uint32 optional
   5 auto_merge_fix bool
   6 remove_credits bool optional
   7 github_as lgtm.v1.GithubAs optional
@@ -273,6 +272,8 @@ message lgtm.v1.ProjectSettings
   11 new_agents_client_id string optional
   12 lead_may_plan lgtm.v1.LeadGrant
   13 lead_may_start lgtm.v1.LeadGrant
+  reserved 4-4
+  reserved lead_cap_points
 message lgtm.v1.LeadGrant
   1 setting lgtm.v1.LeadGrantSetting
   2 granted bool

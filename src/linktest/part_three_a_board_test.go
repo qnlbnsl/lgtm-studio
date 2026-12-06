@@ -179,7 +179,8 @@ func TestPartThreeABoard(t *testing.T) {
 	}
 	f.noticeWith(t, lead, lead, "the lead's message about the owner's move", "The owner moved sprint 1", "4 Build")
 	add := connect.NewRequest(&webv1.AddTaskRequest{SprintId: sprintID, Task: &webv1.TaskSpec{
-		Title: "Errors", Brief: "Report the parser's errors.", Kind: webv1.TaskKind_TASK_KIND_BUILD, Files: []string{"errors.go"}}})
+		Title: "Errors", Brief: "Report the parser's errors.", Kind: webv1.TaskKind_TASK_KIND_BUILD, Files: []string{"errors.go"},
+		Complexity: webv1.WorkerComplexity_WORKER_COMPLEXITY_LOW}})
 	add.Header().Set("Lgtm-Request-Key", newPairedID())
 	if _, err := f.work.AddTask(t.Context(), add); err != nil {
 		t.Fatalf("The owner could not add a task to sprint 1 (%s).", connect.CodeOf(err))

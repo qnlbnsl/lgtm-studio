@@ -1933,14 +1933,7 @@ export declare type TaskSpec = Message<"lgtm.link.v1.TaskSpec"> & {
   doneWhen: string;
 
   /**
-   * The task's points, at most 100.
-   *
-   * @generated from field: uint32 points = 7;
-   */
-  points: number;
-
-  /**
-   * How demanding the task is.
+   * The task's size: low, medium or high. It is required.
    *
    * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 8;
    */
@@ -2078,14 +2071,7 @@ export declare type UpdateTaskRequest = Message<"lgtm.link.v1.UpdateTaskRequest"
   doneWhen?: string | undefined;
 
   /**
-   * The new points, at most 100.
-   *
-   * @generated from field: optional uint32 points = 5;
-   */
-  points?: number | undefined;
-
-  /**
-   * The new complexity.
+   * The new size: low, medium or high.
    *
    * @generated from field: optional lgtm.link.v1.WorkerComplexity complexity = 6;
    */
@@ -2365,11 +2351,11 @@ export declare type TaskSummary = Message<"lgtm.link.v1.TaskSummary"> & {
   holderEnded: boolean;
 
   /**
-   * The task's points.
+   * The task's size: low, medium or high.
    *
-   * @generated from field: uint32 points = 9;
+   * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 10;
    */
-  points: number;
+  complexity: WorkerComplexity;
 };
 
 /**
@@ -5688,13 +5674,6 @@ export enum ToolRefusalKind {
    * @generated from enum value: TOOL_REFUSAL_KIND_TESTS_AUTHOR = 32;
    */
   TESTS_AUTHOR = 32,
-
-  /**
-   * The claim would put the team above the workflow's cap of points.
-   *
-   * @generated from enum value: TOOL_REFUSAL_KIND_POINTS_CAP = 33;
-   */
-  POINTS_CAP = 33,
 
   /**
    * The review series has no open blocker or major, so no further round opens.

@@ -43,6 +43,12 @@ type fixture struct {
 // and Agents parts, with the columns that the Board reads. Project p1 belongs to repository r1,
 // and project p2 to repository r2, which has its own workflow file.
 func newFixture(t *testing.T) *fixture {
+	return newFixtureAt(t, workflow.Migrations(), Migrations())
+}
+
+// newFixtureAt is newFixture with the schema at the given migrations of the Workflow and Board parts,
+// such as those of a database before an upgrade.
+func newFixtureAt(t *testing.T, migrations ...store.Migrations) *fixture {
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "board"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")
@@ -67,7 +73,7 @@ INSERT INTO agents VALUES
     ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle')`)
 		return err
 	})
-	if err := db.Migrate(t.Context(), workflow.Migrations(), Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), migrations...); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 
@@ -214,7 +220,8 @@ func (f *fixture) sprints(projectID string) []*webv1.Sprint {
 func build(title string, files []string, dependsOn ...string) *linkv1.TaskSpec {
 	return &linkv1.TaskSpec{
 		Title: title, Brief: "Build " + title + ".", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Files: files,
-		DependsOn: dependsOn, DoneWhen: "The tests pass.", Points: 3,
+		DependsOn: dependsOn, DoneWhen: "The tests pass.",
+		Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM,
 	}
 }
 
@@ -264,11 +271,25 @@ func TestPlanAndClaim(t *testing.T) {
 	if !slices.Equal(labels, []string{"1.1", "1.2", "1.3"}) {
 		t.Fatalf("The tasks are labelled %v, want 1.1 to 1.3.", labels)
 	}
-	if got := f.sprints("p1")[0]; got.GetLane() != webv1.SprintLane_SPRINT_LANE_PLANNED ||
-		got.GetTaskCounts().GetQueued() != 3 || got.GetPointsTotal() != 9 {
-		t.Errorf("The sprint shows lane %s, %d queued and %d points, want planned, 3 and 9.",
-			got.GetLane(), got.GetTaskCounts().GetQueued(), got.GetPointsTotal())
+	if got := f.sprints("p1")[0]; got.GetLane() != webv1.SprintLane_SPRINT_LANE_PLANNED || got.GetTaskCounts().GetQueued() != 3 {
+		t.Errorf("The sprint shows lane %s and %d queued, want planned and 3.", got.GetLane(), got.GetTaskCounts().GetQueued())
 	}
+	if got := f.task(refs[0].GetTaskId()).GetComplexity(); got != webv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM {
+		t.Errorf("The task's size reads %v, want medium.", got)
+	}
+	// A task's complexity is its size, and it is required (the owner's decision of 2026-12-06, issue 1635).
+	unsized := build("unsized", nil)
+	unsized.Complexity = linkv1.WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED
+	refused(f, "A task without a size", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		func(ctx context.Context, tx *store.Tx) (*linkv1.AddTasksResult, error) {
+			return f.board.AddTasks(ctx, tx, lead, &linkv1.AddTasksRequest{SprintId: sprint.GetSprintId(),
+				Tasks: []*linkv1.TaskSpec{unsized}})
+		})
+	refused(f, "A change of a task to no size", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		func(ctx context.Context, tx *store.Tx) (*linkv1.UpdateTaskResult, error) {
+			return f.board.UpdateTask(ctx, tx, lead, &linkv1.UpdateTaskRequest{TaskId: refs[0].GetTaskId(),
+				Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED.Enum()})
+		})
 	refused(f, "A task that depends on a later task of the call", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 		func(ctx context.Context, tx *store.Tx) (*linkv1.AddTasksResult, error) {
 			return f.board.AddTasks(ctx, tx, lead, &linkv1.AddTasksRequest{SprintId: sprint.GetSprintId(),
@@ -457,9 +478,19 @@ func TestOwnerAndLeadMoves(t *testing.T) {
 		t.Errorf("The lane \"planned\" holds %v, want Three before Two.", order)
 	}
 
+	_, err := call(f, func(ctx context.Context, tx *store.Tx) (string, error) {
+		return f.board.ownerAddTask(ctx, tx, one, &webv1.TaskSpec{
+			Title: "Fix the label", Brief: "The label is wrong.", Kind: webv1.TaskKind_TASK_KIND_OTHER,
+		})
+	})
+	var unsized ownerError
+	if !errors.As(err, &unsized) || unsized.sentence != "A task's complexity must be low, medium or high." {
+		t.Errorf("The owner's task without a size returned %v, want the refusal of its complexity.", err)
+	}
 	id, err := call(f, func(ctx context.Context, tx *store.Tx) (string, error) {
 		return f.board.ownerAddTask(ctx, tx, one, &webv1.TaskSpec{
-			Title: "Fix the label", Brief: "The label is wrong.", Kind: webv1.TaskKind_TASK_KIND_OTHER, Points: 1,
+			Title: "Fix the label", Brief: "The label is wrong.", Kind: webv1.TaskKind_TASK_KIND_OTHER,
+			Complexity: webv1.WorkerComplexity_WORKER_COMPLEXITY_LOW,
 		})
 	})
 	if err != nil {
