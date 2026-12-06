@@ -127,22 +127,29 @@ exit 0
 SHIM
 chmod 755 "$shims/shim" || exit 1
 for name in uname systemctl loginctl; do ln -s shim "$shims/$name" || exit 1; done
-# The local server is the only origin that answers: curl refuses every other address. Each call's
-# arguments are recorded, one line for each call.
+# The local server is the only origin that answers: curl refuses every other address. The address
+# of another computer of the network, NETWORK, stands for the local server: its downloads are
+# recorded and passed to it. Each call's arguments are recorded, one line for each call.
 LOCALHOST=http://localhost:${ADDRESS##*:}
+NETWORK=http://studio.example.net:8080
 cat >"$shims/curl" <<SHIM
 #!$real_bash
 printf '%s\n' "\$*" >>"\$CALLS_LOG.curl"
+arguments=()
 for argument in "\$@"; do
     case \$argument in
+        "$NETWORK"/*)
+            printf '%s\n' "\$argument" >>"\$CALLS_LOG.network"
+            argument=$ADDRESS\${argument#"$NETWORK"} ;;
         *://*)
             if [[ \$argument != "$ADDRESS"/* && \$argument != "$LOCALHOST"/* ]]; then
                 printf 'curl %s\n' "\$argument" >>"\$CALLS_LOG.other-origins"
                 exit 7
             fi ;;
     esac
+    arguments+=("\$argument")
 done
-exec "$real_curl" "\$@"
+exec "$real_curl" "\${arguments[@]}"
 SHIM
 chmod 755 "$shims/curl" || exit 1
 
@@ -216,9 +223,11 @@ check 'an address of another scheme is refused' test "$RC" -ne 0
 check 'the refusal names the address' grep -q 'the address is an http or https address' "$OUT"
 
 # Plain HTTP on the local network is a normal way to host, decided on 2026-12-06.
-run -- --server http://studio.example.net:8080
-check 'an http address of another computer passes the address check' \
-    sh -c '! grep -q "the address is an http or https address" "$1"' - "$OUT"
+run -- --server "$NETWORK"
+check 'an http address of another computer installs the client' test "$RC" -eq 0
+check 'it installs the program from that address' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
+check 'the program comes from that address' grep -qx "$NETWORK/install/lgtm-client-linux-amd64" "$T/calls.log.network"
+check 'no download from that address skips the proxy variables' sh -c '! grep -q -- "--noproxy" "$1"' - "$T/calls.log.curl"
 
 run --
 check 'the served installer without an address is refused' test "$RC" -eq 2
