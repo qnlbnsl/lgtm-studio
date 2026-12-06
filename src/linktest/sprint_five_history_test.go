@@ -576,7 +576,7 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	// start report, and the keeper's receipt reaches the client as a report of its own, so the
 	// result names the one or the other.
 	receipt := f.report(t, f.leg, lead, "message_delivered", "held", 1)
-	if start.number <= baseline || receipt.number != start.number+1 ||
+	if start.number <= baseline || receipt.number != start.number+1 || receipt.runID != start.runID ||
 		receipt.delivery != linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN ||
 		result.lastEventNumber != start.number && result.lastEventNumber != receipt.number {
 		t.Fatal("The real done start did not name its numbered, held start report or the goal's receipt after it.")
@@ -629,7 +629,8 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	f.fresh(t, "held")
 	for _, original := range []sprintFiveRelayReport{start, receipt, text} {
 		replayed := f.report(t, f.leg, lead, original.kind, "forwarded", original.turn)
-		if replayed.number != original.number || replayed.runID != original.runID || replayed.itemID != original.itemID {
+		if replayed.number != original.number || replayed.runID != original.runID || replayed.itemID != original.itemID ||
+			replayed.delivery != original.delivery {
 			t.Fatal("A retained start or text report changed its original identity.")
 		}
 		waitForAck(t, f.leg, replayed.number)
