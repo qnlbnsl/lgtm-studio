@@ -894,10 +894,7 @@ func TestStageTwoRestC5PasteFromAMessage(t *testing.T) {
 	})
 }
 
-// C6 moves to the interactive mode.
-func TestStageTwoRestC6AgentSession(t *testing.T) {
-	t.Skip("Check C6 moves to the interactive mode under docs/specs/2026-12-03-agent-terminal-design.md.")
-}
+// Check C6 is TestInteractiveC6AgentSession in interactive_session_c6_test.go.
 
 // The browser, database and real client build can take longer than 20 seconds on the host.
 func TestFinalGapsG11OwnerTerminalBrowser(t *testing.T) {
