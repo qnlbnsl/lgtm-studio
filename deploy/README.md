@@ -584,7 +584,25 @@ again before setting a password.
 
 ## Reach the stack from another computer
 
-Forward both loopback ports with SSH. Replace `stack-host`
+The owner decided on 2026-12-06 that plain HTTP on the local network is a
+normal way to host LGTM Studio. To open the website on every address of the
+local network, set the publishing address in the settings file `stack.env` of
+the data folder, and run `deploy/stack-service.sh update`.
+
+```bash
+LGTM_WEB_ADDRESS=0.0.0.0
+```
+
+Then open `http://studio.example.net:8787` from another computer of the
+network, with the host name or the address of the computer of the stack. The
+website answers every host name over plain HTTP. The server accepts a page
+whose origin names the host that the request was sent to, and it sends the
+session cookie without the secure attribute. "Add a machine" on that page
+gives a join token for that address, and the machine connects there over
+plain HTTP. The previews, the codebase map and the mockups open on display
+ports that stay on the loopback address.
+
+Without that setting, forward both loopback ports with SSH. Replace `stack-host`
 with the host name you use to connect to the computer running the stack.
 
 ```bash
@@ -635,8 +653,8 @@ trusts, and it forwards to one of the stack's loopback ports.
 
 5. Open `https://studio.example.net` on the phone, and sign in.
 
-The website answers the public name and the loopback names. It refuses every
-other host name with status 421. The server accepts the public origin beside
+Over HTTPS, the website answers the public name and the loopback names. It
+refuses every other host name with status 421. The server accepts the public origin beside
 the loopback origins, and it sends the browser the secure session cookie with
 the strict same-site rule. A request from any other origin is refused. Keep
 the proxy on the same computer, because the stack's ports answer only there.

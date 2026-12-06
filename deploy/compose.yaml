@@ -239,10 +239,11 @@ services:
     depends_on:
       server:
         condition: service_healthy
-    # The website and its separate display origins are fixed to loopback.
+    # The website's two ports are published on LGTM_WEB_ADDRESS: 127.0.0.1 for this computer, or
+    # 0.0.0.0 for every address of the local network. The separate display origins stay on loopback.
     ports:
-      - "127.0.0.1:${LGTM_WEB_PORT:-8787}:8080"
-      - "127.0.0.1:${LGTM_WEB_HTTPS_PORT:-8788}:8443"
+      - "${LGTM_WEB_ADDRESS:-127.0.0.1}:${LGTM_WEB_PORT:-8787}:8080"
+      - "${LGTM_WEB_ADDRESS:-127.0.0.1}:${LGTM_WEB_HTTPS_PORT:-8788}:8443"
       - "127.0.0.1:${LGTM_DISPLAY_PORTS:-8790-8809}:${LGTM_DISPLAY_PORTS:-8790-8809}"
     environment:
       XDG_DATA_HOME: /data
@@ -264,7 +265,7 @@ services:
       timeout: 3s
       retries: 3
 
-  # A second loopback mapping moves independently of the gateway that holds the machine streams.
+  # A second mapping moves independently of the gateway that holds the machine streams.
   website-port:
     image: lgtm-web:${LGTM_IMAGE_TAG:-local}
     profiles: [website-port]
@@ -278,7 +279,7 @@ services:
       LGTM_WEBSITE_RELAY: "1"
       LGTM_WEBSITE_PUBLISHED_PORT: ${LGTM_WEBSITE_PUBLISHED_PORT:-}
     ports:
-      - "127.0.0.1:${LGTM_WEBSITE_PUBLISHED_PORT:-8787}:8080"
+      - "${LGTM_WEB_ADDRESS:-127.0.0.1}:${LGTM_WEBSITE_PUBLISHED_PORT:-8787}:8080"
     networks: [app, edge]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]

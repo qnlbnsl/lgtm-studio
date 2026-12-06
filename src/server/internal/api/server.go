@@ -1081,6 +1081,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 	}
 
 	ctx := withCookieMode(req.Context(), mode)
+	if origin, ok := auth.PlainSameOrigin(req); ok {
+		ctx = withPlainPageOrigin(ctx, origin)
+	}
 	if procedure == lgtmv1connect.SessionServiceGetServerProcedure {
 		var services []string
 		if r.web[lgtmv1connect.ProjectServiceWatchRepositoriesProcedure] != nil {

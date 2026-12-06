@@ -28,7 +28,7 @@ func setRequest(key string, base uint64, s *lgtmv1.ServiceSettings) *connect.Req
 }
 
 // The record starts with the defaults, takes the owner's public address as an origin, refuses a
-// change from an older revision, and refuses an address that is not https.
+// change from an older revision, and refuses an address that is not http or https.
 func TestServiceSettingsRecord(t *testing.T) {
 	db := migrated.NewStore(t, "settings_record", settings.Migrations())
 	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{FallbackAddress: "http://127.0.0.1:9000"})
@@ -66,7 +66,7 @@ func TestServiceSettingsRecord(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeAborted {
 		t.Fatalf("A change from an older revision answered %v.", err)
 	}
-	for _, address := range []string{"http://studio.example.com", "https://studio.example.com/path", "https://user@studio.example.com"} {
+	for _, address := range []string{"ftp://studio.example.com", "https://studio.example.com/a/../b", "https://user@studio.example.com"} {
 		_, err = service.SetServiceSettings(ctx, setRequest("key-"+address, 2, &lgtmv1.ServiceSettings{PublicAddress: address}))
 		if connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Fatalf("The address %s answered %v.", address, err)

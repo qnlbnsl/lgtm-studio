@@ -1,4 +1,5 @@
 import { errorText } from '../live/reads';
+import { randomId } from '../secure-context';
 // Workflow definitions are edited here; project execution remains the build loop.
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { live, href, ago, Icon, store } from '../lib';
@@ -36,7 +37,7 @@ const key = 'lgtm-mock:workflows';
 const historyKey = 'lgtm-mock:workflow-history';
 const KEPT = 20;
 interface Kept { version: number; history: (WorkflowVersion & { definition: WorkflowDefinition })[] }
-const id = () => 'item-' + crypto.randomUUID().slice(0, 12);
+const id = () => 'item-' + randomId().slice(0, 12);
 const label = (role: string) => role.split('-').map((s) => s[0]!.toUpperCase() + s.slice(1)).join(' ');
 async function sample(tag: string, p: WorkflowParams): Promise<WorkflowReply | undefined> {
   const workspace = store.state;
@@ -60,7 +61,7 @@ async function sample(tag: string, p: WorkflowParams): Promise<WorkflowReply | u
   if (!current) throw Error(t('workflows.sample.the_workflow_is_unavailable'));
   if (tag === 'read') return { workflow: copy(current) };
   if (tag === 'clone') {
-    const newId = p.name!.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'workflow-' + crypto.randomUUID();
+    const newId = p.name!.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'workflow-' + randomId();
     const k = (p.target === 'user' ? 'user' : p.repoId) + ':' + newId;
     if (data[k]) throw Error(t('workflows.sample.that_workflow_already_exists'));
     const definition = { ...copy(current.definition), name: p.name! };

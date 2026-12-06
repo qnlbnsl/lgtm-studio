@@ -1,4 +1,5 @@
 import * as liveGit from '../live/git';
+import { copyText } from '../secure-context';
 import { live, refuse } from '../lib';
 // The project's Git tab: worktrees, changes, diffs, commits, history, conflicts and integration.
 // Standalone mode uses sample data. Live actions run through the authenticated engine.
@@ -980,7 +981,7 @@ function History({ s, w, mode, phone, linked, clearLink }: ViewProps & { linked?
             <div class="row commit-meta">
               <Author s={s} id={sel.author} />
               <span class="muted">{(ago(sel.ts, now) === 'now') ? tx('git.history.committed_just_now') : tx('git.history.committed_ago', { ago: ago(sel.ts, now) })}</span>
-              <button type="button" class="tag copy" title={tx('git.history.copy_the_commit_hash')} onClick={() => { navigator.clipboard?.writeText(sel.hash).catch(() => {}); act.toast(tx('git.history.commit_hash_copied')); }}>
+              <button type="button" class="tag copy" title={tx('git.history.copy_the_commit_hash')} onClick={() => { copyText(sel.hash).catch(() => {}); act.toast(tx('git.history.commit_hash_copied')); }}>
                 {sel.hash}
                 <Icon name="copy" size={10} />
               </button>

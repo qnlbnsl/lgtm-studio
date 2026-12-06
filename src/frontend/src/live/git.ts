@@ -1,5 +1,6 @@
 // Live actions for Git and the service pages. Only replies and fresh reads write records.
 import { store, live, engineWrite, update, notify, refuse, go } from '../lib';
+import { randomId } from '../secure-context';
 import * as engine from '../engine';
 import * as act from '../actions';
 import { HARNESSES } from '../data';
@@ -208,7 +209,7 @@ export const addAccount = (harness: string, name: string, home?: string) => run(
   const h = HARNESSES[harness];
   if (!h?.installed) throw new Error(t('live.git.labels.install_the_harness_before_adding_an_account'));
   if (!service?.harnesses.some((row) => row.id === harness) && h.settings) await request('harnesses', { operation: 'set', harness: h.settings });
-  await request('accounts', { operation: 'add', account: { id: 'account-' + crypto.randomUUID(), harness, displayName: name, enabled: true, ...(home ? { home } : {}) } });
+  await request('accounts', { operation: 'add', account: { id: 'account-' + randomId(), harness, displayName: name, enabled: true, ...(home ? { home } : {}) } });
   await loadService('subscriptions'); act.closeDialog();
 });
 export const harnessRecipe = async (harnessId: string) => (await request('client.harness.recipe', { harnessId })).recipe;
@@ -319,7 +320,7 @@ export const saveCarrier = (form: { server: string; topic: string; token: string
   const carrier = form.server ? { _tag: 'ntfy', server: form.server, topic: form.topic } : { _tag: 'none' };
   await request('client.alerts.carrier.set', { carrier });
   if (carrier._tag === 'none') await request('client.alerts.carrier.clear-token');
-  else if (form.token) await request('client.alerts.carrier.set-token', { origin: new URL(form.server).origin, nonce: crypto.randomUUID(), value: form.token });
+  else if (form.token) await request('client.alerts.carrier.set-token', { origin: new URL(form.server).origin, nonce: randomId(), value: form.token });
   await loadService('notifications');
 });
 export const clearToken = () => run('notifications', async () => { await request('client.alerts.carrier.clear-token'); await loadService('notifications'); });
@@ -339,7 +340,7 @@ export const saveEmail = (form: { host: string; port: string | number; security:
   if (saved.tokenSet && credentialChanged && !secret) throw new Error(t('live.git.labels.changing_the_mail_server_or_user_name'));
   if (!saved.tokenSet && !secret) throw new Error(t('live.git.labels.enter_a_password_or_app_key_before'));
   const result = await request('client.alerts.carrier.set', { carrier });
-  if (secret) await request('client.alerts.carrier.set-token', { name: 'email', origin: JSON.stringify([carrier.host, carrier.port, carrier.security, carrier.username]), nonce: crypto.randomUUID(), value: secret });
+  if (secret) await request('client.alerts.carrier.set-token', { name: 'email', origin: JSON.stringify([carrier.host, carrier.port, carrier.security, carrier.username]), nonce: randomId(), value: secret });
   // Initial setup turns email on after its password is stored. An edited
   // destination restores only a carrier that the owner previously had on.
   if (secret && (!saved.host || saved.enabled && result.enabled === false)) await request('client.alerts.carrier.enabled.set', { name: 'email', enabled: true });

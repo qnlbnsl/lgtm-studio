@@ -284,6 +284,11 @@ func TestTokenAddressRules(t *testing.T) {
 		"http://[::1]:8787":      "http://[::1]:8787",
 		"http://localhost":       "http://localhost",
 		"http://LOCALHOST:8787/": "http://localhost:8787",
+		// Plain HTTP on the local network, decided on 2026-12-06.
+		"http://Studio.Example.Test:8787": "http://studio.example.test:8787",
+		"http://192.0.2.1:8787":           "http://192.0.2.1:8787",
+		"http://127.0.0.2:8787":           "http://127.0.0.2:8787",
+		"http://[2001:db8::1]:80":         "http://[2001:db8::1]",
 	}
 	for in, want := range ok {
 		got, err := machines.NormalizeAddress(in)
@@ -292,9 +297,6 @@ func TestTokenAddressRules(t *testing.T) {
 		}
 	}
 	invalid := []string{
-		"http://example.test:8787",
-		"http://192.0.2.1:8787",
-		"http://127.0.0.2:8787",
 		"ftp://127.0.0.1",
 		"ws://127.0.0.1",
 		"http://127.0.0.1:8787/path",

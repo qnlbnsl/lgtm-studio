@@ -155,12 +155,15 @@ map_website_port() {
     local port=$1 original=$2 published='' current
     if [[ $port != "$original" ]]; then
         current=$(stack_compose --profile website-port port website-port 8080 2>/dev/null) || current=''
+        # A port published on every address (LGTM_WEB_ADDRESS=0.0.0.0) answers on 127.0.0.1 too.
+        current=${current/#0.0.0.0:/127.0.0.1:}
         if [[ $current != "127.0.0.1:$port" ]] && ! website_port_free "$port"; then
             return 1
         fi
         LGTM_WEBSITE_PUBLISHED_PORT=$port stack_compose --profile website-port \
             up -d --no-deps --no-build --wait --wait-timeout 45 website-port || return 1
-        [[ $(stack_compose --profile website-port port website-port 8080) == "127.0.0.1:$port" ]] || return 1
+        current=$(stack_compose --profile website-port port website-port 8080) || return 1
+        [[ ${current/#0.0.0.0:/127.0.0.1:} == "127.0.0.1:$port" ]] || return 1
         published=$port
     fi
     set_stack_value LGTM_WEBSITE_PUBLISHED_PORT "$published" || return 1

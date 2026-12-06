@@ -40,7 +40,7 @@ const (
 var (
 	errChanged       = store.NewDomainError("The settings changed since you opened them.")
 	errInvalid       = store.NewDomainError("The settings are not valid.")
-	errPublicAddress = store.NewDomainError("The public address must be an https address with a host and no path.")
+	errPublicAddress = store.NewDomainError("The public address must be an http or https address with a host.")
 )
 
 // Querier reads within a read or a write transaction.
@@ -204,19 +204,22 @@ func validWord(value string, limit int) bool {
 		!strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 
-// cleanPublicAddress accepts an empty address, or an https address of at most 512 bytes with a host
-// and no path, user, query or fragment. It returns the address as an origin.
+// cleanPublicAddress accepts an empty address, or an http or https address of at most 512 bytes
+// with a host and no user, query or fragment. The owner decided on 2026-12-06 that plain HTTP on the
+// local network is a normal way to host the product. A path is the prefix under which the owner's
+// proxy serves the product, such as /lgtm; it keeps letters, digits and the characters . _ ~ -
+// in each segment. It returns the address without a trailing slash.
 func cleanPublicAddress(address string) (string, bool) {
 	if address == "" {
 		return "", true
 	}
-	if len(address) > maxPublicAddressBytes || strings.ContainsAny(address, "?#\\") ||
+	if len(address) > maxPublicAddressBytes || strings.ContainsAny(address, "?#\\%") ||
 		strings.ContainsFunc(address, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return "", false
 	}
 	parsed, err := url.Parse(address)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.Hostname() == "" || parsed.User != nil ||
-		parsed.Opaque != "" || (parsed.Path != "" && parsed.Path != "/") || strings.HasSuffix(parsed.Host, ":") {
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" ||
+		parsed.Hostname() == "" || parsed.User != nil || parsed.Opaque != "" || strings.HasSuffix(parsed.Host, ":") {
 		return "", false
 	}
 	if port := parsed.Port(); port != "" {
@@ -224,7 +227,17 @@ func cleanPublicAddress(address string) (string, bool) {
 			return "", false
 		}
 	}
-	return "https://" + strings.ToLower(parsed.Host), true
+	prefix := strings.TrimSuffix(parsed.Path, "/")
+	if prefix != "" {
+		for _, segment := range strings.Split(prefix, "/")[1:] {
+			if segment == "" || segment == "." || segment == ".." || strings.ContainsFunc(segment, func(r rune) bool {
+				return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._~-", r))
+			}) {
+				return "", false
+			}
+		}
+	}
+	return parsed.Scheme + "://" + strings.ToLower(parsed.Host) + prefix, true
 }
 
 // PublicAddress returns the owner's public address, or fallback, LGTM_PUBLIC_URL, when it is empty.

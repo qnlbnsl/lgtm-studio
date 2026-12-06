@@ -6,6 +6,7 @@
 // the secrets and the role texts through a watch, which stays open while a screen shows it. Every change names the
 // revision it started from, so a save over a newer revision is refused with `aborted`.
 import { useEffect, useState } from 'preact/hooks';
+import { sha256Hex } from '../secure-context';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import type { AgentRole } from '@lgtm/api/agents';
 import {
@@ -405,8 +406,7 @@ export async function removeSkill(scope: SessionScope, key: LevelKey, baseRevisi
 
 // An intent that holds a secret's value is kept under a digest of the value, so the value itself stays nowhere.
 async function digest(text: string): Promise<string> {
-  const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return hex(new Uint8Array(sum));
+  return sha256Hex(text);
 }
 export const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 

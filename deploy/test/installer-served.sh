@@ -211,9 +211,14 @@ run SHIM_MACHINE=riscv64 -- --server "$ADDRESS"
 check 'a processor that the server hands out no program for is refused' test "$RC" -ne 0
 check 'the refusal names the system and processor' grep -q 'hands out no lgtm-client for this system and processor' "$OUT"
 
+run -- --server ftp://studio.example.net:8080
+check 'an address of another scheme is refused' test "$RC" -ne 0
+check 'the refusal names the address' grep -q 'the address is an http or https address' "$OUT"
+
+# Plain HTTP on the local network is a normal way to host, decided on 2026-12-06.
 run -- --server http://studio.example.net:8080
-check 'an http address of another computer is refused' test "$RC" -ne 0
-check 'the refusal names the address' grep -q 'the address is an https address, or an http address of this computer' "$OUT"
+check 'an http address of another computer passes the address check' \
+    sh -c '! grep -q "the address is an http or https address" "$1"' - "$OUT"
 
 run --
 check 'the served installer without an address is refused' test "$RC" -eq 2

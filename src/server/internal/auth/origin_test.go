@@ -352,6 +352,10 @@ func TestOriginPolicyConfiguration(t *testing.T) {
 		{"plaintext localhost", "http://localhost:8787", nil},
 		{"plaintext ipv4", "http://127.0.0.1:8787", nil},
 		{"plaintext ipv6", "http://[::1]:8787", nil},
+		// Plain HTTP on the local network, decided on 2026-12-06.
+		{"plaintext name", "http://app.example.test", nil},
+		{"plaintext name with port", "http://studio.example.test:8787", nil},
+		{"plaintext documentation address", "http://192.0.2.10:8787", nil},
 		{"both https", "https://app.example.test", []string{"https://studio.example.org", "https://api.example.test"}},
 		{"plaintext with same-site plaintext entry", "http://127.0.0.1:8787", []string{"http://127.0.0.1:9000"}},
 	}
@@ -370,9 +374,6 @@ func TestOriginPolicyConfiguration(t *testing.T) {
 		"https://app.example.test.", "https://*.example.test", "https://app.example.test:",
 		"https://app.example.test:port", "https://app.example.test:0", "https://app.example.test:65536",
 		"https://äpp.example.test", "https://app .example.test", "https:///", "https://",
-		"http://app.example.test",            // plaintext on a name that is not loopback
-		"http://localhost.example.test:8787", // a name that only starts with localhost
-		"http://192.0.2.10:8787",             // a documentation address, not loopback
 	}
 	for _, bad := range badOrigins {
 		t.Run("bad public "+bad, func(t *testing.T) {

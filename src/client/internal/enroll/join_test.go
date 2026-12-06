@@ -636,40 +636,31 @@ func TestJoinRejectsAddressAndRedirect(t *testing.T) {
 		}
 		raw := good.text(t)
 		bad := map[string]string{
-			"empty":                  "",
-			"no prefix":              strings.TrimPrefix(raw, "lgtm1_"),
-			"another prefix":         "lgtm2_" + strings.TrimPrefix(raw, "lgtm1_"),
-			"padded base64":          raw + "=",
-			"not base64":             "lgtm1_!!!!",
-			"standard alphabet":      "lgtm1_" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\xfb\xff", 40))),
-			"not a message":          "lgtm1_" + base64.RawURLEncoding.EncodeToString([]byte{0xff, 0xff, 0xff}),
-			"over 4096 bytes":        mutate(func(s *tokenSpec) { s.Address = url + "/" + strings.Repeat("a", 4100) }),
-			"uppercase id":           mutate(func(s *tokenSpec) { s.ID = strings.ToUpper(s.ID) }),
-			"id not a uuid":          mutate(func(s *tokenSpec) { s.ID = "token-1" }),
-			"empty id":               mutate(func(s *tokenSpec) { s.ID = "" }),
-			"short secret":           mutate(func(s *tokenSpec) { s.Secret = s.Secret[:31] }),
-			"long secret":            mutate(func(s *tokenSpec) { s.Secret = append(bytes.Clone(s.Secret), 0) }),
-			"no secret":              mutate(func(s *tokenSpec) { s.Secret = nil }),
-			"short server digest":    mutate(func(s *tokenSpec) { s.ServerSHA = s.ServerSHA[:31] }),
-			"no server digest":       mutate(func(s *tokenSpec) { s.ServerSHA = nil }),
-			"bad certificate digest": mutate(func(s *tokenSpec) { s.CertSHA = []byte{1, 2, 3} }),
-			"address with a path":    mutate(func(s *tokenSpec) { s.Address = url + "/x" }),
-			"address without scheme": mutate(func(s *tokenSpec) { s.Address = strings.TrimPrefix(url, "http://") }),
-			"empty address":          mutate(func(s *tokenSpec) { s.Address = "" }),
-			"plain http off loopback": mutate(func(s *tokenSpec) {
-				s.Address = "http://example.test"
-			}),
-			"https without a pin": mutate(func(s *tokenSpec) { s.Address = "https://example.test" }),
+			"empty":                   "",
+			"no prefix":               strings.TrimPrefix(raw, "lgtm1_"),
+			"another prefix":          "lgtm2_" + strings.TrimPrefix(raw, "lgtm1_"),
+			"padded base64":           raw + "=",
+			"not base64":              "lgtm1_!!!!",
+			"standard alphabet":       "lgtm1_" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\xfb\xff", 40))),
+			"not a message":           "lgtm1_" + base64.RawURLEncoding.EncodeToString([]byte{0xff, 0xff, 0xff}),
+			"over 4096 bytes":         mutate(func(s *tokenSpec) { s.Address = url + "/" + strings.Repeat("a", 4100) }),
+			"uppercase id":            mutate(func(s *tokenSpec) { s.ID = strings.ToUpper(s.ID) }),
+			"id not a uuid":           mutate(func(s *tokenSpec) { s.ID = "token-1" }),
+			"empty id":                mutate(func(s *tokenSpec) { s.ID = "" }),
+			"short secret":            mutate(func(s *tokenSpec) { s.Secret = s.Secret[:31] }),
+			"long secret":             mutate(func(s *tokenSpec) { s.Secret = append(bytes.Clone(s.Secret), 0) }),
+			"no secret":               mutate(func(s *tokenSpec) { s.Secret = nil }),
+			"short server digest":     mutate(func(s *tokenSpec) { s.ServerSHA = s.ServerSHA[:31] }),
+			"no server digest":        mutate(func(s *tokenSpec) { s.ServerSHA = nil }),
+			"bad certificate digest":  mutate(func(s *tokenSpec) { s.CertSHA = []byte{1, 2, 3} }),
+			"address with a bad path": mutate(func(s *tokenSpec) { s.Address = url + "/a//b" }),
+			"address without scheme":  mutate(func(s *tokenSpec) { s.Address = strings.TrimPrefix(url, "http://") }),
+			"empty address":           mutate(func(s *tokenSpec) { s.Address = "" }),
+			"unspecified address":     mutate(func(s *tokenSpec) { s.Address = "http://0.0.0.0" }),
 		}
 		for name, token := range bad {
 			f := newFolder(t)
 			address := url
-			if name == "plain http off loopback" {
-				address = "http://example.test"
-			}
-			if name == "https without a pin" {
-				address = "https://example.test"
-			}
 			if got, err := join(t, f, address, token, "h", nil); err == nil {
 				t.Errorf("%s: Join returned %+v", name, got)
 			} else if token != "" {
@@ -953,17 +944,14 @@ func TestLoadServerRejectsUnsafeFile(t *testing.T) {
 		"machine id absent": func(t *testing.T, f *state.Folder) {
 			write(t, f, fields(func(m map[string]any) { delete(m, "machineId") }), 0o600)
 		},
-		"address with a path": func(t *testing.T, f *state.Folder) {
-			write(t, f, fields(func(m map[string]any) { m["address"] = "http://127.0.0.1:8787/x" }), 0o600)
+		"address with a bad path": func(t *testing.T, f *state.Folder) {
+			write(t, f, fields(func(m map[string]any) { m["address"] = "http://127.0.0.1:8787/a/../x" }), 0o600)
 		},
-		"plain http off loopback": func(t *testing.T, f *state.Folder) {
-			write(t, f, fields(func(m map[string]any) { m["address"] = "http://example.test" }), 0o600)
+		"unspecified address": func(t *testing.T, f *state.Folder) {
+			write(t, f, fields(func(m map[string]any) { m["address"] = "http://0.0.0.0:8787" }), 0o600)
 		},
 		"address absent": func(t *testing.T, f *state.Folder) {
 			write(t, f, fields(func(m map[string]any) { delete(m, "address") }), 0o600)
-		},
-		"https without a pin": func(t *testing.T, f *state.Folder) {
-			write(t, f, fields(func(m map[string]any) { m["address"] = "https://example.test" }), 0o600)
 		},
 		"pin of 31 bytes": func(t *testing.T, f *state.Folder) {
 			write(t, f, fields(func(m map[string]any) {

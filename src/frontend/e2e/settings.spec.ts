@@ -242,9 +242,18 @@ settingsTest('Defaults, Remote access, Git messages and Connections read and wri
   await expect(page.locator('.svc-row', { hasText: 'Address in links' })).toContainText('https://127.0.0.1:8443');
   await page.getByRole('switch', { name: 'Behind your HTTPS proxy', ...exact }).click();
   const address = page.getByRole('textbox', { name: 'Public address', ...exact });
-  await address.fill('https://lgtm.example/some/path');
-  await expect(page.locator('.svc-err')).toHaveText('The public address names a host and no path.');
+  await address.fill('ftp://lgtm.example');
+  await expect(page.locator('.svc-err')).toHaveText('The public address must start with http:// or https://.');
   await expect(page.getByRole('button', { name: 'Save', ...exact })).toBeDisabled();
+  await address.fill('https://lgtm.example/some//path');
+  await expect(page.locator('.svc-err')).toHaveText('The public address names a host, and a path only of letters, digits and . _ ~ -.');
+  await expect(page.getByRole('button', { name: 'Save', ...exact })).toBeDisabled();
+  // A plain HTTP address of the network and the path of a proxy are public addresses, decided on 2026-12-06.
+  await address.fill('http://studio.example.test:8787');
+  await expect(page.locator('.svc-err')).toHaveCount(0);
+  await address.fill('https://lgtm.example/lgtm');
+  await expect(page.locator('.svc-err')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save', ...exact })).toBeEnabled();
   await address.fill('https://lgtm.example');
   await page.getByRole('button', { name: 'Save', ...exact }).click();
   await expect(page.locator('.svc-row', { hasText: 'Address in links' })).toContainText('https://lgtm.example');

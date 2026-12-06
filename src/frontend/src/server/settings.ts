@@ -154,15 +154,22 @@ export async function restartServer(): Promise<void> {
   await change('restart', (scope, options) => scope.clients.settings.restartServer({}, options));
 }
 
-/** Checks a public address as the server does: empty, or https with a host, no path, at most 512 bytes. */
+/**
+ * Checks a public address as the server does: empty, or http or https with a host, at most 512 bytes.
+ * A path is the prefix under which the owner's proxy serves the product, such as /lgtm.
+ */
 export function publicAddressProblem(value: string): string | null {
   if (!value) return null;
   if (new TextEncoder().encode(value).length > 512) return t('settings.remote.address_too_long');
-  if (!/^https:\/\//i.test(value)) return t('service.remote.the_public_address_must_start_with');
+  if (!/^https?:\/\//i.test(value)) return t('service.remote.the_public_address_must_start_with');
   let url: URL;
-  try { url = new URL(value); } catch { return t('settings.remote.address_without_path'); }
-  // The address names a host, and an optional port, and nothing after it.
-  if (!url.hostname || url.username || url.password || url.search || url.hash || /^https:\/\/[^/]*\/./i.test(value)) return t('settings.remote.address_without_path');
+  try { url = new URL(value); } catch { return t('settings.remote.address_shape'); }
+  // The address names a host, an optional port and an optional path of plain segments.
+  const path = /^https?:\/\/[^/]*(\/.*)?$/i.exec(value)?.[1]?.replace(/\/$/, '') ?? '';
+  if (!url.hostname || url.username || url.password || url.search || url.hash || /[?#%\\]/.test(value) ||
+    (path && !path.split('/').slice(1).every((segment) => /^[A-Za-z0-9._~-]+$/.test(segment) && segment !== '.' && segment !== '..'))) {
+    return t('settings.remote.address_shape');
+  }
   return null;
 }
 

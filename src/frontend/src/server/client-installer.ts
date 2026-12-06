@@ -8,14 +8,14 @@ const scriptPath = '/install/lgtm-client.sh';
 /** How long the dialog waits for the installer before it shows the build from a checkout. */
 export const probeLimit = 5000;
 
-/** True for an https address, or an http address of this computer's loopback. */
+// The installer's own rule for --server in deploy/install-client.sh: http or https, a host name or a
+// bracketed IPv6 address, an optional port and a path of plain characters. Plain HTTP on the local
+// network is a normal way to host, decided on 2026-12-06.
+const installerAddress = /^https?:\/\/([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?(\/[A-Za-z0-9._~/-]*)?$/;
+
+/** True for an address that the installer accepts. */
 export function installerAddressAllowed(url: string): boolean {
-  try {
-    const address = new URL(url);
-    return address.protocol === 'https:' || (address.protocol === 'http:' && isLoopbackHost(address.hostname));
-  } catch {
-    return false;
-  }
+  return installerAddress.test(url);
 }
 
 /** One argument of a POSIX shell: single quotes, with each single quote closed, escaped and reopened. */

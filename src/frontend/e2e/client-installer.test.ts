@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { clientInstallCommand, installCommand, installerAddressAllowed, joinCommand, shellArgument } from '../src/server/client-installer';
 
@@ -105,21 +106,41 @@ test('a loopback address goes past the proxies, and a bracketed address is not a
   }
 });
 
-test('only an https address or a loopback http address gets the line', async () => {
-  for (const url of ['https://studio.example.net', 'https://studio.example.net/lgtm', 'http://127.0.0.1:4180', 'http://localhost:4180', 'http://[::1]:4180']) {
+test('an https address or an http address of any host gets the line', async () => {
+  for (const url of ['https://studio.example.net', 'https://studio.example.net/lgtm', 'http://127.0.0.1:4180', 'http://localhost:4180', 'http://[::1]:4180',
+    'http://studio.example.net', 'http://studio.example.net:8080', 'http://192.0.2.10:8787']) {
     expect(installerAddressAllowed(url), url).toBe(true);
   }
-  for (const url of ['http://studio.example.net', 'http://studio.example.net:8080', 'sample', 'ftp://studio.example.net']) {
+  for (const url of ['sample', 'ftp://studio.example.net', 'http://127.0.0.1:4180/a%20b', 'https://user@studio.example.net', 'http://studio.example.net/?x']) {
     expect(installerAddressAllowed(url), url).toBe(false);
   }
+  // An http address of the network gets the line without the loopback route past the proxy variables.
+  const line = installCommand('http://studio.example.net:8787');
+  expect(line).toContain('--proto =http ');
+  expect(line).not.toContain('--noproxy');
+  expect(line).not.toContain('--resolve');
   const fetched: string[] = [];
   const real = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => { fetched.push(String(input)); throw new Error('no network'); }) as typeof fetch;
   try {
-    expect(await clientInstallCommand('http://studio.example.net')).toBeNull();
+    expect(await clientInstallCommand('ftp://studio.example.net')).toBeNull();
     expect(fetched).toEqual([]);
   } finally {
     globalThis.fetch = real;
+  }
+});
+
+test('step 1 offers exactly the addresses that the installer\'s own check accepts', () => {
+  // The condition of --server, read from the installer itself, refuses an address when it holds.
+  const installer = readFileSync(fileURLToPath(new URL('../../../deploy/install-client.sh', import.meta.url)), 'utf8');
+  const refuses = /\n {4}(if \[\[ -n \$server \]\] &&[\s\S]*?); then\n {8}fail "--server/.exec(installer)?.[1];
+  expect(refuses).toBeTruthy();
+  const check = `server=$1; ${refuses}; then exit 1; fi; exit 0`;
+  for (const url of ['https://studio.example.net', 'https://studio.example.net/lgtm', 'http://127.0.0.1:4180', 'http://localhost:4180',
+    'http://[::1]:4180', 'http://studio.example.net:8080', 'http://192.0.2.10:8787', 'http://[2001:db8::1]:8787/lgtm',
+    'ftp://studio.example.net', 'http://127.0.0.1:4180/a%20b', 'https://user@studio.example.net', 'http://studio.example.net/?x', 'http://studio example']) {
+    const accepted = spawnSync('bash', ['-c', check, '-', url]).status === 0;
+    expect(installerAddressAllowed(url), url).toBe(accepted);
   }
 });
 

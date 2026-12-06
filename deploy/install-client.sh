@@ -524,10 +524,9 @@ main() {
         fail 'This copy of install-client.sh carries no checksums; use the installer that the server hands out.'
     fi
     if [[ -n $server ]] &&
-        ! [[ $server =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ||
-            $server =~ ^https://\[[0-9A-Fa-f:]+\](:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ||
-            $server =~ ^http://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ]]; then
-        fail "--server $server: the address is an https address, or an http address of this computer."
+        ! [[ $server =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ||
+            $server =~ ^https?://\[[0-9A-Fa-f:]+\](:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ]]; then
+        fail "--server $server: the address is an http or https address."
     fi
     local -a server_route=()
     if [[ -n $server ]]; then route_server; fi
@@ -647,6 +646,8 @@ main() {
             fail 'docker compose could not read the stack; check that this user may run docker.'
         published=${published%.}
         published=${published%$'\n'}
+        # A port published on every address (LGTM_WEB_ADDRESS=0.0.0.0) answers on 127.0.0.1 too.
+        published=${published/#0.0.0.0:/127.0.0.1:}
         port=${published#127.0.0.1:}
         if [[ $published != 127.0.0.1:* || ! $port =~ ^[0-9]{1,5}$ ]] ||
             (( 10#$port < 1 || 10#$port > 65535 )); then

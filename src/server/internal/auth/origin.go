@@ -41,7 +41,7 @@ type browserOrigin struct {
 func NewOriginPolicy(publicURL string, allowed []string) (*OriginPolicy, error) {
 	public, ok := parseOrigin(publicURL, true)
 	if !ok {
-		return nil, errors.New("LGTM_PUBLIC_URL must be an HTTPS or plaintext loopback origin")
+		return nil, errors.New("LGTM_PUBLIC_URL must be an http or https origin")
 	}
 	mode := CookieMode{Name: SecureCookieName, Secure: true, SameSite: http.SameSiteStrictMode}
 	if public.scheme == "http" {
@@ -115,11 +115,47 @@ func (p *OriginPolicy) Check(r *http.Request) (CookieMode, error) {
 	if origin == p.public {
 		return p.publicMode, nil
 	}
-	mode, allowed := p.allowed[origin]
-	if !allowed {
-		return CookieMode{}, errOriginRefused
+	if mode, allowed := p.allowed[origin]; allowed {
+		return mode, nil
 	}
-	return mode, nil
+	// The owner decided on 2026-12-06 that plain HTTP on the local network is a normal way to
+	// host the product. A page over plain HTTP at the address that the request itself names is
+	// the website of this server at any host name or address of the network.
+	if _, ok := PlainSameOrigin(r); ok {
+		return CookieMode{Name: CookieName, SameSite: http.SameSiteStrictMode}, nil
+	}
+	return CookieMode{}, errOriginRefused
+}
+
+// PlainSameOrigin returns the request's Origin when it is an http origin at the request's own
+// host and port: a page that the server, or the proxy that keeps the Host header, served over
+// plain HTTP. The origin is returned in its canonical form, with the port when it is not 80.
+func PlainSameOrigin(r *http.Request) (string, bool) {
+	origins, present := r.Header["Origin"]
+	if !present || len(origins) != 1 || r.Host == "" {
+		return "", false
+	}
+	origin, ok := parseOrigin(origins[0], false)
+	if !ok || origin.scheme != "http" {
+		return "", false
+	}
+	host, ok := parseOrigin("http://"+r.Host, false)
+	if !ok || host != origin {
+		return "", false
+	}
+	return origin.String(), true
+}
+
+// String returns the origin as a browser writes it.
+func (o browserOrigin) String() string {
+	host := o.host
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if o.port != 0 {
+		host += ":" + strconv.Itoa(int(o.port))
+	}
+	return o.scheme + "://" + host
 }
 
 func parseOrigin(raw string, allowRootSlash bool) (browserOrigin, bool) {
@@ -147,10 +183,6 @@ func parseOrigin(raw string, allowRootSlash bool) (browserOrigin, bool) {
 		}
 		host = strings.ToLower(host)
 	}
-	if u.Scheme == "http" && host != "localhost" && !ip.Unmap().IsLoopback() {
-		return browserOrigin{}, false
-	}
-
 	var port uint16
 	if text := u.Port(); text != "" {
 		number, err := strconv.ParseUint(text, 10, 16)

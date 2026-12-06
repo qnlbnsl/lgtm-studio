@@ -186,12 +186,15 @@ rules_keep_host_and_set_forwarded_proto() {
         [[ $(cat "$work/body") == *' host=127.0.0.1 xfp=http' ]]
 }
 
-rules_refuse_other_host_names() {
-    request GET / --header 'Host: lgtm.test:8787' && [[ $status == 421 ]] &&
-        request POST /lgtm.v1.SessionService/SignIn --header 'Host: lgtm.test:8787' && [[ $status == 421 ]] &&
-        upstream_saw_no_paths /probe-ready /lgtm.v1.SessionService/SignIn / || return 1
+# Plain HTTP serves every host name and address of the local network (decided on 2026-12-06), and
+# keeps the name for the server's origin check.
+rules_serve_every_host_name() {
+    request GET / --header 'Host: lgtm.test:8787' && [[ $status == 200 ]] &&
+        grep -Fq 'id="app"' "$work/body" &&
+        request POST /lgtm.v1.SessionService/GetServer --header 'Host: lgtm.test:8787' && [[ $status == 200 ]] &&
+        [[ $(cat "$work/body") == *' host=lgtm.test xfp=http' ]] || return 1
     local host
-    for host in localhost '[::1]'; do
+    for host in localhost '[::1]' 192.0.2.10; do
         request GET / --header "Host: $host:8787" && [[ $status == 200 ]] &&
             grep -Fq 'id="app"' "$work/body" || return 1
     done
@@ -305,7 +308,7 @@ check rules_serve_the_website
 check rules_pass_contract_paths_on
 check rules_keep_status_and_body
 check rules_keep_host_and_set_forwarded_proto
-check rules_refuse_other_host_names
+check rules_serve_every_host_name
 check rules_answer_health_inside_only
 check rules_https_negotiates_http2_without_a_server_name
 check rules_https_negotiates_http2_on_localhost

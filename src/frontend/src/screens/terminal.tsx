@@ -2,6 +2,7 @@
 // pretend one, with a file tree, a few commands that print believable output, a command
 // that streams, and a modal editor that takes over the whole grid.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { copyText } from '../secure-context';
 import { Icon, cx, update, notify, href, ago, store, useNow, persist, remember, uid, clamp, useMedia } from '../lib';
 import { teamsOf, teamName, agentsOfTeam, machineOf, repoOf, mainOf, byId, MAIN } from '../data';
 import * as act from '../actions';
@@ -527,7 +528,7 @@ export function pasteCommand(s: State, project: Project, text: string): void {
 function copyOutput(s: State, text: string): void {
   const scope = captureSession();
   const current = () => store.state === s && (!scope || scope.isCurrent());
-  (navigator.clipboard?.writeText(text) || Promise.reject()).then(
+  copyText(text).then(
     () => { if (current()) act.toast(t('terminal.terminal_tab.copied_the_session_output')); },
     () => { if (current()) act.toast(t('terminal.terminal_tab.copying_is_blocked_in_this_browser'), 'error'); },
   );

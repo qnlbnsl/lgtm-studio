@@ -37,6 +37,21 @@ func withCookieMode(ctx context.Context, mode auth.CookieMode) context.Context {
 	return context.WithValue(ctx, cookieModeKey{}, mode)
 }
 
+type plainPageOriginKey struct{}
+
+// PlainPageOrigin returns the plain HTTP origin of the page that made this call, when the page sent
+// it to the address that it was served from, such as "http://studio.example.test:8787". A machine
+// joins at that address, because the page reached the server there.
+func PlainPageOrigin(ctx context.Context) (string, bool) {
+	origin, ok := ctx.Value(plainPageOriginKey{}).(string)
+	return origin, ok && origin != ""
+}
+
+// withPlainPageOrigin records the page's plain HTTP origin for PlainPageOrigin.
+func withPlainPageOrigin(ctx context.Context, origin string) context.Context {
+	return context.WithValue(ctx, plainPageOriginKey{}, origin)
+}
+
 // sessionGate verifies the session of a protected procedure inside the protocol deadline.
 // It stores only the verified digest in the context of the call.
 func (r *router) sessionGate(ctx context.Context, spec connect.Spec, _ connect.Peer, header http.Header) (context.Context, error) {

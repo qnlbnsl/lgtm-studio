@@ -1,4 +1,5 @@
 import { errorText } from '../live/reads';
+import { copyText } from '../secure-context';
 import { AddHarness, SUPPORTED, installCommands } from './harness-catalog';
 import * as liveGit from '../live/git';
 import * as signInUi from '../live/signin';
@@ -217,7 +218,7 @@ export function Section({ title, sub, children, action }: { title: string; sub?:
     {children}
   </section>;
 }
-const copy = (text: string) => { navigator.clipboard?.writeText(text); act.toast(tx('service.copy.copied')); };
+const copy = (text: string) => { copyText(text).catch(() => {}); act.toast(tx('service.copy.copied')); };
 function Command({ text }: { text: string }) {
   return <div class="svc-cmd">
     <code class="mono">{text}</code>
@@ -3080,7 +3081,7 @@ function Remote({ s }: ScreenProps) {
   const setF = (patch: Partial<Settings>) => setEdits((draft) => pending({ ...draft, ...patch }));
   useEffect(() => setEdits((draft) => pending(draft)), [set.webEnabled, set.port, set.checkIn, set.proxyMode, set.publicAddress]);
   const dirty = (Object.keys(f) as (keyof typeof f)[]).some((k) => f[k] !== set[k]);
-  const bad = f.proxyMode && !/^https:\/\/\S+\.\S+/.test(f.publicAddress.trim()) ? (f.publicAddress.trim() ? tx('service.remote.the_public_address_must_start_with') : tx('service.remote.give_the_address_your_proxy_serves')) : null;
+  const bad = f.proxyMode && !/^https?:\/\/\S+\.\S+/.test(f.publicAddress.trim()) ? (f.publicAddress.trim() ? tx('service.remote.the_public_address_must_start_with') : tx('service.remote.give_the_address_your_proxy_serves')) : null;
   const badPort = !(f.port >= (live.on ? 1 : 1024) && f.port <= 65535) ? tx('service.remote.use_a_port_from_1024_to') : null;
   const save = () => { if (bad || badPort || !dirty) return; if (live.on) return setS({ ...f, publicAddress: f.publicAddress.trim() }); const portChanged = f.port !== set.port; setS({ ...f, publicAddress: f.publicAddress.trim() }); act.toast(portChanged ? tx('service.remote.saved_the_new_port_applies_at') : tx('service.remote.saved_web_connections_were_closed_and')); };
   const master = s.machines.find((m) => m.role === 'master');
