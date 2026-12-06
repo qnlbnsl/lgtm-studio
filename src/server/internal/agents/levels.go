@@ -55,15 +55,17 @@ type levelAgent struct {
 	harness    string
 	// machineID is the machine that runs the agent, which receives its SetLevel.
 	machineID string
+	// waits is a lowering that the session applied, which waits for the agent's workers.
+	waits bool
 }
 
 const levelAgentColumns = `id, state, start_id, permission_level, requested_level, level_ceiling, level_command_id,
-    level_previous_command_id, active_turn, last_turn, harness, machine_id`
+    level_previous_command_id, active_turn, last_turn, harness, machine_id, level_waits`
 
 func scanLevelAgent(row pgx.Row) (levelAgent, error) {
 	var agent levelAgent
 	err := row.Scan(&agent.id, &agent.state, &agent.startID, &agent.permission, &agent.requested, &agent.ceiling,
-		&agent.commandID, &agent.previousID, &agent.activeTurn, &agent.lastTurn, &agent.harness, &agent.machineID)
+		&agent.commandID, &agent.previousID, &agent.activeTurn, &agent.lastTurn, &agent.harness, &agent.machineID, &agent.waits)
 	return agent, err
 }
 
@@ -87,6 +89,12 @@ func (a levelAgent) target() webv1.PermissionLevel {
 		return *a.requested
 	}
 	return a.permission
+}
+
+// waiting reports a lowering that the session applied, which waits until the lowerings of the
+// agent's own workers are applied (review M1). It keeps its requested level and its done command.
+func (a levelAgent) waiting() bool {
+	return a.requested != nil && a.waits
 }
 
 // noteTurn is the turn in which a note of the agent's level is placed.
@@ -273,10 +281,21 @@ func (s *Service) changeLevel(ctx context.Context, tx *store.Tx, machineID strin
 		return nil
 	}
 	refresh := link.UseFeedRefresh(ctx)
+	if agent.waiting() {
+		// The session already runs at the lowering that waits for the workers, so a new request
+		// starts from it. The workers' outstanding lowerings stay (review M1).
+		if _, err := tx.Exec(ctx, `
+UPDATE agents SET permission_level = requested_level, requested_level = NULL, level_command_id = NULL,
+    level_ceiling = NULL, level_previous_command_id = NULL, level_waits = false WHERE id = $1`, agent.id); err != nil {
+			return err
+		}
+		agent.permission, agent.requested, agent.ceiling, agent.previousID = *agent.requested, nil, nil, nil
+		agent.commandID, agent.waits = nil, false
+	}
 	if !agent.living() {
 		if _, err := tx.Exec(ctx, `
 UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_id = NULL,
-    level_ceiling = NULL, level_previous_command_id = NULL WHERE id = $1`,
+    level_ceiling = NULL, level_previous_command_id = NULL, level_waits = false WHERE id = $1`,
 			agent.id, int32(level)); err != nil {
 			return err
 		}
@@ -305,8 +324,8 @@ UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_i
 		ceiling, previousID = new(int32(max(agent.highest(), *agent.requested))), agent.commandID
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE agents SET requested_level = $2, level_command_id = $3, level_ceiling = $4, level_previous_command_id = $5
-WHERE id = $1`, agent.id, int32(level), commandID, ceiling, previousID); err != nil {
+UPDATE agents SET requested_level = $2, level_command_id = $3, level_ceiling = $4, level_previous_command_id = $5,
+    level_waits = false WHERE id = $1`, agent.id, int32(level), commandID, ceiling, previousID); err != nil {
 		return err
 	}
 	return recordLeadReference(tx, refresh, "agents", "", agent.id)
@@ -340,7 +359,26 @@ WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND level_command_id IS NOT 
 	if *agent.commandID != settlement.Command.GetId() {
 		return settleReplacedLevel(ctx, tx, agent, settlement, refresh)
 	}
+	if agent.waits {
+		return nil
+	}
 	requested := *agent.requested
+	if settlement.Outcome == link.OutcomeDone && requested < agent.permission {
+		// A lead's lowering is settled only after the lower levels of its own workers are
+		// applied, so that no worker is stored or runs above it (review M1).
+		pending, err := lowerWorkersPending(ctx, tx, agent.id)
+		if err != nil {
+			return err
+		}
+		if pending {
+			if _, err := tx.Exec(ctx, `
+UPDATE agents SET level_waits = true, level_ceiling = NULL, level_previous_command_id = NULL WHERE id = $1`,
+				agent.id); err != nil {
+				return err
+			}
+			return recordLeadReference(tx, refresh, "agents", "", agent.id)
+		}
+	}
 	note := webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_CHANGED
 	applied, stop := requested, false
 	if settlement.Outcome != link.OutcomeDone {
@@ -354,7 +392,7 @@ WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND level_command_id IS NOT 
 	}
 	if _, err := tx.Exec(ctx, `
 UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_id = NULL,
-    level_ceiling = NULL, level_previous_command_id = NULL WHERE id = $1`,
+    level_ceiling = NULL, level_previous_command_id = NULL, level_waits = false WHERE id = $1`,
 		agent.id, int32(applied)); err != nil {
 		return err
 	}
@@ -362,6 +400,10 @@ UPDATE agents SET permission_level = $2, requested_level = NULL, level_command_i
 		return err
 	}
 	if err := recordLeadReference(tx, refresh, "agents", "", agent.id); err != nil {
+		return err
+	}
+	// The worker's level is settled, so a lead whose lowering waited for it may settle now.
+	if err := releaseWaitingLeads(ctx, tx, agent.id, refresh); err != nil {
 		return err
 	}
 	if !stop {
@@ -406,10 +448,55 @@ WHERE id = $1`, agent.id, int32(level), previous); err != nil {
 func storeRequestedLevel(ctx context.Context, tx *store.Tx, agentID string) error {
 	tag, err := tx.Exec(ctx, `
 UPDATE agents SET permission_level = requested_level, requested_level = NULL, level_command_id = NULL,
-    level_ceiling = NULL, level_previous_command_id = NULL
+    level_ceiling = NULL, level_previous_command_id = NULL, level_waits = false
 WHERE id = $1 AND requested_level IS NOT NULL`, agentID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
+	refresh := link.UseFeedRefresh(ctx)
+	if err := recordLeadReference(tx, refresh, "agents", "", agentID); err != nil {
+		return err
+	}
+	return releaseWaitingLeads(ctx, tx, agentID, refresh)
+}
+
+// lowerWorkersPending reports whether a worker of the lead still waits for a lowering.
+func lowerWorkersPending(ctx context.Context, tx *store.Tx, leadID string) (bool, error) {
+	var pending bool
+	err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM agents WHERE started_by_agent_id = $1 AND role <> 'lead'
+    AND requested_level IS NOT NULL AND requested_level < permission_level)`, leadID).Scan(&pending)
+	return pending, err
+}
+
+// releaseWaitingLeads settles the waiting lowering of each lead above the worker whose level was
+// just settled, from the immediate lead upwards, once none of that lead's own workers waits for a
+// lowering any more (review M1).
+func releaseWaitingLeads(ctx context.Context, tx *store.Tx, workerID string, refresh bool) error {
+	for id := workerID; ; {
+		var leadID *string
+		if err := tx.QueryRow(ctx, `SELECT CASE WHEN role <> 'lead' THEN started_by_agent_id END FROM agents WHERE id = $1`,
+			id).Scan(&leadID); err != nil || leadID == nil {
+			return err
+		}
+		lead, err := scanLevelAgent(tx.QueryRow(ctx, `SELECT `+levelAgentColumns+` FROM agents WHERE id = $1 FOR UPDATE`, *leadID))
+		if err != nil || !lead.waiting() {
+			return err
+		}
+		if pending, err := lowerWorkersPending(ctx, tx, lead.id); err != nil || pending {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+UPDATE agents SET permission_level = requested_level, requested_level = NULL, level_command_id = NULL,
+    level_ceiling = NULL, level_previous_command_id = NULL, level_waits = false WHERE id = $1`, lead.id); err != nil {
+			return err
+		}
+		if err := appendLeadNote(ctx, tx, lead.id, lead.noteTurn(), webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_CHANGED, refresh); err != nil {
+			return err
+		}
+		if err := recordLeadReference(tx, refresh, "agents", "", lead.id); err != nil {
+			return err
+		}
+		id = lead.id
+	}
 }

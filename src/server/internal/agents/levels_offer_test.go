@@ -11,6 +11,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -140,4 +141,86 @@ func TestEachLeadsLevelBoundsItsOwnWorkers(t *testing.T) {
 			t.Errorf("The effective level of agent %s is %v, want %v.", agent, got, want)
 		}
 	}
+}
+
+// TestALeadSettlesItsLoweringAfterItsWorkers holds review M1 of issue 272: a lead's lowering is
+// settled only after the lower levels of its own workers are applied, so no worker is stored above
+// its lead while the commands settle. A worker whose lower level is not confirmed before its
+// command expires is stopped. A later raising of the project lead does not cancel a worker's
+// outstanding lowering, and no worker widens without its own request.
+func TestALeadSettlesItsLoweringAfterItsWorkers(t *testing.T) {
+	f := newWorkersFixture(t, 8)
+	lead := f.leadReport
+	f.selectionDescription(t, "claude", map[string][]string{"sonnet": {"medium"}}, "sonnet")
+	f.selectionDescription(t, "codex", map[string][]string{"gpt": {"medium"}}, "gpt")
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.registry.ApplyIsolation(ctx, tx, f.connected, &linkv1.Isolation{
+			Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS,
+			NestedHarnesses: []string{"codex"}}, time.Now())
+	})
+	setLevel := func(agentID string, level webv1.PermissionLevel) {
+		t.Helper()
+		requireActionReply(t, f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+			return f.service.setAgentLevel(ctx, tx, agentID, level)
+		}))
+	}
+	stored := func(agentID string, permission webv1.PermissionLevel, requested *webv1.PermissionLevel, why string) {
+		t.Helper()
+		record := f.record(t, agentID)
+		if record.GetPermissionLevel() != permission || (record.RequestedLevel == nil) != (requested == nil) ||
+			requested != nil && record.GetRequestedLevel() != *requested {
+			t.Fatalf("%s: agent %s is at %v requesting %v, want %v requesting %v.", why, agentID,
+				record.GetPermissionLevel(), record.RequestedLevel, permission, requested)
+		}
+	}
+	readOnly, ask, automatic := levelReadOnly, levelAsk, levelAutomatic
+	setLevel(lead.agent, levelAutomatic)
+	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, Task: workerTestTask,
+		Harness: "codex", PermissionLevel: levelAutomatic})
+	if err != nil {
+		t.Fatalf("The project lead could not start a Codex team lead: %v", err)
+	}
+	teamLead := f.workerReport(t, started)
+	report := teamLead.started(teamLead.run)
+	report.WorktreePath = proto.String("/workspace/worktrees/" + teamLead.agent)
+	f.apply(t, teamLead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, teamLead.machine, report)
+	})
+	builder := func() reportLead {
+		return f.startedWorker(t, WorkerStart{LeadID: teamLead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask,
+			Harness: "claude", PermissionLevel: levelAutomatic})
+	}
+	prompt, slow := builder(), builder()
+
+	setLevel(lead.agent, levelAsk)
+	lowering := f.levelCommands(t)
+	// Codex confirms first, then the project lead: both wait for the builders.
+	f.settleLevel(t, lowering[teamLead.agent], link.OutcomeDone)
+	stored(teamLead.agent, automatic, &readOnly, "the team lead confirmed while its builders wait")
+	f.settleLevel(t, lowering[lead.agent], link.OutcomeDone)
+	stored(lead.agent, automatic, &ask, "the project lead confirmed while its team lead waits")
+	f.settleLevel(t, lowering[prompt.agent], link.OutcomeDone)
+	stored(prompt.agent, readOnly, nil, "the prompt builder confirmed")
+	stored(teamLead.agent, automatic, &readOnly, "one builder still waits")
+
+	// The owner raises the project lead again: the slow builder's lowering stays outstanding.
+	setLevel(lead.agent, levelAutomatic)
+	if f.levelCommands(t)[slow.agent].GetId() != lowering[slow.agent].GetId() {
+		t.Fatal("Raising the project lead replaced the slow builder's lowering.")
+	}
+	stored(slow.agent, automatic, &readOnly, "the slow builder after the raise")
+	stored(teamLead.agent, automatic, &readOnly, "the team lead after the raise")
+
+	// The slow builder's lowering expires unconfirmed: it is stopped, and its team lead settles.
+	f.settleLevel(t, lowering[slow.agent], link.OutcomeExpired)
+	stored(slow.agent, readOnly, nil, "the slow builder whose lowering expired")
+	f.requireLevelNote(t, slow.agent, webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_LOWERED)
+	f.ownerIntent(t, slow)
+	stored(teamLead.agent, readOnly, nil, "the team lead after its builders settled")
+
+	// The raise of the project lead settles; no worker widens without its own request.
+	f.settleLevel(t, f.levelCommands(t)[lead.agent], link.OutcomeDone)
+	stored(lead.agent, automatic, nil, "the raised project lead")
+	stored(teamLead.agent, readOnly, nil, "the team lead after the raise settled")
+	stored(prompt.agent, readOnly, nil, "the prompt builder after the raise settled")
 }
