@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"google.golang.org/protobuf/proto"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -18,11 +21,13 @@ import (
 )
 
 // TestMigrationDropsTheLeadCapFromStoredBodies upgrades a Workflow database at version 3 that holds
-// a sprint's and a project's kept copy of the shipped workflow with "lead_cap_points": 0, a
+// a sprint's and a project's kept copy of the shipped workflow before this change, with
+// "lead_cap_points": 0, a copy of it whose design steps the owner edited, a
 // repository's override with leadCapPoints, a copy and an override that were valid at exactly the
 // limit of a body, and a copy that is not JSON. Migration 4 removes the key from every body (the
 // owner's decision of 2026-12-06, issue 1635): the sprint and the project keep the rewritten copy
-// under its new SHA-256 and workflow.Kept loads it, the bodies at the limit are rewritten within it,
+// under its new SHA-256 and workflow.Kept loads it as the workflow that this change ships, the edited
+// copy keeps its own design steps and gets the shipped build steps, the bodies at the limit are rewritten within it,
 // the overrides parse, and the copy that is not JSON stays as it was.
 func TestMigrationDropsTheLeadCapFromStoredBodies(t *testing.T) {
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "workflow_drop_cap"), store.ConnectionPolicy{})
@@ -49,8 +54,31 @@ CREATE TABLE project_stages (project_id text PRIMARY KEY, workflow_sha256 bytea 
 	}
 
 	withKey := func(key string, value int) []byte { return withSetting(t, workflow.Shipped().Workflow, key, value) }
-	old := withKey("lead_cap_points", 0)
+	// The shipped file at revision 04a905fa, the last before the decision, is the copy that a sprint
+	// and a project kept: its cap is 0, its sizing step sizes in points and Build assigns up to the cap.
+	old, err := os.ReadFile("testdata/build-loop-04a905fa.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	oldSum := sha256.Sum256(old)
+	// A copy whose step of 2 Design and teams the owner edited keeps that step, and its unedited
+	// Build gets the shipped steps of this change.
+	var file map[string]any
+	if err := json.Unmarshal(old, &file); err != nil {
+		t.Fatal(err)
+	}
+	const ownSteps = "Split by domain -> Sized in points: our own way of sizing\n"
+	for _, phase := range file["phases"].([]any) {
+		if phase := phase.(map[string]any); phase["id"] == "design" {
+			phase["steps"] = ownSteps
+		}
+	}
+	edited, err := json.MarshalIndent(file, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	editedSum := sha256.Sum256(edited)
+	exec("The edited copy could not be stored", "INSERT INTO workflow_copies (sha256, body) VALUES ($1, $2)", editedSum[:], edited)
 	notJSON := []byte("This copy is not JSON.")
 	notJSONSum := sha256.Sum256(notJSON)
 	exec("The old copies could not be stored", "INSERT INTO workflow_copies (sha256, body) VALUES ($1, $2), ($3, $4)",
@@ -58,8 +86,8 @@ CREATE TABLE project_stages (project_id text PRIMARY KEY, workflow_sha256 bytea 
 	full := atTheLimit(t, "lead_cap_points")
 	fullSum := sha256.Sum256(full)
 	exec("The copy at the limit could not be stored", "INSERT INTO workflow_copies (sha256, body) VALUES ($1, $2)", fullSum[:], full)
-	exec("The sprints could not be stored", "INSERT INTO sprints VALUES ('s1', $1), ('s2', $2), ('s3', $3)",
-		oldSum[:], notJSONSum[:], fullSum[:])
+	exec("The sprints could not be stored", "INSERT INTO sprints VALUES ('s1', $1), ('s2', $2), ('s3', $3), ('s4', $4)",
+		oldSum[:], notJSONSum[:], fullSum[:], editedSum[:])
 	exec("The project's stage could not be stored", "INSERT INTO project_stages VALUES ('p1', $1)", oldSum[:])
 	exec("The override could not be stored", `
 INSERT INTO workflow_overrides (scope, repository_id, version, body, saved_at, save_id)
@@ -110,8 +138,21 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1'), ('repository', 'r2', 1, $2,
 		loaded, err := workflow.Kept(ctx, tx, sprintSum)
 		if err != nil {
 			t.Errorf("The sprint's rewritten copy did not load: %v", err)
-		} else if loaded.GetName() != workflow.Shipped().Workflow.GetName() || len(loaded.GetPhases()) != len(workflow.Shipped().Workflow.GetPhases()) {
-			t.Errorf("The sprint's rewritten copy is %q with %d phases, want the shipped workflow.", loaded.GetName(), len(loaded.GetPhases()))
+		} else if !proto.Equal(loaded, workflow.Shipped().Workflow) {
+			t.Errorf("The sprint's rewritten copy is not the workflow that this change ships: its design steps are %q.",
+				workflow.Phase(loaded, "design").GetSteps())
+		}
+		var editedAfter []byte
+		if err := tx.QueryRow(ctx, "SELECT workflow_sha256 FROM sprints WHERE id = 's4'").Scan(&editedAfter); err != nil {
+			return err
+		}
+		own, err := workflow.Kept(ctx, tx, editedAfter)
+		if err != nil {
+			t.Errorf("The edited copy did not load: %v", err)
+		} else if workflow.Phase(own, "design").GetSteps() != ownSteps ||
+			workflow.Phase(own, "build").GetSteps() != workflow.Phase(workflow.Shipped().Workflow, "build").GetSteps() {
+			t.Errorf("The edited copy has the design steps %q and other build steps than the shipped ones; want its own design steps and the shipped build steps.",
+				workflow.Phase(own, "design").GetSteps())
 		}
 		if _, err := workflow.Kept(ctx, tx, oldSum[:]); !errors.Is(err, workflow.ErrNoCopy) {
 			t.Errorf("The old copy is still kept: %v", err)
