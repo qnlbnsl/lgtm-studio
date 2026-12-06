@@ -588,8 +588,8 @@ func validTestSourcePacked(packed *linkv1.TestSourcePacked) bool {
 		}
 		return size <= changedPathsSize
 	case *linkv1.TestSourcePacked_Fault:
-		return result != nil && result.Fault >= linkv1.TestJobFault_TEST_JOB_FAULT_PREPARE_FAILED &&
-			result.Fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY && packed.GetSizeBytes() == 0 && len(packed.GetSha256()) == 0
+		return result != nil && result.Fault != linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED && validTestFault(result.Fault) &&
+			packed.GetSizeBytes() == 0 && len(packed.GetSha256()) == 0
 	default:
 		return false
 	}

@@ -1181,8 +1181,9 @@ func (x *HeldAgentStart) GetOpenRequests() []uint64 {
 // and the rule that allows its tools. The tool server lists only the tools of that set.
 //
 // From revision 4, a start with worktree_branch makes a new worktree in the client's workspace,
-// in a folder named after the agent, and runs there. resolved_path and first_commit then name the
-// lead's checkout, which the runner validates as below and reads without claiming it. When the
+// in a folder named after the agent, and runs there. resolved_path and folder_target then name the
+// lead's checkout, which the runner validates as below and reads without claiming it. The new
+// worktree is checked against the same whole set of roots. When the
 // branch exists and no other worktree holds it, the worktree checks it out. When it does not
 // exist, the runner creates it from the commit that the lead's checkout holds at that moment, or,
 // from stage 1, from worktree_start_point when it is present. A worktree_start_point that names
@@ -1205,11 +1206,12 @@ func (x *HeldAgentStart) GetOpenRequests() []uint64 {
 // or in which a harness's own sandbox does not start at the start's level, fails with
 // AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE.
 //
-// Open the exact saved checkout. Check its working-tree root and first commit and launch in the
-// same opened directory. For an unborn checkout compare an absent commit to an absent commit.
-// Refuse with FOLDER_MISSING when the checkout is absent. Refuse with FOLDER_CHANGED for a
-// redirected root, a folder that is not a Git repository, a different first commit or an existing
-// claim on the same physical checkout.
+// Open the exact saved checkout that resolved_path and folder_target name, check it under the rule
+// of identity that FolderTarget describes, and launch in the same opened directory. The rule
+// compares the whole set of folder_target.root_commits with the roots of the folder; an empty or
+// unknown set on either side is accepted. Refuse with FOLDER_MISSING when the checkout is absent.
+// Refuse with FOLDER_CHANGED for a redirected root, a folder that is not a Git repository, a folder
+// whose roots share none with the target's, or an existing claim on the same physical checkout.
 // From revision 4, an existing claim of the agent named by shared_claim_agent_id is accepted, and
 // the start shares that claim. Any other claim is still refused. Aliases share the claim. Keep that claim through process-group exit and until release
 // confirmation is buffered. Serialize spawn with durable refusal.
@@ -1222,7 +1224,8 @@ type StartAgent struct {
 	Harness string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The exact saved working-tree root, at most 8,192 bytes.
 	ResolvedPath string `protobuf:"bytes,3,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
-	// The saved first commit, at most 128 bytes. Absent for an unborn checkout.
+	// The saved first commit, at most 128 bytes, the least of the folder's roots. Absent for an
+	// unborn checkout. It is not the folder's identity; folder_target is.
 	FirstCommit *string `protobuf:"bytes,4,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// The permission level resolved by the server.
 	PermissionLevel PermissionLevel `protobuf:"varint,5,opt,name=permission_level,json=permissionLevel,proto3,enum=lgtm.link.v1.PermissionLevel" json:"permission_level,omitempty"`
@@ -3055,8 +3058,9 @@ type AgentStarted struct {
 	// At most 16 paths, each at most 1,024 bytes. Stage 2, part 12.
 	SkippedReadOnlyFolders []string `protobuf:"bytes,11,rep,name=skipped_read_only_folders,json=skippedReadOnlyFolders,proto3" json:"skipped_read_only_folders,omitempty"`
 	// The root commits of the attached folder that the start opened, directly or as the source of its
-	// new worktree, as FolderFacts.root_commits describes them. Empty for a start whose target is
-	// another worktree, and when the roots are unknown or none. The server records them when it knew
+	// new worktree, as FolderFacts.root_commits describes them. A start that makes a worktree carries
+	// the roots observed in its source. Empty for a start in another worktree, and when the roots are
+	// unknown or none. The server records them when it knew
 	// no roots for the folder, or when they share a root with the stored ones (issue 2033).
 	RootCommits   []string `protobuf:"bytes,12,rep,name=root_commits,json=rootCommits,proto3" json:"root_commits,omitempty"`
 	unknownFields protoimpl.UnknownFields

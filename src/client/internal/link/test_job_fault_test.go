@@ -21,3 +21,21 @@ func TestTheReservedTestJobFaultIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestThePackReportRefusesTheReservedFault: the report of a test source pack checks its fault as
+// every test report does, so the reserved value 8 and an unset fault are refused (review 2 of issue
+// 2033).
+func TestThePackReportRefusesTheReservedFault(t *testing.T) {
+	for fault, want := range map[linkv1.TestJobFault]bool{
+		linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED:      false,
+		linkv1.TestJobFault_TEST_JOB_FAULT_PREPARE_FAILED:   true,
+		linkv1.TestJobFault(8):                              false,
+		linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_GONE:      true,
+		linkv1.TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY: true,
+	} {
+		packed := &linkv1.TestSourcePacked{RunId: sprint5ID(1), Result: &linkv1.TestSourcePacked_Fault{Fault: fault}}
+		if got := validTestSourcePacked(packed); got != want {
+			t.Errorf("validTestSourcePacked with fault %d = %v, want %v", fault, got, want)
+		}
+	}
+}
