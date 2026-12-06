@@ -102,3 +102,38 @@ func TestGitHubAppReturnOverPlainHTTPContinuesOnTheOrigin(t *testing.T) {
 		t.Fatalf("The continuation with the plain session answered %d.", res.Code)
 	}
 }
+
+func TestGitHubAppCallbackChecksThePlainNetworkHost(t *testing.T) {
+	fixture := newSessionDatabase(t)
+	handler := api.NewHandler(api.Options{
+		Sessions: fixture.sessions,
+		Origins:  testOriginPolicy(t, loopbackOrigin),
+		GitHubAppCallback: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if _, ok := api.SessionVerifier(req.Context()); !ok {
+				t.Error("The callback did not receive a verified session.")
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	})
+	token, err := fixture.sessions.Issue(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin = "http://studio.example.test:8080"
+	for _, tc := range []struct {
+		origin string
+		status int
+	}{
+		{origin, http.StatusNoContent},
+		{"http://other.example.test:8080", http.StatusForbidden},
+	} {
+		request := httptest.NewRequest(http.MethodGet, origin+"/github/app/created?code=example&state=example&continue=1", nil)
+		request.Header.Set("Origin", tc.origin)
+		request.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, request)
+		if res.Code != tc.status {
+			t.Errorf("The callback with origin %q answered %d, want %d.", tc.origin, res.Code, tc.status)
+		}
+	}
+}

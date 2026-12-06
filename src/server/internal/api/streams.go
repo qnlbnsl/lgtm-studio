@@ -71,9 +71,8 @@ const (
 // The headers of a starting call that the in-process call of its watch carries.
 var forwardedStreamHeaders = []string{"Cookie", "Origin", "Sec-Fetch-Site"}
 
-// streamHostHeader carries the host of the starting call to the inner call of a watch. It is set
-// by StartStream only and removed before the router reads the request, so a page cannot send it.
-const streamHostHeader = "X-Lgtm-Stream-Host"
+// streamRequestHostKey carries the request host from the router to StartStream.
+type streamRequestHostKey struct{}
 
 type streamHub struct {
 	router   http.Handler
@@ -214,15 +213,8 @@ func (h *streamHub) StartStream(ctx context.Context, req *connect.Request[lgtmv1
 			header.Add(name, value)
 		}
 	}
-	// A watch on a page over plain HTTP is admitted by the address that the page was served from
-	// (auth.PlainSameOrigin). The inner call has no connection of its own, so it carries the host
-	// of the call that started it.
-	if origin, ok := PlainPageOrigin(ctx); ok {
-		if _, host, found := strings.Cut(origin, "://"); found {
-			header.Set(streamHostHeader, host)
-		}
-	}
-	go h.run(watchCtx, shared, id, watch, msg.GetProcedure(), msg.GetRequest(), header)
+	host, _ := ctx.Value(streamRequestHostKey{}).(string)
+	go h.run(watchCtx, shared, id, watch, msg.GetProcedure(), msg.GetRequest(), host, header)
 	return connect.NewResponse(&lgtmv1.StartStreamResponse{}), nil
 }
 
@@ -277,10 +269,10 @@ func (h *streamHub) find(id string, verifier auth.Verifier) *sharedStream {
 }
 
 // run forwards one watch until it ends, and sends its end unless the website stopped it.
-func (h *streamHub) run(ctx context.Context, shared *sharedStream, id uint32, watch *streamWatch, procedure string, request []byte, header http.Header) {
+func (h *streamHub) run(ctx context.Context, shared *sharedStream, id uint32, watch *streamWatch, procedure string, request []byte, host string, header http.Header) {
 	defer shared.runs.Done()
 	defer watch.cancel()
-	code, message := h.follow(ctx, procedure, request, header, func(frame []byte) bool {
+	code, message := h.follow(ctx, procedure, request, host, header, func(frame []byte) bool {
 		return shared.deliver(ctx, &lgtmv1.OpenStreamsResponse{Change: &lgtmv1.OpenStreamsResponse_Frame{
 			Frame: &lgtmv1.StreamFrame{WatchId: id, Message: frame},
 		}})
@@ -309,7 +301,7 @@ func (s *sharedStream) deliver(ctx context.Context, msg *lgtmv1.OpenStreamsRespo
 
 // follow runs one Watch call through the router in this process and passes on each response.
 // It returns the Connect code and sentence of the call's end, or two empty strings for a clean end.
-func (h *streamHub) follow(ctx context.Context, procedure string, request []byte, header http.Header, frame func([]byte) bool) (string, string) {
+func (h *streamHub) follow(ctx context.Context, procedure string, request []byte, host string, header http.Header, frame func([]byte) bool) (string, string) {
 	body := make([]byte, 5+len(request))
 	binary.BigEndian.PutUint32(body[1:5], uint32(len(request)))
 	copy(body[5:], request)
@@ -319,8 +311,7 @@ func (h *streamHub) follow(ctx context.Context, procedure string, request []byte
 	if err != nil {
 		return connect.CodeInvalidArgument.String(), messageNotAWatch
 	}
-	req.Host = header.Get(streamHostHeader)
-	header.Del(streamHostHeader)
+	req.Host = host
 	req.Header = header
 	req.Header.Set("Content-Type", connectStreamingProto)
 	req.Header.Set("Connect-Protocol-Version", "1")

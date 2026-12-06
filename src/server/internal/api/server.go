@@ -966,12 +966,12 @@ func (r *router) serveGitHubAppCallback(w http.ResponseWriter, req *http.Request
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	header := req.Header.Clone()
-	header.Del("Sec-Fetch-Site")
+	originRequest := req.Clone(req.Context())
+	originRequest.Header.Del("Sec-Fetch-Site")
 	if req.Header.Get("Sec-Fetch-Mode") == "navigate" {
-		header.Del("Origin")
+		originRequest.Header.Del("Origin")
 	}
-	mode, err := r.checkOrigin(&http.Request{Header: header})
+	mode, err := r.checkOrigin(originRequest)
 	if err != nil {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -1094,10 +1094,17 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 	}
 
 	ctx := withCookieMode(req.Context(), mode)
+	// The watch's origin comes from the call that started it, even if the shared stream was
+	// opened with a different origin.
+	var origins pageOrigins
 	if origin, ok := auth.PlainSameOrigin(req); ok {
-		ctx = withPlainPageOrigin(ctx, origin)
+		origins.plain = origin
 	} else if origin, ok := auth.LoopbackSecureSameOrigin(req); ok {
-		ctx = context.WithValue(ctx, loopbackPageOriginKey{}, origin)
+		origins.secureLoopback = origin
+	}
+	ctx = context.WithValue(ctx, pageOriginsKey{}, origins)
+	if procedure == lgtmv1connect.StreamServiceStartStreamProcedure {
+		ctx = context.WithValue(ctx, streamRequestHostKey{}, req.Host)
 	}
 	if procedure == lgtmv1connect.SessionServiceGetServerProcedure {
 		var services []string

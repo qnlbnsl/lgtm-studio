@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # This suite checks how deploy/stack-service.sh reads the stack's published website address, with
-# stand-ins for Compose and the client installer. It starts nothing and changes no real file.
+# stand-ins for Compose, Docker networks, interface addresses and the client installer.
 set -u -o pipefail
 export LC_ALL=C
 
@@ -40,12 +40,32 @@ stack_compose() {
     esac
 }
 client_installer() { : >"$work/installed"; }
+docker() {
+    case "$*" in
+        'network ls --filter driver=bridge --quiet')
+            printf '%s\n' aaaaaaaaaaaa bbbbbbbbbbbb cccccccccccc
+            ;;
+        'network inspect aaaaaaaaaaaa bbbbbbbbbbbb cccccccccccc')
+            printf '%s\n' '[
+                {"Name":"bridge","Id":"aaaaaaaaaaaa0000","Options":{}},
+                {"Name":"default","Id":"bbbbbbbbbbbb0000","Options":{"com.docker.network.bridge.name":""}},
+                {"Name":"named","Id":"cccccccccccc0000","Options":{"com.docker.network.bridge.name":"containers"}}
+            ]'
+            ;;
+        *) return 1 ;;
+    esac
+}
 ip() {
     [[ $* == '-o -4 address show' ]] || return 1
     printf '%s\n' '1: lo inet 127.0.0.1/8 scope host lo' \
         '2: eth0 inet 192.0.2.4/24 scope global eth0' \
         '3: eth1 inet 198.51.100.5/24 scope global eth1' \
-        '4: eth2 inet 192.0.2.4/24 scope global eth2'
+        '4: eth2 inet 192.0.2.4/24 scope global eth2' \
+        '5: docker0 inet 203.0.113.1/24 scope global docker0' \
+        '6: br-bbbbbbbbbbbb inet 203.0.113.2/24 scope global br-bbbbbbbbbbbb' \
+        '7: containers inet 203.0.113.3/24 scope global containers' \
+        '7: containers inet 203.0.113.4/24 scope global secondary containers' \
+        '8: br-lan inet 192.0.2.8/24 scope global br-lan'
 }
 
 # A client of this computer, joined at the stack's loopback address as the installer joins it.
@@ -68,20 +88,39 @@ another_port_leaves_the_client_out() { ! updated 0.0.0.0:8795 && ! updated 127.0
 no_binding_leaves_the_client_out() { ! updated ''; }
 
 # The printed links of the website open in a browser on this computer.
-the_printed_links_name_each_network_address() {
+the_printed_links_name_network_addresses_outside_docker_bridges() {
     local out
     published=0.0.0.0:8790 state=$work/state
     out=$(print_addresses 2>&1) || return 1
-    [[ $(grep -c '^the website is at ' <<<"$out") == 3 ]] &&
+    [[ $(grep -c '^the website is at ' <<<"$out") == 4 ]] &&
         grep -qx 'the website is at http://127.0.0.1:8790/ and https://127.0.0.1:8791/' <<<"$out" &&
         grep -qx 'the website is at http://192.0.2.4:8790/' <<<"$out" &&
-        grep -qx 'the website is at http://198.51.100.5:8790/' <<<"$out"
+        grep -qx 'the website is at http://198.51.100.5:8790/' <<<"$out" &&
+        grep -qx 'the website is at http://192.0.2.8:8790/' <<<"$out"
 }
+
+the_printed_links_use_loopback_if_interface_names_are_unavailable() (
+    command() {
+        [[ $* != '-v ip' ]] || return 1
+        builtin command "$@"
+    }
+    hostname() {
+        [[ $* == '-I' ]] || return 1
+        printf '%s\n' '192.0.2.4 203.0.113.1'
+    }
+    local out
+    published=0.0.0.0:8790 state=$work/state
+    out=$(print_addresses 2>&1) || return 1
+    [[ $(grep -c '^the website is at ' <<<"$out") == 1 ]] &&
+        grep -qx 'the website is at http://127.0.0.1:8790/ and https://127.0.0.1:8791/' <<<"$out" &&
+        grep -q 'The ip command is needed' <<<"$out"
+)
 
 check the_loopback_binding_updates_the_client
 check the_network_binding_updates_the_client
 check another_port_leaves_the_client_out
 check no_binding_leaves_the_client_out
-check the_printed_links_name_each_network_address
+check the_printed_links_name_network_addresses_outside_docker_bridges
+check the_printed_links_use_loopback_if_interface_names_are_unavailable
 printf '%d passed, %d failed\n' "$passed" "$failed"
 ((failed == 0))

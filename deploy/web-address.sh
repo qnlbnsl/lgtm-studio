@@ -22,6 +22,37 @@ set_web_address() {
     fi
 }
 
+web_network_addresses() {
+    local ids bridges=''
+    local -a networks
+    ids=$(docker network ls --filter driver=bridge --quiet) || return 1
+    if [[ -n $ids ]]; then
+        mapfile -t networks <<<"$ids"
+        bridges=$(docker network inspect "${networks[@]}" | jq -r '
+            .[] | (.Options["com.docker.network.bridge.name"] | select(. != "")) //
+            (if .Name == "bridge" then "docker0" else "br-" + .Id[:12] end)
+        ') || return 1
+    fi
+    if command -v ip >/dev/null 2>&1; then
+        ip -o -4 address show | awk -v bridges="$bridges" '
+            BEGIN {
+                count = split(bridges, names, "\n")
+                for (i = 1; i <= count; i++) docker_bridge[names[i]] = 1
+            }
+            $3 == "inet" {
+                sub(/@.*/, "", $2)
+                if ($2 in docker_bridge) next
+                sub(/\/.*/, "", $4)
+                print $4
+            }
+        '
+    elif [[ -z $bridges ]]; then
+        hostname -I | tr ' ' '\n'
+    else
+        printf '%s\n' 'The ip command is needed to tell the network interfaces apart from Docker bridges.' >&2
+    fi
+}
+
 print_web_addresses() {
     local plain=$1 https=$2 state_dir=$3 host
     if [[ $plain == 0.0.0.0:* && $https == 0.0.0.0:* ]]; then
@@ -29,13 +60,7 @@ print_web_addresses() {
         # The gateway serves the detected network addresses over plain HTTP.
         while IFS= read -r host; do
             printf 'the website is at http://%s:%s/\n' "$host" "${plain##*:}"
-        done < <(
-            if command -v ip >/dev/null 2>&1; then
-                ip -o -4 address show | awk '$3 == "inet" { sub(/\/.*/, "", $4); print $4 }'
-            else
-                hostname -I | tr ' ' '\n'
-            fi | awk '/^[0-9.]+$/ && !/^127\./ && !seen[$0]++'
-        )
+        done < <(web_network_addresses | awk '/^[0-9.]+$/ && !/^127\./ && !seen[$0]++')
         printf 'the website root certificate is at %s/web-root.crt\n' "$state_dir"
     else
         printf 'the website over HTTPS is at https://%s/\n' "$https"
