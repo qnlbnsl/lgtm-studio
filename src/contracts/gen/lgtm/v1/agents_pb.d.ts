@@ -666,6 +666,15 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
    * @generated from field: repeated lgtm.v1.Attachment attachments = 15;
    */
   attachments: Attachment[];
+
+  /**
+   * The steps of the phase that a project's lead heard after its goal in the input that opened its
+   * session. The text then holds the owner's goal, and a message of the owner that followed it in
+   * that input. Absent for every other item (issue 1967).
+   *
+   * @generated from field: lgtm.v1.PhaseSteps phase_steps = 16;
+   */
+  phaseSteps?: PhaseSteps | undefined;
 };
 
 /**
@@ -673,6 +682,35 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
  * Use `create(ThreadItemSchema)` to create a new message.
  */
 export declare const ThreadItemSchema: GenMessage<ThreadItem>;
+
+/**
+ * PhaseSteps is the message with the steps of one phase of a project's workflow that a lead
+ * heard after its goal (issue 1967).
+ *
+ * @generated from message lgtm.v1.PhaseSteps
+ */
+export declare type PhaseSteps = Message<"lgtm.v1.PhaseSteps"> & {
+  /**
+   * The phase's name, as the project's kept workflow names it.
+   *
+   * @generated from field: string phase_name = 1;
+   */
+  phaseName: string;
+
+  /**
+   * The message as the lead heard it: its heading, the phase's steps, its blocks, the settings
+   * and the moves out of the phase.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.v1.PhaseSteps.
+ * Use `create(PhaseStepsSchema)` to create a new message.
+ */
+export declare const PhaseStepsSchema: GenMessage<PhaseSteps>;
 
 /**
  * Attachment is a file that the owner attached to a message. Stage 2, part 8.

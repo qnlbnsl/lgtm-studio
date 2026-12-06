@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,6 +104,16 @@ func (f *createProjectFixture) applyLimit(t *testing.T, machine string, limit ui
 type createProjectAgentsDouble struct {
 	rejectChoices bool
 	defaultEffort string
+	// steps keeps the steps that each lead's first item holds apart from its goal (issue 1967).
+	mu    sync.Mutex
+	steps map[string]*webv1.PhaseSteps
+}
+
+// itemSteps returns the steps that the first item of a lead holds apart from its goal.
+func (d *createProjectAgentsDouble) itemSteps(leadID string) *webv1.PhaseSteps {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.steps[leadID]
 }
 
 func (*createProjectAgentsDouble) CountHeldLeads(ctx context.Context, tx *store.Tx, machine string) (uint32, error) {
@@ -113,7 +124,13 @@ SELECT count(*) FROM project_test_leads WHERE machine_id = $1 AND (holds_folder 
 	return count, err
 }
 
-func (d *createProjectAgentsDouble) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error {
+func (d *createProjectAgentsDouble) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps) error {
+	d.mu.Lock()
+	if d.steps == nil {
+		d.steps = map[string]*webv1.PhaseSteps{}
+	}
+	d.steps[lead.GetId()] = steps
+	d.mu.Unlock()
 	validModel := lead.ModelId == nil || lead.GetModelId() == "model" || lead.GetModelId() == strings.Repeat("m", 128)
 	validEffort := lead.EffortId == nil || lead.GetEffortId() == "effort" || lead.GetEffortId() == strings.Repeat("e", 128)
 	if d.rejectChoices || !validModel || !validEffort {
@@ -1082,17 +1099,20 @@ type createStagesDouble struct {
 	calls []string
 }
 
-func (d *createStagesDouble) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID string) (string, error) {
+func (d *createStagesDouble) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID string) (*webv1.PhaseSteps, error) {
 	var leads int
 	if err := tx.QueryRow(ctx, `
 SELECT count(*) FROM project_test_leads l JOIN projects p ON p.lead_agent_id = l.id WHERE p.id = $1`, projectID).Scan(&leads); err != nil {
-		return "", err
+		return nil, err
 	}
 	if leads != 0 {
 		d.t.Errorf("The Board's entry ran after the lead of %s was stored.", projectID)
 	}
 	d.calls = append(d.calls, "enter")
-	return d.steps, nil
+	if d.steps == "" {
+		return nil, nil
+	}
+	return &webv1.PhaseSteps{PhaseName: "1 Define", Text: d.steps}, nil
 }
 
 func (d *createStagesDouble) FirstStartQueued(ctx context.Context, tx *store.Tx, projectID, agentID, startID string, turn int64) error {
@@ -1137,8 +1157,9 @@ SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = 
 
 // TestCreateProjectEntersFirstPhase covers issue 1894. The write that creates a work project enters
 // the first phase after the project's row and before its lead, and reports the queued start after
-// the start is bound. The lead's start and first thread item carry the goal and then the steps,
-// and the project keeps the owner's goal.
+// the start is bound. The lead's start carries the goal and then the steps, and the project keeps
+// the owner's goal. The lead's first thread item holds the goal, and the steps with the phase's
+// name apart from it (issue 1967).
 func TestCreateProjectEntersFirstPhase(t *testing.T) {
 	const steps = "The project entered 1 Define."
 	f, s, repo, stages := firstPhaseFixture(t, steps)
@@ -1148,8 +1169,11 @@ func TestCreateProjectEntersFirstPhase(t *testing.T) {
 		t.Fatalf("The Board's part was called %q, want the entry and then the queued start.", stages.calls)
 	}
 	want := request.GetGoal() + "\n\n" + steps
-	if start, item := f.leadInput(t, reply.GetLeadAgentId()); start != want || item != want {
-		t.Fatalf("The lead's start carries %q and its first item %q, want the goal and the steps.", start, item)
+	if start, item := f.leadInput(t, reply.GetLeadAgentId()); start != want || item != request.GetGoal() {
+		t.Fatalf("The lead's start carries %q and its first item %q, want the goal and the steps, and the goal alone.", start, item)
+	}
+	if got := f.agents.itemSteps(reply.GetLeadAgentId()); got.GetPhaseName() != "1 Define" || got.GetText() != steps {
+		t.Fatalf("The lead's first item holds the steps %v, want the steps of 1 Define apart from the goal.", got)
 	}
 	if got := observeCreateProject[string](t, f, "SELECT goal FROM projects WHERE id = $1", reply.GetProjectId()); got != request.GetGoal() {
 		t.Fatalf("The project's goal is %q, want the owner's goal.", got)

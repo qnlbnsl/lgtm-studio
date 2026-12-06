@@ -288,9 +288,11 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	withoutTurn := handoff || req.automatic && req.withoutTurn && !lead.resumeOpensNewSession()
 	var carried, resent []carriedMessage
-	// opening is the whole first input of a fresh session that carries the steps of the project's
-	// phase. The opening thread item then holds the same text.
+	// opening is the text of the opening item of a fresh session that carries the steps of the
+	// project's phase: the goal, and the owner's message after it. The item keeps the steps apart
+	// (issue 1967), and the session's first input holds the goal, the steps and the message.
 	var opening string
+	var openingSteps *webv1.PhaseSteps
 	start.Goal = message
 	switch {
 	case !handoff && lead.resumeOpensNewSession():
@@ -298,20 +300,20 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		// original goal, also when it resumes by itself. A project lead hears the steps of the
 		// phase that its project is in now after its goal, in the same input (issue 1894).
 		start.Goal = originalGoal
-		var steps string
 		if !folder.worker && !folder.repository {
-			if steps, err = s.leadOpeningSteps(ctx, tx, agentID); err != nil {
+			if openingSteps, err = s.leadOpeningSteps(ctx, tx, agentID); err != nil {
 				return 0, err
 			}
 		}
-		if steps != "" {
-			start.Goal += "\n\n" + steps
+		if openingSteps != nil {
+			opening = originalGoal
+			start.Goal += "\n\n" + openingSteps.GetText()
 		}
 		if message != "" {
 			start.Goal += "\n\n" + message
-		}
-		if steps != "" {
-			opening = start.Goal
+			if openingSteps != nil {
+				opening += "\n\n" + message
+			}
 		}
 	case withoutTurn:
 		// The runner resumes the session and writes nothing, so the start opens no turn.
@@ -451,6 +453,9 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 		return 0, errActionInternal
 	}
 	if err := insertMessageItem(ctx, tx, agentID, startID, turn, turn, revision, origin, message); err != nil {
+		return 0, err
+	}
+	if err := saveItemSteps(ctx, tx, agentID, turn, openingSteps); err != nil {
 		return 0, err
 	}
 	if err := settleCarriedMessages(ctx, tx, machineID, agentID, carried, resent); err != nil {

@@ -14,8 +14,8 @@ import (
 // each lead in a stand-in of the agents table, which the repository agent's tools read.
 type agentToolsLeads struct{ *createProjectAgentsDouble }
 
-func (l agentToolsLeads) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error {
-	if err := l.createProjectAgentsDouble.CreateLead(ctx, tx, lead, goal); err != nil {
+func (l agentToolsLeads) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps) error {
+	if err := l.createProjectAgentsDouble.CreateLead(ctx, tx, lead, goal, steps); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `

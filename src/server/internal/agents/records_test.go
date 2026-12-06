@@ -171,7 +171,7 @@ func TestLeadCreationAtomic(t *testing.T) {
 		if err := tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&transactionTime); err != nil {
 			return err
 		}
-		if err := service.CreateLead(ctx, tx, lead, goal); err != nil {
+		if err := service.CreateLead(ctx, tx, lead, goal, nil); err != nil {
 			return err
 		}
 		var unbound bool
@@ -206,7 +206,7 @@ SELECT EXISTS (SELECT FROM agents WHERE id = $1 AND coalesce(start_id::text, '')
 		aborted, abortedStart := recordsLead(t, machineID), recordsID(t)
 		abort := store.NewDomainError("The fixture interrupted the write after binding the start.")
 		err := f.write(t, machineID, func(ctx context.Context, tx *store.Tx, service projects.AgentLifecycle) error {
-			if err := service.CreateLead(ctx, tx, aborted, initialRecordsGoal); err != nil {
+			if err := service.CreateLead(ctx, tx, aborted, initialRecordsGoal, nil); err != nil {
 				return err
 			}
 			if err := service.BindLeadStart(ctx, tx, aborted.GetId(), abortedStart); err != nil {
@@ -596,7 +596,7 @@ func (f *leadRecordsFixture) write(t *testing.T, machineID string, op func(conte
 func (f *leadRecordsFixture) create(t *testing.T, lead *webv1.Agent, goal, start string) error {
 	t.Helper()
 	return f.write(t, lead.GetClientId(), func(ctx context.Context, tx *store.Tx, service projects.AgentLifecycle) error {
-		if err := service.CreateLead(ctx, tx, lead, goal); err != nil {
+		if err := service.CreateLead(ctx, tx, lead, goal, nil); err != nil {
 			return err
 		}
 		return service.BindLeadStart(ctx, tx, lead.GetId(), start)

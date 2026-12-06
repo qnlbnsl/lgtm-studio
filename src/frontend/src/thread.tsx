@@ -75,6 +75,8 @@ export type ThreadRow = { key: string } & (
   | { kind: 'day'; label: string }
   | {
     kind: 'mine'; text?: RichProps | undefined; files?: Attachment[] | undefined; context?: string[] | undefined; ts?: Ms | undefined;
+    /** The steps of a phase that a lead heard after the goal of this message, folded under one line (issue 1967). */
+    steps?: { phase: string; text: string } | undefined;
     /** The statement the message is about, and the jump to it. */
     about?: { label: string; jump: () => void } | undefined;
     refs?: MessageRefs | undefined;
@@ -281,6 +283,18 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   }
 }
 
+// The steps of a phase under the goal of a lead's opening message: one line that names the phase and opens them, as a
+// long output opens (issue 1967).
+function PhaseSteps({ steps }: { steps: { phase: string; text: string } }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" class="btn sm ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {tx('thread.phase_steps.steps_of_phase', { phase: steps.phase })}
+    </button>
+    {open && <Rich mode="inert" text={steps.text} />}
+  </>;
+}
+
 // ---- the layout `column` ------------------------------------------------------------------
 function columnRow(row: ThreadRow, head: boolean): VNode | null {
   switch (row.kind) {
@@ -289,6 +303,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
       {row.about && <button type="button" class="mc-ref" onClick={row.about.jump}>{row.about.label}</button>}
       <div class="mc-prose">
         {row.text && <Rich {...row.text} />}
+        {row.steps && <PhaseSteps steps={row.steps} />}
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
         {row.refs && <ReferenceTags refs={row.refs} />}
@@ -327,6 +342,7 @@ function pageRow(row: ThreadRow): VNode | null {
       <div class="body">
         {row.about && <button type="button" class="mc-ref" onClick={row.about.jump}>{row.about.label}</button>}
         {row.text && <Rich {...row.text} />}
+        {row.steps && <PhaseSteps steps={row.steps} />}
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
         {row.refs && <ReferenceTags refs={row.refs} />}

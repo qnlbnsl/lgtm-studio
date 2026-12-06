@@ -3764,6 +3764,7 @@
   "thread.activity.errored": "errored",
   "thread.activity.secs_s": "· {secs} s",
   "thread.activity.secs_s_errored": "· {secs} s · {errored} errored",
+  "thread.phase_steps.steps_of_phase": "Steps of {phase}",
   "thread.sample_page_thread.loading_thread": "Loading thread…",
   "thread.sample_page_thread.no_messages": "No messages",
   "thread.sample_page_thread.thread_with_name": "Thread with {name}",

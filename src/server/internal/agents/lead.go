@@ -38,11 +38,13 @@ func WithSelectedLeadChoice(ctx context.Context) context.Context {
 	return context.WithValue(ctx, leadChoiceSelected{}, true)
 }
 
-// CreateLead saves a starting lead and its first user item under the caller's machine lock.
+// CreateLead saves a starting lead and its first user item under the caller's machine lock. The
+// item holds the goal, and the steps of the phase that the lead hears after it, when there are any,
+// apart from the goal (issue 1967).
 // It returns the selected model, effort and sign-in in lead. The lead runs in lead.RunMode when
 // it is set, and otherwise in the saved run mode of the harness (rule 7 of the interactive parity
 // design). The interactive mode needs a machine that proves it (rule 8).
-func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error {
+func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps) error {
 	if !leadHarness(lead.GetHarness()) {
 		return projects.ErrLeadChoiceUnavailable
 	}
@@ -123,7 +125,7 @@ INSERT INTO agents (
 	if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: lead.GetId(), Change: store.Saved}); err != nil {
 		return err
 	}
-	return insertUserItem(ctx, tx, lead.GetId(), firstTurn, firstRevision, goal)
+	return insertUserItem(ctx, tx, lead.GetId(), firstTurn, firstRevision, goal, steps)
 }
 
 // BindLeadStart saves the start command identifier in the same write that created the lead.

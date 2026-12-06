@@ -290,7 +290,10 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
       } else {
         const files = item.attachments.length ? item.attachments.map((x) => sentFile(scope, x)) : undefined;
         // A message with files may have blank text, which draws no text block.
-        row = { kind: 'mine', key, text: content.value || !files ? { mode: 'inert', text: content.value } : undefined, ts, refs, files };
+        // The opening message of a lead shows the goal, and the steps of the phase that the lead heard after it fold
+        // under one line (issue 1967).
+        const steps = item.phaseSteps && { phase: item.phaseSteps.phaseName, text: item.phaseSteps.text };
+        row = { kind: 'mine', key, text: content.value || !files ? { mode: 'inert', text: content.value } : undefined, ts, refs, files, steps };
       }
     }
     if (!row) continue;
