@@ -193,6 +193,52 @@ func TestSizedLowMediumOrHigh(t *testing.T) {
 			t.Errorf("The steps of 2 Design and teams lack %q.", want)
 		}
 	}
+	// The sizing step carries what each size means, the rule for a doubt and the split of a high
+	// unit (review finding 4), and the website's copy of the build loop says the same in the inner
+	// moves of its state Sized low, medium or high.
+	meanings := []string{
+		"Low: One file or a mechanical change, such as a rename, a setting, a text or a small fix with a plain cause; its check is clear; no design choice",
+		"Medium: A few files that follow an existing pattern; tests exist or are easy to add; the approach is known",
+		"High: Many files or a boundary between parts, such as a server, a client and a website; an unknown cause; a new design; anything that touches money, sign-in, the deletion of data or concurrency",
+		"When unsure, choose one level up",
+		"Before you rate a unit high, try to split it into medium units with their own checks",
+	}
+	sizing := design[strings.Index(design, "-> Sized low, medium or high:"):strings.Index(design, "Sized low, medium or high -> Teams decided")]
+	for _, want := range meanings {
+		if !strings.Contains(sizing, "\n  "+want+".\n") {
+			t.Errorf("The sizing step lacks the line %q.", want)
+		}
+	}
+	data, err := os.ReadFile("../../../frontend/assets/build-loop.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var website struct {
+		Phases []struct {
+			Blocks []struct {
+				Name  string
+				Steps []struct{ To, When string }
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &website); err != nil {
+		t.Fatal(err)
+	}
+	var inner []string
+	for _, phase := range website.Phases {
+		for _, block := range phase.Blocks {
+			if block.Name == "Sized low, medium or high" {
+				for _, step := range block.Steps {
+					inner = append(inner, step.To+": "+step.When)
+				}
+			}
+		}
+	}
+	for i, want := range meanings {
+		if i < 3 && !slices.Contains(inner, want) || i >= 3 && !slices.ContainsFunc(inner, func(s string) bool { return strings.HasSuffix(s, ": "+want) }) {
+			t.Errorf("The website's state Sized low, medium or high lacks the inner move %q; it has %q.", want, inner)
+		}
+	}
 	for _, p := range w.GetPhases() {
 		if strings.Contains(p.GetSteps(), "points") || regexp.MustCompile(`\bcap\b`).MatchString(p.GetSteps()) {
 			t.Errorf("The steps of %s still size in points or name a cap.", p.GetName())

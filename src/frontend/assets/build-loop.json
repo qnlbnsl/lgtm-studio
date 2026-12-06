@@ -183,7 +183,38 @@
           "id": "phase-2-state-9",
           "name": "Sized low, medium or high",
           "role": "orchestrator",
-          "steps": []
+          "steps": [
+            {
+              "from": "Unit",
+              "to": "Low",
+              "when": "One file or a mechanical change, such as a rename, a setting, a text or a small fix with a plain cause; its check is clear; no design choice",
+              "role": "orchestrator"
+            },
+            {
+              "from": "Unit",
+              "to": "Medium",
+              "when": "A few files that follow an existing pattern; tests exist or are easy to add; the approach is known",
+              "role": "orchestrator"
+            },
+            {
+              "from": "Unit",
+              "to": "High",
+              "when": "Many files or a boundary between parts, such as a server, a client and a website; an unknown cause; a new design; anything that touches money, sign-in, the deletion of data or concurrency",
+              "role": "orchestrator"
+            },
+            {
+              "from": "Unsure",
+              "to": "One level up",
+              "when": "When unsure, choose one level up",
+              "role": "orchestrator"
+            },
+            {
+              "from": "High",
+              "to": "Medium units",
+              "when": "Before you rate a unit high, try to split it into medium units with their own checks",
+              "role": "orchestrator"
+            }
+          ]
         },
         {
           "id": "phase-2-state-10",
