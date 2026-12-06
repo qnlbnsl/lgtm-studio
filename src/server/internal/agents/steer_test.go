@@ -135,6 +135,46 @@ func TestSteerOwnTurnReceiptIsNarrow(t *testing.T) {
 		f.delivered(t, lead, 2, began)
 		f.requireMessage(t, lead, 2, 2, "owner", "not_delivered")
 	})
+	t.Run("a Prompt cancelled before its first write", func(t *testing.T) {
+		// The runner ends a cancelled turn whose prompt it has not written at once, and the Prompt
+		// fails afterwards (finding M1 of the review of w9-paired). The message is not delivered,
+		// although the cancellation already closed its turn. The note and the next turn stay with the
+		// cancellation's end, and a settled message never changes.
+		f := newSteerFixture(t)
+		lead := f.idleLead(t, f.connected)
+		f.send(t, lead, "Start the work.", 2, 2)
+		prompts := f.agentCommands(t, lead, link.CommandPrompt)
+		if len(prompts) != 1 {
+			t.Fatalf("The lead has %d prompts, want one.", len(prompts))
+		}
+		f.turnEnd(t, lead, lead.run, 2, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
+		f.requireAgent(t, lead, "idle", 0)
+		notes := func() int64 {
+			return storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM thread_items WHERE agent_id = $1 AND kind = 'note'", lead.agent)
+		}
+		before := notes()
+		settleAgentDouble(t, f.leadReportsFixture, link.Settlement{MachineID: lead.machine, Outcome: link.OutcomeFailed, Command: prompts[0]})
+		f.requireMessage(t, lead, 2, 2, "owner", "not_delivered")
+		f.requireAgent(t, lead, "idle", 0)
+		if after := notes(); after != before {
+			t.Errorf("The failed Prompt of a closed turn added %d notes, want none.", after-before)
+		}
+		f.delivered(t, lead, 2, began)
+		f.requireMessage(t, lead, 2, 2, "owner", "not_delivered")
+	})
+	t.Run("a failed Prompt of a closed turn leaves a settled message", func(t *testing.T) {
+		f := newSteerFixture(t)
+		lead := f.idleLead(t, f.connected)
+		f.send(t, lead, "Start the work.", 2, 2)
+		prompts := f.agentCommands(t, lead, link.CommandPrompt)
+		if len(prompts) != 1 {
+			t.Fatalf("The lead has %d prompts, want one.", len(prompts))
+		}
+		f.delivered(t, lead, 2, began)
+		f.turnEnd(t, lead, lead.run, 2, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+		settleAgentDouble(t, f.leadReportsFixture, link.Settlement{MachineID: lead.machine, Outcome: link.OutcomeFailed, Command: prompts[0]})
+		f.requireMessage(t, lead, 2, 2, "owner", "began_turn")
+	})
 }
 
 // TestSteerWaitingMessagesBeginTurns checks that messages left when a turn ends, also a cancelled

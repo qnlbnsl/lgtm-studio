@@ -710,6 +710,15 @@ func testPairedCancelUnwritten(t *testing.T) {
 	if outcome == "done" {
 		t.Fatal("The runner reported writing the prompt withheld by cancellation.")
 	}
+	// The cancellation closed the turn before the prompt failed, and the message still reads as not
+	// delivered (finding M1 of the review of w9-paired, from the merge of wt/x6 on 2026-12-05).
+	withheld := slices.IndexFunc(p.thread(t, p.agent), func(item *webv1.ThreadItem) bool {
+		return item.GetNumber() == turn && item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER &&
+			item.GetDelivery() == webv1.MessageDelivery_MESSAGE_DELIVERY_NOT_DELIVERED
+	})
+	if withheld < 0 {
+		t.Fatal("The message of the prompt withheld by cancellation did not read as not delivered after the failed prompt.")
+	}
 	successor := p.send(t, newPairedID(), pairedSuccessor).GetTurn()
 	p.mark(t, "successor-after-withheld-prompt")
 	p.requireSuccessor(t, successor, note, 3)

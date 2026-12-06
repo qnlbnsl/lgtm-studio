@@ -86,12 +86,18 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 		return s.failSettledLead(ctx, tx, machineID, target, reason, lead.holdsFolder, cutoff)
 	}
 	if lead.activeTurn == nil || *lead.activeTurn != target.turn {
+		if target.kind == link.CommandPrompt && promptNotDelivered(outcome) {
+			// A cancellation can close the turn of a Prompt before its first write, and the Prompt
+			// fails afterwards. Its message is still not delivered; the note and the next turn stay
+			// with the cancellation's end (finding M1 of the review of w9-paired).
+			return settleClosedDirectPrompt(ctx, tx, target)
+		}
 		return nil
 	}
 	switch target.kind {
 	case link.CommandPrompt:
-		switch outcome {
-		case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported:
+		switch {
+		case promptNotDelivered(outcome):
 			_, waited, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", false)
 			if err != nil {
 				return err
@@ -108,9 +114,9 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 				return err
 			}
 			return s.continueAfterTurn(ctx, tx, target.agentID, target.startID, target.turn, lead.holdsFolder)
-		case link.OutcomeTimedOut:
+		case outcome == link.OutcomeTimedOut:
 			return s.failSettledLead(ctx, tx, machineID, target, "machine_did_not_answer", lead.holdsFolder, cutoff)
-		case link.OutcomeHistoryRestored:
+		case outcome == link.OutcomeHistoryRestored:
 			return appendSettlementNote(ctx, tx, target.agentID, target.turn,
 				webv1.ThreadNoteKind_THREAD_NOTE_KIND_HISTORY_RESTORED)
 		}
@@ -125,6 +131,25 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 		}
 	}
 	return nil
+}
+
+// promptNotDelivered reports whether a Prompt's outcome says that its message did not reach the agent.
+func promptNotDelivered(outcome link.SettlementOutcome) bool {
+	return outcome == link.OutcomeFailed || outcome == link.OutcomeExpired || outcome == link.OutcomeUnsupported
+}
+
+// settleClosedDirectPrompt marks the message of a Prompt that did not reach the agent as not
+// delivered after its turn was closed. Only a direct Prompt's message with no waiting row changes:
+// a waiting message keeps its row and the rules of its sends, and settleOwnTurnMessage changes only an
+// unresolved message of the Prompt's start, so a settled message never changes.
+func settleClosedDirectPrompt(ctx context.Context, tx *store.Tx, target settlementTarget) error {
+	var waiting bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item = $2)`,
+		target.agentID, target.turn).Scan(&waiting); err != nil || waiting {
+		return err
+	}
+	return settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered")
 }
 
 func unsettledStartReason(outcome link.SettlementOutcome) string {
