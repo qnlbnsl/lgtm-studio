@@ -150,12 +150,27 @@ func requirePairedThreadText(t *testing.T, item *webv1.ThreadItem, kind webv1.Th
 	}
 }
 
+// receivePairedSaved returns the next saved item of an open thread watch. Since the merge of
+// wt/x6 on 2026-12-05, the opening goal of the Agent Client Protocol mode reads as begun on the
+// machine's receipt, which follows the start's report (requireOrderedStart). That one change of the
+// goal can reach the watch before the item that the check waits for, so it is passed over once.
+func receivePairedSaved(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchThreadResponse], what string) *webv1.ThreadItem {
+	t.Helper()
+	for skipped := false; ; skipped = true {
+		if !watch.Receive() {
+			t.Fatalf("The open thread watch did not deliver %s.", what)
+		}
+		item := watch.Msg().GetSaved()
+		if skipped || item.GetNumber() != 1 || item.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER ||
+			item.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
+			return item
+		}
+	}
+}
+
 func nextPairedAnswer(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchThreadResponse], turn uint64, text string) *webv1.ThreadItem {
 	t.Helper()
-	if !watch.Receive() {
-		t.Fatal("The open thread watch did not deliver the next answer update.")
-	}
-	item := watch.Msg().GetSaved()
+	item := receivePairedSaved(t, watch, "the next answer update")
 	requirePairedThreadText(t, item, webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, turn, text)
 	return item
 }
@@ -184,12 +199,19 @@ func (p pairedConversation) requireOrderedStart(t *testing.T, session string) {
 		t.Fatal("The raw relay trace did not begin with the matching AgentStarted before any answer.")
 	}
 	started := reports[0]
-	var seenOutput bool
+	var seenOutput, seenReceipt bool
 	for i, report := range reports[1:] {
 		if report.number <= reports[i].number || report.startID != p.start || report.runID != started.runID || report.turn != 1 {
 			t.Fatal("First-turn relay reports lost their event order or start, run and turn identity.")
 		}
 		switch report.kind {
+		case "message_delivered":
+			// The written goal began the opening turn, and its receipt comes right after the start's
+			// report, before any output (decision merged with wt/x6 on 2026-12-05).
+			if i != 0 || report.delivery != linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN {
+				t.Fatal("The goal's receipt did not follow the start's report as the beginning of the first turn.")
+			}
+			seenReceipt = true
 		case "thread_output":
 			if report.itemID == "" {
 				t.Fatal("An answer report did not identify its output item.")
@@ -205,6 +227,9 @@ func (p pairedConversation) requireOrderedStart(t *testing.T, session string) {
 	}
 	if reports[len(reports)-1].kind != "turn_ended" {
 		t.Fatal("The raw relay trace did not contain the terminal report.")
+	}
+	if !seenReceipt {
+		t.Fatal("The raw relay trace did not contain the receipt of the goal that began the first turn.")
 	}
 }
 
@@ -315,10 +340,7 @@ func testPairedGrowingAnswer(t *testing.T) {
 	// writes on or the turn ends. The connection token and the machine key are registered secrets whose first
 	// character is random, so the first update holds a non-empty beginning of "first" (issue 1837). The held end
 	// arrives with the second text, which the check of the whole answer below covers.
-	if !watch.Receive() {
-		t.Fatal("The open thread watch did not deliver the next answer update.")
-	}
-	first := watch.Msg().GetSaved()
+	first := receivePairedSaved(t, watch, "the next answer update")
 	if shown := first.GetText(); shown == "" || !strings.HasPrefix("first", shown) {
 		t.Fatal("The first answer update did not hold a beginning of the first text.")
 	}
@@ -776,10 +798,7 @@ func testPairedPermission(t *testing.T, level *webv1.PermissionLevel, mode strin
 	watch := p.threadWatch(t)
 	p.release(t, "permission-release")
 	p.mark(t, "permission-reply-matched")
-	if !watch.Receive() {
-		t.Fatal("The thread watch did not receive the permission refusal note.")
-	}
-	note := watch.Msg().GetSaved()
+	note := receivePairedSaved(t, watch, "the permission refusal note")
 	if note.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_NOTE || note.GetTurn() != 1 || note.GetNumber() <= 1 ||
 		note.GetNote().GetKind() != webv1.ThreadNoteKind_THREAD_NOTE_KIND_PERMISSION_REFUSED || note.GetNote().GetSubject() != subject {
 		t.Fatal("The permission note did not contain the fixed kind, turn and masked subject after the goal.")
