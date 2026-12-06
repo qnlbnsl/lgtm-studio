@@ -94,9 +94,10 @@ It does not block the move.
 
 ## 1618. The Browser page cannot open a plain address
 
-Found on 2026-11-23 when the Browser page of the Design view was built. State: open.
+Found on 2026-11-23 when the Browser page of the Design view was built. State: parked by the owner on 2026-12-06.
 The owner asked for the Browser page to load a plain address, with no command.
 A preview still needs a command, a port and a machine, in the website and in section G of the design of part 9.
+The owner parked this entry on 2026-12-06 and gave the idea of a full browser inside the website instead, which `docs/features.md` records.
 What must hold: the Browser page opens an address that the owner types.
 Where: `src/frontend/src/screens/browser.tsx`; `docs/specs/2026-12-02-rest-of-the-website-design.md`.
 It does not block the move.
@@ -153,6 +154,18 @@ The project has no security document, so nothing tells a person how to report a 
 What must hold: every watch has one shape, the Windows client has a terminal, and a security document exists.
 Added on 2026-12-04: the previews watch has the shape of the other watches since commit `d3deafb9` on the trial branch. `WatchPreviews` sends every preview of a place once, and then one saved preview or one removed identifier at a time, each with its feed position. `WatchMap`, the terminal library on Windows and the security document stay open.
 Where: `src/contracts/proto/lgtm/v1/map.proto` and `preview.proto`.
+It does not block the move.
+
+## 1633. How the server sees a machine's own certificate waits for the design of a proxy
+
+Found on 2026-11-25 while the sprints of the Go rewrite were planned. State: open, decided by the owner on 2026-12-06, for the design of a proxy.
+The design says that a machine presents a self-signed certificate made from its own key, but the web server ends the encrypted connection, so the server never sees it.
+The challenge that both ends sign already proves the machine.
+Row 36 of `.plans/plans/go-s2-stack-web/decisions.md` asked the owner whether the certificate stays.
+The owner decided on 2026-12-06 that the certificate stays in the design, and that it is taken up with the design of a proxy.
+How the server learns the key of a certificate that the web server holds waits for that design, and until then a token carries the loopback address and no pin.
+What must hold: the design of a proxy says how the server sees a machine's own certificate, and the server checks it.
+Where: `docs/specs/2026-11-25-go-rewrite-foundation-design.md`; `NormalizeAddress` in `src/server/internal/machines/tokens.go`.
 It does not block the move.
 
 ## 1639. Replacing the server's keys makes every machine join again
@@ -1306,6 +1319,112 @@ What must hold: the three races are closed or named as limits.
 Where: `PurgePost` in `src/server/internal/board/purge_post.go`; `purgePostWakes` in `src/server/internal/agents/purge_post.go`; `src/server/internal/notify/`.
 It does not block the move.
 
+## 2019. No paired check sends a message at a turn's boundary, so a Steer that arrives after Stop is unproven
+
+Found on 2026-12-05 by the builder and the second review of item X6 of the interactive parity design. State: open.
+No paired check sends a message while the program's Stop of a turn runs.
+Rule 13 of `docs/specs/2026-12-04-interactive-parity-design.md` says that such a message is steered into the running turn or stays queued for a later Prompt.
+The server's settlement of a Steer's outcome and its settlement of the turn's end can arrive in either order.
+`TestInteractiveC6AgentSession` waits until the keeper has admitted the Steer before it lets the Stop run, so it proves only the path through the Stop hook.
+A regression that drops a Steer which reaches the keeper after the Stop can therefore pass every paired check.
+What must hold: one check holds the Steer at the client's boundary until the Stop has passed, releases it, and sees one later Prompt of the same item, that Prompt's receipt and no waiting row left; a second case lets the Steer reach the keeper before the Stop.
+Where: `src/linktest/interactive_session_c6_test.go`; `admitNativeSteer` in `src/client/internal/runner/native_inbox.go`; the settlement of a Steer and of a turn's end in `src/server/internal/agents/steer.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2020. A stalled terminal write can outlast the waits of the interactive paired checks
+
+Found on 2026-12-05 by the second review of item X6 of the interactive parity design. State: open.
+The paired checks of the interactive mode make their terminal calls with a copy of the server's client that has no timeout, because the attachment stream needs a client without a limit.
+The page's unary calls, such as `WriteTerminal`, use the same client with the test's lifetime context.
+A `WriteTerminal` call that never answers therefore holds the check at that step, and neither the wait at the editor gate nor the page's output deadline can fire.
+The timer of an attachment's first frame can also run up to one extra window of 10 seconds past the outer polling deadline.
+What must hold: the unary terminal calls of the paired checks use the ordinary bounded client or a short context deadline of their own.
+Where: `wholeModeStreaming` in `src/linktest/interactive_whole_mode_test.go`; `restCPage.write` and `restCPage.connect` in `src/linktest/stage_two_rest_c_terminals_test.go`.
+It does not block the move.
+
+## 2021. Messages carried into the opening goal of an automatic resume keep the delivery "sent"
+
+Found on 2026-12-05 by the second review of item X6 of the interactive parity design. State: open.
+An automatic resume can join older messages into one opening goal, and it removes their waiting rows.
+The receipt of the new start names only the opening item.
+The carried messages therefore keep the delivery `sent`, also when the program answers the joined input.
+This is older than the receipt work of item X6.
+The website shows no delivery today, so the owner does not see the difference.
+What must hold: a carried message that the opening goal delivered gets a final delivery when the opening item's receipt arrives, or the contract says that `sent` also covers a carried message.
+Where: the assembly of the goal and `settleCarriedMessages` in `src/server/internal/agents/resume.go`; `ApplyMessageDelivered` in `src/server/internal/agents/steer.go`; `MessageDelivery` in `src/contracts/proto/lgtm/v1/agents.proto`.
+It does not block the move.
+
+## 2022. A change of level does not reach an interactive agent, and a lowering stops it
+
+Found on 2026-12-06 by a read of the permission code. State: open.
+The runner applies the command `SetLevel` only to a start that holds an ACP session.
+An interactive start holds its program instead of such a session, so the runner reports the command as failed.
+When a lowering fails, the server stops the agent with the note that the level could not be lowered.
+Lowering an interactive agent, or lowering the lead of an interactive worker, therefore stops that agent.
+A raising keeps the old level with the note that the level could not be raised.
+Rule 22 of `docs/specs/2026-12-04-interactive-parity-design.md` says that the level binds in both modes.
+This reading is inferred from the code, and no test or run shows it.
+What must hold: a test first shows what a change of level does to an interactive agent and to the interactive worker of a lead whose level is lowered. A change of level then reaches the interactive program without stopping the agent, or the server refuses it with a statement.
+Where: `admitSetLevel` in `src/client/internal/runner/level.go`; the field `native` of a start in `src/client/internal/runner/runner.go`; `changeLevel`, `lowerWorkers` and `SettleLevel` in `src/server/internal/agents/levels.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2023. Leaving plan mode in the terminal of an interactive agent is not gated
+
+Found on 2026-12-06 by a read of the permission code. State: open.
+The matcher of the interactive program's permission hook, `claudeNativeGateTools`, leaves out `ExitPlanMode`.
+The program's own dialog therefore answers a request to leave plan mode, and the keeper never sees it.
+An interactive agent at the level Read only starts in plan mode, and it can be taken out of plan mode through that dialog.
+The ACP mode sets back a mode above the level with the note "mode set back", and the keeper has no such step.
+The level that the website shows then no longer matches the program's mode, against rule 22 of `docs/specs/2026-12-04-interactive-parity-design.md`.
+What must hold: leaving plan mode in an interactive agent passes the permission gate like any other change of mode, so that the level binds.
+Where: `claudeNativeGateTools` in `src/client/internal/runner/interactive.go`; the case `ExitPlanMode` in `src/client/internal/runner/native_gate.go`; the read-back of the mode in `src/server/internal/agents/output.go`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2024. A host rule never answers a shell command that reaches a host
+
+Found on 2026-12-06 by a read of the permission code. State: open.
+The runner takes the action of a permission request from the kind of the tool.
+A shell command such as `curl` or `git push` is therefore a command request, also when it reaches a host.
+A rule matches only a request of its own action, so a rule for a host never answers such a command.
+Only a rule for the exact command, or for its first two words, answers it.
+This reading is inferred from the code, and no test shows it.
+What must hold: the owner can see from a rule's choices that a host rule covers only the harness's fetch tools, or a command that reaches a known host is offered a host rule as well.
+Where: `classifyPermission` in `src/client/internal/runner/requests_classify.go`; `ruleOptions` and `matches` in `src/server/internal/requests/rules.go`.
+It does not block the move.
+
+## 2025. A request of an interactive agent is denied after a day, while an ACP request waits without a limit
+
+Found on 2026-12-06 by a read of the permission code. State: open.
+The keeper denies a permission request of an interactive agent after 24 hours minus one minute, with a text that says so.
+This follows rule 23 of `docs/specs/2026-12-04-interactive-parity-design.md`, which the owner confirmed on 2026-12-06, because the program's hook has a time limit.
+A request in the ACP mode waits without a time limit while its turn runs, by `docs/specs/2026-12-01-permissions-design.md`.
+The two modes therefore differ for a request that the owner leaves open for a day.
+What must hold: the permissions design names this difference as a limit of the interactive mode, or both modes give a request the same time limit.
+Where: `nativeGateTimeout` and `nativeGateMargin` in `src/client/internal/runner/native_gate.go`; "A request travels as an event, and its answer as a command" in `docs/specs/2026-12-01-permissions-design.md`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+## 2026. On Antigravity the level Automatic review is the same as Edit without asking, and the website does not say so
+
+Found on 2026-12-06 by a read of the permission code. State: open.
+The profile of Antigravity gives the levels Edit without asking, Automatic review and Full access the same agent mode `accept-edits`.
+At Automatic review, Antigravity therefore has no reviewer of its own, and a command is a request card as at Edit without asking.
+The website's text for Automatic review says that the harness may approve, ask or refuse an action, and that edit mode is used when no automatic mapping is configured.
+It does not name Antigravity, so the owner cannot tell that the level changes nothing on Antigravity.
+What must hold: the website shows that Automatic review on Antigravity is the same as Edit without asking, or it does not offer that level for Antigravity.
+Where: `antigravityProfile` in `src/client/internal/runner/profile_antigravity.go`; `service.permission_hint.automatic_review` in `src/frontend/src/texts/en.json`; `docs/specs/2026-12-03-antigravity-harness-design.md`.
+It does not block the move.
+
+## 2027. An agent can write the folder from which Claude Code reads its user settings
+
+Found on 2026-12-06 by a read of the permission code. State: open, for the penetration testing sprint.
+The sandbox shows the agent's harness folder as writable.
+A Claude Code start with agent files opens its session with the setting source of the user, and that source reads `settings.json` of `CLAUDE_CONFIG_DIR`, which is the agent's harness folder.
+An agent might therefore write permission rules, a mode or hooks into that file.
+Whether this widens the agent's permissions during its session or at a later start is not verified.
+What must hold: the penetration test tries to widen an agent's permissions through the settings file of its harness folder, and a confirmed fault gets an issue of its own.
+Where: the writable `HarnessFolder` in `NewPlan` of `src/client/internal/sandbox/plan.go`; `UserSettings` in `src/client/internal/runner/acp.go`; `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 272. Codex has no mode that asks before every change
@@ -1335,17 +1454,6 @@ The owner decided on 2026-11-20 that the end result is agreed first and the mock
 The shipped build loop still makes mockups inside 1 Define, before the end-result page, and the design of 2026-12-01 keeps that order.
 What must hold: the owner confirms which order holds, and the shipped workflow follows it.
 Where: `src/server/internal/workflow/build-loop.json`; `docs/specs/2026-12-01-teams-tasks-build-loop-design.md`.
-It does not block the move.
-
-## 1633. Whether a machine presents its own certificate is undecided
-
-Found on 2026-11-25 while the sprints of the Go rewrite were planned. State: waits for the owner.
-The design says that a machine presents a self-signed certificate made from its own key, but the web server ends the encrypted connection, so the server never sees it.
-The challenge that both ends sign already proves the machine.
-Row 36 of `.plans/plans/go-s2-stack-web/decisions.md` asks the owner whether the certificate stays, and it is unanswered.
-How the server learns the key of a certificate that the web server holds waits for the work on a proxy, and until then a token carries the loopback address and no pin.
-What must hold: the owner answers row 36, and the design follows the answer.
-Where: `docs/specs/2026-11-25-go-rewrite-foundation-design.md`; `NormalizeAddress` in `src/server/internal/machines/tokens.go`.
 It does not block the move.
 
 ## 1635. No document says what a point of work is worth
@@ -1419,9 +1527,9 @@ What must hold: on every address the owner can open, a write never waits for a w
 Where: the plain listeners in `deploy/Caddyfile`, and the number of watches the website opens at once in `src/frontend/src/server/`.
 It does not block the move.
 
-## 1904. The owner has not confirmed the readings of a lead's answers and of the reminders
+## 1904. No check runs a real harness with a lead's answer through `answer_worker`
 
-Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: built on 2026-12-04 and merged, waits for the owner to confirm the readings below.
+Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: built on 2026-12-04 and merged, open for one check with a real harness.
 The owner decided on 2026-12-04 that a lead can always read the state of its workers, that a lead may answer a worker's request that its own level allows, that a lead gets a notice only for a request that it can answer itself, that waiting workers are told together, and that the owner gets reminders of a request that stays open.
 All five are in the merged tree.
 `list_workers` and `read_worker` show a waiting worker, its open requests and who must answer each.
@@ -1431,7 +1539,7 @@ The owner's reminder goes through the carriers of notifications and counts the w
 The unit tests of `src/server/internal/requests/lead_answer.go` and `src/server/internal/notify/reminders.go` and the paired check `TestLeadAnswersItsWaitingWorker` prove it with the stand-in.
 A permission request of an interactive worker reaches the same path since issue 1908 closed.
 
-The owner has not confirmed these readings of the build:
+The owner confirmed these readings of the build on 2026-12-06:
 
 - **The levels.** Read only and Ask before every change read the files of the worker's folder without asking. Edit without asking and Automatic review also change those files without asking. Automatic review does not count as running a command without asking. Full access does every action without asking, also outside the worker's folder.
 - **An allow.** It is accepted only when the lead's own level would do the same action without asking, no denying rule of the project matches, the worker's own level still allows it, and the client's report marks the request's subject as whole.
@@ -1440,7 +1548,8 @@ The owner has not confirmed these readings of the build:
 - **The reminders.** The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes while a request stays open. A reminder is made as an approval when a permission request is open and otherwise as a question, it links to the home page, quiet hours hold it, and a request opened after a reminder waits for the next repeat.
 - **The notice to a lead** comes 2 minutes after the first wait began and again every 15 minutes while a worker still waits.
 
-What must hold: the owner confirms or changes these readings, and one check runs a real harness with `answer_worker`.
+What is left of this issue is one check with a real harness.
+What must hold: one check runs a real harness whose lead answers a worker's open permission request with `answer_worker`.
 Issue 1943 holds four smaller limits of the build, issue 1915 the order of the path resolver, and issue 1928 a client that lies about its report.
 Where: `src/server/internal/requests/lead_answer.go`; `src/server/internal/notify/reminders.go`; `src/server/internal/agents/worker_waits.go`; the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
 It does not block the move.
@@ -1549,4 +1658,15 @@ This follows the rule of the order.
 On every other agent, Send now puts a message ahead of the waiting ones.
 What must hold: the owner chooses whether Send now goes ahead of the held queue, and the server follows the choice.
 Where: `releaseWaiting` in `src/server/internal/agents/send_now.go`; `releaseUsageHolds` in `src/server/internal/agents/usage_hold.go`.
+It does not block the move.
+
+## 2028. A project's standing rules cannot be listed, and one rule cannot be removed
+
+Found on 2026-12-06 by a read of the permission code. State: waits for the owner's yes.
+A standing rule exists only because the owner answered a request "always for this project".
+No call and no screen lists a project's rules, and no call removes one rule.
+Only the switch "Standing rules answer requests" undoes a mistaken rule, and it turns off every rule of every project.
+The permissions design lists a list of rules with a withdrawal of each rule as an addition for the owner's yes, outside its work items.
+What must hold: the owner says yes or no to the addition, and with a yes, Project Settings lists a project's rules and removes one rule.
+Where: "Additions for the owner's yes" in `docs/specs/2026-12-01-permissions-design.md`; `src/server/internal/requests/rules.go`; `src/server/internal/requests/settings.go`.
 It does not block the move.

@@ -115,7 +115,7 @@ Each item has its own builder and its own worktree. The files named are the item
 - The stand-in plays the program: it writes a transcript, runs its hooks, and draws recorded screens.
 - A paired check proves an interactive lead with two ACP workers: the lead starts them, a worker's finished turn reaches the lead with its answer while keys arrive from a page, a worker's permission request is answered by a rule, and the lead changes to ACP and back with its ignored files kept.
 - Check C6 is rewritten from rules 9 to 13 and is no longer skipped.
-- No check starts the real program. That is issue 1913, and it waits for a sign-in that only the owner can make.
+- No paired check starts the real program. The checks in `scripts/real-program-check/` start the pinned program without a sign-in. The points that need a sign-in, which only the owner can make, stay in issue 1913.
 
 ## What the owner asked for, and what this design adds
 
@@ -123,7 +123,9 @@ Each item has its own builder and its own worktree. The files named are the item
 
 The six decisions above.
 
-### Choices of the orchestrating session, which the owner has not confirmed
+### Decisions of the owner on 2026-12-06
+
+The orchestrating session made the five choices below, and the owner confirmed them as decisions on 2026-12-06.
 
 1. **Rule 7, a worker starts in the ACP mode.** The saved run mode of a harness is the default of a new lead only. A lead has no use for a worker's terminal, and the owner can change one worker when wanted.
 2. **Rule 9, no read-only watch.** A key reaches the program only as typed text until the owner submits it, so an open terminal does no harm.

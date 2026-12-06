@@ -2581,6 +2581,15 @@ What must be decided before the picker is built:
 - The helper sends the website only a description of the chosen element: its selector, its text, its size, and the source file when the product's build records one. The website treats that description as untrusted text.
 - What an agent receives: a line of text in the message, a picture of the element, or both.
 
+## A full browser inside the website, passed on by the server
+
+The owner's idea of 2026-12-06, recorded as an idea. Nothing is built.
+
+The owner parked issue 1618, a Browser page that opens a plain address, on 2026-12-06 and gave this idea in its place.
+The website holds a full browser in which the owner opens a site.
+The server passes the browser's traffic on, as a proxy.
+The opened site sees its own host, as if the owner had opened it directly.
+
 ## A screen share of a machine, passed on by the server
 
 The owner's idea of 2026-11-23, recorded as an idea. Nothing is built.
