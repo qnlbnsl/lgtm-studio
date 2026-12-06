@@ -175,9 +175,9 @@ func shortTempDir(t *testing.T) string {
 }
 
 // TestNativePermissionDescribesClaudeTools checks rules 21 and 22: a permission hook's input
-// becomes the request that the ACP runner reports for the same tool. A folder rule answers only an
+// becomes the request that the ACP runner reports for the same tool. A folder rule answers an
 // absolute path, resolved with its links followed in the order that the file system follows them.
-// A relative path and an input with two targets leave the files
+// A relative path without a working folder and an input with two targets leave the files
 // unresolved, so that no folder rule answers the request. A tool of a tool server names its server
 // in the pinned program's mcp_server object. A question to the owner and a change of mode are left
 // to the program's own dialog.
@@ -211,7 +211,7 @@ func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 		if err := json.Unmarshal([]byte(input), &hook); err != nil {
 			return nil
 		}
-		p, ok := nativePermission(hook)
+		p, ok := nativePermission(hook, checkout)
 		if !ok {
 			return nil
 		}
@@ -239,10 +239,11 @@ func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 			t.Fatalf("%s is described with the files %v, want %s", input, files, want)
 		}
 	}
-	// A relative path, two targets and a parent component that does
-	// not resolve leave the files unresolved, whatever the hook's working directory.
+	// A relative path without a reported working folder, two targets and a parent component that
+	// does not resolve leave the files unresolved. TestNativePermissionResolvesRelativePaths covers
+	// a relative path with a working folder.
 	for _, input := range []string{
-		`{"tool_name":"Edit","tool_input":{"file_path":"notes/plan.md"},"cwd":"` + checkout + `"}`,
+		`{"tool_name":"Edit","tool_input":{"file_path":"notes/plan.md"}}`,
 		`{"tool_name":"Edit","tool_input":{"file_path":"` + checkout + `/x","path":"` + checkout + `/y"}}`,
 		`{"tool_name":"Write","tool_input":{"file_path":"` + checkout + `/missing/../new.md"}}`,
 	} {
@@ -577,7 +578,7 @@ func TestNativeStartRequiresPermissionMode(t *testing.T) {
 }
 
 func TestNativePlanDescriptionUsesTerminal(t *testing.T) {
-	permission, ok := nativePermission(nativePermissionInput{Tool: "ExitPlanMode", Input: json.RawMessage(`{"plan":"untrusted text"}`)})
+	permission, ok := nativePermission(nativePermissionInput{Tool: "ExitPlanMode", Input: json.RawMessage(`{"plan":"untrusted text"}`)}, "")
 	if !ok || permission.text != "A plan waits in the terminal." || permission.input.plan != "" {
 		t.Fatalf("unexpected plan description: %+v", permission)
 	}

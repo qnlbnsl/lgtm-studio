@@ -720,7 +720,7 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 	if json.Unmarshal(input, &hook) != nil {
 		return ""
 	}
-	permission, ok := nativePermission(hook)
+	permission, ok := nativePermission(hook, nativeAgentFolder(l.checkout.Dir))
 	if !ok {
 		return ""
 	}
@@ -1010,12 +1010,14 @@ var nativePathKeys = map[string][]string{
 // describes. The kinds are those that the pinned adapter of Claude Code gives the same tools. A tool
 // whose request is a question to the owner, or whose shape is unknown, is not described.
 //
-// A folder rule answers a request only for an absolute path, which is resolved with its links
-// followed in the order that the file system follows them. A relative path or an input that names
-// more than one target leaves the request's files unresolved, so that
-// no folder rule answers it and the owner or the lead is asked. The working directory is not used:
-// the program may change it while the request waits.
-func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
+// A folder rule answers a request for an absolute path, which is resolved with its links followed
+// in the order that the file system follows them. A relative path is resolved against the working
+// folder that the hook reports with the request, and it names a file only when the cleaned result
+// lies inside the agent's folder, which is folder (the owner's decision of 2026-12-06). A relative
+// path without a reported working folder, a relative path that leaves the agent's folder and an
+// input that names more than one target leave the request's files unresolved, so that no folder
+// rule answers it and the owner or the lead is asked.
+func nativePermission(hook nativePermissionInput, folder string) (*acpPermission, bool) {
 	name := hook.Tool
 	if name == "" || len(name) > nativeToolNameLimit {
 		return nil, false
@@ -1058,7 +1060,7 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 	case len(named) > 1:
 		in.filesCut = true
 	case len(named) == 1:
-		if path, ok := nativeAbsolutePath(named[0]); ok {
+		if path, ok := nativeRequestPath(named[0], hook.Cwd, folder); ok {
 			in.files = append(in.files, path)
 		} else {
 			in.filesCut = true
@@ -1092,6 +1094,48 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 		p.title = name + " " + in.files[0]
 	}
 	return p, true
+}
+
+// nativeAgentFolder returns the path of the agent's folder, or nothing without one.
+func nativeAgentFolder(dir *os.File) string {
+	if dir == nil {
+		return ""
+	}
+	return dir.Name()
+}
+
+// nativeRequestPath returns the absolute path of a request's target. A relative path is joined to
+// the reported working folder and cleaned, and it is kept only when the result lies inside the
+// agent's folder. The result then passes nativeAbsolutePath as an absolute path does.
+func nativeRequestPath(path, cwd, folder string) (string, bool) {
+	if !filepath.IsAbs(path) {
+		if !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) {
+			return "", false
+		}
+		path = filepath.Join(cwd, path)
+		if !nativeInsideFolder(path, folder) {
+			return "", false
+		}
+	}
+	return nativeAbsolutePath(path)
+}
+
+// nativeInsideFolder reports whether a clean absolute path is the agent's folder or lies inside
+// it. The program reports its working folder with its links resolved, so the folder counts as
+// named and as resolved.
+func nativeInsideFolder(path, folder string) bool {
+	if !filepath.IsAbs(folder) {
+		return false
+	}
+	inside := func(root string) bool {
+		rel, err := filepath.Rel(root, path)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	if inside(filepath.Clean(folder)) {
+		return true
+	}
+	resolved, err := filepath.EvalSymlinks(folder)
+	return err == nil && inside(resolved)
 }
 
 // nativeAbsolutePath returns an absolute path for the shared resolver of request paths, which
