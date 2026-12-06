@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 
@@ -138,11 +137,10 @@ func TestInteractiveWholeMode(t *testing.T) {
 		t.Fatalf("Builder A's make check received %q, want allow-once from the owner's card.", step.Option)
 	}
 
-	// Step 3, second half: builder A's notice waits in the keeper while the draft is in the input box.
-	waitFor(t, runModeChangeWait, "builder A's notice to reach the lead's keeper", func() bool {
-		return len(f.delivered("prompt", lead)) > 0
-	})
-	time.Sleep(time.Second)
+	// Step 3, second half: builder A's notice reaches the lead's keeper, which stops at its gate of
+	// the editor because the input box holds the owner's draft (rule 12).
+	interactiveCheckpoint(t, f, "native-prompt-waits-for-editor", lead, func(uint64) bool { return true })
+	draftAt := interactiveRequireDraft(t, f.scripts, owner)
 	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, opening) {
 		t.Fatalf("While the owner's draft was in the input box, the lead's program read %q, want only its opening input (rule 12).", prompts)
 	}
@@ -163,6 +161,9 @@ func TestInteractiveWholeMode(t *testing.T) {
 		t.Fatalf("Builder A's notice is %q with the delivery %v, want builder A's answer in a turn of its own.", noticeA.GetText(), noticeA.GetDelivery())
 	}
 	f.log.wait(t, runModeChangeWait, "the lead to be idle after builder A's notice", lead, sprintFiveIdle)
+	if next := interactiveEditor(t, f.scripts)[draftAt]; next != (interactiveEditorEntry{Text: owner, Submitted: true}) {
+		t.Fatalf("The editor's next change after the owner's draft is %+v, want the owner's Return of the draft as it was.", next)
+	}
 
 	// Step 4: the rule answers builder B's request.
 	f.release(t, startB, "b-go")
@@ -244,45 +245,65 @@ func TestInteractiveWholeMode(t *testing.T) {
 	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, []string{message}) {
 		t.Fatalf("The resumed program read %q, want the message once.", prompts)
 	}
+	// The receipt of the message is the program's prompt hook that names the keeper's marker with
+	// the message, and it set the message's delivery to began_turn (rule 5 of "Delivery receipt").
+	if receipts := interactiveReceipts(t, f.scripts, message); len(receipts) != 1 {
+		t.Fatalf("The program's prompt hooks name the message %d times with a marker of the keeper, want once.", len(receipts))
+	}
+	waitFor(t, runModeChangeWait, "the message's receipt to reach the server", func() bool {
+		return scalar[string](t, f.db, "SELECT coalesce(delivery, '') FROM thread_items WHERE agent_id = $1 AND number = $2", lead, item) == "began_turn"
+	})
 	// The builders receive no prompt: each one's task is the goal of its start. Each prompt to the
-	// lead went out once and ended as done, because the keeper had its receipt within the deadline;
-	// a prompt without a receipt is withheld and sent again (rule 6 of "Delivery receipt").
-	if got := scalar[string](t, f.db, "SELECT coalesce(string_agg(outcome, ' ' ORDER BY seq), '') FROM link_commands WHERE action = 'prompt'"); got != "done done done" {
-		t.Fatalf("The prompts of the server ended as %q, want the two notices and the message to the lead once each, done.", got)
+	// lead went out once, in one attempt, and ended as done, because the keeper had its receipt
+	// within the deadline; a prompt without a receipt is withheld and sent again (rule 6 of
+	// "Delivery receipt").
+	prompts := f.delivered("prompt", lead)
+	waitFor(t, runModeChangeWait, "the results of the prompts to the lead", func() bool {
+		return scalar[bool](t, f.db, "SELECT NOT EXISTS (SELECT FROM link_commands WHERE action = 'prompt' AND outcome IS NULL)")
+	})
+	if got := scalar[string](t, f.db, "SELECT coalesce(string_agg(outcome || ' ' || attempt, ', ' ORDER BY seq), '') FROM link_commands WHERE action = 'prompt'"); len(prompts) != 3 ||
+		got != "done 1, done 1, done 1" {
+		t.Fatalf("The server sent %d prompts to the lead, and its prompts ended as %q, want the two notices and the message, each done in its first attempt.", len(prompts), got)
 	}
 	if scalar[bool](t, f.db, "SELECT EXISTS (SELECT FROM agent_waiting_messages)") {
 		t.Fatal("A message still waits at the server.")
 	}
 
-	// Step 7: what the owner sees.
+	// Step 7: what the owner sees, as one ordered snapshot of the lead's thread with its messages
+	// and the program's answers.
 	items := f.thread(t, lead)
-	var users []string
+	labels := map[uint64]string{}
+	var snapshot []string
 	for _, item := range items {
-		if item.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER {
-			continue
+		switch item.GetKind() {
+		case webv1.ThreadItemKind_THREAD_ITEM_KIND_USER:
+			label := goalPart(item.GetText())
+			if item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE {
+				label = "notice of " + map[string]string{builderA: "A", builderB: "B"}[item.GetOriginAgentId()]
+			}
+			labels[item.GetNumber()] = label
+			snapshot = append(snapshot, fmt.Sprintf("%s %v", label, item.GetDelivery()))
+		case webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT:
+			snapshot = append(snapshot, fmt.Sprintf("answer in the turn of %s: %t", labels[item.GetTurn()], wholeModeAnswerOf(items, item, opening[0])))
 		}
-		text := goalPart(item.GetText())
-		if item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE {
-			text = "notice of " + map[string]string{builderA: "A", builderB: "B"}[item.GetOriginAgentId()]
-		}
-		users = append(users, fmt.Sprintf("%s %v", text, item.GetDelivery()))
 	}
 	// The notice of builder A was stored when builder A finished, before the owner submitted the
-	// prompt that it waited behind, so it keeps that place in the thread. A notice to an idle lead
-	// began its turn, which the server records at once. The goal, the owner's prompt in the terminal
-	// and the owner's message each began a turn that the server numbered itself, and such a message
-	// keeps the delivery "sent" in both run modes: the server marks a delivery only for a message
-	// that waited. The website shows no delivery, only a note of a message that did not reach the
-	// agent.
+	// prompt that it waited behind, so it keeps that place in the thread, and its answer follows the
+	// answer to the owner's prompt. The keeper reported each delivery that began a turn on its
+	// receipt (rule 5 of "Delivery receipt"): the goal, both notices and the message. The owner's
+	// prompt in the terminal is no delivery of the server and keeps "sent". The website shows no
+	// delivery, only a note of a message that did not reach the agent.
 	sent, began := webv1.MessageDelivery_MESSAGE_DELIVERY_SENT.String(), webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN.String()
+	goal := strings.Join(calls, "; ")
 	if want := []string{
-		strings.Join(calls, "; ") + " " + sent,
+		goal + " " + began, "answer in the turn of " + goal + ": true",
 		"notice of A " + began,
-		owner + " " + sent,
-		"notice of B " + began,
-		message + " " + sent,
-	}; !slices.Equal(users, want) {
-		t.Fatalf("The lead's thread holds the messages\n%s\nwant\n%s", strings.Join(users, "\n"), strings.Join(want, "\n"))
+		owner + " " + sent, "answer in the turn of " + owner + ": true",
+		"answer in the turn of notice of A: true",
+		"notice of B " + began, "answer in the turn of notice of B: true",
+		message + " " + began, "answer in the turn of " + message + ": true",
+	}; !slices.Equal(snapshot, want) {
+		t.Fatalf("The lead's thread reads\n%s\nwant\n%s", strings.Join(snapshot, "\n"), strings.Join(want, "\n"))
 	}
 	for _, item := range items {
 		if item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetTurn() != item.GetNumber() {
@@ -319,6 +340,125 @@ func TestInteractiveWholeMode(t *testing.T) {
 	if ended := runModeEnded(t, f.scripts); len(ended) != 0 {
 		t.Fatalf("The resumed program ended with %q.", ended)
 	}
+}
+
+// wholeModeAnswerOf says whether an agent's text is the stand-in program's answer to the message
+// that opened its turn. The program answers "answer to" and the text that it read, which is the
+// opening input for the goal.
+func wholeModeAnswerOf(items []*webv1.ThreadItem, answer *webv1.ThreadItem, opening string) bool {
+	for _, item := range items {
+		if item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetNumber() == answer.GetTurn() {
+			read := item.GetText()
+			if item.GetNumber() == 1 {
+				read = opening
+			}
+			return answer.GetText() == "answer to "+read
+		}
+	}
+	return false
+}
+
+// interactiveCheckpoint waits until the client reached a named checkpoint for an agent with a number
+// that matches, and returns that call. The checkpoints of the interactive keeper are
+// native-steer-admitted, with the item that waits in the keeper's inbox for a hook, and
+// native-prompt-waits-for-editor, with the item that the keeper does not type because the input
+// box holds a draft.
+func interactiveCheckpoint(t *testing.T, f *accountUsageFixture, name, agent string, number func(uint64) bool) itemSevenCall {
+	t.Helper()
+	var found itemSevenCall
+	waitFor(t, runModeChangeWait, "the keeper to reach its checkpoint "+name, func() bool {
+		for _, call := range f.gate.observed(name) {
+			if call.agent == agent && number(call.number) {
+				found = call
+				return true
+			}
+		}
+		return false
+	})
+	return found
+}
+
+// interactiveEditorEntry is one line of native-editor-<session>.jsonl of the stand-in: the editor's
+// text after a key, or the text that a Return submitted.
+type interactiveEditorEntry struct {
+	Text      string `json:"text"`
+	Submitted bool   `json:"submitted,omitempty"`
+}
+
+// interactiveEditor reads the editor's log of the stand-in's interactive program. A check runs one
+// interactive program, whose resumed starts keep its session and its log.
+func interactiveEditor(t *testing.T, scripts string) []interactiveEditorEntry {
+	t.Helper()
+	found, _ := filepath.Glob(filepath.Join(scripts, "native-editor-*.jsonl"))
+	if len(found) != 1 {
+		t.Fatalf("The stand-in wrote %d logs of an editor, want one.", len(found))
+	}
+	file, err := os.Open(found[0])
+	if err != nil {
+		t.Fatal("Could not open the editor's log.")
+	}
+	defer file.Close()
+	var entries []interactiveEditorEntry
+	lines := bufio.NewScanner(file)
+	lines.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	for lines.Scan() {
+		var entry interactiveEditorEntry
+		if json.Unmarshal(lines.Bytes(), &entry) != nil {
+			t.Fatalf("The editor's log holds the line %q.", lines.Text())
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+// interactiveRequireDraft checks that the editor holds exactly the draft, and that every change
+// since the program's last submission typed the draft's next part, so that nothing else wrote into
+// the input box. It returns the number of the log's entries.
+func interactiveRequireDraft(t *testing.T, scripts, draft string) int {
+	t.Helper()
+	entries := interactiveEditor(t, scripts)
+	start := 0
+	for i, entry := range entries {
+		if entry.Submitted {
+			start = i + 1
+		}
+	}
+	typed := entries[start:]
+	for i, entry := range typed {
+		if !strings.HasPrefix(draft, entry.Text) || i > 0 && len(entry.Text) <= len(typed[i-1].Text) {
+			t.Fatalf("The editor's changes since the last submission are %+v, want only the draft %q typed in order.", typed, draft)
+		}
+	}
+	if len(typed) == 0 || typed[len(typed)-1].Text != draft {
+		t.Fatalf("The editor's changes since the last submission are %+v, want the input box to hold %q.", typed, draft)
+	}
+	return len(entries)
+}
+
+// interactiveReceipts returns the markers of the program's prompt hooks that name the text as a
+// delivery of the keeper: the marker line and the text, from the trace hooks-<session>.json.
+func interactiveReceipts(t *testing.T, scripts, text string) []string {
+	t.Helper()
+	found, _ := filepath.Glob(filepath.Join(scripts, "hooks-*.json"))
+	var markers []string
+	for _, path := range found {
+		var trace []struct {
+			Event  string `json:"event"`
+			Prompt string `json:"prompt"`
+		}
+		if data, err := os.ReadFile(path); err != nil || json.Unmarshal(data, &trace) != nil {
+			t.Fatal("Could not read the program's trace of its hooks.")
+		}
+		for _, hook := range trace {
+			marker, rest, ok := strings.Cut(hook.Prompt, "\n")
+			digits, marked := strings.CutPrefix(marker, "[lgtm ")
+			digits, closed := strings.CutSuffix(digits, "]")
+			if hook.Event == "UserPromptSubmit" && ok && marked && closed && len(digits) == 8 && rest == text {
+				markers = append(markers, marker)
+			}
+		}
+	}
+	return markers
 }
 
 // wholeModeStreaming is the server's client without a time limit, for a page's attachment.

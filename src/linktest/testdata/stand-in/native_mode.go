@@ -24,11 +24,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
 var (
-	nativeModeCall = regexp.MustCompile(`call ([a-z_]+) (\{.*?\})\s*(?:;|$)`)
+	nativeModeCall = regexp.MustCompile(`call ([a-z_]+) `)
 	nativeModeHold = regexp.MustCompile(`hold ([a-z0-9-]+)`)
 	nativeModeDrop = regexp.MustCompile(`drop-once ([a-z0-9-]+)`)
 	nativeModeSlow = regexp.MustCompile(`slow-hook`)
@@ -61,16 +62,47 @@ type nativeModeAnswer struct {
 	Text    string `json:"text"`
 }
 
+// nativeModeCalls returns the tool calls of a prompt in order, each with its JSON arguments. Each
+// call names its tool, and one JSON object follows, which a decoder reads whole, so that a
+// semicolon or a brace inside a string of the arguments does not end it. A semicolon or the end of
+// the prompt follows the object. A call whose arguments are not one such object has no arguments.
+func nativeModeCalls(text string) []nativeModeRequest {
+	var calls []nativeModeRequest
+	for rest := text; ; {
+		found := nativeModeCall.FindStringSubmatchIndex(rest)
+		if found == nil {
+			return calls
+		}
+		call := nativeModeRequest{tool: rest[found[2]:found[3]]}
+		rest = rest[found[1]:]
+		decoder := json.NewDecoder(strings.NewReader(rest))
+		var arguments map[string]any
+		if err := decoder.Decode(&arguments); err == nil && arguments != nil {
+			after := strings.TrimLeft(rest[decoder.InputOffset():], " \t\r\n")
+			if after == "" || strings.HasPrefix(after, ";") {
+				call.arguments = arguments
+				rest = after
+			}
+		}
+		calls = append(calls, call)
+	}
+}
+
+// nativeModeRequest is one tool call of a prompt.
+type nativeModeRequest struct {
+	tool      string
+	arguments map[string]any
+}
+
 // nativeModeTurn runs the requests of one prompt before the program answers it.
 func nativeModeTurn(dir, session string, client *mcpClient, text string) {
-	for _, found := range nativeModeCall.FindAllStringSubmatch(text, -1) {
+	for _, found := range nativeModeCalls(text) {
 		if client == nil {
 			break
 		}
-		answer := nativeModeAnswer{Tool: found[1], IsError: true, Text: "The call failed."}
-		var arguments map[string]any
-		if json.Unmarshal([]byte(found[2]), &arguments) == nil {
-			reply, err := client.request("tools/call", map[string]any{"name": found[1], "arguments": arguments}, mcpCallLimit)
+		answer := nativeModeAnswer{Tool: found.tool, IsError: true, Text: "The call failed."}
+		if found.arguments != nil {
+			reply, err := client.request("tools/call", map[string]any{"name": found.tool, "arguments": found.arguments}, mcpCallLimit)
 			if err == nil && reply.Error == nil {
 				answer.IsError, answer.Text = mcpIsError(reply.Result), mcpText(reply.Result)
 			}

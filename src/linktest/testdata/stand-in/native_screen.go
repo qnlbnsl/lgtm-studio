@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -28,6 +29,32 @@ type nativeScreen struct {
 	// keys takes each key while the program's own permission dialog shows (native_hooks.go).
 	keys chan byte
 	stop func()
+	// editorLog, when set, is native-editor-<session>.jsonl beside the stand-in, named by the
+	// session that the program opened with. It receives one JSON line for each change of the
+	// editor's text and for each submission, so that a check sees every key that reached the
+	// editor, the owner's and the keeper's alike.
+	editorLog string
+}
+
+// nativeEditorEntry is one line of the editor's log.
+type nativeEditorEntry struct {
+	Text      string `json:"text"`
+	Submitted bool   `json:"submitted,omitempty"`
+}
+
+// logEditor appends one entry to the editor's log. d.mu is held.
+func (d *nativeScreen) logEditor(text string, submitted bool) {
+	if d.editorLog == "" {
+		return
+	}
+	line, err := json.Marshal(nativeEditorEntry{Text: text, Submitted: submitted})
+	if err != nil {
+		return
+	}
+	if file, err := os.OpenFile(d.editorLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		_, _ = file.Write(append(line, '\n'))
+		_ = file.Close()
+	}
 }
 
 func openNativeScreen(input io.Reader, output io.Writer) *nativeScreen {
@@ -148,6 +175,7 @@ func (d *nativeScreen) line(reader *bufio.Reader) (string, bool, error) {
 		switch {
 		case (b == '\r' || b == '\n') && !pasting:
 			d.draft = ""
+			d.logEditor(text.String(), true)
 			d.mu.Unlock()
 			return text.String(), pasted, nil
 		case b == '\r' || b == '\n':
@@ -180,6 +208,7 @@ func (d *nativeScreen) line(reader *bufio.Reader) (string, bool, error) {
 		if utf8.ValidString(text.String()) {
 			d.draft = nativeDraftView(text.String())
 			d.draw("")
+			d.logEditor(text.String(), false)
 		}
 		d.mu.Unlock()
 	}

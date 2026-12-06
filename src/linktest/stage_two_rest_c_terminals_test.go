@@ -391,6 +391,9 @@ func (f *restCFixture) attach(t *testing.T, terminal string) *restCPage {
 	return p
 }
 
+// restCFirstFrame is the deadline of an attachment's first frame.
+const restCFirstFrame = 10 * time.Second
+
 // connect attaches from the offset that the page reached, as the website does after a break.
 // After a restart of the server, the attachment waits until the machine connected again.
 func (p *restCPage) connect(t *testing.T) {
@@ -400,10 +403,17 @@ func (p *restCPage) connect(t *testing.T) {
 		p.mu.Lock()
 		offset := p.next
 		p.mu.Unlock()
-		ctx, cancel := context.WithCancel(context.Background())
+		// The stream belongs to the test, and its first frame has a deadline of its own, so that a
+		// server that keeps a silent stream open does not hold the wait beyond its limit.
+		ctx, cancel := context.WithCancel(t.Context())
+		silent := time.AfterFunc(restCFirstFrame, cancel)
 		stream, err := p.f.terminals.AttachTerminal(ctx, connect.NewRequest(&webv1.AttachTerminalRequest{
 			TerminalId: p.terminal, Offset: offset}))
-		if err == nil && stream.Receive() && stream.Msg().GetAttached() != nil {
+		received := err == nil && stream.Receive()
+		if !silent.Stop() {
+			received = false
+		}
+		if received && stream.Msg().GetAttached() != nil {
 			attached := stream.Msg().GetAttached()
 			p.mu.Lock()
 			p.attachID, p.holds, p.sequence, p.failure = attached.GetAttachId(), attached.GetHoldsInput(), 0, nil

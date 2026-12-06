@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 
@@ -22,14 +21,21 @@ import (
 //
 //   - The terminal panel lists the lead's session as a terminal that names the lead. The owner
 //     cannot rename or close it.
-//   - Two pages attach. Each one gets the current screen first and sends its keys, with no holder
-//     and no take-over (rule 9). Each page shows what the other typed.
+//   - Two pages attach. Each one gets the current screen first and sends its keys. No page holds
+//     the input, and a take-over is refused (rule 9). Each page shows what the other typed.
 //   - A message that the owner sends while the first page's draft is in the input box reaches the
-//     keeper at once (rule 10). The keeper does not type into the draft. The second page clears the
-//     input box, and the keeper then types the message, which is answered in its own turn (rule 12).
+//     keeper at once (rule 10). The keeper stops at its gate of the editor, which holds the draft as
+//     typed. The second page clears the input box, and the keeper then types the message, which is
+//     answered in its own turn (rule 12).
 //   - The first page submits a prompt, whose turn holds. A message sent during that turn joins it
-//     as a steered message (rule 13). The hook at the end of the turn hands it to the program, and
-//     the turn continues, with nothing typed into the input box (rule 11).
+//     as a steered message (rule 13). The turn is released after the keeper admitted the message to
+//     its inbox. The hook at the end of the turn hands it to the program, and the turn continues,
+//     with nothing written into the input box (rule 11).
+//
+// The stand-in's editor log (native-editor-<session>.jsonl) shows every key that reached the input
+// box, and the client's checkpoints native-prompt-waits-for-editor and native-steer-admitted are the
+// keeper's side of each wait. Rule 13's fallback, a Steer that arrives after the Stop, has no case
+// here.
 //
 // The case starts a real server and client beside the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_screen.go and native_hooks.go, and waits for no limit of
@@ -75,18 +81,22 @@ func TestInteractiveC6AgentSession(t *testing.T) {
 	second := panel.attach(t, session.GetId())
 	for _, page := range []*restCPage{first, second} {
 		page.wait(t, "answer to "+goal, "the current screen of the lead's program")
+		if page.holdsInput() {
+			t.Fatal("A page holds the input of the lead's terminal, want no holder (rule 9).")
+		}
 	}
+	_, err = panel.terminals.TakeOverTerminal(t.Context(), connect.NewRequest(&webv1.TakeOverTerminalRequest{TerminalId: session.GetId(), AttachId: second.attachID}))
+	restARequireError(t, err, connect.CodeFailedPrecondition, "The agent's terminal takes keys from every attached page.")
 	if err := first.write(t, draft); err != nil {
 		t.Fatalf("The lead's terminal refused the first page's keys: %v.", err)
 	}
 	second.wait(t, draft, "the first page's draft on the second page")
 
 	// Rules 10 and 12: the message reaches the keeper at once and waits for an empty input box.
+	// The keeper stops at its gate of the editor, and the input box holds the draft as typed.
 	idleItem := sendDelivery(t, f, lead, idle)
-	waitFor(t, restCWait, "the message's prompt to reach the keeper", func() bool {
-		return len(f.delivered("prompt", lead)) > 0
-	})
-	time.Sleep(time.Second)
+	interactiveCheckpoint(t, f, "native-prompt-waits-for-editor", lead, func(number uint64) bool { return number == uint64(idleItem) })
+	draftAt := interactiveRequireDraft(t, f.scripts, draft)
 	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, opening) {
 		t.Fatalf("While the first page's draft was in the input box, the program read %q, want only its opening input.", prompts)
 	}
@@ -102,6 +112,16 @@ func TestInteractiveC6AgentSession(t *testing.T) {
 	f.log.wait(t, runModeChangeWait, "the lead to be idle after the message", lead, sprintFiveIdle)
 	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, append(slices.Clone(opening), idle)) {
 		t.Fatalf("The program read %q, want its opening input and the message without the cleared draft.", prompts)
+	}
+	// The editor's next change after the draft is the second page's clear, and the next submission
+	// is the keeper's delivery of the message.
+	editor := interactiveEditor(t, f.scripts)
+	if editor[draftAt] != (interactiveEditorEntry{}) {
+		t.Fatalf("The editor's next change after the draft is %+v, want the second page's clear of the input box.", editor[draftAt])
+	}
+	submitted := slices.IndexFunc(editor[draftAt:], func(entry interactiveEditorEntry) bool { return entry.Submitted })
+	if _, rest, _ := strings.Cut(editor[draftAt+max(submitted, 0)].Text, "\n"); submitted < 0 || rest != idle {
+		t.Fatalf("After the clear, the editor's changes are %+v, want the keeper's delivery of the message as the next submission.", editor[draftAt:])
 	}
 
 	// Rules 11 and 13: a message during the owner's turn joins it through the hook at its end.
@@ -120,10 +140,9 @@ func TestInteractiveC6AgentSession(t *testing.T) {
 	if sent.Msg.GetTurn() != ownerTurn {
 		t.Fatalf("The message joined the turn %d, want the owner's running turn %d.", sent.Msg.GetTurn(), ownerTurn)
 	}
-	waitFor(t, restCWait, "the steered message to reach the client", func() bool { return f.steersSent(lead) > 0 })
-	// The message waits in the keeper before the turn ends, so that it can only arrive through a hook
-	// of the running turn.
-	time.Sleep(time.Second)
+	// The message waits in the keeper's inbox before the turn ends, so that it can only arrive
+	// through a hook of the running turn.
+	interactiveCheckpoint(t, f, "native-steer-admitted", lead, func(number uint64) bool { return number == sent.Msg.GetItem() })
 	if err := writeLifecycleFile(filepath.Join(f.scripts, "c6-release"), nil); err != nil {
 		t.Fatal("Could not release the owner's turn.")
 	}
@@ -146,6 +165,11 @@ func TestInteractiveC6AgentSession(t *testing.T) {
 	}
 	if prompts := runModePrompts(t, f.scripts); slices.Contains(prompts, steered) {
 		t.Fatalf("The keeper typed the steered message into the input box: the program read %q (rule 11).", prompts)
+	}
+	// Nothing reached the editor after the first page's Return of the owner's prompt.
+	editor = interactiveEditor(t, f.scripts)
+	if last := editor[len(editor)-1]; last != (interactiveEditorEntry{Text: turn, Submitted: true}) {
+		t.Fatalf("The editor's last change is %+v, want the first page's Return of the owner's prompt, with no write of the keeper after it (rule 11).", last)
 	}
 	if got := scalar[string](t, f.db, "SELECT text FROM thread_items WHERE agent_id = $1 AND turn = $2 AND kind = 'user' AND origin = 'owner' ORDER BY number LIMIT 1",
 		lead, int64(ownerTurn)); got != turn {

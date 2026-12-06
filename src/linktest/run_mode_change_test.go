@@ -123,7 +123,8 @@ func TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle(t *testing.T) {
 	// A message that the program would run as its own command reaches it as a prompt: the program
 	// receives it after the keeper's marker line of the delivery, which the stand-in's record leaves
 	// out, and it does not end (issues 1913 and 1992).
-	if _, err := f.agents.SendMessage(t.Context(), keyed(&webv1.SendMessageRequest{AgentId: lead, Text: "/exit"})); err != nil {
+	exit, err := f.agents.SendMessage(t.Context(), keyed(&webv1.SendMessageRequest{AgentId: lead, Text: "/exit"}))
+	if err != nil {
 		t.Fatalf("The message /exit to the interactive lead was refused: %v.", err)
 	}
 	waitFor(t, runModeChangeWait, "the program to take /exit as a prompt", func() bool {
@@ -132,6 +133,14 @@ func TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle(t *testing.T) {
 	if ended := runModeEnded(t, f.scripts); len(ended) != 0 {
 		t.Fatalf("The message /exit ended the program: %q.", ended)
 	}
+	// The turn of /exit ends at the server, and the lead is idle, before the next message, so that
+	// the next message is the Prompt of a turn of its own and not a message that the Stop of the
+	// turn of /exit takes as steered (finding 4 of the review of x6).
+	waitFor(t, runModeChangeWait, "the server to end the turn of /exit with its answer", func() bool {
+		return turnAnswer(t, f, lead, int64(exit.Msg.GetTurn())) == "answer to /exit" &&
+			scalar[bool](t, f.db, "SELECT active_turn IS NULL OR active_turn > $2 FROM agents WHERE id = $1", lead, int64(exit.Msg.GetTurn()))
+	})
+	f.log.wait(t, runModeChangeWait, "the lead to be idle after the turn of /exit", lead, sprintFiveIdle)
 
 	const release = "x4-release"
 	if _, err := f.agents.SendMessage(t.Context(), keyed(&webv1.SendMessageRequest{AgentId: lead, Text: "hold " + release})); err != nil {
