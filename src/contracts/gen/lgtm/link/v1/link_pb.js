@@ -257,6 +257,8 @@ export const PushPath = /*@__PURE__*/
  *                                         a usable Welcome mark.
  *   Open  unauthenticated      dial again The machine's signature did not verify.
  *   Open  aborted              dial again A newer stream of the same machine replaced this one.
+ *                                         A replaced stream may instead end with unavailable,
+ *                                         as the current stream section says.
  *   Open  invalid_argument     dial again A message out of order, or one that breaks a value rule.
  *   Open  deadline_exceeded    dial again Hello or Proof came more than 10 seconds late.
  *   both  unavailable          dial again The server cannot read its database. It never answers a

@@ -200,7 +200,10 @@ type LinkServiceClient interface {
 	//     The incumbent's preceding event writes and any advance made in admission are included.
 	//   - Once a newer admission of the same machine commits, the server does not start to send the
 	//     Welcome of an older stream. A Welcome it had already started to send may still arrive. The
-	//     older stream ends with `aborted`, also when the newer stream has already ended.
+	//     older stream ends with `aborted` or `unavailable`, also when the newer stream has already
+	//     ended. It ends with `unavailable` when the reply to the newer stream's commit is lost while
+	//     a removal of the machine commits (issue 1667, the owner's decision of 2026-12-05). The
+	//     machine dials again after either code.
 	//   - A stream stops being current when it ends, when a newer stream becomes current, or when the
 	//     removal of its machine commits.
 	//
@@ -593,7 +596,10 @@ type LinkServiceHandler interface {
 	//     The incumbent's preceding event writes and any advance made in admission are included.
 	//   - Once a newer admission of the same machine commits, the server does not start to send the
 	//     Welcome of an older stream. A Welcome it had already started to send may still arrive. The
-	//     older stream ends with `aborted`, also when the newer stream has already ended.
+	//     older stream ends with `aborted` or `unavailable`, also when the newer stream has already
+	//     ended. It ends with `unavailable` when the reply to the newer stream's commit is lost while
+	//     a removal of the machine commits (issue 1667, the owner's decision of 2026-12-05). The
+	//     machine dials again after either code.
 	//   - A stream stops being current when it ends, when a newer stream becomes current, or when the
 	//     removal of its machine commits.
 	//
