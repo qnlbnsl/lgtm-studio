@@ -5,6 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -28,9 +29,11 @@ RETURNING id`, agentID, *branch).Scan(&projectID)
 	return tx.Record(store.ChangeRef{Topic: "projects", Key: projectID, Change: store.Saved})
 }
 
-// ReleaseLeadFolder clears the exact hold after Agents has confirmed cleanup.
+// ReleaseLeadFolder clears the exact hold after Agents has confirmed cleanup. A lead that started
+// in an unborn checkout reports the first commit of its history on release, and a folder that knows
+// no roots yet records it as its one root, under the rule of identity (issue 2033).
 func (s *Service) ReleaseLeadFolder(ctx context.Context, tx *store.Tx, agentID string, firstCommit *string) error {
-	if firstCommit != nil && (len(*firstCommit) > 128 || !validFolderFactText(*firstCommit)) {
+	if firstCommit != nil && !foldertarget.ValidRoots([]string{*firstCommit}) {
 		firstCommit = nil
 	}
 
@@ -48,24 +51,16 @@ FOR UPDATE OF r`, agentID).Scan(&repositoryID, &folderID, &machineID)
 		return err
 	}
 
-	var checkoutCommit *string
+	var known bool
 	err = tx.QueryRow(ctx, `
-UPDATE repository_folders
-SET held_by_agent_id = NULL, first_commit = COALESCE(first_commit, $5)
+UPDATE repository_folders SET held_by_agent_id = NULL
 WHERE id = $1 AND machine_id = $2 AND repository_id = $3 AND held_by_agent_id = $4
-RETURNING first_commit`, folderID, machineID, repositoryID, agentID, firstCommit).Scan(&checkoutCommit)
+RETURNING cardinality(root_commits) > 0`, folderID, machineID, repositoryID, agentID).Scan(&known)
 	if err == pgx.ErrNoRows {
 		return nil
 	}
-	if err != nil || firstCommit == nil || checkoutCommit == nil || *checkoutCommit != *firstCommit {
+	if err != nil || firstCommit == nil || known {
 		return err
 	}
-
-	updated, err := tx.Exec(ctx, `
-UPDATE repositories SET first_commit = $2
-WHERE id = $1 AND first_commit IS NULL`, repositoryID, *firstCommit)
-	if err != nil || updated.RowsAffected() == 0 {
-		return err
-	}
-	return tx.Record(store.ChangeRef{Topic: "repositories", Key: repositoryID, Change: store.Saved})
+	return foldertarget.RecordRoots(ctx, tx, folderID, []string{*firstCommit})
 }

@@ -4,9 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
@@ -54,7 +56,7 @@ func requireNoAttachmentFile(t *testing.T, checkout string) {
 }
 
 // TestALeadStartsInTheAttachedRepositoryByItsGitInformation holds issue 2033 between the real
-// server and the real client: an attached folder is identified by its path and its first commit. A
+// server and the real client: an attached folder is identified by its path and its root commits. A
 // fresh clone of the same repository at the same path starts a lead without any step, and a folder
 // at the path that holds another repository refuses the next lead's start with the client's
 // sentence. Nothing is written into the folder.
@@ -120,4 +122,87 @@ func TestATerminalOpensInTheAttachedRepositoryByItsGitInformation(t *testing.T) 
 			t.Errorf("A refused open left the open terminal %v.", terminal)
 		}
 	}
+}
+
+// storedRoots reads the root commits that the server holds for the attached folder at checkout and
+// for its repository.
+func storedRoots(t *testing.T, db *pgx.Conn, checkout string) (folder, repository []string) {
+	t.Helper()
+	if err := db.QueryRow(t.Context(), `
+SELECT f.root_commits, r.root_commits FROM repository_folders f JOIN repositories r ON r.id = f.repository_id
+WHERE f.resolved_path = $1`, checkout).Scan(&folder, &repository); err != nil {
+		t.Fatalf("Could not read the stored roots: %v", err)
+	}
+	return folder, repository
+}
+
+// forgetRoots makes the server hold no roots for the folder at checkout and its repository, as for a
+// folder that had no commit when it was attached.
+func forgetRoots(t *testing.T, db *pgx.Conn, checkout string) {
+	t.Helper()
+	if _, err := db.Exec(t.Context(), `
+WITH folder AS (
+    UPDATE repository_folders SET root_commits = '{}', first_commit = NULL WHERE resolved_path = $1 RETURNING repository_id
+)
+UPDATE repositories SET root_commits = '{}', first_commit = NULL WHERE id IN (SELECT repository_id FROM folder)`, checkout); err != nil {
+		t.Fatalf("Could not forget the stored roots: %v", err)
+	}
+}
+
+// TestAStartRecordsTheRootsOfAFolderAttachedWithoutThem holds rule 3 of issue 2033 between the real
+// server and the real client: a folder that the server holds without roots, as Make leaves it, gained
+// commits from a terminal. The next lead starts there, and its start report records the folder's
+// roots in the folder's and the repository's rows. A shallow clone at the path starts a lead without
+// roots, and its roots are recorded by the first start after it was deepened.
+func TestAStartRecordsTheRootsOfAFolderAttachedWithoutThem(t *testing.T) {
+	f := newSprintSixFixture(t, lifecycleOptions{})
+	lead, _, _ := f.createLead(t, "goal in the attached folder")
+	f.idle(t, lead)
+	want, _ := storedRoots(t, f.db, f.checkout)
+	if len(want) == 0 {
+		t.Fatal("The attached folder holds no roots after its Add.")
+	}
+
+	forgetRoots(t, f.db, f.checkout)
+	learned, _, _ := f.createLead(t, "goal after a commit from a terminal")
+	f.idle(t, learned)
+	waitFor(t, sprintSixWait, "the start to record the folder's roots", func() bool {
+		folder, repository := storedRoots(t, f.db, f.checkout)
+		return slices.Equal(folder, want) && slices.Equal(repository, want)
+	})
+
+	// A shallow clone of the same history at the path, with a commit beyond its depth.
+	moved := f.checkout + "-moved"
+	if os.Rename(f.checkout, moved) != nil {
+		t.Fatal("Could not move the attached folder away.")
+	}
+	for _, args := range [][]string{
+		{"-C", moved, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+			"commit", "--quiet", "--allow-empty", "-m", "Beyond the depth"},
+		{"clone", "--quiet", "--depth", "1", "file://" + moved, f.checkout},
+	} {
+		git := exec.CommandContext(t.Context(), "git", args...)
+		git.Env = fixtureGitEnv()
+		if output, err := git.CombinedOutput(); err != nil {
+			t.Fatalf("Could not make the shallow clone: %v. %s", err, output)
+		}
+	}
+	forgetRoots(t, f.db, f.checkout)
+	shallow, _, _ := f.createLead(t, "goal in a shallow clone")
+	f.idle(t, shallow)
+	if folder, repository := storedRoots(t, f.db, f.checkout); len(folder) != 0 || len(repository) != 0 {
+		t.Fatalf("The shallow start recorded the roots %v and %v.", folder, repository)
+	}
+	deepen := exec.CommandContext(t.Context(), "git", "-C", f.checkout, "fetch", "--quiet", "--unshallow")
+	deepen.Env = fixtureGitEnv()
+	if output, err := deepen.CombinedOutput(); err != nil {
+		t.Fatalf("Could not deepen the clone: %v. %s", err, output)
+	}
+	deepened, _, _ := f.createLead(t, "goal in the deepened clone")
+	f.idle(t, deepened)
+	waitFor(t, sprintSixWait, "the start to record the deepened folder's roots", func() bool {
+		folder, repository := storedRoots(t, f.db, f.checkout)
+		return slices.Equal(folder, want) && slices.Equal(repository, want)
+	})
+	requireNoAttachmentFile(t, f.checkout)
 }

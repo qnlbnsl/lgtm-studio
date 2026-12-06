@@ -709,6 +709,11 @@ message AgentStarted {
   // The project paths the sandbox could not mount read-only, in the spelling sent with the start.
   // At most 16 paths, each at most 1,024 bytes. Stage 2, part 12.
   repeated string skipped_read_only_folders = 11;
+  // The root commits of the attached folder that the start opened, directly or as the source of its
+  // new worktree, as FolderFacts.root_commits describes them. Empty for a start whose target is
+  // another worktree, and when the roots are unknown or none. The server records them when it knew
+  // no roots for the folder, or when they share a root with the stored ones (issue 2033).
+  repeated string root_commits = 12;
 }
 
 // RepositoryFile describes the instruction file of a repository and whether the agent got it.

@@ -602,7 +602,7 @@ func validAgentStarted(report *linkv1.AgentStarted) bool {
 		validOptionalReportText(report.ModelId, 128) &&
 		validOptionalReportText(report.EffortId, 128) &&
 		validOptionalReportText(report.ModeId, 128) &&
-		validReadOnlyFolders(report.SkippedReadOnlyFolders) &&
+		validReadOnlyFolders(report.SkippedReadOnlyFolders) && foldertarget.ValidRoots(report.RootCommits) &&
 		(report.WorktreePath == nil || validResolvedPath(*report.WorktreePath))
 }
 
@@ -852,7 +852,8 @@ func validFolderFacts(facts *linkv1.FolderFacts) bool {
 		facts.GetMainBranch() != "" && validReportText(facts.GetMainBranch(), commandEventLimit) &&
 		validOptionalReportText(facts.CheckedOutBranch, commandEventLimit) &&
 		validOptionalReportText(facts.FirstCommit, commandEventLimit) &&
-		validOptionalReportText(facts.Remote, 2048) && (facts.Remote == nil || !facts.GetRemoteOmitted())
+		validOptionalReportText(facts.Remote, 2048) && (facts.Remote == nil || !facts.GetRemoteOmitted()) &&
+		foldertarget.ValidRoots(facts.RootCommits) && (!facts.GetRootsUnknown() || len(facts.RootCommits) == 0)
 }
 
 func validOptionalReportText(text *string, limit int) bool {

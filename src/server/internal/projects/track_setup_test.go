@@ -160,7 +160,7 @@ func clonedFacts(operation, command string) *linkv1.RepositoryCloned {
 	return &linkv1.RepositoryCloned{OperationId: operation, CommandId: command,
 		Result: &linkv1.RepositoryCloned_Facts{Facts: &linkv1.FolderFacts{
 			ResolvedPath: setupFolder, Name: "tool", MainBranch: "trunk", CheckedOutBranch: new("trunk"),
-			FirstCommit: new("first-commit"), Clean: true, RemoteOmitted: true,
+			FirstCommit: new(rootOf("first-commit")), RootCommits: []string{rootOf("first-commit")}, Clean: true, RemoteOmitted: true,
 		}}}
 }
 
@@ -286,7 +286,7 @@ func TestSetUpRepository(t *testing.T) {
 	f.apply(t, clonedFacts(operation, command))
 	done := f.repository(t, repository)
 	if done.Setup != nil || len(done.GetFolders()) != 1 || done.GetFolders()[0].GetResolvedPath() != setupFolder ||
-		done.GetMainBranch() != "trunk" || done.GetFirstCommit() != "first-commit" || !done.GetTracked() {
+		done.GetMainBranch() != "trunk" || done.GetFirstCommit() != rootOf("first-commit") || !done.GetTracked() {
 		t.Error("A clone must store its folder, the main branch and first commit, and clear the set-up.")
 	}
 	lead := observeCreateProject[string](t, f.createProjectFixture, `

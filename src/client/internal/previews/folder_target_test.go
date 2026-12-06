@@ -21,8 +21,13 @@ func TestPreviewRunsOnlyInTheFolderThatItNames(t *testing.T) {
 	runner := newRunner(t, t.TempDir())
 	t.Cleanup(runner.Shutdown)
 	checkout := t.TempDir()
-	if output, err := exec.CommandContext(t.Context(), "git", "init", "--quiet", checkout).CombinedOutput(); err != nil {
-		t.Fatalf("could not make the checkout: %v. %s", err, output)
+	// The checkout has a commit, because a folder without one is accepted for any saved roots
+	// (issue 2033).
+	for _, args := range [][]string{{"init", "--quiet", checkout},
+		{"-C", checkout, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "first"}} {
+		if output, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("could not make the checkout: %v. %s", err, output)
+		}
 	}
 	other := strings.Repeat("0", 40)
 	for name, c := range map[string]struct {
@@ -30,7 +35,7 @@ func TestPreviewRunsOnlyInTheFolderThatItNames(t *testing.T) {
 		sentence string
 	}{
 		"no target":          {nil, folders.ErrNoTarget.Error()},
-		"another repository": {&linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FirstCommit: &other}, folders.OtherRepositorySentence},
+		"another repository": {&linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, RootCommits: []string{other}}, folders.OtherRepositorySentence},
 	} {
 		got := newReports()
 		outcome := runner.Run(&linkv1.RunPreview{FolderTarget: c.target, PreviewId: previewOne, CheckoutPath: checkout,

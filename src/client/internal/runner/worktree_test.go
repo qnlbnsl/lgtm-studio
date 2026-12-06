@@ -50,9 +50,13 @@ func rootCommitForTest(t *testing.T, dir string) *string {
 	return facts.FirstCommit
 }
 
-// attachedTarget names the attached folder whose stored first commit is first.
+// attachedTarget names the attached folder whose stored root is first, or which has none for nil.
 func attachedTarget(first *string) *linkv1.FolderTarget {
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FirstCommit: first}
+	target := &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED}
+	if first != nil {
+		target.RootCommits = []string{*first}
+	}
+	return target
 }
 
 func (f worktreeFixture) run(t *testing.T, dir string, args ...string) string {
@@ -206,7 +210,7 @@ func TestSprint7WorktreeLeadChecks(t *testing.T) {
 	f := newWorktreeFixture(t)
 	request := f.request("topic")
 	other := "0000000000000000000000000000000000000000"
-	request.FirstCommit = &other
+	request.FirstCommit, request.FolderTarget = &other, attachedTarget(&other)
 	if _, reason := openWorktree(t.Context(), f.workspace, "worker-1", request); reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED {
 		t.Fatalf("a lead's checkout with another first commit must fail as changed, reason %d", reason)
 	}

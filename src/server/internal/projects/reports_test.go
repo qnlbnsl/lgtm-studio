@@ -337,15 +337,15 @@ FROM link_commands WHERE id = $1`, op.command, attempt, outcome, staged, waterma
 func (op reportOperation) facts() *linkv1.FolderSeen {
 	return &linkv1.FolderSeen{OperationId: op.id, CommandId: op.command, Result: &linkv1.FolderSeen_Facts{Facts: &linkv1.FolderFacts{
 		ResolvedPath: "/workspace/checkout", Name: "checkout", MainBranch: "main",
-		CheckedOutBranch: new("topic"), Remote: new("https://example.test/checkout.git"), FirstCommit: new("first-commit"),
-		CurrentCommit: new("current-commit"),
+		CheckedOutBranch: new("topic"), Remote: new("https://example.test/checkout.git"), FirstCommit: new(rootOf("first-commit")),
+		RootCommits: []string{rootOf("first-commit")}, CurrentCommit: new("current-commit"),
 	}}}
 }
 
 func expectedReportFacts() *webv1.FolderFacts {
 	return &webv1.FolderFacts{
 		ResolvedPath: "/workspace/checkout", Name: "checkout", MainBranch: "main",
-		CheckedOutBranch: new("topic"), Remote: new("https://example.test/checkout.git"), FirstCommit: new("first-commit"),
+		CheckedOutBranch: new("topic"), Remote: new("https://example.test/checkout.git"), FirstCommit: new(rootOf("first-commit")),
 		CurrentCommit: new("current-commit"),
 	}
 }
@@ -469,7 +469,7 @@ func TestProjectReportIdentityAndFacts(t *testing.T) {
 		mark++
 		seen := crossed.facts()
 		facts := seen.GetFacts()
-		facts.CheckedOutBranch, facts.FirstCommit, facts.Remote, facts.Clean = nil, nil, nil, true
+		facts.CheckedOutBranch, facts.FirstCommit, facts.RootCommits, facts.Remote, facts.Clean = nil, nil, nil, nil, true
 		sendFolderReport(t, f.stream, mark, seen)
 		f.requireAck(t, f.stream, f.machine, mark)
 		want := expectedReportFacts()

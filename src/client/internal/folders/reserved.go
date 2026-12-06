@@ -23,6 +23,10 @@ type Reserved struct {
 	// start is the Git association that OpenReserved saw: the .git entry, the Git folder and the
 	// common folder. A Reserved that a caller builds from a saved record has none.
 	start *checkoutAssociation
+	// Roots are the folder's root commits when OpenReserved knew them: empty for a folder without a
+	// commit and for a shallow history (issue 2033).
+	Roots []string
+
 	// reopened says that ReopenReserved rebuilt the Reserved from a record. Its release then
 	// requires saved, the Git identity that the start saw. savedDevices says that the saved
 	// device numbers still hold, because the machine did not restart since the start.
@@ -82,18 +86,24 @@ func ReopenReserved(dir *os.File, path string, branch *string, unborn bool, save
 	return reserved
 }
 
-// OpenReserved verifies the exact saved checkout and keeps its directory open for launch.
+// OpenReserved verifies the exact saved checkout and keeps its directory open for launch. A command
+// that names the folder only by its first commit compares the set of that one root.
 func OpenReserved(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason) {
-	reserved, reason, _ := openReserved(ctx, path, firstCommit)
+	reserved, reason, _ := openReserved(ctx, path, savedRoots(firstCommit))
 	return reserved, reason
+}
+
+// OpenReservedSentence is OpenReserved with the error whose text is the sentence of a refusal.
+func OpenReservedSentence(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason, error) {
+	return openReserved(ctx, path, savedRoots(firstCommit))
 }
 
 // openReserved is OpenReserved with the sentence of a refusal (issue 2033). A path that names no
 // folder is FOLDER_MISSING with ErrFolderGone. A folder that is not the top of a Git working tree at
-// the path is FOLDER_CHANGED with ErrNotGitRepository, and one whose history does not hold
-// firstCommit is FOLDER_CHANGED with ErrOtherRepository. A folder that cannot be opened is
+// the path is FOLDER_CHANGED with ErrNotGitRepository, and one whose roots the rule of identity
+// refuses for saved is FOLDER_CHANGED with ErrOtherRepository. A folder that cannot be opened is
 // FOLDER_CHANGED with the error of a folder that cannot be read.
-func openReserved(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason, error) {
+func openReserved(ctx context.Context, path string, saved []string) (*Reserved, linkv1.AgentReportReason, error) {
 	const changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
 	if !validFolderPath(path, maxResolvedFolderBytes) || !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, changed, ErrNotGitRepository
@@ -111,23 +121,24 @@ func openReserved(ctx context.Context, path string, firstCommit *string) (*Reser
 		_ = dir.Close()
 		return nil, changed, ErrNotGitRepository
 	}
-	if !holdsFirstCommit(roots, firstCommit, unborn) {
+	if !sharesRoot(saved, roots) {
 		_ = dir.Close()
 		return nil, changed, ErrOtherRepository
 	}
-	return &Reserved{Dir: dir, Path: path, Branch: facts.CheckedOutBranch, Unborn: unborn, start: &association},
+	return &Reserved{Dir: dir, Path: path, Branch: facts.CheckedOutBranch, Unborn: unborn, Roots: roots, start: &association},
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED, nil
 }
 
 // OpenAttached verifies the exact saved checkout as OpenReserved does, for a command that names
-// its folder by target (issues 1718 and 2033). An unset target is refused with ErrNoTarget before
-// the folder is opened. A refusal carries an error whose text is one sentence: ErrFolderGone with
-// FOLDER_MISSING, or ErrNotGitRepository or ErrOtherRepository with FOLDER_CHANGED.
-func OpenAttached(ctx context.Context, path string, firstCommit *string, target *linkv1.FolderTarget) (*Reserved, linkv1.AgentReportReason, error) {
+// its folder by target (issues 1718 and 2033), with the target's root commits. An unset target is
+// refused with ErrNoTarget before the folder is opened. A refusal carries an error whose text is
+// one sentence: ErrFolderGone with FOLDER_MISSING, or ErrNotGitRepository or ErrOtherRepository
+// with FOLDER_CHANGED.
+func OpenAttached(ctx context.Context, path string, target *linkv1.FolderTarget) (*Reserved, linkv1.AgentReportReason, error) {
 	if err := targetShape(target); err != nil {
 		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, err
 	}
-	return openReserved(ctx, path, firstCommit)
+	return openReserved(ctx, path, target.GetRootCommits())
 }
 
 // FirstCommitAtRelease observes the first commit of an initially unborn checkout after group exit.

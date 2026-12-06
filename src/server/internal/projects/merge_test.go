@@ -166,8 +166,8 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	f.service.SetSigningFailures(notify.RecordSigningFailure)
 	f.exec(t, `INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ($1, 'repository', 'main', false)`, f.repository)
 	f.exec(t, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, held_by_agent_id)
-VALUES ($1, $2, $3, $4, $5, $6)`, f.main, f.repository, f.machine, f.mainPath, f.mainCommit, f.agentLead)
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, root_commits, held_by_agent_id)
+VALUES ($1, $2, $3, $4, $5, ARRAY[$5], $6)`, f.main, f.repository, f.machine, f.mainPath, f.mainCommit, f.agentLead)
 	f.exec(t, `
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, kind)
 VALUES ($1, $2, $3, $4, $5, 'repository', 'Read the repository.', 'repository')`,
@@ -273,7 +273,7 @@ func TestMergeIntoWorkingBranch(t *testing.T) {
 		OperationId: got.GetOperationId(), ResolvedPath: f.mainPath, FirstCommit: &f.mainCommit,
 		Target: "team/sprint", Branch: branch, Message: "Merge the sprint.",
 		// The merge names the main checkout by its stored first commit (issues 1718 and 2033).
-		FolderTarget: foldertarget.Attached(f.main, &f.mainCommit),
+		FolderTarget: foldertarget.Attached(f.main, []string{f.mainCommit}),
 	}
 	if !operationUUID.MatchString(got.GetOperationId()) || got.String() != want.String() {
 		t.Fatalf("The command must name the main checkout, the target, the project's branch and the message, got %v.", got)

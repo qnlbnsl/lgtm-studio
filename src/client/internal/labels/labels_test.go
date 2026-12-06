@@ -200,7 +200,7 @@ func firstCommitForTest(t *testing.T, dir string) string {
 }
 
 func attachedTarget(first string) *linkv1.FolderTarget {
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FirstCommit: &first}
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, RootCommits: []string{first}}
 }
 
 // TestSandboxHidesPersonalPaths checks the rule "Personal hides a path from agents" on the plan of a

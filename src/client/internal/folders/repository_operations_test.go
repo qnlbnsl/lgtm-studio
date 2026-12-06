@@ -51,7 +51,7 @@ func mergeCheckout(t *testing.T) (checkoutFixture, string, string) {
 // mergeCommand names the attached folder at root by its first commit.
 func mergeCommand(root, first, target, branch string) *linkv1.MergeBranch {
 	return &linkv1.MergeBranch{OperationId: testOperation, ResolvedPath: root, FirstCommit: &first, Target: target, Branch: branch,
-		FolderTarget: attachedTarget(&first)}
+		FolderTarget: attachedTarget(first)}
 }
 
 func runMerge(t *testing.T, workspace string, command *linkv1.MergeBranch) MergeResult {

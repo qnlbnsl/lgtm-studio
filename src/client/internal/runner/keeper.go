@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,15 +42,18 @@ type keeperHandoff struct {
 	JournalPath string
 	Dir         string
 	// Request is the encoded StartAgent.
-	Request      []byte
-	StartID      string
-	Launch       adapterLaunch
-	Env          []string
-	RunID        string
-	Workspace    string
-	Checkout     string
-	Branch       *string       `json:",omitempty"`
-	Unborn       bool          `json:",omitempty"`
+	Request   []byte
+	StartID   string
+	Launch    adapterLaunch
+	Env       []string
+	RunID     string
+	Workspace string
+	Checkout  string
+	Branch    *string `json:",omitempty"`
+	Unborn    bool    `json:",omitempty"`
+	// Roots are the root commits of the attached folder that the client opened for the start, which
+	// the keeper's start report carries (issue 2033).
+	Roots        []string      `json:",omitempty"`
 	StartupLimit time.Duration `json:",omitempty"`
 	// ClientWait is how long the keeper waits without any client. Zero means one hour.
 	ClientWait time.Duration `json:",omitempty"`
@@ -352,8 +356,8 @@ func (k *keeper) run() int {
 		Logger:      logger,
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
 		attachmentsRoot: k.handoff.Attachments, terminalRecords: k.handoff.TerminalRecords,
-		keeperCheckout: folders.ReopenReserved(k.checkout, k.handoff.Checkout, k.handoff.Branch, k.handoff.Unborn,
-			k.gitIdentity, true),
+		keeperCheckout: withRoots(folders.ReopenReserved(k.checkout, k.handoff.Checkout, k.handoff.Branch, k.handoff.Unborn,
+			k.gitIdentity, true), k.handoff.Roots),
 		keepMarker: keepMarkerFor(k.handoff.JournalPath),
 	})
 	if err != nil {
@@ -1250,4 +1254,13 @@ func (c *keeperConn) done() bool {
 	default:
 		return false
 	}
+}
+
+// withRoots gives a reopened checkout the root commits that the client read when it opened the
+// folder, so that the keeper's start report carries them (issue 2033).
+func withRoots(checkout *folders.Reserved, roots []string) *folders.Reserved {
+	if checkout != nil {
+		checkout.Roots = slices.Clone(roots)
+	}
+	return checkout
 }

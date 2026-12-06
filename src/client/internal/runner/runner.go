@@ -215,6 +215,9 @@ type lead struct {
 	held           bool
 	record         guardJournal
 	checkout       *folders.Reserved
+	// roots are the root commits of the attached folder that the start opened, which its start
+	// report carries (issue 2033). A keeper's reopened checkout does not know them.
+	roots []string
 
 	preparing      bool
 	startDone      chan struct{}
@@ -666,6 +669,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if l.checkout.Branch != nil {
 		started.CheckedOutBranch = r.optionalKey(*l.checkout.Branch, 1024)
 	}
+	started.RootCommits = l.roots
 	if request.WorktreeBranch != nil {
 		started.WorktreePath = r.optionalKey(l.checkout.Path, 8192)
 	}
@@ -753,7 +757,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	default:
 		// The folder at the path must be the folder that the start's target names (issue 1718).
 		var err error
-		checkout, reason, err = folders.OpenAttached(ctx, request.ResolvedPath, request.FirstCommit, request.GetFolderTarget())
+		checkout, reason, err = folders.OpenAttached(ctx, request.ResolvedPath, request.GetFolderTarget())
 		l.folderRefusal = refusalSentence(err)
 	}
 	if checkout != nil && checkout.Branch != nil && !r.safeKey(*checkout.Branch, 1024) {
@@ -808,6 +812,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 		return reason
 	}
 	l.checkout = checkout
+	l.roots = startedRoots(request, checkout)
 	l.record.CheckoutPath = checkout.Path
 	l.record.Device, l.record.Inode = uint64(stat.Dev), stat.Ino
 	l.record.Unborn = checkout.Unborn
@@ -1752,4 +1757,15 @@ func (r *Runner) resolver(harness string) func(context.Context, bool) (adapterLa
 		return nil
 	}
 	return profile.resolver(r)
+}
+
+// startedRoots returns the root commits of the attached folder that a start opened, directly or as
+// the source of its new worktree, so that the server records them when it knew none for the folder,
+// or when they grew (issue 2033, rule 3). A worktree shares the history of its source. A start whose
+// target is another worktree reports none.
+func startedRoots(request *linkv1.StartAgent, checkout *folders.Reserved) []string {
+	if checkout == nil || request.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED {
+		return nil
+	}
+	return slices.Clone(checkout.Roots)
 }

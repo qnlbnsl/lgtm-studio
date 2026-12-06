@@ -94,6 +94,7 @@ func (s *Service) SetMergeNotices(notices MergeNotices) {
 type mainCheckout struct {
 	folderID, machineID, path string
 	firstCommit               *string
+	roots                     []string
 	baseBranch, remote        string
 }
 
@@ -101,12 +102,12 @@ type mainCheckout struct {
 func readMainCheckout(ctx context.Context, q machines.Querier, repositoryID string) (mainCheckout, bool, error) {
 	var checkout mainCheckout
 	err := q.QueryRow(ctx, `
-SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, r.main_branch, coalesce(r.remote, '')
+SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, f.root_commits, r.main_branch, coalesce(r.remote, '')
 FROM projects p
 JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
 JOIN repositories r ON r.id = p.repository_id
 WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, repositoryID).
-		Scan(&checkout.folderID, &checkout.machineID, &checkout.path, &checkout.firstCommit, &checkout.baseBranch, &checkout.remote)
+		Scan(&checkout.folderID, &checkout.machineID, &checkout.path, &checkout.firstCommit, &checkout.roots, &checkout.baseBranch, &checkout.remote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mainCheckout{}, false, nil
 	}
@@ -313,7 +314,7 @@ func (s *Service) sendMerge(ctx context.Context, tx *store.Tx, projectID string,
 	command := &linkv1.Command{Action: &linkv1.Command_MergeBranch{MergeBranch: &linkv1.MergeBranch{
 		OperationId: operationID, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 		Target: project.mergeTarget, Branch: *project.branch, Message: deref(message),
-		RemoveCredits: git.RemoveCredits, Identity: git.Identity, FolderTarget: foldertarget.Attached(checkout.folderID, checkout.firstCommit),
+		RemoveCredits: git.RemoveCredits, Identity: git.Identity, FolderTarget: foldertarget.Attached(checkout.folderID, checkout.roots),
 	}}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, command, folderCommandTTL)
 	if err != nil {

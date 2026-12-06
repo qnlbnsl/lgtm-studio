@@ -382,8 +382,7 @@ func (h *commandHandler) mergeOrSync(ctx context.Context, id string, request *li
 	ctx, cancel := context.WithTimeout(ctx, folders.MergeLimit)
 	defer cancel()
 	// The sync asks for credentials only for the attached folder (issue 1718).
-	checkout, _, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit,
-		folders.OnlyAttached(request.GetFolderTarget()))
+	checkout, _, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), folders.OnlyAttached(request.GetFolderTarget()))
 	if checkout == nil {
 		return folders.MergeResult{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED}, nil
 	}
@@ -487,7 +486,7 @@ func packCheckout(ctx context.Context, request *linkv1.PackTestSource, sender te
 	// The source comes only from the attached folder (issue 1718). A folder that is gone, is not a
 	// Git repository or holds another repository is reported with the fault that says which, so
 	// the run keeps its sentence (issue 2033).
-	main, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()))
+	main, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), folders.OnlyAttached(request.GetFolderTarget()))
 	if main == nil {
 		if kind, ok := folderFault(err); ok {
 			packed.Result = &linkv1.TestSourcePacked_Fault{Fault: kind}

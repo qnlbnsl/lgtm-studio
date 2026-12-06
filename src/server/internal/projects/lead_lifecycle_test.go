@@ -47,8 +47,9 @@ func (f *leadReportDouble) seedCheckout(t *testing.T, repository, path string, f
 		agent:      projectMigrationID(t),
 	}
 	execProjectMigrationSQL(t, f.observer, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, held_by_agent_id, first_commit)
-VALUES ($1, $2, $3, $4, $5, $6)`, c.folder, c.repository, c.machine, path, c.agent, firstCommit)
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, held_by_agent_id, first_commit, root_commits)
+VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6::text IS NULL THEN '{}'::text[] ELSE ARRAY[$6::text] END)`,
+		c.folder, c.repository, c.machine, path, c.agent, firstCommit)
 	f.seedProject(t, c)
 	return c
 }
@@ -143,8 +144,10 @@ func requireLeadCheckout(t *testing.T, ctx context.Context, q machines.Querier, 
 	var holder, folderCommit, repositoryCommit bool
 	if err := q.QueryRow(ctx, `
 SELECT f.held_by_agent_id IS NOT DISTINCT FROM $4::text,
-       f.first_commit IS NOT DISTINCT FROM $5::text,
-       r.first_commit IS NOT DISTINCT FROM $6::text
+       f.first_commit IS NOT DISTINCT FROM $5::text AND
+           f.root_commits = CASE WHEN $5::text IS NULL THEN '{}'::text[] ELSE ARRAY[$5::text] END,
+       r.first_commit IS NOT DISTINCT FROM $6::text AND
+           r.root_commits = CASE WHEN $6::text IS NULL THEN '{}'::text[] ELSE ARRAY[$6::text] END
 FROM repository_folders f JOIN repositories r ON r.id = f.repository_id
 WHERE f.id = $1 AND f.machine_id = $2 AND r.id = $3`,
 		c.folder, c.machine, c.repository, want.holder, want.folderCommit, want.repositoryCommit).
@@ -178,10 +181,14 @@ func (f *leadReportDouble) release(t *testing.T, c leadCheckout, agent string, e
 	f.requireFeed(t, head, "repositories", c.repository, wantSave)
 }
 
+// TestReleaseLeadFolderFirstCommit holds the release of a lead that started in an unborn checkout:
+// its first commit becomes the folder's one root when the folder knows none, and the repository's
+// too when the repository knows none or shares it (issue 2033, rule 3). A folder that knows its roots
+// keeps them.
 func TestReleaseLeadFolderFirstCommit(t *testing.T) {
 	f := newLeadReportDouble(t)
-	first, other := proto.String("first-observed-commit"), proto.String("other-checkout-commit")
-	limit := proto.String(strings.Repeat("é", 64))
+	first, other := proto.String(rootOf("first-observed-commit")), proto.String(rootOf("other-checkout-commit"))
+	limit := proto.String(strings.Repeat("e", 64))
 
 	for _, tc := range []struct {
 		name         string
@@ -196,7 +203,7 @@ func TestReleaseLeadFolderFirstCommit(t *testing.T) {
 		{name: "EqualEvidence", before: leadCheckoutState{folderCommit: first, repositoryCommit: first},
 			evidence: first, want: leadCheckoutState{folderCommit: first, repositoryCommit: first}},
 		{name: "EqualFolderAndAbsentProjection", before: leadCheckoutState{folderCommit: first},
-			evidence: first, want: leadCheckoutState{folderCommit: first, repositoryCommit: first}, wantSave: true},
+			evidence: first, want: leadCheckoutState{folderCommit: first}},
 		{name: "FolderConflict", before: leadCheckoutState{folderCommit: first},
 			evidence: other, want: leadCheckoutState{folderCommit: first}},
 		{name: "DifferentRepositoryCommit", before: leadCheckoutState{repositoryCommit: other},
@@ -206,13 +213,15 @@ func TestReleaseLeadFolderFirstCommit(t *testing.T) {
 		{name: "EmptyEvidence", evidence: proto.String("")},
 		{name: "ZeroByte", evidence: proto.String("commit\x00suffix")},
 		{name: "InvalidUTF8", evidence: proto.String("\xff")},
-		{name: "OverByteLimit", evidence: proto.String(*limit + "x")},
+		{name: "NotAnIdentifier", evidence: proto.String("first-observed-commit")},
+		{name: "UpperCase", evidence: proto.String(strings.ToUpper(*first))},
+		{name: "OverByteLimit", evidence: proto.String(*limit + "e")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repository := seedSprintFiveRepository(t, f.observer)
 			c := f.seedCheckout(t, repository, "/work/first-commit", tc.before.folderCommit)
 			if tc.before.repositoryCommit != nil {
-				execProjectMigrationSQL(t, f.observer, "UPDATE repositories SET first_commit = $2 WHERE id = $1",
+				execProjectMigrationSQL(t, f.observer, "UPDATE repositories SET first_commit = $2, root_commits = ARRAY[$2] WHERE id = $1",
 					repository, tc.before.repositoryCommit)
 			}
 			f.release(t, c, c.agent, tc.evidence, tc.want, tc.wantSave)
@@ -277,7 +286,7 @@ func TestReleaseLeadFolderFence(t *testing.T) {
 	const path = "/work/shared-spelling"
 	original := f.seedCheckout(t, repository, path, nil)
 	otherMachine := f.seedCheckout(t, repository, path, nil)
-	staleCommit := proto.String("late-observation")
+	staleCommit := proto.String(rootOf("late-observation"))
 
 	f.release(t, original, original.agent, nil, leadCheckoutState{}, false)
 	requireLeadCheckout(t, t.Context(), f.observer, otherMachine, leadCheckoutState{holder: &otherMachine.agent})

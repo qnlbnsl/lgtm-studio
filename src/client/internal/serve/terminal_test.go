@@ -119,7 +119,7 @@ func TestTerminalCallsCarryAShell(t *testing.T) {
 		sentence string
 	}{
 		{workspace, nil, linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, folders.ErrNoTarget.Error()},
-		{t.TempDir(), &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FirstCommit: &other},
+		{t.TempDir(), &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, RootCommits: []string{other}},
 			linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED, folders.NotGitRepositorySentence},
 		{workspace, &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 			linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, detailTerminalFolder},

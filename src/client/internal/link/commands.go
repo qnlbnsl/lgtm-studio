@@ -448,8 +448,7 @@ func (h *commandHandler) startPush(ctx context.Context, attempt commandAttempt, 
 
 func (h *commandHandler) pushBranch(ctx context.Context, request *linkv1.PushBranch, machine string) (*linkv1.PushBranchResult, error) {
 	// The push asks for credentials only for the attached folder (issue 1718).
-	checkout, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit,
-		folders.OnlyAttached(request.GetFolderTarget()))
+	checkout, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), folders.OnlyAttached(request.GetFolderTarget()))
 	if err != nil {
 		return nil, err
 	}

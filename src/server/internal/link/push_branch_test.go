@@ -3,6 +3,7 @@ package link
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,10 +22,10 @@ func TestPushBranchRetainsTheDispatchedResult(t *testing.T) {
 	stream := f.admit(t, machine.ID, 1)
 	folder := fixtureStreamID(t)
 	outboxFixtureExec(t, f.obs, `
-CREATE TABLE repository_folders (id text PRIMARY KEY, machine_id text, resolved_path text, first_commit text)`)
-	const first = "1111111111111111111111111111111111111111"
+CREATE TABLE repository_folders (id text PRIMARY KEY, machine_id text, resolved_path text, first_commit text, root_commits text[])`)
+	const first, second = "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
 	outboxFixtureExec(t, f.obs, `
-INSERT INTO repository_folders VALUES ($1, $2, '/work/checked-out', $3)`, folder, machine.ID, first)
+INSERT INTO repository_folders VALUES ($1, $2, '/work/checked-out', $3, ARRAY[$3, $4])`, folder, machine.ID, first, second)
 	dispatch := func() string {
 		t.Helper()
 		var id string
@@ -53,10 +54,11 @@ UPDATE link_commands SET sent_stream_id = $2, attempt = 1, dispatched = true WHE
 	if err := proto.Unmarshal(payload, &queued); err != nil || queued.GetPushBranch().GetResolvedPath() != "/work/checked-out" {
 		t.Fatal("The push did not bind the saved checkout.")
 	}
-	// The push names the saved checkout by its stored first commit (issues 1718 and 2033).
+	// The push names the saved checkout by its stored root commits (issues 1718 and 2033).
 	if target := queued.GetPushBranch().GetFolderTarget(); target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED ||
-		target.GetFolderId() != folder || target.GetFirstCommit() != first || queued.GetPushBranch().GetFirstCommit() != first {
-		t.Fatalf("The push named the folder %v, want the saved checkout's first commit.", target)
+		target.GetFolderId() != folder || !slices.Equal(target.GetRootCommits(), []string{first, second}) ||
+		queued.GetPushBranch().GetFirstCommit() != first {
+		t.Fatalf("The push named the folder %v, want the saved checkout's root commits.", target)
 	}
 	result := &linkv1.CommandResult{
 		CommandId: id, Attempt: 1, Outcome: linkv1.CommandOutcome_COMMAND_OUTCOME_DONE,

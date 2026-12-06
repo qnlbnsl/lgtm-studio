@@ -133,14 +133,14 @@ func repositoryExists(ctx context.Context, q machines.Querier, repositoryID stri
 // folder is a folder of a repository on a machine: its main checkout there.
 type folder struct {
 	id, repositoryID, machineID, path string
-	// firstCommit is the first commit that the server stored for the folder, which names it to its
+	// roots are the root commits that the server stored for the folder, which name it to its
 	// client (issue 2033).
-	firstCommit *string
+	roots []string
 }
 
 func readFolders(ctx context.Context, q machines.Querier, condition string, arg string) ([]folder, error) {
 	rows, err := q.Query(ctx, `
-SELECT id, repository_id, machine_id, resolved_path, first_commit FROM repository_folders WHERE `+condition+`
+SELECT id, repository_id, machine_id, resolved_path, root_commits FROM repository_folders WHERE `+condition+`
 ORDER BY machine_id COLLATE "C", id COLLATE "C"`, arg)
 	if err != nil {
 		return nil, err
@@ -149,7 +149,7 @@ ORDER BY machine_id COLLATE "C", id COLLATE "C"`, arg)
 	var list []folder
 	for rows.Next() {
 		var f folder
-		if err := rows.Scan(&f.id, &f.repositoryID, &f.machineID, &f.path, &f.firstCommit); err != nil {
+		if err := rows.Scan(&f.id, &f.repositoryID, &f.machineID, &f.path, &f.roots); err != nil {
 			return nil, err
 		}
 		list = append(list, f)

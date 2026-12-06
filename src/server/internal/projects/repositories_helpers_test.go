@@ -2,8 +2,11 @@ package projects_test
 
 import (
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"path"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -11,12 +14,51 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
+// repositoryOrigin is what a folder report or a saved repository says about a repository: its
+// remote, and the root commits of its history. first names a single root; roots names a set and
+// wins over first. A name that is not a Git object identifier stands for rootOf(name). shallow
+// reports roots that are unknown.
 type repositoryOrigin struct {
 	remote, first *string
+	roots         []string
 	omitted       bool
+	shallow       bool
+}
+
+// rootOf returns a Git object identifier for a commit's name in a test: the name itself when it is
+// one, and otherwise the SHA-1 hexadecimal digest of the name.
+func rootOf(name string) string {
+	if len(name) == 40 && strings.Trim(name, "0123456789abcdef") == "" {
+		return name
+	}
+	sum := sha1.Sum([]byte(name))
+	return hex.EncodeToString(sum[:])
+}
+
+// rootSet returns the sorted set of the origin's roots, which is empty when it names none.
+func (o repositoryOrigin) rootSet() []string {
+	names := o.roots
+	if names == nil && o.first != nil {
+		names = []string{*o.first}
+	}
+	roots := []string{}
+	for _, name := range names {
+		roots = append(roots, rootOf(name))
+	}
+	slices.Sort(roots)
+	return slices.Compact(roots)
+}
+
+// firstCommit returns the least root of the origin, or nil when it names none.
+func (o repositoryOrigin) firstCommit() *string {
+	if roots := o.rootSet(); len(roots) > 0 {
+		return &roots[0]
+	}
+	return nil
 }
 
 func (o repositoryOrigin) report(op reportOperation, resolved string) *linkv1.FolderSeen {
@@ -24,7 +66,8 @@ func (o repositoryOrigin) report(op reportOperation, resolved string) *linkv1.Fo
 	facts := seen.GetFacts()
 	facts.ResolvedPath = resolved
 	facts.Name = path.Base(resolved)
-	facts.Remote, facts.RemoteOmitted, facts.FirstCommit = o.remote, o.omitted, o.first
+	facts.Remote, facts.RemoteOmitted = o.remote, o.omitted
+	facts.FirstCommit, facts.RootCommits, facts.RootsUnknown = o.firstCommit(), o.rootSet(), o.shallow
 	return seen
 }
 
@@ -182,13 +225,13 @@ WHERE repository_id = $1 AND id = $2 AND machine_id = $3 AND resolved_path = $4)
 func seedRepository(t *testing.T, f *reportFixture, machineID string, origin repositoryOrigin) (*webv1.Repository, *webv1.RepositoryFolder) {
 	t.Helper()
 	repository := &webv1.Repository{Id: projectMigrationID(t), Name: "Original name", MainBranch: "stable",
-		Remote: origin.remote, RemoteOmitted: origin.omitted, FirstCommit: origin.first}
+		Remote: origin.remote, RemoteOmitted: origin.omitted, FirstCommit: origin.firstCommit()}
 	folder := &webv1.RepositoryFolder{Id: projectMigrationID(t), ClientId: machineID, ResolvedPath: "/seed/" + repository.GetId()}
-	repository.Letters = repositoryObserve[string](t, f, `INSERT INTO repositories (id, name, main_branch, remote, first_commit, remote_omitted)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING letters`, repository.Id, repository.Name, repository.MainBranch,
-		repository.Remote, repository.FirstCommit, repository.GetRemoteOmitted())
-	f.exec(t, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
-VALUES ($1, $2, $3, $4)`, folder.Id, repository.Id, folder.ClientId, folder.ResolvedPath)
+	repository.Letters = repositoryObserve[string](t, f, `INSERT INTO repositories (id, name, main_branch, remote, first_commit, remote_omitted, root_commits)
+VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING letters`, repository.Id, repository.Name, repository.MainBranch,
+		repository.Remote, repository.FirstCommit, repository.GetRemoteOmitted(), origin.rootSet())
+	f.exec(t, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, root_commits)
+VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repository.Id, folder.ClientId, folder.ResolvedPath, repository.FirstCommit, origin.rootSet())
 	return repository, folder
 }
 
@@ -258,3 +301,6 @@ func repositoryObserve[V any](t *testing.T, f *reportFixture, sql string, args .
 	}
 	return result
 }
+
+// normalizedForTest returns the comparison form of a remote.
+func normalizedForTest(origin string) string { return projects.NormalizeOriginForTest(origin) }

@@ -3415,13 +3415,14 @@ export declare const OwnSettingsSchema: GenMessage<OwnSettings>;
  * a folder on the machine names one: StartAgent, RunAction, RunPreview, OpenTerminal,
  * PackTestSource, MergeBranch, PushBranch and FileLabels. An attached folder is identified by its
  * Git information, as the owner decided on 2026-12-06 (issue 2033): its resolved path on the
- * machine and the repository that it holds, which is its first commit. Before the client uses an
- * attached folder, it refuses the command with one sentence when the folder at the path is gone
- * ("The folder at this path is gone."), is not a Git repository ("The folder at this path is not
- * a Git repository.") or holds another repository ("The folder at this path holds another
- * repository."): first_commit is not one of the root commits of the history that the folder's
- * main branch reaches, or first_commit is absent and the folder has a commit. A fresh clone of the
- * same repository at the same path is the same folder. An unset target is refused.
+ * machine and the set of root commits of its history. The remote is not compared. Before the client
+ * uses an attached folder, it refuses the command with one sentence when the folder at the path is
+ * gone ("The folder at this path is gone."), is not a Git repository ("The folder at this path is
+ * not a Git repository.") or holds another repository ("The folder at this path holds another
+ * repository."). The saved set and the folder's set are compared only when both are known and not
+ * empty, and they must share a root. A folder whose roots are unknown (a shallow history) or empty,
+ * and a target with an empty set, are accepted. A fresh clone of the same repository at the same
+ * path is the same folder. An unset target is refused.
  *
  * @generated from message lgtm.link.v1.FolderTarget
  */
@@ -3439,12 +3440,12 @@ export declare type FolderTarget = Message<"lgtm.link.v1.FolderTarget"> & {
   folderId: string;
 
   /**
-   * The first commit that the server stored for the attached folder, at most 128 bytes. Absent
-   * for a folder that had no commit when it was attached, and for the other kinds.
+   * The root commits that the server stored for the attached folder, as FolderFacts.root_commits
+   * describes them. Empty while the server knows none, and for the other kinds.
    *
-   * @generated from field: optional string first_commit = 4;
+   * @generated from field: repeated string root_commits = 4;
    */
-  firstCommit?: string | undefined;
+  rootCommits: string[];
 };
 
 /**
@@ -3949,7 +3950,8 @@ export enum FolderTargetKind {
   UNSPECIFIED = 0,
 
   /**
-   * The attached folder, which must be a Git repository that holds FolderTarget.first_commit.
+   * The attached folder, which must be a Git repository that shares a root with
+   * FolderTarget.root_commits.
    *
    * @generated from enum value: FOLDER_TARGET_KIND_ATTACHED = 1;
    */

@@ -1440,6 +1440,16 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: repeated string skipped_read_only_folders = 11;
    */
   skippedReadOnlyFolders: string[];
+
+  /**
+   * The root commits of the attached folder that the start opened, directly or as the source of its
+   * new worktree, as FolderFacts.root_commits describes them. Empty for a start whose target is
+   * another worktree, and when the roots are unknown or none. The server records them when it knew
+   * no roots for the folder, or when they share a root with the stored ones (issue 2033).
+   *
+   * @generated from field: repeated string root_commits = 12;
+   */
+  rootCommits: string[];
 };
 
 /**

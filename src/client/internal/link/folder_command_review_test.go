@@ -162,7 +162,7 @@ func TestFolderCommandInspectsCheckoutWithDefaultReader(t *testing.T) {
 		cmd := folderTestCommand(1)
 		cmd.GetLookAtFolder().Path = "~/fixture-checkout"
 		// An Add writes nothing into the folder either: the server recognizes it by its reported
-		// path, first commit and remote (issue 2033).
+		// path and the root commits of its history (issue 2033).
 		cmd.GetLookAtFolder().SaveCheckout = true
 		disk := observeFolderDisk(t, "", cmd)
 		cancel, done := peer.start(t)
@@ -173,7 +173,7 @@ func TestFolderCommandInspectsCheckoutWithDefaultReader(t *testing.T) {
 
 		want := folderReadResult{facts: &linkv1.FolderFacts{
 			ResolvedPath: root, Name: "fixture-checkout", MainBranch: "main",
-			CheckedOutBranch: proto.String("topic"), FirstCommit: proto.String(first),
+			CheckedOutBranch: proto.String("topic"), FirstCommit: proto.String(first), RootCommits: []string{first},
 			Remote: proto.String(origin), Clean: false, CurrentCommit: proto.String(current),
 		}}
 		result, report := nextFolderResult(t, leg, cmd)

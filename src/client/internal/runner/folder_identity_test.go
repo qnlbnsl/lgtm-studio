@@ -19,6 +19,9 @@ import (
 func TestStartInAFolderOfAnotherRepositoryFails(t *testing.T) {
 	f := newRunnerFixture(t, buildACPFixture(t), 1)
 	dir := f.repo(t, "lead")
+	// The folder has a commit, because a folder without one is accepted for any saved roots.
+	f.git(t, dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+		"commit", "--quiet", "--allow-empty", "-m", "first")
 	other := strings.Repeat("0", 40)
 	command := runnerStartCommand(runnerAgent, runnerStart, dir, &other)
 	command.GetStartAgent().FolderTarget = attachedTarget(&other)
@@ -65,7 +68,7 @@ func TestWorktreeStartChecksTheLeadsCheckoutFirst(t *testing.T) {
 
 	request := f.request("feature/checked")
 	other := strings.Repeat("0", 40)
-	request.FirstCommit = &other
+	request.FirstCommit, request.FolderTarget = &other, attachedTarget(&other)
 	if checkout, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-1", request); checkout != nil ||
 		reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED || !errors.Is(err, folders.ErrOtherRepository) {
 		if checkout != nil {

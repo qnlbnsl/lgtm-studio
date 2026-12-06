@@ -8,10 +8,22 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// An attached folder is identified by its Git information, as the owner decided on 2026-12-06
-// (issue 2033): its resolved path on the machine and the repository that it holds, which is its
-// first commit. The client writes nothing into a folder to recognize it. A fresh clone of the same
-// repository at the same path is the same folder.
+// The rule of identity (issue 2033, the orchestrator's decision of 2026-12-06 in its review round
+// 1). An attached folder is identified by its resolved path and the set of root commits of its
+// history. The client writes nothing into a folder to recognize it, and it does not compare the
+// remote. The same rule holds on the server, in foldertarget.SharesRoot.
+//
+//  1. The folder at the saved path exists and is a Git repository; otherwise the refusal says which
+//     of the two it is not.
+//  2. The saved set and the folder's set are compared only when both are known and not empty. They
+//     must share at least one root; otherwise the folder holds another repository.
+//  3. A saved set that is empty or unknown accepts a folder with roots, and the server records the
+//     folder's set from the next report that carries it: a look, an Add, a creation, a clone or the
+//     start of an agent.
+//  4. A shallow folder's roots are unknown, not empty: it is accepted, and its roots are recorded
+//     after it was deepened.
+//
+// A fresh clone of the same repository at the same path is therefore the same folder.
 
 // The sentences of a command that the check of its folder refused. Each error's text is its
 // sentence.
@@ -27,8 +39,8 @@ var (
 	ErrFolderGone = errors.New(FolderGoneSentence)
 	// ErrNotGitRepository refuses an attached folder that is not the top of a Git working tree.
 	ErrNotGitRepository = errors.New(NotGitRepositorySentence)
-	// ErrOtherRepository refuses an attached folder whose history does not hold the first commit
-	// that the server stored for it.
+	// ErrOtherRepository refuses an attached folder whose roots share none with the roots that the
+	// server stored for it.
 	ErrOtherRepository = errors.New(OtherRepositorySentence)
 	// ErrNoTarget refuses a command that names no folder target or an invalid one.
 	ErrNoTarget = errors.New(noTargetSentence)
@@ -38,8 +50,9 @@ var (
 // names. Every command that runs or writes in a folder checks it: a start, an action, a preview, a
 // terminal, a test source pack, a merge, a push and the labels of files. An unset target is refused
 // with ErrNoTarget. A worktree target passes. An attached target must be the top of a Git working
-// tree at path whose history holds the target's first commit, as OpenAttached checks; a refusal is
-// ErrFolderGone, ErrNotGitRepository, ErrOtherRepository or a folder that cannot be read.
+// tree at path that the rule of identity accepts for the target's root commits, as OpenAttached
+// checks; a refusal is ErrFolderGone, ErrNotGitRepository, ErrOtherRepository or a folder that
+// cannot be read.
 func CheckTarget(ctx context.Context, path string, target *linkv1.FolderTarget) error {
 	if err := targetShape(target); err != nil {
 		return err
@@ -47,7 +60,7 @@ func CheckTarget(ctx context.Context, path string, target *linkv1.FolderTarget) 
 	if target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 		return nil
 	}
-	reserved, _, err := openReserved(ctx, path, target.FirstCommit)
+	reserved, _, err := openReserved(ctx, path, target.GetRootCommits())
 	if reserved != nil {
 		_ = reserved.Dir.Close()
 	}
@@ -74,15 +87,25 @@ func OnlyAttached(target *linkv1.FolderTarget) *linkv1.FolderTarget {
 	return nil
 }
 
-// holdsFirstCommit says whether a checkout holds the first commit that the server stored. roots are
-// the root commits of the history that the checkout's main branch reaches, unborn says that its
-// checked-out branch has no commit, and expected is the stored first commit. A stored first commit
-// must be one of the roots, so a history that gained another root still holds it. An absent first
-// commit, which a folder without a commit had when it was attached, matches only an unborn
-// checkout without roots.
-func holdsFirstCommit(roots []string, expected *string, unborn bool) bool {
-	if expected == nil {
-		return unborn && len(roots) == 0
+// sharesRoot is rule 2: the saved roots and the folder's roots are compared only when both are
+// known and not empty, and then they must share at least one root. An unknown set is empty here.
+func sharesRoot(saved, folder []string) bool {
+	if len(saved) == 0 || len(folder) == 0 {
+		return true
 	}
-	return !unborn && slices.Contains(roots, *expected)
+	for _, root := range folder {
+		if slices.Contains(saved, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// savedRoots returns the saved set of a command that names its folder only by a first commit,
+// such as a branch log or the lead's checkout of a worktree start.
+func savedRoots(firstCommit *string) []string {
+	if firstCommit == nil || *firstCommit == "" {
+		return nil
+	}
+	return []string{*firstCommit}
 }

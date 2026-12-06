@@ -463,6 +463,7 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 	if l.checkout.Branch != nil {
 		started.CheckedOutBranch = r.optionalKey(*l.checkout.Branch, 1024)
 	}
+	started.RootCommits = l.roots
 	if request.WorktreeBranch != nil {
 		started.WorktreePath = r.optionalKey(l.checkout.Path, 8192)
 	}

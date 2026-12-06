@@ -201,6 +201,25 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
    * @generated from field: optional string current_commit = 9;
    */
   currentCommit?: string | undefined;
+
+  /**
+   * The root commits of the history that the main branch reaches: the set that identifies the
+   * repository (issue 2033). Sorted and without repeats, at most 32 Git object identifiers of 40 or
+   * 64 lowercase hexadecimal characters; a history with more roots reports the first 32. Empty
+   * when the history has no commit, and when roots_unknown is set. first_commit is the least of
+   * them.
+   *
+   * @generated from field: repeated string root_commits = 11;
+   */
+  rootCommits: string[];
+
+  /**
+   * True when the history is shallow, so that its roots cannot be known. A shallow folder is
+   * accepted, and its roots are recorded after it was deepened.
+   *
+   * @generated from field: bool roots_unknown = 12;
+   */
+  rootsUnknown: boolean;
 };
 
 /**

@@ -381,6 +381,7 @@ type accountStartBinding interface {
 type projectFolder struct {
 	id, resolvedPath string
 	firstCommit      *string
+	roots            []string
 }
 
 // selectProjectFolder selects the repository's main checkout when it is on the machine, and
@@ -390,7 +391,7 @@ func selectProjectFolder(ctx context.Context, tx *store.Tx, machineID, repositor
 	var folder projectFolder
 	var held bool
 	err := tx.QueryRow(ctx, `
-SELECT f.id, f.resolved_path, f.first_commit, f.held_by_agent_id IS NOT NULL
+SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, f.held_by_agent_id IS NOT NULL
     OR EXISTS (SELECT FROM folder_holds WHERE folder_id = f.id)
 FROM repository_folders f
 WHERE f.machine_id = $1 AND f.repository_id = $2
@@ -398,7 +399,7 @@ ORDER BY NOT EXISTS (
         SELECT FROM projects p
         WHERE p.folder_id = f.id AND p.repository_id = f.repository_id AND p.kind = 'repository' AND NOT p.archived),
     f.id COLLATE "C"
-LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folder.firstCommit, &held)
+LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folder.firstCommit, &folder.roots, &held)
 	if err == pgx.ErrNoRows {
 		return projectFolder{}, errProjectFolderUnusable
 	}
@@ -500,7 +501,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	start := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
-		FolderTarget: foldertarget.Attached(folder.id, folder.firstCommit),
+		FolderTarget: foldertarget.Attached(folder.id, folder.roots),
 		Goal:         prompt, ModelId: lead.ModelId, EffortId: lead.EffortId, SignInId: lead.SignInId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// A new agent's goal is its first thread item, so it opens turn 1.

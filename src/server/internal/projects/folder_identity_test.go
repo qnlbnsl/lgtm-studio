@@ -2,6 +2,7 @@ package projects_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -21,80 +22,82 @@ func applyFolderSeenForTest(t *testing.T, f *reportFixture, seen *linkv1.FolderS
 	}
 }
 
-// TestRepositoryAddRecognizesTheSavedFolderByItsGitInformation holds issue 2033 on the server: a
-// saved folder is recognized by its resolved path, its first commit and its remote. A fresh clone
-// of the same repository at the same path is added again without any step. A folder at the path
-// that holds another repository, by its first commit or by its remote, is refused with the sentence
-// of another repository and changes nothing. A folder that had no commit when it was attached takes
-// the first commit that a later report names.
+// TestRepositoryAddRecognizesTheSavedFolderByItsGitInformation is the table of the rule of
+// identity for an Add at a saved path (issue 2033, review round 1). Each step reports the folder at
+// the saved path again. The rule compares the saved roots and the reported roots only when both are
+// known and not empty, and they must share one. An accepted report records its roots in the
+// folder's row and the repository's row together, and its remote when it differs. The remote is
+// never compared. A refused report changes nothing.
 func TestRepositoryAddRecognizesTheSavedFolderByItsGitInformation(t *testing.T) {
 	f := newReportFixture(t, reportControls{})
 	const checkout = "/workspace/identified"
 	remote := "https://example.test/team/identified.git"
-	add := func(origin repositoryOrigin) reportOperation {
+	renamed := "https://example.test/team/renamed.git"
+	first, second, other := "first-root", "second-root", "other-root"
+	requireState := func(why string, roots []string, wantRemote string) {
 		t.Helper()
-		op, caller := startRepositoryAdd(t, f, f.machine, nil, checkout)
-		applyFolderSeenForTest(t, f, origin.report(op, checkout))
-		result := caller.Wait(t)
-		if f.row(t, op).state == "succeeded" {
-			requireRepositoryAdd(t, f, op, result)
+		folder := repositoryObserve[[]string](t, f, "SELECT root_commits FROM repository_folders WHERE resolved_path = $1", checkout)
+		repository := repositoryObserve[[]string](t, f, `SELECT r.root_commits FROM repositories r
+JOIN repository_folders f ON f.repository_id = r.id WHERE f.resolved_path = $1`, checkout)
+		gotRemote := repositoryObserve[string](t, f, `SELECT coalesce(r.remote, '') FROM repositories r
+JOIN repository_folders f ON f.repository_id = r.id WHERE f.resolved_path = $1`, checkout)
+		want := repositoryOrigin{roots: roots}.rootSet()
+		if !slices.Equal(folder, want) || !slices.Equal(repository, want) || gotRemote != wantRemote {
+			t.Fatalf("after %s the folder holds %v and the repository %v with the remote %q, want %v and %q",
+				why, folder, repository, gotRemote, want, wantRemote)
 		}
-		return op
-	}
-	requireOutcome := func(op reportOperation, state, failure, why string) {
-		t.Helper()
-		if row := f.row(t, op); row.state != state || row.failure != failure {
-			t.Fatalf("%s ended %s with %q, want %s with %q", why, row.state, row.failure, state, failure)
+		if n := repositoryObserve[int64](t, f, "SELECT count(*) FROM repository_folders WHERE resolved_path = $1", checkout); n != 1 {
+			t.Fatalf("after %s the path has %d saved folders", why, n)
 		}
-	}
-	stored := func() *string {
-		t.Helper()
-		return repositoryObserve[*string](t, f,
-			"SELECT first_commit FROM repository_folders WHERE machine_id = $1 AND resolved_path = $2", f.machine, checkout)
-	}
-	folders := func() int64 {
-		t.Helper()
-		return repositoryObserve[int64](t, f, "SELECT count(*) FROM repository_folders WHERE resolved_path = $1", checkout)
 	}
 
-	first := "1111111111111111111111111111111111111111"
-	requireOutcome(add(repositoryOrigin{remote: &remote, first: &first}), "succeeded", "", "the first Add")
+	// The first Add saves a folder that has no commit yet.
+	op, caller := startRepositoryAdd(t, f, f.machine, nil, checkout)
+	applyFolderSeenForTest(t, f, repositoryOrigin{remote: &remote}.report(op, checkout))
+	requireRepositoryAdd(t, f, op, caller.Wait(t))
 	row := repositoryObserve[string](t, f, "SELECT id FROM repository_folders WHERE resolved_path = $1", checkout)
+	requireState("the first Add", nil, remote)
 
-	// A fresh clone of the same repository at the same path reports the same first commit and remote,
-	// which may differ in the case of its host.
-	clone := "https://EXAMPLE.test/team/identified.git"
-	requireOutcome(add(repositoryOrigin{remote: &clone, first: &first}), "succeeded", "", "a fresh clone at the same path")
-	requireOutcome(add(repositoryOrigin{first: &first}), "succeeded", "", "the same history without a remote")
-
-	other := "2222222222222222222222222222222222222222"
-	elsewhere := "https://example.test/team/elsewhere.git"
-	for why, origin := range map[string]repositoryOrigin{
-		"another first commit":     {remote: &remote, first: &other},
-		"no first commit":          {remote: &remote},
-		"another remote":           {remote: &elsewhere, first: &first},
-		"another repository whole": {remote: &elsewhere, first: &other},
+	for _, step := range []struct {
+		name    string
+		report  repositoryOrigin
+		failure string
+		roots   []string
+		remote  string
+	}{
+		{"the first commit of a folder saved without one", repositoryOrigin{remote: &remote, first: &first}, "", []string{first}, remote},
+		{"a fresh clone with the host in capitals", repositoryOrigin{remote: new("https://EXAMPLE.test/team/identified.git"), first: &first}, "", []string{first}, remote},
+		{"the same history without a remote", repositoryOrigin{first: &first}, "", []string{first}, remote},
+		{"the same history under a renamed remote", repositoryOrigin{remote: &renamed, first: &first}, "", []string{first}, renamed},
+		{"a history that gained a root", repositoryOrigin{remote: &renamed, roots: []string{first, second}}, "", []string{first, second}, renamed},
+		{"a shallow clone", repositoryOrigin{remote: &renamed, shallow: true}, "", []string{first, second}, renamed},
+		{"a folder without a commit", repositoryOrigin{remote: &renamed}, "", []string{first, second}, renamed},
+		{"another repository", repositoryOrigin{remote: &renamed, first: &other}, "other_repository", []string{first, second}, renamed},
+		{"another repository under another remote", repositoryOrigin{remote: &remote, first: &other}, "other_repository", []string{first, second}, renamed},
+		{"a history that kept the second root", repositoryOrigin{remote: &renamed, first: &second}, "", []string{second}, renamed},
 	} {
-		requireOutcome(add(origin), "failed", "other_repository", "a folder with "+why)
-		if got := stored(); got == nil || *got != first || folders() != 1 {
-			t.Fatalf("a folder with %s changed the saved folder to the first commit %v", why, got)
+		op, caller := startRepositoryAdd(t, f, f.machine, nil, checkout)
+		applyFolderSeenForTest(t, f, step.report.report(op, checkout))
+		result := caller.Wait(t)
+		got := f.row(t, op)
+		if step.failure == "" {
+			if got.state != "succeeded" {
+				t.Fatalf("an Add of %s ended %s with %q, want success", step.name, got.state, got.failure)
+			}
+			requireRepositoryAdd(t, f, op, result)
+		} else if got.state != "failed" || got.failure != step.failure {
+			t.Fatalf("an Add of %s ended %s with %q, want failed with %q", step.name, got.state, got.failure, step.failure)
 		}
+		requireState("an Add of "+step.name, step.roots, step.remote)
 	}
 	if got := repositoryObserve[string](t, f, "SELECT id FROM repository_folders WHERE resolved_path = $1", checkout); got != row {
 		t.Fatalf("the saved folder %s was replaced by %s", row, got)
-	}
-
-	// A folder that had no commit when it was attached takes the first commit of a later report.
-	f.exec(t, "UPDATE repository_folders SET first_commit = NULL WHERE resolved_path = $1", checkout)
-	requireOutcome(add(repositoryOrigin{remote: &remote, first: &other}), "succeeded", "", "a folder that had no commit")
-	if got := stored(); got == nil || *got != other {
-		t.Fatalf("the folder that had no commit holds the first commit %v, want %s", got, other)
 	}
 }
 
 // TestInspectThroughAnotherSpellingComparesTheSavedFolder holds issues 1977 and 2033: an inspection
 // typed with another spelling of a saved folder's path is compared with the saved folder at the
-// resolved path. Another first commit is another repository, and the saved one passes.
+// resolved path under the rule of identity, and an accepted inspection records the reported roots.
 func TestInspectThroughAnotherSpellingComparesTheSavedFolder(t *testing.T) {
 	f := newReportFixture(t, reportControls{})
 	const checkout = "/workspace/checkout"
@@ -103,24 +106,31 @@ func TestInspectThroughAnotherSpellingComparesTheSavedFolder(t *testing.T) {
 	applyFolderSeenForTest(t, f, repositoryOrigin{first: &first}.report(op, checkout))
 	requireRepositoryAdd(t, f, op, caller.Wait(t))
 
-	other := "another-first-commit"
 	for _, tc := range []struct {
 		name, state, failure string
-		first                *string
+		origin               repositoryOrigin
+		roots                []string
 	}{
-		{"another first commit", "failed", "other_repository", &other},
-		{"no first commit", "failed", "other_repository", nil},
-		{"the saved first commit", "succeeded", "", &first},
+		{"another first commit", "failed", "other_repository", repositoryOrigin{first: new("another-first-commit")}, []string{first}},
+		{"no first commit", "succeeded", "", repositoryOrigin{}, []string{first}},
+		{"unknown roots", "succeeded", "", repositoryOrigin{shallow: true}, []string{first}},
+		{"the saved first commit", "succeeded", "", repositoryOrigin{first: &first}, []string{first}},
+		{"a second root", "succeeded", "", repositoryOrigin{roots: []string{first, "second-commit"}}, []string{first, "second-commit"}},
 	} {
 		inspect := f.admit(t, "inspect with "+tc.name, false)
 		seen := inspect.facts()
 		if seen.GetFacts().GetResolvedPath() != checkout {
 			t.Fatalf("the fixture's facts name %s, want the saved folder", seen.GetFacts().GetResolvedPath())
 		}
-		seen.GetFacts().FirstCommit = tc.first
+		facts := seen.GetFacts()
+		facts.FirstCommit, facts.RootCommits, facts.RootsUnknown = tc.origin.firstCommit(), tc.origin.rootSet(), tc.origin.shallow
 		applyFolderSeenForTest(t, f, seen)
 		if row := f.row(t, inspect); row.state != tc.state || row.failure != tc.failure {
 			t.Errorf("an inspection with %s ended %s with %q, want %s with %q", tc.name, row.state, row.failure, tc.state, tc.failure)
+		}
+		want := repositoryOrigin{roots: tc.roots}.rootSet()
+		if got := repositoryObserve[[]string](t, f, "SELECT root_commits FROM repository_folders WHERE resolved_path = $1", checkout); !slices.Equal(got, want) {
+			t.Errorf("after an inspection with %s the folder holds %v, want %v", tc.name, got, want)
 		}
 	}
 }

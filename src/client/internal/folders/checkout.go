@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,6 +22,8 @@ import (
 )
 
 const (
+	// maxRootCommits is the most root commits that facts report (issue 2033).
+	maxRootCommits         = 32
 	maxTypedFolderBytes    = 4096
 	maxResolvedFolderBytes = 8192
 	maxConfigBytes         = 4 << 20
@@ -731,7 +734,8 @@ type checkoutView struct {
 	// refs/remotes/origin/HEAD. Only an inspection asks; a reserved checkout reads local facts.
 	askRemote bool
 	// rootCommits are the root commits of the history that the main branch reaches, which facts
-	// reads. They are empty without a commit and for a shallow history, whose roots are unknown.
+	// reads, sorted and at most maxRootCommits. They are empty without a commit and for a shallow
+	// history, whose roots are unknown.
 	// The reported first commit is the least of them (issue 2033).
 	rootCommits []string
 }
@@ -1312,24 +1316,29 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 		if err != nil {
 			return nil, errFolderUnreadable
 		}
-		first := ""
 		var roots []string
+		unknown := false
 		for id := range strings.FieldsSeq(out) {
 			if !validFolderObject(id, v.hashSize) {
 				return nil, errFolderUnreadable
 			}
 			if v.shallow[id] {
-				first, roots = "", nil
+				// A shallow history's roots cannot be known (issue 2033, rule 4).
+				roots, unknown = nil, true
 				break
 			}
 			roots = append(roots, id)
-			if first == "" || id < first {
-				first = id
-			}
 		}
-		if first != "" {
+		slices.Sort(roots)
+		roots = slices.Compact(roots)
+		if len(roots) > maxRootCommits {
+			roots = roots[:maxRootCommits]
+		}
+		if len(roots) > 0 {
+			first := roots[0]
 			facts.FirstCommit = &first
 		}
+		facts.RootCommits, facts.RootsUnknown = slices.Clone(roots), unknown
 		v.rootCommits = roots
 	}
 	// The commit that HEAD names, which an unborn branch does not have.

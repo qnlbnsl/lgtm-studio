@@ -42,7 +42,7 @@ func TestRunUsesOnlyTheFolderThatItNames(t *testing.T) {
 		sentence string
 	}{
 		"no target":          {nil, folders.ErrNoTarget.Error()},
-		"another repository": {&linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FirstCommit: &other}, folders.OtherRepositorySentence},
+		"another repository": {&linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, RootCommits: []string{other}}, folders.OtherRepositorySentence},
 	} {
 		rec := newRecorder()
 		r.Run(&linkv1.RunAction{FolderTarget: c.target, RunId: "31111111-2222-4333-8444-555555555555", CheckoutPath: repo,

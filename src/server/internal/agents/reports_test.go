@@ -277,10 +277,11 @@ func TestLeadReleaseTransaction(t *testing.T) {
 		lead := f.lead(t, f.machine(t), "working", true)
 		firstCommit := strings.Repeat("a", 40)
 		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-			if _, err := tx.Exec(ctx, "UPDATE repository_folders SET first_commit = $2 WHERE id = $1", lead.folder, firstCommit); err != nil {
+			// The saved identity is the set of root commits (issue 2033).
+			if _, err := tx.Exec(ctx, "UPDATE repository_folders SET first_commit = $2, root_commits = ARRAY[$2] WHERE id = $1", lead.folder, firstCommit); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, "UPDATE repositories SET first_commit = $2 WHERE id = $1", lead.repository, firstCommit)
+			_, err := tx.Exec(ctx, "UPDATE repositories SET first_commit = $2, root_commits = ARRAY[$2] WHERE id = $1", lead.repository, firstCommit)
 			return err
 		})
 		end := lead.ended(lead.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED)

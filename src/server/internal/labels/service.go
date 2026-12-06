@@ -255,7 +255,7 @@ ON CONFLICT (repository_id, path) DO UPDATE SET label = EXCLUDED.label`, reposit
 	if err != nil {
 		return err
 	}
-	if len(list) > maxLabels || proto.Size(labelsCommand(folder{id: maxFolderID, path: maxCheckoutPath, firstCommit: &maxFirstCommit}, ^uint64(0), list).GetFileLabels()) > maxLabelsBytes {
+	if len(list) > maxLabels || proto.Size(labelsCommand(folder{id: maxFolderID, path: maxCheckoutPath, roots: maxRoots}, ^uint64(0), list).GetFileLabels()) > maxLabelsBytes {
 		return errTooMany
 	}
 	revision, err := nextRevision(ctx, tx, repositoryID)

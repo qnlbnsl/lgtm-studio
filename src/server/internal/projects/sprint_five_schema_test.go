@@ -28,13 +28,14 @@ func TestSprintFiveProjectSchema(t *testing.T) {
 				t.Fatalf("Projects manifest application %d failed.", run)
 			}
 			if version := storetest.Scalar[int](t, observer,
-				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 18 {
+				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 19 {
 				// Sprint 6 adds the table of folder holds as migration 3, stage 1 the kinds of a project as 4 and the plan as 7,
 				// stage 2 the read-only folders of a project as 9 and the lead settings of sprint I as 10, and the
 				// settings of a project of sprint B as 11, the GitHub delivery of a merge review as 12, removed machine names as 13, and removed repositories as 14.
 				// Migration 15 assigns the permanent repository letters and project codes, migration 16 adds the attachment mark of a folder, and migration 17 gives a repository's internal project the code ZZZ.
-				// Migration 18 removes the attachment mark again (issue 2033).
-				t.Errorf("Projects manifest application %d recorded version %d, want 18.", run, version)
+				// Migration 18 removes the attachment mark again, and migration 19 adds the root commits of a
+				// folder and a repository (issue 2033).
+				t.Errorf("Projects manifest application %d recorded version %d, want 19.", run, version)
 			}
 			if !storetest.Scalar[bool](t, observer, "SELECT to_regclass('projects') IS NOT NULL") {
 				t.Errorf("Projects manifest application %d left the projects table absent.", run)
@@ -282,14 +283,16 @@ func testSprintFiveAttachmentEvidence(t *testing.T) {
 	projection := first.GetRepository()
 	target := new(projection.GetId())
 	requireRepositoryMetadata(t, projection, &webv1.Repository{
-		Id: *target, Name: "sample", MainBranch: "main", Letters: "SA", Remote: origin.remote, FirstCommit: origin.first,
+		Id: *target, Name: "sample", MainBranch: "main", Letters: "SA", Remote: origin.remote, FirstCommit: origin.firstCommit(),
 	})
 
+	// A second checkout of the same history and one without a commit join the repository under the
+	// rule of identity (issue 2033).
 	for _, tc := range []struct {
 		path   string
 		commit *string
 	}{
-		{"/work/other", new("different-observation")},
+		{"/work/other", origin.first},
 		{"/work/unborn", nil},
 	} {
 		_, added := applyRepositoryAdd(t, f, f.machine, streamID, &mark, target, tc.path,
@@ -299,7 +302,8 @@ func testSprintFiveAttachmentEvidence(t *testing.T) {
 		projection = added.GetRepository()
 	}
 	// The saved path is added again with its own first commit, and the folder that had no commit when
-	// it was attached takes the first commit of the later report (issue 2033).
+	// it was attached takes the first commit of the later report (issue 2033). The repository keeps
+	// its roots, because the later root shares none with them.
 	for _, again := range []struct {
 		folder *webv1.RepositoryFolder
 		first  *string
@@ -317,9 +321,10 @@ func testSprintFiveAttachmentEvidence(t *testing.T) {
 	requireRepositoryMetadata(t, projection, baseline)
 
 	requireSprintFiveColumns(t, f.observer, "repository_folders", "first_commit")
-	for i, want := range []*string{origin.first, new("different-observation"), new("later-observation")} {
+	for i, want := range []*string{origin.first, origin.first, new("later-observation")} {
 		if !repositoryObserve[bool](t, f,
-			"SELECT first_commit IS NOT DISTINCT FROM $2::text FROM repository_folders WHERE id = $1", folders[i].GetId(), want) {
+			"SELECT first_commit IS NOT DISTINCT FROM $2::text FROM repository_folders WHERE id = $1", folders[i].GetId(),
+			repositoryOrigin{first: want}.firstCommit()) {
 			t.Errorf("Checkout %d did not retain its own optional first-commit evidence.", i+1)
 		}
 	}

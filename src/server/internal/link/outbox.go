@@ -48,17 +48,18 @@ func (s *State) EnqueueCommand(ctx context.Context, tx *store.Tx, machineID stri
 		if !runUUID.MatchString(saved.FolderId) {
 			return "", ErrInvalidMessage
 		}
-		// The push names the tracked folder by its first commit too (issues 1718 and 2033).
+		// The push names the tracked folder by its root commits too (issues 1718 and 2033).
+		var roots []string
 		err := tx.QueryRow(ctx, `
-SELECT resolved_path, first_commit FROM repository_folders WHERE id = $1 AND machine_id = $2`,
-			saved.FolderId, machineID).Scan(&saved.ResolvedPath, &saved.FirstCommit)
+SELECT resolved_path, first_commit, root_commits FROM repository_folders WHERE id = $1 AND machine_id = $2`,
+			saved.FolderId, machineID).Scan(&saved.ResolvedPath, &saved.FirstCommit, &roots)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", ErrInvalidMessage
 		}
 		if err != nil {
 			return "", err
 		}
-		saved.FolderTarget = foldertarget.Attached(saved.FolderId, saved.FirstCommit)
+		saved.FolderTarget = foldertarget.Attached(saved.FolderId, roots)
 		action = &linkv1.Command{Action: &linkv1.Command_PushBranch{PushBranch: saved}}
 	}
 	kind, clean, err := commandAction(action)

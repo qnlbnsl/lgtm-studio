@@ -94,9 +94,18 @@ message FolderFacts {
   // commit.
   optional string current_commit = 9;
   // Field 10 held the attachment mark, which the owner removed on 2026-12-06 (issue 2033). A
-  // folder is identified by its resolved path, its first commit and its remote.
+  // folder is identified by its resolved path and the root commits of its history.
   reserved 10;
   reserved "attachment_mark";
+  // The root commits of the history that the main branch reaches: the set that identifies the
+  // repository (issue 2033). Sorted and without repeats, at most 32 Git object identifiers of 40 or
+  // 64 lowercase hexadecimal characters; a history with more roots reports the first 32. Empty
+  // when the history has no commit, and when roots_unknown is set. first_commit is the least of
+  // them.
+  repeated string root_commits = 11;
+  // True when the history is shallow, so that its roots cannot be known. A shallow folder is
+  // accepted, and its roots are recorded after it was deepened.
+  bool roots_unknown = 12;
 }
 
 // FolderRefusal gives the server a reason to choose a fixed display sentence.

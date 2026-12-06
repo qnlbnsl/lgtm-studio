@@ -19,6 +19,8 @@ message lgtm.link.v1.FolderFacts
   7 clean bool
   8 remote_omitted bool
   9 current_commit string optional
+  11 root_commits string repeated
+  12 roots_unknown bool
   reserved 10-10
   reserved attachment_mark
 enum lgtm.link.v1.FolderRefusal

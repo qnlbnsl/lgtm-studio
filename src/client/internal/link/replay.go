@@ -302,7 +302,23 @@ func validFolderFacts(facts *linkv1.FolderFacts) bool {
 		facts.GetMainBranch() != "" && validReportText(facts.GetMainBranch()) &&
 		optionalReportText(facts.CheckedOutBranch) && optionalReportText(facts.FirstCommit) &&
 		optionalReportText(facts.CurrentCommit) &&
-		validOptionalReportString(facts.Remote, 2048) && (facts.Remote == nil || !facts.GetRemoteOmitted())
+		validOptionalReportString(facts.Remote, 2048) && (facts.Remote == nil || !facts.GetRemoteOmitted()) &&
+		validRootCommits(facts.RootCommits) && (!facts.GetRootsUnknown() || len(facts.RootCommits) == 0)
+}
+
+// validRootCommits checks a set of root commits as the server does (issue 2033): at most 32 Git
+// object identifiers of 40 or 64 lowercase hexadecimal characters, sorted and without repeats.
+func validRootCommits(roots []string) bool {
+	if len(roots) > 32 {
+		return false
+	}
+	for i, root := range roots {
+		if len(root) != 40 && len(root) != 64 || strings.Trim(root, "0123456789abcdef") != "" ||
+			i > 0 && roots[i-1] >= root {
+			return false
+		}
+	}
+	return true
 }
 
 // validIsolation checks the probe of the machine's sandbox in Facts, as the server does (stage 2,
@@ -388,6 +404,7 @@ func validAgentReport(event *linkv1.Event) bool {
 			validOptionalReportString(started.EffortId, choiceIDLimit) &&
 			validOptionalReportString(started.ModeId, choiceIDLimit) &&
 			validSkippedReadOnlyFolders(started.SkippedReadOnlyFolders) &&
+			validRootCommits(started.RootCommits) &&
 			validOptionalReportString(started.WorktreePath, worktreePathLimit)
 	case *linkv1.Event_AgentStartFailed:
 		if report == nil {

@@ -753,7 +753,7 @@ func (s *Server) terminalFolder(ctx context.Context, cwd string, target *linkv1.
 	}
 	if target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE {
 		workspace := s.opts.Locator.Workspace
-		if workspace == "" || target.FirstCommit != nil || target.GetFolderId() != "" {
+		if workspace == "" || len(target.GetRootCommits()) > 0 || target.GetFolderId() != "" {
 			return "", unknown
 		}
 		resolved, err := filepath.EvalSymlinks(cwd)

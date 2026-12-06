@@ -623,7 +623,8 @@ type FolderTargetKind int32
 const (
 	// An unset kind is refused.
 	FolderTargetKind_FOLDER_TARGET_KIND_UNSPECIFIED FolderTargetKind = 0
-	// The attached folder, which must be a Git repository that holds FolderTarget.first_commit.
+	// The attached folder, which must be a Git repository that shares a root with
+	// FolderTarget.root_commits.
 	FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED FolderTargetKind = 1
 	// A worktree that the client made for an agent. As the source of a
 	// new worktree, it must be a worktree in the client's own folder of worktrees.
@@ -7361,21 +7362,22 @@ func (x *OwnSettings) GetSource() string {
 // a folder on the machine names one: StartAgent, RunAction, RunPreview, OpenTerminal,
 // PackTestSource, MergeBranch, PushBranch and FileLabels. An attached folder is identified by its
 // Git information, as the owner decided on 2026-12-06 (issue 2033): its resolved path on the
-// machine and the repository that it holds, which is its first commit. Before the client uses an
-// attached folder, it refuses the command with one sentence when the folder at the path is gone
-// ("The folder at this path is gone."), is not a Git repository ("The folder at this path is not
-// a Git repository.") or holds another repository ("The folder at this path holds another
-// repository."): first_commit is not one of the root commits of the history that the folder's
-// main branch reaches, or first_commit is absent and the folder has a commit. A fresh clone of the
-// same repository at the same path is the same folder. An unset target is refused.
+// machine and the set of root commits of its history. The remote is not compared. Before the client
+// uses an attached folder, it refuses the command with one sentence when the folder at the path is
+// gone ("The folder at this path is gone."), is not a Git repository ("The folder at this path is
+// not a Git repository.") or holds another repository ("The folder at this path holds another
+// repository."). The saved set and the folder's set are compared only when both are known and not
+// empty, and they must share a root. A folder whose roots are unknown (a shallow history) or empty,
+// and a target with an empty set, are accepted. A fresh clone of the same repository at the same
+// path is the same folder. An unset target is refused.
 type FolderTarget struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Kind  FolderTargetKind       `protobuf:"varint,1,opt,name=kind,proto3,enum=lgtm.link.v1.FolderTargetKind" json:"kind,omitempty"`
 	// The identifier of the attachment's row on the server, for an attached folder.
 	FolderId string `protobuf:"bytes,3,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
-	// The first commit that the server stored for the attached folder, at most 128 bytes. Absent
-	// for a folder that had no commit when it was attached, and for the other kinds.
-	FirstCommit   *string `protobuf:"bytes,4,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
+	// The root commits that the server stored for the attached folder, as FolderFacts.root_commits
+	// describes them. Empty while the server knows none, and for the other kinds.
+	RootCommits   []string `protobuf:"bytes,4,rep,name=root_commits,json=rootCommits,proto3" json:"root_commits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7424,11 +7426,11 @@ func (x *FolderTarget) GetFolderId() string {
 	return ""
 }
 
-func (x *FolderTarget) GetFirstCommit() string {
-	if x != nil && x.FirstCommit != nil {
-		return *x.FirstCommit
+func (x *FolderTarget) GetRootCommits() []string {
+	if x != nil {
+		return x.RootCommits
 	}
-	return ""
+	return nil
 }
 
 var File_lgtm_link_v1_serve_proto protoreflect.FileDescriptor
@@ -7909,12 +7911,11 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\vOwnSettings\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x1a\n" +
 	"\bdocument\x18\x02 \x01(\fR\bdocument\x12\x16\n" +
-	"\x06source\x18\x03 \x01(\tR\x06source\"\xaf\x01\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\"\x99\x01\n" +
 	"\fFolderTarget\x122\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1e.lgtm.link.v1.FolderTargetKindR\x04kind\x12\x1b\n" +
-	"\tfolder_id\x18\x03 \x01(\tR\bfolderId\x12&\n" +
-	"\ffirst_commit\x18\x04 \x01(\tH\x00R\vfirstCommit\x88\x01\x01B\x0f\n" +
-	"\r_first_commitJ\x04\b\x02\x10\x03R\x0fattachment_mark*\xb6\x03\n" +
+	"\tfolder_id\x18\x03 \x01(\tR\bfolderId\x12!\n" +
+	"\froot_commits\x18\x04 \x03(\tR\vrootCommitsJ\x04\b\x02\x10\x03R\x0fattachment_mark*\xb6\x03\n" +
 	"\rCallErrorKind\x12\x1f\n" +
 	"\x1bCALL_ERROR_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CALL_ERROR_KIND_NOT_FOUND\x10\x01\x12\x1b\n" +
@@ -8351,7 +8352,6 @@ func file_lgtm_link_v1_serve_proto_init() {
 	file_lgtm_link_v1_serve_proto_msgTypes[74].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[75].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[78].OneofWrappers = []any{}
-	file_lgtm_link_v1_serve_proto_msgTypes[85].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

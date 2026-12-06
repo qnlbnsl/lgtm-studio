@@ -254,8 +254,16 @@ func (f *createProjectFixture) addFolder(t *testing.T, machine, repository, path
 func (f *createProjectFixture) insertFolder(t *testing.T, machine, repository string, folder createProjectFolder) {
 	t.Helper()
 	execProjectMigrationSQL(t, f.observer, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit)
-VALUES ($1, $2, $3, $4, $5)`, folder.id, repository, machine, folder.path, folder.commit)
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, root_commits)
+VALUES ($1, $2, $3, $4, $5, $6)`, folder.id, repository, machine, folder.path, folder.commit, folder.roots())
+}
+
+// roots returns the root commits that the folder's row holds: its first commit, or none.
+func (folder createProjectFolder) roots() []string {
+	if folder.commit == nil {
+		return []string{}
+	}
+	return []string{*folder.commit}
 }
 
 func (f *createProjectFixture) snapshot(t *testing.T) [7]int64 {
@@ -384,9 +392,9 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 	var command linkv1.Command
 	wantStart := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.GetHarness(), ResolvedPath: folder.path, FirstCommit: folder.commit,
-		// The start names the folder by the first commit that was stored when it was attached
+		// The start names the folder by the root commits that were stored when it was attached
 		// (issues 1718 and 2033).
-		FolderTarget: foldertarget.Attached(folder.id, folder.commit),
+		FolderTarget: foldertarget.Attached(folder.id, folder.roots()),
 		Goal:         msg.GetGoal(), ModelId: msg.ModelId, EffortId: msg.EffortId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// From link revision 4 a new lead's start names turn 1 as the turn that opens it.
@@ -932,8 +940,10 @@ func TestCreateProjectCheckoutEvidence(t *testing.T) {
 		name, key, path string
 		commit          *string
 	}{
+		// A checkout joins the repository under the rule of identity (issue 2033), so the second one
+		// holds the same history.
 		{"First", "checkout-evidence-first", "/work/first-origin", new("first-origin-commit")},
-		{"Different", "checkout-evidence-different", "/work/second-origin", new("different-origin-commit")},
+		{"SameHistory", "checkout-evidence-same", "/work/second-origin", new("first-origin-commit")},
 		{"Absent", "checkout-evidence-absent", "/work/unborn-origin", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -951,10 +961,10 @@ func TestCreateProjectCheckoutEvidence(t *testing.T) {
 				repository = new(attached.GetRepository().GetId())
 			}
 			if attached.GetRepository().GetId() != *repository ||
-				attached.GetRepository().GetFirstCommit() != "first-origin-commit" {
+				attached.GetRepository().GetFirstCommit() != rootOf("first-origin-commit") {
 				t.Fatal("The fixture must attach each checkout to the same repository and preserve its original baseline.")
 			}
-			folder := createProjectFolder{attached.GetFolder().GetId(), tc.path, tc.commit}
+			folder := createProjectFolder{attached.GetFolder().GetId(), tc.path, repositoryOrigin{first: tc.commit}.firstCommit()}
 			msg := createProjectRequest(machine, *repository)
 			before := f.snapshot(t)
 			reply := requireCreatedProject(t, runCreateProject(t.Context(), service, msg, tc.key))

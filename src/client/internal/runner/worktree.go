@@ -64,7 +64,7 @@ func openAttachedWorktree(ctx context.Context, workspace, agentID string, reques
 			lead, reason, err = nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, errNotClientWorktree
 		}
 	} else {
-		lead, reason, err = folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()))
+		lead, reason, err = folders.OpenAttached(ctx, request.GetResolvedPath(), folders.OnlyAttached(request.GetFolderTarget()))
 	}
 	if lead == nil {
 		return nil, reason, err

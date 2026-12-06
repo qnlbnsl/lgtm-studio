@@ -570,6 +570,15 @@ type FolderFacts struct {
 	// The opaque Git object identifier of the commit that HEAD names, absent while HEAD names no
 	// commit.
 	CurrentCommit *string `protobuf:"bytes,9,opt,name=current_commit,json=currentCommit,proto3,oneof" json:"current_commit,omitempty"`
+	// The root commits of the history that the main branch reaches: the set that identifies the
+	// repository (issue 2033). Sorted and without repeats, at most 32 Git object identifiers of 40 or
+	// 64 lowercase hexadecimal characters; a history with more roots reports the first 32. Empty
+	// when the history has no commit, and when roots_unknown is set. first_commit is the least of
+	// them.
+	RootCommits []string `protobuf:"bytes,11,rep,name=root_commits,json=rootCommits,proto3" json:"root_commits,omitempty"`
+	// True when the history is shallow, so that its roots cannot be known. A shallow folder is
+	// accepted, and its roots are recorded after it was deepened.
+	RootsUnknown  bool `protobuf:"varint,12,opt,name=roots_unknown,json=rootsUnknown,proto3" json:"roots_unknown,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -665,6 +674,20 @@ func (x *FolderFacts) GetCurrentCommit() string {
 		return *x.CurrentCommit
 	}
 	return ""
+}
+
+func (x *FolderFacts) GetRootCommits() []string {
+	if x != nil {
+		return x.RootCommits
+	}
+	return nil
+}
+
+func (x *FolderFacts) GetRootsUnknown() bool {
+	if x != nil {
+		return x.RootsUnknown
+	}
+	return false
 }
 
 // MakeRepository creates one empty repository directly under the configured repository root.
@@ -2066,7 +2089,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x127\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1b.lgtm.link.v1.FolderRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xa5\x03\n" +
+	"\x06result\"\xed\x03\n" +
 	"\vFolderFacts\x12#\n" +
 	"\rresolved_path\x18\x01 \x01(\tR\fresolvedPath\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
@@ -2077,7 +2100,9 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\ffirst_commit\x18\x06 \x01(\tH\x02R\vfirstCommit\x88\x01\x01\x12\x14\n" +
 	"\x05clean\x18\a \x01(\bR\x05clean\x12%\n" +
 	"\x0eremote_omitted\x18\b \x01(\bR\rremoteOmitted\x12*\n" +
-	"\x0ecurrent_commit\x18\t \x01(\tH\x03R\rcurrentCommit\x88\x01\x01B\x15\n" +
+	"\x0ecurrent_commit\x18\t \x01(\tH\x03R\rcurrentCommit\x88\x01\x01\x12!\n" +
+	"\froot_commits\x18\v \x03(\tR\vrootCommits\x12#\n" +
+	"\rroots_unknown\x18\f \x01(\bR\frootsUnknownB\x15\n" +
 	"\x13_checked_out_branchB\t\n" +
 	"\a_remoteB\x0f\n" +
 	"\r_first_commitB\x11\n" +
