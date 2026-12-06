@@ -497,7 +497,7 @@ The server checks it when the lead or the owner makes the move.
 - Each project has one end result: its goal, a draft or agreed state, numbered statements, exclusions, and next steps of at most 4 kibibytes.
 - The lead writes it with `write_end_result`. A new statement gets the next number. A statement keeps its number when its text changes. The server keeps each earlier wording with the revision it belonged to.
 - The owner agrees the end result on the website, which makes the move from 1 Define to 2 Design and teams.
-- The shipped steps make no mockup in 1 Define. The first steps of 2 Design and teams make the mockups from the agreed end-result page, when screens change, and the owner opens them before the teams are planned.
+- The shipped steps make no mockup in 1 Define. 2 Design and teams first asks whether screens change. When they do, the mockups are made from the agreed end-result page, and the owner opens them before the teams are planned. When they do not, the step goes on to the tests without mockups. The user-flow tests use the mockups when they exist.
 - After the owner agreed, the lead's `write_end_result` is refused. The owner reopens the end result to make it a draft again. From sprint C on, the owner's decision about a stuck statement also changes a statement.
 - `plan_sprint` is refused while the project is in 1 Define.
 - A sprint names the statements that it delivers. The End result view shows, for each statement, the sprints that deliver it and their phase.

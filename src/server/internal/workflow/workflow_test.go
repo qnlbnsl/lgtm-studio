@@ -2,6 +2,8 @@ package workflow_test
 
 import (
 	"crypto/sha256"
+	"encoding/json"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -92,9 +94,49 @@ func TestShippedBuildLoop(t *testing.T) {
 			t.Errorf("The steps of 1 Define lack the line %q.", line)
 		}
 	}
-	if len(design) < 3 || design[0] != "Change approved -> Mockups made if screens change: Make mockups from the agreed page" ||
-		design[1] != "Mockups made if screens change -> Mockups read: Open mockups [OWNER]" || design[2] != "Mockups read -> Tests on?" {
-		t.Errorf("2 Design and teams does not begin with the mockups of the agreed end result:\n%v", design)
+	// From the approved page, a change with screens reaches the tests decision through the mockups
+	// that the owner opens, and a change without screens reaches it without them (review M7). The
+	// user-flow tests use mockups when they exist.
+	steps := map[string][]string{}
+	for _, line := range design {
+		edge, _, _ := strings.Cut(line, ": ")
+		if from, to, ok := strings.Cut(edge, " -> "); ok {
+			steps[from] = append(steps[from], to)
+		}
+	}
+	requireMockupPaths(t, "the shipped workflow", steps, "Change approved", "Tests on?", "Mockups read",
+		func(node string) bool { return strings.Contains(node, "Mockup") })
+	if !slices.Contains(design, "Tests on? -> User-flow tests written: yes: write from page, and from mockups when they exist") {
+		t.Errorf("The user-flow tests of the shipped workflow do not use mockups only when they exist:\n%v", design)
+	}
+	sampleBody, err := os.ReadFile("../../../frontend/assets/build-loop.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sample struct {
+		Phases []struct {
+			Blocks []struct{ ID, Name string }
+		}
+		Moves []struct{ From, To, When string }
+	}
+	if err := json.Unmarshal(sampleBody, &sample); err != nil {
+		t.Fatal(err)
+	}
+	names, graph := map[string]string{}, map[string][]string{}
+	for _, phase := range sample.Phases {
+		for _, block := range phase.Blocks {
+			names[block.ID] = block.Name
+		}
+	}
+	userFlows := false
+	for _, m := range sample.Moves {
+		graph[m.From] = append(graph[m.From], m.To)
+		userFlows = userFlows || m.When == "yes: write from page, and from mockups when they exist"
+	}
+	requireMockupPaths(t, "the sample workflow", graph, "phase-2-state-1", "phase-2-state-2", "phase-2-mockups-read",
+		func(node string) bool { return strings.Contains(names[node], "Mockup") })
+	if !userFlows {
+		t.Error("The user-flow tests of the sample workflow do not use mockups only when they exist.")
 	}
 
 	type move struct {
@@ -242,5 +284,33 @@ func TestShippedPlanStepsFollowTheSettings(t *testing.T) {
 		if !slices.Contains(lines, line) {
 			t.Errorf("The steps of 3 Plan lack the line %q.", line)
 		}
+	}
+}
+
+// requireMockupPaths checks that the graph leads from the approved page to the tests decision both
+// through the block where the owner reads the mockups and around every block of mockups.
+func requireMockupPaths(t *testing.T, name string, graph map[string][]string, from, to, read string, mockup func(string) bool) {
+	t.Helper()
+	reaches := func(from, to string, avoid func(string) bool) bool {
+		seen := map[string]bool{from: true}
+		for queue := []string{from}; len(queue) > 0; queue = queue[1:] {
+			for _, next := range graph[queue[0]] {
+				if next == to {
+					return true
+				}
+				if !seen[next] && !avoid(next) {
+					seen[next] = true
+					queue = append(queue, next)
+				}
+			}
+		}
+		return false
+	}
+	never := func(string) bool { return false }
+	if !reaches(from, read, never) || !reaches(read, to, never) {
+		t.Errorf("In %s, a change with screens does not reach the tests decision through the mockups that the owner reads.", name)
+	}
+	if !reaches(from, to, mockup) {
+		t.Errorf("In %s, a change without screens cannot reach the tests decision without mockups.", name)
 	}
 }

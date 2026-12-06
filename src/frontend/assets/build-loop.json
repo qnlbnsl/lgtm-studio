@@ -120,8 +120,14 @@
           "steps": []
         },
         {
+          "id": "phase-2-screens",
+          "name": "Screens change?",
+          "role": "orchestrator",
+          "steps": []
+        },
+        {
           "id": "phase-2-mockups",
-          "name": "Mockups made if screens change",
+          "name": "Mockups made",
           "role": "designer",
           "steps": []
         },
@@ -1169,8 +1175,18 @@
     },
     {
       "from": "phase-2-state-1",
+      "to": "phase-2-screens",
+      "when": "Continue"
+    },
+    {
+      "from": "phase-2-screens",
       "to": "phase-2-mockups",
-      "when": "Make mockups from the agreed page"
+      "when": "yes: make mockups from the agreed page"
+    },
+    {
+      "from": "phase-2-screens",
+      "to": "phase-2-state-2",
+      "when": "no"
     },
     {
       "from": "phase-2-mockups",
@@ -1230,7 +1246,7 @@
     {
       "from": "phase-2-tests-flows",
       "to": "phase-2-state-11",
-      "when": "yes: write from page, mockups"
+      "when": "yes: write from page, and from mockups when they exist"
     },
     {
       "from": "phase-2-state-11",
