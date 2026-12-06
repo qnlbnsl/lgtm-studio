@@ -1466,19 +1466,20 @@ What must hold: the reply to an approval shows the state of a machine whose stre
 Where: `ApproveClient` in `src/server/internal/machines/records.go`; `src/server/internal/link/stream.go`.
 It does not block the move.
 
-## 2038. Fifteen paired checks fail when run alone
+## 2038. Eight paired checks of the attachment mark fail when run alone
 
-Found on 2026-12-06 on the trial branch at `e8dacafe`, when every paired check ran in its own process. State: being repaired.
-Each check below fails when it runs alone under a disposable PostgreSQL database, one process for each check.
-The first group depends on the attachment mark, and it is repaired with issue 2033: `TestBotIdentityG1VerifiedPush`, `TestBotIdentityG2OwnerRefresh`, `TestBotIdentityG3ModeSwitch`, `TestBotIdentityG4OwnerSigning`, `TestBotIdentityG5MachineCredentials`, `TestBotIdentityG6Failures`, `TestSprintFourWaitingReplay` and `TestSprintFourPendingRun`.
-The second group came with the merge of the interactive mode's paired checks: `TestSprintFiveConversation`, `TestSprintFivePermission` and `TestSprintSevenNotices`.
-The third group is older: `TestOwnerSeesScreenedStartAndTurnDiagnostics`, `TestSprintFiveOutput` and `TestSprintFiveOutputFilter`.
-`TestSprintFiveHistoryEffects` fails only sometimes.
-At the merge of the owner's four decisions of 2026-12-06, in the merge commit `7f73feea`, all fifteen failed again, `TestSprintFiveHistoryEffects` included, and the other 270 paired checks passed, two of them only on a second run alone.
-At the merge of plain HTTP on the local network, in the merge commit `787e0d8f`, fourteen of them failed again and `TestSprintFiveHistoryEffects` passed.
-The other 270 paired checks passed at that merge on their first run, and three skipped by design.
+Found on 2026-12-06 on the trial branch at `e8dacafe`, when every paired check ran in its own process. State: repaired with issue 2033.
+Eight checks fail when each runs alone under a disposable PostgreSQL database, because they depend on the attachment mark: `TestBotIdentityG1VerifiedPush`, `TestBotIdentityG2OwnerRefresh`, `TestBotIdentityG3ModeSwitch`, `TestBotIdentityG4OwnerSigning`, `TestBotIdentityG5MachineCredentials`, `TestBotIdentityG6Failures`, `TestSprintFourWaitingReplay` and `TestSprintFourPendingRun`.
+The entry named seven more checks, and the merge of `wt/w9-paired` repairs them.
+In the Agent Client Protocol (ACP) mode, a prompt to an idle agent now reports on its receipt that it began its turn, in `src/client/internal/runner/turn.go`, so `TestSprintSevenNotices` sees the notice to an idle lead read as begun.
+The server now settles a message whose direct prompt was cancelled before its first write as not delivered, in `src/server/internal/agents/settlement.go`.
+`TestSprintFiveConversation` and `TestSprintFivePermission` now expect the receipt of the opening goal once per watch, as the merge of `wt/x6` decided on 2026-12-05.
+`TestOwnerSeesScreenedStartAndTurnDiagnostics`, `TestSprintFiveOutput` and `TestSprintFiveOutputFilter` now expect the lead's whole opening input, which is the goal and then the steps of the first phase.
+`TestSprintFiveHistoryEffects` now waits for the goal's receipt before a lead is ready, and it accepts a start's result that names its start report or the goal's receipt after it (issue 2045).
+At the merge commit of `wt/w9-paired`, six of the seven passed on their first run alone.
+`TestSprintFiveHistoryEffects` failed once there, in its case `LostCancellationTerminal/LostEnd`, with "The fresh cancellation result did not name its terminal evidence.", and it passed on a second run alone.
 What must hold: every paired check passes when it runs alone.
-Where: `src/linktest/`.
+Where: `src/linktest/`; the attachment mark of issue 2033.
 It does not block the move.
 
 ## 2039. A machine paired through a moved website port is stranded by the next move
@@ -1520,6 +1521,29 @@ An owner on an Internet Protocol version 6 (IPv6) network can give the client a 
 The paired check of enrollment on the network skips a computer without a non-loopback IPv4 address.
 What must hold: the stack can publish the website and its plain display ports on an IPv6 address when the owner chooses it, the default stays loopback, and a paired check covers a non-loopback IPv6 listener on a test computer that has one.
 Where: the network section of `deploy/README.md`; the web ports in `deploy/compose.yaml`; `src/client/internal/transport/transport.go`; `src/linktest/lan_http_test.go`.
+It does not block the move.
+
+## 2044. A page of another site can reach a stack on plain HTTP through a name that resolves to the server's address
+
+Found on 2026-12-06 at the merge of the repair of the paired checks, after the owner's decision of that day on local hosting. State: open, for the penetration testing sprint, not built by the owner's decision of 2026-12-06 on local hosting.
+The stack's plain Hypertext Transfer Protocol (HTTP) listener answers every host name and every address of the local network.
+The plain ports of the display ports answer every host name too.
+The server admits a page whose origin names the host that the request was sent to.
+A page of another site can therefore point a name of its own at the server's address, which is the rebinding of the Domain Name System (DNS), and its requests then reach the website as requests of the same origin.
+Which calls such a page can make without the owner's session is not verified.
+What must hold: the penetration test decides whether a page that reaches the website through a rebound name needs a remedy, and a confirmed fault gets an issue of its own.
+Where: the plain HTTP site in `deploy/Caddyfile`; the plain display ports that `deploy/web-start.sh` writes.
+It does not block the move.
+
+## 2045. A start's result names either its start report or the goal's receipt
+
+Found on 2026-12-06 by the builder of the repair of the paired checks. State: open, a record and not a fault.
+With a keeper, the client ends a start's command when it numbers the keeper's start report (`takeStarted`).
+The goal's receipt follows that report and reaches the client as a report of its own.
+The result's last event number is the client's watermark when the result is saved, so it names the start report or the receipt, depending on timing.
+The server applies the result correctly either way, and `TestSprintFiveHistoryEffects` accepts both.
+What must hold: a later change that stages work on the watermark of a start's result does not assume that the watermark names the start report.
+Where: `takeStarted` in `src/client/internal/runner/keeper_client.go`; `writeFinishedReceipt` in `src/client/internal/link/receipts.go`; `testHistoryRetainedStart` in `src/linktest/sprint_five_history_test.go`.
 It does not block the move.
 
 ## Waits for the owner
