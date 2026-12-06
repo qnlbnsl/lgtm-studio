@@ -283,6 +283,11 @@ func (f *historyFixture) leadReady(t *testing.T, repository, goal string, finish
 	lead := f.createLead(t, repository, goal)
 	start := f.report(t, f.leg, lead, "agent_started", "forwarded", 0)
 	waitForAck(t, f.leg, start.number)
+	// The goal's receipt follows the start report as a report of its own (Delivery receipt, rule 5,
+	// merged with wt/x6 on 2026-12-05). A lead is ready once the server applied it, so that it does not
+	// move the server's mark after a case reads its baseline.
+	receipt := f.report(t, f.leg, lead, "message_delivered", "forwarded", 1)
+	waitForAck(t, f.leg, receipt.number)
 	f.requireProducer(t, start)
 	f.ledger(t, lead.start, "done")
 	if finish {
@@ -566,10 +571,17 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 	start := f.report(t, f.leg, lead, "agent_started", "held", 0)
 	command := f.offer(t, "start_agent", lead, 0, "")
 	result := waitForResult(t, f.leg, command, commandDone)
-	if start.number <= baseline || result.lastEventNumber != start.number {
-		t.Fatal("The real done start did not name its numbered, held start report.")
+	// The written goal's receipt follows the start report at once (Delivery receipt, rule 5, merged
+	// with wt/x6 on 2026-12-05). The client ends the start's command when it numbers the keeper's
+	// start report, and the keeper's receipt reaches the client as a report of its own, so the
+	// result names the one or the other.
+	receipt := f.report(t, f.leg, lead, "message_delivered", "held", 1)
+	if start.number <= baseline || receipt.number != start.number+1 ||
+		receipt.delivery != linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN ||
+		result.lastEventNumber != start.number && result.lastEventNumber != receipt.number {
+		t.Fatal("The real done start did not name its numbered, held start report or the goal's receipt after it.")
 	}
-	f.stage(t, command, "done", start.number)
+	f.stage(t, command, "done", result.lastEventNumber)
 	f.signal(t, lead, "write-answer")
 	text := f.report(t, f.leg, lead, "thread_output", "held", 1)
 	if text.runID != start.runID || text.number <= start.number {
@@ -615,7 +627,7 @@ func testHistoryRetainedStart(t *testing.T, timedOut bool) {
 		t.Fatal("Redial changed the retained range or producing run.")
 	}
 	f.fresh(t, "held")
-	for _, original := range []sprintFiveRelayReport{start, text} {
+	for _, original := range []sprintFiveRelayReport{start, receipt, text} {
 		replayed := f.report(t, f.leg, lead, original.kind, "forwarded", original.turn)
 		if replayed.number != original.number || replayed.runID != original.runID || replayed.itemID != original.itemID {
 			t.Fatal("A retained start or text report changed its original identity.")
@@ -803,10 +815,15 @@ func testHistoryKnownPrompt(t *testing.T) {
 	command := f.offer(t, "prompt", lead, turn, "")
 	f.marker(t, lead, "prompt-read")
 	result := waitForResult(t, f.leg, command, commandDone)
-	if result.lastEventNumber != output.number || output.number <= baseline {
-		t.Fatal("The real done prompt did not await the numbered output of the other lead.")
+	// The prompt's own receipt says that it began its turn (Delivery receipt, rule 5). The keeper
+	// gives a command's reports before its outcome, so the result names that receipt, which the
+	// client numbered after the other lead's output.
+	receipt := f.report(t, f.leg, lead, "message_delivered", "held", turn)
+	if result.lastEventNumber != receipt.number || receipt.number <= output.number || output.number <= baseline ||
+		receipt.delivery != linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN {
+		t.Fatal("The real done prompt did not await the numbered output of the other lead and its own receipt.")
 	}
-	f.stage(t, command, "done", output.number)
+	f.stage(t, command, "done", receipt.number)
 	if f.mark(t) != baseline {
 		t.Fatal("The awaited event applied before the staged image.")
 	}
@@ -822,6 +839,7 @@ func testHistoryKnownPrompt(t *testing.T) {
 		t.Fatal("The kept client did not replay the exact awaited event after the snapshot.")
 	}
 	waitForAck(t, leg, output.number)
+	waitForAck(t, leg, receipt.number)
 	f.ready(t, leg)
 	f.ledger(t, command.id, "done")
 	f.waitOtherCommands(t, "")
@@ -833,12 +851,12 @@ func testHistoryKnownPrompt(t *testing.T) {
 	var floor uint64
 	f.loseWelcome(t, func(leg *relayLeg, welcomeMark uint64) {
 		floor = leg.observe().acknowledgedEventNumber
-		if floor != welcomeMark || floor > leg.observe().lastEventNumber || floor < output.number {
-			t.Fatal("The live client did not durably acknowledge the awaited event.")
+		if floor != welcomeMark || floor > leg.observe().lastEventNumber || floor < receipt.number {
+			t.Fatal("The live client did not durably acknowledge the awaited event and the prompt's receipt.")
 		}
 	})
 	f.restore(t, image)
-	f.stage(t, command, "done", output.number)
+	f.stage(t, command, "done", receipt.number)
 	if f.mark(t) != baseline {
 		t.Fatal("The staged image did not restore its original mark.")
 	}

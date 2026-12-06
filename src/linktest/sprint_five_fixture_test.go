@@ -354,6 +354,7 @@ type sprintFiveRelayReport struct {
 	itemID           string
 	text             string
 	turnOutcome      linkv1.TurnOutcome
+	delivery         linkv1.MessageDeliveryOutcome
 
 	stage  string
 	starts []sprintFiveHeldStart
@@ -400,7 +401,7 @@ func (l *relayLeg) recordSprintFiveRequest(frame *linkv1.OpenRequest, stage stri
 		report.kind = "message_delivered"
 		report.agentID, report.startID, report.runID = delivered.GetAgentId(), delivered.GetStartId(), delivered.GetRunId()
 		// The turn of a delivery's report is the item that it names.
-		report.turn = delivered.GetItem()
+		report.turn, report.delivery = delivered.GetItem(), delivered.GetOutcome()
 	case *linkv1.Event_AgentStarts:
 		report.kind = "agent_starts"
 		for _, start := range payload.AgentStarts.GetStarts() {

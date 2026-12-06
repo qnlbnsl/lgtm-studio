@@ -105,7 +105,14 @@ func testSprintSevenNoticeBeginsTurn(t *testing.T) {
 	workerStart, _ := f.startAgentOf(t, worker.GetId())
 	f.release(t, workerStart, "go")
 
-	notice := f.notices(t, lead, worker.GetId(), "the notice of the finished worker")[0]
+	f.notices(t, lead, worker.GetId(), "the notice of the finished worker")
+	// A notice to an idle lead is stored as sent. Since the merge of wt/x6 on 2026-12-05, it reads as
+	// begun only once the machine's receipt says that the lead took it as the prompt of its turn.
+	notice := sprintSevenNotices(f.waitThread(t, lead, "the notice to read as begun on its receipt", func(items []*webv1.ThreadItem) bool {
+		notices := sprintSevenNotices(items, worker.GetId())
+		return len(notices) > 0 && notices[0].GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_SENT &&
+			notices[0].GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_UNSPECIFIED
+	}), worker.GetId())[0]
 	if notice.GetTurn() != notice.GetNumber() || notice.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
 		t.Fatal("The notice of the finished worker did not begin a turn of the idle lead.")
 	}
