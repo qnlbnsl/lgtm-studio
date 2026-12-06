@@ -22,9 +22,7 @@ export declare const file_lgtm_link_v1_folders: GenFile;
 
 /**
  * LookAtFolder performs read-only inspection of local repository facts without execution of
- * repository-controlled programs. The one exception is the attachment mark, which an Add of a new
- * folder writes into the Git folder when the checkout has none, as
- * FolderFacts.attachment_mark describes. Its only
+ * repository-controlled programs. It writes nothing into the folder. Its only
  * network access is the short lookup of the remote's default branch that FolderFacts.main_branch
  * describes. The client commits FolderSeen before
  * recording its result.
@@ -55,16 +53,6 @@ export declare type LookAtFolder = Message<"lgtm.link.v1.LookAtFolder"> & {
    * @generated from field: bool save_checkout = 3;
    */
   saveCheckout: boolean;
-
-  /**
-   * The attached folder that the server already holds at this path, absent for a folder that it
-   * does not hold. The client compares the folder's mark with it and never writes a mark into a
-   * held folder. A folder that fails the check, or a target without a mark, is refused with
-   * FOLDER_REFUSAL_FOLDER_CHANGED, and the server keeps what it stored. Issue 1718.
-   *
-   * @generated from field: lgtm.link.v1.FolderTarget attached = 4;
-   */
-  attached?: FolderTarget | undefined;
 };
 
 /**
@@ -213,22 +201,6 @@ export declare type FolderFacts = Message<"lgtm.link.v1.FolderFacts"> & {
    * @generated from field: optional string current_commit = 9;
    */
   currentCommit?: string | undefined;
-
-  /**
-   * The attachment mark of the checkout: 32 lowercase hexadecimal characters, which hold 128 bits
-   * from the system's random source. The client keeps it in the file lgtm-attachment of the
-   * checkout's own Git folder, which is the worktree's own Git folder for a linked worktree, so
-   * Git never tracks it and git status never shows it; only the client's user can read it. An Add
-   * of a folder that the server does not hold writes a mark when the folder has none, and so do
-   * MakeRepository and CloneRepository before they publish the folder. A new clone at the same path
-   * has none, so the mark tells it from the folder that was attached; a copy that keeps the Git
-   * folder keeps the mark. A checkout whose Git folder lies inside its working tree under a name
-   * that Git can track is refused with FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE. Absent when an
-   * inspection does not attach the folder and the folder has no mark.
-   *
-   * @generated from field: optional string attachment_mark = 10;
-   */
-  attachmentMark?: string | undefined;
 };
 
 /**
@@ -1066,22 +1038,6 @@ export enum FolderRefusal {
    * @generated from enum value: FOLDER_REFUSAL_PATH_NOT_USABLE = 4;
    */
   PATH_NOT_USABLE = 4,
-
-  /**
-   * The folder at the path is not the attached folder that LookAtFolder.attached names: it has no
-   * attachment mark, another mark, or an entry that holds no mark. Issue 1718.
-   *
-   * @generated from enum value: FOLDER_REFUSAL_FOLDER_CHANGED = 5;
-   */
-  FOLDER_CHANGED = 5,
-
-  /**
-   * The checkout's Git folder lies inside its working tree under a name that Git can track, so the
-   * attachment mark could be committed. Issue 1718.
-   *
-   * @generated from enum value: FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE = 6;
-   */
-  GIT_FOLDER_TRACKABLE = 6,
 }
 
 /**

@@ -14,6 +14,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -463,6 +464,27 @@ type runFilter struct {
 	limit        int
 }
 
+// runFailures maps the stored reason of an errored run to the website's, and runFailureSentences
+// gives each its sentence: the client's sentence of the refused attached folder (issue 2033).
+var (
+	runFailures = map[string]lgtmv1.TestRunFailure{
+		"folder_gone":          lgtmv1.TestRunFailure_TEST_RUN_FAILURE_FOLDER_GONE,
+		"not_a_git_repository": lgtmv1.TestRunFailure_TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY,
+		"other_repository":     lgtmv1.TestRunFailure_TEST_RUN_FAILURE_OTHER_REPOSITORY,
+	}
+	runFailureSentences = map[lgtmv1.TestRunFailure]string{
+		lgtmv1.TestRunFailure_TEST_RUN_FAILURE_FOLDER_GONE:          foldertarget.FolderGoneSentence,
+		lgtmv1.TestRunFailure_TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY: foldertarget.NotGitRepositorySentence,
+		lgtmv1.TestRunFailure_TEST_RUN_FAILURE_OTHER_REPOSITORY:     foldertarget.OtherRepositorySentence,
+	}
+	// packFailures maps the fault of a pack whose folder was refused to the stored reason.
+	packFailures = map[linkv1.TestJobFault]string{
+		linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_GONE:          "folder_gone",
+		linkv1.TestJobFault_TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY: "not_a_git_repository",
+		linkv1.TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY:     "other_repository",
+	}
+)
+
 // readRuns projects the runs of a filter, newest first, with their legs and parts.
 func readRuns(ctx context.Context, q machines.Querier, filter runFilter) ([]*lgtmv1.TestRun, error) {
 	if filter.limit <= 0 {
@@ -470,7 +492,7 @@ func readRuns(ctx context.Context, q machines.Querier, filter runFilter) ([]*lgt
 	}
 	rows, err := q.Query(ctx, `
 SELECT r.id, r.repository_id, r.project_id, r.agent_id, r.scope, r.commit, r.tree_id, r.with_changes, r.state,
-       r.created_at, r.started_at, r.finished_at, r.definition_sha256, r.definition_differs, r.failure IS NOT DISTINCT FROM 'folder_changed'
+       r.created_at, r.started_at, r.finished_at, r.definition_sha256, r.definition_differs, coalesce(r.failure, '')
 FROM test_runs r
 WHERE ($1 = '' OR r.repository_id = $1) AND ($2::text IS NULL OR r.project_id = $2) AND ($3 = '' OR r.id = $3)
 ORDER BY r.created_at DESC, r.id DESC LIMIT $4`, filter.repositoryID, filter.projectID, filter.runID, filter.limit)
@@ -485,14 +507,14 @@ ORDER BY r.created_at DESC, r.id DESC LIMIT $4`, filter.repositoryID, filter.pro
 		scope                       int32
 		state                       string
 		projectID, agentID, commitP *string
-		folderChanged               bool
+		failure                     string
 	}
 	var runRows []runRow
 	for rows.Next() {
 		row := runRow{run: &lgtmv1.TestRun{}}
 		if err := rows.Scan(&row.run.Id, &row.run.RepositoryId, &row.projectID, &row.agentID, &row.scope, &row.commitP,
 			&row.run.TreeId, &row.run.WithChanges, &row.state, &row.createdAt, &row.startedAt, &row.finishedAt,
-			&row.definitionSHA, &row.run.DefinitionDiffers, &row.folderChanged); err != nil {
+			&row.definitionSHA, &row.run.DefinitionDiffers, &row.failure); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -512,9 +534,7 @@ ORDER BY r.created_at DESC, r.id DESC LIMIT $4`, filter.repositoryID, filter.pro
 		run.State = runState(row.state)
 		run.CreatedAt = timestamppb.New(row.createdAt)
 		run.DefinitionSha256 = hexText(row.definitionSHA)
-		if row.folderChanged {
-			run.Failure = lgtmv1.TestRunFailure_TEST_RUN_FAILURE_FOLDER_CHANGED
-		}
+		run.Failure = runFailures[row.failure]
 		if row.finishedAt != nil {
 			run.FinishedAt = timestamppb.New(*row.finishedAt)
 			start := row.createdAt

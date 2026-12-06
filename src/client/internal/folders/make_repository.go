@@ -116,14 +116,6 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 	if opts.InitGit(ctx, stage) != nil {
 		return unpublished(repositoryInitRefusal, nil)
 	}
-	// The new repository is attached by its report, so it carries its attachment mark from the
-	// start (issue 1718). A mark that cannot be written fails the creation while the repository is
-	// still staged, so no folder is left at a path that was reported as failed.
-	written, err := stagedAttachmentMark(ctx, stage)
-	if err != nil || written == "" {
-		return unpublished(repositoryInitRefusal, nil)
-	}
-	mark := &written
 	if opts.BeforeRootRecheck != nil && opts.BeforeRootRecheck(ctx) != nil {
 		return unpublished(noRepositoryRefusal, errRepositoryUnknown)
 	}
@@ -182,24 +174,7 @@ func MakeRepository(ctx context.Context, configured string, command *linkv1.Make
 		MainBranch:       branch,
 		CheckedOutBranch: &branch,
 		Clean:            true,
-		AttachmentMark:   mark,
 	}, noRepositoryRefusal, nil
-}
-
-// stagedAttachmentMark writes the attachment mark into the Git folder of the staged repository.
-func stagedAttachmentMark(ctx context.Context, stage *os.File) (string, error) {
-	return stagedAttachmentMarkAt(ctx, int(stage.Fd()))
-}
-
-// stagedAttachmentMarkAt writes the attachment mark into the .git folder of the open, staged
-// repository folder stageFD.
-func stagedAttachmentMarkAt(ctx context.Context, stageFD int) (string, error) {
-	gitFD, err := openContainedDirectory(ctx, stageFD, ".git")
-	if err != nil {
-		return "", err
-	}
-	defer unix.Close(gitFD)
-	return ensureAttachmentMarkAt(ctx, gitFD)
 }
 
 // reservedRepositoryFolders are the folders that the client keeps in its repositories folder: the

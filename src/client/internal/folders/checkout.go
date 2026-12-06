@@ -730,6 +730,10 @@ type checkoutView struct {
 	// askRemote lets the facts ask the origin for its default branch when the checkout has no
 	// refs/remotes/origin/HEAD. Only an inspection asks; a reserved checkout reads local facts.
 	askRemote bool
+	// rootCommits are the root commits of the history that the main branch reaches, which facts
+	// reads. They are empty without a commit and for a shallow history, whose roots are unknown.
+	// The reported first commit is the least of them (issue 2033).
+	rootCommits []string
 }
 
 func newCheckoutView(ctx context.Context, paths checkoutPaths) (*checkoutView, error) {
@@ -1309,14 +1313,16 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 			return nil, errFolderUnreadable
 		}
 		first := ""
+		var roots []string
 		for id := range strings.FieldsSeq(out) {
 			if !validFolderObject(id, v.hashSize) {
 				return nil, errFolderUnreadable
 			}
 			if v.shallow[id] {
-				first = ""
+				first, roots = "", nil
 				break
 			}
+			roots = append(roots, id)
 			if first == "" || id < first {
 				first = id
 			}
@@ -1324,6 +1330,7 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 		if first != "" {
 			facts.FirstCommit = &first
 		}
+		v.rootCommits = roots
 	}
 	// The commit that HEAD names, which an unborn branch does not have.
 	current, err := v.resolveRef("HEAD")

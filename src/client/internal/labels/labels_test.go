@@ -170,9 +170,9 @@ func TestCommandNamesItsCheckout(t *testing.T) {
 	}
 	other := command(4, scratch("scratch"))
 	other.CheckoutPath = main
-	other.FolderTarget = attachedTarget(strings.Repeat("0", 32))
-	if err := store.ApplyCommand(ctx, other); !errors.Is(err, folders.ErrNotAttached) {
-		t.Fatalf("ApplyCommand for another folder = %v, want ErrNotAttached", err)
+	other.FolderTarget = attachedTarget(strings.Repeat("0", 40))
+	if err := store.ApplyCommand(ctx, other); !errors.Is(err, folders.ErrOtherRepository) {
+		t.Fatalf("ApplyCommand for another repository = %v, want ErrOtherRepository", err)
 	}
 	if _, ok, err := store.Record(folderID); err != nil || ok {
 		t.Fatalf("a refused command kept a record (%v, %v)", ok, err)
@@ -183,7 +183,7 @@ func TestCommandNamesItsCheckout(t *testing.T) {
 
 	named := command(5, scratch("scratch"))
 	named.CheckoutPath = main
-	named.FolderTarget = attachedTarget(markForTest(t, main))
+	named.FolderTarget = attachedTarget(firstCommitForTest(t, main))
 	if err := store.ApplyCommand(ctx, named); err != nil {
 		t.Fatalf("ApplyCommand for its attached folder = %v", err)
 	}
@@ -192,42 +192,15 @@ func TestCommandNamesItsCheckout(t *testing.T) {
 	}
 }
 
-// TestCommandRefusesAFolderHeldWithoutAMark checks that FileLabels for a folder that the server
-// holds without a mark is refused as a folder with another mark is, and writes no mark and no
-// info/exclude (issue 1982, decision of 2026-12-05).
-func TestCommandRefusesAFolderHeldWithoutAMark(t *testing.T) {
-	ctx := context.Background()
-	store := labels.Open(t.TempDir())
-	main, _ := repository(t)
-	exclude := filepath.Join(main, ".git", "info", "exclude")
-	before, _ := os.ReadFile(exclude)
-	cmd := command(1, scratch("scratch"))
-	cmd.CheckoutPath = main
-	cmd.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED,
-		FolderId: "0b6a9b4e-3f1c-4d2a-9c11-5e7f00a1b2c3"}
-	if err := store.ApplyCommand(ctx, cmd); !errors.Is(err, folders.ErrNotAttached) {
-		t.Fatalf("ApplyCommand for a folder held without a mark = %v, want ErrNotAttached", err)
-	}
-	if _, err := os.Lstat(filepath.Join(main, ".git", folders.AttachmentMarkName)); !os.IsNotExist(err) {
-		t.Errorf("the refused command wrote a mark (error %v)", err)
-	}
-	if after, _ := os.ReadFile(exclude); string(after) != string(before) {
-		t.Errorf("the refused command wrote info/exclude:\n%s", after)
-	}
-}
-
-// markForTest writes the attachment mark of the checkout at dir as an Add does, and returns it.
-func markForTest(t *testing.T, dir string) string {
+// firstCommitForTest returns the root commit of the checkout at dir, which the server stores when
+// the folder is attached (issue 2033).
+func firstCommitForTest(t *testing.T, dir string) string {
 	t.Helper()
-	facts, refusal := folders.Inspect(t.Context(), dir, "", folders.Look{Attach: true})
-	if !folders.ValidAttachmentMark(facts.GetAttachmentMark()) {
-		t.Fatalf("the Add of the checkout wrote no mark (refusal %s)", refusal)
-	}
-	return facts.GetAttachmentMark()
+	return strings.TrimSpace(gitRun(t, dir, "rev-list", "--max-parents=0", "HEAD"))
 }
 
-func attachedTarget(mark string) *linkv1.FolderTarget {
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &mark}
+func attachedTarget(first string) *linkv1.FolderTarget {
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FirstCommit: &first}
 }
 
 // TestSandboxHidesPersonalPaths checks the rule "Personal hides a path from agents" on the plan of a

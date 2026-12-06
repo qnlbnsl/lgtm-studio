@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -79,12 +80,8 @@ func storedFolderFailure(failure string) error {
 		return projectError(connect.CodeAlreadyExists, "The folder is already saved for another repository.")
 	case "repository_mismatch":
 		return projectError(connect.CodeFailedPrecondition, "The folder does not belong to the selected repository.")
-	case "folder_not_marked":
-		return projectError(connect.CodeFailedPrecondition, "The machine could not mark the folder as attached.")
-	case "folder_changed":
-		return projectError(connect.CodeFailedPrecondition, "The folder at this path is not the folder that was attached.")
-	case "git_folder_trackable":
-		return projectError(connect.CodeFailedPrecondition, "The Git folder of this checkout lies inside its working tree under a name that Git can track.")
+	case "other_repository":
+		return projectError(connect.CodeFailedPrecondition, foldertarget.OtherRepositorySentence)
 	case "no_answer":
 		return projectError(connect.CodeDeadlineExceeded, messageFolderNoAnswer)
 	case "not_taken":

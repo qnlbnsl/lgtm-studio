@@ -84,56 +84,50 @@ func ReopenReserved(dir *os.File, path string, branch *string, unborn bool, save
 
 // OpenReserved verifies the exact saved checkout and keeps its directory open for launch.
 func OpenReserved(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason) {
+	reserved, reason, _ := openReserved(ctx, path, firstCommit)
+	return reserved, reason
+}
+
+// openReserved is OpenReserved with the sentence of a refusal (issue 2033). A path that names no
+// folder is FOLDER_MISSING with ErrFolderGone. A folder that is not the top of a Git working tree at
+// the path is FOLDER_CHANGED with ErrNotGitRepository, and one whose history does not hold
+// firstCommit is FOLDER_CHANGED with ErrOtherRepository. A folder that cannot be opened is
+// FOLDER_CHANGED with the error of a folder that cannot be read.
+func openReserved(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason, error) {
 	const changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
 	if !validFolderPath(path, maxResolvedFolderBytes) || !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return nil, changed
+		return nil, changed, ErrNotGitRepository
 	}
 	fd, err := openAnchoredDirectory(ctx, path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING
-	}
-	if err != nil {
-		return nil, changed
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING, ErrFolderGone
+	case err != nil:
+		return nil, changed, errFolderUnreadable
 	}
 	dir := os.NewFile(uintptr(fd), path)
-	facts, unborn, association := reservedCheckoutFacts(ctx, dir, path)
-	if facts == nil || !matchesReservedCommit(facts.FirstCommit, firstCommit, unborn) {
+	facts, unborn, association, roots := reservedCheckoutFacts(ctx, dir, path)
+	if facts == nil {
 		_ = dir.Close()
-		return nil, changed
+		return nil, changed, ErrNotGitRepository
+	}
+	if !holdsFirstCommit(roots, firstCommit, unborn) {
+		_ = dir.Close()
+		return nil, changed, ErrOtherRepository
 	}
 	return &Reserved{Dir: dir, Path: path, Branch: facts.CheckedOutBranch, Unborn: unborn, start: &association},
-		linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED, nil
 }
 
-// OpenAttached verifies the exact saved checkout as OpenReserved does, and then that it is the
-// folder that target names, with the check of CheckTarget (issue 1718). An unset target is refused
-// before the folder is opened. A refusal of the target is FOLDER_CHANGED with an error whose text
-// is one sentence.
+// OpenAttached verifies the exact saved checkout as OpenReserved does, for a command that names
+// its folder by target (issues 1718 and 2033). An unset target is refused with ErrNoTarget before
+// the folder is opened. A refusal carries an error whose text is one sentence: ErrFolderGone with
+// FOLDER_MISSING, or ErrNotGitRepository or ErrOtherRepository with FOLDER_CHANGED.
 func OpenAttached(ctx context.Context, path string, firstCommit *string, target *linkv1.FolderTarget) (*Reserved, linkv1.AgentReportReason, error) {
-	const changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
 	if err := targetShape(target); err != nil {
-		return nil, changed, err
+		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, err
 	}
-	reserved, reason := OpenReserved(ctx, path, firstCommit)
-	if reserved == nil {
-		return nil, reason, nil
-	}
-	err := checkMark(ctx, reserved.start.checkoutPaths, target)
-	if err == nil && !reservedPathMatches(ctx, reserved.Dir, path) {
-		err = ErrNotAttached
-	}
-	if err != nil {
-		_ = reserved.Dir.Close()
-		return nil, changed, err
-	}
-	return reserved, reason, nil
-}
-
-func matchesReservedCommit(actual, expected *string, unborn bool) bool {
-	if expected == nil {
-		return unborn && actual == nil
-	}
-	return !unborn && actual != nil && *actual == *expected
+	return openReserved(ctx, path, firstCommit)
 }
 
 // FirstCommitAtRelease observes the first commit of an initially unborn checkout after group exit.
@@ -145,7 +139,7 @@ func (r *Reserved) FirstCommitAtRelease(ctx context.Context) *string {
 	if !r.Unborn || !reservedPathMatches(ctx, r.Dir, r.Path) {
 		return nil
 	}
-	facts, unborn, association := reservedCheckoutFacts(ctx, r.Dir, r.Path)
+	facts, unborn, association, _ := reservedCheckoutFacts(ctx, r.Dir, r.Path)
 	if facts == nil || unborn || !r.sameStart(association) {
 		return nil
 	}
@@ -265,41 +259,42 @@ type reservedCheckoutBeforeVerifyKey struct{}
 // reservedCheckoutFacts reads the facts of the checkout in the held directory. The final
 // verification resolves the Git association from the held directory again and requires the same
 // .git entry, the same Git folder and the same common folder, so that facts read from metadata
-// that the checkout no longer uses are refused. It also returns that association.
-func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*linkv1.FolderFacts, bool, checkoutAssociation) {
+// that the checkout no longer uses are refused. It also returns that association, and the root
+// commits of the history that the main branch reaches.
+func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*linkv1.FolderFacts, bool, checkoutAssociation, []string) {
 	if err := unix.Faccessat(int(dir.Fd()), ".", unix.R_OK|unix.X_OK, unix.AT_EACCESS); err != nil {
-		return nil, false, checkoutAssociation{}
+		return nil, false, checkoutAssociation{}, nil
 	}
 	association, refusal := reservedCheckoutAssociation(ctx, dir, path)
 	if refusal != folderOK {
-		return nil, false, checkoutAssociation{}
+		return nil, false, checkoutAssociation{}, nil
 	}
 	paths := association.checkoutPaths
 	view, err := newCheckoutView(ctx, paths)
 	if err != nil || view.bare {
-		return nil, false, association
+		return nil, false, association, nil
 	}
 	if view.workTree != "" {
 		if folderWithin(paths.gitDir, path) {
-			return nil, false, association
+			return nil, false, association, nil
 		}
 		view.paths.root = view.workTree
 	}
 	if view.paths.root != path || view.makeSnapshot() != nil {
-		return nil, false, association
+		return nil, false, association, nil
 	}
 	defer view.snapshot.cleanup()
 	if err := view.prepare(); err != nil {
-		return nil, false, association
+		return nil, false, association, nil
 	}
 	facts, err := view.facts(path)
 	if err != nil {
-		return nil, false, association
+		return nil, false, association, nil
 	}
 	// A shallow checkout can lack first-commit evidence even when HEAD resolves.
 	head, err := view.resolveRef("HEAD")
 	if err != nil {
-		return nil, false, association
+		return nil, false, association, nil
 	}
 	if beforeVerify, ok := ctx.Value(reservedCheckoutBeforeVerifyKey{}).(func()); ok {
 		beforeVerify()
@@ -307,9 +302,9 @@ func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*lin
 	current, refusal := reservedCheckoutAssociation(ctx, dir, path)
 	if refusal != folderOK || !association.sameAssociation(current) || !view.unchanged() ||
 		!reservedPathMatches(ctx, dir, path) {
-		return nil, false, association
+		return nil, false, association, nil
 	}
-	return facts, facts.CheckedOutBranch != nil && head == "", association
+	return facts, facts.CheckedOutBranch != nil && head == "", association, view.rootCommits
 }
 
 // reservedCheckoutAssociation resolves the Git association from the held directory and leaves it open.

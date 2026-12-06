@@ -160,7 +160,7 @@ func clonedFacts(operation, command string) *linkv1.RepositoryCloned {
 	return &linkv1.RepositoryCloned{OperationId: operation, CommandId: command,
 		Result: &linkv1.RepositoryCloned_Facts{Facts: &linkv1.FolderFacts{
 			ResolvedPath: setupFolder, Name: "tool", MainBranch: "trunk", CheckedOutBranch: new("trunk"),
-			FirstCommit: new("first-commit"), Clean: true, RemoteOmitted: true, AttachmentMark: new(reportAttachmentMark),
+			FirstCommit: new("first-commit"), Clean: true, RemoteOmitted: true,
 		}}}
 }
 

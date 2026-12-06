@@ -77,11 +77,9 @@ const (
 	sentenceInvalid     = "The request is not valid."
 	sentenceNoPlace     = "The place of the terminal was not found."
 	sentenceNoCheckout  = "The checkout was not found."
-	// sentenceFolderChanged is the client's sentence for a folder that is not the attached one.
-	sentenceFolderChanged = "The folder at this path is not the folder that was attached."
-	sentenceMachine       = "The machine could not run the terminal call."
-	sentenceStopping      = "The server is stopping."
-	sentenceSignIn        = "Sign in to continue."
+	sentenceMachine     = "The machine could not run the terminal call."
+	sentenceStopping    = "The server is stopping."
+	sentenceSignIn      = "Sign in to continue."
 )
 
 // The domain errors of a write, mapped to codes by publicError.
@@ -839,9 +837,9 @@ func machineError(failure *linkv1.CallError) error {
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
 		return refuse(connect.CodeNotFound, sentenceNoCheckout)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED:
-		// The folder at the path is not the one that was attached (issue 1718), which is apart from a
-		// checkout that is missing.
-		return refuse(connect.CodeFailedPrecondition, sentenceFolderChanged)
+		// The attached folder at the path is gone, is not a Git repository or holds another
+		// repository, and the client's sentence says which (issue 2033).
+		return refuse(connect.CodeFailedPrecondition, foldertarget.Sentence(failure.GetDetail(), sentenceMachine))
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:
 		return refuse(connect.CodeResourceExhausted, sentenceTooMany)
 	case linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:

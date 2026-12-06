@@ -17,12 +17,12 @@ import (
 // labels after its next Welcome.
 const commandLife = 2 * time.Minute
 
-// maxFolderID, maxCheckoutPath and maxMark stand for the longest folder identifier, the longest path
-// of a folder and an attachment mark when the size of FileLabels is checked.
+// maxFolderID, maxCheckoutPath and maxFirstCommit stand for the longest folder identifier, the
+// longest path of a folder and the longest first commit when the size of FileLabels is checked.
 var (
 	maxFolderID     = strings.Repeat("f", maxIdentifier)
 	maxCheckoutPath = "/" + strings.Repeat("f", 8191)
-	maxMark         = strings.Repeat("f", 32)
+	maxFirstCommit  = strings.Repeat("f", 128)
 )
 
 // Parts registers the routes of a part with Link.
@@ -40,7 +40,7 @@ func (s *Service) Register(parts Parts) error {
 // machine knows no folder identifiers.
 func labelsCommand(f folder, revision uint64, list []*lgtmv1.LabeledPath) *linkv1.Command {
 	labels := &linkv1.FileLabels{FolderId: f.id, Revision: revision, CheckoutPath: f.path,
-		Paths: make([]*linkv1.LabeledPath, 0, len(list)), FolderTarget: foldertarget.Attached(f.id, f.mark)}
+		Paths: make([]*linkv1.LabeledPath, 0, len(list)), FolderTarget: foldertarget.Attached(f.id, f.firstCommit)}
 	for _, labelled := range list {
 		labels.Paths = append(labels.Paths, &linkv1.LabeledPath{Path: labelled.GetPath(), Label: linkv1.FileLabel(labelled.GetLabel())})
 	}

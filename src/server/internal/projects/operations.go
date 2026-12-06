@@ -18,7 +18,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -199,16 +198,11 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 			OperationId: id, Name: request.requestedName, ExpectedRoot: root, UseWorkspace: workspace,
 		}}
 	} else {
-		look := &linkv1.LookAtFolder{OperationId: id, Path: request.typedPath, SaveCheckout: request.kind == "add"}
-		// A look at a folder that the server holds names its stored mark, so a folder that was
-		// replaced at the path is reported as changed and never takes the attachment (issue 1718).
-		// The client also asks for the folder at the root that it resolved (issue 1977).
-		attached, err := foldertarget.AttachedAt(ctx, tx, request.machineID, request.typedPath)
-		if err != nil {
-			return nil, err
-		}
-		look.Attached = attached
-		command.Action = &linkv1.Command_LookAtFolder{LookAtFolder: look}
+		// The server compares the reported facts with the folder that it holds at the resolved path
+		// when the report arrives (issue 2033).
+		command.Action = &linkv1.Command_LookAtFolder{LookAtFolder: &linkv1.LookAtFolder{
+			OperationId: id, Path: request.typedPath, SaveCheckout: request.kind == "add",
+		}}
 	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, request.machineID, &command, folderCommandTTL)
 	if err != nil {

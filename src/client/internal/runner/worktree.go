@@ -50,8 +50,9 @@ var errNotClientWorktree = errors.New("The folder at this path is not a worktree
 
 // openAttachedWorktree is openWorktree, and it also returns the error of a refused target. The
 // source of the worktree is the folder that StartAgent.folder_target names, and the worktree is
-// made only after its check (issue 1718). An attached source must hold its mark. A worktree
-// source, the lead's own worktree, must be a worktree in the client's folder of worktrees.
+// made only after its check (issues 1718 and 2033). An attached source must hold the start's first
+// commit. A worktree source, the lead's own worktree, must be a worktree in the client's folder of
+// worktrees.
 func openAttachedWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent) (*folders.Reserved, linkv1.AgentReportReason, error) {
 	var lead *folders.Reserved
 	var reason linkv1.AgentReportReason

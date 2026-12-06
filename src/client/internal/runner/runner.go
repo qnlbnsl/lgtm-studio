@@ -238,7 +238,8 @@ type lead struct {
 	// accountRefusal is the adapter diagnostic from the start's account check. Only runStart uses it.
 	accountRefusal string
 	// folderRefusal is the error message of a start that prepareStart refused because the folder
-	// at its path is not the attached folder (issue 1718). Only runStart uses it.
+	// at its path is gone, is not a Git repository or holds another repository (issues 1718 and
+	// 2033). Only runStart uses it.
 	folderRefusal string
 	// instructions are the start's composed role instructions, fetched before its session opens.
 	instructions string

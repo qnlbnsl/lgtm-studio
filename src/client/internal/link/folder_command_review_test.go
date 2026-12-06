@@ -161,6 +161,9 @@ func TestFolderCommandInspectsCheckoutWithDefaultReader(t *testing.T) {
 		peer.opts.ScanOptions.Home = home
 		cmd := folderTestCommand(1)
 		cmd.GetLookAtFolder().Path = "~/fixture-checkout"
+		// An Add writes nothing into the folder either: the server recognizes it by its reported
+		// path, first commit and remote (issue 2033).
+		cmd.GetLookAtFolder().SaveCheckout = true
 		disk := observeFolderDisk(t, "", cmd)
 		cancel, done := peer.start(t)
 		defer cancel()
@@ -174,10 +177,6 @@ func TestFolderCommandInspectsCheckoutWithDefaultReader(t *testing.T) {
 			Remote: proto.String(origin), Clean: false, CurrentCommit: proto.String(current),
 		}}
 		result, report := nextFolderResult(t, leg, cmd)
-		// An inspection that saves nothing writes no attachment mark (issue 1718).
-		if _, err := os.Lstat(filepath.Join(root, ".git", "lgtm-attachment")); !os.IsNotExist(err) {
-			t.Fatal("the inspection wrote an attachment mark")
-		}
 		requireFolderCommandResult(t, result, cmd, commandDone, 1)
 		requireFolderWireReport(t, leg, cmd, report, 1, want)
 		requireFolderDiskReport(t, disk, cmd, 1, want)
@@ -190,4 +189,5 @@ func TestFolderCommandInspectsCheckoutWithDefaultReader(t *testing.T) {
 			t.Errorf("the folder command changed checkout fixture file %s", name)
 		}
 	}
+	requireNoAttachmentFile(t, filepath.Join(root, ".git"))
 }

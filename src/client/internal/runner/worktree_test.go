@@ -15,8 +15,6 @@ const worktreeRefused = linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_RE
 
 type worktreeFixture struct {
 	git, lead, workspace, first, head string
-	// mark is the attachment mark of the lead's checkout (issue 1718).
-	mark string
 }
 
 func newWorktreeFixture(t *testing.T) worktreeFixture {
@@ -38,23 +36,23 @@ func newWorktreeFixture(t *testing.T) worktreeFixture {
 	f.first = f.run(t, f.lead, "rev-parse", "HEAD")
 	f.commit(t, "second")
 	f.head = f.run(t, f.lead, "rev-parse", "HEAD")
-	f.mark = attachForTest(t, f.lead)
 	return f
 }
 
-// attachForTest writes the attachment mark of the checkout at dir as an Add does, and returns it.
-func attachForTest(t *testing.T, dir string) string {
+// rootCommitForTest returns the first commit that the server stores for the checkout at dir when
+// it is attached, or nil for a checkout without a commit (issue 2033).
+func rootCommitForTest(t *testing.T, dir string) *string {
 	t.Helper()
-	facts, refusal := folders.Inspect(t.Context(), dir, "", folders.Look{Attach: true})
-	if !folders.ValidAttachmentMark(facts.GetAttachmentMark()) {
-		t.Fatalf("the Add of the checkout wrote no mark (refusal %s)", refusal)
+	facts, refusal := folders.Inspect(t.Context(), dir, "")
+	if facts == nil {
+		t.Fatalf("the inspection of the checkout was refused with %s", refusal)
 	}
-	return facts.GetAttachmentMark()
+	return facts.FirstCommit
 }
 
-// attachedTarget names the attached folder with mark.
-func attachedTarget(mark string) *linkv1.FolderTarget {
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &mark}
+// attachedTarget names the attached folder whose stored first commit is first.
+func attachedTarget(first *string) *linkv1.FolderTarget {
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FirstCommit: first}
 }
 
 func (f worktreeFixture) run(t *testing.T, dir string, args ...string) string {
@@ -82,7 +80,7 @@ func (f worktreeFixture) commit(t *testing.T, message string) {
 func (f worktreeFixture) request(branch string) *linkv1.StartAgent {
 	first := f.first
 	return &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: f.lead, FirstCommit: &first, WorktreeBranch: &branch,
-		FolderTarget: attachedTarget(f.mark)}
+		FolderTarget: attachedTarget(&first)}
 }
 
 func (f worktreeFixture) openLead(t *testing.T) *folders.Reserved {

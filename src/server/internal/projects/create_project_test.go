@@ -367,8 +367,9 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 	var command linkv1.Command
 	wantStart := &linkv1.StartAgent{
 		AgentId: leadID, Harness: msg.GetHarness(), ResolvedPath: folder.path, FirstCommit: folder.commit,
-		// The start names the folder by the mark that was stored when it was attached (issue 1718).
-		FolderTarget: foldertarget.Attached(folder.id, observeCreateProject[*string](t, f, "SELECT attachment_mark FROM repository_folders WHERE id = $1", folder.id)),
+		// The start names the folder by the first commit that was stored when it was attached
+		// (issues 1718 and 2033).
+		FolderTarget: foldertarget.Attached(folder.id, folder.commit),
 		Goal:         msg.GetGoal(), ModelId: msg.ModelId, EffortId: msg.EffortId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
 		// From link revision 4 a new lead's start names turn 1 as the turn that opens it.

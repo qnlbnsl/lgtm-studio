@@ -65,7 +65,7 @@ func (op madeOperation) evidence() *linkv1.RepositoryMade {
 		OperationId: op.row.id, CommandId: op.row.command,
 		Result: &linkv1.RepositoryMade_Facts{Facts: &linkv1.FolderFacts{
 			ResolvedPath: op.resolved(), Name: op.call.name, MainBranch: "main",
-			CheckedOutBranch: new("main"), Clean: true, AttachmentMark: new(reportAttachmentMark),
+			CheckedOutBranch: new("main"), Clean: true,
 		}},
 	}
 }
@@ -716,8 +716,10 @@ FROM repository_folders WHERE id = $1`, firstFolder.GetId(), holder) {
 				}
 				f.requireCommand(t, op.row, 1, "interrupted", "", nil)
 			} else {
+				// The same folder is added again with the first commit that the server holds for it;
+				// another first commit is another repository (issue 2033).
 				_, reply := applyRepositoryAdd(t, f.reportFixture, f.machine, f.streamID, &f.mark, nil,
-					op.resolved(), repositoryOrigin{first: new("different-first-commit")})
+					op.resolved(), repositoryOrigin{first: new("checkout-first-commit")})
 				secondRepository, secondFolder = reply.GetRepository(), reply.GetFolder()
 			}
 			if !proto.Equal(firstFolder, secondFolder) {

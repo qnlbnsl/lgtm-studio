@@ -50,14 +50,6 @@ func (h *commandHandler) startFolder(ctx context.Context, attempt commandAttempt
 		cancel: cancel, afterReport: hooks.afterReport,
 	}
 	path, home, filter := action.GetPath(), h.folderHome, h.filter
-	// An Add of a folder that the server does not hold attaches it, and a held folder is compared
-	// with its mark (issue 1718).
-	look := folders.Look{Attach: action.GetSaveCheckout() && action.Attached == nil, Attached: action.Attached}
-	if action.Attached == nil && h.findAttached != nil {
-		// The server named no folder at the typed path, so the look asks for the one at the root
-		// that it resolves before it returns facts or writes a mark (issue 1977).
-		look.Lookup = h.findAttached
-	}
 	reads, completed, inspect := h.folderReads, h.folderCompleted, inspectFolder
 	canStart := func() bool { return clock.canStart(admission, expiry) }
 	warnBusy := h.warnFolderBusy
@@ -98,7 +90,7 @@ func (h *commandHandler) startFolder(ctx context.Context, attempt commandAttempt
 				case !canStart():
 					result.expired = true
 				default:
-					result.facts, result.refusal = inspect(ctx, path, home, look)
+					result.facts, result.refusal = inspect(ctx, path, home)
 				}
 			}
 			<-reads
@@ -492,13 +484,13 @@ func packCheckout(ctx context.Context, request *linkv1.PackTestSource, sender te
 		packed.Result = &linkv1.TestSourcePacked_Fault{Fault: kind}
 		return packed
 	}
-	// The source comes only from the attached folder (issue 1718).
-	main, reason, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()))
+	// The source comes only from the attached folder (issue 1718). A folder that is gone, is not a
+	// Git repository or holds another repository is reported with the fault that says which, so
+	// the run keeps its sentence (issue 2033).
+	main, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()))
 	if main == nil {
-		// A folder that fails its target is reported as changed, so the run keeps the sentence of
-		// a changed folder (review m1).
-		if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED {
-			packed.Result = &linkv1.TestSourcePacked_Fault{Fault: linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED}
+		if kind, ok := folderFault(err); ok {
+			packed.Result = &linkv1.TestSourcePacked_Fault{Fault: kind}
 			return packed
 		}
 		return fault(testsource.ErrNotRepository)
@@ -554,6 +546,20 @@ const (
 
 // validTestSourcePacked checks a stored report of PackTestSource: a run, and either a source with
 // its size and SHA-256, or a fault without them.
+// folderFault is the fault of a test source pack whose attached folder failed its check: the folder
+// is gone, is not a Git repository or holds another repository (issue 2033).
+func folderFault(err error) (linkv1.TestJobFault, bool) {
+	switch {
+	case errors.Is(err, folders.ErrFolderGone):
+		return linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_GONE, true
+	case errors.Is(err, folders.ErrNotGitRepository):
+		return linkv1.TestJobFault_TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY, true
+	case errors.Is(err, folders.ErrOtherRepository):
+		return linkv1.TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY, true
+	}
+	return linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED, false
+}
+
 func validTestSourcePacked(packed *linkv1.TestSourcePacked) bool {
 	if packed == nil || !validLinkCommandID(packed.GetRunId()) {
 		return false
@@ -584,7 +590,7 @@ func validTestSourcePacked(packed *linkv1.TestSourcePacked) bool {
 		return size <= changedPathsSize
 	case *linkv1.TestSourcePacked_Fault:
 		return result != nil && result.Fault >= linkv1.TestJobFault_TEST_JOB_FAULT_PREPARE_FAILED &&
-			result.Fault <= linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED && packed.GetSizeBytes() == 0 && len(packed.GetSha256()) == 0
+			result.Fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY && packed.GetSizeBytes() == 0 && len(packed.GetSha256()) == 0
 	default:
 		return false
 	}

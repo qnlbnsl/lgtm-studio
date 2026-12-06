@@ -743,8 +743,9 @@ func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 // terminalFolder checks the folder of a new terminal against the call's folder target (issue
 // 1718). A workspace target, which only a terminal of the machine names, must resolve to the
 // client's workspace folder. Any other target must pass CheckTarget, and the folder must be a
-// checkout that the client knows. A folder that fails its target is refused as a changed folder,
-// apart from a checkout that is missing.
+// checkout that the client knows. An attached folder that is gone, is not a Git repository or
+// holds another repository is refused as a changed folder whose detail is the sentence that says
+// which (issue 2033).
 func (s *Server) terminalFolder(ctx context.Context, cwd string, target *linkv1.FolderTarget) (string, *linkv1.CallError) {
 	unknown := &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: detailTerminalFolder}
 	if !filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd {
@@ -752,7 +753,7 @@ func (s *Server) terminalFolder(ctx context.Context, cwd string, target *linkv1.
 	}
 	if target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE {
 		workspace := s.opts.Locator.Workspace
-		if workspace == "" || target.AttachmentMark != nil || target.GetFolderId() != "" {
+		if workspace == "" || target.FirstCommit != nil || target.GetFolderId() != "" {
 			return "", unknown
 		}
 		resolved, err := filepath.EvalSymlinks(cwd)

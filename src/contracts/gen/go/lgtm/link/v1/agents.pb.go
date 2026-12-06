@@ -1208,7 +1208,8 @@ func (x *HeldAgentStart) GetOpenRequests() []uint64 {
 // Open the exact saved checkout. Check its working-tree root and first commit and launch in the
 // same opened directory. For an unborn checkout compare an absent commit to an absent commit.
 // Refuse with FOLDER_MISSING when the checkout is absent. Refuse with FOLDER_CHANGED for a
-// redirected root, a different first commit, a different attachment mark or an existing claim on the same physical checkout.
+// redirected root, a folder that is not a Git repository, a different first commit or an existing
+// claim on the same physical checkout.
 // From revision 4, an existing claim of the agent named by shared_claim_agent_id is accepted, and
 // the start shares that claim. Any other claim is still refused. Aliases share the claim. Keep that claim through process-group exit and until release
 // confirmation is buffered. Serialize spawn with durable refusal.
@@ -1295,9 +1296,10 @@ type StartAgent struct {
 	KeepCheckout bool `protobuf:"varint,27,opt,name=keep_checkout,json=keepCheckout,proto3" json:"keep_checkout,omitempty"`
 	// The folder at resolved_path: the attached folder, or an agent's worktree that the client made.
 	// With worktree_branch it is the lead's attached folder, from which the new worktree is made only
-	// after the check. The client refuses a start whose target fails its check with
-	// AGENT_REPORT_REASON_FOLDER_CHANGED and the error message "The folder at this path is not the
-	// folder that was attached." Issue 1718.
+	// after the check. The client refuses a start whose attached folder is gone with
+	// AGENT_REPORT_REASON_FOLDER_MISSING, and one that is not a Git repository or holds another
+	// repository with AGENT_REPORT_REASON_FOLDER_CHANGED, each with the sentence of FolderTarget as
+	// its error message. Issues 1718 and 2033.
 	FolderTarget  *FolderTarget `protobuf:"bytes,28,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

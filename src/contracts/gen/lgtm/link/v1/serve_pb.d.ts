@@ -3411,12 +3411,17 @@ export declare type OwnSettings = Message<"lgtm.link.v1.OwnSettings"> & {
 export declare const OwnSettingsSchema: GenMessage<OwnSettings>;
 
 /**
- * FolderTarget says which folder a command uses, and what proves it (issue 1718). Every command
- * that runs or writes in a folder on the machine names one: StartAgent, RunAction, RunPreview,
- * OpenTerminal, PackTestSource, MergeBranch, PushBranch and FileLabels. The client checks it with
- * the folder's attachment mark (FolderFacts.attachment_mark) before it uses the folder, and refuses
- * the command otherwise. A refusal names the folder as changed, with the sentence "The folder at
- * this path is not the folder that was attached." An unset target is refused.
+ * FolderTarget says which folder a command uses (issue 1718). Every command that runs or writes in
+ * a folder on the machine names one: StartAgent, RunAction, RunPreview, OpenTerminal,
+ * PackTestSource, MergeBranch, PushBranch and FileLabels. An attached folder is identified by its
+ * Git information, as the owner decided on 2026-12-06 (issue 2033): its resolved path on the
+ * machine and the repository that it holds, which is its first commit. Before the client uses an
+ * attached folder, it refuses the command with one sentence when the folder at the path is gone
+ * ("The folder at this path is gone."), is not a Git repository ("The folder at this path is not
+ * a Git repository.") or holds another repository ("The folder at this path holds another
+ * repository."): first_commit is not one of the root commits of the history that the folder's
+ * main branch reaches, or first_commit is absent and the folder has a commit. A fresh clone of the
+ * same repository at the same path is the same folder. An unset target is refused.
  *
  * @generated from message lgtm.link.v1.FolderTarget
  */
@@ -3427,20 +3432,19 @@ export declare type FolderTarget = Message<"lgtm.link.v1.FolderTarget"> & {
   kind: FolderTargetKind;
 
   /**
-   * The mark that the server stored when the folder was attached, 32 lowercase hexadecimal
-   * characters, for kind FOLDER_TARGET_KIND_ATTACHED. A folder that the server holds without a
-   * mark is named without one, and the client refuses it as a changed folder.
-   *
-   * @generated from field: optional string attachment_mark = 2;
-   */
-  attachmentMark?: string | undefined;
-
-  /**
    * The identifier of the attachment's row on the server, for an attached folder.
    *
    * @generated from field: string folder_id = 3;
    */
   folderId: string;
+
+  /**
+   * The first commit that the server stored for the attached folder, at most 128 bytes. Absent
+   * for a folder that had no commit when it was attached, and for the other kinds.
+   *
+   * @generated from field: optional string first_commit = 4;
+   */
+  firstCommit?: string | undefined;
 };
 
 /**
@@ -3448,45 +3452,6 @@ export declare type FolderTarget = Message<"lgtm.link.v1.FolderTarget"> & {
  * Use `create(FolderTargetSchema)` to create a new message.
  */
 export declare const FolderTargetSchema: GenMessage<FolderTarget>;
-
-/**
- * FindAttachedFolderRequest names a resolved path on the calling machine: absolute, clean, with
- * no link in it, at most 4096 bytes.
- *
- * @generated from message lgtm.link.v1.FindAttachedFolderRequest
- */
-export declare type FindAttachedFolderRequest = Message<"lgtm.link.v1.FindAttachedFolderRequest"> & {
-  /**
-   * @generated from field: string resolved_path = 1;
-   */
-  resolvedPath: string;
-};
-
-/**
- * Describes the message lgtm.link.v1.FindAttachedFolderRequest.
- * Use `create(FindAttachedFolderRequestSchema)` to create a new message.
- */
-export declare const FindAttachedFolderRequestSchema: GenMessage<FindAttachedFolderRequest>;
-
-/**
- * FindAttachedFolderResponse names the attached folder that the server holds at the path. It is
- * absent when the server holds none there. A folder held without a mark is named without one, and
- * the client refuses it as a changed folder.
- *
- * @generated from message lgtm.link.v1.FindAttachedFolderResponse
- */
-export declare type FindAttachedFolderResponse = Message<"lgtm.link.v1.FindAttachedFolderResponse"> & {
-  /**
-   * @generated from field: lgtm.link.v1.FolderTarget attached = 1;
-   */
-  attached?: FolderTarget | undefined;
-};
-
-/**
- * Describes the message lgtm.link.v1.FindAttachedFolderResponse.
- * Use `create(FindAttachedFolderResponseSchema)` to create a new message.
- */
-export declare const FindAttachedFolderResponseSchema: GenMessage<FindAttachedFolderResponse>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.
@@ -3984,16 +3949,14 @@ export enum FolderTargetKind {
   UNSPECIFIED = 0,
 
   /**
-   * The attached folder, which must hold FolderTarget.attachment_mark. A folder without a mark,
-   * with another mark or with an entry that holds no mark is refused, and so is a target without
-   * a mark. No folder takes a mark after it was attached.
+   * The attached folder, which must be a Git repository that holds FolderTarget.first_commit.
    *
    * @generated from enum value: FOLDER_TARGET_KIND_ATTACHED = 1;
    */
   ATTACHED = 1,
 
   /**
-   * A worktree that the client made for an agent. It has no mark of its own. As the source of a
+   * A worktree that the client made for an agent. As the source of a
    * new worktree, it must be a worktree in the client's own folder of worktrees.
    *
    * @generated from enum value: FOLDER_TARGET_KIND_WORKTREE = 3;

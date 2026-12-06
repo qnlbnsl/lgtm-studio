@@ -96,13 +96,21 @@ func TestProjectAttachmentAliases(t *testing.T) {
 	requireRepositorySaves(t, f, repository.GetId())
 
 	mark := uint64(2)
+	// A saved path is added again with its own repository's first commit and remote, and returns its
+	// existing identity. A changed origin is another repository at the path, which is refused and
+	// changes nothing (issue 2033).
+	same := repositoryOrigin{remote: new("https://EXAMPLE.test/checkout.git"), first: new("first-commit")}
 	changed := repositoryOrigin{remote: new("https://example.test/Elsewhere.git"), first: new("another-commit")}
 	for _, target := range []*string{nil, new(repository.GetId())} {
-		op, reply := applyRepositoryAdd(t, f, f.machine, streamID, &mark, target, checkout, changed)
+		op, reply := applyRepositoryAdd(t, f, f.machine, streamID, &mark, target, checkout, same)
 		if !proto.Equal(reply, firstReply) {
-			t.Fatal("Re-adding a saved path with a changed origin did not return its existing identity.")
+			t.Fatal("Re-adding a saved path with its own origin did not return its existing identity.")
 		}
 		requireOperationReply(t, op.call.run(t.Context(), f.service, op.call.key), f.row(t, op).reply)
+		refused, caller := startRepositoryAdd(t, f, f.machine, target, "~/typed  folder ")
+		applyRepositoryEvent(t, f, streamID, refused, &mark, changed.report(refused, checkout))
+		requireOperationRefusal(t, caller.Wait(t), connect.CodeFailedPrecondition, "The folder at this path holds another repository.")
+		f.requireFailure(t, refused, "other_repository", connect.CodeFailedPrecondition, "The folder at this path holds another repository.")
 	}
 	requireRepositorySaves(t, f, repository.GetId())
 
@@ -125,7 +133,7 @@ func TestProjectAttachmentAliases(t *testing.T) {
 	if firstFolder.GetId() == peerFolder.GetId() || firstFolder.GetId() == localFolder.GetId() || peerFolder.GetId() == localFolder.GetId() {
 		t.Fatal("Distinct machine and path memberships shared a folder identifier.")
 	}
-	_, current := applyRepositoryAdd(t, f, f.machine, streamID, &mark, nil, checkout, changed)
+	_, current := applyRepositoryAdd(t, f, f.machine, streamID, &mark, nil, checkout, same)
 	if !proto.Equal(current.GetRepository(), localReply.GetRepository()) || !proto.Equal(current.GetFolder(), firstFolder) {
 		t.Fatal("A fresh reuse did not return the now complete repository in the same folder order.")
 	}

@@ -106,11 +106,11 @@ func TestTerminalCallsCarryAShell(t *testing.T) {
 		t.Fatalf("an open in an unknown folder got %v", refusal)
 	}
 
-	// A shell starts only in the folder that the call names (issue 1718): a call without a target,
-	// or with a mark that the folder does not hold, is refused with the client's sentence, a mark
-	// apart from a missing folder. The workspace opens only with the workspace target, and that
-	// target opens no other folder.
-	other := strings.Repeat("0", 32)
+	// A shell starts only in the folder that the call names (issues 1718 and 2033): a call without a
+	// target, or whose attached folder is not a Git repository, is refused with the client's
+	// sentence, apart from a missing folder. The workspace opens only with the workspace target,
+	// and that target opens no other folder.
+	other := strings.Repeat("0", 40)
 	workspaceTarget := &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE}
 	for i, c := range []struct {
 		cwd      string
@@ -119,8 +119,8 @@ func TestTerminalCallsCarryAShell(t *testing.T) {
 		sentence string
 	}{
 		{workspace, nil, linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, folders.ErrNoTarget.Error()},
-		{workspace, &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &other},
-			linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED, folders.NotAttachedSentence},
+		{t.TempDir(), &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FirstCommit: &other},
+			linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED, folders.NotGitRepositorySentence},
 		{workspace, &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE},
 			linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, detailTerminalFolder},
 		{t.TempDir(), workspaceTarget, linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, detailTerminalFolder},

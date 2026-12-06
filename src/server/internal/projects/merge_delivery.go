@@ -389,7 +389,7 @@ func (s *Service) sendGitHubSync(ctx context.Context, tx *store.Tx, job dueMerge
 			OperationId: operationID, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 			Target: job.target, Branch: job.branch,
 			GithubSync:   &linkv1.GitHubMergeSync{FolderId: checkout.folderID, Commit: job.commit, Repository: owner + "/" + name},
-			FolderTarget: foldertarget.Attached(checkout.folderID, checkout.attachmentMark),
+			FolderTarget: foldertarget.Attached(checkout.folderID, checkout.firstCommit),
 		}},
 	}, folderCommandTTL)
 	if err != nil {

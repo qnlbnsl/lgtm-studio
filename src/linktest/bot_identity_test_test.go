@@ -254,6 +254,10 @@ WHERE machine_id = $1 AND repository_id = $2`, f.id, f.repositoryID).Scan(&push.
 		t.Fatal(err)
 	}
 	push.Branch, push.RemoteBranch = branch, remote
+	// The fixture writes the command as the server's queue would: it names the attached folder by
+	// its stored first commit, which the client checks before it pushes (issues 1718 and 2033).
+	push.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED,
+		FolderId: push.FolderId, FirstCommit: push.FirstCommit}
 	body, err := proto.Marshal(&linkv1.Command{Action: &linkv1.Command_PushBranch{PushBranch: &push}})
 	if err != nil {
 		t.Fatal(err)

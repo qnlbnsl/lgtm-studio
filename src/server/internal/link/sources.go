@@ -365,7 +365,7 @@ func validTestToolsFound(report *linkv1.TestToolsFound) bool {
 }
 
 func validTestJobFault(fault linkv1.TestJobFault) bool {
-	return fault >= linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED && fault <= linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED
+	return fault >= linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED && fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY
 }
 
 func validTestsListed(report *linkv1.TestsListed) bool {

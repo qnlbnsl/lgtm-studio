@@ -138,13 +138,7 @@ func TestProjectWatchExplicitRefresh(t *testing.T) {
 		// The synthetic identifier exposes watch-specific behavior in the ordinary loader.
 		repository.Id = watchRefreshReference
 		writeWatchSeed(t, f.db, func(ctx context.Context, tx *store.Tx) error {
-			if err := insertWatchRepository(ctx, tx, repository); err != nil {
-				return err
-			}
-			// The folder was attached with the mark that the report names, because a report by path
-			// alone adopts no mark (issue 1718).
-			_, err := tx.Exec(ctx, `UPDATE repository_folders SET attachment_mark = $1 WHERE resolved_path = $2`, reportAttachmentMark, path)
-			return err
+			return insertWatchRepository(ctx, tx, repository)
 		})
 		op, caller := startRepositoryAdd(t, f, f.machine, nil, path)
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

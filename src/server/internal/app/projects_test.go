@@ -280,11 +280,9 @@ func beginProjectRPC[T any](t *testing.T, call func() (*connect.Response[T], err
 
 func projectFacts(path, name, remote string) *linkv1.FolderFacts {
 	branch, commit := "work", "fixture-first-commit"
-	// A folder is attached only with the mark that its client wrote (issue 1718).
-	mark := "0123456789abcdef0123456789abcdef"
 	return &linkv1.FolderFacts{
 		ResolvedPath: path, Name: name, MainBranch: "main", CheckedOutBranch: &branch,
-		Remote: &remote, FirstCommit: &commit, AttachmentMark: &mark,
+		Remote: &remote, FirstCommit: &commit,
 	}
 }
 
@@ -1697,7 +1695,7 @@ func TestCreateRepositoryIntegratedReport(t *testing.T) {
 		command, call := beginAppRepositoryCreate(t, f, peer, machine.ID, root, name, key)
 		operation := command.GetMakeRepository().GetOperationId()
 		facts := &linkv1.FolderFacts{ResolvedPath: root + "/" + name, Name: name, MainBranch: "main",
-			CheckedOutBranch: proto.String("main"), Clean: true, AttachmentMark: proto.String("0123456789abcdef0123456789abcdef")}
+			CheckedOutBranch: proto.String("main"), Clean: true}
 		before := f.head(t)
 		peer.event(t, &linkv1.Event{Report: &linkv1.Event_FolderSeen{FolderSeen: &linkv1.FolderSeen{
 			OperationId: operation, CommandId: command.GetId(), Result: &linkv1.FolderSeen_Facts{Facts: facts},

@@ -68,12 +68,13 @@ FOR EACH ROW EXECUTE FUNCTION refuse_project_migration();`)
 			t.Errorf("Table %s has %d rows after upgrade, want zero.", table, got)
 		}
 	}
-	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 16 {
+	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 17 {
 		// Sprint 6 adds the table of folder holds as migration 3, and stage 1 the kinds of a project as 4, the plan as 7
 		// and the refused agent of a set-up as 8. Stage 2 adds the read-only folders of a project as 9 and the lead settings of sprint I as 10, and the settings
 		// of a project of sprint B as 11, the GitHub delivery of a merge review as 12, removed machine names as 13, and removed repositories as 14.
-		// Migration 15 assigns the permanent repository letters and project codes, and migration 16 adds the attachment mark of a folder.
-		t.Fatalf("The Projects ledger records version %d, want 16.", got)
+		// Migration 15 assigns the permanent repository letters and project codes, migration 16 adds the attachment mark of a folder,
+		// and migration 17 removes it again (issue 2033).
+		t.Fatalf("The Projects ledger records version %d, want 17.", got)
 	}
 	checkLegacy()
 
@@ -107,8 +108,8 @@ SELECT EXISTS (
 )`, repositoryID, folderID, machineID, operationID, commandID, []byte{1, 2, 3}) {
 		t.Fatal("Repeating the migration did not preserve the saved repository, folder and operation.")
 	}
-	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 16 {
-		t.Fatalf("The repeated migration records Projects version %d, want 16.", got)
+	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 17 {
+		t.Fatalf("The repeated migration records Projects version %d, want 17.", got)
 	}
 	if err := s.Migrate(ctx, previous...); err == nil {
 		t.Fatal("The previous manifest accepted a database with the Projects ledger entry.")

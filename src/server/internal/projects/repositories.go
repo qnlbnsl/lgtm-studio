@@ -19,9 +19,9 @@ const (
 	repositoryNotFound   attachmentRefusal = "repository_not_found"
 	folderOwnedElsewhere attachmentRefusal = "folder_owned_elsewhere"
 	repositoryMismatch   attachmentRefusal = "repository_mismatch"
-	// folderChanged refuses a saved folder whose reported attachment mark is not the stored one
-	// (issue 1718).
-	folderChanged attachmentRefusal = "folder_changed"
+	// otherRepository refuses a saved folder whose report names another repository than the one
+	// that the server holds at its path (issue 2033).
+	otherRepository attachmentRefusal = "other_repository"
 )
 
 func (refusal attachmentRefusal) Error() string { return string(refusal) }

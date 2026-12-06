@@ -681,7 +681,8 @@ export declare type PackTestSource = Message<"lgtm.link.v1.PackTestSource"> & {
 
   /**
    * The saved checkout, which is an attached folder. The client packs no source from a folder that
-   * fails the check and reports TEST_JOB_FAULT_SOURCE_UNAVAILABLE. Issue 1718.
+   * fails the check of FolderTarget, and reports TEST_JOB_FAULT_FOLDER_GONE,
+   * TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY or TEST_JOB_FAULT_OTHER_REPOSITORY. Issues 1718 and 2033.
    *
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
    */
@@ -1096,11 +1097,25 @@ export enum TestJobFault {
   OTHER = 7,
 
   /**
-   * The folder is not the folder that was attached, so no source is packed from it (issue 1718).
+   * The attached folder at the saved path is gone, so no source is packed from it (issue 2033).
    *
-   * @generated from enum value: TEST_JOB_FAULT_FOLDER_CHANGED = 8;
+   * @generated from enum value: TEST_JOB_FAULT_FOLDER_GONE = 8;
    */
-  FOLDER_CHANGED = 8,
+  FOLDER_GONE = 8,
+
+  /**
+   * The folder at the saved path is not a Git repository (issue 2033).
+   *
+   * @generated from enum value: TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY = 9;
+   */
+  NOT_A_GIT_REPOSITORY = 9,
+
+  /**
+   * The folder at the saved path holds another repository (issue 2033).
+   *
+   * @generated from enum value: TEST_JOB_FAULT_OTHER_REPOSITORY = 10;
+   */
+  OTHER_REPOSITORY = 10,
 }
 
 /**

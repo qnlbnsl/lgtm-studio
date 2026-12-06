@@ -13,7 +13,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -257,23 +256,6 @@ func (s *Service) GetPushToken(ctx context.Context, req *connect.Request[linkv1.
 	}
 	response.Header().Set("Cache-Control", "no-store")
 	return response, nil
-}
-
-// FindAttachedFolder names the attached folder that the server holds for the machine of the current
-// stream at a resolved path, so that a look or an Add compares a saved folder reached through a
-// subdirectory or another spelling with its stored mark before it returns facts or writes a mark
-// (issue 1977).
-func (s *Service) FindAttachedFolder(ctx context.Context, req *connect.Request[linkv1.FindAttachedFolderRequest]) (*connect.Response[linkv1.FindAttachedFolderResponse], error) {
-	msg := req.Msg
-	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
-		validResolvedPath(msg.GetResolvedPath()) && proto.Size(msg) <= unaryLinkLimit,
-		func(ctx context.Context, tx *store.Tx, _ *State, machineID, _ string) (*linkv1.FindAttachedFolderResponse, error) {
-			attached, err := foldertarget.AttachedAt(ctx, tx, machineID, msg.GetResolvedPath())
-			if err != nil {
-				return nil, err
-			}
-			return &linkv1.FindAttachedFolderResponse{Attached: attached}, nil
-		})
 }
 
 // PutSignIn stores a sign-in that the machine of the current stream read or renewed. Neither the

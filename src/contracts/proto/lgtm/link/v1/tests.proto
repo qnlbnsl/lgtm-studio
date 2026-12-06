@@ -226,7 +226,8 @@ message PackTestSource {
   // The branch to pack.
   string branch = 4;
   // The saved checkout, which is an attached folder. The client packs no source from a folder that
-  // fails the check and reports TEST_JOB_FAULT_SOURCE_UNAVAILABLE. Issue 1718.
+  // fails the check of FolderTarget, and reports TEST_JOB_FAULT_FOLDER_GONE,
+  // TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY or TEST_JOB_FAULT_OTHER_REPOSITORY. Issues 1718 and 2033.
   FolderTarget folder_target = 5;
 }
 
@@ -338,6 +339,10 @@ enum TestJobFault {
   TEST_JOB_FAULT_INTERRUPTED = 6;
   // No more specific fault applies.
   TEST_JOB_FAULT_OTHER = 7;
-  // The folder is not the folder that was attached, so no source is packed from it (issue 1718).
-  TEST_JOB_FAULT_FOLDER_CHANGED = 8;
+  // The attached folder at the saved path is gone, so no source is packed from it (issue 2033).
+  TEST_JOB_FAULT_FOLDER_GONE = 8;
+  // The folder at the saved path is not a Git repository (issue 2033).
+  TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY = 9;
+  // The folder at the saved path holds another repository (issue 2033).
+  TEST_JOB_FAULT_OTHER_REPOSITORY = 10;
 }

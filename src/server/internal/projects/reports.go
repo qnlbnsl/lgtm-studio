@@ -11,7 +11,6 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -26,7 +25,7 @@ func (s *Service) ApplyFolderSeen(ctx context.Context, tx *store.Tx, machineID s
 		return nil
 	}
 	var facts *webv1.FolderFacts
-	var failure, mark string
+	var failure string
 	switch result := seen.GetResult().(type) {
 	case *linkv1.FolderSeen_Facts:
 		if result == nil {
@@ -36,7 +35,6 @@ func (s *Service) ApplyFolderSeen(ctx context.Context, tx *store.Tx, machineID s
 		if facts == nil {
 			return nil
 		}
-		mark = reportedAttachmentMark(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
 		if result == nil {
 			return nil
@@ -74,24 +72,19 @@ FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &k
 	var response proto.Message
 	switch kind {
 	case "inspect":
-		// An inspection that reached a saved folder through another spelling of its path is
-		// compared with the mark that the server stored there (issue 1977).
-		saved, err := foldertarget.AttachedAt(ctx, tx, machineID, facts.GetResolvedPath())
+		// An inspection that reached a saved folder, through any spelling of its path, is compared
+		// with the repository that the server holds there (issue 2033).
+		same, err := savedFolderHolds(ctx, tx, machineID, facts)
 		if err != nil {
 			return err
 		}
-		if saved != nil && (saved.AttachmentMark == nil || saved.GetAttachmentMark() != mark) {
-			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = 'folder_changed' WHERE id = $1`, id)
+		if !same {
+			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = $2 WHERE id = $1`, id, string(otherRepository))
 			return err
 		}
 		response = &webv1.InspectFolderResponse{Facts: facts}
 	case "add":
-		if mark == "" {
-			// A folder is attached only with its mark, which every start in it names (issue 1718).
-			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = 'folder_not_marked' WHERE id = $1`, id)
-			return err
-		}
-		add, err := s.attachRepository(ctx, tx, machineID, targetID, facts, mark)
+		add, err := s.attachRepository(ctx, tx, machineID, targetID, facts, false)
 		if refusal, ok := err.(attachmentRefusal); ok {
 			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = $2 WHERE id = $1`, id, string(refusal))
 			return err
@@ -143,10 +136,6 @@ func folderReportFailure(refusal linkv1.FolderRefusal) string {
 		return "not_readable"
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE:
 		return "path_not_usable"
-	case linkv1.FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED:
-		return "folder_changed"
-	case linkv1.FolderRefusal_FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE:
-		return "git_folder_trackable"
 	default:
 		return ""
 	}
@@ -183,33 +172,65 @@ func translateFolderFacts(facts *linkv1.FolderFacts) *webv1.FolderFacts {
 	}
 }
 
-// reportedAttachmentMark returns the attachment mark of reported facts, or an empty string when
-// the facts hold none or one of another form (issue 1718).
-func reportedAttachmentMark(facts *linkv1.FolderFacts) string {
-	mark := facts.GetAttachmentMark()
-	if len(mark) != 32 || strings.Trim(mark, "0123456789abcdef") != "" {
-		return ""
+// savedFolderHolds says whether the folder that the server holds for the machine at the reported
+// resolved path holds the reported repository, and is true when it holds none there (issue 2033).
+func savedFolderHolds(ctx context.Context, tx *store.Tx, machineID string, facts *webv1.FolderFacts) (bool, error) {
+	var stored, remote *string
+	err := tx.QueryRow(ctx, `
+SELECT f.first_commit, r.remote FROM repository_folders f JOIN repositories r ON r.id = f.repository_id
+WHERE f.machine_id = $1 AND f.resolved_path = $2 ORDER BY f.id LIMIT 1`, machineID, facts.GetResolvedPath()).Scan(&stored, &remote)
+	if err == pgx.ErrNoRows {
+		return true, nil
 	}
-	return mark
+	if err != nil {
+		return false, err
+	}
+	return sameRepository(stored, remote, facts, false), nil
+}
+
+// sameRepository says whether reported facts describe the repository of a saved folder, whose
+// stored first commit is stored and whose repository's remote is remote (issue 2033). The saved
+// folder is identified by its resolved path, which the caller matched, its first commit and its
+// remote. A stored first commit must be the reported one. A folder that had no commit when it was
+// attached takes the first commit of its history. Two remotes must name the same repository; a
+// folder without a remote, or a repository without one, is identified by its first commit alone.
+// A fresh clone of the same repository at the same path is therefore the same folder.
+//
+// made is true for the report of a repository that the client made at the path. Such a report
+// describes the new folder before its first commit, and it can arrive after the owner attached that
+// folder with a commit, so its absent first commit says nothing against the stored one.
+func sameRepository(stored, remote *string, facts *webv1.FolderFacts, made bool) bool {
+	if stored != nil && facts.FirstCommit == nil && !made {
+		return false
+	}
+	if stored != nil && facts.FirstCommit != nil && *facts.FirstCommit != *stored {
+		return false
+	}
+	if remote != nil && facts.Remote != nil {
+		saved, savedValid := normalizeOrigin(*remote)
+		reported, reportedValid := normalizeOrigin(*facts.Remote)
+		return savedValid && reportedValid && saved == reported
+	}
+	return true
 }
 
 func validFolderFactText(value string) bool {
 	return value != "" && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
 }
 
-// attachRepository reuses or saves a checkout while Link holds the reporting machine lock. A new
-// folder keeps the attachment mark of this report. A saved folder keeps the mark that the server
-// stored, and a report with another mark is refused as a changed folder; a folder that is meant to
-// be replaced is removed with its repository and added again. A saved folder without a mark is
-// refused in the same way, because no folder takes a mark after it was attached (decision of
-// 2026-12-05).
-func (s *Service) attachRepository(ctx context.Context, tx *store.Tx, machineID string, targetID *string, facts *webv1.FolderFacts, mark string) (*webv1.AddRepositoryResponse, error) {
+// attachRepository reuses or saves a checkout while Link holds the reporting machine lock. A saved
+// folder is reused only when it holds the reported repository, which sameRepository decides from
+// its first commit and its remote (issue 2033); a folder at the path that holds another repository
+// is refused, and the owner attaches it again by removing its repository and adding it. A saved
+// folder that had no commit when it was attached takes the reported first commit. made is true for
+// the report of a repository that the client made, as sameRepository describes.
+func (s *Service) attachRepository(ctx context.Context, tx *store.Tx, machineID string, targetID *string, facts *webv1.FolderFacts, made bool) (*webv1.AddRepositoryResponse, error) {
 	folder := &webv1.RepositoryFolder{ClientId: machineID, ResolvedPath: facts.GetResolvedPath()}
 	var repositoryID string
-	var stored *string
+	var stored, remote *string
 	err := tx.QueryRow(ctx, `
-SELECT id, repository_id, attachment_mark FROM repository_folders
-WHERE machine_id = $1 AND resolved_path = $2`, machineID, folder.ResolvedPath).Scan(&folder.Id, &repositoryID, &stored)
+SELECT f.id, f.repository_id, f.first_commit, r.remote FROM repository_folders f JOIN repositories r ON r.id = f.repository_id
+WHERE f.machine_id = $1 AND f.resolved_path = $2`, machineID, folder.ResolvedPath).Scan(&folder.Id, &repositoryID, &stored, &remote)
 	if err != nil && err != pgx.ErrNoRows {
 		return nil, err
 	}
@@ -237,10 +258,16 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND 
 		repositoryID = *targetID
 	}
 
-	// A saved folder is added again only with the mark that the server holds. A folder held without
-	// a mark never takes one (issue 1718, decision of 2026-12-05).
-	if saved && (stored == nil || *stored != mark) {
-		return nil, folderChanged
+	if saved && !sameRepository(stored, remote, facts, made) {
+		return nil, otherRepository
+	}
+	if saved && stored == nil && facts.FirstCommit != nil {
+		// The folder had no commit when it was attached, and its history now names its repository,
+		// as the release of its lead records it.
+		if _, err := tx.Exec(ctx, `UPDATE repository_folders SET first_commit = $2 WHERE id = $1 AND first_commit IS NULL`,
+			folder.Id, *facts.FirstCommit); err != nil {
+			return nil, err
+		}
 	}
 	if !saved {
 		if targetID == nil {
@@ -254,8 +281,8 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND 
 			return nil, err
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, attachment_mark)
-VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit, mark)
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit)
+VALUES ($1, $2, $3, $4, $5)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit)
 		if err != nil {
 			return nil, err
 		}

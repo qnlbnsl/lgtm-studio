@@ -78,10 +78,10 @@ func mergeRefused(refusal linkv1.MergeRefusal) MergeResult { return MergeResult{
 // far as possible, and no report is due. ErrMergeUnknown means that a merge that the limit cut
 // off, or that failed, could not be confirmed undone.
 func MergeBranch(ctx context.Context, command *linkv1.MergeBranch, opts MergeOptions) (MergeResult, error) {
-	// The main checkout must be the attached folder (issue 1718).
+	// The main checkout must be the attached folder (issues 1718 and 2033).
 	main, reason, err := OpenAttached(ctx, command.GetResolvedPath(), command.FirstCommit, OnlyAttached(command.GetFolderTarget()))
 	if main == nil {
-		if err != nil {
+		if errors.Is(err, ErrNoTarget) {
 			return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED), nil
 		}
 		if ctx.Err() != nil {

@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -376,18 +375,6 @@ func requireStartStorage(t *testing.T, projects lgtmv1connect.ProjectServiceClie
 	}
 }
 
-// fixtureAttachmentMark returns a new attachment mark as the client writes one into the Git folder of a
-// repository that it makes: 32 lowercase hexadecimal characters from 128 random bits. The server
-// attaches a new repository only with its mark (issue 1718).
-func fixtureAttachmentMark(t *testing.T) *string {
-	t.Helper()
-	var bits [16]byte
-	if _, err := rand.Read(bits[:]); err != nil {
-		t.Fatal(err)
-	}
-	return proto.String(hex.EncodeToString(bits[:]))
-}
-
 // createProbeRepository creates a repository whose folder on the machine stays free for start probes.
 func createProbeRepository(t *testing.T, peer *revisionThreePeer, projects lgtmv1connect.ProjectServiceClient, machineID, root, name string) string {
 	t.Helper()
@@ -397,7 +384,6 @@ func createProbeRepository(t *testing.T, peer *revisionThreePeer, projects lgtmv
 		OperationId: command.GetMakeRepository().GetOperationId(), CommandId: command.GetId(),
 		Result: &linkv1.RepositoryMade_Facts{Facts: &linkv1.FolderFacts{
 			ResolvedPath: root + "/" + name, Name: name, MainBranch: "main", CheckedOutBranch: proto.String("main"), Clean: true,
-			AttachmentMark: fixtureAttachmentMark(t),
 		}},
 	}}})
 	peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.written)
@@ -733,7 +719,7 @@ func testRevisionThreeRootReplay(t *testing.T) {
 	creation := beginRepositoryCreation(t, projects, machine.ID, name, key)
 	command := awaitCreationCommand(t, peer, creation, name, "the creation command")
 	facts := &linkv1.FolderFacts{ResolvedPath: root + "/" + name, Name: name, MainBranch: "main",
-		CheckedOutBranch: proto.String("main"), Clean: true, AttachmentMark: fixtureAttachmentMark(t)}
+		CheckedOutBranch: proto.String("main"), Clean: true}
 	peer.event(t, &linkv1.Event{Report: &linkv1.Event_RepositoryMade{RepositoryMade: &linkv1.RepositoryMade{
 		OperationId: command.GetMakeRepository().GetOperationId(), CommandId: command.GetId(),
 		Result: &linkv1.RepositoryMade_Facts{Facts: facts},
@@ -1140,7 +1126,6 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 			OperationId: command.GetMakeRepository().GetOperationId(), CommandId: command.GetId(),
 			Result: &linkv1.RepositoryMade_Facts{Facts: &linkv1.FolderFacts{
 				ResolvedPath: root + "/" + name, Name: name, MainBranch: "main", CheckedOutBranch: proto.String("main"), Clean: true,
-				AttachmentMark: fixtureAttachmentMark(t),
 			}},
 		}}})
 		peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.written)

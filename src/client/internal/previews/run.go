@@ -203,8 +203,7 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	dir := request.GetCheckoutPath()
-	// The preview starts only in the folder that the command names (issue 1718). A mark that the
-	// check takes for a folder held without one is accepted by the server first.
+	// The preview starts only in the folder that the command names (issues 1718 and 2033).
 	if err := folders.CheckTarget(r.ctx, dir, request.GetFolderTarget()); err != nil {
 		return fail(err.Error())
 	}

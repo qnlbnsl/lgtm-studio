@@ -28,12 +28,13 @@ func TestSprintFiveProjectSchema(t *testing.T) {
 				t.Fatalf("Projects manifest application %d failed.", run)
 			}
 			if version := storetest.Scalar[int](t, observer,
-				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 16 {
+				"SELECT version FROM schema_migrations WHERE part = 'projects'"); version != 17 {
 				// Sprint 6 adds the table of folder holds as migration 3, stage 1 the kinds of a project as 4 and the plan as 7,
 				// stage 2 the read-only folders of a project as 9 and the lead settings of sprint I as 10, and the
 				// settings of a project of sprint B as 11, the GitHub delivery of a merge review as 12, removed machine names as 13, and removed repositories as 14.
-				// Migration 15 assigns the permanent repository letters and project codes, and migration 16 adds the attachment mark of a folder.
-				t.Errorf("Projects manifest application %d recorded version %d, want 16.", run, version)
+				// Migration 15 assigns the permanent repository letters and project codes, migration 16 adds the attachment mark of a
+				// folder, and migration 17 removes it again (issue 2033).
+				t.Errorf("Projects manifest application %d recorded version %d, want 17.", run, version)
 			}
 			if !storetest.Scalar[bool](t, observer, "SELECT to_regclass('projects') IS NOT NULL") {
 				t.Errorf("Projects manifest application %d left the projects table absent.", run)
@@ -297,9 +298,15 @@ func testSprintFiveAttachmentEvidence(t *testing.T) {
 		folders = append(folders, added.GetFolder())
 		projection = added.GetRepository()
 	}
-	for _, folder := range []*webv1.RepositoryFolder{first.GetFolder(), folders[2]} {
+	// The saved path is added again with its own first commit, and the folder that had no commit when
+	// it was attached takes the first commit of the later report (issue 2033).
+	for _, again := range []struct {
+		folder *webv1.RepositoryFolder
+		first  *string
+	}{{first.GetFolder(), origin.first}, {folders[2], new("later-observation")}} {
+		folder := again.folder
 		_, reused := applyRepositoryAdd(t, f, f.machine, streamID, &mark, target, folder.GetResolvedPath(),
-			repositoryOrigin{remote: origin.remote, first: new("later-observation")})
+			repositoryOrigin{remote: origin.remote, first: again.first})
 		if !proto.Equal(reused.GetFolder(), folder) || !proto.Equal(reused.GetRepository(), projection) {
 			t.Fatal("Attaching the saved path again changed its folder identity or repository projection.")
 		}
@@ -310,7 +317,7 @@ func testSprintFiveAttachmentEvidence(t *testing.T) {
 	requireRepositoryMetadata(t, projection, baseline)
 
 	requireSprintFiveColumns(t, f.observer, "repository_folders", "first_commit")
-	for i, want := range []*string{origin.first, new("different-observation"), nil} {
+	for i, want := range []*string{origin.first, new("different-observation"), new("later-observation")} {
 		if !repositoryObserve[bool](t, f,
 			"SELECT first_commit IS NOT DISTINCT FROM $2::text FROM repository_folders WHERE id = $1", folders[i].GetId(), want) {
 			t.Errorf("Checkout %d did not retain its own optional first-commit evidence.", i+1)

@@ -100,9 +100,6 @@ const (
 	// LinkServiceGetTestSourceProcedure is the fully-qualified name of the LinkService's GetTestSource
 	// RPC.
 	LinkServiceGetTestSourceProcedure = "/lgtm.link.v1.LinkService/GetTestSource"
-	// LinkServiceFindAttachedFolderProcedure is the fully-qualified name of the LinkService's
-	// FindAttachedFolder RPC.
-	LinkServiceFindAttachedFolderProcedure = "/lgtm.link.v1.LinkService/FindAttachedFolder"
 )
 
 // LinkServiceClient is a client for the lgtm.link.v1.LinkService service.
@@ -313,11 +310,6 @@ type LinkServiceClient interface {
 	// GetTestSource returns the packed source of a job, header first, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions.
 	GetTestSource(context.Context, *connect.Request[v1.GetTestSourceRequest]) (*connect.ServerStreamForClient[v1.GetTestSourceResponse], error)
-	// FindAttachedFolder names the folder that the server holds attached for this machine at a
-	// resolved path, under the rules of GetSignIn (issue 1977). A look or an Add calls it with the
-	// root of the checkout that it resolved, before it returns facts or writes a mark, so a saved
-	// folder reached through a subdirectory or another spelling is compared with its stored mark.
-	FindAttachedFolder(context.Context, *connect.Request[v1.FindAttachedFolderRequest]) (*connect.Response[v1.FindAttachedFolderResponse], error)
 }
 
 // NewLinkServiceClient constructs a client for the lgtm.link.v1.LinkService service. By default, it
@@ -415,12 +407,6 @@ func NewLinkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(linkServiceMethods.ByName("GetTestSource")),
 			connect.WithClientOptions(opts...),
 		),
-		findAttachedFolder: connect.NewClient[v1.FindAttachedFolderRequest, v1.FindAttachedFolderResponse](
-			httpClient,
-			baseURL+LinkServiceFindAttachedFolderProcedure,
-			connect.WithSchema(linkServiceMethods.ByName("FindAttachedFolder")),
-			connect.WithClientOptions(opts...),
-		),
 	}
 }
 
@@ -440,7 +426,6 @@ type linkServiceClient struct {
 	hasTestSource        *connect.Client[v1.HasTestSourceRequest, v1.HasTestSourceResponse]
 	putTestSource        *connect.Client[v1.PutTestSourceRequest, v1.PutTestSourceResponse]
 	getTestSource        *connect.Client[v1.GetTestSourceRequest, v1.GetTestSourceResponse]
-	findAttachedFolder   *connect.Client[v1.FindAttachedFolderRequest, v1.FindAttachedFolderResponse]
 }
 
 // Join calls lgtm.link.v1.LinkService.Join.
@@ -511,11 +496,6 @@ func (c *linkServiceClient) PutTestSource(ctx context.Context) *connect.ClientSt
 // GetTestSource calls lgtm.link.v1.LinkService.GetTestSource.
 func (c *linkServiceClient) GetTestSource(ctx context.Context, req *connect.Request[v1.GetTestSourceRequest]) (*connect.ServerStreamForClient[v1.GetTestSourceResponse], error) {
 	return c.getTestSource.CallServerStream(ctx, req)
-}
-
-// FindAttachedFolder calls lgtm.link.v1.LinkService.FindAttachedFolder.
-func (c *linkServiceClient) FindAttachedFolder(ctx context.Context, req *connect.Request[v1.FindAttachedFolderRequest]) (*connect.Response[v1.FindAttachedFolderResponse], error) {
-	return c.findAttachedFolder.CallUnary(ctx, req)
 }
 
 // LinkServiceHandler is an implementation of the lgtm.link.v1.LinkService service.
@@ -726,11 +706,6 @@ type LinkServiceHandler interface {
 	// GetTestSource returns the packed source of a job, header first, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions.
 	GetTestSource(context.Context, *connect.Request[v1.GetTestSourceRequest], *connect.ServerStream[v1.GetTestSourceResponse]) error
-	// FindAttachedFolder names the folder that the server holds attached for this machine at a
-	// resolved path, under the rules of GetSignIn (issue 1977). A look or an Add calls it with the
-	// root of the checkout that it resolved, before it returns facts or writes a mark, so a saved
-	// folder reached through a subdirectory or another spelling is compared with its stored mark.
-	FindAttachedFolder(context.Context, *connect.Request[v1.FindAttachedFolderRequest]) (*connect.Response[v1.FindAttachedFolderResponse], error)
 }
 
 // NewLinkServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -824,12 +799,6 @@ func NewLinkServiceHandler(svc LinkServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(linkServiceMethods.ByName("GetTestSource")),
 		connect.WithHandlerOptions(opts...),
 	)
-	linkServiceFindAttachedFolderHandler := connect.NewUnaryHandler(
-		LinkServiceFindAttachedFolderProcedure,
-		svc.FindAttachedFolder,
-		connect.WithSchema(linkServiceMethods.ByName("FindAttachedFolder")),
-		connect.WithHandlerOptions(opts...),
-	)
 	return "/lgtm.link.v1.LinkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case LinkServiceJoinProcedure:
@@ -860,8 +829,6 @@ func NewLinkServiceHandler(svc LinkServiceHandler, opts ...connect.HandlerOption
 			linkServicePutTestSourceHandler.ServeHTTP(w, r)
 		case LinkServiceGetTestSourceProcedure:
 			linkServiceGetTestSourceHandler.ServeHTTP(w, r)
-		case LinkServiceFindAttachedFolderProcedure:
-			linkServiceFindAttachedFolderHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -925,8 +892,4 @@ func (UnimplementedLinkServiceHandler) PutTestSource(context.Context, *connect.C
 
 func (UnimplementedLinkServiceHandler) GetTestSource(context.Context, *connect.Request[v1.GetTestSourceRequest], *connect.ServerStream[v1.GetTestSourceResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetTestSource is not implemented"))
-}
-
-func (UnimplementedLinkServiceHandler) FindAttachedFolder(context.Context, *connect.Request[v1.FindAttachedFolderRequest]) (*connect.Response[v1.FindAttachedFolderResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.FindAttachedFolder is not implemented"))
 }
