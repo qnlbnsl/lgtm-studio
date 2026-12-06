@@ -3,9 +3,11 @@ package main
 // The stand-in's part of the paired checks of a change of run mode (item X4 of the interactive
 // parity design of 2026-12-04).
 //
-// A prompt of the interactive program may hold two requests:
+// A prompt of the interactive program may hold these requests:
 //   - "call <tool> <arguments>" calls a tool of LGTM Studio's server with the JSON arguments and
-//     appends the answer to native-calls-<session>.jsonl beside the program.
+//     appends the answer to native-calls-<session>.jsonl beside the program. A prompt may hold
+//     several calls, each ended by a semicolon or by the end of the prompt, and the program makes
+//     them in order.
 //   - "hold <name>" keeps the turn open, with no Stop hook, until a file of that name appears beside
 //     the program, so that a check sees the program at work.
 //   - "slow-hook" draws the idle editor and runs the prompt hook two seconds late, as a program whose
@@ -26,7 +28,7 @@ import (
 )
 
 var (
-	nativeModeCall = regexp.MustCompile(`call ([a-z_]+) (\{.*\})`)
+	nativeModeCall = regexp.MustCompile(`call ([a-z_]+) (\{.*?\})\s*(?:;|$)`)
 	nativeModeHold = regexp.MustCompile(`hold ([a-z0-9-]+)`)
 	nativeModeDrop = regexp.MustCompile(`drop-once ([a-z0-9-]+)`)
 	nativeModeSlow = regexp.MustCompile(`slow-hook`)
@@ -61,7 +63,10 @@ type nativeModeAnswer struct {
 
 // nativeModeTurn runs the requests of one prompt before the program answers it.
 func nativeModeTurn(dir, session string, client *mcpClient, text string) {
-	if found := nativeModeCall.FindStringSubmatch(text); found != nil && client != nil {
+	for _, found := range nativeModeCall.FindAllStringSubmatch(text, -1) {
+		if client == nil {
+			break
+		}
 		answer := nativeModeAnswer{Tool: found[1], IsError: true, Text: "The call failed."}
 		var arguments map[string]any
 		if json.Unmarshal([]byte(found[2]), &arguments) == nil {
