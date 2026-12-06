@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,8 +16,6 @@ const worktreeRefused = linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_RE
 
 type worktreeFixture struct {
 	git, lead, workspace, first, head string
-	// mark is the attachment mark of the lead's checkout (issue 1718).
-	mark string
 }
 
 func newWorktreeFixture(t *testing.T) worktreeFixture {
@@ -38,23 +37,27 @@ func newWorktreeFixture(t *testing.T) worktreeFixture {
 	f.first = f.run(t, f.lead, "rev-parse", "HEAD")
 	f.commit(t, "second")
 	f.head = f.run(t, f.lead, "rev-parse", "HEAD")
-	f.mark = attachForTest(t, f.lead)
 	return f
 }
 
-// attachForTest writes the attachment mark of the checkout at dir as an Add does, and returns it.
-func attachForTest(t *testing.T, dir string) string {
+// rootCommitForTest returns the first commit that the server stores for the checkout at dir when
+// it is attached, or nil for a checkout without a commit (issue 2033).
+func rootCommitForTest(t *testing.T, dir string) *string {
 	t.Helper()
-	facts, refusal := folders.Inspect(t.Context(), dir, "", folders.Look{Attach: true})
-	if !folders.ValidAttachmentMark(facts.GetAttachmentMark()) {
-		t.Fatalf("the Add of the checkout wrote no mark (refusal %s)", refusal)
+	facts, refusal := folders.Inspect(t.Context(), dir, "")
+	if facts == nil {
+		t.Fatalf("the inspection of the checkout was refused with %s", refusal)
 	}
-	return facts.GetAttachmentMark()
+	return facts.FirstCommit
 }
 
-// attachedTarget names the attached folder with mark.
-func attachedTarget(mark string) *linkv1.FolderTarget {
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &mark}
+// attachedTarget names the attached folder whose stored root is first, or which has none for nil.
+func attachedTarget(first *string) *linkv1.FolderTarget {
+	target := &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED}
+	if first != nil {
+		target.RootCommits = []string{*first}
+	}
+	return target
 }
 
 func (f worktreeFixture) run(t *testing.T, dir string, args ...string) string {
@@ -82,12 +85,12 @@ func (f worktreeFixture) commit(t *testing.T, message string) {
 func (f worktreeFixture) request(branch string) *linkv1.StartAgent {
 	first := f.first
 	return &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: f.lead, FirstCommit: &first, WorktreeBranch: &branch,
-		FolderTarget: attachedTarget(f.mark)}
+		FolderTarget: attachedTarget(&first)}
 }
 
 func (f worktreeFixture) openLead(t *testing.T) *folders.Reserved {
 	t.Helper()
-	lead, reason := folders.OpenReserved(t.Context(), f.lead, &f.first)
+	lead, reason, _ := folders.OpenAttached(t.Context(), f.lead, attachedTarget(&f.first))
 	if lead == nil {
 		t.Fatalf("open the lead's checkout, reason %d", reason)
 	}
@@ -208,7 +211,7 @@ func TestSprint7WorktreeLeadChecks(t *testing.T) {
 	f := newWorktreeFixture(t)
 	request := f.request("topic")
 	other := "0000000000000000000000000000000000000000"
-	request.FirstCommit = &other
+	request.FirstCommit, request.FolderTarget = &other, attachedTarget(&other)
 	if _, reason := openWorktree(t.Context(), f.workspace, "worker-1", request); reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED {
 		t.Fatalf("a lead's checkout with another first commit must fail as changed, reason %d", reason)
 	}
@@ -262,4 +265,36 @@ func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
 		}
 		t.Fatalf("a worktree target outside the folder of worktrees gave %s with %v, want FOLDER_CHANGED", reason, err)
 	}
+}
+
+// TestAWorktreeStartTakesTheWholeSetOfRoots is the review's scenario of issue 2033: the saved set
+// holds a root A that sorts first and the checkout's root B, and the checkout holds only B. Both
+// sides of the worktree's creation compare the whole set, and the start carries the roots observed
+// in the source.
+func TestAWorktreeStartTakesTheWholeSetOfRoots(t *testing.T) {
+	f := newWorktreeFixture(t)
+	other := strings.Repeat("0", 40)
+	request := f.request("topic")
+	request.FirstCommit = &other
+	request.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED,
+		RootCommits: []string{other, f.first}}
+	lead, reason, err := openAttachedWorktree(t.Context(), f.workspace, "lead-1", request)
+	if lead == nil {
+		t.Fatalf("the start of a worktree was refused with %s and %v", reason, err)
+	}
+	leadPath := lead.Path
+	_ = lead.Dir.Close()
+	if !slices.Equal(lead.Roots, []string{f.first}) {
+		t.Fatalf("the start carries the roots %v, want the source's %v", lead.Roots, f.first)
+	}
+
+	branch := "worker/one"
+	worker, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-1", &linkv1.StartAgent{
+		AgentId: "worker-1", ResolvedPath: leadPath, FirstCommit: &other, WorktreeBranch: &branch,
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE, RootCommits: []string{other, f.first}},
+	})
+	if worker == nil {
+		t.Fatalf("the worker's start from the lead's worktree was refused with %s and %v", reason, err)
+	}
+	_ = worker.Dir.Close()
 }

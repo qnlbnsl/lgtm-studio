@@ -352,6 +352,10 @@ func mergeRefusalPhrase(reason webv1.MergeRefusalReason) string {
 		return "the main checkout is absent"
 	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_CHANGED:
 		return "the main checkout failed its checks"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY:
+		return "the main checkout is not a Git repository"
+	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_OTHER_REPOSITORY:
+		return "the main checkout holds another repository"
 	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_TARGET_MISSING:
 		return "the target branch does not exist"
 	case webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_BRANCH_MISSING:

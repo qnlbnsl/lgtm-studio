@@ -94,22 +94,20 @@ func (s *Service) SetMergeNotices(notices MergeNotices) {
 type mainCheckout struct {
 	folderID, machineID, path string
 	firstCommit               *string
+	roots                     []string
 	baseBranch, remote        string
-	// attachmentMark is the folder's mark, nil for a folder attached before the mark (issue 1718).
-	attachmentMark *string
 }
 
 // readMainCheckout finds the main checkout of a repository with an agent that is not archived.
 func readMainCheckout(ctx context.Context, q machines.Querier, repositoryID string) (mainCheckout, bool, error) {
 	var checkout mainCheckout
 	err := q.QueryRow(ctx, `
-SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, r.main_branch, coalesce(r.remote, ''), f.attachment_mark
+SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, f.root_commits, r.main_branch, coalesce(r.remote, '')
 FROM projects p
 JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
 JOIN repositories r ON r.id = p.repository_id
 WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, repositoryID).
-		Scan(&checkout.folderID, &checkout.machineID, &checkout.path, &checkout.firstCommit, &checkout.baseBranch, &checkout.remote,
-			&checkout.attachmentMark)
+		Scan(&checkout.folderID, &checkout.machineID, &checkout.path, &checkout.firstCommit, &checkout.roots, &checkout.baseBranch, &checkout.remote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mainCheckout{}, false, nil
 	}
@@ -316,7 +314,7 @@ func (s *Service) sendMerge(ctx context.Context, tx *store.Tx, projectID string,
 	command := &linkv1.Command{Action: &linkv1.Command_MergeBranch{MergeBranch: &linkv1.MergeBranch{
 		OperationId: operationID, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 		Target: project.mergeTarget, Branch: *project.branch, Message: deref(message),
-		RemoveCredits: git.RemoveCredits, Identity: git.Identity, FolderTarget: foldertarget.Attached(checkout.folderID, checkout.attachmentMark),
+		RemoveCredits: git.RemoveCredits, Identity: git.Identity, FolderTarget: foldertarget.Attached(checkout.folderID, checkout.roots),
 	}}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, command, folderCommandTTL)
 	if err != nil {
@@ -539,12 +537,12 @@ func (s *Service) ApplyBranchMerged(ctx context.Context, tx *store.Tx, machineID
 		}
 		done = result.Merged
 	case *linkv1.BranchMerged_Refusal:
-		if result == nil || result.Refusal <= linkv1.MergeRefusal_MERGE_REFUSAL_UNSPECIFIED ||
-			result.Refusal > linkv1.MergeRefusal_MERGE_REFUSAL_FAILED {
+		if result == nil {
 			return nil
 		}
-		// The reasons of the client keep their numbers in the public enum.
-		reason = webv1.MergeRefusalReason(result.Refusal)
+		if reason = mergeRefusalReason(result.Refusal); reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_UNSPECIFIED {
+			return nil
+		}
 	default:
 		return nil
 	}
@@ -596,6 +594,22 @@ WHERE project_id = $1`, id, commit, localMerged); err != nil {
 		return err
 	}
 	return s.noticeMerge(ctx, tx, id, MergeMerged)
+}
+
+// mergeRefusalReason translates the client's refusal of a merge into the public reason, or returns
+// UNSPECIFIED for a refusal that the client does not send. The reasons 1 to 9 keep their numbers,
+// and the faults of the rule of identity of issue 2033 follow the server's own reasons.
+func mergeRefusalReason(refusal linkv1.MergeRefusal) webv1.MergeRefusalReason {
+	switch {
+	case refusal == linkv1.MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY:
+		return webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY
+	case refusal == linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY:
+		return webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_OTHER_REPOSITORY
+	case refusal >= linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING && refusal <= linkv1.MergeRefusal_MERGE_REFUSAL_FAILED:
+		return webv1.MergeRefusalReason(refusal)
+	default:
+		return webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_UNSPECIFIED
+	}
 }
 
 // settleMerge refuses a running merge whose command ended without a report.

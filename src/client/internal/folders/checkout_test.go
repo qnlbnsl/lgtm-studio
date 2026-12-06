@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -93,6 +94,17 @@ func (f checkoutFixture) commit(t *testing.T, root, message string) string {
 	t.Helper()
 	f.gitCommand(t, root, "commit", "--quiet", "--allow-empty", "-m", message)
 	return f.gitCommand(t, root, "rev-parse", "HEAD")
+}
+
+// leastRoot returns the least root commit that all local references and HEAD of the checkout at
+// root reach, which the facts report as its first commit (review 2 of issue 2033).
+func (f checkoutFixture) leastRoot(t *testing.T, root string) string {
+	t.Helper()
+	roots := strings.Fields(f.gitCommand(t, root, "rev-list", "--max-parents=0", "--all"))
+	if len(roots) == 0 {
+		t.Fatal("the fixture has no root commit")
+	}
+	return slices.Min(roots)
 }
 
 func makeCheckoutDir(t *testing.T, path string) {
@@ -189,18 +201,18 @@ func TestInspectFolderMetadata(t *testing.T) {
 		f.gitCommand(t, root, "checkout", "--quiet", "topic")
 		f.gitCommand(t, root, "branch", "-D", "temporary")
 		_, facts := checkoutMetadata(t, root, f.home, root)
-		checkoutBranches(t, facts, "main", "topic", remote)
+		checkoutBranches(t, facts, "main", "topic", f.leastRoot(t, root))
 	})
 
 	t.Run("remote head without its tracking ref", func(t *testing.T) {
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
-		main := f.commit(t, root, "selected local root")
+		f.commit(t, root, "selected local root")
 		f.gitCommand(t, root, "checkout", "--quiet", "--orphan", "topic")
 		f.commit(t, root, "checked-out root")
 		f.gitCommand(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 		_, facts := checkoutMetadata(t, root, f.home, root)
-		checkoutBranches(t, facts, "main", "topic", main)
+		checkoutBranches(t, facts, "main", "topic", f.leastRoot(t, root))
 	})
 
 	t.Run("local branch and detached fallback", func(t *testing.T) {

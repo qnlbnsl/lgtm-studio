@@ -32,6 +32,9 @@ const (
 	syncDone    = "The local base checkout was fast-forwarded."
 	syncLeft    = "The local base checkout was left alone because it is dirty, on another branch, or cannot fast-forward."
 	syncFailed  = "GitHub merged the pull request. The local base checkout could not be updated. Refresh it before continuing."
+	// syncRefusedFolder begins the sentence of a sync that the rule of identity refused, which ends
+	// with the sentence of the folder's fault (issue 2033).
+	syncRefusedFolder = "GitHub merged the pull request. The local base checkout was not updated. "
 )
 
 var (
@@ -389,7 +392,7 @@ func (s *Service) sendGitHubSync(ctx context.Context, tx *store.Tx, job dueMerge
 			OperationId: operationID, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 			Target: job.target, Branch: job.branch,
 			GithubSync:   &linkv1.GitHubMergeSync{FolderId: checkout.folderID, Commit: job.commit, Repository: owner + "/" + name},
-			FolderTarget: foldertarget.Attached(checkout.folderID, checkout.attachmentMark),
+			FolderTarget: foldertarget.Attached(checkout.folderID, checkout.roots),
 		}},
 	}, folderCommandTTL)
 	if err != nil {
@@ -438,6 +441,12 @@ func syncSentence(report *linkv1.MergeDone, reason webv1.MergeRefusalReason, com
 		reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_TARGET_BUSY,
 		reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_CONFLICT:
 		return syncLeft
+	case reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_MISSING:
+		return syncRefusedFolder + foldertarget.FolderGoneSentence
+	case reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY:
+		return syncRefusedFolder + foldertarget.NotGitRepositorySentence
+	case reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_OTHER_REPOSITORY:
+		return syncRefusedFolder + foldertarget.OtherRepositorySentence
 	default:
 		return syncFailed
 	}

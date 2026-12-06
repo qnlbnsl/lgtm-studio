@@ -278,11 +278,12 @@ SELECT folder_id, repository_id, new_agents_machine_id FROM projects WHERE id = 
 		checkoutID = &projectFolder
 	}
 	var folderID, resolvedPath string
-	var firstCommit, attachmentMark *string
+	var firstCommit *string
+	var roots []string
 	err = tx.QueryRow(ctx, `
-SELECT id, resolved_path, first_commit, attachment_mark FROM repository_folders
+SELECT id, resolved_path, first_commit, root_commits FROM repository_folders
 WHERE repository_id = $1 AND machine_id = $2 AND ($3::text IS NULL OR id = $3)
-ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &resolvedPath, &firstCommit, &attachmentMark)
+ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &resolvedPath, &firstCommit, &roots)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StartedWorker{}, errWorkerPlacementFolder
 	}
@@ -368,14 +369,14 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	// new branch then starts from the lead's commit, and a worker in the lead's checkout shares the
 	// lead's worktree.
 	leadInWorktree := onLeadMachine && lead.branch != nil
-	folderTarget := foldertarget.Attached(folderID, attachmentMark)
+	folderTarget := foldertarget.Attached(folderID, roots)
 	if leadInWorktree {
 		if lead.worktree == nil {
 			return StartedWorker{}, errWorkerLeadWorktree
 		}
 		resolvedPath = *lead.worktree
 		// The lead's worktree is not the attached folder, so the start names a worktree (issue 1718).
-		folderTarget = foldertarget.Worktree()
+		folderTarget = foldertarget.Worktree(roots)
 	}
 	var sameRole int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agents WHERE project_id = $1 AND role = $2",
@@ -1150,20 +1151,21 @@ type resumedFolder struct {
 func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machineID string, start *linkv1.StartAgent) (resumedFolder, error) {
 	var folder resumedFolder
 	var role string
-	var startedBy, task, branch, worktree, leadBranch, leadWorktree, mergeTarget, attachmentMark *string
+	var startedBy, task, branch, worktree, leadBranch, leadWorktree, mergeTarget *string
+	var roots []string
 	if err := tx.QueryRow(ctx, `
-SELECT f.id, f.resolved_path, f.first_commit, f.attachment_mark, p.goal, coalesce(p.kind = 'repository', false), p.merge_target,
+SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), p.merge_target,
        a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, l.branch, l.worktree_path
 FROM agents a
 JOIN projects p ON p.id = a.project_id
 JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
 LEFT JOIN agents l ON l.id = a.started_by_agent_id AND a.role <> 'lead'
 WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
-		&folder.id, &start.ResolvedPath, &start.FirstCommit, &attachmentMark, &folder.goal, &folder.repository, &mergeTarget,
+		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &mergeTarget,
 		&role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
 		return resumedFolder{}, err
 	}
-	start.FolderTarget = foldertarget.Attached(folder.id, attachmentMark)
+	start.FolderTarget = foldertarget.Attached(folder.id, roots)
 	// A team lead resumes with the tools of a lead in its own worktree, and with its task as goal.
 	folder.worker = role != "lead" && role != roleTeamLead
 	folder.repository = folder.repository && role == "lead"
@@ -1176,7 +1178,7 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 	if branch != nil {
 		if worktree != nil {
 			// An agent's own worktree is not the attached folder (issue 1718).
-			start.ResolvedPath, start.FolderTarget = *worktree, foldertarget.Worktree()
+			start.ResolvedPath, start.FolderTarget = *worktree, foldertarget.Worktree(roots)
 			return folder, nil
 		}
 		held, err := workerBranchHeld(ctx, tx, folder.id, *branch, agentID)
@@ -1200,7 +1202,7 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 			if leadWorktree == nil {
 				return resumedFolder{}, errResumeLeadWorktree
 			}
-			start.ResolvedPath, start.FolderTarget = *leadWorktree, foldertarget.Worktree()
+			start.ResolvedPath, start.FolderTarget = *leadWorktree, foldertarget.Worktree(roots)
 			return folder, nil
 		}
 	}

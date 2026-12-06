@@ -15,6 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -109,8 +110,8 @@ func (s *Service) startBranchLog(ctx context.Context, tx *store.Tx, key, reposit
 		return nil, err
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_ReadBranchLog{ReadBranchLog: &linkv1.ReadBranchLog{
-		OperationId: id, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
-		Branch: checkout.baseBranch, Limit: baseBranchCommits,
+		OperationId: id, ResolvedPath: checkout.path, Branch: checkout.baseBranch, Limit: baseBranchCommits,
+		FolderTarget: foldertarget.Attached(checkout.folderID, checkout.roots),
 	}}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, command, folderCommandTTL)
 	if err != nil {

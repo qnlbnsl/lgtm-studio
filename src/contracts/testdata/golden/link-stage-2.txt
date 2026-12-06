@@ -106,7 +106,6 @@ rpc lgtm.link.v1.LinkService.GetStartSecrets lgtm.link.v1.GetStartSecretsRequest
 rpc lgtm.link.v1.LinkService.HasTestSource lgtm.link.v1.HasTestSourceRequest lgtm.link.v1.HasTestSourceResponse
 rpc lgtm.link.v1.LinkService.PutTestSource stream lgtm.link.v1.PutTestSourceRequest lgtm.link.v1.PutTestSourceResponse
 rpc lgtm.link.v1.LinkService.GetTestSource lgtm.link.v1.GetTestSourceRequest stream lgtm.link.v1.GetTestSourceResponse
-rpc lgtm.link.v1.LinkService.FindAttachedFolder lgtm.link.v1.FindAttachedFolderRequest lgtm.link.v1.FindAttachedFolderResponse
 message lgtm.link.v1.RecordMocksRequest
   1 commit string
   2 screens lgtm.link.v1.MockScreenRecord repeated
@@ -259,6 +258,7 @@ message lgtm.link.v1.GetSignInResponse
   3 session_document bytes oneof=material
   4 api_key string oneof=material
   6 platform lgtm.link.v1.PlatformSecret oneof=material
+  reserved 5-5
 message lgtm.link.v1.PlatformSecret
   1 platform string
   2 variables lgtm.link.v1.SecretVariable repeated
@@ -591,17 +591,17 @@ message lgtm.link.v1.OpenTerminal
   5 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.FolderTarget
   1 kind lgtm.link.v1.FolderTargetKind
-  2 attachment_mark string optional
   3 folder_id string
+  4 root_commits string repeated
+  reserved 2-2
+  reserved attachment_mark
 enum lgtm.link.v1.FolderTargetKind
   0 FOLDER_TARGET_KIND_UNSPECIFIED
   1 FOLDER_TARGET_KIND_ATTACHED
   3 FOLDER_TARGET_KIND_WORKTREE
   4 FOLDER_TARGET_KIND_WORKSPACE
-message lgtm.link.v1.FindAttachedFolderRequest
-  1 resolved_path string
-message lgtm.link.v1.FindAttachedFolderResponse
-  1 attached lgtm.link.v1.FolderTarget
+  reserved 2-2
+  reserved FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK
 message lgtm.link.v1.AttachTerminal
   1 terminal_id string
   2 offset uint64
@@ -643,6 +643,7 @@ message lgtm.link.v1.DispatchInput
   3 required bool
   4 default_value google.protobuf.Value
   5 options string repeated
+  6 description string
 message lgtm.link.v1.ActionJob
   1 id string
   2 name string
@@ -696,7 +697,9 @@ message lgtm.link.v1.ResolvedObjects
   1 objects string repeated
 message lgtm.link.v1.StatFile
   1 path string
+  2 commit string optional
 message lgtm.link.v1.ListArchive
+  1 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.ListArchiveReply
   1 files lgtm.link.v1.ArchivedFile repeated
 message lgtm.link.v1.ArchivedFile
@@ -705,6 +708,7 @@ message lgtm.link.v1.ArchivedFile
   3 changed_at google.protobuf.Timestamp
 message lgtm.link.v1.RestoreArchived
   1 path string
+  2 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.ReadOwnSettings
   1 harness string
 message lgtm.link.v1.OwnSettings
@@ -772,12 +776,14 @@ message lgtm.link.v1.RunAction
   7 event_payload bytes
   8 folder_id string
   9 attempt uint32
+  10 repository string
   11 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.CancelActionRun
   1 run_id string
 message lgtm.link.v1.RunActionRequest
   1 path string
   2 commit string
+  3 inputs lgtm.link.v1.RunActionRequest.InputsEntry
 message lgtm.link.v1.RunActionResult
   1 run_id string
 message lgtm.link.v1.ReadActionRunRequest
@@ -1004,6 +1010,11 @@ enum lgtm.link.v1.TestJobFault
   5 TEST_JOB_FAULT_STOPPED
   6 TEST_JOB_FAULT_INTERRUPTED
   7 TEST_JOB_FAULT_OTHER
+  9 TEST_JOB_FAULT_FOLDER_GONE
+  10 TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY
+  11 TEST_JOB_FAULT_OTHER_REPOSITORY
+  reserved 8-8
+  reserved TEST_JOB_FAULT_FOLDER_CHANGED
 message lgtm.link.v1.AskOwnerRequest
   1 question string
   2 header string

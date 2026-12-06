@@ -67,22 +67,22 @@ func (p *Part) queueOwnerRun(ctx context.Context, tx *store.Tx, repositoryID str
 		return nil, err
 	}
 	var machineID, folderID string
-	var attachmentMark *string
+	var roots []string
 	pack := &linkv1.PackTestSource{}
 	err := tx.QueryRow(ctx, `
-SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, f.attachment_mark, r.main_branch
+SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, f.root_commits, r.main_branch
 FROM projects p JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
 JOIN repositories r ON r.id = p.repository_id
 WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, repositoryID).
-		Scan(&folderID, &machineID, &pack.ResolvedPath, &pack.FirstCommit, &attachmentMark, &pack.Branch)
+		Scan(&folderID, &machineID, &pack.ResolvedPath, &pack.FirstCommit, &roots, &pack.Branch)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errMainCheckoutOffline
 	}
 	if err != nil {
 		return nil, err
 	}
-	// The source comes only from the attached folder (issue 1718).
-	pack.FolderTarget = foldertarget.Attached(folderID, attachmentMark)
+	// The source comes only from the attached folder (issues 1718 and 2033).
+	pack.FolderTarget = foldertarget.Attached(folderID, roots)
 	machine, err := p.registry.Lock(ctx, tx, machineID)
 	if errors.Is(err, machines.ErrNoMachine) || (err == nil && machine.Approval != machines.ApprovalApproved) {
 		return nil, errMainCheckoutOffline
@@ -159,9 +159,10 @@ WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, r
 		return err
 	}
 	source := packed.GetSource()
-	if packed.GetFault() == linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED {
-		// The run keeps why its source was not packed (review m1).
-		if _, err := tx.Exec(ctx, "UPDATE test_runs SET failure = 'folder_changed' WHERE id = $1", runID); err != nil {
+	if failure, ok := packFailures[packed.GetFault()]; ok {
+		// The run keeps why its source was not packed: its folder is gone, is not a Git repository or
+		// holds another repository (issue 2033).
+		if _, err := tx.Exec(ctx, "UPDATE test_runs SET failure = $2 WHERE id = $1", runID, failure); err != nil {
 			return err
 		}
 	}

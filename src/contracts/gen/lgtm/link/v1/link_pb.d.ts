@@ -36,7 +36,7 @@
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { FindAttachedFolderRequestSchema, FindAttachedFolderResponseSchema, GitIdentity, ServeRequestSchema, ServeResponseSchema } from "./serve_pb.js";
+import type { GitIdentity, ServeRequestSchema, ServeResponseSchema } from "./serve_pb.js";
 import type { Event, EventAck, Heartbeat, HeartbeatAck } from "./events_pb.js";
 import type { Command, CommandResult, MachineState } from "./commands_pb.js";
 import type { CallToolRequestSchema, CallToolResponseSchema } from "./tools_pb.js";
@@ -1263,19 +1263,6 @@ export declare const LinkService: GenService<{
     methodKind: "server_streaming";
     input: typeof GetTestSourceRequestSchema;
     output: typeof GetTestSourceResponseSchema;
-  },
-  /**
-   * FindAttachedFolder names the folder that the server holds attached for this machine at a
-   * resolved path, under the rules of GetSignIn (issue 1977). A look or an Add calls it with the
-   * root of the checkout that it resolved, before it returns facts or writes a mark, so a saved
-   * folder reached through a subdirectory or another spelling is compared with its stored mark.
-   *
-   * @generated from rpc lgtm.link.v1.LinkService.FindAttachedFolder
-   */
-  findAttachedFolder: {
-    methodKind: "unary";
-    input: typeof FindAttachedFolderRequestSchema;
-    output: typeof FindAttachedFolderResponseSchema;
   },
 }>;
 

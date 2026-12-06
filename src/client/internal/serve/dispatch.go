@@ -153,8 +153,8 @@ func (s *Server) readOwnSettings(id string, request *linkv1.ReadOwnSettings) *li
 // Archive holds the archived scratch files of each repository on the machine (stage 2, part 9,
 // sprint J). A refusal carries its kind through a method CallError.
 type Archive interface {
-	ListArchive(ctx context.Context, checkout string) ([]*linkv1.ArchivedFile, error)
-	RestoreArchived(ctx context.Context, checkout, path string) error
+	ListArchive(ctx context.Context, checkout string, target *linkv1.FolderTarget) ([]*linkv1.ArchivedFile, error)
+	RestoreArchived(ctx context.Context, checkout, path string, target *linkv1.FolderTarget) error
 }
 
 // archiveLimit is the most bytes of a reply of ListArchive, with room for its frame.
@@ -206,7 +206,7 @@ func (s *Server) listArchive(ctx context.Context, machineCall *linkv1.MachineCal
 	if refusal != nil {
 		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}
 	}
-	files, err := s.opts.Archive.ListArchive(ctx, path)
+	files, err := s.opts.Archive.ListArchive(ctx, path, machineCall.GetListArchive().GetFolderTarget())
 	if err != nil {
 		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: archiveError(err)}}
 	}
@@ -223,7 +223,8 @@ func (s *Server) restoreArchived(ctx context.Context, machineCall *linkv1.Machin
 	id := machineCall.GetCallId()
 	path, refusal := s.checkoutPath(ctx, machineCall)
 	if refusal == nil {
-		if err := s.opts.Archive.RestoreArchived(ctx, path, machineCall.GetRestoreArchived().GetPath()); err != nil {
+		restore := machineCall.GetRestoreArchived()
+		if err := s.opts.Archive.RestoreArchived(ctx, path, restore.GetPath(), restore.GetFolderTarget()); err != nil {
 			refusal = archiveError(err)
 		}
 	}
@@ -743,8 +744,9 @@ func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 // terminalFolder checks the folder of a new terminal against the call's folder target (issue
 // 1718). A workspace target, which only a terminal of the machine names, must resolve to the
 // client's workspace folder. Any other target must pass CheckTarget, and the folder must be a
-// checkout that the client knows. A folder that fails its target is refused as a changed folder,
-// apart from a checkout that is missing.
+// checkout that the client knows. An attached folder that is gone, is not a Git repository or
+// holds another repository is refused as a changed folder whose detail is the sentence that says
+// which (issue 2033).
 func (s *Server) terminalFolder(ctx context.Context, cwd string, target *linkv1.FolderTarget) (string, *linkv1.CallError) {
 	unknown := &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, Detail: detailTerminalFolder}
 	if !filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd {
@@ -752,7 +754,7 @@ func (s *Server) terminalFolder(ctx context.Context, cwd string, target *linkv1.
 	}
 	if target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKSPACE {
 		workspace := s.opts.Locator.Workspace
-		if workspace == "" || target.AttachmentMark != nil || target.GetFolderId() != "" {
+		if workspace == "" || len(target.GetRootCommits()) > 0 || target.GetFolderId() != "" {
 			return "", unknown
 		}
 		resolved, err := filepath.EvalSymlinks(cwd)

@@ -37,7 +37,7 @@ func TestInspectFolderMainBranchFromRemote(t *testing.T) {
 	t.Run("the remote's default branch wins over the checked-out branch", func(t *testing.T) {
 		f := newCheckoutFixture(t)
 		checkout, _ := remoteHeadFixture(t, f)
-		facts, refusal := Inspect(t.Context(), checkout, f.home, Look{})
+		facts, refusal := Inspect(t.Context(), checkout, f.home)
 		if refusal != folderOK || facts == nil {
 			t.Fatalf("got refusal %s, want facts", refusal)
 		}
@@ -52,7 +52,7 @@ func TestInspectFolderMainBranchFromRemote(t *testing.T) {
 		checkout, _ := remoteHeadFixture(t, f)
 		f.gitCommand(t, checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
 		f.gitCommand(t, checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-		facts, refusal := Inspect(t.Context(), checkout, f.home, Look{})
+		facts, refusal := Inspect(t.Context(), checkout, f.home)
 		if refusal != folderOK || facts.GetMainBranch() != "main" {
 			t.Errorf("got refusal %s and main branch %q, want main", refusal, facts.GetMainBranch())
 		}
@@ -64,7 +64,7 @@ func TestInspectFolderMainBranchFromRemote(t *testing.T) {
 		if err := os.RemoveAll(filepath.Join(f.base, "remote.git")); err != nil {
 			t.Fatal(err)
 		}
-		facts, refusal := Inspect(t.Context(), checkout, f.home, Look{})
+		facts, refusal := Inspect(t.Context(), checkout, f.home)
 		if refusal != folderOK || facts.GetMainBranch() != "sprint-0" {
 			t.Errorf("got refusal %s and main branch %q, want sprint-0", refusal, facts.GetMainBranch())
 		}
@@ -78,7 +78,7 @@ func TestInspectFolderMainBranchFromRemote(t *testing.T) {
 		f.gitCommand(t, checkout, "config", "--local", "remote.origin.url", home)
 		writeCheckoutFile(t, filepath.Join(f.home, ".gitconfig"),
 			[]byte("[url \""+filepath.Join(f.base, "remote.git")+"\"]\n\tinsteadOf = "+home+"\n"), 0o600)
-		facts, refusal := Inspect(t.Context(), checkout, f.home, Look{})
+		facts, refusal := Inspect(t.Context(), checkout, f.home)
 		if refusal != folderOK || facts.GetMainBranch() != "sprint-0" || !facts.GetRemoteOmitted() {
 			t.Errorf("got refusal %s, main branch %q and withheld origin %t, want sprint-0 and a withheld origin",
 				refusal, facts.GetMainBranch(), facts.GetRemoteOmitted())

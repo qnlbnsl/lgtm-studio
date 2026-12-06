@@ -14,6 +14,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -61,11 +62,15 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 		!validOptionalLeadReportText(report.ModelId, 128) ||
 		!validOptionalLeadReportText(report.EffortId, 128) ||
 		!validOptionalLeadReportText(report.ModeId, 128) ||
-		!validOptionalLeadReportText(report.WorktreePath, 8192) {
+		!validOptionalLeadReportText(report.WorktreePath, 8192) || !foldertarget.ValidRoots(report.RootCommits) {
 		return nil
 	}
 	lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
 	if err != nil || lead == nil {
+		return err
+	}
+	// The roots describe the folder that the start opened, whatever the state of the lead.
+	if err := recordStartRoots(ctx, tx, machineID, report); err != nil {
 		return err
 	}
 	if lead.runID != nil {
@@ -667,4 +672,32 @@ func turnEndNote(outcome linkv1.TurnOutcome) (webv1.ThreadNoteKind, bool) {
 	default:
 		return webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED, false
 	}
+}
+
+// recordStartRoots records the root commits of the attached folder that a start opened, directly or
+// as the source of its worktree, in the folder's row and the repository's row together, when the
+// server knew none for the folder or they share a root with the stored ones (issue 2033, rule 3). The
+// client opened the folder under the same rule, so a start whose roots share none with the stored
+// ones never reports them.
+func recordStartRoots(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.AgentStarted) error {
+	if len(report.RootCommits) == 0 {
+		return nil
+	}
+	var folderID string
+	err := tx.QueryRow(ctx, `
+SELECT f.id FROM agents a JOIN projects p ON p.id = a.project_id
+JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id)
+    AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
+WHERE a.id = $1 AND a.machine_id = $2`, report.AgentId, machineID).Scan(&folderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// A folder whose roots changed after the start opened it keeps its saved roots.
+	if err := foldertarget.RecordRoots(ctx, tx, folderID, report.RootCommits); !errors.Is(err, foldertarget.ErrDisjoint) {
+		return err
+	}
+	return nil
 }

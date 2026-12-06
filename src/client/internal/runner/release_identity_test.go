@@ -62,7 +62,7 @@ func TestReleaseAfterRestartRequiresTheStartsGitIdentity(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			g := newReleaseGit(t)
-			held, reason := folders.OpenReserved(t.Context(), g.root, nil)
+			held, reason, _ := folders.OpenAttached(t.Context(), g.root, attachedTarget(nil))
 			if held == nil || !held.Unborn {
 				t.Fatalf("the unborn checkout did not open: %v", reason)
 			}

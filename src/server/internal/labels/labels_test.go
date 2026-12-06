@@ -465,8 +465,9 @@ func TestRequestPersonalFile(t *testing.T) {
 }
 
 // The archive calls reach the folder of the checkout's repository on the checkout's machine: the
-// folder itself, or the main checkout on an agent's machine. A restore carries the identifier of its
-// receipt, and a path that is taken is refused.
+// folder itself, or the main checkout on an agent's machine. Each names that attached folder by its
+// target, so the client resolves the archive by the attachment (review of issue 2033). A restore
+// carries the identifier of its receipt, and a path that is taken is refused.
 func TestArchiveCalls(t *testing.T) {
 	f := newFixture(t)
 	changed := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
@@ -483,8 +484,8 @@ func TestArchiveCalls(t *testing.T) {
 		}
 	}
 	for ref, want := range map[*lgtmv1.CheckoutRef]sentCall{
-		{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: folderTwo}}: {machineID: f.two, call: &linkv1.MachineCall{CheckoutPath: pathTwo}},
-		{Place: &lgtmv1.CheckoutRef_AgentId{AgentId: f.lead}}:      {machineID: f.one, call: &linkv1.MachineCall{CheckoutPath: pathOne}},
+		{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: folderTwo}}: {machineID: f.two, call: archiveCall(pathTwo, folderTwo)},
+		{Place: &lgtmv1.CheckoutRef_AgentId{AgentId: f.lead}}:      {machineID: f.one, call: archiveCall(pathOne, folderOne)},
 	} {
 		res, err := f.files.ListArchive(t.Context(), connect.NewRequest(&lgtmv1.ListArchiveRequest{Checkout: ref}))
 		if err != nil || len(res.Msg.GetFiles()) != 1 || res.Msg.GetFiles()[0].GetPath() != "scratch/run.log" ||
@@ -492,7 +493,8 @@ func TestArchiveCalls(t *testing.T) {
 			t.Fatalf("The archive of %v listed %v: %v", ref, res, err)
 		}
 		calls := f.machines.took()
-		if len(calls) != 1 || calls[0].machineID != want.machineID || calls[0].call.GetCheckoutPath() != want.call.GetCheckoutPath() {
+		if len(calls) != 1 || calls[0].machineID != want.machineID || calls[0].call.GetCheckoutPath() != want.call.GetCheckoutPath() ||
+			!attachedTo(calls[0].call.GetListArchive().GetFolderTarget(), want.call.GetListArchive().GetFolderTarget().GetFolderId()) {
 			t.Errorf("The archive of %v was asked as %v, want %v.", ref, calls, want)
 		}
 	}
@@ -514,9 +516,22 @@ func TestArchiveCalls(t *testing.T) {
 	}
 	calls := f.machines.took()
 	if len(calls) != 1 || !calls[0].call.GetChanges() || calls[0].call.GetCallId() == "" ||
-		calls[0].call.GetRestoreArchived().GetPath() != "scratch/run.log" || calls[0].call.GetCheckoutPath() != pathOne {
+		calls[0].call.GetRestoreArchived().GetPath() != "scratch/run.log" || calls[0].call.GetCheckoutPath() != pathOne ||
+		!attachedTo(calls[0].call.GetRestoreArchived().GetFolderTarget(), folderOne) {
 		t.Errorf("The restore sent %v.", calls)
 	}
 	requireCode(t, restore("scratch/taken.log", "restore-2"), connect.CodeAlreadyExists, sentenceExists)
 	requireCode(t, restore("../x", "restore-3"), connect.CodeInvalidArgument, sentencePath)
+}
+
+// archiveCall is the list of the archive of the attached folder id at path.
+func archiveCall(path, id string) *linkv1.MachineCall {
+	return &linkv1.MachineCall{CheckoutPath: path, Kind: &linkv1.MachineCall_ListArchive{ListArchive: &linkv1.ListArchive{
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FolderId: id},
+	}}}
+}
+
+// attachedTo says whether target names the attached folder id.
+func attachedTo(target *linkv1.FolderTarget, id string) bool {
+	return target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED && target.GetFolderId() == id
 }

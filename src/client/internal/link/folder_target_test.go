@@ -1,30 +1,28 @@
 package link
 
 import (
-	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
-	"golang.org/x/sys/unix"
-
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// attachForTest attaches the checkout at path as an Add does, and names it by the mark that the
-// attachment wrote (issue 1718).
-func attachForTest(t *testing.T, path string) *linkv1.FolderTarget {
-	t.Helper()
-	facts, refusal := folders.Inspect(t.Context(), path, "", folders.Look{Attach: true})
-	mark := facts.GetAttachmentMark()
-	if !folders.ValidAttachmentMark(mark) {
-		t.Fatalf("the attachment of the checkout wrote no mark (refusal %s)", refusal)
+// attachedForTest names the attached folder at a checkout by the root commit that the server
+// stored for it, or by none for nil (issue 2033).
+func attachedForTest(first *string) *linkv1.FolderTarget {
+	target := &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED}
+	if first != nil {
+		target.RootCommits = []string{*first}
 	}
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &mark}
+	return target
 }
 
-// stagedGitFolder stands for the initialization of a staged repository: it makes the Git folder
-// that the attachment mark is written into, because a creation without a mark fails (issue 1718).
-func stagedGitFolder(_ context.Context, stage *os.File) error {
-	return unix.Mkdirat(int(stage.Fd()), ".git", 0o700)
+// requireNoAttachmentFile checks that nothing wrote the file of the removed attachment mark into
+// the Git folder gitDir (issue 2033).
+func requireNoAttachmentFile(t *testing.T, gitDir string) {
+	t.Helper()
+	if _, err := os.Lstat(filepath.Join(gitDir, "lgtm-attachment")); !os.IsNotExist(err) {
+		t.Errorf("the Git folder holds the file of an attachment mark (error %v)", err)
+	}
 }

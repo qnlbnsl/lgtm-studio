@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -72,14 +73,16 @@ func TestRepositoryCommandBounds(t *testing.T) {
 		return command
 	}
 	allowed := map[string]*linkv1.Command{
-		"an HTTPS link with a user":        clone(func(c *linkv1.CloneRepository) { c.CloneLink = "https://user@example.com/owner/fixture.git" }),
-		"a short SSH link":                 clone(func(c *linkv1.CloneRepository) { c.CloneLink = "git@example.com:owner/fixture.git" }),
-		"a link of 2,048 bytes":            clone(func(c *linkv1.CloneRepository) { c.CloneLink = "https://example.com/" + strings.Repeat("a", 2028) }),
-		"a merge with an empty message":    merge(func(m *linkv1.MergeBranch) { m.Message = "" }),
-		"a merge message of 4,096 bytes":   merge(func(m *linkv1.MergeBranch) { m.Message = strings.Repeat("m", 4096) }),
-		"a target of 255 bytes":            merge(func(m *linkv1.MergeBranch) { m.Target = strings.Repeat("t", 255) }),
-		"a log of one commit":              read(func(r *linkv1.ReadBranchLog) { r.Limit = 1 }),
-		"a log of a checkout with a start": read(func(r *linkv1.ReadBranchLog) { r.FirstCommit = proto.String("aabbcc") }),
+		"an HTTPS link with a user":      clone(func(c *linkv1.CloneRepository) { c.CloneLink = "https://user@example.com/owner/fixture.git" }),
+		"a short SSH link":               clone(func(c *linkv1.CloneRepository) { c.CloneLink = "git@example.com:owner/fixture.git" }),
+		"a link of 2,048 bytes":          clone(func(c *linkv1.CloneRepository) { c.CloneLink = "https://example.com/" + strings.Repeat("a", 2028) }),
+		"a merge with an empty message":  merge(func(m *linkv1.MergeBranch) { m.Message = "" }),
+		"a merge message of 4,096 bytes": merge(func(m *linkv1.MergeBranch) { m.Message = strings.Repeat("m", 4096) }),
+		"a target of 255 bytes":          merge(func(m *linkv1.MergeBranch) { m.Target = strings.Repeat("t", 255) }),
+		"a log of one commit":            read(func(r *linkv1.ReadBranchLog) { r.Limit = 1 }),
+		"a log of an attached folder": read(func(r *linkv1.ReadBranchLog) {
+			r.FolderTarget = foldertarget.Attached(repoOperation, []string{"aabbcc", "ddeeff"})
+		}),
 	}
 	for name, command := range allowed {
 		if _, _, err := commandAction(command); err != nil {
@@ -111,7 +114,6 @@ func TestRepositoryCommandBounds(t *testing.T) {
 		"a log without a branch":             read(func(r *linkv1.ReadBranchLog) { r.Branch = "" }),
 		"a log with a bad operation":         read(func(r *linkv1.ReadBranchLog) { r.OperationId = "" }),
 		"a log of a path that is not clean":  read(func(r *linkv1.ReadBranchLog) { r.ResolvedPath = "/fixture/../checkout" }),
-		"a log with a nul in the first sha":  read(func(r *linkv1.ReadBranchLog) { r.FirstCommit = proto.String("a\x00") }),
 		"a merge with a nul in its message":  merge(func(m *linkv1.MergeBranch) { m.Message = "a\x00" }),
 		"a clone path above the path budget": clone(func(c *linkv1.CloneRepository) { c.ExpectedRoot = "/" + strings.Repeat("r", 8186) }),
 	}
@@ -213,6 +215,16 @@ func TestRepositoryReportShapes(t *testing.T) {
 		"a refused log": logged(func(l *linkv1.BranchLogSeen) {
 			l.Result = &linkv1.BranchLogSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY}
 		}),
+		// The faults of the rule of identity of issue 2033.
+		"a log of another repository": logged(func(l *linkv1.BranchLogSeen) {
+			l.Result = &linkv1.BranchLogSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY}
+		}),
+		"a merge into another repository": merged(func(m *linkv1.BranchMerged) {
+			m.Result = &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY}
+		}),
+		"a merge into a folder that is not a repository": merged(func(m *linkv1.BranchMerged) {
+			m.Result = &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY}
+		}),
 	}
 	for name, event := range whole {
 		if ordinaryReportKind(event) == "" {
@@ -248,7 +260,10 @@ func TestRepositoryReportShapes(t *testing.T) {
 		"a conflict with 51 paths":      merged(conflict(51, true)),
 		"a conflict with an empty path": merged(func(m *linkv1.BranchMerged) { conflict(1, false)(m); m.ConflictedPaths[0] = "" }),
 		"an unknown merge refusal": merged(func(m *linkv1.BranchMerged) {
-			m.Result = &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FAILED + 1}
+			m.Result = &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY + 1}
+		}),
+		"a log refused with a reserved value": logged(func(l *linkv1.BranchLogSeen) {
+			l.Result = &linkv1.BranchLogSeen_Refusal{Refusal: linkv1.FolderRefusal(5)}
 		}),
 		"a log of 51 commits": logged(func(l *linkv1.BranchLogSeen) {
 			l.GetLog().Commits = make([]*linkv1.BranchCommit, 51)

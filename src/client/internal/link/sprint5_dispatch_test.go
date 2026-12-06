@@ -238,7 +238,7 @@ func testSprint5RepositoryCreationExpiry(t *testing.T, name string) {
 	cancelled := make(chan error, 1)
 	f.run.commands.setRunnerCommands(runnerCommandOptions{
 		repositoryRoot: root,
-		initRepository: stagedGitFolder,
+		initRepository: func(context.Context, *os.File) error { return nil },
 		checkpoint: func(ctx context.Context, point, agent, id string, number uint64) error {
 			if point != holdAt {
 				return nil
@@ -387,9 +387,7 @@ func testSprint5CommandRetry(t *testing.T, index int) {
 			return report.GetHarnessDescribed(), barrier(ctx)
 		},
 		repositoryRoot: root,
-		initRepository: func(ctx context.Context, stage *os.File) error {
-			return errors.Join(barrier(ctx), stagedGitFolder(ctx, stage))
-		},
+		initRepository: func(ctx context.Context, _ *os.File) error { return barrier(ctx) },
 	})
 	leg := f.approve(t)
 	base := store.Next() - 1
@@ -735,9 +733,7 @@ func testSprint5OccupiedCommands(t *testing.T) {
 			return sprint5ActionReport(f.run.announcement.id, describe).GetHarnessDescribed(), park(ctx, describing)
 		},
 		repositoryRoot: root,
-		initRepository: func(ctx context.Context, stage *os.File) error {
-			return errors.Join(park(ctx, creating), stagedGitFolder(ctx, stage))
-		},
+		initRepository: func(ctx context.Context, _ *os.File) error { return park(ctx, creating) },
 	})
 	leg := f.approve(t)
 	base := store.Next() - 1
@@ -812,7 +808,7 @@ func testSprint5RepositoryBoundary(t *testing.T, name string) {
 	before, after := make(chan struct{}, 1), make(chan struct{}, 1)
 	f.run.commands.setRunnerCommands(runnerCommandOptions{
 		repositoryRoot: root,
-		initRepository: stagedGitFolder,
+		initRepository: func(context.Context, *os.File) error { return nil },
 		checkpoint: func(_ context.Context, point, agent, id string, n uint64) error {
 			if agent != "" || id != cmd.Id || n != 0 {
 				return errors.New("repository checkpoint had the wrong identity or number")

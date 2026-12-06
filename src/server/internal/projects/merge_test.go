@@ -166,8 +166,8 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	f.service.SetSigningFailures(notify.RecordSigningFailure)
 	f.exec(t, `INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ($1, 'repository', 'main', false)`, f.repository)
 	f.exec(t, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, held_by_agent_id)
-VALUES ($1, $2, $3, $4, $5, $6)`, f.main, f.repository, f.machine, f.mainPath, f.mainCommit, f.agentLead)
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, root_commits, held_by_agent_id)
+VALUES ($1, $2, $3, $4, $5, ARRAY[$5], $6)`, f.main, f.repository, f.machine, f.mainPath, f.mainCommit, f.agentLead)
 	f.exec(t, `
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, kind)
 VALUES ($1, $2, $3, $4, $5, 'repository', 'Read the repository.', 'repository')`,
@@ -272,9 +272,8 @@ func TestMergeIntoWorkingBranch(t *testing.T) {
 	want := &linkv1.MergeBranch{
 		OperationId: got.GetOperationId(), ResolvedPath: f.mainPath, FirstCommit: &f.mainCommit,
 		Target: "team/sprint", Branch: branch, Message: "Merge the sprint.",
-		// The fixture's main checkout was attached before the mark, so the merge asks for its
-		// adoption (issue 1718).
-		FolderTarget: foldertarget.Attached(f.main, nil),
+		// The merge names the main checkout by its stored first commit (issues 1718 and 2033).
+		FolderTarget: foldertarget.Attached(f.main, []string{f.mainCommit}),
 	}
 	if !operationUUID.MatchString(got.GetOperationId()) || got.String() != want.String() {
 		t.Fatalf("The command must name the main checkout, the target, the project's branch and the message, got %v.", got)
@@ -427,6 +426,28 @@ func TestMergeIntoBaseBranch(t *testing.T) {
 	}
 	if merge := f.merge(t, project); merge.GetState() != webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER || merge.GetApproved() {
 		t.Fatalf("The new merge must wait without the earlier approval, got %v.", merge)
+	}
+}
+
+// TestMergeRefusalsOfTheRuleOfIdentity: a merge that the client refused because its main checkout
+// is not a Git repository or holds another repository keeps that reason (issue 2033).
+func TestMergeRefusalsOfTheRuleOfIdentity(t *testing.T) {
+	for refusal, want := range map[linkv1.MergeRefusal]webv1.MergeRefusalReason{
+		linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING:       webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_MISSING,
+		linkv1.MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY: webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY,
+		linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY:     webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_OTHER_REPOSITORY,
+	} {
+		t.Run(refusal.String(), func(t *testing.T) {
+			f := newMergeFixture(t)
+			project, _, _ := f.workProject(t, f.repository, f.main, "team/sprint")
+			if outcome, err := f.request(t, project, ""); err != nil || outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_SENT {
+				t.Fatalf("The merge was not sent: %v and %v.", outcome, err)
+			}
+			f.report(t, f.link.sent()[0], &linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: refusal}})
+			if merge := f.merge(t, project); merge.GetState() != webv1.ProjectMergeState_PROJECT_MERGE_STATE_REFUSED || merge.GetRefusal() != want {
+				t.Fatalf("The merge is %v, want refused for %v.", merge, want)
+			}
+		})
 	}
 }
 
@@ -671,7 +692,8 @@ func TestReadBaseBranch(t *testing.T) {
 	task := read("log-1")
 	sent := awaitSent(1)
 	got := sent.command.GetReadBranchLog()
-	want := &linkv1.ReadBranchLog{OperationId: got.GetOperationId(), ResolvedPath: f.mainPath, FirstCommit: &f.mainCommit, Branch: "main", Limit: 20}
+	want := &linkv1.ReadBranchLog{OperationId: got.GetOperationId(), ResolvedPath: f.mainPath, Branch: "main", Limit: 20,
+		FolderTarget: foldertarget.Attached(f.main, []string{f.mainCommit})}
 	if sent.machine != f.machine || got.String() != want.String() {
 		t.Fatalf("The command must read 20 commits of the base branch in the main checkout, got %v.", got)
 	}
@@ -697,6 +719,16 @@ func TestReadBaseBranch(t *testing.T) {
 	f.settle(t, awaitSent(3), link.OutcomeExpired)
 	if result := task.Wait(t); connect.CodeOf(result.err) != connect.CodeDeadlineExceeded {
 		t.Fatalf("A command that the machine did not take must end the call, got %v.", result.err)
+	}
+
+	// A main checkout that holds another repository is refused with the sentence of that fault
+	// (issue 2033).
+	task = read("log-5")
+	apply(awaitSent(4), &linkv1.BranchLogSeen{Result: &linkv1.BranchLogSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY}})
+	var refused *connect.Error
+	if result := task.Wait(t); !errors.As(result.err, &refused) || refused.Code() != connect.CodeFailedPrecondition ||
+		refused.Message() != foldertarget.OtherRepositorySentence {
+		t.Fatalf("A main checkout of another repository must be refused with its sentence, got %v.", result.err)
 	}
 
 	f.exec(t, "UPDATE projects SET archived = true WHERE kind = 'repository'")

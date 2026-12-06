@@ -3,6 +3,7 @@ package projects_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,19 +91,27 @@ func TestProjectAttachmentAliases(t *testing.T) {
 	requireRepositoryProjection(t, f, repository, firstFolder)
 	requireRepositoryMetadata(t, repository, &webv1.Repository{
 		Id: repository.GetId(), Name: "checkout", MainBranch: "main", Letters: "CH",
-		Remote: new("https://example.test/checkout.git"), FirstCommit: new("first-commit"),
+		Remote: new("https://example.test/checkout.git"), FirstCommit: new(rootOf("first-commit")),
 	})
 	requireRepositoryCounts(t, f, 1, 1)
 	requireRepositorySaves(t, f, repository.GetId())
 
 	mark := uint64(2)
+	// A saved path is added again with its own repository's first commit and remote, and returns its
+	// existing identity. A changed origin is another repository at the path, which is refused and
+	// changes nothing (issue 2033).
+	same := repositoryOrigin{remote: new("https://EXAMPLE.test/checkout.git"), first: new("first-commit")}
 	changed := repositoryOrigin{remote: new("https://example.test/Elsewhere.git"), first: new("another-commit")}
 	for _, target := range []*string{nil, new(repository.GetId())} {
-		op, reply := applyRepositoryAdd(t, f, f.machine, streamID, &mark, target, checkout, changed)
+		op, reply := applyRepositoryAdd(t, f, f.machine, streamID, &mark, target, checkout, same)
 		if !proto.Equal(reply, firstReply) {
-			t.Fatal("Re-adding a saved path with a changed origin did not return its existing identity.")
+			t.Fatal("Re-adding a saved path with its own origin did not return its existing identity.")
 		}
 		requireOperationReply(t, op.call.run(t.Context(), f.service, op.call.key), f.row(t, op).reply)
+		refused, caller := startRepositoryAdd(t, f, f.machine, target, "~/typed  folder ")
+		applyRepositoryEvent(t, f, streamID, refused, &mark, changed.report(refused, checkout))
+		requireOperationRefusal(t, caller.Wait(t), connect.CodeFailedPrecondition, "The folder at this path holds another repository.")
+		f.requireFailure(t, refused, "other_repository", connect.CodeFailedPrecondition, "The folder at this path holds another repository.")
 	}
 	requireRepositorySaves(t, f, repository.GetId())
 
@@ -125,7 +134,7 @@ func TestProjectAttachmentAliases(t *testing.T) {
 	if firstFolder.GetId() == peerFolder.GetId() || firstFolder.GetId() == localFolder.GetId() || peerFolder.GetId() == localFolder.GetId() {
 		t.Fatal("Distinct machine and path memberships shared a folder identifier.")
 	}
-	_, current := applyRepositoryAdd(t, f, f.machine, streamID, &mark, nil, checkout, changed)
+	_, current := applyRepositoryAdd(t, f, f.machine, streamID, &mark, nil, checkout, same)
 	if !proto.Equal(current.GetRepository(), localReply.GetRepository()) || !proto.Equal(current.GetFolder(), firstFolder) {
 		t.Fatal("A fresh reuse did not return the now complete repository in the same folder order.")
 	}
@@ -142,6 +151,10 @@ func TestProjectAttachmentAliases(t *testing.T) {
 	requireRepositorySaves(t, f, repository.GetId(), repository.GetId(), repository.GetId(), distinct.GetRepository().GetId())
 }
 
+// TestProjectAttachmentIdentity is the server's table of the rule of identity for an Add of a new
+// path into a chosen repository (issue 2033, review round 1): the repository's roots and the
+// folder's roots are compared only when both are known and not empty, and they must share one. The
+// remote is never compared; a usable reported remote that differs replaces the stored one.
 func TestProjectAttachmentIdentity(t *testing.T) {
 	f := newReportFixture(t, reportControls{})
 	streamID := repositoryStreamID(t, f, f.machine)
@@ -162,32 +175,23 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 		saved, report repositoryOrigin
 		attach        bool
 	}{
-		{"HTTPSDefaultPortAndCase", configured, differentCommit("HTTPS://EXAMPLE.test:443/Git/Shared.git"), true},
-		{"HTTPDefaultPortAndCase", present("http://example.test/Git/Shared.git"), differentCommit("HTTP://EXAMPLE.test:80/Git/Shared.git"), true},
-		{"SSHDefaultPortAndCase", present("ssh://example.test/Git/Shared.git"), differentCommit("SSH://EXAMPLE.test:22/Git/Shared.git"), true},
-		{"GitDefaultPortAndCase", present("git://example.test/Git/Shared.git"), differentCommit("GIT://EXAMPLE.test:9418/Git/Shared.git"), true},
-		{"SSHAbsoluteShorthand", present("EXAMPLE.test:/Git/Shared.git"), differentCommit("ssh://example.test:22/Git/Shared.git"), true},
-		{"SameNondefaultPort", present("ssh://example.test:2222/Git/Shared.git"), differentCommit("SSH://EXAMPLE.test:2222/Git/Shared.git"), true},
-		{"DistinctPresentOrigins", configured, present("https://example.test/Git/Other.git"), false},
-		{"DistinctTransport", configured, present("http://example.test/Git/Shared.git"), false},
-		{"DistinctNondefaultPort", configured, present("https://example.test:8443/Git/Shared.git"), false},
-		{"DistinctPathCase", configured, present("https://example.test/git/Shared.git"), false},
-		{"DistinctSuffix", configured, present("https://example.test/Git/Shared"), false},
-		{"DistinctTrailingSlash", configured, present("https://example.test/Git/Shared.git/"), false},
-		{"SavedOriginKnownAbsent", absent, configured, true},
-		{"ReportOriginKnownAbsent", configured, absent, true},
-		{"TwoKnownAbsentOrigins", absent, absent, true},
-		{"DifferentCommits", absent, repositoryOrigin{first: new("other-first-commit")}, false},
-		{"MissingSavedCommit", repositoryOrigin{}, absent, false},
-		{"MissingReportedCommit", absent, repositoryOrigin{}, false},
-		{"BothCommitsMissing", repositoryOrigin{}, repositoryOrigin{}, false},
-		{"SavedOriginWithheld", withheld, configured, false},
-		{"ReportedOriginWithheld", configured, withheld, false},
-		{"WithheldAndKnownAbsent", withheld, absent, true},
-		{"KnownAbsentAndWithheld", absent, withheld, true},
-		{"TwoWithheldEqualCommits", withheld, withheld, false},
-		// These are the facts sent after the client withholds home-relative
-		// origins from two accounts. Their original origin text never reaches Link.
+		{"SameRootAndRemote", configured, present("HTTPS://EXAMPLE.test:443/Git/Shared.git"), true},
+		{"SameRootAnotherRemote", configured, present("https://example.test/Git/Renamed.git"), true},
+		{"SameRootAnotherTransport", configured, present("ssh://example.test/Git/Shared.git"), true},
+		{"AnotherRootSameRemote", configured, differentCommit("https://example.test/Git/Shared.git"), false},
+		{"AnotherRootWithoutRemotes", absent, repositoryOrigin{first: new("other-first-commit")}, false},
+		{"SetsThatShareOneRoot", repositoryOrigin{roots: []string{"first-root", "second-root"}},
+			repositoryOrigin{roots: []string{"second-root", "third-root"}}, true},
+		{"SetsThatShareNone", repositoryOrigin{roots: []string{"first-root", "second-root"}},
+			repositoryOrigin{roots: []string{"third-root"}}, false},
+		{"SavedRootsUnknown", repositoryOrigin{}, configured, true},
+		{"ReportedRootsUnknown", configured, repositoryOrigin{shallow: true}, true},
+		{"ReportedFolderWithoutCommit", configured, repositoryOrigin{}, true},
+		{"NoRootsOnEitherSide", repositoryOrigin{}, repositoryOrigin{}, true},
+		{"SavedOriginWithheld", withheld, configured, true},
+		{"ReportedOriginWithheld", configured, withheld, true},
+		// These are the facts sent after the client withholds home-relative origins from two
+		// accounts. Their roots decide.
 		{"TwoAccountsWithWithheldOrigins", withheld, repositoryOrigin{omitted: true, first: new("other-account-first-commit")}, false},
 	}
 	for _, tc := range cases {
@@ -209,9 +213,29 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 			_, reply := requireRepositoryAdd(t, f, op, caller.Wait(t))
 			requireRepositoryFolder(t, reply.GetFolder(), f.machine, resolved)
 			requireRepositoryProjection(t, f, reply.GetRepository(), priorFolder, reply.GetFolder())
-			requireRepositoryMetadata(t, reply.GetRepository(), saved)
+			// The repository keeps its saved roots when the folder's are unknown or none, and
+			// otherwise takes the union of its folders' sets (review 2 of issue 2033). It takes the
+			// folder's remote when the remote differs.
+			want := proto.CloneOf(saved)
+			roots := tc.saved.rootSet()
+			if len(tc.report.rootSet()) > 0 {
+				roots = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(roots), tc.report.rootSet()...))))
+				want.FirstCommit = new(roots[0])
+			}
+			if tc.report.remote != nil && (saved.Remote == nil || normalizedForTest(*saved.Remote) != normalizedForTest(*tc.report.remote)) {
+				want.Remote, want.RemoteOmitted = tc.report.remote, false
+			}
+			requireRepositoryMetadata(t, reply.GetRepository(), want)
+			if got := repositoryObserve[[]string](t, f, "SELECT root_commits FROM repositories WHERE id = $1", saved.GetId()); !slices.Equal(got, roots) {
+				t.Errorf("The repository holds the roots %v, want %v.", got, roots)
+			}
+			if got := repositoryObserve[[]string](t, f, "SELECT root_commits FROM repository_folders WHERE id = $1", reply.GetFolder().GetId()); !slices.Equal(got, tc.report.rootSet()) {
+				t.Errorf("The new folder holds the roots %v, want %v.", got, tc.report.rootSet())
+			}
 			requireRepositoryCounts(t, f, before.repositories, before.folders+1)
-			requireRepositorySavesAfter(t, f, head, saved.GetId())
+			if proto.Equal(want, saved) {
+				requireRepositorySavesAfter(t, f, head, saved.GetId())
+			}
 		})
 	}
 
@@ -220,12 +244,12 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 	// branch waits for the owner (M1 of the conformance review of repositories in full).
 	t.Run("TrackedRepositoryLearnsItsMainBranch", func(t *testing.T) {
 		tracked, _ := seedRepository(t, f, owner.ID, configured)
-		f.exec(t, `UPDATE repositories SET main_branch = '', first_commit = NULL, tracked = true,
+		f.exec(t, `UPDATE repositories SET main_branch = '', first_commit = NULL, root_commits = '{}', tracked = true,
     clone_link = 'https://example.test/Git/Shared.git' WHERE id = $1`, tracked.GetId())
 		op, caller := startRepositoryAdd(t, f, f.machine, new(tracked.GetId()), "~/tracked checkout")
 		applyRepositoryEvent(t, f, streamID, op, &mark, configured.report(op, "/workspace/tracked-checkout"))
 		_, reply := requireRepositoryAdd(t, f, op, caller.Wait(t))
-		if reply.GetRepository().GetMainBranch() != "main" || reply.GetRepository().GetFirstCommit() != equalCommit {
+		if reply.GetRepository().GetMainBranch() != "main" || reply.GetRepository().GetFirstCommit() != rootOf(equalCommit) {
 			t.Fatalf("The checkout must give the tracked repository its main branch and first commit, got %q and %q.",
 				reply.GetRepository().GetMainBranch(), reply.GetRepository().GetFirstCommit())
 		}
@@ -368,7 +392,7 @@ SELECT EXISTS (SELECT FROM repositories r JOIN repository_folders f ON f.reposit
 	requireRepositoryProjection(t, f, reply.GetRepository(), reply.GetFolder())
 	requireRepositoryMetadata(t, reply.GetRepository(), &webv1.Repository{
 		Id: reply.GetRepository().GetId(), Name: "checkout", MainBranch: "main", Letters: "CH",
-		FirstCommit: new("initial-commit"), RemoteOmitted: true,
+		FirstCommit: new(rootOf("initial-commit")), RemoteOmitted: true,
 	})
 	requireRepositoryCounts(t, f, 1, 1)
 	requireRepositorySaves(t, f, reply.GetRepository().GetId())

@@ -1111,10 +1111,10 @@ func (f *runnerFixture) admit(t *testing.T, cmd *linkv1.Command, canStart func()
 }
 
 // fixtureFolderTarget names the folder of a fixture start that a test leaves unnamed (issue 1718).
-// A start in the fixture's own folder runs there as in a worktree that the client made, which no
-// mark proves. A start that makes a worktree from the folder needs the folder attached, so the
-// folder is attached and the start names its mark. A test of the target names one itself, and an
-// empty target is refused as an unset one.
+// A start in the fixture's own folder runs there as in a worktree that the client made. A start
+// that makes a worktree from the folder needs the folder attached, so the start names it by its
+// first commit (issue 2033). A test of the target names one itself, and an empty target is refused
+// as an unset one.
 func fixtureFolderTarget(t *testing.T, cmd *linkv1.Command) {
 	t.Helper()
 	start := cmd.GetStartAgent()
@@ -1124,7 +1124,7 @@ func fixtureFolderTarget(t *testing.T, cmd *linkv1.Command) {
 	unnamed := start.FolderTarget == nil || start.FolderTarget.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE
 	switch {
 	case start.WorktreeBranch != nil && unnamed:
-		start.FolderTarget = attachedTarget(attachForTest(t, start.GetResolvedPath()))
+		start.FolderTarget = attachedTarget(rootCommitForTest(t, start.GetResolvedPath()))
 	case start.FolderTarget == nil:
 		start.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}
 	}

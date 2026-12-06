@@ -88,7 +88,7 @@ func TestScratchStaysOutOfGitInEveryWorktree(t *testing.T) {
 	writeFile(t, filepath.Join(worktree, "odd [name]*.txt"), "draft\n")
 
 	store := labels.Open(t.TempDir())
-	if err := store.Apply(ctx, main, command(2, scratch("scratch"), scratch("odd [name]*.txt"), personal("notes/private.md"))); err != nil {
+	if err := apply(ctx, t, store, main, command(2, scratch("scratch"), scratch("odd [name]*.txt"), personal("notes/private.md"))); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	for _, dir := range []string{main, worktree} {
@@ -106,7 +106,7 @@ func TestScratchStaysOutOfGitInEveryWorktree(t *testing.T) {
 	}
 
 	// An older revision changes nothing; the newest one stays.
-	if err := store.Apply(ctx, main, command(1)); err != nil {
+	if err := apply(ctx, t, store, main, command(1)); err != nil {
 		t.Fatalf("Apply of an older revision: %v", err)
 	}
 	if status := gitRun(t, worktree, "status", "--porcelain", "--untracked-files=all"); strings.Contains(status, "scratch/") {
@@ -118,7 +118,7 @@ func TestScratchStaysOutOfGitInEveryWorktree(t *testing.T) {
 	}
 
 	// A newer revision without the label lets Git see the file again.
-	if err := store.Apply(ctx, main, command(3)); err != nil {
+	if err := apply(ctx, t, store, main, command(3)); err != nil {
 		t.Fatalf("Apply of a newer revision: %v", err)
 	}
 	if status := gitRun(t, worktree, "status", "--porcelain", "--untracked-files=all"); !strings.Contains(status, "scratch/notes.txt") {
@@ -145,7 +145,7 @@ func TestApplyRefusesInvalidLabels(t *testing.T) {
 		command(1, scratch("line\nbreak")),
 		{FolderId: "../x", Revision: 1},
 	} {
-		if err := store.Apply(ctx, main, bad); err == nil {
+		if err := apply(ctx, t, store, main, bad); err == nil {
 			t.Errorf("Apply(%v) = nil, want a refusal", bad)
 		}
 	}
@@ -154,7 +154,8 @@ func TestApplyRefusesInvalidLabels(t *testing.T) {
 // TestCommandNamesItsCheckout checks the command FileLabels: it names the folder's path on the
 // machine, because the client knows no folder identifiers, and the attached folder there (issue
 // 1718). The client writes info/exclude only into that folder. A command without a target, or for
-// a folder with another mark, keeps nothing and writes nothing.
+// a folder that holds another repository than the target's roots (issue 2033), keeps nothing and
+// writes nothing.
 func TestCommandNamesItsCheckout(t *testing.T) {
 	ctx := context.Background()
 	store := labels.Open(t.TempDir())
@@ -170,9 +171,9 @@ func TestCommandNamesItsCheckout(t *testing.T) {
 	}
 	other := command(4, scratch("scratch"))
 	other.CheckoutPath = main
-	other.FolderTarget = attachedTarget(strings.Repeat("0", 32))
-	if err := store.ApplyCommand(ctx, other); !errors.Is(err, folders.ErrNotAttached) {
-		t.Fatalf("ApplyCommand for another folder = %v, want ErrNotAttached", err)
+	other.FolderTarget = attachedTarget(strings.Repeat("0", 40))
+	if err := store.ApplyCommand(ctx, other); !errors.Is(err, folders.ErrOtherRepository) {
+		t.Fatalf("ApplyCommand for another repository = %v, want ErrOtherRepository", err)
 	}
 	if _, ok, err := store.Record(folderID); err != nil || ok {
 		t.Fatalf("a refused command kept a record (%v, %v)", ok, err)
@@ -183,7 +184,7 @@ func TestCommandNamesItsCheckout(t *testing.T) {
 
 	named := command(5, scratch("scratch"))
 	named.CheckoutPath = main
-	named.FolderTarget = attachedTarget(markForTest(t, main))
+	named.FolderTarget = attachedTarget(firstCommitForTest(t, main))
 	if err := store.ApplyCommand(ctx, named); err != nil {
 		t.Fatalf("ApplyCommand for its attached folder = %v", err)
 	}
@@ -192,42 +193,28 @@ func TestCommandNamesItsCheckout(t *testing.T) {
 	}
 }
 
-// TestCommandRefusesAFolderHeldWithoutAMark checks that FileLabels for a folder that the server
-// holds without a mark is refused as a folder with another mark is, and writes no mark and no
-// info/exclude (issue 1982, decision of 2026-12-05).
-func TestCommandRefusesAFolderHeldWithoutAMark(t *testing.T) {
-	ctx := context.Background()
-	store := labels.Open(t.TempDir())
-	main, _ := repository(t)
-	exclude := filepath.Join(main, ".git", "info", "exclude")
-	before, _ := os.ReadFile(exclude)
-	cmd := command(1, scratch("scratch"))
-	cmd.CheckoutPath = main
-	cmd.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED,
-		FolderId: "0b6a9b4e-3f1c-4d2a-9c11-5e7f00a1b2c3"}
-	if err := store.ApplyCommand(ctx, cmd); !errors.Is(err, folders.ErrNotAttached) {
-		t.Fatalf("ApplyCommand for a folder held without a mark = %v, want ErrNotAttached", err)
-	}
-	if _, err := os.Lstat(filepath.Join(main, ".git", folders.AttachmentMarkName)); !os.IsNotExist(err) {
-		t.Errorf("the refused command wrote a mark (error %v)", err)
-	}
-	if after, _ := os.ReadFile(exclude); string(after) != string(before) {
-		t.Errorf("the refused command wrote info/exclude:\n%s", after)
-	}
-}
-
-// markForTest writes the attachment mark of the checkout at dir as an Add does, and returns it.
-func markForTest(t *testing.T, dir string) string {
+// firstCommitForTest returns the root commit of the checkout at dir, which the server stores when
+// the folder is attached (issue 2033).
+func firstCommitForTest(t *testing.T, dir string) string {
 	t.Helper()
-	facts, refusal := folders.Inspect(t.Context(), dir, "", folders.Look{Attach: true})
-	if !folders.ValidAttachmentMark(facts.GetAttachmentMark()) {
-		t.Fatalf("the Add of the checkout wrote no mark (refusal %s)", refusal)
-	}
-	return facts.GetAttachmentMark()
+	return strings.TrimSpace(gitRun(t, dir, "rev-list", "--max-parents=0", "HEAD"))
 }
 
-func attachedTarget(mark string) *linkv1.FolderTarget {
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &mark}
+func attachedTarget(first string) *linkv1.FolderTarget {
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FolderId: folderID, RootCommits: []string{first}}
+}
+
+// folderTarget names the attached folder at main by the roots it holds now.
+func folderTarget(t *testing.T, main string) *linkv1.FolderTarget {
+	t.Helper()
+	return attachedTarget(firstCommitForTest(t, main))
+}
+
+// apply sends the command FileLabels for the attached folder at main, as the server does.
+func apply(ctx context.Context, t *testing.T, store *labels.Store, main string, cmd *linkv1.FileLabels) error {
+	t.Helper()
+	cmd.CheckoutPath, cmd.FolderTarget = main, folderTarget(t, main)
+	return store.ApplyCommand(ctx, cmd)
 }
 
 // TestSandboxHidesPersonalPaths checks the rule "Personal hides a path from agents" on the plan of a
@@ -251,7 +238,7 @@ func TestSandboxHidesPersonalPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := labels.Open(state)
-	if err := store.Apply(ctx, main, command(1, personal("notes/private.md"), personal("keys"), personal("missing.txt"),
+	if err := apply(ctx, t, store, main, command(1, personal("notes/private.md"), personal("keys"), personal("missing.txt"),
 		personal("linked"), scratch("scratch"))); err != nil {
 		t.Fatal(err)
 	}

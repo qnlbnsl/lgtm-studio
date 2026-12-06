@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -36,7 +37,9 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 		requireReservedBranch(t, requireReservedCheckout(t, root, &first), "", false)
 	})
 
-	t.Run("uses the first commit selected by folder inspection", func(t *testing.T) {
+	// The folder's roots are those of all its local references, so a saved root of any branch
+	// matches it (review 2 of issue 2033).
+	t.Run("takes the roots of all local references", func(t *testing.T) {
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		first := f.commit(t, root, "default branch root")
@@ -47,7 +50,9 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 
 		held := requireReservedCheckout(t, root, &first)
 		requireReservedBranch(t, held, "topic", false)
-		requireReservedRefusal(t, root, &topicFirst, changed)
+		requireReservedCheckout(t, root, &topicFirst)
+		other := strings.Repeat("0", 40)
+		requireReservedRefusal(t, root, &other, changed)
 	})
 
 	t.Run("unborn branch", func(t *testing.T) {
@@ -99,7 +104,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 					root := newReservedSeparateGitCheckout(t, f, "checkout")
 					first := f.commit(t, root, "original first commit")
 					ctx := reservedCheckoutVerificationContext(t, f, root, first, check.substitute)
-					held, reason := OpenReserved(ctx, root, &first)
+					held, reason := openWithFirst(ctx, root, &first)
 					if held != nil && held.Dir != nil {
 						t.Cleanup(func() { _ = held.Dir.Close() })
 					}
@@ -178,31 +183,35 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 		first := f.commit(t, root, "original root")
 		f.gitCommand(t, root, "checkout", "--quiet", "--orphan", "other")
 		f.commit(t, root, "different root")
+		f.gitCommand(t, root, "branch", "--quiet", "-D", "main")
 		requireReservedRefusal(t, root, &first, changed)
 	})
 
-	t.Run("committed checkout expected unborn", func(t *testing.T) {
+	// Under the rule of identity of issue 2033, a saved set or a folder's set that is empty or
+	// unknown accepts the other side, so these three checkouts open.
+	t.Run("committed checkout saved without a commit", func(t *testing.T) {
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		f.commit(t, root, "first")
-		requireReservedRefusal(t, root, nil, changed)
+		requireReservedCheckout(t, root, nil)
 	})
 
-	t.Run("unborn checkout expected committed", func(t *testing.T) {
+	t.Run("unborn checkout saved with a commit", func(t *testing.T) {
 		f := newCheckoutFixture(t)
 		committed := f.repo(t, "committed", "main")
 		first := f.commit(t, committed, "first")
 		root := f.repo(t, "checkout", "main")
-		requireReservedRefusal(t, root, &first, changed)
+		requireReservedCheckout(t, root, &first)
 	})
 
-	t.Run("shallow history cannot match an unborn reservation", func(t *testing.T) {
+	t.Run("shallow history with saved roots", func(t *testing.T) {
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		f.commit(t, root, "unavailable root")
 		tip := f.commit(t, root, "shallow boundary")
 		writeCheckoutFile(t, filepath.Join(root, ".git", "shallow"), []byte(tip+"\n"), 0o600)
-		requireReservedRefusal(t, root, nil, changed)
+		other := strings.Repeat("0", 40)
+		requireReservedCheckout(t, root, &other)
 	})
 
 	t.Run("missing checkout", func(t *testing.T) {
@@ -322,7 +331,7 @@ func renameReservedTestDirectory(t *testing.T, from, to string) {
 
 func requireReservedCheckout(t *testing.T, path string, firstCommit *string) *Reserved {
 	t.Helper()
-	held, reason := OpenReserved(t.Context(), path, firstCommit)
+	held, reason := openWithFirst(t.Context(), path, firstCommit)
 	if held != nil && held.Dir != nil {
 		t.Cleanup(func() { _ = held.Dir.Close() })
 	}
@@ -367,11 +376,22 @@ func requireReservedBranch(t *testing.T, held *Reserved, branch string, unborn b
 
 func requireReservedRefusal(t *testing.T, path string, firstCommit *string, want linkv1.AgentReportReason) {
 	t.Helper()
-	held, reason := OpenReserved(t.Context(), path, firstCommit)
+	held, reason := openWithFirst(t.Context(), path, firstCommit)
 	if held != nil && held.Dir != nil {
 		t.Cleanup(func() { _ = held.Dir.Close() })
 	}
 	if held != nil || reason != want {
 		t.Fatalf("refused with reason %d and checkout present %t, want reason %d without a checkout", reason, held != nil, want)
 	}
+}
+
+// openWithFirst opens the checkout at path for an attached target whose saved set is the one root
+// firstCommit, or no root.
+func openWithFirst(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason) {
+	var roots []string
+	if firstCommit != nil {
+		roots = []string{*firstCommit}
+	}
+	held, reason, _ := OpenAttached(ctx, path, &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, RootCommits: roots})
+	return held, reason
 }

@@ -179,33 +179,41 @@ const (
 	TestJobFault_TEST_JOB_FAULT_INTERRUPTED TestJobFault = 6
 	// No more specific fault applies.
 	TestJobFault_TEST_JOB_FAULT_OTHER TestJobFault = 7
-	// The folder is not the folder that was attached, so no source is packed from it (issue 1718).
-	TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED TestJobFault = 8
+	// The attached folder at the saved path is gone, so no source is packed from it (issue 2033).
+	TestJobFault_TEST_JOB_FAULT_FOLDER_GONE TestJobFault = 9
+	// The folder at the saved path is not a Git repository (issue 2033).
+	TestJobFault_TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY TestJobFault = 10
+	// The folder at the saved path holds another repository (issue 2033).
+	TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY TestJobFault = 11
 )
 
 // Enum value maps for TestJobFault.
 var (
 	TestJobFault_name = map[int32]string{
-		0: "TEST_JOB_FAULT_UNSPECIFIED",
-		1: "TEST_JOB_FAULT_PREPARE_FAILED",
-		2: "TEST_JOB_FAULT_SOURCE_UNAVAILABLE",
-		3: "TEST_JOB_FAULT_TOOL_MISSING",
-		4: "TEST_JOB_FAULT_DEFINITION_INVALID",
-		5: "TEST_JOB_FAULT_STOPPED",
-		6: "TEST_JOB_FAULT_INTERRUPTED",
-		7: "TEST_JOB_FAULT_OTHER",
-		8: "TEST_JOB_FAULT_FOLDER_CHANGED",
+		0:  "TEST_JOB_FAULT_UNSPECIFIED",
+		1:  "TEST_JOB_FAULT_PREPARE_FAILED",
+		2:  "TEST_JOB_FAULT_SOURCE_UNAVAILABLE",
+		3:  "TEST_JOB_FAULT_TOOL_MISSING",
+		4:  "TEST_JOB_FAULT_DEFINITION_INVALID",
+		5:  "TEST_JOB_FAULT_STOPPED",
+		6:  "TEST_JOB_FAULT_INTERRUPTED",
+		7:  "TEST_JOB_FAULT_OTHER",
+		9:  "TEST_JOB_FAULT_FOLDER_GONE",
+		10: "TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY",
+		11: "TEST_JOB_FAULT_OTHER_REPOSITORY",
 	}
 	TestJobFault_value = map[string]int32{
-		"TEST_JOB_FAULT_UNSPECIFIED":        0,
-		"TEST_JOB_FAULT_PREPARE_FAILED":     1,
-		"TEST_JOB_FAULT_SOURCE_UNAVAILABLE": 2,
-		"TEST_JOB_FAULT_TOOL_MISSING":       3,
-		"TEST_JOB_FAULT_DEFINITION_INVALID": 4,
-		"TEST_JOB_FAULT_STOPPED":            5,
-		"TEST_JOB_FAULT_INTERRUPTED":        6,
-		"TEST_JOB_FAULT_OTHER":              7,
-		"TEST_JOB_FAULT_FOLDER_CHANGED":     8,
+		"TEST_JOB_FAULT_UNSPECIFIED":          0,
+		"TEST_JOB_FAULT_PREPARE_FAILED":       1,
+		"TEST_JOB_FAULT_SOURCE_UNAVAILABLE":   2,
+		"TEST_JOB_FAULT_TOOL_MISSING":         3,
+		"TEST_JOB_FAULT_DEFINITION_INVALID":   4,
+		"TEST_JOB_FAULT_STOPPED":              5,
+		"TEST_JOB_FAULT_INTERRUPTED":          6,
+		"TEST_JOB_FAULT_OTHER":                7,
+		"TEST_JOB_FAULT_FOLDER_GONE":          9,
+		"TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY": 10,
+		"TEST_JOB_FAULT_OTHER_REPOSITORY":     11,
 	}
 )
 
@@ -1409,7 +1417,8 @@ type PackTestSource struct {
 	// The branch to pack.
 	Branch string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
 	// The saved checkout, which is an attached folder. The client packs no source from a folder that
-	// fails the check and reports TEST_JOB_FAULT_SOURCE_UNAVAILABLE. Issue 1718.
+	// fails the check of FolderTarget, and reports TEST_JOB_FAULT_FOLDER_GONE,
+	// TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY or TEST_JOB_FAULT_OTHER_REPOSITORY. Issues 1718 and 2033.
 	FolderTarget  *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2065,7 +2074,7 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\"TEST_ITEM_OUTCOME_STOPPED_AT_LIMIT\x10\x04\x12\x1d\n" +
 	"\x19TEST_ITEM_OUTCOME_MISSING\x10\x05\x12)\n" +
 	"%TEST_ITEM_OUTCOME_FAILS_BESIDE_OTHERS\x10\x06\x12 \n" +
-	"\x1cTEST_ITEM_OUTCOME_MEMORY_CAP\x10\a*\xb9\x02\n" +
+	"\x1cTEST_ITEM_OUTCOME_MEMORY_CAP\x10\a*\xa9\x03\n" +
 	"\fTestJobFault\x12\x1e\n" +
 	"\x1aTEST_JOB_FAULT_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dTEST_JOB_FAULT_PREPARE_FAILED\x10\x01\x12%\n" +
@@ -2074,8 +2083,11 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"!TEST_JOB_FAULT_DEFINITION_INVALID\x10\x04\x12\x1a\n" +
 	"\x16TEST_JOB_FAULT_STOPPED\x10\x05\x12\x1e\n" +
 	"\x1aTEST_JOB_FAULT_INTERRUPTED\x10\x06\x12\x18\n" +
-	"\x14TEST_JOB_FAULT_OTHER\x10\a\x12!\n" +
-	"\x1dTEST_JOB_FAULT_FOLDER_CHANGED\x10\bBIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
+	"\x14TEST_JOB_FAULT_OTHER\x10\a\x12\x1e\n" +
+	"\x1aTEST_JOB_FAULT_FOLDER_GONE\x10\t\x12'\n" +
+	"#TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY\x10\n" +
+	"\x12#\n" +
+	"\x1fTEST_JOB_FAULT_OTHER_REPOSITORY\x10\v\"\x04\b\b\x10\b*\x1dTEST_JOB_FAULT_FOLDER_CHANGEDBIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
 
 var (
 	file_lgtm_link_v1_tests_proto_rawDescOnce sync.Once

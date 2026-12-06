@@ -9,7 +9,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 )
 
@@ -251,16 +250,6 @@ func NewPlan(spec Spec) (*Plan, error) {
 				plan.bind(path, path, false)
 			}
 		}
-		// An agent can neither read nor change an attachment mark, which proves to the client that a
-		// command runs in the folder that was attached (issue 1718): the mark of the main checkout,
-		// and the mark of each linked worktree of the repository, its own and the others.
-		for _, mark := range attachmentMarks(spec.GitFolder) {
-			if err := prepareHiddenEntry(HiddenEntry(spec.StateFolder)); err != nil {
-				return nil, err
-			}
-			plan.bind(mark, HiddenEntry(spec.StateFolder), false)
-			plan.Hidden = append(plan.Hidden, mark)
-		}
 	}
 	if err := plan.addPersonalPaths(spec); err != nil {
 		return nil, err
@@ -291,29 +280,6 @@ func NewPlan(spec Spec) (*Plan, error) {
 // hiddenEntryName is the empty file of the sandbox's folder that nobody may read, which the plan
 // mounts over each personal file.
 const hiddenEntryName = "hidden-entry"
-
-// attachmentMarks lists the attachment marks in the common Git folder gitFolder: the one directly
-// inside it, and the one in the private Git folder of each linked worktree under its folder
-// worktrees. A link is never followed to a mark.
-func attachmentMarks(gitFolder string) []string {
-	var marks []string
-	if mark := filepath.Join(gitFolder, folders.AttachmentMarkName); regularFile(mark) {
-		marks = append(marks, mark)
-	}
-	entries, err := os.ReadDir(filepath.Join(gitFolder, "worktrees"))
-	if err != nil {
-		return marks
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		if mark := filepath.Join(gitFolder, "worktrees", entry.Name(), folders.AttachmentMarkName); regularFile(mark) {
-			marks = append(marks, mark)
-		}
-	}
-	return marks
-}
 
 // HiddenEntry returns the empty file that the plan mounts over each personal file.
 func HiddenEntry(state string) string { return filepath.Join(state, folderName, hiddenEntryName) }

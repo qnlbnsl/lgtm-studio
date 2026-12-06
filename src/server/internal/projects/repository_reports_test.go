@@ -44,7 +44,13 @@ func newRepositoryMadeFixture(t *testing.T) *repositoryMadeFixture {
 
 func (f *repositoryMadeFixture) admitCreation(t *testing.T) madeOperation {
 	t.Helper()
-	call := createRepositoryCall{key: projectMigrationID(t), machine: f.machine, name: "new-repository"}
+	return f.admitCreationNamed(t, "new-repository")
+}
+
+// admitCreationNamed admits a creation of the repository name under the fixture's root.
+func (f *repositoryMadeFixture) admitCreationNamed(t *testing.T, name string) madeOperation {
+	t.Helper()
+	call := createRepositoryCall{key: projectMigrationID(t), machine: f.machine, name: name}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	caller := call.start(t, ctx, f.creationService)
@@ -65,7 +71,7 @@ func (op madeOperation) evidence() *linkv1.RepositoryMade {
 		OperationId: op.row.id, CommandId: op.row.command,
 		Result: &linkv1.RepositoryMade_Facts{Facts: &linkv1.FolderFacts{
 			ResolvedPath: op.resolved(), Name: op.call.name, MainBranch: "main",
-			CheckedOutBranch: new("main"), Clean: true, AttachmentMark: new(reportAttachmentMark),
+			CheckedOutBranch: new("main"), Clean: true,
 		}},
 	}
 }
@@ -688,17 +694,21 @@ retention_started_at = clock_timestamp() - interval '1 hour' WHERE id = $1`, op.
 
 			// Give the saved checkout a later hold and different per-checkout evidence.
 			holder := projectMigrationID(t)
-			f.exec(t, `UPDATE repository_folders SET held_by_agent_id = $2, first_commit = 'checkout-first-commit' WHERE id = $1`,
-				firstFolder.GetId(), holder)
-			f.exec(t, `UPDATE repositories SET main_branch = 'saved-main', first_commit = 'saved-first-commit',
-remote = 'https://example.test/new-repository.git' WHERE id = $1`, firstRepository.GetId())
+			// The repository's set is its one folder's set, from which it is derived, so a report of
+			// the same roots changes neither (review 2 of issue 2033).
+			checkoutRoot := rootOf("checkout-first-commit")
+			savedRoot := checkoutRoot
+			f.exec(t, `UPDATE repository_folders SET held_by_agent_id = $2, first_commit = $3, root_commits = ARRAY[$3] WHERE id = $1`,
+				firstFolder.GetId(), holder, checkoutRoot)
+			f.exec(t, `UPDATE repositories SET main_branch = 'saved-main', first_commit = $2, root_commits = ARRAY[$2],
+remote = 'https://example.test/new-repository.git' WHERE id = $1`, firstRepository.GetId(), savedRoot)
 			want := &webv1.Repository{Id: firstRepository.GetId(), Name: op.call.name, MainBranch: "saved-main", Letters: "NR",
-				FirstCommit: new("saved-first-commit"), Remote: new("https://example.test/new-repository.git")}
+				FirstCommit: &savedRoot, Remote: new("https://example.test/new-repository.git")}
 			requireHold := func(t *testing.T) {
 				t.Helper()
 				if !repositoryObserve[bool](t, f.reportFixture, `
-SELECT COALESCE(held_by_agent_id = $2 AND first_commit = 'checkout-first-commit', false)
-FROM repository_folders WHERE id = $1`, firstFolder.GetId(), holder) {
+SELECT COALESCE(held_by_agent_id = $2 AND first_commit = $3 AND root_commits = ARRAY[$3], false)
+FROM repository_folders WHERE id = $1`, firstFolder.GetId(), holder, checkoutRoot) {
 					t.Error("Reusing the checkout replaced its saved first commit or its later hold.")
 				}
 			}
@@ -716,8 +726,10 @@ FROM repository_folders WHERE id = $1`, firstFolder.GetId(), holder) {
 				}
 				f.requireCommand(t, op.row, 1, "interrupted", "", nil)
 			} else {
+				// The same folder is added again with the first commit that the server holds for it;
+				// another first commit is another repository (issue 2033).
 				_, reply := applyRepositoryAdd(t, f.reportFixture, f.machine, f.streamID, &f.mark, nil,
-					op.resolved(), repositoryOrigin{first: new("different-first-commit")})
+					op.resolved(), repositoryOrigin{first: new("checkout-first-commit")})
 				secondRepository, secondFolder = reply.GetRepository(), reply.GetFolder()
 			}
 			if !proto.Equal(firstFolder, secondFolder) {

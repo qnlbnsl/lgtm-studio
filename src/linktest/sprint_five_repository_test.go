@@ -1520,8 +1520,10 @@ func testItemSevenCreateAndFirstCommit(t *testing.T) {
 		_, err := f.createRepository(t.Context(), newPairedID(), name)
 		requireItemSevenRefusal(t, err, connect.CodeInvalidArgument, itemSevenNameInvalid, "CreateRepository of a traversing name")
 	}
-	if got := f.wire.countCommands(func(c itemSevenCommand) bool { return c.make != nil }); got != madeBefore+4 {
-		t.Fatal("An invalid name reached the machine, or an existing name was not asked of the machine once.")
+	// "fresh" is the attached folder of the repository made above, so the server refuses it
+	// without asking the machine (review of issue 2033). The other three are asked once.
+	if got := f.wire.countCommands(func(c itemSevenCommand) bool { return c.make != nil }); got != madeBefore+3 {
+		t.Fatal("An invalid name or an attached destination reached the machine, or an existing name was not asked of the machine once.")
 	}
 	if !slices.Equal(before, itemSevenSentinels(t, f.root, f.outside)) {
 		t.Fatal("A refused creation changed the repository root or the folder outside it.")

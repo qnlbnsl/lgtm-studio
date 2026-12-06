@@ -19,33 +19,21 @@ const (
 	repositoryNotFound   attachmentRefusal = "repository_not_found"
 	folderOwnedElsewhere attachmentRefusal = "folder_owned_elsewhere"
 	repositoryMismatch   attachmentRefusal = "repository_mismatch"
-	// folderChanged refuses a saved folder whose reported attachment mark is not the stored one
-	// (issue 1718).
-	folderChanged attachmentRefusal = "folder_changed"
+	// otherRepository refuses a saved folder whose report names another repository than the one
+	// that the server holds at its path (issue 2033).
+	otherRepository attachmentRefusal = "other_repository"
 )
 
 func (refusal attachmentRefusal) Error() string { return string(refusal) }
 
-func repositoryMatchesFolder(repository *webv1.Repository, facts *webv1.FolderFacts) bool {
-	if repository.Remote != nil && facts.Remote != nil {
-		saved, savedValid := normalizeOrigin(*repository.Remote)
-		reported, reportedValid := normalizeOrigin(*facts.Remote)
-		return savedValid && reportedValid && saved == reported
-	}
-	savedAbsent := repository.Remote == nil && !repository.RemoteOmitted
-	reportedAbsent := facts.Remote == nil && !facts.RemoteOmitted
-	return (savedAbsent || reportedAbsent) && repository.FirstCommit != nil && facts.FirstCommit != nil &&
-		*repository.FirstCommit == *facts.FirstCommit
-}
-
-func insertRepository(ctx context.Context, tx *store.Tx, facts *webv1.FolderFacts) (string, error) {
+func insertRepository(ctx context.Context, tx *store.Tx, facts *webv1.FolderFacts, roots []string) (string, error) {
 	id, err := store.NewID()
 	if err != nil {
 		return "", err
 	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO repositories (id, name, main_branch, remote, first_commit, remote_omitted)
-VALUES ($1, $2, $3, $4, $5, $6)`, id, facts.Name, facts.MainBranch, facts.Remote, facts.FirstCommit, facts.RemoteOmitted)
+INSERT INTO repositories (id, name, main_branch, remote, first_commit, remote_omitted, root_commits)
+VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, facts.Name, facts.MainBranch, facts.Remote, facts.FirstCommit, facts.RemoteOmitted, rootsColumn(roots))
 	return id, err
 }
 

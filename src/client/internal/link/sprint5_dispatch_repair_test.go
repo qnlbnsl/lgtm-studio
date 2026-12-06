@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -91,7 +92,9 @@ func testSprint5RequiredActionReportWaits(t *testing.T, action, boundary string)
 			}}, barrier(ctx)
 		},
 		repositoryRoot: root,
-		initRepository: stagedGitFolder,
+		initRepository: func(context.Context, *os.File) error {
+			return nil
+		},
 		checkpoint: func(ctx context.Context, point, agent, id string, number uint64) error {
 			if point == "after-repository-created" && agent == "" && id == cmd.GetId() && number == 0 {
 				return barrier(ctx)
@@ -535,7 +538,9 @@ func testSprint5RequiredReportKeepsSignalDuringRefusal(t *testing.T, action stri
 			}}, barrier(ctx)
 		},
 		repositoryRoot: root,
-		initRepository: stagedGitFolder,
+		initRepository: func(context.Context, *os.File) error {
+			return nil
+		},
 		checkpoint: func(ctx context.Context, point, agent, id string, number uint64) error {
 			if point == "after-repository-created" && agent == "" && id == cmd.GetId() && number == 0 {
 				return barrier(ctx)

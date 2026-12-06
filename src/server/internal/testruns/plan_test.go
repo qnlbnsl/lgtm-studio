@@ -303,23 +303,37 @@ SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id 
 		}
 	})
 
-	t.Run("FolderChangedFault", func(t *testing.T) {
-		// Review m1 of issue 1718: a source not packed from a changed folder keeps its reason.
-		runID := startRun(t)
-		applyPacked(t, &linkv1.TestSourcePacked{
-			RunId: runID, Result: &linkv1.TestSourcePacked_Fault{Fault: linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED},
-		})
-		run := f.run(t, runID)
-		if run.GetState() != webv1.TestRunState_TEST_RUN_STATE_ERRORED || run.GetFailure() != webv1.TestRunFailure_TEST_RUN_FAILURE_FOLDER_CHANGED {
-			t.Fatalf("The run is %v with the failure %v. Want errored with a changed folder.", run.GetState(), run.GetFailure())
-		}
-		f.write(t, func(ctx context.Context, tx *store.Tx) error {
-			account, err := runAccount(ctx, tx, runID, true)
-			if err != nil || !strings.Contains(account, "The folder at this path is not the folder that was attached.") {
-				t.Errorf("The run's account lacks the sentence of a changed folder (%v):\n%s", err, account)
+	t.Run("FolderFaults", func(t *testing.T) {
+		// Review m1 of issue 1718 and issue 2033: a source not packed from its attached folder keeps
+		// the reason that says which fault the folder has, and the run's account gives its sentence.
+		for _, tc := range []struct {
+			fault    linkv1.TestJobFault
+			failure  webv1.TestRunFailure
+			sentence string
+		}{
+			{linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_GONE, webv1.TestRunFailure_TEST_RUN_FAILURE_FOLDER_GONE,
+				"The folder at this path is gone."},
+			{linkv1.TestJobFault_TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY, webv1.TestRunFailure_TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY,
+				"The folder at this path is not a Git repository."},
+			{linkv1.TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY, webv1.TestRunFailure_TEST_RUN_FAILURE_OTHER_REPOSITORY,
+				"The folder at this path holds another repository."},
+		} {
+			runID := startRun(t)
+			applyPacked(t, &linkv1.TestSourcePacked{
+				RunId: runID, Result: &linkv1.TestSourcePacked_Fault{Fault: tc.fault},
+			})
+			run := f.run(t, runID)
+			if run.GetState() != webv1.TestRunState_TEST_RUN_STATE_ERRORED || run.GetFailure() != tc.failure {
+				t.Fatalf("The run is %v with the failure %v. Want errored with %v.", run.GetState(), run.GetFailure(), tc.failure)
 			}
-			return nil
-		})
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				account, err := runAccount(ctx, tx, runID, true)
+				if err != nil || !strings.Contains(account, tc.sentence) {
+					t.Errorf("The run's account lacks the sentence %q (%v):\n%s", tc.sentence, err, account)
+				}
+				return nil
+			})
+		}
 	})
 
 	for _, tc := range []struct {

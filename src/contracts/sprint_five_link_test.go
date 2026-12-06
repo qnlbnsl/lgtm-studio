@@ -684,12 +684,12 @@ func TestSprintFiveLinkRules(t *testing.T) {
 		agents := readLines(t, "agents.proto")
 		agentText := normalize(agents)
 		requireWrittenRules(t, "StartAgent", normalize(commentBefore(t, agents, "message StartAgent {")), [][2]string{
-			{"the client checks the saved root and first commit and launches in the same opened directory",
-				`(exact saved|working-tree) (checkout|root)[^.]*\.\s*[^.]*first commit[^.]*launch[^.]*same opened directory|first commit[^.]*launch[^.]*same opened directory`},
-			{"an unborn checkout compares absent to absent",
-				`absent[^.]*absent[^.]*unborn|unborn[^.]*absent[^.]*absent`},
-			{"root redirection, first-commit mismatch and physical aliases refuse the start",
-				`folder_changed[^.]*redirect[^.]*commit[^.]*physical|redirect[^.]*commit[^.]*physical[^.]*folder_changed`},
+			{"the client checks the saved checkout under the rule of identity and launches in the same opened directory",
+				`exact saved checkout[^.]*folder_target[^.]*rule of identity[^.]*launch[^.]*same opened directory`},
+			{"the rule compares the target's whole set, and an empty or unknown set is accepted",
+				`whole set of folder_target\.root_commits[^.]*empty or unknown set[^.]*accepted`},
+			{"root redirection, disjoint roots and physical aliases refuse the start",
+				`folder_changed[^.]*redirect[^.]*share none[^.]*physical`},
 			{"the physical claim lasts through group exit and buffered release",
 				`claim[^.]*group exit[^.]*release[^.]*buffer`},
 		})

@@ -460,7 +460,7 @@ func TestCheckoutReviewSymbolicHead(t *testing.T) {
 		{"packed branch", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f, root, _, topicRoot, topicTip := symbolicHeadCheckout(t)
+			f, root, _, _, topicTip := symbolicHeadCheckout(t)
 			if tc.packed {
 				f.gitCommand(t, root, "pack-refs", "--all")
 				if _, err := os.Lstat(filepath.Join(root, ".git", "refs", "heads", "topic")); !errors.Is(err, fs.ErrNotExist) {
@@ -470,7 +470,7 @@ func TestCheckoutReviewSymbolicHead(t *testing.T) {
 			linkCheckoutHead(t, f, root, topic)
 			scratch := captureTempDir(t)
 			_, facts := checkoutMetadata(t, root, f.home, root)
-			checkoutBranches(t, facts, "topic", "topic", topicRoot)
+			checkoutBranches(t, facts, "topic", "topic", f.leastRoot(t, root))
 			withCheckoutSnapshot(t, fixtureCheckoutPaths(root), scratch, func(snapshot statusSnapshot) {
 				if f.snapshotGit(t, snapshot, "rev-parse", "--symbolic-full-name", "HEAD") != topic {
 					t.Error("the private view does not keep HEAD on the checked-out branch")

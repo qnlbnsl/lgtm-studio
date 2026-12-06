@@ -12,6 +12,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -76,16 +77,11 @@ FOR UPDATE`, id, commandID, machineID).Scan(&state, &name, &root, &retentionStar
 		failure = "path_not_usable"
 		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
 	}
-	// A new repository is attached only with its mark (issue 1718).
-	mark := reportedAttachmentMark(reported)
-	if mark == "" {
-		failure = "folder_not_marked"
-		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
-	}
-	added, err := s.attachRepository(ctx, tx, machineID, nil, facts, mark)
+	// A new repository has no commit, so the rule of identity accepts a folder that the owner
+	// attached at its path after the creation began, and Make refused a destination that was
+	// attached before (issue 2033).
+	added, err := s.attachRepository(ctx, tx, machineID, nil, facts, nil)
 	if refusal, ok := err.(attachmentRefusal); ok {
-		// A new repository at a path that the server holds for another folder is refused as a
-		// changed folder, and the stored folder keeps its mark (issue 1718).
 		failure = string(refusal)
 		return finishRepositoryOperation(ctx, tx, id, "failed", nil, &failure)
 	}
@@ -105,10 +101,11 @@ func creationFolderFacts(facts *linkv1.FolderFacts, name, root string) *webv1.Fo
 	if !reportedCreationPath(facts.GetResolvedPath(), root, name) || facts.GetName() != name ||
 		facts.GetMainBranch() != "main" || facts.GetCheckedOutBranch() != "main" ||
 		!facts.GetClean() || facts.Remote != nil || facts.FirstCommit != nil || facts.CurrentCommit != nil ||
-		facts.GetRemoteOmitted() {
+		facts.GetRemoteOmitted() || len(facts.GetRootCommits()) > 0 || facts.GetRootsUnknown() {
 		return nil
 	}
-	return translateFolderFacts(facts)
+	translated, _ := translateFolderFacts(facts)
+	return translated
 }
 
 // A home-relative workspace is expanded by the authenticated client. Its reported folder must
@@ -204,15 +201,9 @@ FOR UPDATE`, operationID, commandID, machineID).Scan(&repositoryID, &name, &root
 	if failure != "" {
 		return failSetup(ctx, tx, repositoryID, failure)
 	}
-	facts := cloneFolderFacts(reported, name, root)
+	facts, roots := cloneFolderFacts(reported, name, root)
 	if facts == nil {
 		return failSetup(ctx, tx, repositoryID, "path_not_usable")
-	}
-	// A clone is attached only with its mark (issue 1718). A clone whose mark could not be written
-	// fails as a folder that cannot be read.
-	mark := reportedAttachmentMark(reported)
-	if mark == "" {
-		return failSetup(ctx, tx, repositoryID, "not_readable")
 	}
 
 	var owner string
@@ -231,16 +222,18 @@ SELECT repository_id FROM repository_folders WHERE machine_id = $1 AND resolved_
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, attachment_mark)
-VALUES ($1, $2, $3, $4, $5, $6)`, folderID, repositoryID, machineID, facts.GetResolvedPath(), facts.FirstCommit, mark); err != nil {
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, root_commits)
+VALUES ($1, $2, $3, $4, $5, $6)`, folderID, repositoryID, machineID, facts.GetResolvedPath(), facts.FirstCommit, rootsColumn(roots)); err != nil {
 		return err
 	}
-	// A tracked repository learns its main branch and first commit from its first clone.
+	// A tracked repository learns its main branch from its first clone, and its roots under the
+	// rule of identity (issue 2033).
 	if _, err := tx.Exec(ctx, `
-UPDATE repositories
-SET main_branch = CASE WHEN main_branch = '' THEN $2 ELSE main_branch END,
-    first_commit = COALESCE(first_commit, $3)
-WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != nil {
+UPDATE repositories SET main_branch = CASE WHEN main_branch = '' THEN $2 ELSE main_branch END
+WHERE id = $1`, repositoryID, facts.GetMainBranch()); err != nil {
+		return err
+	}
+	if err := foldertarget.RecordRoots(ctx, tx, folderID, roots); err != nil {
 		return err
 	}
 	if err := recordRepository(ctx, tx, repositoryID); err != nil {
@@ -258,11 +251,12 @@ WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != 
 	return err
 }
 
-// cloneFolderFacts accepts the facts of a clone only for the folder that the set-up named.
-func cloneFolderFacts(facts *linkv1.FolderFacts, name, root string) *webv1.FolderFacts {
+// cloneFolderFacts accepts the facts of a clone only for the folder that the set-up named, with
+// the roots of its history.
+func cloneFolderFacts(facts *linkv1.FolderFacts, name, root string) (*webv1.FolderFacts, []string) {
 	if !reportedCreationPath(facts.GetResolvedPath(), root, name) || facts.GetName() != name ||
 		facts.GetMainBranch() == "" {
-		return nil
+		return nil, nil
 	}
 	return translateFolderFacts(facts)
 }

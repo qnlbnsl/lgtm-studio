@@ -63,6 +63,22 @@ type MergeResult struct {
 
 func mergeRefused(refusal linkv1.MergeRefusal) MergeResult { return MergeResult{Refusal: refusal} }
 
+// MergeFolderRefusal returns the refusal of a merge whose main checkout the rule of identity refused
+// with err: the folder is gone, is not a Git repository or holds another repository (issue 2033).
+// Any other fault is FOLDER_CHANGED.
+func MergeFolderRefusal(err error) linkv1.MergeRefusal {
+	switch {
+	case errors.Is(err, ErrFolderGone):
+		return linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING
+	case errors.Is(err, ErrNotGitRepository):
+		return linkv1.MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY
+	case errors.Is(err, ErrOtherRepository):
+		return linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY
+	default:
+		return linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED
+	}
+}
+
 // MergeBranch merges the command's branch into its target in the repository of the main checkout.
 //
 // It opens the main checkout with the checks of a start. When the target is checked out there, it
@@ -78,19 +94,13 @@ func mergeRefused(refusal linkv1.MergeRefusal) MergeResult { return MergeResult{
 // far as possible, and no report is due. ErrMergeUnknown means that a merge that the limit cut
 // off, or that failed, could not be confirmed undone.
 func MergeBranch(ctx context.Context, command *linkv1.MergeBranch, opts MergeOptions) (MergeResult, error) {
-	// The main checkout must be the attached folder (issue 1718).
-	main, reason, err := OpenAttached(ctx, command.GetResolvedPath(), command.FirstCommit, OnlyAttached(command.GetFolderTarget()))
+	// The main checkout must be the attached folder (issues 1718 and 2033).
+	main, _, err := OpenAttached(ctx, command.GetResolvedPath(), OnlyAttached(command.GetFolderTarget()))
 	if main == nil {
-		if err != nil {
-			return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED), nil
-		}
-		if ctx.Err() != nil {
+		if !errors.Is(err, ErrNoTarget) && ctx.Err() != nil {
 			return MergeResult{}, ctx.Err()
 		}
-		if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING {
-			return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING), nil
-		}
-		return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED), nil
+		return mergeRefused(MergeFolderRefusal(err)), nil
 	}
 	defer main.Dir.Close()
 

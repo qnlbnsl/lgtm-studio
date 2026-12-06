@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,6 +22,9 @@ import (
 )
 
 const (
+	// maxRootCommits is the most root commits that facts report (issue 2033). A history with more has
+	// roots that are unknown.
+	maxRootCommits         = 32
 	maxTypedFolderBytes    = 4096
 	maxResolvedFolderBytes = 8192
 	maxConfigBytes         = 4 << 20
@@ -730,6 +734,11 @@ type checkoutView struct {
 	// askRemote lets the facts ask the origin for its default branch when the checkout has no
 	// refs/remotes/origin/HEAD. Only an inspection asks; a reserved checkout reads local facts.
 	askRemote bool
+	// rootCommits are the root commits that all local references and HEAD reach, which facts
+	// reads, sorted. They are empty without a commit, and for a shallow history or one with more
+	// than maxRootCommits roots, whose roots are unknown.
+	// The reported first commit is the least of them (issue 2033).
+	rootCommits []string
 }
 
 func newCheckoutView(ctx context.Context, paths checkoutPaths) (*checkoutView, error) {
@@ -1213,6 +1222,84 @@ func (v *checkoutView) copyLooseRefs(ref string) error {
 	return errFolderUnreadable
 }
 
+const (
+	// maxLooseRefs bounds the loose references that the private view copies.
+	maxLooseRefs = 1 << 16
+	// maxLooseRefDepth bounds the folders below refs/.
+	maxLooseRefDepth = 16
+)
+
+// copyAllLooseRefs copies every loose reference of the common Git folder into the private view, so
+// that the view's references are the checkout's local references. Each folder below refs/ is entered
+// without following a link, and an entry that is neither a folder nor a regular file is not copied.
+func (v *checkoutView) copyAllLooseRefs() error {
+	refs := relativeGitPath(v.paths.commonDir, "refs")
+	parent, name, err := openContainedParent(v.ctx, []string{v.paths.commonDir}, refs)
+	if err != nil {
+		return errFolderUnreadable
+	}
+	fd, err := openContainedDirectory(v.ctx, parent, name)
+	_ = unix.Close(parent)
+	if errors.Is(err, syscall.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return errFolderUnreadable
+	}
+	count := 0
+	return v.copyLooseRefFolder(fd, "refs", 0, &count)
+}
+
+// copyLooseRefFolder copies the loose references of one open folder, named rel below the common Git
+// folder, and closes it.
+func (v *checkoutView) copyLooseRefFolder(fd int, rel string, depth int, count *int) error {
+	dir := os.NewFile(uintptr(fd), "")
+	defer dir.Close()
+	names, err := dir.Readdirnames(-1)
+	if err != nil || v.ctx.Err() != nil {
+		return errFolderUnreadable
+	}
+	for _, name := range names {
+		if strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".lock") || !utf8.ValidString(name) {
+			continue
+		}
+		*count++
+		if *count > maxLooseRefs {
+			return errFolderUnreadable
+		}
+		var info unix.Stat_t
+		if unix.Fstatat(int(dir.Fd()), name, &info, unix.AT_SYMLINK_NOFOLLOW) != nil {
+			return errFolderUnreadable
+		}
+		child := rel + "/" + name
+		switch info.Mode & unix.S_IFMT {
+		case unix.S_IFDIR:
+			if depth >= maxLooseRefDepth {
+				return errFolderUnreadable
+			}
+			next, err := openContainedDirectory(v.ctx, int(dir.Fd()), name)
+			if err != nil {
+				return errFolderUnreadable
+			}
+			if err := v.copyLooseRefFolder(next, child, depth+1, count); err != nil {
+				return err
+			}
+		case unix.S_IFREG:
+			data, err := v.source(relativeGitPath(v.paths.commonDir, child), maxConfigBytes)
+			if err != nil || data == nil {
+				return errFolderUnreadable
+			}
+			if _, symbolic := symbolicFolderRef(data); !symbolic && !validFolderObject(strings.TrimSpace(string(data)), v.hashSize) {
+				return errFolderUnreadable
+			}
+			if err := v.write(child, data); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (v *checkoutView) copyReftables(source, destination string) error {
 	list, err := v.source(relativeGitPath(source, "reftable/tables.list"), maxConfigBytes)
 	if err != nil || list == nil {
@@ -1242,7 +1329,7 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 	const originHead = origin + "HEAD"
 
 	if v.config.get("extensions.refstorage") != "reftable" {
-		if err := v.copyLooseRefs(originHead); err != nil {
+		if err := v.copyAllLooseRefs(); err != nil {
 			return nil, err
 		}
 	}
@@ -1255,45 +1342,15 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 		return nil, err
 	}
 
-	main, tip := "main", ""
+	// The main branch is for display only. The remote's own default branch tells dev from main
+	// where both exist on the remote; identity never depends on it.
+	main := "main"
 	if branch, ok := strings.CutPrefix(remoteHead, origin); ok && branch != "" && branch != "HEAD" {
 		main = branch
-		tip, err = v.resolveRef(remoteHead)
-		if err != nil {
-			return nil, err
-		}
 	} else if branch := v.remoteDefaultBranch(); branch != "" {
-		// The remote's own default branch tells dev from main where both exist on the remote.
 		main = branch
-		if v.config.get("extensions.refstorage") != "reftable" {
-			if err := v.copyLooseRefs(origin + branch); err != nil {
-				return nil, err
-			}
-		}
-		tip, err = v.resolveRef(origin + branch)
-		if err != nil {
-			return nil, err
-		}
 	} else if branch, ok := strings.CutPrefix(checkedOut, heads); ok {
 		main = branch
-	}
-
-	if tip == "" {
-		if v.config.get("extensions.refstorage") != "reftable" {
-			if err := v.copyLooseRefs(heads + main); err != nil {
-				return nil, err
-			}
-		}
-		tip, err = v.resolveRef(heads + main)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if tip == "" {
-		tip, err = v.resolveRef("HEAD")
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	facts := &linkv1.FolderFacts{ResolvedPath: root, Name: filepath.Base(root), MainBranch: main}
@@ -1303,27 +1360,39 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 	if !utf8.ValidString(main) || !utf8.ValidString(checkedOut) {
 		return nil, errFolderUnusable
 	}
-	if tip != "" {
-		out, err := v.gitOutput(nil, "rev-list", "--max-parents=0", "--end-of-options", tip, "--")
+	// The roots come from local evidence alone: the root commits that all local references and
+	// HEAD reach. Every reader of a folder computes them the same way (review 2 of issue 2033).
+	{
+		out, err := v.gitOutput(nil, "rev-list", "--max-parents=0", "--all")
 		if err != nil {
 			return nil, errFolderUnreadable
 		}
-		first := ""
+		var roots []string
+		unknown := false
 		for id := range strings.FieldsSeq(out) {
 			if !validFolderObject(id, v.hashSize) {
 				return nil, errFolderUnreadable
 			}
 			if v.shallow[id] {
-				first = ""
+				// A shallow history's roots cannot be known (issue 2033, rule 4).
+				roots, unknown = nil, true
 				break
 			}
-			if first == "" || id < first {
-				first = id
-			}
+			roots = append(roots, id)
 		}
-		if first != "" {
+		slices.Sort(roots)
+		roots = slices.Compact(roots)
+		if len(roots) > maxRootCommits {
+			// A set too large for the message is unknown, never a part marked known (review 2 of
+			// issue 2033).
+			roots, unknown = nil, true
+		}
+		if len(roots) > 0 {
+			first := roots[0]
 			facts.FirstCommit = &first
 		}
+		facts.RootCommits, facts.RootsUnknown = slices.Clone(roots), unknown
+		v.rootCommits = roots
 	}
 	// The commit that HEAD names, which an unborn branch does not have.
 	current, err := v.resolveRef("HEAD")

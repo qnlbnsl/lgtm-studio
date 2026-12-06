@@ -594,8 +594,8 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if c.isCancelled() {
 		return ended(linkv1.RunState_RUN_STATE_CANCELLED, reasonCancelled)
 	}
-	// The run's worktree is made only from the folder that the command names (issue 1718). A
-	// mark that the check takes for a folder held without one is accepted by the server first.
+	// The run's worktree is made only from the folder that the command names (issues 1718 and
+	// 2033).
 	if err := folders.CheckTarget(r.ctx, c.request.GetCheckoutPath(), c.request.GetFolderTarget()); err != nil {
 		return errored(err.Error())
 	}

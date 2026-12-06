@@ -198,8 +198,6 @@ var linkProcedures = map[string]bool{
 	linkv1connect.LinkServicePutTestSourceProcedure:        true,
 	linkv1connect.LinkServiceGetTestSourceProcedure:        true,
 	linkv1connect.LinkServiceReadAttachmentProcedure:       true,
-	// The attached folder at a resolved path, issue 1977.
-	linkv1connect.LinkServiceFindAttachedFolderProcedure: true,
 	// The agent files and the secrets of a start, stage 2, part 10.
 	linkv1connect.LinkServiceGetStartFilesProcedure:   true,
 	linkv1connect.LinkServiceGetStartSecretsProcedure: true,

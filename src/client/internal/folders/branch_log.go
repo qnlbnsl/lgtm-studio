@@ -2,6 +2,7 @@ package folders
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -25,17 +26,24 @@ type BranchLogOptions struct {
 }
 
 // ReadBranchLog reads the latest commits of the command's branch in the repository of the main
-// checkout, newest first. It opens the main checkout with the checks of a start and changes
-// nothing. A subject and an author are display text, masked by opts.Display.
+// checkout, newest first. It opens the main checkout with the checks of a start, for the command's
+// attached target and its whole set of roots, and changes nothing. A subject and an author are display text, masked by opts.Display.
 //
-// The refusal is FOLDER_REFUSAL_NOT_A_FOLDER when the main checkout is gone, and
+// The refusal is FOLDER_REFUSAL_NOT_A_FOLDER when the main checkout is gone,
+// FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY when it is not a Git repository,
+// FOLDER_REFUSAL_OTHER_REPOSITORY when it holds another repository (issue 2033), and
 // FOLDER_REFUSAL_PATH_NOT_USABLE when it fails its other checks. FOLDER_REFUSAL_NOT_READABLE means
 // Git could not read the log.
 func ReadBranchLog(ctx context.Context, command *linkv1.ReadBranchLog, opts BranchLogOptions) (*linkv1.BranchLog, linkv1.FolderRefusal) {
-	main, reason := OpenReserved(ctx, command.GetResolvedPath(), command.FirstCommit)
+	main, _, err := OpenAttached(ctx, command.GetResolvedPath(), OnlyAttached(command.GetFolderTarget()))
 	if main == nil {
-		if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING {
+		switch {
+		case errors.Is(err, ErrFolderGone):
 			return nil, folderNotDirectory
+		case errors.Is(err, ErrNotGitRepository):
+			return nil, folderNotRepository
+		case errors.Is(err, ErrOtherRepository):
+			return nil, linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY
 		}
 		return nil, folderPathNotUsable
 	}

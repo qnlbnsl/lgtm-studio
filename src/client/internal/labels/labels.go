@@ -73,8 +73,12 @@ type Record struct {
 	// Checkout is the resolved path of the main checkout, when the client knows it.
 	Checkout string `json:"checkout,omitempty"`
 	// GitFolder is the resolved common Git folder of the main checkout, when the client knows it.
-	GitFolder string  `json:"git_folder,omitempty"`
-	Paths     []Entry `json:"paths"`
+	GitFolder string `json:"git_folder,omitempty"`
+	// Roots are the root commits of the repository that the main checkout held when its labels
+	// arrived, or when the first sweep found them. The sweep touches the checkout only while the
+	// rule of identity accepts it for these roots (review of issue 2033).
+	Roots []string `json:"roots,omitempty"`
+	Paths []Entry  `json:"paths"`
 }
 
 // paths returns the paths of one label, sorted.
@@ -111,19 +115,50 @@ func recordPath(state, folderID string) string {
 // ApplyCommand applies the command FileLabels at the folder's path that the command names
 // (checkout_path), because the client knows no folder identifiers. The folder must be the attached
 // folder that the command's target names, or nothing is kept or written (issue 1718).
+//
+// The roots that the accepted folder holds bind the record to its repository (review of issue
+// 2033). The scratch sweep and the archive touch only a checkout whose roots share one of them.
 func (s *Store) ApplyCommand(ctx context.Context, cmd *linkv1.FileLabels) error {
 	// info/exclude is written only into the attached folder that the command names (issue 1718).
-	if err := folders.CheckTarget(ctx, cmd.GetCheckoutPath(), folders.OnlyAttached(cmd.GetFolderTarget())); err != nil {
+	held, _, err := folders.OpenAttached(ctx, cmd.GetCheckoutPath(), folders.OnlyAttached(cmd.GetFolderTarget()))
+	if held == nil {
 		return err
 	}
-	return s.Apply(ctx, cmd.GetCheckoutPath(), cmd)
+	roots := slices.Clone(held.Roots)
+	_ = held.Dir.Close()
+	return s.apply(ctx, cmd.GetCheckoutPath(), roots, cmd)
 }
 
-// Apply keeps the labels of cmd for the main checkout at checkout, or for the main checkout that the
-// store knows for the folder when checkout is empty, and writes the scratch paths into info/exclude
-// of the repository. An older revision than the stored one changes nothing. Done means that the
-// revision is stored and info/exclude is written.
-func (s *Store) Apply(ctx context.Context, checkout string, cmd *linkv1.FileLabels) error {
+// rebinds says whether an accepted observation of roots may become the record's binding. A saved
+// binding is never replaced by a history that shares no root with it, also when the same revision
+// is sent again after a reconnect with an empty target: that observation is refused. A record
+// without roots is bound by the label's own application, a revision that the store did not hold,
+// or by an observation that matches roots the server knows (review of the scratch sweep, issue
+// 2033). An observation without roots binds nothing and keeps the saved binding.
+func rebinds(saved, observed, serverRoots []string, ownApplication bool) (bool, error) {
+	switch {
+	case len(observed) == 0:
+		return false, nil
+	case len(saved) > 0:
+		for _, root := range observed {
+			if slices.Contains(saved, root) {
+				return true, nil
+			}
+		}
+		return false, folders.ErrOtherRepository
+	}
+	return ownApplication || len(serverRoots) > 0, nil
+}
+
+// apply keeps the labels of cmd for the main checkout at checkout, and writes the scratch paths into
+// info/exclude of the repository. An older revision than the stored one keeps its paths. Done means
+// that the revision is stored and info/exclude is written.
+//
+// The record's roots are the roots observed in the accepted folder, written under the store's lock
+// under the rule of rebinds. A refused observation changes nothing: the record, info/exclude and the
+// archive stay as they are, and the sweep moves and deletes nothing until an accepted observation
+// binds the record.
+func (s *Store) apply(ctx context.Context, checkout string, roots []string, cmd *linkv1.FileLabels) error {
 	entries, err := validCommand(cmd)
 	if err != nil {
 		return err
@@ -140,15 +175,21 @@ func (s *Store) Apply(ctx context.Context, checkout string, cmd *linkv1.FileLabe
 		record = stored
 	}
 	if found {
-		record.Checkout, record.GitFolder = stored.Checkout, stored.GitFolder
+		record.Checkout, record.GitFolder, record.Roots = stored.Checkout, stored.GitFolder, stored.Roots
 	}
-	if checkout != "" {
-		resolved, git, err := s.mainCheckout(ctx, checkout)
-		if err != nil {
-			return err
-		}
-		record.Checkout, record.GitFolder = resolved, git
+	resolved, git, err := s.mainCheckout(ctx, checkout)
+	if err != nil {
+		return err
 	}
+	own := !found || cmd.GetRevision() > stored.Revision
+	bind, err := rebinds(record.Roots, roots, cmd.GetFolderTarget().GetRootCommits(), own)
+	if err != nil {
+		return err
+	}
+	if bind {
+		record.Roots = slices.Clone(roots)
+	}
+	record.Checkout, record.GitFolder = resolved, git
 	if record.GitFolder != "" {
 		if err := WriteExclude(record.GitFolder, record.paths(wordScratch)); err != nil {
 			return err
@@ -231,28 +272,6 @@ func recordsWorktree(gitFolder, agent string) bool {
 		}
 	}
 	return false
-}
-
-// recordOf returns the record of the repository that holds the checkout at path: the record whose
-// main checkout is path, or whose common Git folder is the common Git folder of path.
-func (s *Store) recordOf(ctx context.Context, path string) (Record, bool) {
-	path = resolved(path)
-	all := records(s.state)
-	for _, record := range all {
-		if path != "" && record.Checkout == path {
-			return record, true
-		}
-	}
-	git, err := s.commonGitFolder(ctx, path)
-	if err != nil {
-		return Record{}, false
-	}
-	for _, record := range all {
-		if record.GitFolder == git {
-			return record, true
-		}
-	}
-	return Record{}, false
 }
 
 // mainCheckout resolves a main checkout and its common Git folder. A path that is not the top of a
@@ -529,6 +548,18 @@ func refuse(kind linkv1.CallErrorKind, detail string) *Error {
 
 func notFound() *Error {
 	return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, "The path does not exist.")
+}
+
+// folderChanged refuses a checkout that does not hold the folder's repository, with the sentence of
+// the rule of identity.
+func folderChanged(err error) *Error {
+	return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED, err.Error())
+}
+
+// isKind says whether err is a refusal of the kind.
+func isKind(err error, kind linkv1.CallErrorKind) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && refusal.Kind == kind
 }
 
 func outside() *Error {

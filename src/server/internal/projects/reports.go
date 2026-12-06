@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strings"
 	"unicode/utf8"
@@ -26,17 +27,17 @@ func (s *Service) ApplyFolderSeen(ctx context.Context, tx *store.Tx, machineID s
 		return nil
 	}
 	var facts *webv1.FolderFacts
-	var failure, mark string
+	var roots []string
+	var failure string
 	switch result := seen.GetResult().(type) {
 	case *linkv1.FolderSeen_Facts:
 		if result == nil {
 			return nil
 		}
-		facts = translateFolderFacts(result.Facts)
+		facts, roots = translateFolderFacts(result.Facts)
 		if facts == nil {
 			return nil
 		}
-		mark = reportedAttachmentMark(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
 		if result == nil {
 			return nil
@@ -74,24 +75,19 @@ FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &k
 	var response proto.Message
 	switch kind {
 	case "inspect":
-		// An inspection that reached a saved folder through another spelling of its path is
-		// compared with the mark that the server stored there (issue 1977).
-		saved, err := foldertarget.AttachedAt(ctx, tx, machineID, facts.GetResolvedPath())
+		// An inspection that reached a saved folder, through any spelling of its path, is compared
+		// with the repository that the server holds there (issue 2033).
+		same, err := savedFolderHolds(ctx, tx, machineID, facts, roots)
 		if err != nil {
 			return err
 		}
-		if saved != nil && (saved.AttachmentMark == nil || saved.GetAttachmentMark() != mark) {
-			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = 'folder_changed' WHERE id = $1`, id)
+		if !same {
+			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = $2 WHERE id = $1`, id, string(otherRepository))
 			return err
 		}
 		response = &webv1.InspectFolderResponse{Facts: facts}
 	case "add":
-		if mark == "" {
-			// A folder is attached only with its mark, which every start in it names (issue 1718).
-			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = 'folder_not_marked' WHERE id = $1`, id)
-			return err
-		}
-		add, err := s.attachRepository(ctx, tx, machineID, targetID, facts, mark)
+		add, err := s.attachRepository(ctx, tx, machineID, targetID, facts, roots)
 		if refusal, ok := err.(attachmentRefusal); ok {
 			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = $2 WHERE id = $1`, id, string(refusal))
 			return err
@@ -143,18 +139,23 @@ func folderReportFailure(refusal linkv1.FolderRefusal) string {
 		return "not_readable"
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE:
 		return "path_not_usable"
-	case linkv1.FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED:
-		return "folder_changed"
-	case linkv1.FolderRefusal_FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE:
-		return "git_folder_trackable"
+	case linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY:
+		return string(otherRepository)
 	default:
 		return ""
 	}
 }
 
-func translateFolderFacts(facts *linkv1.FolderFacts) *webv1.FolderFacts {
+// translateFolderFacts checks a folder report and returns its facts for the website, with the root
+// commits that identify its repository (issue 2033). The roots are nil when the folder has no commit
+// or its history is shallow. A report that is not valid returns nil facts.
+func translateFolderFacts(facts *linkv1.FolderFacts) (*webv1.FolderFacts, []string) {
 	if facts == nil {
-		return nil
+		return nil, nil
+	}
+	roots, valid := foldertarget.ReportedRoots(facts)
+	if !valid {
+		return nil, nil
 	}
 	resolved := facts.GetResolvedPath()
 	if len(resolved) > maxResolvedPathBytes || !path.IsAbs(resolved) ||
@@ -163,11 +164,11 @@ func translateFolderFacts(facts *linkv1.FolderFacts) *webv1.FolderFacts {
 		(facts.CheckedOutBranch != nil && !validFolderFactText(*facts.CheckedOutBranch)) ||
 		(facts.FirstCommit != nil && !validFolderFactText(*facts.FirstCommit)) ||
 		(facts.CurrentCommit != nil && !validFolderFactText(*facts.CurrentCommit)) {
-		return nil
+		return nil, nil
 	}
 	if facts.Remote != nil {
 		if _, valid := normalizeOrigin(*facts.Remote); facts.GetRemoteOmitted() || !valid {
-			return nil
+			return nil, nil
 		}
 	}
 	return &webv1.FolderFacts{
@@ -180,35 +181,78 @@ func translateFolderFacts(facts *linkv1.FolderFacts) *webv1.FolderFacts {
 		Clean:            facts.GetClean(),
 		RemoteOmitted:    facts.GetRemoteOmitted(),
 		CurrentCommit:    facts.CurrentCommit,
-	}
+	}, roots
 }
 
-// reportedAttachmentMark returns the attachment mark of reported facts, or an empty string when
-// the facts hold none or one of another form (issue 1718).
-func reportedAttachmentMark(facts *linkv1.FolderFacts) string {
-	mark := facts.GetAttachmentMark()
-	if len(mark) != 32 || strings.Trim(mark, "0123456789abcdef") != "" {
-		return ""
+// savedFolderHolds applies the rule of identity to the folder that the server holds for the machine
+// at the reported resolved path, and is true when it holds none there (issue 2033). A folder that
+// the rule accepts records the reported roots and remote, as Add does.
+func savedFolderHolds(ctx context.Context, tx *store.Tx, machineID string, facts *webv1.FolderFacts, roots []string) (bool, error) {
+	var folderID, repositoryID string
+	var stored []string
+	err := tx.QueryRow(ctx, `
+SELECT id, repository_id, root_commits FROM repository_folders
+WHERE machine_id = $1 AND resolved_path = $2 ORDER BY id LIMIT 1`, machineID, facts.GetResolvedPath()).Scan(&folderID, &repositoryID, &stored)
+	if err == pgx.ErrNoRows {
+		return true, nil
 	}
-	return mark
+	if err != nil {
+		return false, err
+	}
+	if !foldertarget.SharesRoot(stored, roots) {
+		return false, nil
+	}
+	err = recordFolderReport(ctx, tx, folderID, repositoryID, facts, roots)
+	if errors.Is(err, foldertarget.ErrDisjoint) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// recordFolderReport records what a folder that the rule of identity accepted now reports: its root
+// commits in the folder's row, from which the repository's set is derived (rule 3), and its remote
+// when the folder names a usable one that differs from the stored one (rule 5). The remote is never
+// compared. A folder whose roots, read under the locks, share none with the report is refused with
+// foldertarget.ErrDisjoint before anything changes.
+func recordFolderReport(ctx context.Context, tx *store.Tx, folderID, repositoryID string, facts *webv1.FolderFacts, roots []string) error {
+	if err := foldertarget.RecordRoots(ctx, tx, folderID, roots); err != nil {
+		return err
+	}
+	if facts.Remote == nil {
+		return nil
+	}
+	var stored *string
+	if err := tx.QueryRow(ctx, `SELECT remote FROM repositories WHERE id = $1`, repositoryID).Scan(&stored); err != nil {
+		return err
+	}
+	reported, _ := normalizeOrigin(*facts.Remote)
+	if stored != nil {
+		if saved, valid := normalizeOrigin(*stored); valid && saved == reported {
+			return nil
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE repositories SET remote = $2, remote_omitted = false WHERE id = $1`,
+		repositoryID, *facts.Remote); err != nil {
+		return err
+	}
+	return tx.Record(store.ChangeRef{Topic: "repositories", Key: repositoryID, Change: store.Saved})
 }
 
 func validFolderFactText(value string) bool {
 	return value != "" && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
 }
 
-// attachRepository reuses or saves a checkout while Link holds the reporting machine lock. A new
-// folder keeps the attachment mark of this report. A saved folder keeps the mark that the server
-// stored, and a report with another mark is refused as a changed folder; a folder that is meant to
-// be replaced is removed with its repository and added again. A saved folder without a mark is
-// refused in the same way, because no folder takes a mark after it was attached (decision of
-// 2026-12-05).
-func (s *Service) attachRepository(ctx context.Context, tx *store.Tx, machineID string, targetID *string, facts *webv1.FolderFacts, mark string) (*webv1.AddRepositoryResponse, error) {
+// attachRepository reuses or saves a checkout while Link holds the reporting machine lock. A saved
+// folder is reused only when the rule of identity accepts its reported roots (issue 2033); a folder
+// at the path that holds another repository is refused, and the owner attaches it again by removing
+// its repository and adding it. A reused folder records its reported roots and remote. A new path
+// joins a chosen repository under the same rule, compared with the repository's roots.
+func (s *Service) attachRepository(ctx context.Context, tx *store.Tx, machineID string, targetID *string, facts *webv1.FolderFacts, roots []string) (*webv1.AddRepositoryResponse, error) {
 	folder := &webv1.RepositoryFolder{ClientId: machineID, ResolvedPath: facts.GetResolvedPath()}
 	var repositoryID string
-	var stored *string
+	var stored []string
 	err := tx.QueryRow(ctx, `
-SELECT id, repository_id, attachment_mark FROM repository_folders
+SELECT id, repository_id, root_commits FROM repository_folders
 WHERE machine_id = $1 AND resolved_path = $2`, machineID, folder.ResolvedPath).Scan(&folder.Id, &repositoryID, &stored)
 	if err != nil && err != pgx.ErrNoRows {
 		return nil, err
@@ -218,10 +262,9 @@ WHERE machine_id = $1 AND resolved_path = $2`, machineID, folder.ResolvedPath).S
 	if targetID != nil {
 		// Lock the explicit target before deciding path ownership so that an unknown
 		// target gets the same refusal for either path state.
-		var target webv1.Repository
+		var targetRoots []string
 		err := tx.QueryRow(ctx, `
-SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND NOT removed FOR UPDATE`, *targetID).
-			Scan(&target.Remote, &target.FirstCommit, &target.RemoteOmitted)
+SELECT root_commits FROM repositories WHERE id = $1 AND NOT removed FOR UPDATE`, *targetID).Scan(&targetRoots)
 		if err == pgx.ErrNoRows {
 			return nil, repositoryNotFound
 		}
@@ -231,20 +274,27 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND 
 		if saved && repositoryID != *targetID {
 			return nil, folderOwnedElsewhere
 		}
-		if !saved && !repositoryMatchesFolder(&target, facts) {
+		if !saved && !foldertarget.SharesRoot(targetRoots, roots) {
 			return nil, repositoryMismatch
 		}
 		repositoryID = *targetID
 	}
 
-	// A saved folder is added again only with the mark that the server holds. A folder held without
-	// a mark never takes one (issue 1718, decision of 2026-12-05).
-	if saved && (stored == nil || *stored != mark) {
-		return nil, folderChanged
+	if saved {
+		if !foldertarget.SharesRoot(stored, roots) {
+			return nil, otherRepository
+		}
+		err := recordFolderReport(ctx, tx, folder.Id, repositoryID, facts, roots)
+		if errors.Is(err, foldertarget.ErrDisjoint) {
+			return nil, otherRepository
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if !saved {
 		if targetID == nil {
-			repositoryID, err = insertRepository(ctx, tx, facts)
+			repositoryID, err = insertRepository(ctx, tx, facts, roots)
 			if err != nil {
 				return nil, err
 			}
@@ -254,20 +304,21 @@ SELECT remote, first_commit, remote_omitted FROM repositories WHERE id = $1 AND 
 			return nil, err
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, attachment_mark)
-VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit, mark)
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, first_commit, root_commits)
+VALUES ($1, $2, $3, $4, $5, $6)`, folder.Id, repositoryID, folder.ClientId, folder.ResolvedPath, facts.FirstCommit, rootsColumn(roots))
 		if err != nil {
 			return nil, err
 		}
 		if targetID != nil {
-			// A tracked repository learns its main branch and first commit from its first
-			// checkout, as it does from its first clone. Without the main branch, a merge into
-			// it would not wait for the owner.
+			// A tracked repository learns its main branch from its first checkout, as it does from
+			// its first clone. Without the main branch, a merge into it would not wait for the
+			// owner. The repository learns its roots and remote under the rule of identity.
 			if _, err := tx.Exec(ctx, `
-UPDATE repositories
-SET main_branch = CASE WHEN main_branch = '' THEN $2 ELSE main_branch END,
-    first_commit = COALESCE(first_commit, $3)
-WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != nil {
+UPDATE repositories SET main_branch = CASE WHEN main_branch = '' THEN $2 ELSE main_branch END
+WHERE id = $1`, repositoryID, facts.GetMainBranch()); err != nil {
+				return nil, err
+			}
+			if err := recordFolderReport(ctx, tx, folder.Id, repositoryID, facts, roots); err != nil {
 				return nil, err
 			}
 		}
@@ -291,4 +342,12 @@ WHERE id = $1`, repositoryID, facts.GetMainBranch(), facts.FirstCommit); err != 
 		return nil, errInvalidFolderReply
 	}
 	return &webv1.AddRepositoryResponse{Repository: repository, Folder: folder}, nil
+}
+
+// rootsColumn returns roots for a column of root commits, which holds an empty set for none.
+func rootsColumn(roots []string) []string {
+	if roots == nil {
+		return []string{}
+	}
+	return roots
 }

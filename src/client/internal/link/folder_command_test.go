@@ -24,7 +24,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -93,7 +92,7 @@ func withFolderInspector(t *testing.T, body func(*testing.T, <-chan *folderReadC
 		defer close(stop)
 		original := inspectFolder
 		t.Cleanup(func() { inspectFolder = original })
-		inspectFolder = func(ctx context.Context, path, home string, _ folders.Look) (*linkv1.FolderFacts, linkv1.FolderRefusal) {
+		inspectFolder = func(ctx context.Context, path, home string) (*linkv1.FolderFacts, linkv1.FolderRefusal) {
 			call := &folderReadCall{ctx: ctx, path: path, home: home,
 				result: make(chan folderReadResult, 1), returned: make(chan struct{})}
 			defer close(call.returned)

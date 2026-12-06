@@ -662,6 +662,10 @@ enum MergeRefusalReason {
   MERGE_REFUSAL_REASON_NOT_TAKEN = 11;
   // The machine was removed.
   MERGE_REFUSAL_REASON_MACHINE_REMOVED = 12;
+  // The main checkout is not a Git repository.
+  MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY = 13;
+  // The main checkout holds another repository than the saved one.
+  MERGE_REFUSAL_REASON_OTHER_REPOSITORY = 14;
 }
 
 // CreateRepositoryRequest identifies the machine and the repository to make there.

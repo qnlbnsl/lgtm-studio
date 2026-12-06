@@ -288,13 +288,22 @@ func TestFolderOperationReportValidity(t *testing.T) {
 		event *linkv1.Event
 		want  bool
 	}{
-		"merge made":             {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Merged{Merged: &linkv1.MergeDone{MergeCommit: commit, BranchHead: commit}}}), true},
-		"already merged":         {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Merged{Merged: &linkv1.MergeDone{BranchHead: commit, AlreadyMerged: true}}}), true},
-		"merge without commit":   {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Merged{Merged: &linkv1.MergeDone{BranchHead: commit}}}), false},
-		"conflict with paths":    {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_CONFLICT}, ConflictedPaths: []string{"a"}}), true},
-		"paths without conflict": {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FAILED}, ConflictedPaths: []string{"a"}}), false},
-		"unknown refusal":        {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal(99)}}), false},
-		"no result":              {merged(&linkv1.BranchMerged{}), false},
+		"merge made":                 {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Merged{Merged: &linkv1.MergeDone{MergeCommit: commit, BranchHead: commit}}}), true},
+		"already merged":             {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Merged{Merged: &linkv1.MergeDone{BranchHead: commit, AlreadyMerged: true}}}), true},
+		"merge without commit":       {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Merged{Merged: &linkv1.MergeDone{BranchHead: commit}}}), false},
+		"conflict with paths":        {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_CONFLICT}, ConflictedPaths: []string{"a"}}), true},
+		"paths without conflict":     {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FAILED}, ConflictedPaths: []string{"a"}}), false},
+		"unknown refusal":            {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal(99)}}), false},
+		"no result":                  {merged(&linkv1.BranchMerged{}), false},
+		"another repository":         {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY}}), true},
+		"not a repository":           {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY}}), true},
+		"the refusal after the last": {merged(&linkv1.BranchMerged{Result: &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY + 1}}), false},
+		"a log of another repository": {&linkv1.Event{Report: &linkv1.Event_BranchLogSeen{BranchLogSeen: &linkv1.BranchLogSeen{
+			OperationId: sprint5ID(1), CommandId: sprint5ID(2),
+			Result: &linkv1.BranchLogSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY}}}}, true},
+		"a log refused with a reserved value": {&linkv1.Event{Report: &linkv1.Event_BranchLogSeen{BranchLogSeen: &linkv1.BranchLogSeen{
+			OperationId: sprint5ID(1), CommandId: sprint5ID(2),
+			Result: &linkv1.BranchLogSeen_Refusal{Refusal: linkv1.FolderRefusal(5)}}}}, false},
 		"clone refusal": {&linkv1.Event{Report: &linkv1.Event_RepositoryCloned{RepositoryCloned: &linkv1.RepositoryCloned{
 			OperationId: sprint5ID(1), CommandId: sprint5ID(2), Result: &linkv1.RepositoryCloned_Refusal{Refusal: linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT}}}}, true},
 		"log over its limit": {&linkv1.Event{Report: &linkv1.Event_BranchLogSeen{BranchLogSeen: &linkv1.BranchLogSeen{

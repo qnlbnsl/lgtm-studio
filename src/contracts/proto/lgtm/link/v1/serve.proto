@@ -1083,8 +1083,14 @@ message StatFile {
   optional string commit = 2;
 }
 
-// ListArchive lists the archived files of the repository that checkout_path names. Sprint J.
-message ListArchive {}
+// ListArchive lists the archived files of the attached folder that folder_target names, whose
+// checkout is checkout_path. Sprint J.
+message ListArchive {
+  // The attached folder whose labels and archive the list reads. The client lists nothing for a
+  // folder whose labels are not bound to roots, and refuses a checkout that fails the rule of
+  // identity (review of issue 2033).
+  FolderTarget folder_target = 1;
+}
 
 // ListArchiveReply holds the archived files of a repository. Sprint J.
 message ListArchiveReply {
@@ -1102,11 +1108,14 @@ message ArchivedFile {
   google.protobuf.Timestamp changed_at = 3;
 }
 
-// RestoreArchived restores an archived file of the repository that checkout_path names. Its reply
-// is EntryDone. Sprint J.
+// RestoreArchived restores an archived file of the attached folder that folder_target names into its
+// checkout, checkout_path. Its reply is EntryDone. Sprint J.
 message RestoreArchived {
   // The path relative to the repository's root.
   string path = 1;
+  // The attached folder whose archive holds the file. The destination must be the folder's bound
+  // main checkout, which passes the rule of identity (review of issue 2033).
+  FolderTarget folder_target = 2;
 }
 
 // ReadOwnSettings reads the owner's own settings of a harness on the machine. Stage 2, part 10.
@@ -1125,51 +1134,48 @@ message OwnSettings {
   string source = 3;
 }
 
-// FolderTarget says which folder a command uses, and what proves it (issue 1718). Every command
-// that runs or writes in a folder on the machine names one: StartAgent, RunAction, RunPreview,
-// OpenTerminal, PackTestSource, MergeBranch, PushBranch and FileLabels. The client checks it with
-// the folder's attachment mark (FolderFacts.attachment_mark) before it uses the folder, and refuses
-// the command otherwise. A refusal names the folder as changed, with the sentence "The folder at
-// this path is not the folder that was attached." An unset target is refused.
+// FolderTarget says which folder a command uses (issue 1718). Every command that runs or writes in
+// a folder on the machine names one: StartAgent, RunAction, RunPreview, OpenTerminal,
+// PackTestSource, MergeBranch, PushBranch and FileLabels. An attached folder is identified by its
+// Git information, as the owner decided on 2026-12-06 (issue 2033): its resolved path on the
+// machine and the set of root commits of its history. The remote is not compared. Before the client
+// uses an attached folder, it refuses the command with one sentence when the folder at the path is
+// gone ("The folder at this path is gone."), is not a Git repository ("The folder at this path is
+// not a Git repository.") or holds another repository ("The folder at this path holds another
+// repository."). The saved set and the folder's set are compared only when both are known and not
+// empty, and they must share a root. A folder whose roots are unknown (a shallow history) or empty,
+// and a target with an empty set, are accepted. A fresh clone of the same repository at the same
+// path is the same folder. An unset target is refused.
 message FolderTarget {
   FolderTargetKind kind = 1;
-  // The mark that the server stored when the folder was attached, 32 lowercase hexadecimal
-  // characters, for kind FOLDER_TARGET_KIND_ATTACHED. A folder that the server holds without a
-  // mark is named without one, and the client refuses it as a changed folder.
-  optional string attachment_mark = 2;
+  // Field 2 held the attachment mark, which the owner removed on 2026-12-06 (issue 2033).
+  reserved 2;
+  reserved "attachment_mark";
   // The identifier of the attachment's row on the server, for an attached folder.
   string folder_id = 3;
+  // The root commits that the server stored for the attached folder, as FolderFacts.root_commits
+  // describes them, for an attached folder and for a worktree made from it. Empty while the server
+  // knows none, and for the workspace.
+  repeated string root_commits = 4;
 }
 
 // FolderTargetKind is the kind of folder that a command uses.
 enum FolderTargetKind {
   // An unset kind is refused.
   FOLDER_TARGET_KIND_UNSPECIFIED = 0;
-  // The attached folder, which must hold FolderTarget.attachment_mark. A folder without a mark,
-  // with another mark or with an entry that holds no mark is refused, and so is a target without
-  // a mark. No folder takes a mark after it was attached.
+  // The attached folder, which must be a Git repository that shares a root with
+  // FolderTarget.root_commits.
   FOLDER_TARGET_KIND_ATTACHED = 1;
-  // The value 2 named an attached folder without a mark, which took the folder's mark at its first
-  // use. The owner decided on 2026-12-05 that no folder takes a mark after it was attached.
+  // The value 2 named an attached folder without an attachment mark, which the owner removed on
+  // 2026-12-06 (issue 2033).
   reserved 2;
   reserved "FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK";
-  // A worktree that the client made for an agent. It has no mark of its own. As the source of a
-  // new worktree, it must be a worktree in the client's own folder of worktrees.
+  // A worktree that the client made for an agent, which shares a root with
+  // FolderTarget.root_commits. As the source of a new worktree, it must be a worktree in the
+  // client's own folder of worktrees.
   FOLDER_TARGET_KIND_WORKTREE = 3;
   // The machine's workspace folder. Only the terminal of a machine names it, and the client
   // checks that the folder resolves to its configured workspace.
   FOLDER_TARGET_KIND_WORKSPACE = 4;
 }
 
-// FindAttachedFolderRequest names a resolved path on the calling machine: absolute, clean, with
-// no link in it, at most 4096 bytes.
-message FindAttachedFolderRequest {
-  string resolved_path = 1;
-}
-
-// FindAttachedFolderResponse names the attached folder that the server holds at the path. It is
-// absent when the server holds none there. A folder held without a mark is named without one, and
-// the client refuses it as a changed folder.
-message FindAttachedFolderResponse {
-  FolderTarget attached = 1;
-}

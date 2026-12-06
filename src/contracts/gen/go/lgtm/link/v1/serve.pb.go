@@ -623,12 +623,12 @@ type FolderTargetKind int32
 const (
 	// An unset kind is refused.
 	FolderTargetKind_FOLDER_TARGET_KIND_UNSPECIFIED FolderTargetKind = 0
-	// The attached folder, which must hold FolderTarget.attachment_mark. A folder without a mark,
-	// with another mark or with an entry that holds no mark is refused, and so is a target without
-	// a mark. No folder takes a mark after it was attached.
+	// The attached folder, which must be a Git repository that shares a root with
+	// FolderTarget.root_commits.
 	FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED FolderTargetKind = 1
-	// A worktree that the client made for an agent. It has no mark of its own. As the source of a
-	// new worktree, it must be a worktree in the client's own folder of worktrees.
+	// A worktree that the client made for an agent, which shares a root with
+	// FolderTarget.root_commits. As the source of a new worktree, it must be a worktree in the
+	// client's own folder of worktrees.
 	FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE FolderTargetKind = 3
 	// The machine's workspace folder. Only the terminal of a machine names it, and the client
 	// checks that the folder resolves to its configured workspace.
@@ -7055,9 +7055,14 @@ func (x *StatFile) GetCommit() string {
 	return ""
 }
 
-// ListArchive lists the archived files of the repository that checkout_path names. Sprint J.
+// ListArchive lists the archived files of the attached folder that folder_target names, whose
+// checkout is checkout_path. Sprint J.
 type ListArchive struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The attached folder whose labels and archive the list reads. The client lists nothing for a
+	// folder whose labels are not bound to roots, and refuses a checkout that fails the rule of
+	// identity (review of issue 2033).
+	FolderTarget  *FolderTarget `protobuf:"bytes,1,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7090,6 +7095,13 @@ func (x *ListArchive) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListArchive.ProtoReflect.Descriptor instead.
 func (*ListArchive) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{79}
+}
+
+func (x *ListArchive) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // ListArchiveReply holds the archived files of a repository. Sprint J.
@@ -7202,12 +7214,15 @@ func (x *ArchivedFile) GetChangedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// RestoreArchived restores an archived file of the repository that checkout_path names. Its reply
-// is EntryDone. Sprint J.
+// RestoreArchived restores an archived file of the attached folder that folder_target names into its
+// checkout, checkout_path. Its reply is EntryDone. Sprint J.
 type RestoreArchived struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The path relative to the repository's root.
-	Path          string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The attached folder whose archive holds the file. The destination must be the folder's bound
+	// main checkout, which passes the rule of identity (review of issue 2033).
+	FolderTarget  *FolderTarget `protobuf:"bytes,2,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7247,6 +7262,13 @@ func (x *RestoreArchived) GetPath() string {
 		return x.Path
 	}
 	return ""
+}
+
+func (x *RestoreArchived) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // ReadOwnSettings reads the owner's own settings of a harness on the machine. Stage 2, part 10.
@@ -7359,21 +7381,27 @@ func (x *OwnSettings) GetSource() string {
 	return ""
 }
 
-// FolderTarget says which folder a command uses, and what proves it (issue 1718). Every command
-// that runs or writes in a folder on the machine names one: StartAgent, RunAction, RunPreview,
-// OpenTerminal, PackTestSource, MergeBranch, PushBranch and FileLabels. The client checks it with
-// the folder's attachment mark (FolderFacts.attachment_mark) before it uses the folder, and refuses
-// the command otherwise. A refusal names the folder as changed, with the sentence "The folder at
-// this path is not the folder that was attached." An unset target is refused.
+// FolderTarget says which folder a command uses (issue 1718). Every command that runs or writes in
+// a folder on the machine names one: StartAgent, RunAction, RunPreview, OpenTerminal,
+// PackTestSource, MergeBranch, PushBranch and FileLabels. An attached folder is identified by its
+// Git information, as the owner decided on 2026-12-06 (issue 2033): its resolved path on the
+// machine and the set of root commits of its history. The remote is not compared. Before the client
+// uses an attached folder, it refuses the command with one sentence when the folder at the path is
+// gone ("The folder at this path is gone."), is not a Git repository ("The folder at this path is
+// not a Git repository.") or holds another repository ("The folder at this path holds another
+// repository."). The saved set and the folder's set are compared only when both are known and not
+// empty, and they must share a root. A folder whose roots are unknown (a shallow history) or empty,
+// and a target with an empty set, are accepted. A fresh clone of the same repository at the same
+// path is the same folder. An unset target is refused.
 type FolderTarget struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Kind  FolderTargetKind       `protobuf:"varint,1,opt,name=kind,proto3,enum=lgtm.link.v1.FolderTargetKind" json:"kind,omitempty"`
-	// The mark that the server stored when the folder was attached, 32 lowercase hexadecimal
-	// characters, for kind FOLDER_TARGET_KIND_ATTACHED. A folder that the server holds without a
-	// mark is named without one, and the client refuses it as a changed folder.
-	AttachmentMark *string `protobuf:"bytes,2,opt,name=attachment_mark,json=attachmentMark,proto3,oneof" json:"attachment_mark,omitempty"`
 	// The identifier of the attachment's row on the server, for an attached folder.
-	FolderId      string `protobuf:"bytes,3,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	FolderId string `protobuf:"bytes,3,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	// The root commits that the server stored for the attached folder, as FolderFacts.root_commits
+	// describes them, for an attached folder and for a worktree made from it. Empty while the server
+	// knows none, and for the workspace.
+	RootCommits   []string `protobuf:"bytes,4,rep,name=root_commits,json=rootCommits,proto3" json:"root_commits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7415,13 +7443,6 @@ func (x *FolderTarget) GetKind() FolderTargetKind {
 	return FolderTargetKind_FOLDER_TARGET_KIND_UNSPECIFIED
 }
 
-func (x *FolderTarget) GetAttachmentMark() string {
-	if x != nil && x.AttachmentMark != nil {
-		return *x.AttachmentMark
-	}
-	return ""
-}
-
 func (x *FolderTarget) GetFolderId() string {
 	if x != nil {
 		return x.FolderId
@@ -7429,95 +7450,9 @@ func (x *FolderTarget) GetFolderId() string {
 	return ""
 }
 
-// FindAttachedFolderRequest names a resolved path on the calling machine: absolute, clean, with
-// no link in it, at most 4096 bytes.
-type FindAttachedFolderRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ResolvedPath  string                 `protobuf:"bytes,1,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FindAttachedFolderRequest) Reset() {
-	*x = FindAttachedFolderRequest{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[86]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FindAttachedFolderRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FindAttachedFolderRequest) ProtoMessage() {}
-
-func (x *FindAttachedFolderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[86]
+func (x *FolderTarget) GetRootCommits() []string {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FindAttachedFolderRequest.ProtoReflect.Descriptor instead.
-func (*FindAttachedFolderRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{86}
-}
-
-func (x *FindAttachedFolderRequest) GetResolvedPath() string {
-	if x != nil {
-		return x.ResolvedPath
-	}
-	return ""
-}
-
-// FindAttachedFolderResponse names the attached folder that the server holds at the path. It is
-// absent when the server holds none there. A folder held without a mark is named without one, and
-// the client refuses it as a changed folder.
-type FindAttachedFolderResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Attached      *FolderTarget          `protobuf:"bytes,1,opt,name=attached,proto3" json:"attached,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FindAttachedFolderResponse) Reset() {
-	*x = FindAttachedFolderResponse{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[87]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FindAttachedFolderResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FindAttachedFolderResponse) ProtoMessage() {}
-
-func (x *FindAttachedFolderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[87]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FindAttachedFolderResponse.ProtoReflect.Descriptor instead.
-func (*FindAttachedFolderResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{87}
-}
-
-func (x *FindAttachedFolderResponse) GetAttached() *FolderTarget {
-	if x != nil {
-		return x.Attached
+		return x.RootCommits
 	}
 	return nil
 }
@@ -7984,32 +7919,29 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\bStatFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
 	"\x06commit\x18\x02 \x01(\tH\x00R\x06commit\x88\x01\x01B\t\n" +
-	"\a_commit\"\r\n" +
-	"\vListArchive\"D\n" +
+	"\a_commit\"N\n" +
+	"\vListArchive\x12?\n" +
+	"\rfolder_target\x18\x01 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"D\n" +
 	"\x10ListArchiveReply\x120\n" +
 	"\x05files\x18\x01 \x03(\v2\x1a.lgtm.link.v1.ArchivedFileR\x05files\"q\n" +
 	"\fArchivedFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x04R\x04size\x129\n" +
 	"\n" +
-	"changed_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tchangedAt\"%\n" +
+	"changed_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tchangedAt\"f\n" +
 	"\x0fRestoreArchived\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\"+\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12?\n" +
+	"\rfolder_target\x18\x02 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"+\n" +
 	"\x0fReadOwnSettings\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\"W\n" +
 	"\vOwnSettings\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x1a\n" +
 	"\bdocument\x18\x02 \x01(\fR\bdocument\x12\x16\n" +
-	"\x06source\x18\x03 \x01(\tR\x06source\"\xa1\x01\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\"\x99\x01\n" +
 	"\fFolderTarget\x122\n" +
-	"\x04kind\x18\x01 \x01(\x0e2\x1e.lgtm.link.v1.FolderTargetKindR\x04kind\x12,\n" +
-	"\x0fattachment_mark\x18\x02 \x01(\tH\x00R\x0eattachmentMark\x88\x01\x01\x12\x1b\n" +
-	"\tfolder_id\x18\x03 \x01(\tR\bfolderIdB\x12\n" +
-	"\x10_attachment_mark\"@\n" +
-	"\x19FindAttachedFolderRequest\x12#\n" +
-	"\rresolved_path\x18\x01 \x01(\tR\fresolvedPath\"T\n" +
-	"\x1aFindAttachedFolderResponse\x126\n" +
-	"\battached\x18\x01 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\battached*\xb6\x03\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x1e.lgtm.link.v1.FolderTargetKindR\x04kind\x12\x1b\n" +
+	"\tfolder_id\x18\x03 \x01(\tR\bfolderId\x12!\n" +
+	"\froot_commits\x18\x04 \x03(\tR\vrootCommitsJ\x04\b\x02\x10\x03R\x0fattachment_mark*\xb6\x03\n" +
 	"\rCallErrorKind\x12\x1f\n" +
 	"\x1bCALL_ERROR_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CALL_ERROR_KIND_NOT_FOUND\x10\x01\x12\x1b\n" +
@@ -8100,108 +8032,106 @@ func file_lgtm_link_v1_serve_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_serve_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 88)
+var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 86)
 var file_lgtm_link_v1_serve_proto_goTypes = []any{
-	(CallErrorKind)(0),                 // 0: lgtm.link.v1.CallErrorKind
-	(EntryKind)(0),                     // 1: lgtm.link.v1.EntryKind
-	(GitMark)(0),                       // 2: lgtm.link.v1.GitMark
-	(FileKind)(0),                      // 3: lgtm.link.v1.FileKind
-	(GitRemoteOperation)(0),            // 4: lgtm.link.v1.GitRemoteOperation
-	(GitRemoteState)(0),                // 5: lgtm.link.v1.GitRemoteState
-	(DiffSide)(0),                      // 6: lgtm.link.v1.DiffSide
-	(GitMergeOutcome)(0),               // 7: lgtm.link.v1.GitMergeOutcome
-	(ConflictChoice)(0),                // 8: lgtm.link.v1.ConflictChoice
-	(FolderTargetKind)(0),              // 9: lgtm.link.v1.FolderTargetKind
-	(*ServeRequest)(nil),               // 10: lgtm.link.v1.ServeRequest
-	(*ServeOpen)(nil),                  // 11: lgtm.link.v1.ServeOpen
-	(*ServeResponse)(nil),              // 12: lgtm.link.v1.ServeResponse
-	(*ServeReady)(nil),                 // 13: lgtm.link.v1.ServeReady
-	(*MachineCall)(nil),                // 14: lgtm.link.v1.MachineCall
-	(*CallReply)(nil),                  // 15: lgtm.link.v1.CallReply
-	(*CallError)(nil),                  // 16: lgtm.link.v1.CallError
-	(*CallBytes)(nil),                  // 17: lgtm.link.v1.CallBytes
-	(*CallEnd)(nil),                    // 18: lgtm.link.v1.CallEnd
-	(*CallCredit)(nil),                 // 19: lgtm.link.v1.CallCredit
-	(*ListFolder)(nil),                 // 20: lgtm.link.v1.ListFolder
-	(*ListFolderReply)(nil),            // 21: lgtm.link.v1.ListFolderReply
-	(*FolderEntry)(nil),                // 22: lgtm.link.v1.FolderEntry
-	(*SearchFiles)(nil),                // 23: lgtm.link.v1.SearchFiles
-	(*SearchFilesReply)(nil),           // 24: lgtm.link.v1.SearchFilesReply
-	(*ReadFile)(nil),                   // 25: lgtm.link.v1.ReadFile
-	(*FileInfo)(nil),                   // 26: lgtm.link.v1.FileInfo
-	(*WriteFile)(nil),                  // 27: lgtm.link.v1.WriteFile
-	(*WriteFileReply)(nil),             // 28: lgtm.link.v1.WriteFileReply
-	(*GitStatus)(nil),                  // 29: lgtm.link.v1.GitStatus
-	(*GitStatusReply)(nil),             // 30: lgtm.link.v1.GitStatusReply
-	(*GitUpstream)(nil),                // 31: lgtm.link.v1.GitUpstream
-	(*GitRemoteSpec)(nil),              // 32: lgtm.link.v1.GitRemoteSpec
-	(*GitRemote)(nil),                  // 33: lgtm.link.v1.GitRemote
-	(*GitRemoteResult)(nil),            // 34: lgtm.link.v1.GitRemoteResult
-	(*GitChange)(nil),                  // 35: lgtm.link.v1.GitChange
-	(*GitMergeState)(nil),              // 36: lgtm.link.v1.GitMergeState
-	(*GitDiff)(nil),                    // 37: lgtm.link.v1.GitDiff
-	(*GitDiffReply)(nil),               // 38: lgtm.link.v1.GitDiffReply
-	(*GitLog)(nil),                     // 39: lgtm.link.v1.GitLog
-	(*GitLogReply)(nil),                // 40: lgtm.link.v1.GitLogReply
-	(*GitCommitInfo)(nil),              // 41: lgtm.link.v1.GitCommitInfo
-	(*GitShowCommit)(nil),              // 42: lgtm.link.v1.GitShowCommit
-	(*GitShowCommitReply)(nil),         // 43: lgtm.link.v1.GitShowCommitReply
-	(*GitStage)(nil),                   // 44: lgtm.link.v1.GitStage
-	(*GitDiscard)(nil),                 // 45: lgtm.link.v1.GitDiscard
-	(*GitDone)(nil),                    // 46: lgtm.link.v1.GitDone
-	(*GitIdentity)(nil),                // 47: lgtm.link.v1.GitIdentity
-	(*GitCommit)(nil),                  // 48: lgtm.link.v1.GitCommit
-	(*GitCommitReply)(nil),             // 49: lgtm.link.v1.GitCommitReply
-	(*GitMergeRef)(nil),                // 50: lgtm.link.v1.GitMergeRef
-	(*GitMergeReply)(nil),              // 51: lgtm.link.v1.GitMergeReply
-	(*GitConflict)(nil),                // 52: lgtm.link.v1.GitConflict
-	(*GitConflictReply)(nil),           // 53: lgtm.link.v1.GitConflictReply
-	(*ConflictPart)(nil),               // 54: lgtm.link.v1.ConflictPart
-	(*ConflictLines)(nil),              // 55: lgtm.link.v1.ConflictLines
-	(*ConflictBlock)(nil),              // 56: lgtm.link.v1.ConflictBlock
-	(*GitResolve)(nil),                 // 57: lgtm.link.v1.GitResolve
-	(*GitFinishMerge)(nil),             // 58: lgtm.link.v1.GitFinishMerge
-	(*CreateEntry)(nil),                // 59: lgtm.link.v1.CreateEntry
-	(*MoveEntry)(nil),                  // 60: lgtm.link.v1.MoveEntry
-	(*DeleteEntry)(nil),                // 61: lgtm.link.v1.DeleteEntry
-	(*EntryDone)(nil),                  // 62: lgtm.link.v1.EntryDone
-	(*GenerateText)(nil),               // 63: lgtm.link.v1.GenerateText
-	(*GenerateTextReply)(nil),          // 64: lgtm.link.v1.GenerateTextReply
-	(*OpenTerminal)(nil),               // 65: lgtm.link.v1.OpenTerminal
-	(*AttachTerminal)(nil),             // 66: lgtm.link.v1.AttachTerminal
-	(*TerminalOpened)(nil),             // 67: lgtm.link.v1.TerminalOpened
-	(*TerminalContextReport)(nil),      // 68: lgtm.link.v1.TerminalContextReport
-	(*ResizeTerminal)(nil),             // 69: lgtm.link.v1.ResizeTerminal
-	(*CloseTerminal)(nil),              // 70: lgtm.link.v1.CloseTerminal
-	(*ListActions)(nil),                // 71: lgtm.link.v1.ListActions
-	(*ListActionsReply)(nil),           // 72: lgtm.link.v1.ListActionsReply
-	(*ActionFile)(nil),                 // 73: lgtm.link.v1.ActionFile
-	(*DispatchInput)(nil),              // 74: lgtm.link.v1.DispatchInput
-	(*ActionJob)(nil),                  // 75: lgtm.link.v1.ActionJob
-	(*ActionStep)(nil),                 // 76: lgtm.link.v1.ActionStep
-	(*ReadActionLog)(nil),              // 77: lgtm.link.v1.ReadActionLog
-	(*GitDiffStat)(nil),                // 78: lgtm.link.v1.GitDiffStat
-	(*GitDiffStatReply)(nil),           // 79: lgtm.link.v1.GitDiffStatReply
-	(*HttpExchange)(nil),               // 80: lgtm.link.v1.HttpExchange
-	(*HttpResponseHead)(nil),           // 81: lgtm.link.v1.HttpResponseHead
-	(*HttpHeader)(nil),                 // 82: lgtm.link.v1.HttpHeader
-	(*StatMap)(nil),                    // 83: lgtm.link.v1.StatMap
-	(*MapStat)(nil),                    // 84: lgtm.link.v1.MapStat
-	(*MapCounts)(nil),                  // 85: lgtm.link.v1.MapCounts
-	(*ResolveObjects)(nil),             // 86: lgtm.link.v1.ResolveObjects
-	(*ResolvedObjects)(nil),            // 87: lgtm.link.v1.ResolvedObjects
-	(*StatFile)(nil),                   // 88: lgtm.link.v1.StatFile
-	(*ListArchive)(nil),                // 89: lgtm.link.v1.ListArchive
-	(*ListArchiveReply)(nil),           // 90: lgtm.link.v1.ListArchiveReply
-	(*ArchivedFile)(nil),               // 91: lgtm.link.v1.ArchivedFile
-	(*RestoreArchived)(nil),            // 92: lgtm.link.v1.RestoreArchived
-	(*ReadOwnSettings)(nil),            // 93: lgtm.link.v1.ReadOwnSettings
-	(*OwnSettings)(nil),                // 94: lgtm.link.v1.OwnSettings
-	(*FolderTarget)(nil),               // 95: lgtm.link.v1.FolderTarget
-	(*FindAttachedFolderRequest)(nil),  // 96: lgtm.link.v1.FindAttachedFolderRequest
-	(*FindAttachedFolderResponse)(nil), // 97: lgtm.link.v1.FindAttachedFolderResponse
-	(*timestamppb.Timestamp)(nil),      // 98: google.protobuf.Timestamp
-	(*structpb.Value)(nil),             // 99: google.protobuf.Value
+	(CallErrorKind)(0),            // 0: lgtm.link.v1.CallErrorKind
+	(EntryKind)(0),                // 1: lgtm.link.v1.EntryKind
+	(GitMark)(0),                  // 2: lgtm.link.v1.GitMark
+	(FileKind)(0),                 // 3: lgtm.link.v1.FileKind
+	(GitRemoteOperation)(0),       // 4: lgtm.link.v1.GitRemoteOperation
+	(GitRemoteState)(0),           // 5: lgtm.link.v1.GitRemoteState
+	(DiffSide)(0),                 // 6: lgtm.link.v1.DiffSide
+	(GitMergeOutcome)(0),          // 7: lgtm.link.v1.GitMergeOutcome
+	(ConflictChoice)(0),           // 8: lgtm.link.v1.ConflictChoice
+	(FolderTargetKind)(0),         // 9: lgtm.link.v1.FolderTargetKind
+	(*ServeRequest)(nil),          // 10: lgtm.link.v1.ServeRequest
+	(*ServeOpen)(nil),             // 11: lgtm.link.v1.ServeOpen
+	(*ServeResponse)(nil),         // 12: lgtm.link.v1.ServeResponse
+	(*ServeReady)(nil),            // 13: lgtm.link.v1.ServeReady
+	(*MachineCall)(nil),           // 14: lgtm.link.v1.MachineCall
+	(*CallReply)(nil),             // 15: lgtm.link.v1.CallReply
+	(*CallError)(nil),             // 16: lgtm.link.v1.CallError
+	(*CallBytes)(nil),             // 17: lgtm.link.v1.CallBytes
+	(*CallEnd)(nil),               // 18: lgtm.link.v1.CallEnd
+	(*CallCredit)(nil),            // 19: lgtm.link.v1.CallCredit
+	(*ListFolder)(nil),            // 20: lgtm.link.v1.ListFolder
+	(*ListFolderReply)(nil),       // 21: lgtm.link.v1.ListFolderReply
+	(*FolderEntry)(nil),           // 22: lgtm.link.v1.FolderEntry
+	(*SearchFiles)(nil),           // 23: lgtm.link.v1.SearchFiles
+	(*SearchFilesReply)(nil),      // 24: lgtm.link.v1.SearchFilesReply
+	(*ReadFile)(nil),              // 25: lgtm.link.v1.ReadFile
+	(*FileInfo)(nil),              // 26: lgtm.link.v1.FileInfo
+	(*WriteFile)(nil),             // 27: lgtm.link.v1.WriteFile
+	(*WriteFileReply)(nil),        // 28: lgtm.link.v1.WriteFileReply
+	(*GitStatus)(nil),             // 29: lgtm.link.v1.GitStatus
+	(*GitStatusReply)(nil),        // 30: lgtm.link.v1.GitStatusReply
+	(*GitUpstream)(nil),           // 31: lgtm.link.v1.GitUpstream
+	(*GitRemoteSpec)(nil),         // 32: lgtm.link.v1.GitRemoteSpec
+	(*GitRemote)(nil),             // 33: lgtm.link.v1.GitRemote
+	(*GitRemoteResult)(nil),       // 34: lgtm.link.v1.GitRemoteResult
+	(*GitChange)(nil),             // 35: lgtm.link.v1.GitChange
+	(*GitMergeState)(nil),         // 36: lgtm.link.v1.GitMergeState
+	(*GitDiff)(nil),               // 37: lgtm.link.v1.GitDiff
+	(*GitDiffReply)(nil),          // 38: lgtm.link.v1.GitDiffReply
+	(*GitLog)(nil),                // 39: lgtm.link.v1.GitLog
+	(*GitLogReply)(nil),           // 40: lgtm.link.v1.GitLogReply
+	(*GitCommitInfo)(nil),         // 41: lgtm.link.v1.GitCommitInfo
+	(*GitShowCommit)(nil),         // 42: lgtm.link.v1.GitShowCommit
+	(*GitShowCommitReply)(nil),    // 43: lgtm.link.v1.GitShowCommitReply
+	(*GitStage)(nil),              // 44: lgtm.link.v1.GitStage
+	(*GitDiscard)(nil),            // 45: lgtm.link.v1.GitDiscard
+	(*GitDone)(nil),               // 46: lgtm.link.v1.GitDone
+	(*GitIdentity)(nil),           // 47: lgtm.link.v1.GitIdentity
+	(*GitCommit)(nil),             // 48: lgtm.link.v1.GitCommit
+	(*GitCommitReply)(nil),        // 49: lgtm.link.v1.GitCommitReply
+	(*GitMergeRef)(nil),           // 50: lgtm.link.v1.GitMergeRef
+	(*GitMergeReply)(nil),         // 51: lgtm.link.v1.GitMergeReply
+	(*GitConflict)(nil),           // 52: lgtm.link.v1.GitConflict
+	(*GitConflictReply)(nil),      // 53: lgtm.link.v1.GitConflictReply
+	(*ConflictPart)(nil),          // 54: lgtm.link.v1.ConflictPart
+	(*ConflictLines)(nil),         // 55: lgtm.link.v1.ConflictLines
+	(*ConflictBlock)(nil),         // 56: lgtm.link.v1.ConflictBlock
+	(*GitResolve)(nil),            // 57: lgtm.link.v1.GitResolve
+	(*GitFinishMerge)(nil),        // 58: lgtm.link.v1.GitFinishMerge
+	(*CreateEntry)(nil),           // 59: lgtm.link.v1.CreateEntry
+	(*MoveEntry)(nil),             // 60: lgtm.link.v1.MoveEntry
+	(*DeleteEntry)(nil),           // 61: lgtm.link.v1.DeleteEntry
+	(*EntryDone)(nil),             // 62: lgtm.link.v1.EntryDone
+	(*GenerateText)(nil),          // 63: lgtm.link.v1.GenerateText
+	(*GenerateTextReply)(nil),     // 64: lgtm.link.v1.GenerateTextReply
+	(*OpenTerminal)(nil),          // 65: lgtm.link.v1.OpenTerminal
+	(*AttachTerminal)(nil),        // 66: lgtm.link.v1.AttachTerminal
+	(*TerminalOpened)(nil),        // 67: lgtm.link.v1.TerminalOpened
+	(*TerminalContextReport)(nil), // 68: lgtm.link.v1.TerminalContextReport
+	(*ResizeTerminal)(nil),        // 69: lgtm.link.v1.ResizeTerminal
+	(*CloseTerminal)(nil),         // 70: lgtm.link.v1.CloseTerminal
+	(*ListActions)(nil),           // 71: lgtm.link.v1.ListActions
+	(*ListActionsReply)(nil),      // 72: lgtm.link.v1.ListActionsReply
+	(*ActionFile)(nil),            // 73: lgtm.link.v1.ActionFile
+	(*DispatchInput)(nil),         // 74: lgtm.link.v1.DispatchInput
+	(*ActionJob)(nil),             // 75: lgtm.link.v1.ActionJob
+	(*ActionStep)(nil),            // 76: lgtm.link.v1.ActionStep
+	(*ReadActionLog)(nil),         // 77: lgtm.link.v1.ReadActionLog
+	(*GitDiffStat)(nil),           // 78: lgtm.link.v1.GitDiffStat
+	(*GitDiffStatReply)(nil),      // 79: lgtm.link.v1.GitDiffStatReply
+	(*HttpExchange)(nil),          // 80: lgtm.link.v1.HttpExchange
+	(*HttpResponseHead)(nil),      // 81: lgtm.link.v1.HttpResponseHead
+	(*HttpHeader)(nil),            // 82: lgtm.link.v1.HttpHeader
+	(*StatMap)(nil),               // 83: lgtm.link.v1.StatMap
+	(*MapStat)(nil),               // 84: lgtm.link.v1.MapStat
+	(*MapCounts)(nil),             // 85: lgtm.link.v1.MapCounts
+	(*ResolveObjects)(nil),        // 86: lgtm.link.v1.ResolveObjects
+	(*ResolvedObjects)(nil),       // 87: lgtm.link.v1.ResolvedObjects
+	(*StatFile)(nil),              // 88: lgtm.link.v1.StatFile
+	(*ListArchive)(nil),           // 89: lgtm.link.v1.ListArchive
+	(*ListArchiveReply)(nil),      // 90: lgtm.link.v1.ListArchiveReply
+	(*ArchivedFile)(nil),          // 91: lgtm.link.v1.ArchivedFile
+	(*RestoreArchived)(nil),       // 92: lgtm.link.v1.RestoreArchived
+	(*ReadOwnSettings)(nil),       // 93: lgtm.link.v1.ReadOwnSettings
+	(*OwnSettings)(nil),           // 94: lgtm.link.v1.OwnSettings
+	(*FolderTarget)(nil),          // 95: lgtm.link.v1.FolderTarget
+	(*timestamppb.Timestamp)(nil), // 96: google.protobuf.Timestamp
+	(*structpb.Value)(nil),        // 97: google.protobuf.Value
 }
 var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	11,  // 0: lgtm.link.v1.ServeRequest.open:type_name -> lgtm.link.v1.ServeOpen
@@ -8290,7 +8220,7 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	1,   // 83: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
 	2,   // 84: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
 	3,   // 85: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
-	98,  // 86: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
+	96,  // 86: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
 	35,  // 87: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
 	36,  // 88: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
 	31,  // 89: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
@@ -8300,7 +8230,7 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	5,   // 93: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
 	6,   // 94: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
 	41,  // 95: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
-	98,  // 96: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	96,  // 96: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
 	41,  // 97: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
 	35,  // 98: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
 	47,  // 99: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
@@ -8315,22 +8245,23 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	73,  // 108: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
 	75,  // 109: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
 	74,  // 110: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
-	99,  // 111: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
+	97,  // 111: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
 	76,  // 112: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
 	82,  // 113: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
 	82,  // 114: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
-	98,  // 115: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
+	96,  // 115: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
 	85,  // 116: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
-	98,  // 117: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
-	91,  // 118: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
-	98,  // 119: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
-	9,   // 120: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
-	95,  // 121: lgtm.link.v1.FindAttachedFolderResponse.attached:type_name -> lgtm.link.v1.FolderTarget
-	122, // [122:122] is the sub-list for method output_type
-	122, // [122:122] is the sub-list for method input_type
-	122, // [122:122] is the sub-list for extension type_name
-	122, // [122:122] is the sub-list for extension extendee
-	0,   // [0:122] is the sub-list for field type_name
+	96,  // 117: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
+	95,  // 118: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	91,  // 119: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
+	96,  // 120: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	95,  // 121: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	9,   // 122: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
+	123, // [123:123] is the sub-list for method output_type
+	123, // [123:123] is the sub-list for method input_type
+	123, // [123:123] is the sub-list for extension type_name
+	123, // [123:123] is the sub-list for extension extendee
+	0,   // [0:123] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_serve_proto_init() }
@@ -8449,14 +8380,13 @@ func file_lgtm_link_v1_serve_proto_init() {
 	file_lgtm_link_v1_serve_proto_msgTypes[74].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[75].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[78].OneofWrappers = []any{}
-	file_lgtm_link_v1_serve_proto_msgTypes[85].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_serve_proto_rawDesc), len(file_lgtm_link_v1_serve_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   88,
+			NumMessages:   86,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

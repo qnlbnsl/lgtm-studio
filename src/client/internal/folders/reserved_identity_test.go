@@ -81,9 +81,10 @@ func TestReservedCheckoutGitIdentityFromStartToRelease(t *testing.T) {
 		f := newCheckoutFixture(t)
 		_, a, _ := linkedPair(t, f)
 		held := requireReservedCheckout(t, a, nil)
-		first := f.commit(t, a, "first commit after the start")
+		f.commit(t, a, "first commit after the start")
 		f.commit(t, a, "later tip")
-		if got := held.FirstCommitAtRelease(t.Context()); got == nil || *got != first {
+		// The first commit is the least root of the repository's local references.
+		if got := held.FirstCommitAtRelease(t.Context()); got == nil || *got != f.leastRoot(t, a) {
 			t.Fatal("release did not report the first commit of the unchanged linked worktree")
 		}
 	})

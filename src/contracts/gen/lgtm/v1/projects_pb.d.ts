@@ -2221,6 +2221,20 @@ export enum MergeRefusalReason {
    * @generated from enum value: MERGE_REFUSAL_REASON_MACHINE_REMOVED = 12;
    */
   MACHINE_REMOVED = 12,
+
+  /**
+   * The main checkout is not a Git repository.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY = 13;
+   */
+  NOT_A_GIT_REPOSITORY = 13,
+
+  /**
+   * The main checkout holds another repository than the saved one.
+   *
+   * @generated from enum value: MERGE_REFUSAL_REASON_OTHER_REPOSITORY = 14;
+   */
+  OTHER_REPOSITORY = 14,
 }
 
 /**

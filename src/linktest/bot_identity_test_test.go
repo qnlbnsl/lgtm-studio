@@ -249,11 +249,16 @@ func (f *botPaired) push(t *testing.T, branch, remote string, limit time.Duratio
 	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	defer cancel()
 	var push linkv1.PushBranch
-	if err := f.db.QueryRow(ctx, `SELECT id, resolved_path, first_commit FROM repository_folders
-WHERE machine_id = $1 AND repository_id = $2`, f.id, f.repositoryID).Scan(&push.FolderId, &push.ResolvedPath, &push.FirstCommit); err != nil {
+	var roots []string
+	if err := f.db.QueryRow(ctx, `SELECT id, resolved_path, first_commit, root_commits FROM repository_folders
+WHERE machine_id = $1 AND repository_id = $2`, f.id, f.repositoryID).Scan(&push.FolderId, &push.ResolvedPath, &push.FirstCommit, &roots); err != nil {
 		t.Fatal(err)
 	}
 	push.Branch, push.RemoteBranch = branch, remote
+	// The fixture writes the command as the server's queue would: it names the attached folder by
+	// its stored root commits, which the client checks before it pushes (issues 1718 and 2033).
+	push.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED,
+		FolderId: push.FolderId, RootCommits: roots}
 	body, err := proto.Marshal(&linkv1.Command{Action: &linkv1.Command_PushBranch{PushBranch: &push}})
 	if err != nil {
 		t.Fatal(err)

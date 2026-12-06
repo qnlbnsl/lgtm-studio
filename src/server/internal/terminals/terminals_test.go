@@ -14,6 +14,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -105,8 +106,12 @@ func (f *fakeStream) attached(callID string, oldest, next uint64) {
 }
 
 func (f *fakeStream) refuse(callID string, kind linkv1.CallErrorKind) {
+	f.refuseWith(callID, kind, "refused")
+}
+
+func (f *fakeStream) refuseWith(callID string, kind linkv1.CallErrorKind, detail string) {
 	f.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{CallId: callID,
-		Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: kind, Detail: "refused"}}}}})
+		Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: kind, Detail: detail}}}}})
 }
 
 func (f *fakeStream) done(callID string) {
@@ -142,7 +147,7 @@ func newFixture(t *testing.T, limits Limits) *fixture {
 	statements := []string{`
 CREATE TABLE repositories (id text PRIMARY KEY, name text NOT NULL, main_branch text NOT NULL);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
-    resolved_path text NOT NULL, attachment_mark text);
+    resolved_path text NOT NULL, first_commit text);
 CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text NOT NULL DEFAULT '', facts bytea);
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, folder_id text NOT NULL,
     machine_id text NOT NULL, lead_agent_id text NOT NULL, name text NOT NULL, kind text,
@@ -524,13 +529,15 @@ func waitState(t *testing.T, f *fixture, id, state string) {
 	}
 }
 
-// TestOpenNamesItsFolderTarget holds issue 1718 for terminals: a terminal of the machine names the
-// machine's workspace, a terminal of a project names the folder at its path, and a machine's
-// refusal of a changed folder reaches the page with its own sentence, apart from a missing checkout.
+// TestOpenNamesItsFolderTarget holds issues 1718 and 2033 for terminals: a terminal of the machine
+// names the machine's workspace, a terminal of a project names the folder at its path, and a
+// machine's refusal of its folder reaches the page with the client's sentence of the fault, apart
+// from a missing checkout.
 func TestOpenNamesItsFolderTarget(t *testing.T) {
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()
+	refusalDetail := "refused"
 	openAt := func(place *lgtmv1.TerminalPlace, kind linkv1.CallErrorKind) (*linkv1.OpenTerminal, error) {
 		t.Helper()
 		done := make(chan error, 1)
@@ -539,7 +546,7 @@ func TestOpenNamesItsFolderTarget(t *testing.T) {
 			done <- err
 		}()
 		call := stream.call(t)
-		stream.refuse(call.GetCallId(), kind)
+		stream.refuseWith(call.GetCallId(), kind, refusalDetail)
 		return call.GetOpenTerminal(), <-done
 	}
 
@@ -555,5 +562,11 @@ func TestOpenNamesItsFolderTarget(t *testing.T) {
 	if open.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 		t.Fatalf("The terminal of the lead's worktree named %v, want a worktree.", open.GetFolderTarget())
 	}
-	wantCode(t, err, connect.CodeFailedPrecondition, "The folder at this path is not the folder that was attached.")
+	// The client's detail names the fault (issue 2033). Another detail is not passed on.
+	wantCode(t, err, connect.CodeFailedPrecondition, sentenceMachine)
+	for _, sentence := range []string{foldertarget.FolderGoneSentence, foldertarget.NotGitRepositorySentence, foldertarget.OtherRepositorySentence} {
+		refusalDetail = sentence
+		_, err = openAt(projectPlace, linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED)
+		wantCode(t, err, connect.CodeFailedPrecondition, sentence)
+	}
 }

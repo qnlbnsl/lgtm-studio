@@ -113,7 +113,7 @@ func testPushCommand(t *testing.T, status int, signing bool, outcome linkv1.Comm
 	command := scanCommand(1, 1, tNow.Add(time.Minute))
 	command.Action = &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{
 		FolderId: folderID, Branch: "main", RemoteBranch: "topic", ResolvedPath: checkout, FirstCommit: &first,
-		FolderTarget: attachForTest(t, checkout),
+		FolderTarget: attachedForTest(&first),
 	}}
 
 	requireContinues(t, f, command)

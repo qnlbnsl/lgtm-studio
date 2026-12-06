@@ -101,7 +101,7 @@ type commandHandler struct {
 	// by earlier reads, such as a stalled read of the sign-in file (issue 1703).
 	warnFolderBusy func()
 	// warnLabelsRefused keeps why a FileLabels command failed, such as the sentence of a folder
-	// that is not the folder that was attached (review m1 of issue 1718).
+	// that is gone, is not a Git repository or holds another repository (issue 2033).
 	warnLabelsRefused func(error)
 	filter            *OutgoingFilter
 
@@ -123,9 +123,6 @@ type commandHandler struct {
 	}
 	remoteLocator *checkout.Locator
 	remoteTokens  func(context.Context, string, string) (*linkv1.GetPushTokenResponse, error)
-	// findAttached names the attached folder that the server holds at a resolved path (issue
-	// 1977). Nil leaves a look to the target that its command names.
-	findAttached func(context.Context, string) (*linkv1.FolderTarget, error)
 
 	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
 	// one slot each bounds description and creation.
@@ -451,8 +448,7 @@ func (h *commandHandler) startPush(ctx context.Context, attempt commandAttempt, 
 
 func (h *commandHandler) pushBranch(ctx context.Context, request *linkv1.PushBranch, machine string) (*linkv1.PushBranchResult, error) {
 	// The push asks for credentials only for the attached folder (issue 1718).
-	checkout, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit,
-		folders.OnlyAttached(request.GetFolderTarget()))
+	checkout, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), folders.OnlyAttached(request.GetFolderTarget()))
 	if err != nil {
 		return nil, err
 	}

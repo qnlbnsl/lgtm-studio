@@ -36,6 +36,7 @@ const folderRefusals: Partial<Record<Code, readonly string[]>> = {
   [Code.FailedPrecondition]: [
     t('server.folders.failed_precondition.the_path_is_not_a_folder'), t('server.folders.failed_precondition.the_folder_is_not_a_git'), t('server.folders.failed_precondition.the_folder_cannot_be_read'),
     t('server.folders.failed_precondition.the_folder_path_cannot_be_used'), t('server.folders.failed_precondition.the_folder_does_not_belong_to'),
+    t('server.folders.failed_precondition.the_folder_at_this_path_holds'),
   ],
   [Code.DeadlineExceeded]: [
     folderWait, t('server.folders.folder_refusals.the_machine_did_not_take_the'), t('server.folders.folder_refusals.the_outcome_of_the_folder_request'),

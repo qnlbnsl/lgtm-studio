@@ -162,12 +162,6 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 		retire()
 		return nil, pathRefuse, nil
 	}
-	// The clone is attached by its report, so it carries its attachment mark before it is published
-	// (issue 1718). A mark that cannot be written fails the clone while it is still staged.
-	if !markStagedClone(ctx, rootFD, stageName) {
-		retire()
-		return nil, failed, nil
-	}
 	if err := publishRepository(rootFD, stageName, name); err != nil {
 		retire()
 		if errors.Is(err, unix.EEXIST) || errors.Is(err, unix.ENOTEMPTY) {
@@ -179,14 +173,13 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 	_ = os.Remove(note)
 	_ = root.Sync()
 
-	facts, refusal := Inspect(ctx, path, opts.Home, Look{Attach: true})
+	facts, refusal := Inspect(ctx, path, opts.Home)
 	if ctx.Err() != nil {
 		return nil, none, ctx.Err()
 	}
 	unusable := none
 	switch {
-	case refusal != folderOK || facts == nil || facts.GetResolvedPath() != path || facts.GetName() != name ||
-		facts.AttachmentMark == nil:
+	case refusal != folderOK || facts == nil || facts.GetResolvedPath() != path || facts.GetName() != name:
 		unusable = readRefuse
 	case !cloneFactsSafe(facts, opts.SafeKey):
 		// The link would turn these facts into a refusal, and the folder would block the next set-up.
@@ -508,16 +501,4 @@ func validGitObject(id string) bool {
 	}
 	_, err := strconv.ParseUint(id[:8], 16, 64)
 	return err == nil && strings.Trim(id, "0123456789abcdef") == ""
-}
-
-// markStagedClone writes the attachment mark into the Git folder of the staged clone stageName in
-// the open repositories folder rootFD.
-func markStagedClone(ctx context.Context, rootFD int, stageName string) bool {
-	stageFD, err := openContainedDirectory(ctx, rootFD, stageName)
-	if err != nil {
-		return false
-	}
-	defer unix.Close(stageFD)
-	mark, err := stagedAttachmentMarkAt(ctx, stageFD)
-	return err == nil && mark != ""
 }

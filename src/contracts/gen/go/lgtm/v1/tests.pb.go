@@ -29,19 +29,27 @@ type TestRunFailure int32
 
 const (
 	TestRunFailure_TEST_RUN_FAILURE_UNSPECIFIED TestRunFailure = 0
-	// The folder of the source is not the folder that was attached (issue 1718).
-	TestRunFailure_TEST_RUN_FAILURE_FOLDER_CHANGED TestRunFailure = 1
+	// The attached folder of the source is gone (issue 2033).
+	TestRunFailure_TEST_RUN_FAILURE_FOLDER_GONE TestRunFailure = 2
+	// The folder at the saved path of the source is not a Git repository (issue 2033).
+	TestRunFailure_TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY TestRunFailure = 3
+	// The folder at the saved path of the source holds another repository (issue 2033).
+	TestRunFailure_TEST_RUN_FAILURE_OTHER_REPOSITORY TestRunFailure = 4
 )
 
 // Enum value maps for TestRunFailure.
 var (
 	TestRunFailure_name = map[int32]string{
 		0: "TEST_RUN_FAILURE_UNSPECIFIED",
-		1: "TEST_RUN_FAILURE_FOLDER_CHANGED",
+		2: "TEST_RUN_FAILURE_FOLDER_GONE",
+		3: "TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY",
+		4: "TEST_RUN_FAILURE_OTHER_REPOSITORY",
 	}
 	TestRunFailure_value = map[string]int32{
-		"TEST_RUN_FAILURE_UNSPECIFIED":    0,
-		"TEST_RUN_FAILURE_FOLDER_CHANGED": 1,
+		"TEST_RUN_FAILURE_UNSPECIFIED":          0,
+		"TEST_RUN_FAILURE_FOLDER_GONE":          2,
+		"TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY": 3,
+		"TEST_RUN_FAILURE_OTHER_REPOSITORY":     4,
 	}
 )
 
@@ -2996,10 +3004,12 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"finishedAt\x12+\n" +
 	"\x11test_milliseconds\x18\x03 \x01(\x04R\x10testMilliseconds\x12+\n" +
 	"\x11wall_milliseconds\x18\x04 \x01(\x04R\x10wallMilliseconds\x12+\n" +
-	"\x05state\x18\x05 \x01(\x0e2\x15.lgtm.v1.TestLegStateR\x05state*W\n" +
+	"\x05state\x18\x05 \x01(\x0e2\x15.lgtm.v1.TestLegStateR\x05state*\xcd\x01\n" +
 	"\x0eTestRunFailure\x12 \n" +
-	"\x1cTEST_RUN_FAILURE_UNSPECIFIED\x10\x00\x12#\n" +
-	"\x1fTEST_RUN_FAILURE_FOLDER_CHANGED\x10\x01*S\n" +
+	"\x1cTEST_RUN_FAILURE_UNSPECIFIED\x10\x00\x12 \n" +
+	"\x1cTEST_RUN_FAILURE_FOLDER_GONE\x10\x02\x12)\n" +
+	"%TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY\x10\x03\x12%\n" +
+	"!TEST_RUN_FAILURE_OTHER_REPOSITORY\x10\x04\"\x04\b\x01\x10\x01*\x1fTEST_RUN_FAILURE_FOLDER_CHANGED*S\n" +
 	"\tTestScope\x12\x1a\n" +
 	"\x16TEST_SCOPE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12TEST_SCOPE_CHANGED\x10\x01\x12\x12\n" +

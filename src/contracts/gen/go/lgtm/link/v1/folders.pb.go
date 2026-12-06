@@ -44,12 +44,9 @@ const (
 	FolderRefusal_FOLDER_REFUSAL_NOT_READABLE FolderRefusal = 3
 	// The path or resulting facts cannot be used or reported.
 	FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE FolderRefusal = 4
-	// The folder at the path is not the attached folder that LookAtFolder.attached names: it has no
-	// attachment mark, another mark, or an entry that holds no mark. Issue 1718.
-	FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED FolderRefusal = 5
-	// The checkout's Git folder lies inside its working tree under a name that Git can track, so the
-	// attachment mark could be committed. Issue 1718.
-	FolderRefusal_FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE FolderRefusal = 6
+	// The attached folder holds another repository than the saved one. Only the log of a branch
+	// reports it (issue 2033).
+	FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY FolderRefusal = 7
 )
 
 // Enum value maps for FolderRefusal.
@@ -60,8 +57,7 @@ var (
 		2: "FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY",
 		3: "FOLDER_REFUSAL_NOT_READABLE",
 		4: "FOLDER_REFUSAL_PATH_NOT_USABLE",
-		5: "FOLDER_REFUSAL_FOLDER_CHANGED",
-		6: "FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE",
+		7: "FOLDER_REFUSAL_OTHER_REPOSITORY",
 	}
 	FolderRefusal_value = map[string]int32{
 		"FOLDER_REFUSAL_UNSPECIFIED":          0,
@@ -69,8 +65,7 @@ var (
 		"FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY": 2,
 		"FOLDER_REFUSAL_NOT_READABLE":         3,
 		"FOLDER_REFUSAL_PATH_NOT_USABLE":      4,
-		"FOLDER_REFUSAL_FOLDER_CHANGED":       5,
-		"FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE": 6,
+		"FOLDER_REFUSAL_OTHER_REPOSITORY":     7,
 	}
 )
 
@@ -251,33 +246,41 @@ const (
 	MergeRefusal_MERGE_REFUSAL_TIMED_OUT MergeRefusal = 8
 	// Git could not merge for another reason.
 	MergeRefusal_MERGE_REFUSAL_FAILED MergeRefusal = 9
+	// The main checkout is not a Git repository (issue 2033).
+	MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY MergeRefusal = 10
+	// The main checkout holds another repository than the saved one (issue 2033).
+	MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY MergeRefusal = 11
 )
 
 // Enum value maps for MergeRefusal.
 var (
 	MergeRefusal_name = map[int32]string{
-		0: "MERGE_REFUSAL_UNSPECIFIED",
-		1: "MERGE_REFUSAL_FOLDER_MISSING",
-		2: "MERGE_REFUSAL_FOLDER_CHANGED",
-		3: "MERGE_REFUSAL_TARGET_MISSING",
-		4: "MERGE_REFUSAL_BRANCH_MISSING",
-		5: "MERGE_REFUSAL_TARGET_BUSY",
-		6: "MERGE_REFUSAL_NOT_CLEAN",
-		7: "MERGE_REFUSAL_CONFLICT",
-		8: "MERGE_REFUSAL_TIMED_OUT",
-		9: "MERGE_REFUSAL_FAILED",
+		0:  "MERGE_REFUSAL_UNSPECIFIED",
+		1:  "MERGE_REFUSAL_FOLDER_MISSING",
+		2:  "MERGE_REFUSAL_FOLDER_CHANGED",
+		3:  "MERGE_REFUSAL_TARGET_MISSING",
+		4:  "MERGE_REFUSAL_BRANCH_MISSING",
+		5:  "MERGE_REFUSAL_TARGET_BUSY",
+		6:  "MERGE_REFUSAL_NOT_CLEAN",
+		7:  "MERGE_REFUSAL_CONFLICT",
+		8:  "MERGE_REFUSAL_TIMED_OUT",
+		9:  "MERGE_REFUSAL_FAILED",
+		10: "MERGE_REFUSAL_NOT_A_GIT_REPOSITORY",
+		11: "MERGE_REFUSAL_OTHER_REPOSITORY",
 	}
 	MergeRefusal_value = map[string]int32{
-		"MERGE_REFUSAL_UNSPECIFIED":    0,
-		"MERGE_REFUSAL_FOLDER_MISSING": 1,
-		"MERGE_REFUSAL_FOLDER_CHANGED": 2,
-		"MERGE_REFUSAL_TARGET_MISSING": 3,
-		"MERGE_REFUSAL_BRANCH_MISSING": 4,
-		"MERGE_REFUSAL_TARGET_BUSY":    5,
-		"MERGE_REFUSAL_NOT_CLEAN":      6,
-		"MERGE_REFUSAL_CONFLICT":       7,
-		"MERGE_REFUSAL_TIMED_OUT":      8,
-		"MERGE_REFUSAL_FAILED":         9,
+		"MERGE_REFUSAL_UNSPECIFIED":          0,
+		"MERGE_REFUSAL_FOLDER_MISSING":       1,
+		"MERGE_REFUSAL_FOLDER_CHANGED":       2,
+		"MERGE_REFUSAL_TARGET_MISSING":       3,
+		"MERGE_REFUSAL_BRANCH_MISSING":       4,
+		"MERGE_REFUSAL_TARGET_BUSY":          5,
+		"MERGE_REFUSAL_NOT_CLEAN":            6,
+		"MERGE_REFUSAL_CONFLICT":             7,
+		"MERGE_REFUSAL_TIMED_OUT":            8,
+		"MERGE_REFUSAL_FAILED":               9,
+		"MERGE_REFUSAL_NOT_A_GIT_REPOSITORY": 10,
+		"MERGE_REFUSAL_OTHER_REPOSITORY":     11,
 	}
 )
 
@@ -362,9 +365,7 @@ func (PushFailureReason) EnumDescriptor() ([]byte, []int) {
 }
 
 // LookAtFolder performs read-only inspection of local repository facts without execution of
-// repository-controlled programs. The one exception is the attachment mark, which an Add of a new
-// folder writes into the Git folder when the checkout has none, as
-// FolderFacts.attachment_mark describes. Its only
+// repository-controlled programs. It writes nothing into the folder. Its only
 // network access is the short lookup of the remote's default branch that FolderFacts.main_branch
 // describes. The client commits FolderSeen before
 // recording its result.
@@ -378,12 +379,7 @@ type LookAtFolder struct {
 	// starts with a tilde and slash. The website call refuses a longer or invalid path.
 	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	// AddRepository asks the client to remember the resolved checkout when inspection succeeds.
-	SaveCheckout bool `protobuf:"varint,3,opt,name=save_checkout,json=saveCheckout,proto3" json:"save_checkout,omitempty"`
-	// The attached folder that the server already holds at this path, absent for a folder that it
-	// does not hold. The client compares the folder's mark with it and never writes a mark into a
-	// held folder. A folder that fails the check, or a target without a mark, is refused with
-	// FOLDER_REFUSAL_FOLDER_CHANGED, and the server keeps what it stored. Issue 1718.
-	Attached      *FolderTarget `protobuf:"bytes,4,opt,name=attached,proto3" json:"attached,omitempty"`
+	SaveCheckout  bool `protobuf:"varint,3,opt,name=save_checkout,json=saveCheckout,proto3" json:"save_checkout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -437,13 +433,6 @@ func (x *LookAtFolder) GetSaveCheckout() bool {
 		return x.SaveCheckout
 	}
 	return false
-}
-
-func (x *LookAtFolder) GetAttached() *FolderTarget {
-	if x != nil {
-		return x.Attached
-	}
-	return nil
 }
 
 // FolderSeen reports one folder operation. The authenticated stream identifies the machine.
@@ -594,19 +583,17 @@ type FolderFacts struct {
 	// The opaque Git object identifier of the commit that HEAD names, absent while HEAD names no
 	// commit.
 	CurrentCommit *string `protobuf:"bytes,9,opt,name=current_commit,json=currentCommit,proto3,oneof" json:"current_commit,omitempty"`
-	// The attachment mark of the checkout: 32 lowercase hexadecimal characters, which hold 128 bits
-	// from the system's random source. The client keeps it in the file lgtm-attachment of the
-	// checkout's own Git folder, which is the worktree's own Git folder for a linked worktree, so
-	// Git never tracks it and git status never shows it; only the client's user can read it. An Add
-	// of a folder that the server does not hold writes a mark when the folder has none, and so do
-	// MakeRepository and CloneRepository before they publish the folder. A new clone at the same path
-	// has none, so the mark tells it from the folder that was attached; a copy that keeps the Git
-	// folder keeps the mark. A checkout whose Git folder lies inside its working tree under a name
-	// that Git can track is refused with FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE. Absent when an
-	// inspection does not attach the folder and the folder has no mark.
-	AttachmentMark *string `protobuf:"bytes,10,opt,name=attachment_mark,json=attachmentMark,proto3,oneof" json:"attachment_mark,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The root commits of the history that the main branch reaches: the set that identifies the
+	// repository (issue 2033). Sorted and without repeats, at most 32 Git object identifiers of 40 or
+	// 64 lowercase hexadecimal characters; a history with more roots reports the first 32. Empty
+	// when the history has no commit, and when roots_unknown is set. first_commit is the least of
+	// them.
+	RootCommits []string `protobuf:"bytes,11,rep,name=root_commits,json=rootCommits,proto3" json:"root_commits,omitempty"`
+	// True when the history is shallow, so that its roots cannot be known. A shallow folder is
+	// accepted, and its roots are recorded after it was deepened.
+	RootsUnknown  bool `protobuf:"varint,12,opt,name=roots_unknown,json=rootsUnknown,proto3" json:"roots_unknown,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FolderFacts) Reset() {
@@ -702,11 +689,18 @@ func (x *FolderFacts) GetCurrentCommit() string {
 	return ""
 }
 
-func (x *FolderFacts) GetAttachmentMark() string {
-	if x != nil && x.AttachmentMark != nil {
-		return *x.AttachmentMark
+func (x *FolderFacts) GetRootCommits() []string {
+	if x != nil {
+		return x.RootCommits
 	}
-	return ""
+	return nil
+}
+
+func (x *FolderFacts) GetRootsUnknown() bool {
+	if x != nil {
+		return x.RootsUnknown
+	}
+	return false
 }
 
 // MakeRepository creates one empty repository directly under the configured repository root.
@@ -1526,12 +1520,13 @@ type ReadBranchLog struct {
 	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	// The saved working-tree root of the main checkout, at most 8,192 bytes.
 	ResolvedPath string `protobuf:"bytes,2,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
-	// The saved first commit of the main checkout, at most 128 bytes. Absent for an unborn checkout.
-	FirstCommit *string `protobuf:"bytes,3,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// The branch to read, at most 255 bytes.
 	Branch string `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
 	// The number of commits to read, from 1 through 50.
-	Limit         uint32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit uint32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	// The attached folder at resolved_path, with its whole set of roots. The client opens the main
+	// checkout only when it passes the rule of identity for it (review 2 of issue 2033).
+	FolderTarget  *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1580,13 +1575,6 @@ func (x *ReadBranchLog) GetResolvedPath() string {
 	return ""
 }
 
-func (x *ReadBranchLog) GetFirstCommit() string {
-	if x != nil && x.FirstCommit != nil {
-		return *x.FirstCommit
-	}
-	return ""
-}
-
 func (x *ReadBranchLog) GetBranch() string {
 	if x != nil {
 		return x.Branch
@@ -1599,6 +1587,13 @@ func (x *ReadBranchLog) GetLimit() uint32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ReadBranchLog) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // BranchLogSeen reports the result of one branch log command. The server checks the machine,
@@ -2096,12 +2091,11 @@ var File_lgtm_link_v1_folders_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/link/v1/folders.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\xa2\x01\n" +
+	"\x1algtm/link/v1/folders.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"z\n" +
 	"\fLookAtFolder\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12#\n" +
-	"\rsave_checkout\x18\x03 \x01(\bR\fsaveCheckout\x126\n" +
-	"\battached\x18\x04 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\battached\"\xc4\x01\n" +
+	"\rsave_checkout\x18\x03 \x01(\bR\fsaveCheckoutJ\x04\b\x04\x10\x05R\battached\"\xc4\x01\n" +
 	"\n" +
 	"FolderSeen\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
@@ -2109,7 +2103,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x127\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1b.lgtm.link.v1.FolderRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xd0\x03\n" +
+	"\x06result\"\xed\x03\n" +
 	"\vFolderFacts\x12#\n" +
 	"\rresolved_path\x18\x01 \x01(\tR\fresolvedPath\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
@@ -2120,14 +2114,14 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\ffirst_commit\x18\x06 \x01(\tH\x02R\vfirstCommit\x88\x01\x01\x12\x14\n" +
 	"\x05clean\x18\a \x01(\bR\x05clean\x12%\n" +
 	"\x0eremote_omitted\x18\b \x01(\bR\rremoteOmitted\x12*\n" +
-	"\x0ecurrent_commit\x18\t \x01(\tH\x03R\rcurrentCommit\x88\x01\x01\x12,\n" +
-	"\x0fattachment_mark\x18\n" +
-	" \x01(\tH\x04R\x0eattachmentMark\x88\x01\x01B\x15\n" +
+	"\x0ecurrent_commit\x18\t \x01(\tH\x03R\rcurrentCommit\x88\x01\x01\x12!\n" +
+	"\froot_commits\x18\v \x03(\tR\vrootCommits\x12#\n" +
+	"\rroots_unknown\x18\f \x01(\bR\frootsUnknownB\x15\n" +
 	"\x13_checked_out_branchB\t\n" +
 	"\a_remoteB\x0f\n" +
 	"\r_first_commitB\x11\n" +
-	"\x0f_current_commitB\x12\n" +
-	"\x10_attachment_mark\"\x91\x01\n" +
+	"\x0f_current_commitJ\x04\b\n" +
+	"\x10\vR\x0fattachment_mark\"\x91\x01\n" +
 	"\x0eMakeRepository\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
@@ -2189,14 +2183,13 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\fmerge_commit\x18\x01 \x01(\tR\vmergeCommit\x12\x1f\n" +
 	"\vbranch_head\x18\x02 \x01(\tR\n" +
 	"branchHead\x12%\n" +
-	"\x0ealready_merged\x18\x03 \x01(\bR\ralreadyMerged\"\xbe\x01\n" +
+	"\x0ealready_merged\x18\x03 \x01(\bR\ralreadyMerged\"\xda\x01\n" +
 	"\rReadBranchLog\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
-	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
-	"\ffirst_commit\x18\x03 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12\x16\n" +
+	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12\x16\n" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x12\x14\n" +
-	"\x05limit\x18\x05 \x01(\rR\x05limitB\x0f\n" +
-	"\r_first_commit\"\xc1\x01\n" +
+	"\x05limit\x18\x05 \x01(\rR\x05limit\x12?\n" +
+	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetJ\x04\b\x03\x10\x04R\ffirst_commit\"\xc1\x01\n" +
 	"\rBranchLogSeen\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +
@@ -2233,15 +2226,14 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x0efailure_reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.PushFailureReasonR\rfailureReason\x12!\n" +
 	"\flocal_commit\x18\x05 \x01(\tR\vlocalCommit\x12<\n" +
 	"\n" +
-	"git_remote\x18\x06 \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultR\tgitRemote*\x8a\x02\n" +
+	"git_remote\x18\x06 \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultR\tgitRemote*\xb3\x02\n" +
 	"\rFolderRefusal\x12\x1e\n" +
 	"\x1aFOLDER_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_A_FOLDER\x10\x01\x12'\n" +
 	"#FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY\x10\x02\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_READABLE\x10\x03\x12\"\n" +
-	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04\x12!\n" +
-	"\x1dFOLDER_REFUSAL_FOLDER_CHANGED\x10\x05\x12'\n" +
-	"#FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE\x10\x06*\xd6\x01\n" +
+	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04\x12#\n" +
+	"\x1fFOLDER_REFUSAL_OTHER_REPOSITORY\x10\a\"\x04\b\x05\x10\x05\"\x04\b\x06\x10\x06*\x1dFOLDER_REFUSAL_FOLDER_CHANGED*#FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE*\xd6\x01\n" +
 	"\x11RepositoryRefusal\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_NAME_EXISTS\x10\x01\x12&\n" +
@@ -2254,7 +2246,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x1dCLONE_REFUSAL_PATH_NOT_USABLE\x10\x02\x12\x1e\n" +
 	"\x1aCLONE_REFUSAL_NOT_READABLE\x10\x03\x12\x1e\n" +
 	"\x1aCLONE_REFUSAL_CLONE_FAILED\x10\x04\x12\x1b\n" +
-	"\x17CLONE_REFUSAL_TIMED_OUT\x10\x05*\xc4\x02\n" +
+	"\x17CLONE_REFUSAL_TIMED_OUT\x10\x05*\x90\x03\n" +
 	"\fMergeRefusal\x12\x1d\n" +
 	"\x19MERGE_REFUSAL_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cMERGE_REFUSAL_FOLDER_MISSING\x10\x01\x12 \n" +
@@ -2265,7 +2257,10 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x17MERGE_REFUSAL_NOT_CLEAN\x10\x06\x12\x1a\n" +
 	"\x16MERGE_REFUSAL_CONFLICT\x10\a\x12\x1b\n" +
 	"\x17MERGE_REFUSAL_TIMED_OUT\x10\b\x12\x18\n" +
-	"\x14MERGE_REFUSAL_FAILED\x10\t*\x92\x01\n" +
+	"\x14MERGE_REFUSAL_FAILED\x10\t\x12&\n" +
+	"\"MERGE_REFUSAL_NOT_A_GIT_REPOSITORY\x10\n" +
+	"\x12\"\n" +
+	"\x1eMERGE_REFUSAL_OTHER_REPOSITORY\x10\v*\x92\x01\n" +
 	"\x11PushFailureReason\x12#\n" +
 	"\x1fPUSH_FAILURE_REASON_UNSPECIFIED\x10\x00\x12*\n" +
 	"&PUSH_FAILURE_REASON_GITHUB_APP_REFUSED\x10\x01\x12,\n" +
@@ -2309,28 +2304,28 @@ var file_lgtm_link_v1_folders_proto_goTypes = []any{
 	(*PushBranch)(nil),       // 20: lgtm.link.v1.PushBranch
 	(*PushCheckout)(nil),     // 21: lgtm.link.v1.PushCheckout
 	(*PushBranchResult)(nil), // 22: lgtm.link.v1.PushBranchResult
-	(*FolderTarget)(nil),     // 23: lgtm.link.v1.FolderTarget
-	(*GitIdentity)(nil),      // 24: lgtm.link.v1.GitIdentity
+	(*GitIdentity)(nil),      // 23: lgtm.link.v1.GitIdentity
+	(*FolderTarget)(nil),     // 24: lgtm.link.v1.FolderTarget
 	(*GitRemoteSpec)(nil),    // 25: lgtm.link.v1.GitRemoteSpec
 	(*GitRemoteResult)(nil),  // 26: lgtm.link.v1.GitRemoteResult
 }
 var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
-	23, // 0: lgtm.link.v1.LookAtFolder.attached:type_name -> lgtm.link.v1.FolderTarget
-	7,  // 1: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
-	0,  // 2: lgtm.link.v1.FolderSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	7,  // 3: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
-	1,  // 4: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
-	7,  // 5: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
-	2,  // 6: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
-	24, // 7: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
-	13, // 8: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
-	23, // 9: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	15, // 10: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
-	3,  // 11: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
+	7,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
+	0,  // 1: lgtm.link.v1.FolderSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	7,  // 2: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
+	1,  // 3: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
+	7,  // 4: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
+	2,  // 5: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
+	23, // 6: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
+	13, // 7: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
+	24, // 8: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	15, // 9: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
+	3,  // 10: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
+	24, // 11: lgtm.link.v1.ReadBranchLog.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	18, // 12: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
 	0,  // 13: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
 	19, // 14: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
-	23, // 15: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	24, // 15: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	25, // 16: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
 	4,  // 17: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
 	26, // 18: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
@@ -2365,7 +2360,6 @@ func file_lgtm_link_v1_folders_proto_init() {
 		(*BranchMerged_Merged)(nil),
 		(*BranchMerged_Refusal)(nil),
 	}
-	file_lgtm_link_v1_folders_proto_msgTypes[11].OneofWrappers = []any{}
 	file_lgtm_link_v1_folders_proto_msgTypes[12].OneofWrappers = []any{
 		(*BranchLogSeen_Log)(nil),
 		(*BranchLogSeen_Refusal)(nil),
