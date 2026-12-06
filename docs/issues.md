@@ -217,6 +217,7 @@ The client's output filter knows the client's own secrets and the sign-in files 
 On macOS Claude Code keeps its sign-in in the keychain, which the filter does not read.
 An agent that prints that value sends it into the thread on the owner's server.
 Part 6 gives the filter every token that the server hands out, but not the owner's own keychain value.
+The owner decided on 2026-12-06 that the server supplies every sign-in on macOS. Issue 2068 settles this when built.
 What must hold: no sign-in value of a harness leaves the machine.
 Where: `runnerSignInSource` in `src/client/internal/app/client.go`; `src/client/internal/link/filter.go`.
 It does not block the move.
@@ -269,7 +270,7 @@ Found on 2026-11-29 by the adapter preflight on the macOS host. State: open, for
 A sign-in made over a remote shell writes a credentials file, while Claude Code under the client's LaunchAgent reads the keychain.
 A lead on that Mac therefore ends signed out.
 A sign-in works when the login keychain is unlocked first in the same shell with `security unlock-keychain`.
-Part 6 has the server hand each machine its sign-in, which ends this.
+The owner decided on 2026-12-06 that the server supplies every sign-in on macOS. Issue 2068 settles this when built.
 What must hold: a lead on a Mac runs without a sign-in made on that Mac.
 Where: `deploy/README.md`; `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
 It does not block the move.
@@ -782,17 +783,6 @@ What must hold: the website names the phases and offers the moves from the workf
 Where: `src/server/internal/board/stages.go`; `src/server/internal/workflow/service.go`; `ServerOverview` in `src/frontend/src/screens/workflow.tsx`; `src/frontend/src/server/work-records.ts`.
 It does not block the move.
 
-## 1969. A request that the owner allowed in the terminal reads on the website like a card's answer
-
-Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
-When the owner allows a tool call in the program's own dialog, the keeper closes the request with the terminal's decision.
-`ApplyRequestClosed` stores the request with the outcome "allowed" and with an answer of the owner.
-The website draws that outcome as "Allowed once by you.", which is the sentence of an answer on a card.
-Neither the stored request nor the website's contract says that the answer was given in the terminal.
-What must hold: the stored request tells an answer in the terminal from an answer on a card, and the owner decides whether the website says so.
-Where: `ApplyRequestClosed` in `src/server/internal/requests/close.go`; `RequestAnswer` in `src/contracts/proto/lgtm/v1/requests.proto`; `requestOutcomeText` in `src/frontend/src/thread.tsx`.
-It does not block the move.
-
 ## 1970. A request that the owner refused in the program's own dialog never closes as denied
 
 Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
@@ -1149,9 +1139,10 @@ It does not block the move, because the Agent Client Protocol mode stays the def
 ## 2008. A delivery whose receipt expired leaves its paste in the program's editor
 
 Found on 2026-12-05 by the second review of the delivery receipt. State: open.
-`expireReceipt` withholds a delivery that no prompt hook named within ten seconds of the keeper's Return.
+`expireReceipt` withholds a delivery when no prompt hook matches its text within ten seconds of the keeper's Return.
 It marks nothing for the restore rule, unlike the path that abandons a Return.
-When the program ignored the Return, the paste with the marker line therefore stays in the editor.
+When the program ignored the Return, the paste therefore stays in the editor.
+The hold ends at the deadline, and the owner's queued keys follow the paste in the editor.
 Every later delivery of the keeper, also the server's next send of the same message, then waits for an empty editor until its command expires.
 When the owner presses Enter, the program runs the old paste as the owner's prompt.
 What must hold: the keeper erases the paste of a delivery whose receipt expired, under the rule that erases an abandoned paste.
@@ -1163,7 +1154,7 @@ It does not block the move, because the Agent Client Protocol mode stays the def
 Found on 2026-12-05 by the second review of the delivery receipt. State: open.
 In the mode "slow-hook", the Go stand-in runs a late prompt hook while it holds the lock of its hooks, so the hook of a prompt that the program queued meanwhile waits behind it.
 Nothing in the runs of the real program says that a queued prompt's hook waits for an earlier hook.
-When a queued hook overtakes a late idle hook of the owner, the keeper can take the queued delivery as received at idle, report it as the beginning of a turn under the owner's identifier, and end it with the owner's Stop and answer.
+When a queued hook overtakes a late idle hook of the owner, the keeper can take the queued delivery by its text as received at idle. The owner's Stop and answer can then end that turn. The key hold makes this order less likely, because the owner's input waits until the hold ends.
 No paired check can show this order, because the stand-in never produces it.
 What must hold: the stand-in can run a late hook without holding back later hooks, and the keeper takes a hook whose identifier names an ended or a running turn as the hook of a queued prompt, not as a receipt at idle.
 Where: `runLate` in `src/linktest/testdata/stand-in/native_hooks.go`; `src/linktest/testdata/stand-in/native_mode.go`; `observe` in `src/client/internal/runner/interactive_session.go`.
@@ -1172,9 +1163,8 @@ It does not block the move, because the Agent Client Protocol mode stays the def
 ## 2011. An agent that writes its own transcript can make a queued delivery count as steered
 
 Found on 2026-12-05 by the second review of the delivery receipt, by reading. State: open.
-A queued delivery of the keeper counts as steered into the running turn when its queued hook arrived, a `PostToolUse` hook came after the keeper's Return, and a `queued_command` record of the transcript names its marker.
-The transcript lies in a folder that the agent can write, and the program's record of the queue holds the marker.
-An agent can therefore append a `queued_command` record with the marker and then run any tool.
+A queued delivery of the keeper counts as steered into the running turn when its queued hook arrived, a `PostToolUse` hook came after the keeper's Return, and a `queued_command` record of the transcript names the delivery's text.
+The transcript lies in a folder that the agent can write. The keeper can therefore mistake a record written by the agent for corroboration from the program.
 The keeper then reports the delivery as steered, and the server deletes its waiting row.
 The program later runs the delivery as a queued turn of its own, the keeper has no turn open for it, and that turn's output and Stop are dropped while the server shows the agent idle.
 The agent gains no permission, because its requests still fall to the program's own dialog.
@@ -1208,11 +1198,11 @@ It does not block the move, because the Agent Client Protocol mode stays the def
 ## 2014. A prompt hook after the receipt's deadline is taken as the owner's, and the program runs the message twice
 
 Found on 2026-12-05 by the builder of the delivery receipt, and confirmed by the second review. State: open.
-The keeper withholds a delivery that no prompt hook named within ten seconds of its Return.
-A prompt hook that names the marker of that delivery later is no receipt, so the keeper opens a turn of the owner whose text begins with the marker line.
+The keeper withholds a delivery when no prompt hook matches its text within ten seconds of its Return.
+A later prompt hook with the delivery's text arrives after the hold has ended. The keeper treats the hook as the owner's prompt and opens a turn with that text.
 The server meanwhile sends the message again with the line of a possible repeat, so the program runs the message twice.
 The runs of the real program show the prompt hook 0.03 to 0.06 seconds after Enter, so the case needs a hook that is late by seconds.
-What must hold: a late hook that names the marker of a withheld delivery is not shown as a prompt of the owner, and the server does not send a message again that the program ran.
+What must hold: the keeper attributes a late hook for a withheld delivery to the delivery that produced it. The server sends each message only until the program has run it.
 Where: `observe` and `expireReceipt` in `src/client/internal/runner/interactive_session.go`; `keepWithheldPrompt` in `src/server/internal/agents/steer.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
@@ -1593,8 +1583,142 @@ In the run of every paired check at this merge, four at a time beside the server
 In the same run, the case `StopOffline` of `TestSprintFiveTermination` timed out waiting for the final stopped lead, which is its second such failure after issue 1840.
 Both passed on their first run alone.
 `TestSprintFiveHistoryEffects` and `TestStageTwoRestA5MergesAndConflicts` passed in that run.
+The 2026-12-06 merge handoff also names the client runner checks `runner.TestCloseWhenIdleWithoutTheDecisionClosesNothing` and `runner.TestNativeCancelDuringThePasteAbandonsTheReturn`.
 What must hold: each of these checks passes under the load of a full run, without a longer fixed wait hiding a fault.
-Where: `src/client/internal/runner/native_prompt_forms_test.go`; `src/linktest/sprint_five_history_test.go`; `src/linktest/stage_two_rest_a_git_test.go`; `src/linktest/isolation_network_test.go`; `src/linktest/sprint_five_lifecycle_test.go`.
+Where: `src/client/internal/runner/native_prompt_forms_test.go`, `src/client/internal/runner/native_close_review_test.go` and `src/client/internal/runner/native_return_cancel_test.go`; `src/linktest/sprint_five_history_test.go`; `src/linktest/stage_two_rest_a_git_test.go`; `src/linktest/isolation_network_test.go`; `src/linktest/sprint_five_lifecycle_test.go`.
+It does not block the move.
+
+## 2056. The sample Workflows page shows a different default build loop from the server's
+
+Found on 2026-12-06 by the review of the sizing work for issue 1635, finding 5. State: open.
+The website's sample mode and the server keep separate copies of the default build loop.
+The server ships nine phases, including Done, and the sample shows eight phases without numbers or Done.
+The sample has a setting for automatically merging a fix that the server's workflow does not have.
+The server stores phase steps as text, while the sample stores blocks with moves between them.
+What must hold: the sample uses the shipped workflow or a check verifies that its phases, steps and settings agree with the shipped workflow.
+Where: `src/frontend/assets/build-loop.json`, `src/frontend/src/screens/workflows.tsx` and `src/server/internal/workflow/build-loop.json`.
+It does not block the move.
+
+## 2057. A Stop from the preceding turn can withhold a delivery after Return
+
+Found on 2026-12-06 by the first review of delivery without a marker, finding 5. State: open.
+An owner's prompt can displace a keeper delivery while the keeper is pasting.
+The keeper can write Return while the preceding turn's Stop waits for transcript output.
+When the delivery's matching hook arrives, the transcript reader applies the waiting Stop first.
+The Stop withholds the delivery, so the hook opens an owner turn and the server can send the delivery again.
+What must hold: the returned delivery stays eligible across the preceding Stop until its receipt or the end of its hold. The keeper uses the incoming prompt identifier to decide which turn took the delivery. A check shows that a pending Stop followed by the matching hook settles the delivery once without a withheld report.
+Where: `src/client/internal/runner/native_transcript_session.go` and `src/client/internal/runner/interactive_session.go`.
+It does not block the move.
+
+## 2058. A queued attachment can settle a later delivery with the same text
+
+Found on 2026-12-06 by the first review of delivery without a marker, finding 6. State: open.
+The keeper can retain a queued attachment whose text differs from the owner's prompt hook after the owner's turn ends.
+A later turn can queue a delivery with the same text as the retained attachment.
+A tool hook in that turn can use the old attachment to settle the new delivery.
+The new delivery's own queue record then has no pending message to bind.
+What must hold: the keeper ties retained attachments to the turn that produced them and discards unmatched attachments when that turn ends. A check with a stale attachment and a later matching delivery shows that only the later turn's evidence can settle that delivery.
+Where: `reconcileAttachments` and `absorbQueued` in `src/client/internal/runner/interactive_session.go`. Issue 2012 records the effect of stale attachments on the queue limit.
+It does not block the move.
+
+## 2059. An en dash in a literal paste tag can make a delivery repeat
+
+Found on 2026-12-06 by the second review of delivery without a marker, finding 2. State: open.
+The pinned program escapes a literal tag such as `<pasted–content>` inside a wrapped paste by inserting a backslash after the opening bracket.
+The keeper recognises the underscore and hyphen forms of the tag, so the hook with an en dash misses its receipt.
+The server can then resend a message the program already took.
+What must hold: the receipt comparison handles the pinned program's wrapper tag escaping for Unicode separators and preserves ordinary backslashes. The pinned-program check shows that the hook for a four-line paste ending in the literal tag settles the delivery once.
+Where: `nativeSamePrompt` in `src/client/internal/runner/interactive.go` and `keeper_receipt` in `scripts/real-program-check/checks.py`.
+It does not block the move.
+
+## 2060. A queued prompt beginning with a literal shell tag loses its delivery record
+
+Found on 2026-12-06 by the second review of delivery without a marker, finding 3. State: open.
+The keeper accepts a prompt hook for a delivery such as `<bash-input>example</bash-input>` while another turn runs.
+After that turn ends, the program writes a user record with `promptSource: "queued"` under the delivery's own prompt identifier.
+The shared text filter drops the record by its shell tag prefix, so the delivery stays unbound and unreported.
+What must hold: the filter uses transcript source metadata to identify local shell records. A queued record can corroborate an accepted hook when its text begins with a shell tag. A transcript check shows that the record binds its own identifier and reports the delivery once.
+Where: `src/client/internal/runner/native_transcript.go` and `src/client/internal/runner/native_transcript_session.go`.
+It does not block the move.
+
+## 2061. A bare image path can become an attachment in place of the delivery text
+
+Found on 2026-12-06 by the second review of delivery without a marker. State: open.
+When a message contains only the absolute path of a readable image in the checkout, the pinned program can treat the paste as an image attachment.
+The program can strip the slash guard while resolving the file and remove the path from the prompt text.
+The resulting hook can fail to settle the delivery.
+What must hold: the prompt preserves the path as text. A pinned-program check with a disposable image verifies the hook text, the model request and the absence of an image attachment.
+Where: `nativeOrdinary` in `src/client/internal/runner/interactive.go` and the real-program checks in `scripts/real-program-check/checks.py`.
+It does not block the move.
+
+## 2062. Two equal prompts can swap order in the thread at the start of a key hold
+
+Found on 2026-12-06 by the builder of delivery without a marker. State: accepted by the orchestrator on 2026-12-06, recorded only.
+The owner can submit exactly the text of a waiting delivery just before the keeper begins holding keys.
+If the owner's prompt hook arrives after the keeper writes Return, the keeper takes that hook as the delivery's receipt.
+The keeper treats its own hook as the owner's queued prompt.
+The thread shows both texts in swapped order, and the delivery counts once.
+What must hold: both prompts reach the program, and the delivery counts once. The thread can swap the order of the two equal texts.
+Where: “What the hold does not decide” in `docs/specs/2026-12-04-interactive-parity-design.md` and `TestNativeReceiptSameTextDuringTheHoldIsTheReceipt` in `src/client/internal/runner/native_receipt_test.go`.
+It does not block the move.
+
+## 2063. Saving the website binding can change another setting or start a queued launch with the old binding
+
+Found on 2026-12-06 by the review of the binding work for issue 2043. State: for the penetration test list or later.
+The writer matches physical lines, so it can rewrite what looks like a binding assignment inside a different setting's multiline quoted value.
+Docker Compose also accepts a colon as an assignment delimiter, so a later colon-delimited assignment can survive the rewrite and take precedence on the next launch.
+The launcher copies its settings before it takes the state lock, so a launch that waits for the lock can use an older binding.
+What must hold: the writer preserves unrelated multiline values and updates the binding across the assignment forms that Docker Compose accepts. The launcher selects, copies and validates its settings while holding the same state lock as the binding writer. Checks cover all three cases and verify that a queued launch sees the saved binding.
+Where: `set_web_address` in `deploy/web-address.sh` and the settings snapshot and state lock in `deploy/up.sh`.
+It does not block the move.
+
+## 2064. Saving a standing permission rule at the change feed limit rolls back the answer
+
+Found on 2026-12-06 by the review of standing rule management for issue 2028, finding 2. State: open.
+When 255 requests are waiting in one project on one machine and match a new standing rule, choosing Always can roll back the whole write.
+The server records 255 request changes, one wake for the machine's command queue and one change for the new rule.
+The 257 feed references exceed the store's limit of 256 references in one write.
+The requests stay open and the rule is absent.
+What must hold: the server uses the existing request watch refresh event to combine request changes when the batch would exceed the feed limit. A check with 255 matching requests shows that the answers and their commands commit, the rule appears on its watch and the request watch shows the closed requests.
+Where: `src/server/internal/requests/answer.go`, `src/server/internal/link/outbox.go` and `src/server/internal/store/feed.go`.
+It does not block the move.
+
+## 2065. The full check set takes too long
+
+Found on 2026-12-06 in the full check run after the merge. State: open, after the owner's sign-in.
+On a machine with 40 cores, the server pool took 13 minutes with 6 workers.
+The 288 paired checks took 13.5 minutes with 5 running at a time.
+The elapsed times do not show how much time went to database setup, the race detector or individual tests.
+What must hold: before changing the checks, measure time per package and per test, time spent setting up the database and time spent in the race detector. State a time budget for the full check set and verify that it meets that budget.
+Where: `scripts/go-test-pool.sh`, `deploy/test/with-postgres.sh`, `src/server/` and `src/linktest/`.
+It does not block the move.
+
+## 2066. The paired checks and browser suite need a second machine
+
+Found on 2026-12-06 in the review of full check times. State: decided by the owner on 2026-12-06, to be built after the owner's sign-in.
+A second Linux machine on the local network will serve as a second test runner.
+It needs the Go toolchain, Node.js and the browsers used by the browser suite.
+It also needs a script that synchronises the tree before the checks run.
+What must hold: the second machine runs the paired checks and the browser suite from the synchronised tree and returns their results.
+Where: `src/linktest/`, the browser suite in `src/frontend/` and the planned tree synchronisation script.
+It does not block the move.
+
+## 2067. The Go client has no test run on macOS
+
+Found on 2026-12-06 while reviewing the client's platform checks. State: open. The owner resumed work on Mac verification on 2026-12-06.
+The only regular macOS check is `GOOS=darwin go vet`, which checks the source for the macOS target.
+It does not run the client on a Mac.
+What must hold: the client test pool passes on a Mac. The installer runs the client as a user LaunchAgent under issue 1653. An agent starts from a server-issued token while the keychain is locked. The check also verifies the Seatbelt sandbox.
+Where: `src/client/`, `scripts/go-test-pool.sh` and `deploy/install-client.sh`. Related issues are 1653, 1670, 1671, 1811, 1827, 1925 and 1983.
+It does not block the move.
+
+## 2068. The macOS client must get every sign-in from the server
+
+Found on 2026-12-06 when the owner decided how a Mac gets a sign-in. State: decided by the owner on 2026-12-06, to be built.
+The server is the only source of a harness sign-in for a Mac under the new decision.
+The machine's keychain is outside that sign-in path.
+What must hold: the website omits “Use my existing sign-in” for a machine running macOS. No client path reads or writes the keychain. This settles issues 1670 and 1811 when built.
+Where: the sign-in choices in `src/frontend/src/screens/service.tsx`, the sign-in paths in `src/client/internal/runner/` and `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
 It does not block the move.
 
 ## Waits for the owner
@@ -1609,16 +1733,6 @@ What must hold: a recorded session of each harness, with an edit in several frag
 Where: `src/linktest/testdata/stand-in/`; `packages/testing/fixtures/`.
 It does not block the move.
 
-## 1635. No document says what a point of work is worth
-
-Found on 2026-11-25 while the sprints of the Go rewrite were planned. State: waits for the owner.
-Each task has points, at most 100, and a workflow may set a cap of points for a lead.
-The shipped build loop sets no cap, but its steps tell the lead to size work in points and to split what is over a cap.
-No document and no role text says what a point is worth.
-What must hold: the owner defines a point, and the role texts and the build loop use that definition.
-Where: `src/server/internal/workflow/build-loop.json`; `src/contracts/proto/lgtm/v1/work.proto`.
-It does not block the move.
-
 ## 1666. A lost instance lock leaves two short windows
 
 Found on 2026-11-26 by the review of the server program (finding post-f 4). State: waits for the owner.
@@ -1627,16 +1741,6 @@ During a graceful stop nothing probes the lock while the drain runs, for up to f
 The other findings of that review are closed.
 What must hold: the owner decides whether the two windows matter.
 Where: `src/server/internal/app/start.go`.
-It does not block the move.
-
-## 1684. A checkout that borrows objects from another repository is refused
-
-Found on 2026-11-27 in the repair of item 4 of the plan `go-s4-client-folders`. State: waits for the owner.
-The client refuses a checkout whose object folder names another object store, as a shared or reference clone does.
-It does so on purpose, because it reads no object outside a checkout and its own Git folders.
-A linked worktree of a normal repository is admitted.
-What must hold: the owner decides whether such clones are ever admitted, and how.
-Where: `checkObjectFolder` in `src/client/internal/folders/checkout.go`.
 It does not block the move.
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
@@ -1790,61 +1894,4 @@ No run shows what the adapter's program reads under either list.
 If it reads one of the files, an agent takes instructions from a file of the repository that the owner has not approved, against rule 29 of the design.
 What must hold: one run of the pinned adapter, with an `AGENTS.md` in a checkout without `CLAUDE.md` and with a `CLAUDE.local.md`, shows that neither file is read under both lists, or the session options are changed so that neither is read.
 Where: `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`; the session options in `src/client/internal/runner/acp.go`; `prepareClaudeNative` in `src/client/internal/runner/interactive.go`.
-It does not block the move.
-
-## 1944. Send now to an agent whose account is out of usage joins the queue behind older messages
-
-Found on 2026-12-04 by the builder of the fix of issue 134. State: waits for the owner.
-The messages to an agent whose account is out of usage wait in one queue until the account resets, in the order of their arrival.
-Send now to such an agent joins that queue behind the older messages and does not jump it.
-This follows the rule of the order.
-On every other agent, Send now puts a message ahead of the waiting ones.
-What must hold: the owner chooses whether Send now goes ahead of the held queue, and the server follows the choice.
-Where: `releaseWaiting` in `src/server/internal/agents/send_now.go`; `releaseUsageHolds` in `src/server/internal/agents/usage_hold.go`.
-It does not block the move.
-
-## 2028. A project's standing rules cannot be listed, and one rule cannot be removed
-
-Found on 2026-12-06 by a read of the permission code. State: waits for the owner's yes.
-A standing rule exists only because the owner answered a request "always for this project".
-No call and no screen lists a project's rules, and no call removes one rule.
-Only the switch "Standing rules answer requests" undoes a mistaken rule, and it turns off every rule of every project.
-The permissions design lists a list of rules with a withdrawal of each rule as an addition for the owner's yes, outside its work items.
-What must hold: the owner says yes or no to the addition, and with a yes, Project Settings lists a project's rules and removes one rule.
-Where: "Additions for the owner's yes" in `docs/specs/2026-12-01-permissions-design.md`; `src/server/internal/requests/rules.go`; `src/server/internal/requests/settings.go`.
-It does not block the move.
-
-## 2030. Sprint planning can start before the owner sees the mockups of a change to screens
-
-Found on 2026-12-05 by the second review of the owner's four decisions of 2026-12-05 (finding M3). State: waits for the owner, a design choice.
-After the owner approves an end result that changes a screen, the project enters 2 Design and teams, and the lead receives both branches of the decision whether screens change as steps.
-The lead can take the no branch, or it can call the tool of sprint planning directly.
-The check of sprint planning allows the tool as soon as the project leaves 1 Define.
-It reads neither a decision that screens stay the same nor a sign that the owner opened the mockups.
-What must hold: the owner chooses whether a gate is built, and with a gate, the shipped workflow allows sprint planning only after the owner records that no screen changes, or after the owner acknowledges the mockups.
-Where: `PlanSprint` in `src/server/internal/board/sprints.go`; the decision in `src/server/internal/workflow/build-loop.json`; the end result in `src/server/internal/board/end_result.go`.
-It does not block the move.
-
-## 2043. The stack publishes the website on a loopback address by default, and Remote access does not show the address
-
-Found on 2026-12-06 by the builder of plain Hypertext Transfer Protocol (HTTP) on the local network. State: waits for the owner.
-`deploy/compose.yaml`, `deploy/example.env` and the `stack.env` that `deploy/stack-service.sh` writes publish the website's two ports and its plain display ports on 127.0.0.1 by default.
-Another computer of the local network reaches the website only after the owner sets `LGTM_WEB_ADDRESS=0.0.0.0` in `stack.env` and updates the stack.
-The Remote access screen in Settings does not show which address the website listens on.
-The builder kept the loopback default, because many deploy checks and the launcher assume it.
-The owner was asked on 2026-12-06 whether the default becomes every address of the network.
-What must hold: the owner decides whether the default stays loopback, and whether Remote access shows the address that the website listens on.
-Where: `LGTM_WEB_ADDRESS` in `deploy/compose.yaml`, in `deploy/example.env` and in `write_settings` of `deploy/stack-service.sh`; `Remote` in `src/frontend/src/screens/service.tsx`.
-It does not block the move.
-
-## 2055. A local repository cannot be detached after the owner replaced its folder on purpose
-
-Found on 2026-12-06 by the first review of issue 2033. State: waits for the owner.
-The owner adds a local repository from a folder, moves the folder aside, and puts a different repository at the same path.
-The Add dialog's inspection refuses the saved path with "The folder at this path holds another repository.", so Add stays disabled.
-The repository's Remove button calls Untrack, and the server refuses Untrack for a repository that a local Add or Make created, because such a row starts with `tracked = false`.
-The recovery that works for a tracked repository removes all of its folders.
-The website therefore offers no way to detach or replace the one stale folder.
-What must hold: the owner decides whether the website gets a way to detach or replace one folder, which settles its holds and updates its references in the same write, and keeps the other folders and the history of projects.
-Where: `src/server/internal/projects/reports.go`; `src/server/internal/projects/track.go`; `src/frontend/src/screens/service.tsx`; `src/frontend/src/screens/repo.tsx`.
 It does not block the move.

@@ -225,8 +225,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Repository setup. When: After the move: repositories in full. Placed by the order of 2026-12-01. Real since 2026-12-02 (item s1-repo-W3).
 - [x] Stop tracking a repository that has yet to be set up.
       Where: Repository setup. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
-- [x] Remove a repository that has a folder, after a confirmation that states what happens, and see the server's refusal.
-      Where: Repository → Settings → Remove repository. When: issues 1537 and 1936, real since 2026-12-05. The server checks `TestUntrackRepositoryStopsAndRetiresItsAgent` and `TestUntrackRepositoryRefusedWhileSomethingRuns` prove the removal and its four refusals, and the browser spec `repository-removal.spec.ts` proves the screen against the mock server.
+- [x] Remove a tracked or local repository after a confirmation that states what happens, and see the server's refusal.
+      Where: Repository → Settings → Remove repository. When: tracked repositories since 2026-12-05 (issues 1537 and 1936), and local repositories since 2026-12-06 (issue 2055). The server checks `TestUntrackRepositoryStopsAndRetiresItsAgent` and `TestUntrackRepositoryRefusedWhileSomethingRuns` cover the tracked case. The browser spec `repository-removal.spec.ts` covers the screen against the mock server. Removing a local repository detaches its folders, leaves the files on their machines and keeps its projects in All projects → Archived. It also works after the last machine is removed.
 - [x] Approve a project's merge into the base branch, or decline it with a note.
       Where: Repository → Command center. When: After the move: repositories in full. Real since 2026-12-01 (commit 690f8925, item s1-repo-W2).
 - [x] Talk to the repository agent beside the main checkout’s views.
@@ -291,6 +291,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Agent thread. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks the Interactive label, the reported settings, and the terminal button. The composer and compaction control are absent.
 - [x] See an interactive agent that waits at a dialog of its program as a question, read the dialog’s text on its chat page, and open its terminal from the bell.
       Where: Open requests (the bell), Agent thread, Messages, the project tree, the command center, End result. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), rule 18, real since 2026-12-05 (issue 1931). The browser spec `terminal-dialog.spec.ts` checks the bell’s entry, the statement on the chat page and the word Question on each list, and the paired check `TestInteractiveWorkerWaitsAtItsDialog` checks them against the Go server.
+- [x] See whether a permission request was allowed or denied in the program's terminal.
+      Where: Agent thread. When: real since 2026-12-06 (issue 1969).
 - [x] See a worker’s finish or stop as a short notice in the lead’s conversation, and open the worker’s answer.
       Where: Project lead. When: sprint 7, real since 2026-12-01 (commits 0fad1de1 and 9cba192e).
 - [x] Keep a text draft while switching conversations or reloading.
@@ -303,6 +305,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Message composer. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). Sign-ins come from part 6. A running turn keeps its choices until it ends.
 - [x] Stop a reply in progress.
       Where: Message composer. When: real today, since 2026-11-29.
+- [x] Use Send now while an idle agent's account is out of usage.
+      Where: Message composer. When: real since 2026-12-06 (issue 1944). When usage returns, the server delivers Send now messages in their arrival order ahead of ordinary queued messages.
 - [x] Stop an agent or resume a stopped agent.
       Where: Message composer, Agent actions. When: sprint 5 to stop, real since 2026-11-29, and sprint 6 to resume, real since 2026-12-01 (commits 0a85fca9 and fb78e60c).
 - [x] Read a worker’s conversation and go to its lead when direct replies are disabled.
@@ -383,7 +387,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Read the sprint plan and jump from a task to its part of the plan.
       Where: Sprint → Plan, Tasks. When: The plan, as text or as its path, and each task's section of the plan by name are real since 2026-12-01 (commit 9ee234a0). A task opens the part of the plan whose Markdown heading names its section since 2026-12-02 (issue 1881, item s1-fix-1881). A plan without such a heading, or a plan that is only a path, has no part to open.
 - [x] See task status, assignment, and size.
-      Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
+      Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1). Since 2026-12-06, every task has a size of low, medium or high (issue 1635).
 - [x] Add a task to an open sprint.
       Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
 - [x] Read a task’s work and handoff history and open its changed files or related commits.
@@ -436,6 +440,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Actions → Actions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint F.
 - [x] Browse workflow definitions, their scope, and their phase and block diagrams.
       Where: Settings → Workflows. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
+- [ ] See the server's shipped default build loop in sample mode.
+      Where: Settings → Workflows. When: open since 2026-12-06 (issue 2056).
 - [x] Clone a workflow as a repository or service-wide override.
       Where: Workflows → Clone workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Add, rename, reorder, or remove phases and blocks, and set each block’s role and steps.
@@ -462,7 +468,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Read comments and send feedback on a mockup or the whole design.
       Where: Design → Comments, Request changes. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
 - [x] Approve a screen or approve the whole design and advance to planning.
-      Where: Design → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H.
+      Where: Design → Screens. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. Since 2026-12-06, the shipped workflow requires the lead to record whether screens change before planning a sprint (issue 2030). If screens change, planning waits for the owner's approval of the design.
 - [x] Open a mockup or the repository design file in OpenPencil.
       Where: Design → Screen, Design file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint H. A project’s editor needs a design file in the recorded mockups.
 - [x] Compare previous and revised mockups and mark changes as seen.
@@ -620,6 +626,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Settings → Defaults. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [x] Configure the web page, listening port, and connection check-in interval.
       Where: Settings → Remote access. When: Real since 2026-12-04. The website availability and listening port take effect at the next deployment start. The browser uses the new check-in interval when it receives the saved setting.
+- [x] See the website's effective listening address and port.
+      Where: Settings → Remote access. When: real since 2026-12-06 (issue 2043). The stack listens on loopback by default. The launcher can opt in to local network access.
 - [x] Set a public address behind a secure proxy or see port-forwarding instructions.
       Where: Settings → Remote access. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint B.
 - [x] Set the project terminal preference for the service.
@@ -672,6 +680,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Project Settings. When: Stage 2, part 12, [Isolation of agents](specs/2026-12-02-isolation-of-agents-design.md).
 - [x] Set the project’s agent permission mode.
       Where: Project Settings → Agents → Permissions. When: After the move: permissions. Since sprint 10, the level of a new lead is chosen in New project, a line of its own. Real since 2026-12-02 (commits 8e9755e5, 4b1b4bd3 and 4363cc16), proven by the paired checks of item s1-perm-X1.
+- [x] List a project's standing permission rules and remove one rule.
+      Where: Project Settings → Agents → Standing rules. When: real since 2026-12-06 (issue 2028). Requests the rule already answered keep their answers.
 - [x] Set when the lead may plan or start work, and see or withdraw an existing grant.
       Where: Project Settings → Agents → Permissions. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint I. Planning and starting work have separate grant settings.
 - [x] Delete a team after its agents stop and its tasks move away.

@@ -24116,6 +24116,18 @@ Each program needs an entry point for tests that is not under `internal`, and a 
 The design names neither.
 Closed on 2026-12-02 as stale, by the triage of the open issues (s1-issue-triage): The third folder exists: src/linktest/ starts a real client against a real server through src/server/servertest/ and the client's test entry points.
 
+## 1635. No document says what a point of work is worth
+
+Found on 2026-11-25 while the sprints of the Go rewrite were planned. State: waits for the owner.
+Each task has points, at most 100, and a workflow may set a cap of points for a lead.
+The shipped build loop sets no cap, but its steps tell the lead to size work in points and to split what is over a cap.
+No document and no role text says what a point is worth.
+What must hold: the owner defines a point, and the role texts and the build loop use that definition.
+Where: `src/server/internal/workflow/build-loop.json`; `src/contracts/proto/lgtm/v1/work.proto`.
+It does not block the move.
+
+State: closed on 2026-12-06 as built in merge `984a1556`, following the owner's decision of that day. A task's complexity is its size, and every task must have a size of low, medium or high. Board migration 11 drops points and gives old tasks without a size the medium size. Projects migration 21 drops the lead's points cap. The contracts reserve the removed fields, and the server no longer checks the cap. The shipped lead roles and the build loop define the sizes. The shipped reviewer role contains the grade table. The website shows the size on each task.
+
 ## 1636. The website and the design name the join command differently
 
 Found on 2026-11-26, while the contract of the Go rewrite was planned. Nothing here is fixed.
@@ -24522,6 +24534,18 @@ Found on 2026-11-27, in the review of the Store items of sprint 4 (post-store 1)
 When a retry finds its held receipt, the Store calls the caller's function under the receipt's lock. If that function fails, the Store returns the error and rolls back what the function wrote. No test requires this. A change that dropped the error and committed the function's writes would pass the whole Store package.
 Where: `src/server/internal/store/held_receipts_test.go`. The missing test requires the error, no reply, the first operation and receipt still present, and no row or feed reference from the failed call.
 State: closed on 2026-12-02 as fixed (s1-fix-b25): `TestHeldReceiptReplayFailure` in `src/server/internal/store/held_receipts_test.go` requires a failed replay to return its error and no reply, keep the first operation and its held receipt, and leave no row or feed reference of the failed call; it fails when the Store drops the replay's error.
+
+## 1684. A checkout that borrows objects from another repository is refused
+
+Found on 2026-11-27 in the repair of item 4 of the plan `go-s4-client-folders`. State: waits for the owner.
+The client refuses a checkout whose object folder names another object store, as a shared or reference clone does.
+It does so on purpose, because it reads no object outside a checkout and its own Git folders.
+A linked worktree of a normal repository is admitted.
+What must hold: the owner decides whether such clones are ever admitted, and how.
+Where: `checkObjectFolder` in `src/client/internal/folders/checkout.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 by the owner's decision to keep refusing checkouts that borrow objects from another repository. A linked worktree of a normal repository is still admitted. The decision required no implementation.
 
 ## 1688. Two gaps in the tests of the server fixture's observers
 
@@ -26263,6 +26287,19 @@ It does not block the move.
 
 State: closed on 2026-12-05 as fixed, in commit `a558ed00`. The menu was not disabled. The dialog drew it enabled, with Cursor as its value, because the page had received the signed-in choice of the machine. Since 2026-12-04 the website names a value picker by its shown value followed by the name of its setting, for example "Cursor (Harness)". The check looked for a button whose exact name was "Harness", so it found nothing and timed out. The check now finds the harness menu by a name that ends in " (Harness)", and it finds the other two menus by the names "Model (Model)" and "Effort (Effort)". It also requires that the harness menu names Cursor after the pick. The dialog and `realLeadChoiceOptions` did not change. `TestCursorPairedFastModels` passed once on the merged tree, with the built website.
 
+## 1944. Send now to an agent whose account is out of usage joins the queue behind older messages
+
+Found on 2026-12-04 by the builder of the fix of issue 134. State: waits for the owner.
+The messages to an agent whose account is out of usage wait in one queue until the account resets, in the order of their arrival.
+Send now to such an agent joins that queue behind the older messages and does not jump it.
+This follows the rule of the order.
+On every other agent, Send now puts a message ahead of the waiting ones.
+What must hold: the owner chooses whether Send now goes ahead of the held queue, and the server follows the choice.
+Where: `releaseWaiting` in `src/server/internal/agents/send_now.go`; `releaseUsageHolds` in `src/server/internal/agents/usage_hold.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 as built in merge `f5510dd5`, following the owner's decision of that day. The idle composer offers Send now while messages wait for account usage. When usage returns, the server delivers Send now messages in their arrival order ahead of ordinary queued messages.
+
 ## 1945. "Add machine" offers addresses that the installer refuses
 
 Found on 2026-12-05 by the second review of the fix of issue 1661. State: open.
@@ -26319,6 +26356,19 @@ Where: `samePrompt` and `nativeInput` in `src/client/internal/runner/interactive
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 State: closed on 2026-12-05 as fixed, in the commits `692b7fc1` and `41d75469` of part A of issue 1913, which the merge commit `43bf8e58` brought into the trial branch. `samePrompt` is gone. `newNativePrompt` in `src/client/internal/runner/interactive.go` decides by the program's own rule whether a typed text becomes a pasted block: more than two line breaks or more than 800 characters, and fewer line breaks on a screen of fewer than 12 rows. `reportedAs` recognises the keeper's prompt in the wrapped form, with any identifier of four hexadecimal digits, and with the backslash that the program writes into a tag named `pasted_content`. Both stand-ins report a paste as the pinned program does. `TestInteractiveKeeperOwnsItsOpeningPaste` types a goal, a blank line and steps into the stand-in program and requires that the goal's turn ends as the keeper's turn and that no turn of the owner opens. The paired check `TestInteractiveLeadReportsBothTerminalTurns` requires the same against the Go server: the opening input stays the message of turn 1, and no later turn holds the wrapped text. The real-program check `keeper_forms` typed such an opening input into Claude Code 2.1.331 on the merged tree, and the hook and the transcript named it in the form that the keeper expects. Issue 1999 holds the texts whose form the keeper still cannot tell.
+
+## 1969. A request that the owner allowed in the terminal reads on the website like a card's answer
+
+Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
+When the owner allows a tool call in the program's own dialog, the keeper closes the request with the terminal's decision.
+`ApplyRequestClosed` stores the request with the outcome "allowed" and with an answer of the owner.
+The website draws that outcome as "Allowed once by you.", which is the sentence of an answer on a card.
+Neither the stored request nor the website's contract says that the answer was given in the terminal.
+What must hold: the stored request tells an answer in the terminal from an answer on a card, and the owner decides whether the website says so.
+Where: `ApplyRequestClosed` in `src/server/internal/requests/close.go`; `RequestAnswer` in `src/contracts/proto/lgtm/v1/requests.proto`; `requestOutcomeText` in `src/frontend/src/thread.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-06 as built in merge `f9d424dd`. The server records when the owner answers in the program's terminal dialog. The thread shows “Allowed in the terminal.” or “Denied in the terminal.” Earlier request records keep their existing wording.
 
 ## 1977. A look at a folder is refused while the server cannot answer the call `FindAttachedFolder`
 
@@ -26407,6 +26457,8 @@ It does not block the move, because the Agent Client Protocol mode stays the def
 
 State: closed on 2026-12-05 as fixed, in the commits `c2ec67ab`, `3344ea33`, `62da1060` and `751b2e14`, which the merge commit `71edd028` brought into the trial branch. Runs of the pinned program 2.1.331 showed that its prompt identifier cannot bind a delivery by itself. At idle only the text tells the keeper's hook from a hook of the owner, and the hook of a queued prompt carries the running turn's identifier. The keeper therefore types each message after a marker line of its own, `[lgtm ` with eight hexadecimal digits and `]`. The digits come from the operating system's random source, they are new for each typing, and they differ from every marker that a live delivery holds. The receipt is the program's prompt hook whose prompt has that marker line, alone, as its first line, for a delivery whose Return the keeper wrote. A transcript record, which the agent can write, only corroborates a hook. A queued delivery needs a record from the program's queue under an identifier other than the one that its hook named, or a `queued_command` record together with a `PostToolUse` hook that came after the keeper's Return. A delivery that no hook names within ten seconds of its Return is withheld, and an opening goal without a receipt ends its start as timed out. The link contract did not change. The runs are in the section on the delivery receipt of `docs/research/2026-12-05-real-claude-code-findings.md`, and the rules are in the section Delivery receipt of `docs/specs/2026-12-04-interactive-parity-design.md`. The real-program check `keeper_receipt` proves the receipt at idle and for two queued deliveries. Issues 2007 to 2016 hold what the two reviews of this work left open.
 
+On 2026-12-06, the owner replaced the marker line with a hold on the owner's keys while the keeper delivers the message. The keeper takes a matching prompt hook as the receipt only after it writes Return and while the hold is active. The hook still binds the program's identifier at idle. A queued delivery gets its identifier from its own transcript record after the matching hook. The new rule shipped in merge `27ab7732`.
+
 ## 1993. A delayed prompt hook of the owner can take the credit for the keeper's Return
 
 Found on 2026-12-05 by the second review of part A of issue 1913, and confirmed by reading at the merge of part A. State: open.
@@ -26422,6 +26474,8 @@ Where: `SubmitIfEmpty` in `src/client/internal/terminal/agent_screen.go`; `typeN
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 State: closed on 2026-12-05 as fixed, in the commits `3344ea33` and `62da1060`, which the merge commit `71edd028` brought into the trial branch. A prompt is the keeper's only when its prompt hook names the marker line of a delivery whose Return the keeper wrote, as the prompt's first line and alone (`receipt` in `src/client/internal/runner/interactive_session.go`). A prompt of the owner with the same text names no marker, so it stays the owner's. `typeNativePrompt` marks the Return as being written before the write and records its result after it. `awaitReturn` makes a hook that names that marker wait for the result, so a Return that is pending or failed gives no receipt. The Return is decided under the runner's lock, which a cancellation takes too, so a cancellation before the Return abandons the delivery and the paste is erased. `TestNativeReceiptOwnersDelayedSameTextIsTheOwners`, `TestNativeReceiptWaitsForTheReturn` and `TestNativeCancelDuringThePasteAbandonsTheReturn` prove it.
+
+On 2026-12-06, the keeper began holding the owner's keys until the receipt or the end of the hold. A same-text prompt submitted just before the hold can still supply the receipt if its hook arrives after the keeper writes Return. The keeper then treats its own hook as a queued prompt of the owner. Both texts appear and the delivery counts once, with their order swapped. The orchestrator accepted this case in issue 2062.
 
 ## 1994. A waiting message of the server is reported as begun without proof that the program used it
 
@@ -26467,6 +26521,8 @@ It does not block the move, because the Agent Client Protocol mode stays the def
 
 State: closed on 2026-12-05 as fixed, in the commits `3344ea33`, `2480b503`, `62da1060` and `751b2e14`, which the merge commit `71edd028` brought into the trial branch. The keeper no longer models the program's form of a message. The marker line stays byte for byte in every form, also inside the program's wrapper of a paste, so a delivered message always has its receipt, and `nativeEscapeTags`, `nativeKnownRune` and `reportedAs` are removed. A message without a receipt is still reported as withheld. The server sends a message at most three times (`messageSendLimit` in `src/server/internal/agents/steer.go`), and it counts each send when it dispatches it, in the column `sends` that migration `0033_waiting_message_sends.sql` adds to `agent_waiting_messages`. A message that is withheld after its third send, or that an automatic resume would send a fourth time, is settled as not delivered, and the thread shows the note "This message did not reach the agent." A message whose send opened its own turn at idle ends that turn with no answer and goes out again with the line of a possible repeat. `TestWithheldInteractivePromptStopsAfterTheRepeatLimit` and `TestAutomaticResumeKeepsTheSendBudget` prove the budget, and the paired checks `TestInteractiveIdleMessageGoesOutAgain` and `TestInteractiveIdleMessageLostThreeTimes` prove the second send and the end of the budget at idle. Issue 2016 holds the missing entry on the bell, and issue 2007 holds a carried message that is queued again as a notice.
 
+On 2026-12-06, the keeper began matching the program's hook by the delivered text during the key hold. The paste guards cover leading `!` and `/` and the literal suffixes `[I` and `[O`. The comparison accounts for trailing white space in a short prompt and the program's escaping of supported wrapper tags. It preserves leading white space, ordinary backslashes and white space inside a wrapped paste. The three-send limit still applies. Issues 2059 to 2061 record the remaining text forms that can lose a receipt.
+
 ## 2009. The keeper's list of ended prompt identifiers survives a clear, so the first turn after a clear can stay open
 
 Found on 2026-12-05 by the second review of the delivery receipt, and seen at its merge. State: open.
@@ -26498,6 +26554,32 @@ It does not block the move.
 
 State: closed on 2026-12-05 as fixed, in the commit `0d42d502`. The three creations of `src/server/servertest/link_v3_test.go` report each new repository with an attachment mark, as the client does when it makes a repository. The mark is 32 lowercase hexadecimal characters from 128 random bits, new for each repository (`fixtureAttachmentMark`). The server's refusal of a new repository without a mark is unchanged, and no assertion was weakened. The seven tests passed once together under PostgreSQL, and the whole package `src/server/servertest` passed once. `TestServerLinkRevisionThreeRepositoryRoot` failed without the change, with the sentence that this entry names.
 
+## 2028. A project's standing rules cannot be listed, and one rule cannot be removed
+
+Found on 2026-12-06 by a read of the permission code. State: waits for the owner's yes.
+A standing rule exists only because the owner answered a request "always for this project".
+No call and no screen lists a project's rules, and no call removes one rule.
+Only the switch "Standing rules answer requests" undoes a mistaken rule, and it turns off every rule of every project.
+The permissions design lists a list of rules with a withdrawal of each rule as an addition for the owner's yes, outside its work items.
+What must hold: the owner says yes or no to the addition, and with a yes, Project Settings lists a project's rules and removes one rule.
+Where: "Additions for the owner's yes" in `docs/specs/2026-12-01-permissions-design.md`; `src/server/internal/requests/rules.go`; `src/server/internal/requests/settings.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 as built in merge `f9d424dd`. Project Settings lists each standing rule with its decision, match and creation time. The list updates through `WatchRules`, and the Remove action withdraws one rule through `RemoveRule`. Requests the rule has already answered keep their answers. Deleting a project removes its rules from the live list and from matching in the same write.
+
+## 2030. Sprint planning can start before the owner sees the mockups of a change to screens
+
+Found on 2026-12-05 by the second review of the owner's four decisions of 2026-12-05 (finding M3). State: waits for the owner, a design choice.
+After the owner approves an end result that changes a screen, the project enters 2 Design and teams, and the lead receives both branches of the decision whether screens change as steps.
+The lead can take the no branch, or it can call the tool of sprint planning directly.
+The check of sprint planning allows the tool as soon as the project leaves 1 Define.
+It reads neither a decision that screens stay the same nor a sign that the owner opened the mockups.
+What must hold: the owner chooses whether a gate is built, and with a gate, the shipped workflow allows sprint planning only after the owner records that no screen changes, or after the owner acknowledges the mockups.
+Where: `PlanSprint` in `src/server/internal/board/sprints.go`; the decision in `src/server/internal/workflow/build-loop.json`; the end result in `src/server/internal/board/end_result.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 as built in merge `a1051c03`. The shipped workflow requires the project lead to record whether the agreed end result changes screens. An answer of no allows sprint planning. An answer of yes requires the owner to approve the recorded design. A change to a shared stylesheet requires renewed approval. The owner can approve a design with zero screens or clear a wrong answer by reopening the end result. A clone of the workflow can disable the gate.
+
 ## 2033. The attachment mark is removed
 
 Found on 2026-12-06 when the owner decided how an attached folder is identified. State: decided by the owner on 2026-12-06, to be built.
@@ -26528,3 +26610,31 @@ Where: `src/linktest/`; the attachment mark of issue 2033.
 It does not block the move.
 
 State: closed on 2026-12-06 as fixed, at the merge of the removal of the attachment mark (issue 2033) into the trial branch, in the merge commit `0b1fd674`. The two checks of sprint 4 pass, because an Add no longer asks the machine to mark the folder. The six bot identity checks pass, because their fixture's push now names its folder as the server's queue does, in `src/linktest/bot_identity_test_test.go`. All eight passed in their own processes under a disposable PostgreSQL database in the run of every paired check on the merged tree. The seven checks that the merge of `wt/w9-paired` repaired passed in the same run, `TestSprintFiveHistoryEffects` among them.
+
+## 2043. The stack publishes the website on a loopback address by default, and Remote access does not show the address
+
+Found on 2026-12-06 by the builder of plain Hypertext Transfer Protocol (HTTP) on the local network. State: waits for the owner.
+`deploy/compose.yaml`, `deploy/example.env` and the `stack.env` that `deploy/stack-service.sh` writes publish the website's two ports and its plain display ports on loopback by default.
+Another computer of the local network reaches the website only after the owner sets `LGTM_WEB_ADDRESS` to listen on the local network in `stack.env` and updates the stack.
+The Remote access screen in Settings does not show which address the website listens on.
+The builder kept the loopback default, because many deploy checks and the launcher assume it.
+The owner was asked on 2026-12-06 whether the default becomes every address of the network.
+What must hold: the owner decides whether the default stays loopback, and whether Remote access shows the address that the website listens on.
+Where: `LGTM_WEB_ADDRESS` in `deploy/compose.yaml`, in `deploy/example.env` and in `write_settings` of `deploy/stack-service.sh`; `Remote` in `src/frontend/src/screens/service.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-06 as built in merge `408f2559`, following the owner's decision to keep loopback as the default. The `--lan` flag or a wildcard value for `LGTM_WEB_ADDRESS` publishes both website ports and the plain display ports on the local Internet Protocol version 4 network. The install, update and standalone launch scripts save the chosen binding. The `--loopback` flag restores the default. Remote access on the Service page shows the effective listener and its port beside the public address used in links.
+
+## 2055. A local repository cannot be detached after the owner replaced its folder on purpose
+
+Found on 2026-12-06 by the first review of issue 2033. State: waits for the owner.
+The owner adds a local repository from a folder, moves the folder aside, and puts a different repository at the same path.
+The Add dialog's inspection refuses the saved path with "The folder at this path holds another repository.", so Add stays disabled.
+The repository's Remove button calls Untrack, and the server refuses Untrack for a repository that a local Add or Make created, because such a row starts with `tracked = false`.
+The recovery that works for a tracked repository removes all of its folders.
+The website therefore offers no way to detach or replace the one stale folder.
+What must hold: the owner decides whether the website gets a way to detach or replace one folder, which settles its holds and updates its references in the same write, and keeps the other folders and the history of projects.
+Where: `src/server/internal/projects/reports.go`; `src/server/internal/projects/track.go`; `src/frontend/src/screens/service.tsx`; `src/frontend/src/screens/repo.tsx`.
+It does not block the move.
+
+State: closed on 2026-12-06 as built in merge `f5510dd5`. Remove in Repository Settings detaches all folders of a local repository and leaves their files on the machines. The server releases the folder holds and clears checkout references in the same write. Agents must finish stopping before removal can succeed. An open project merge blocks removal. Removal also works after the last machine is removed. Projects and their history stay in All projects → Archived. Add can attach the same path again, including when the path now holds a different repository.

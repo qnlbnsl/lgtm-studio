@@ -110,10 +110,11 @@ Synapse fork. It is at `docs/message-board/features.md` in the
     the same process, in the ACP mode and for every harness. It needs a
     check that each harness can turn off its built-in shell, and that agents
     work as well with this tool.
-  - Both kinds of agent share one board, roster and thread view. Only the way
-    a post is delivered differs: an ACP agent receives it as a prompt, and an
-    interactive agent receives it through its hooks or a typed nudge when it
-    is idle. See [research/acp.md](research/acp.md).
+  - Both kinds of agent share one board, roster and thread view. An ACP agent
+    receives a post as a prompt. Since 2026-12-06,
+    the keeper pastes a post into an interactive agent's editor without a
+    marker line. It holds the owner's keys while it sends the post and waits
+    for a matching prompt hook. See the [interactive parity design](specs/2026-12-04-interactive-parity-design.md).
 - **Several accounts for every harness** (agreed, 2026-11-01; partly built
   in the engine: unit 6b picks an account, reads its secrets, gives a second
   Codex account its own shadow home, pauses agents whose account signs out or
@@ -1504,7 +1505,7 @@ Open points are recorded here and are not decided.
 The explanation is text from an agent, so rule 7 of `SECURITY.md` treats it as data, and the escalation agent must judge the command itself.
 A request that touches a secret, an account, a persistent setting or a protected folder should always reach the owner.
 An authorisation should apply to one exact command, once, and should be stored as an event that the owner can read.
-The idea is related to the standing permission rules, which remain unbuilt.
+The idea is related to standing permission rules. Since 2026-12-06, Project Settings lists a project's standing permission rules and lets the owner remove one (issue 2028).
 
 ## Tool scripts that keep intermediate results out of the agent's context
 
@@ -2797,6 +2798,8 @@ The owner made the purpose precise on 2026-11-29: the server manages a pool of t
 - Each testing client reports what it is: its operating system, its processor type, its processors and memory, and the tools it has.
 - A test names what it needs, and the server assigns it to a runner that fits. A test for macOS goes to a runner on macOS by itself, and no agent chooses the machine.
 - When no joined runner fits a test, the run says so by name; the test is not skipped silently.
+
+On 2026-12-06, the owner decided to set up a second Linux machine for the paired checks and browser suite after sign-in (issue 2066). The setup and the script that synchronises the tree are still to be built.
 
 On one machine a testing client does the following.
 - It runs tests side by side by default, as many at a time as the machine has processors.
