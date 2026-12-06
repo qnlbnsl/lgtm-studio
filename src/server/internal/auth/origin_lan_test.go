@@ -2,6 +2,7 @@ package auth
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -71,6 +72,29 @@ func TestPlainSameOriginReturnsTheCanonicalOrigin(t *testing.T) {
 		r.Host = c.host
 		if got, ok := PlainSameOrigin(r); !ok || got != c.want {
 			t.Errorf("PlainSameOrigin(%q at %q) = %q, %v, want %q", c.origin, c.host, got, ok, c.want)
+		}
+	}
+}
+
+// Only a page of this computer's HTTPS listener, at the request's own host, names its loopback
+// origin for its frames.
+func TestLoopbackSecureSameOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		origin, host, want string
+	}{
+		{"https://127.0.0.1:8791", "127.0.0.1:8791", "https://127.0.0.1:8791"},
+		{"https://localhost:8791", "localhost:8791", "https://localhost:8791"},
+		{"https://[::1]:8791", "[::1]:8791", "https://[::1]:8791"},
+		{"https://127.0.0.1:8791", "127.0.0.1:8790", ""},
+		{"http://127.0.0.1:8790", "127.0.0.1:8790", ""},
+		{"https://studio.example.test:8791", "studio.example.test:8791", ""},
+		{"https://192.0.2.10:8791", "192.0.2.10:8791", ""},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r.Host = tc.host
+		r.Header.Set("Origin", tc.origin)
+		if got, ok := LoopbackSecureSameOrigin(r); got != tc.want || ok != (tc.want != "") {
+			t.Errorf("LoopbackSecureSameOrigin(%s at %s) = %q, %v; want %q.", tc.origin, tc.host, got, ok, tc.want)
 		}
 	}
 }

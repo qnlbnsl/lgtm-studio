@@ -47,6 +47,15 @@ func PlainPageOrigin(ctx context.Context) (string, bool) {
 	return origin, ok && origin != ""
 }
 
+type loopbackPageOriginKey struct{}
+
+// LoopbackPageOrigin returns the HTTPS origin of a page at a loopback host that made this call at
+// its own address, such as "https://127.0.0.1:8791".
+func LoopbackPageOrigin(ctx context.Context) (string, bool) {
+	origin, ok := ctx.Value(loopbackPageOriginKey{}).(string)
+	return origin, ok && origin != ""
+}
+
 // withPlainPageOrigin records the page's plain HTTP origin for PlainPageOrigin.
 func withPlainPageOrigin(ctx context.Context, origin string) context.Context {
 	return context.WithValue(ctx, plainPageOriginKey{}, origin)

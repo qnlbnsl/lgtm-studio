@@ -1092,6 +1092,8 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 	ctx := withCookieMode(req.Context(), mode)
 	if origin, ok := auth.PlainSameOrigin(req); ok {
 		ctx = withPlainPageOrigin(ctx, origin)
+	} else if origin, ok := auth.LoopbackSecureSameOrigin(req); ok {
+		ctx = context.WithValue(ctx, loopbackPageOriginKey{}, origin)
 	}
 	if procedure == lgtmv1connect.SessionServiceGetServerProcedure {
 		var services []string

@@ -75,3 +75,39 @@ func TestAPlainPageGetsAPlainFrameAtItsOwnHost(t *testing.T) {
 		})
 	}
 }
+
+// With a plain public address saved, a frame opened from the stack's HTTPS page on loopback stays
+// at that page's host and on the HTTPS display port, which is published only on loopback.
+func TestAnHTTPSLoopbackPageKeepsItsHostWithAPlainPublicAddress(t *testing.T) {
+	page := func(origin string) func(context.Context) (string, bool) {
+		return func(context.Context) (string, bool) { return origin, origin != "" }
+	}
+	for _, tc := range []struct{ name, loopback, want string }{
+		{"HTTPS page on 127.0.0.1", "https://127.0.0.1:8791", "https://127.0.0.1:PORT/"},
+		{"HTTPS page on localhost", "https://localhost:8791", "https://localhost:PORT/"},
+		{"HTTPS page elsewhere", "https://studio.example.test:8791", "https://studio.example.test:PORT/"},
+		{"no page", "", "https://studio.example.test:PORT/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := New(Options{
+				Ports: []int{0}, BindHost: "127.0.0.1", HTTPS: true, PlainPorts: []int{8830},
+				Address:    func(context.Context) (string, error) { return "http://studio.example.test:8790", nil },
+				PageOrigin: page(""), LoopbackPageOrigin: page(tc.loopback),
+			})
+			t.Cleanup(l.Close)
+			frame, err := l.Open(t.Context(), Spec{Kind: KindPage, Owner: "page", Handler: new(seen).handler(nil)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			address, err := url.Parse(frame.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := address.Query().Get(keyParameter)
+			address.RawQuery = ""
+			if want := strings.Replace(tc.want, "PORT", strconv.Itoa(frame.Port), 1); address.String() != want || key == "" {
+				t.Fatalf("The frame's address was %s, want %s with a key.", frame.URL, want)
+			}
+		})
+	}
+}

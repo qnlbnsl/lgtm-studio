@@ -146,6 +146,27 @@ func PlainSameOrigin(r *http.Request) (string, bool) {
 	return origin.String(), true
 }
 
+// LoopbackSecureSameOrigin returns the request's Origin when it is an https origin at a loopback
+// host, at the request's own host and port: a page of the stack's HTTPS listener on this computer.
+func LoopbackSecureSameOrigin(r *http.Request) (string, bool) {
+	origins, present := r.Header["Origin"]
+	if !present || len(origins) != 1 || r.Host == "" {
+		return "", false
+	}
+	origin, ok := parseOrigin(origins[0], false)
+	if !ok || origin.scheme != "https" {
+		return "", false
+	}
+	host, ok := parseOrigin("https://"+r.Host, false)
+	if !ok || host != origin {
+		return "", false
+	}
+	if ip, err := netip.ParseAddr(origin.host); origin.host != "localhost" && (err != nil || !ip.IsLoopback()) {
+		return "", false
+	}
+	return origin.String(), true
+}
+
 // String returns the origin as a browser writes it.
 func (o browserOrigin) String() string {
 	host := o.host

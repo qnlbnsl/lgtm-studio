@@ -601,7 +601,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	displays := display.New(display.Options{
 		Ports: cfg.DisplayPorts, BindHost: displayBindHost(cfg.ListenAddr),
 		HTTPS:      os.Getenv("LGTM_DISPLAY_HTTPS") == "true",
-		PlainPorts: cfg.PlainDisplayPorts, PageOrigin: api.PlainPageOrigin,
+		PlainPorts: cfg.PlainDisplayPorts, PageOrigin: api.PlainPageOrigin, LoopbackPageOrigin: api.LoopbackPageOrigin,
 		Address: func(ctx context.Context) (string, error) {
 			var address string
 			err := s.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {

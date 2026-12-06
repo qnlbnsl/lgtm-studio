@@ -76,6 +76,10 @@ type Options struct {
 	// PageOrigin returns the plain HTTP origin of the page that asks for a frame. Such a page gets a
 	// plain frame at its own host, so that a second computer of the local network reaches it.
 	PageOrigin func(context.Context) (string, bool)
+	// LoopbackPageOrigin returns the HTTPS origin of a page at a loopback host that asks for a frame
+	// at its own address. Such a page gets an HTTPS frame at its own host, because the HTTPS display
+	// ports are published only on loopback.
+	LoopbackPageOrigin func(context.Context) (string, bool)
 	// Listen opens a port. Nil uses net.Listen.
 	Listen func(network, address string) (net.Listener, error)
 	// Now is the clock. Nil uses time.Now.
@@ -171,7 +175,9 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 	scheme, host, plain := "http", "", false
 	if host, plain = l.pageHost(ctx); !plain {
 		var err error
-		if scheme, host, err = l.displayHost(ctx); err != nil {
+		if loopback, ok := l.loopbackPageHost(ctx); ok {
+			scheme, host = "https", loopback
+		} else if scheme, host, err = l.displayHost(ctx); err != nil {
 			return Frame{}, err
 		}
 	}
@@ -268,6 +274,32 @@ func (l *Listener) pageHost(ctx context.Context) (string, bool) {
 		return "", false
 	}
 	return parsed.Hostname(), true
+}
+
+// loopbackPageHost returns the host of an HTTPS page at a loopback host, when display frames are
+// served over HTTPS.
+func (l *Listener) loopbackPageHost(ctx context.Context) (string, bool) {
+	if l.options.LoopbackPageOrigin == nil || !l.options.HTTPS {
+		return "", false
+	}
+	origin, ok := l.options.LoopbackPageOrigin(ctx)
+	if !ok {
+		return "", false
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme != "https" || !loopbackHost(parsed.Hostname()) {
+		return "", false
+	}
+	return parsed.Hostname(), true
+}
+
+// loopbackHost reports whether a host name names this computer.
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // displayHost returns the scheme and the host of frame addresses.
