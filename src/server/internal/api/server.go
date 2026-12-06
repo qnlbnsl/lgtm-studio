@@ -949,7 +949,9 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 // serveGitHubAppCallback admits only an authenticated owner's navigation. A cross-site
 // top-level return from GitHub first loads a document on this origin so the Strict session
-// cookie is sent on its same-origin continuation.
+// cookie is sent on its same-origin continuation. A browser sends no Fetch Metadata to a page
+// over plain HTTP outside loopback, so a return there without those headers gets the same
+// document; the continuation still needs the session and the callback's state.
 func (r *router) serveGitHubAppCallback(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -974,9 +976,8 @@ func (r *router) serveGitHubAppCallback(w http.ResponseWriter, req *http.Request
 	}
 	verifier, refusal := r.checkSession(req.Context(), req.Header, mode)
 	if refusal != nil {
-		if refusal.Code() == connect.CodeUnauthenticated &&
-			req.Header.Get("Sec-Fetch-Mode") == "navigate" &&
-			req.Header.Get("Sec-Fetch-Site") == "cross-site" &&
+		crossSite := req.Header.Get("Sec-Fetch-Mode") == "navigate" && req.Header.Get("Sec-Fetch-Site") == "cross-site"
+		if refusal.Code() == connect.CodeUnauthenticated && (crossSite || plainWithoutFetchMetadata(req)) &&
 			req.URL.Query().Get("continue") == "" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-github-return'; frame-ancestors 'none'; base-uri 'none'")
@@ -995,6 +996,14 @@ location.replace(url)
 		return
 	}
 	r.githubAppCallback.ServeHTTP(w, req.WithContext(withVerifier(req.Context(), verifier)))
+}
+
+// plainWithoutFetchMetadata reports a request that came over plain HTTP, directly or through the
+// web server's plain listener, and carries no Fetch Metadata.
+func plainWithoutFetchMetadata(req *http.Request) bool {
+	_, site := req.Header["Sec-Fetch-Site"]
+	_, mode := req.Header["Sec-Fetch-Mode"]
+	return !site && !mode && req.TLS == nil && !strings.EqualFold(req.Header.Get("X-Forwarded-Proto"), "https")
 }
 
 func serveHealth(w http.ResponseWriter, req *http.Request) {
@@ -1083,6 +1092,11 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 	}
 
 	ctx := withCookieMode(req.Context(), mode)
+	if origin, ok := auth.PlainSameOrigin(req); ok {
+		ctx = withPlainPageOrigin(ctx, origin)
+	} else if origin, ok := auth.LoopbackSecureSameOrigin(req); ok {
+		ctx = context.WithValue(ctx, loopbackPageOriginKey{}, origin)
+	}
 	if procedure == lgtmv1connect.SessionServiceGetServerProcedure {
 		var services []string
 		if r.web[lgtmv1connect.ProjectServiceWatchRepositoriesProcedure] != nil {

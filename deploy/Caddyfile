@@ -13,7 +13,7 @@
 	}
 }
 
-# The rules for a request whose host name is a loopback name.
+# The rules of the website and the server, for a request whose host name is served.
 (app) {
 	# The machine's link streams may stay silent for ten minutes. Other requests keep Caddy's
 	# default body limit of one minute.
@@ -73,10 +73,11 @@
 	}
 }
 
-# A host name other than a loopback name is served only when it is the host of the public origin
-# LGTM_WEB_PUBLIC_ORIGIN, such as https://studio.example.net or https://studio.example.net:9443.
-# The owner's proxy on the same computer forwards that name to a loopback listener. An empty
-# setting matches no host, and every other name is refused before the server sees the request.
+# Over HTTPS, a host name other than a loopback name is served only when it is the host of the
+# public origin LGTM_WEB_PUBLIC_ORIGIN, such as https://studio.example.net or
+# https://studio.example.net:9443, because the stack's own certificate names only those hosts. The
+# owner's proxy on the same computer forwards that name to a loopback listener. An empty setting
+# matches no host, and every other name is refused before the server sees the request.
 (public_or_refuse) {
 	@public expression `"{$LGTM_WEB_PUBLIC_ORIGIN}" in ["https://" + {http.request.host}, "https://" + {http.request.host} + "/"] || "{$LGTM_WEB_PUBLIC_ORIGIN}".startsWith("https://" + {http.request.host} + ":")`
 	handle @public {
@@ -93,12 +94,11 @@ http://:8081 {
 	respond /healthz 200
 }
 
-http://127.0.0.1:8080, http://localhost:8080, http://[::1]:8080 {
-	import app
-}
-
+# Plain HTTP answers at every host name and address of the local network: the owner decided on
+# 2026-12-06 that plain HTTP there is a normal way to host the product. The server admits a page
+# whose origin names the host that the request was sent to.
 http://:8080 {
-	import public_or_refuse
+	import app
 }
 
 https://127.0.0.1:8443, https://localhost:8443 {

@@ -140,17 +140,19 @@ loopback_names_still_served() {
     secure_request "$named_https" localhost GET / && [[ $status == 200 ]]
 }
 
-other_names_refused_with_421() {
+# Over HTTPS, other names are refused, because the stack's certificate names only its own hosts.
+# Plain HTTP serves every name of the local network, decided on 2026-12-06.
+other_names_refused_with_421_over_https() {
     local host
     for host in evil.example.com studio.example.ne xstudio.example.net studio.example.net.evil.test \
         www.example.net; do
-        plain_request "$named_port" "$host" POST /lgtm.v1.SessionService/SignIn && [[ $status == 421 ]] &&
+        plain_request "$named_port" "$host" GET / && [[ $status == 200 ]] &&
             secure_request "$named_https" "$host" GET / && [[ $status == 421 ]] || return 1
     done
 }
 
-empty_setting_refuses_the_public_name() {
-    plain_request "$plain_port" studio.example.net GET / && [[ $status == 421 ]] &&
+empty_setting_refuses_the_public_name_over_https() {
+    plain_request "$plain_port" studio.example.net GET / && [[ $status == 200 ]] &&
         secure_request "$plain_https" studio.example.net GET / && [[ $status == 421 ]] &&
         plain_request "$plain_port" localhost GET / && [[ $status == 200 ]]
 }
@@ -184,8 +186,8 @@ fi
 check public_name_served_on_the_plain_listener
 check public_name_served_on_the_https_listener
 check loopback_names_still_served
-check other_names_refused_with_421
-check empty_setting_refuses_the_public_name
+check other_names_refused_with_421_over_https
+check empty_setting_refuses_the_public_name_over_https
 check compose_lists_the_public_origin
 printf '%d passed, %d failed\n' "$passed" "$failed"
 ((failed == 0))

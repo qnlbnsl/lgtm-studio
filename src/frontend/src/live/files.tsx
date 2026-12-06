@@ -1,4 +1,5 @@
 import { errorText } from './reads';
+import { copyText } from '../secure-context';
 // The engine Files screen. The standalone sample continues to use screens/files.js.
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import { Icon, cx, go, href, useMedia, isMac, store } from '../lib';
@@ -361,7 +362,7 @@ function WorktreeFiles({ s, project, route, w, missing }: TabProps & { w: Worktr
       <Icon name="git-commit-horizontal" size={13} />
       <span class="fx-lbl">{t('live.files.worktree_files.commit')}</span>
     </button>}
-    <Menu class="icon-btn" align="end" label={t('live.files.worktree_files.more')} trigger={<Icon name="ellipsis" size={16} />} width={220} items={[...(lines ? [{ label: t('live.files.worktree_files.wrap_long_lines'), checked: wrap, onSelect: () => setWrap(!wrap) }, { sep: true }] : []), { label: t('live.files.worktree_files.copy_path'), icon: 'copy', onSelect: () => navigator.clipboard?.writeText(sel!).catch(() => {}) }, { label: t('live.files.worktree_files.download'), disabled: true, why: t('live.files.worktree_files.engine_work_needed') }]} />
+    <Menu class="icon-btn" align="end" label={t('live.files.worktree_files.more')} trigger={<Icon name="ellipsis" size={16} />} width={220} items={[...(lines ? [{ label: t('live.files.worktree_files.wrap_long_lines'), checked: wrap, onSelect: () => setWrap(!wrap) }, { sep: true }] : []), { label: t('live.files.worktree_files.copy_path'), icon: 'copy', onSelect: () => copyText(sel!).catch(() => {}) }, { label: t('live.files.worktree_files.download'), disabled: true, why: t('live.files.worktree_files.engine_work_needed') }]} />
   </div>;
   let body;
   if (offline) body = <div class="fx-state" data-empty>

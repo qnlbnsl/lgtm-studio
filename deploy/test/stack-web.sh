@@ -58,7 +58,7 @@ remote_status() {
 remote_access_live() (
     set -e
     umask 077
-    local client_pid='' occupied_pid='' machine connected current moved_port occupied_port display digest
+    local client_pid='' occupied_pid='' machine connected current moved_port occupied_port display plain_display digest
     local original=http://127.0.0.1:$web_port cookie=$web_folder/first.cookie recovered_cookie=$web_folder/recovered.cookie
     finish_remote_case() {
         if [[ -n $occupied_pid ]]; then kill "$occupied_pid" 2>/dev/null || :; wait "$occupied_pid" 2>/dev/null || :; fi
@@ -72,7 +72,9 @@ remote_access_live() (
     trap finish_remote_case EXIT
     moved_port=$(web_fixture_port "$web_port" "$web_https_port")
     display=$(test_display_ports)
+    plain_display=$(test_display_ports)
     [[ $moved_port -lt ${display%-*} || $moved_port -gt ${display#*-} ]]
+    [[ $moved_port -lt ${plain_display%-*} || $moved_port -gt ${plain_display#*-} ]]
     export LGTM_STACK_NAME=$web_project LGTM_STACK_HOME=$web_folder
     export LGTM_CLIENT_STATE_DIR=$web_folder/client
     export LGTM_WEBSITE_ADMIN_FILE=$web_folder/website-admin.key
@@ -81,7 +83,8 @@ remote_access_live() (
     COMPOSE_ENV_FILES=$web_folder/stack.env
     web_fixture_random 32 | tr -d '\n' >"$web_folder/website-admin.key"
     digest=$(sha256sum <"$web_folder/website-admin.key")
-    printf 'LGTM_WEBSITE_ADMIN_DIGEST=%s\nLGTM_DISPLAY_PORTS=%s\n' "${digest%% *}" "$display" >>"$COMPOSE_ENV_FILES"
+    printf 'LGTM_WEBSITE_ADMIN_DIGEST=%s\nLGTM_DISPLAY_PORTS=%s\nLGTM_DISPLAY_PLAIN_PORTS=%s\n' \
+        "${digest%% *}" "$display" "$plain_display" >>"$COMPOSE_ENV_FILES"
     docker compose --profile website-port config --format json | web_fixture_owns_model
 
     "$web_root/deploy/up.sh"
@@ -154,8 +157,8 @@ with_ports_only() {
     printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\n' "$1" "$2" >"$COMPOSE_ENV_FILES"
 }
 
-# The web server publishes exactly two loopback ports: the plain website on 8080 and the
-# website over HTTPS on 8443. The HTTPS port defaults to 8788.
+# The web server publishes the plain website on 8080 and the website over HTTPS on 8443, both on
+# loopback by default. The HTTPS port defaults to 8788.
 web_publishes_on_loopback_only() {
     local ports port https_port
     for ports in '8787 8788' '18787 18788'; do
@@ -170,15 +173,30 @@ web_publishes_on_loopback_only() {
                 {mode:"ingress", host_ip:"127.0.0.1", published:$port, target:8080, protocol:"tcp"},
                 {mode:"ingress", host_ip:"127.0.0.1", published:$https, target:8443, protocol:"tcp"}]
             and (.services.web.ports | all(.[]; .host_ip == "127.0.0.1"))
-            # The display range, at the same numbers inside, so that each frame has its own origin.
+            # The display range and the plain display range, at the same numbers inside, so that each
+            # frame has its own origin.
             and (.services.web.ports | map(select(.target != 8080 and .target != 8443)) | sort_by(.target)) ==
-                [range(8790; 8810) | {mode:"ingress", host_ip:"127.0.0.1", published:tostring, target:., protocol:"tcp"}]
+                [(range(8790; 8810), range(8830; 8850)) | {mode:"ingress", host_ip:"127.0.0.1", published:tostring, target:., protocol:"tcp"}]
             and (.services["website-port"] |
                 .profiles == ["website-port"] and
                 .ports == [{mode:"ingress", host_ip:"127.0.0.1", published:"8787", target:8080, protocol:"tcp"}])
             and (.services | del(.web, .["website-port"]) | all(.[]; ((.ports // []) == [])))
         ' >/dev/null || return 1
     done
+}
+
+# LGTM_WEB_ADDRESS=0.0.0.0 publishes the plain and HTTPS website ports, the plain display ports
+# and the moved website listener on every address of the network, and keeps the HTTPS display
+# ports on loopback.
+web_address_publishes_on_the_network() {
+    printf 'LGTM_WEB_ADDRESS=0.0.0.0\n' >"$COMPOSE_ENV_FILES"
+    config | jq -e '
+        def published($from; $to): [.ports[] | select(.target >= $from and .target <= $to) | .host_ip] | unique;
+        (.services.web | published(8080; 8080) == ["0.0.0.0"] and published(8443; 8443) == ["0.0.0.0"]
+            and published(8830; 8849) == ["0.0.0.0"] and published(8790; 8809) == ["127.0.0.1"]
+            and ([.ports[] | select(.target >= 8830 and .target <= 8849)] | length) == 20)
+        and (.services["website-port"].ports | map(.host_ip) == ["0.0.0.0"])
+    ' >/dev/null
 }
 
 server_has_no_route_out() {
@@ -231,7 +249,7 @@ server_settings_are_named() {
             LGTM_PUBLIC_URL:"http://127.0.0.1:18787",
             LGTM_WEBSITE_ADMIN_DIGEST:"", LGTM_WEBSITE_HTTPS_PORT:"18788",
             LGTM_ALLOWED_ORIGINS:"https://127.0.0.1:18788,https://localhost:18788",
-            LGTM_DISPLAY_PORTS:"8790-8809", LGTM_DISPLAY_HTTPS:"true",
+            LGTM_DISPLAY_PORTS:"8790-8809", LGTM_DISPLAY_HTTPS:"true", LGTM_DISPLAY_PLAIN_PORTS:"8830-8849",
             LGTM_POSTGRES_HOST:"postgres",
             LGTM_POSTGRES_PORT:"5432", LGTM_POSTGRES_DATABASE:"lgtm_app", LGTM_POSTGRES_USER:"lgtm_app",
             LGTM_POSTGRES_PASSWORD_FILE:"/run/lgtm/postgres.password", LGTM_ALLOW_PRIVATE_STACK:"true",
@@ -305,7 +323,8 @@ web_keeps_its_authority_in_the_state() {
         .services.web.volumes == [{type:"bind", source:($state + "/web"), target:"/data",
             bind:{create_host_path:false}}]
         and .services.web.environment ==
-            {XDG_DATA_HOME:"/data", LGTM_WEB_PUBLIC_ORIGIN:"", LGTM_DISPLAY_PORTS:"8790-8809"}
+            {XDG_DATA_HOME:"/data", LGTM_WEB_PUBLIC_ORIGIN:"", LGTM_DISPLAY_PORTS:"8790-8809",
+                LGTM_DISPLAY_PLAIN_PORTS:"8830-8849"}
         and .services.web.read_only == true
     ' >/dev/null
 }
@@ -354,25 +373,29 @@ images_are_built_from_the_pinned_files() {
     done
 }
 
-# The example lists the password, both ports, the display range and the public origin, each once and
-# under its own comment. The comment of LGTM_WEB_PORT calls it the plain port, and the comment of
-# LGTM_WEB_HTTPS_PORT names HTTPS.
+# The example lists the password, the publishing address, both ports, the display range, the plain
+# display range and the public origin, each once and under its own comment. The comment of
+# LGTM_WEB_PORT calls it the plain port, the comment of LGTM_WEB_HTTPS_PORT names HTTPS, and the
+# comment of LGTM_WEB_ADDRESS names both of its values.
 example_settings_list_every_setting() {
     awk '
         /^[[:space:]]*$/ { comment = ""; next }
         /^[[:space:]]*#[[:space:]]*[^[:space:]]/ { comment = comment " " $0; next }
         {
-            if (comment == "" || ($0 != "LGTM_WEB_PASSWORD=" && $0 != "LGTM_WEB_PORT=8787" &&
-                $0 != "LGTM_WEB_HTTPS_PORT=8788" && $0 != "LGTM_DISPLAY_PORTS=8790-8809" &&
+            if (comment == "" || ($0 != "LGTM_WEB_PASSWORD=" && $0 != "LGTM_WEB_ADDRESS=127.0.0.1" &&
+                $0 != "LGTM_WEB_PORT=8787" && $0 != "LGTM_WEB_HTTPS_PORT=8788" &&
+                $0 != "LGTM_DISPLAY_PORTS=8790-8809" && $0 != "LGTM_DISPLAY_PLAIN_PORTS=8830-8849" &&
                 $0 != "LGTM_WEB_PUBLIC_ORIGIN=")) bad = 1
             count[$0]++
             above[$0] = comment
             comment = ""
         }
         END {
-            exit (bad || count["LGTM_WEB_PASSWORD="] != 1 || count["LGTM_WEB_PORT=8787"] != 1 ||
+            exit (bad || count["LGTM_WEB_PASSWORD="] != 1 || count["LGTM_WEB_ADDRESS=127.0.0.1"] != 1 ||
+                count["LGTM_WEB_PORT=8787"] != 1 ||
                 count["LGTM_WEB_HTTPS_PORT=8788"] != 1 || count["LGTM_DISPLAY_PORTS=8790-8809"] != 1 ||
-                count["LGTM_WEB_PUBLIC_ORIGIN="] != 1 ||
+                count["LGTM_DISPLAY_PLAIN_PORTS=8830-8849"] != 1 || count["LGTM_WEB_PUBLIC_ORIGIN="] != 1 ||
+                above["LGTM_WEB_ADDRESS=127.0.0.1"] !~ /127\.0\.0\.1/ || above["LGTM_WEB_ADDRESS=127.0.0.1"] !~ /0\.0\.0\.0/ ||
                 tolower(above["LGTM_WEB_PORT=8787"]) !~ /(^|[^a-z])plain([^a-z]|$)/ ||
                 above["LGTM_WEB_HTTPS_PORT=8788"] !~ /HTTPS/)
         }
@@ -381,7 +404,7 @@ example_settings_list_every_setting() {
 
 # The tests change only their fixture settings, and restore them between assertions.
 cp -- "$COMPOSE_ENV_FILES" "$web_folder/original.env" || exit 1
-for assertion in web_publishes_on_loopback_only server_has_no_route_out server_settings_are_named \
+for assertion in web_publishes_on_loopback_only web_address_publishes_on_the_network server_has_no_route_out server_settings_are_named \
     password_follows_the_checks services_are_unprivileged server_mounts_are_read_only \
     web_keeps_its_authority_in_the_state server_waits_for_database_and_vault images_are_built_from_the_pinned_files example_settings_list_every_setting; do
     cp -- "$web_folder/original.env" "$COMPOSE_ENV_FILES" || exit 1

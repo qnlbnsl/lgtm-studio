@@ -85,7 +85,10 @@ write_settings() {
 # The password of the website's sign-in. The server refuses to start while it is empty.
 LGTM_WEB_PASSWORD=
 
-# The loopback ports of the website over HTTP and over HTTPS.
+# The address of the website's ports: 127.0.0.1 for this computer, 0.0.0.0 for every address of the network.
+LGTM_WEB_ADDRESS=127.0.0.1
+
+# The ports of the website over HTTP and over HTTPS, and the display ports.
 LGTM_WEB_PORT=$default_port
 LGTM_WEB_HTTPS_PORT=$default_https_port
 LGTM_DISPLAY_PORTS=$default_display_ports
@@ -155,12 +158,15 @@ map_website_port() {
     local port=$1 original=$2 published='' current
     if [[ $port != "$original" ]]; then
         current=$(stack_compose --profile website-port port website-port 8080 2>/dev/null) || current=''
+        # A port published on every address (LGTM_WEB_ADDRESS=0.0.0.0) answers on 127.0.0.1 too.
+        current=${current/#0.0.0.0:/127.0.0.1:}
         if [[ $current != "127.0.0.1:$port" ]] && ! website_port_free "$port"; then
             return 1
         fi
         LGTM_WEBSITE_PUBLISHED_PORT=$port stack_compose --profile website-port \
             up -d --no-deps --no-build --wait --wait-timeout 45 website-port || return 1
-        [[ $(stack_compose --profile website-port port website-port 8080) == "127.0.0.1:$port" ]] || return 1
+        current=$(stack_compose --profile website-port port website-port 8080) || return 1
+        [[ ${current/#0.0.0.0:/127.0.0.1:} == "127.0.0.1:$port" ]] || return 1
         published=$port
     fi
     set_stack_value LGTM_WEBSITE_PUBLISHED_PORT "$published" || return 1
@@ -313,6 +319,8 @@ print_addresses() {
     local address https_address
     if address=$(stack_compose port web 8080 2>/dev/null) &&
         https_address=$(stack_compose port web 8443 2>/dev/null); then
+        address=$(local_binding "$address")
+        https_address=$(local_binding "$https_address")
         printf 'the website over HTTPS is at https://%s/\n' "$https_address"
         printf 'the website root certificate is at %s/web-root.crt\n' "$state"
         printf 'the website is at http://%s/\n' "$address"
@@ -371,6 +379,12 @@ take_backup() {
     printf 'backed up the stack %s to %s\n' "$name" "$target"
 }
 
+# local_binding prints a published binding as this computer reaches it: a port published on every
+# address (LGTM_WEB_ADDRESS=0.0.0.0) answers on 127.0.0.1, which the installer and up.sh use too.
+local_binding() {
+    printf '%s' "${1/#0.0.0.0:/127.0.0.1:}"
+}
+
 # The client installer finds this stack through the same project name.
 client_installer() {
     env -u COMPOSE_FILE COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
@@ -392,7 +406,7 @@ update_client() {
     client_state=$(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$client_unit" | tail -n 1)
     joined=$(jq -r 'select(type == "object") | .address // empty' "$client_state/identity.json" 2>/dev/null) ||
         joined=''
-    address=http://$(stack_compose port web 8080 2>/dev/null) || address=''
+    address=$(stack_compose port web 8080 2>/dev/null) && address=http://$(local_binding "$address") || address=''
     if [[ -z $joined || ${joined%/} != "$address" ]]; then
         printf 'the client of this computer has not joined %s at %s; the update left the client out\n' \
             "$name" "${address:-its address}"

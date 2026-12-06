@@ -4,6 +4,7 @@
 // ships. Each save is a version: a save names the version it edited, and a newer version gets `aborted`. The page reads
 // the list, a workflow at a version, and the problems of a draft, and it saves and deletes overrides through here.
 import { clone, create, equals } from '@bufbuild/protobuf';
+import { randomId } from '../secure-context';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import { AgentRole } from '@lgtm/api/agents';
 import {
@@ -135,7 +136,7 @@ export function blocksOf(phase: WorkflowPhase): (WorkflowBlock & { implicit?: bo
 /** A new identifier of the form of a phase's: a lower-case letter, then letters, digits, dashes or underscores. */
 export function newId(prefix: 'phase' | 'block', taken: Set<string>): string {
   for (;;) {
-    const id = `${prefix}-${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+    const id = `${prefix}-${randomId().replace(/-/g, '').slice(0, 8)}`;
     if (!taken.has(id)) return id;
   }
 }

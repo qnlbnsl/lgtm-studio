@@ -29,6 +29,8 @@ func TestGitHubAppCallbackRequiresTheOwnerSession(t *testing.T) {
 	})
 	path := "/github/app/created?code=example"
 	request := httptest.NewRequest(http.MethodGet, path, nil)
+	// The web server's HTTPS listener names the scheme; a browser there sends Fetch Metadata.
+	request.Header.Set("X-Forwarded-Proto", "https")
 	res := httptest.NewRecorder()
 	handler.ServeHTTP(res, request)
 	if called || res.Code != http.StatusUnauthorized {
@@ -52,5 +54,51 @@ func TestGitHubAppCallbackRequiresTheOwnerSession(t *testing.T) {
 	handler.ServeHTTP(res, request)
 	if !called || res.Code != http.StatusNoContent || res.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("The authenticated same-origin continuation did not reach the callback.")
+	}
+}
+
+// A browser sends no Fetch Metadata to a page over plain HTTP outside loopback. GitHub's return to a
+// plain public address of the local network gets the same-origin continuation, and the continuation
+// still needs the owner's session.
+func TestGitHubAppReturnOverPlainHTTPContinuesOnTheOrigin(t *testing.T) {
+	db := migrated.NewStore(t, "github_callback_plain", auth.Migrations())
+	sessions := auth.NewSessions(db, newTestPassword(t, testPassword))
+	called := 0
+	handler := api.NewHandler(api.Options{
+		Sessions: sessions, Origins: testOriginPolicy(t, "http://studio.example.test:8787"),
+		GitHubAppCallback: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			called++
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	})
+	path := "/github/app/created?code=example&state=example"
+	for _, proto := range []string{"", "http"} {
+		request := httptest.NewRequest(http.MethodGet, "http://studio.example.test:8787"+path, nil)
+		if proto != "" {
+			request.Header.Set("X-Forwarded-Proto", proto)
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, request)
+		if called != 0 || res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "location.replace(url)") {
+			t.Fatalf("The plain return with the scheme %q answered %d, want the continuation page.", proto, res.Code)
+		}
+	}
+
+	// The continuation without a session is refused, and with the plain session it reaches the callback.
+	request := httptest.NewRequest(http.MethodGet, "http://studio.example.test:8787"+path+"&continue=1", nil)
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, request)
+	if called != 0 || res.Code != http.StatusUnauthorized {
+		t.Fatalf("The continuation without a session answered %d.", res.Code)
+	}
+	token, err := sessions.Issue(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, request)
+	if called != 1 || res.Code != http.StatusNoContent {
+		t.Fatalf("The continuation with the plain session answered %d.", res.Code)
 	}
 }

@@ -41,22 +41,25 @@ assert_compose_model() {
         fail 'Compose did not use the selected private tag for the three images.'
 
     # The plain website and the website over HTTPS each have one private loopback port. The web
-    # server also publishes the fixture's own display ports on loopback, each at the same number
-    # inside, and never the everyday stack's 8790 to 8809 (stage 2, part 9, sprint G). The server
+    # server also publishes the fixture's own display ports and plain display ports on loopback,
+    # each at the same number inside, and never the everyday stack's 8790 to 8849. The server
     # listens on those numbers behind it and publishes nothing. The moved website listener
     # publishes nothing in the private model.
     jq -e --arg port "$LGTM_WEB_PORT" --arg https "${LGTM_WEB_HTTPS_PORT:-}" \
-        --arg display "${LGTM_DISPLAY_PORTS:-}" '
+        --arg display "${LGTM_DISPLAY_PORTS:-}" --arg plain "${LGTM_DISPLAY_PLAIN_PORTS:-}" '
         ($display | split("-") | map(tonumber)) as $range
+        | ($plain | split("-") | map(tonumber)) as $plain_range
         | (.services.web.ports | sort_by(.target)) == ([
             {mode:"ingress", host_ip:"127.0.0.1", published:$port, target:8080, protocol:"tcp"},
             {mode:"ingress", host_ip:"127.0.0.1", published:$https, target:8443, protocol:"tcp"}]
-            + [range($range[0]; $range[1] + 1) | {mode:"ingress", host_ip:"127.0.0.1",
+            + [($range, $plain_range) | range(.[0]; .[1] + 1) | {mode:"ingress", host_ip:"127.0.0.1",
                 published:tostring, target:., protocol:"tcp"}] | sort_by(.target))
-        and ($range | length) == 2 and $range[0] <= $range[1] and $range[1] - $range[0] < 20
-        and ($range[1] < 8790 or $range[0] > 8809)
+        and ([$range, $plain_range] | all(.[]; length == 2 and .[0] <= .[1] and .[1] - .[0] < 20
+            and (.[1] < 8790 or .[0] > 8849)))
         and .services.server.environment.LGTM_DISPLAY_PORTS == $display
         and .services.web.environment.LGTM_DISPLAY_PORTS == $display
+        and .services.server.environment.LGTM_DISPLAY_PLAIN_PORTS == $plain
+        and .services.web.environment.LGTM_DISPLAY_PLAIN_PORTS == $plain
         and (.services | del(.web) | all(.[]; (.ports // []) == []))
     ' <<<"$model" >/dev/null 2>&1 ||
         fail 'Compose did not publish exactly the two website ports and the fixture display ports on loopback.'

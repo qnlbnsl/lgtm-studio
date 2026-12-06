@@ -219,7 +219,6 @@ function MockControls({ s }: { s: State }) {
       { label: tx('app.mock_controls.login_rejected'), onSelect: () => { act.setSession('rejected'); go('/login'); } },
       { label: tx('app.mock_controls.session_expired'), onSelect: () => { act.setSession('expired'); go('/login'); } },
       { label: tx('app.mock_controls.service_unavailable'), onSelect: () => { act.setSession('unavailable'); go('/login'); } },
-      { label: tx('app.mock_controls.login_over_an_insecure_connection'), onSelect: () => { act.setSession('out'); go('/login?insecure=1'); } },
       { label: tx('app.mock_controls.first_run'), icon: 'sparkles', onSelect: () => go('/setup') },
       { sep: true },
       { label: tx('app.mock_controls.reset_the_sample'), icon: 'rotate-ccw', hint: 'Puts every request, message and setting back.', onSelect: act.resetMock },

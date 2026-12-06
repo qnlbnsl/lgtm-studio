@@ -23,9 +23,10 @@ var ErrCertificateKeyMismatch = errors.New("transport: certificate key mismatch"
 
 var errInvalidOrigin = errors.New("transport: invalid server origin")
 
-var errNotLoopback = errors.New("transport: plain HTTP dial requires a loopback address")
-
-// ParseOrigin returns the canonical origin allowed by the client transport.
+// ParseOrigin returns the canonical base address allowed by the client transport: a scheme, a host,
+// an optional port and an optional path prefix under which a proxy serves the server, such as
+// "https://proxy.example.test/lgtm". The owner decided on 2026-12-06 that plain HTTP on the local
+// network is a normal way to host the product, so an http address may name any host.
 func ParseOrigin(raw string) (string, error) {
 	origin, err := parseOrigin(raw)
 	if err != nil {
@@ -35,14 +36,16 @@ func ParseOrigin(raw string) (string, error) {
 }
 
 func parseOrigin(raw string) (*url.URL, error) {
-	if strings.ContainsAny(raw, "?#%") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 {
+	if strings.ContainsAny(raw, "?#%\\") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 {
 		return nil, errInvalidOrigin
 	}
 	origin, err := url.Parse(raw)
-	if err != nil || origin.Host == "" || origin.User != nil || origin.Path != "" ||
-		strings.HasSuffix(origin.Host, ":") {
+	if err != nil || origin.Host == "" || origin.User != nil || origin.Opaque != "" ||
+		strings.HasSuffix(origin.Host, ":") || !validPathPrefix(origin.Path) {
 		return nil, errInvalidOrigin
 	}
+	origin.Path = strings.TrimSuffix(origin.Path, "/")
+	origin.RawPath = ""
 
 	var defaultPort uint64
 	switch origin.Scheme {
@@ -69,8 +72,8 @@ func parseOrigin(raw string) (*url.URL, error) {
 		// A trailing dot names the same host, so the canonical form drops it (issue 1649).
 		host = strings.ToLower(strings.TrimSuffix(host, "."))
 	}
-	if origin.Scheme == "http" && host != "localhost" && !ip.Unmap().IsLoopback() {
-		return nil, errors.New("transport: plain HTTP requires a loopback origin")
+	if ipErr == nil && ip.IsUnspecified() {
+		return nil, errInvalidOrigin
 	}
 
 	if port := origin.Port(); port != "" {
@@ -88,6 +91,26 @@ func parseOrigin(raw string) (*url.URL, error) {
 		origin.Host = "[" + host + "]"
 	}
 	return origin, nil
+}
+
+// validPathPrefix accepts no path, a root slash, or segments of letters, digits and the characters
+// . _ ~ - with an optional trailing slash.
+func validPathPrefix(path string) bool {
+	path = strings.TrimSuffix(path, "/")
+	if path == "" {
+		return true
+	}
+	if !strings.HasPrefix(path, "/") {
+		return false
+	}
+	for _, segment := range strings.Split(path, "/")[1:] {
+		if segment == "" || segment == "." || segment == ".." || strings.ContainsFunc(segment, func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._~-", r))
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // validHostName accepts a DNS name of at most 253 bytes with labels of letters, digits and inner
@@ -115,8 +138,10 @@ func validHostName(host string) bool {
 	return strings.Trim(last, "0123456789") != "" && !strings.HasPrefix(last, "0x")
 }
 
-// NewHTTPClient returns a client for the given origin. The caller closes its idle
-// connections when it finishes with the client.
+// NewHTTPClient returns a client for the given base address. An http address is reached over
+// cleartext HTTP/2. An https address with a pin trusts only the pinned leaf key, as for the stack's
+// own proxy; one without a pin verifies the certificate against the system's roots, as for the
+// owner's proxy. The caller closes its idle connections when it finishes with the client.
 func NewHTTPClient(origin string, certificateKeySHA256 []byte) (*http.Client, error) {
 	return newHTTPClient(origin, certificateKeySHA256, nil)
 }
@@ -150,10 +175,13 @@ func newHTTPClient(origin string, certificateKeySHA256 []byte, stream *streamCon
 			return nil, errors.New("transport: plain HTTP requires an empty certificate pin")
 		}
 		transport.Protocols.SetUnencryptedHTTP2(true)
-		transport.DialContext = loopbackDialer(dialer)
+		transport.DialContext = plainDialer(dialer)
+	} else if len(certificateKeySHA256) == 0 {
+		transport.Protocols.SetHTTP2(true)
+		transport.TLSClientConfig = &tls.Config{ServerName: parsed.Hostname(), MinVersion: tls.VersionTLS12}
 	} else {
 		if len(certificateKeySHA256) != sha256.Size {
-			return nil, errors.New("transport: HTTPS requires a 32-byte certificate key pin")
+			return nil, errors.New("transport: HTTPS requires no pin or a 32-byte certificate key pin")
 		}
 		transport.Protocols.SetHTTP2(true)
 		host, pin := parsed.Hostname(), [sha256.Size]byte(certificateKeySHA256)
@@ -166,8 +194,9 @@ func newHTTPClient(origin string, certificateKeySHA256 []byte, stream *streamCon
 			},
 		}
 	}
+	// The requests' addresses carry the path prefix; the transport compares their scheme and host.
 	return &http.Client{
-		Transport: &originTransport{transport: transport, origin: parsed.String(), stream: stream},
+		Transport: &originTransport{transport: transport, origin: parsed.Scheme + "://" + parsed.Host, stream: stream},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -251,15 +280,17 @@ func (s *streamConnection) retire() {
 }
 
 func (t *originTransport) matches(scheme, host string) bool {
-	origin, err := ParseOrigin(scheme + "://" + host)
-	return err == nil && origin == t.origin
+	origin, err := parseOrigin(scheme + "://" + host)
+	return err == nil && origin.Path == "" && origin.String() == t.origin
 }
 
 func (t *originTransport) CloseIdleConnections() {
 	t.transport.CloseIdleConnections()
 }
 
-func loopbackDialer(dialer *net.Dialer) func(context.Context, string, string) (net.Conn, error) {
+// plainDialer dials the address of a plain HTTP server. localhost goes to the loopback addresses
+// themselves, so that no resolver changes the destination; every other host is dialed as named.
+func plainDialer(dialer *net.Dialer) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
@@ -276,10 +307,6 @@ func loopbackDialer(dialer *net.Dialer) func(context.Context, string, string) (n
 				return conn, nil
 			}
 			return nil, errors.Join(firstErr, err)
-		}
-		ip, err := netip.ParseAddr(host)
-		if err != nil || ip.Zone() != "" || !ip.Unmap().IsLoopback() {
-			return nil, errNotLoopback
 		}
 		return dialer.DialContext(ctx, network, address)
 	}

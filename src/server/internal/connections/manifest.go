@@ -52,7 +52,7 @@ func (s *Service) StartGitHubApp(ctx context.Context, req *connect.Request[webv1
 	var account, address, state string
 	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		address, err = settings.PublicAddress(ctx, tx, s.publicAddress)
+		address, err = s.returnAddress(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -94,6 +94,17 @@ ORDER BY connected_at, login_key LIMIT 1), 'personal')`).Scan(&account)
 	return connect.NewResponse(&webv1.StartGitHubAppResponse{
 		PostAddress: s.web.base + path + "?" + url.Values{"state": {state}}.Encode(), Manifest: string(manifest),
 	}), nil
+}
+
+// returnAddress is the origin that GitHub sends the browser back to: the plain page that made the
+// call, where the owner is signed in, or else the public address.
+func (s *Service) returnAddress(ctx context.Context, tx *store.Tx) (string, error) {
+	if s.pageOrigin != nil {
+		if origin, ok := s.pageOrigin(ctx); ok {
+			return origin, nil
+		}
+	}
+	return settings.PublicAddress(ctx, tx, s.publicAddress)
 }
 
 type appState struct {

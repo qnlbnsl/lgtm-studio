@@ -447,9 +447,11 @@ export function sessionRegistry() {
 }
 
 // Each listener can hold one request per procedure. Call records contain only cookie classifications.
-export async function serveRepositorySession({ pageOrigin, hostname, listener, registry, clients = [], sample = false, controlled, websiteSettings }: {
+export async function serveRepositorySession({ pageOrigin, hostname, listener, registry, clients = [], sample = false, controlled, websiteSettings, tokenAddress = '10.2.3.4' }: {
   pageOrigin: string; hostname: string; listener: string; registry: ReturnType<typeof sessionRegistry>;
   clients?: Client[]; sample?: boolean; websiteSettings?: ServiceSettings;
+  /** The address that an issued join token names. */
+  tokenAddress?: string;
   controlled?: {
     services: string[];
     machines: (signal: AbortSignal) => AsyncIterable<MessageInitShape<typeof WatchClientsResponseSchema>>;
@@ -531,7 +533,7 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
           const tokenId = 'pair-' + ++tokenCount;
           await record('create', context.requestHeader, context.signal);
           // The identifier is enough to match an arriving machine. The fixture sends no secret.
-          return { tokenId, expiresAt: { seconds: 1795784400n }, address: '10.2.3.4' };
+          return { tokenId, expiresAt: { seconds: 1795784400n }, address: tokenAddress };
         },
         async revokeClientToken(_request, context) {
           await record('revoke', context.requestHeader, context.signal);

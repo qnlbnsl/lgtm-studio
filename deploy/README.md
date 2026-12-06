@@ -584,7 +584,30 @@ again before setting a password.
 
 ## Reach the stack from another computer
 
-Forward both loopback ports with SSH. Replace `stack-host`
+The owner decided on 2026-12-06 that plain HTTP on the local network is a
+normal way to host LGTM Studio. To open the website on every address of the
+local network, set the publishing address in the settings file `stack.env` of
+the data folder, and run `deploy/stack-service.sh update`.
+
+```bash
+LGTM_WEB_ADDRESS=0.0.0.0
+```
+
+Then open `http://studio.example.net:8790` from another computer of the
+network, with the host name or the address of the computer of the stack.
+Port 8790 is the everyday stack's website port. If your `stack.env` sets
+another `LGTM_WEB_PORT`, use that number. The
+website answers every host name over plain HTTP. The server accepts a page
+whose origin names the host that the request was sent to, and it sends the
+session cookie without the secure attribute. "Add a machine" on that page
+gives a join token for that address, and the machine connects there over
+plain HTTP. The previews, the codebase map and the mockups open in frames on
+the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8830 to 8849 by default,
+at the host of the page. The stack publishes them on the same address as the
+website, so another computer reaches them too. A page over HTTPS keeps its
+frames on the HTTPS display ports, which stay on the loopback address.
+
+Without that setting, forward both loopback ports with SSH. Replace `stack-host`
 with the host name you use to connect to the computer running the stack.
 
 ```bash
@@ -617,14 +640,32 @@ trusts, and it forwards to one of the stack's loopback ports.
 
 3. Run `deploy/stack-service.sh update`, so that the stack reads the setting.
 4. Let the proxy forward the public name to the stack's plain loopback port,
-   which is 8790 on the everyday stack. The proxy keeps the browser's `Host`
-   header and passes a streamed answer on at once. With Caddy as the proxy,
-   the site reads as follows.
+   which is 8790 on the everyday stack. The proxy speaks cleartext HTTP/2
+   (h2c) to that port, because a machine's link is a stream in both
+   directions, which HTTP/1.1 does not carry. The proxy keeps the browser's
+   `Host` header and passes a streamed answer on at once. With Caddy as the
+   proxy, the site reads as follows.
 
    ```text
    studio.example.net {
-   	reverse_proxy 127.0.0.1:8790 {
+   	reverse_proxy h2c://127.0.0.1:8790 {
    		flush_interval -1
+   	}
+   }
+   ```
+
+   A proxy that serves the stack under a path, such as
+   `https://studio.example.net/lgtm`, removes that path before it forwards.
+   Save that address as the public address in Remote access, and the join
+   tokens carry the path to the machines. With Caddy, the route reads as
+   follows.
+
+   ```text
+   studio.example.net {
+   	handle_path /lgtm/* {
+   		reverse_proxy h2c://127.0.0.1:8790 {
+   			flush_interval -1
+   		}
    	}
    }
    ```
@@ -635,8 +676,8 @@ trusts, and it forwards to one of the stack's loopback ports.
 
 5. Open `https://studio.example.net` on the phone, and sign in.
 
-The website answers the public name and the loopback names. It refuses every
-other host name with status 421. The server accepts the public origin beside
+Over HTTPS, the website answers the public name and the loopback names. It
+refuses every other host name with status 421. The server accepts the public origin beside
 the loopback origins, and it sends the browser the secure session cookie with
 the strict same-site rule. A request from any other origin is refused. Keep
 the proxy on the same computer, because the stack's ports answer only there.

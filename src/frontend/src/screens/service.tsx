@@ -1,4 +1,5 @@
 import { errorText } from '../live/reads';
+import { copyText } from '../secure-context';
 import { AddHarness, SUPPORTED, installCommands } from './harness-catalog';
 import * as liveGit from '../live/git';
 import * as signInUi from '../live/signin';
@@ -18,7 +19,7 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
-import { clientInstallCommand, joinCommand } from '../server/client-installer';
+import { clientInstallCommand, installCommand, joinCommand } from '../server/client-installer';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { RunMode } from '@lgtm/api/harness_settings';
 import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
@@ -217,7 +218,7 @@ export function Section({ title, sub, children, action }: { title: string; sub?:
     {children}
   </section>;
 }
-const copy = (text: string) => { navigator.clipboard?.writeText(text); act.toast(tx('service.copy.copied')); };
+const copy = (text: string) => { copyText(text).catch(() => {}); act.toast(tx('service.copy.copied')); };
 function Command({ text }: { text: string }) {
   return <div class="svc-cmd">
     <code class="mono">{text}</code>
@@ -624,14 +625,17 @@ function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
     return () => { closed = true; if (made && scope.isCurrent()) void server.revokeClientToken(scope, made); };
   }, [d, scope]);
   // A server whose image carries the client hands out its installer; without it, the client is
-  // built from a checkout of the repository (issue 1661).
-  const [installer, setInstaller] = useState<string | null | undefined>(undefined);
+  // built from a checkout of the repository (issue 1661). The page asks its own address whether the
+  // installer is served, and both lines name the token's address, which the other machine reaches.
+  const [served, setServed] = useState<boolean | undefined>(undefined);
   useEffect(() => {
     if (!scope) return;
     const stop = new AbortController();
-    void clientInstallCommand(scope.url, stop.signal).then((command) => { if (!stop.signal.aborted) setInstaller(command); });
+    void clientInstallCommand(scope.url, stop.signal).then((command) => { if (!stop.signal.aborted) setServed(command !== null); });
     return () => stop.abort();
   }, [scope]);
+  const installer = !served ? served === undefined ? undefined : null
+    : !token ? undefined : installCommand(token.address);
   const found = token ? s.joining.find((j) => j.tokenId === token.id) : undefined;
   const step = found ? 1 : 0; const code = token?.secret || '';
   const offered = found ? offeredName(found.host) : '';
@@ -3082,7 +3086,7 @@ function Remote({ s }: ScreenProps) {
   const setF = (patch: Partial<Settings>) => setEdits((draft) => pending({ ...draft, ...patch }));
   useEffect(() => setEdits((draft) => pending(draft)), [set.webEnabled, set.port, set.checkIn, set.proxyMode, set.publicAddress]);
   const dirty = (Object.keys(f) as (keyof typeof f)[]).some((k) => f[k] !== set[k]);
-  const bad = f.proxyMode && !/^https:\/\/\S+\.\S+/.test(f.publicAddress.trim()) ? (f.publicAddress.trim() ? tx('service.remote.the_public_address_must_start_with') : tx('service.remote.give_the_address_your_proxy_serves')) : null;
+  const bad = f.proxyMode && !/^https?:\/\/\S+\.\S+/.test(f.publicAddress.trim()) ? (f.publicAddress.trim() ? tx('service.remote.the_public_address_must_start_with') : tx('service.remote.give_the_address_your_proxy_serves')) : null;
   const badPort = !(f.port >= (live.on ? 1 : 1024) && f.port <= 65535) ? tx('service.remote.use_a_port_from_1024_to') : null;
   const save = () => { if (bad || badPort || !dirty) return; if (live.on) return setS({ ...f, publicAddress: f.publicAddress.trim() }); const portChanged = f.port !== set.port; setS({ ...f, publicAddress: f.publicAddress.trim() }); act.toast(portChanged ? tx('service.remote.saved_the_new_port_applies_at') : tx('service.remote.saved_web_connections_were_closed_and')); };
   const master = s.machines.find((m) => m.role === 'master');

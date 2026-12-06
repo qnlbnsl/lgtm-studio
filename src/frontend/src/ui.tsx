@@ -1,4 +1,5 @@
 import * as chatLive from './live/chat';
+import { copyText as writeClipboard } from './secure-context';
 import { live as liveMode, refuse } from './lib';
 // Shared parts: avatars, menus, dialogs, the request block, the thread and the composer.
 // These are built by hand, because the mock has no build step and so no component library.
@@ -535,7 +536,7 @@ export function Paras({ list }: { list: string | string[] | null | undefined }) 
 export interface CodeBoxProps { text?: string | null | undefined; label?: string; copyText?: string | null | undefined; children?: ComponentChildren; copyLabel?: string | undefined }
 export function CodeBox({ text, label, copyText = text, children, copyLabel }: CodeBoxProps) {
   const [copied, setCopied] = useState(false);
-  const copy = () => { navigator.clipboard?.writeText(copyText || ''); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  const copy = () => { writeClipboard(copyText || '').catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   return <div class="qc-code">
     <pre class="code" tabindex={0}>{children ?? text}</pre>
     <button type="button" class="qc-copy" aria-label={copyLabel ? (copied ? (tx('ui.copy_button.copied') + ' ') : (tx('ui.copy_button.copy') + ' ')) + copyLabel : (copied ? (tx('ui.code_box.copied_the') + " ") : (tx('ui.code_box.copy_the') + " ")) + label} title={copied ? tx('ui.code_box.copied') : tx('ui.code_box.copy')} onClick={copy}>
@@ -988,7 +989,7 @@ export function LargeItem({ item }: { item: ThreadItem }) {
       {state === 'closed' && <button type="button" class="btn sm" onClick={() => { setState('loading'); setTimeout(() => setState('open'), 600); }}>{tx('ui.large_item.load')}</button>}
       {state === 'loading' && <span class="muted">{tx('ui.large_item.loading')}</span>}
       {state === 'open' && <>
-        <button type="button" class="btn sm ghost" onClick={() => { navigator.clipboard?.writeText(sample.join('\n')); act.toast(tx('ui.request_actions.copied')); }}>
+        <button type="button" class="btn sm ghost" onClick={() => { writeClipboard(sample.join('\n')).catch(() => {}); act.toast(tx('ui.request_actions.copied')); }}>
           <Icon name="copy" size={13} />
           {tx('ui.large_item.copy')}
         </button>

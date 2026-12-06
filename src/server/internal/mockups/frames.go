@@ -93,18 +93,19 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	handler := display.CommitPage(entry, func(ctx context.Context, name string) ([]byte, error) {
 		return s.readCommitted(ctx, m.place, m.record.Commit, name)
 	})
-	frame, err := s.openFrame(ctx, t, handler)
+	// The mockup's sandbox gives its page no origin, so its relative assets carry the key in their path.
+	frame, err := s.openFrame(ctx, t, handler, true)
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&webv1.OpenMockFrameResponse{Frame: frame}), nil
 }
 
-func (s *Service) openFrame(ctx context.Context, t target, handler http.Handler) (*webv1.MapFrame, error) {
+func (s *Service) openFrame(ctx context.Context, t target, handler http.Handler, keyInPath bool) (*webv1.MapFrame, error) {
 	if s.options.Display == nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has no display ports."))
 	}
-	f, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler})
+	f, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: keyInPath})
 	if err != nil {
 		return nil, publicError(err)
 	}
@@ -230,7 +231,7 @@ func (s *Service) OpenDesignEditor(ctx context.Context, req *connect.Request[web
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("OpenPencil opens .fig and .pen files."))
 	}
 	handler := display.EditorPage(upstream, filePath, s.editorFile(t, file))
-	frame, err := s.openFrame(ctx, t, handler)
+	frame, err := s.openFrame(ctx, t, handler, false)
 	if err != nil {
 		return nil, err
 	}

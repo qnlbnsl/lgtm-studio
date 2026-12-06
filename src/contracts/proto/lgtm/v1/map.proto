@@ -70,7 +70,9 @@ message MapFrame {
   string id = 1;
   // The address of the page. The Go server gives each open frame a display port of its own, from
   // the range that LGTM_DISPLAY_PORTS sets, 8790 to 8809 by default, and the address is
-  // <scheme>://<display host>:<port>/?lgtm_frame=<key>. The display host is the host of the public
+  // <scheme>://<display host>:<port>/?lgtm_frame=<key>. A mockup's or a flow's frame carries the key
+  // in its path instead, <scheme>://<display host>:<port>/lgtm-frame/<key>/, because its sandbox sends
+  // no cookie with the page's assets. The display host is the host of the public
   // address, or 127.0.0.1 without one. The mock server gives a path on its own address. A page
   // read from it must be shown in a frame with `sandbox="allow-scripts allow-popups"`.
   string url = 2;

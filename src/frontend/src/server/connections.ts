@@ -1,4 +1,5 @@
 import { t } from '../texts';
+import { sha256Hex } from '../secure-context';
 // The owner's GitHub App and personal token connections. Replies carry account metadata and setup information.
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { createClient, type CallOptions, type Client } from '@connectrpc/connect';
@@ -115,8 +116,7 @@ export async function authorizeGitHubApp(scope: SessionScope, login: string, sig
 
 // A connect whose outcome is open keeps its key under a digest of the token, so the token itself stays nowhere.
 async function tokenDigest(token: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return sha256Hex(token);
 }
 
 /** Connects the account of a personal access token. */

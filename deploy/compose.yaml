@@ -173,6 +173,8 @@ services:
       # that a page never shares the website's origin. The same range is published below.
       LGTM_DISPLAY_PORTS: ${LGTM_DISPLAY_PORTS:-8790-8809}
       LGTM_DISPLAY_HTTPS: "true"
+      # A page over plain HTTP gets its frames at its own host on these plain ports, in the same order.
+      LGTM_DISPLAY_PLAIN_PORTS: ${LGTM_DISPLAY_PLAIN_PORTS:-8830-8849}
       LGTM_POSTGRES_HOST: postgres
       LGTM_POSTGRES_PORT: "5432"
       LGTM_POSTGRES_DATABASE: lgtm_app
@@ -239,16 +241,20 @@ services:
     depends_on:
       server:
         condition: service_healthy
-    # The website and its separate display origins are fixed to loopback.
+    # The website's two ports and the plain display ports are published on LGTM_WEB_ADDRESS:
+    # 127.0.0.1 for this computer, or 0.0.0.0 for every address of the local network. The HTTPS
+    # display ports stay on loopback.
     ports:
-      - "127.0.0.1:${LGTM_WEB_PORT:-8787}:8080"
-      - "127.0.0.1:${LGTM_WEB_HTTPS_PORT:-8788}:8443"
+      - "${LGTM_WEB_ADDRESS:-127.0.0.1}:${LGTM_WEB_PORT:-8787}:8080"
+      - "${LGTM_WEB_ADDRESS:-127.0.0.1}:${LGTM_WEB_HTTPS_PORT:-8788}:8443"
       - "127.0.0.1:${LGTM_DISPLAY_PORTS:-8790-8809}:${LGTM_DISPLAY_PORTS:-8790-8809}"
+      - "${LGTM_WEB_ADDRESS:-127.0.0.1}:${LGTM_DISPLAY_PLAIN_PORTS:-8830-8849}:${LGTM_DISPLAY_PLAIN_PORTS:-8830-8849}"
     environment:
       XDG_DATA_HOME: /data
       # The web rules accept the host of this origin beside the loopback names.
       LGTM_WEB_PUBLIC_ORIGIN: ${LGTM_WEB_PUBLIC_ORIGIN:-}
       LGTM_DISPLAY_PORTS: ${LGTM_DISPLAY_PORTS:-8790-8809}
+      LGTM_DISPLAY_PLAIN_PORTS: ${LGTM_DISPLAY_PLAIN_PORTS:-8830-8849}
     volumes:
       - type: bind
         source: ${LGTM_STACK_STATE_DIR:-./.state}/web
@@ -264,7 +270,7 @@ services:
       timeout: 3s
       retries: 3
 
-  # A second loopback mapping moves independently of the gateway that holds the machine streams.
+  # A second mapping moves independently of the gateway that holds the machine streams.
   website-port:
     image: lgtm-web:${LGTM_IMAGE_TAG:-local}
     profiles: [website-port]
@@ -278,7 +284,7 @@ services:
       LGTM_WEBSITE_RELAY: "1"
       LGTM_WEBSITE_PUBLISHED_PORT: ${LGTM_WEBSITE_PUBLISHED_PORT:-}
     ports:
-      - "127.0.0.1:${LGTM_WEBSITE_PUBLISHED_PORT:-8787}:8080"
+      - "${LGTM_WEB_ADDRESS:-127.0.0.1}:${LGTM_WEBSITE_PUBLISHED_PORT:-8787}:8080"
     networks: [app, edge]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]

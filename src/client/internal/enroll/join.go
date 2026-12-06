@@ -137,9 +137,11 @@ func validateServer(server Server) (Server, error) {
 	return server, nil
 }
 
+// validCertificatePin accepts a pin of the stack's own proxy at an https address, or none: an https
+// address without a pin is the owner's proxy, whose certificate the system trusts.
 func validCertificatePin(origin string, pin []byte) bool {
 	if strings.HasPrefix(origin, "https://") {
-		return len(pin) == sha256.Size
+		return len(pin) == sha256.Size || len(pin) == 0
 	}
 	return len(pin) == 0
 }

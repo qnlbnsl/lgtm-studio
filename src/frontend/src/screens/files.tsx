@@ -4,6 +4,7 @@
 // a phone read files the same way. The owner can edit a text file, save it, and commit that
 // one file. Anything bigger is work for the project lead.
 import { useState, useEffect, useMemo } from 'preact/hooks';
+import { copyText } from '../secure-context';
 import { Icon, cx, go, swap, href, useMedia, store, update, uid, isMac } from '../lib';
 import { machineOf, agentOf, byId, placePath } from '../data';
 import * as act from '../actions';
@@ -290,7 +291,7 @@ export function FilesTab({ s, project, route }: { s: State; project: Project; ro
       <Icon name="git-commit-horizontal" size={13} />
       <span class="fx-lbl">{t('files.files_tab.commit')}</span>
     </button>}
-    <Menu class="icon-btn" align="end" label={t('files.files_tab.more')} trigger={<Icon name="ellipsis" size={16} />} width={220} items={[...(lines > 0 ? [{ label: t('files.files_tab.wrap_long_lines'), checked: wrap, onSelect: () => setWrap(!wrap) }, { sep: true }] : []), { label: t('files.files_tab.copy_path'), icon: 'copy', onSelect: () => { navigator.clipboard?.writeText(sel!).catch(() => {}); act.toast('Path copied'); } },
+    <Menu class="icon-btn" align="end" label={t('files.files_tab.more')} trigger={<Icon name="ellipsis" size={16} />} width={220} items={[...(lines > 0 ? [{ label: t('files.files_tab.wrap_long_lines'), checked: wrap, onSelect: () => setWrap(!wrap) }, { sep: true }] : []), { label: t('files.files_tab.copy_path'), icon: 'copy', onSelect: () => { copyText(sel!).catch(() => {}); act.toast('Path copied'); } },
         { label: t('files.files_tab.download'), disabled: offline, onSelect: () => { if (act.refused()) return; act.toast(t('files.files_tab.downloading_crumbs_from_name', { crumbs: crumbs[crumbs.length - 1], name: m!.name })); } }]} />
   </div>;
 
@@ -799,7 +800,7 @@ function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & 
     </button>}
     <Menu class="icon-btn" align="end" label={t('files.files_tab.more')} trigger={<Icon name="ellipsis" size={16} />} width={220} items={[
       ...(lines > 0 ? [{ label: t('files.files_tab.wrap_long_lines'), checked: wrap, onSelect: () => setWrap(!wrap) }, { sep: true }] : []),
-      { label: t('files.files_tab.copy_path'), icon: 'copy', onSelect: () => { navigator.clipboard?.writeText(sel!).catch(() => {}); act.toast('Path copied'); } },
+      { label: t('files.files_tab.copy_path'), icon: 'copy', onSelect: () => { copyText(sel!).catch(() => {}); act.toast('Path copied'); } },
       { label: t('files.files_tab.download'), icon: 'download', disabled: offline || !details, onSelect: () => void download(key, sel!, machineName) },
       ...(readOnly || !details ? [] : [{ sep: true },
         { label: t('checkouts.files.rename'), icon: 'pencil', onSelect: () => rename(sel!) },

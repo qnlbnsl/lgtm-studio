@@ -4,13 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"errors"
-	"net"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // The tests of this file close points 1 to 3 of issue 1649.
@@ -106,31 +103,6 @@ func TestStolenCertificateSendsNothing(t *testing.T) {
 	p := &probe{}
 	origin := startTLS(t, [][]byte{selfSigned(t, validSpec(key))}, thief, p)
 	wantRefused(t, origin, pinOf(t, key), p)
-}
-
-// The plain client refuses to dial an address that is not loopback before any packet leaves. The
-// short deadline keeps a regression that dials from hanging the test.
-func TestPlainDialRefusesAnAddressThatIsNotLoopback(t *testing.T) {
-	c, err := NewHTTPClient("http://127.0.0.1:9", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wired := c.Transport.(*originTransport).transport.DialContext
-	for name, dial := range map[string]func(context.Context, string, string) (net.Conn, error){
-		"dialer": loopbackDialer(&net.Dialer{}), "client": wired,
-	} {
-		for _, address := range []string{"192.0.2.1:80", "[2001:db8::1]:80", "[fe80::1%lo]:80"} {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			conn, err := dial(ctx, "tcp", address)
-			cancel()
-			if conn != nil {
-				_ = conn.Close()
-			}
-			if !errors.Is(err, errNotLoopback) {
-				t.Errorf("%s: dialing %s gave %v, want the loopback refusal", name, address, err)
-			}
-		}
-	}
 }
 
 func TestLeafWithoutHTTP2IsRefused(t *testing.T) {

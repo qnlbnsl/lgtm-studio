@@ -1,5 +1,6 @@
 // Private terminal state lives only in this component. It never enters the store.
 import { useState, useEffect, useRef } from 'preact/hooks';
+import { copyText } from '../secure-context';
 import { live, store, engineWrite, update, uid } from '../lib';
 import * as engine from '../engine';
 import * as liveGit from './git';
@@ -118,7 +119,7 @@ export function TerminalPanel({ terminal: t, showHint = true }: { terminal: Sign
     <pre ref={log} role="log" aria-label={tx('live.signin.terminal_panel.sign_in_output')} class="signin-output">{t.output || tx('live.signin.terminal_panel.starting_sign_in')}</pre>
     {links.map(url => <div key={url} class="signin-link">
       <a href={url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{url}</a>
-      <button type="button" class="btn sm" aria-label={tx('live.signin.terminal_panel.copy_url', { url })} onClick={() => navigator.clipboard?.writeText(url).catch(() => {})}>
+      <button type="button" class="btn sm" aria-label={tx('live.signin.terminal_panel.copy_url', { url })} onClick={() => copyText(url).catch(() => {})}>
         {tx('live.signin.terminal_panel.copy')}
       </button>
     </div>)}

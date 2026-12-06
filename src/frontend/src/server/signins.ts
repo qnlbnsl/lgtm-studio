@@ -4,6 +4,7 @@
 // AddSignIn or ReplaceSignInSecret. No reply carries a secret back.
 // The website reads the sign-ins through one watch, which a screen holds open while it shows them.
 import { useEffect, useState } from 'preact/hooks';
+import { sha256Hex } from '../secure-context';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
@@ -257,8 +258,7 @@ async function keyed<T>(scope: SessionScope, intent: string, run: (options: Call
 
 // A secret contributes only a digest to the retry intent.
 async function digest(text: string): Promise<string> {
-  const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(sum), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return sha256Hex(text);
 }
 
 export type SignInSecret = Exclude<NonNullable<MessageInitShape<typeof AddSignInRequestSchema>['secret']>, { case: undefined }>;

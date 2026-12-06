@@ -201,7 +201,7 @@ func (s *Service) AuthorizeGitHubApp(ctx context.Context, req *connect.Request[w
 		if err != nil {
 			return err
 		}
-		public, err := settings.PublicAddress(ctx, tx, s.publicAddress)
+		public, err := s.returnAddress(ctx, tx)
 		if err != nil {
 			return err
 		}

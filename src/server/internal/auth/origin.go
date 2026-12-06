@@ -41,7 +41,7 @@ type browserOrigin struct {
 func NewOriginPolicy(publicURL string, allowed []string) (*OriginPolicy, error) {
 	public, ok := parseOrigin(publicURL, true)
 	if !ok {
-		return nil, errors.New("LGTM_PUBLIC_URL must be an HTTPS or plaintext loopback origin")
+		return nil, errors.New("LGTM_PUBLIC_URL must be an http or https origin")
 	}
 	mode := CookieMode{Name: SecureCookieName, Secure: true, SameSite: http.SameSiteStrictMode}
 	if public.scheme == "http" {
@@ -115,21 +115,80 @@ func (p *OriginPolicy) Check(r *http.Request) (CookieMode, error) {
 	if origin == p.public {
 		return p.publicMode, nil
 	}
-	mode, allowed := p.allowed[origin]
-	if !allowed {
-		return CookieMode{}, errOriginRefused
+	if mode, allowed := p.allowed[origin]; allowed {
+		return mode, nil
 	}
-	return mode, nil
+	// The owner decided on 2026-12-06 that plain HTTP on the local network is a normal way to
+	// host the product. A page over plain HTTP at the address that the request itself names is
+	// the website of this server at any host name or address of the network.
+	if _, ok := PlainSameOrigin(r); ok {
+		return CookieMode{Name: CookieName, SameSite: http.SameSiteStrictMode}, nil
+	}
+	return CookieMode{}, errOriginRefused
 }
 
-func parseOrigin(raw string, allowRootSlash bool) (browserOrigin, bool) {
+// PlainSameOrigin returns the request's Origin when it is an http origin at the request's own
+// host and port: a page that the server, or the proxy that keeps the Host header, served over
+// plain HTTP. The origin is returned in its canonical form, with the port when it is not 80.
+func PlainSameOrigin(r *http.Request) (string, bool) {
+	origins, present := r.Header["Origin"]
+	if !present || len(origins) != 1 || r.Host == "" {
+		return "", false
+	}
+	origin, ok := parseOrigin(origins[0], false)
+	if !ok || origin.scheme != "http" {
+		return "", false
+	}
+	host, ok := parseOrigin("http://"+r.Host, false)
+	if !ok || host != origin {
+		return "", false
+	}
+	return origin.String(), true
+}
+
+// LoopbackSecureSameOrigin returns the request's Origin when it is an https origin at a loopback
+// host, at the request's own host and port: a page of the stack's HTTPS listener on this computer.
+func LoopbackSecureSameOrigin(r *http.Request) (string, bool) {
+	origins, present := r.Header["Origin"]
+	if !present || len(origins) != 1 || r.Host == "" {
+		return "", false
+	}
+	origin, ok := parseOrigin(origins[0], false)
+	if !ok || origin.scheme != "https" {
+		return "", false
+	}
+	host, ok := parseOrigin("https://"+r.Host, false)
+	if !ok || host != origin {
+		return "", false
+	}
+	if ip, err := netip.ParseAddr(origin.host); origin.host != "localhost" && (err != nil || !ip.IsLoopback()) {
+		return "", false
+	}
+	return origin.String(), true
+}
+
+// String returns the origin as a browser writes it.
+func (o browserOrigin) String() string {
+	host := o.host
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if o.port != 0 {
+		host += ":" + strconv.Itoa(int(o.port))
+	}
+	return o.scheme + "://" + host
+}
+
+// parseOrigin reads a configured origin, which may end in one slash, or a browser's origin, whose
+// host may end in one dot.
+func parseOrigin(raw string, configured bool) (browserOrigin, bool) {
 	if strings.ContainsAny(raw, "?#%") {
 		return browserOrigin{}, false
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil ||
 		(u.Scheme != "http" && u.Scheme != "https") ||
-		(u.Path != "" && !(allowRootSlash && u.Path == "/")) ||
+		(u.Path != "" && !(configured && u.Path == "/")) ||
 		strings.HasSuffix(u.Host, ":") {
 		return browserOrigin{}, false
 	}
@@ -142,15 +201,11 @@ func parseOrigin(raw string, allowRootSlash bool) (browserOrigin, bool) {
 		}
 		host = ip.String()
 	} else {
-		if !validOriginHost(host) {
+		if !validOriginHost(host, !configured) {
 			return browserOrigin{}, false
 		}
 		host = strings.ToLower(host)
 	}
-	if u.Scheme == "http" && host != "localhost" && !ip.Unmap().IsLoopback() {
-		return browserOrigin{}, false
-	}
-
 	var port uint16
 	if text := u.Port(); text != "" {
 		number, err := strconv.ParseUint(text, 10, 16)
@@ -164,7 +219,13 @@ func parseOrigin(raw string, allowRootSlash bool) (browserOrigin, bool) {
 	return browserOrigin{scheme: u.Scheme, host: host, port: port}, true
 }
 
-func validOriginHost(host string) bool {
+// validOriginHost accepts a host name of letters, digits, '-', '_' and dots. With finalDot, one
+// final dot names a fully qualified name, which a browser keeps in the page's origin and in the
+// Host header, so the caller keeps it too.
+func validOriginHost(host string, finalDot bool) bool {
+	if finalDot {
+		host = strings.TrimSuffix(host, ".")
+	}
 	if host == "" || host[0] == '.' || host[len(host)-1] == '.' || strings.Contains(host, "..") {
 		return false
 	}

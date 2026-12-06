@@ -22,10 +22,10 @@ func TestCreateClientTokenNamesAWrongIssuerSetting(t *testing.T) {
 		code     connect.Code
 		sentence string
 	}{
-		{"address off loopback", machines.Issuer{PublicURL: "http://192.0.2.10:8080", ServerKey: key},
-			connect.CodeFailedPrecondition, "The setting LGTM_PUBLIC_URL does not hold a loopback http address."},
+		{"address of another scheme", machines.Issuer{PublicURL: "ftp://192.0.2.10:8080", ServerKey: key},
+			connect.CodeFailedPrecondition, "The setting LGTM_PUBLIC_URL does not hold an http address."},
 		{"no address", machines.Issuer{ServerKey: key},
-			connect.CodeFailedPrecondition, "The setting LGTM_PUBLIC_URL does not hold a loopback http address."},
+			connect.CodeFailedPrecondition, "The setting LGTM_PUBLIC_URL does not hold an http address."},
 		{"https address", machines.Issuer{PublicURL: "https://127.0.0.1:8443", ServerKey: key},
 			connect.CodeFailedPrecondition, "The setting LGTM_PUBLIC_URL holds an https address, and this server has no certificate to pin."},
 		{"short signing key", machines.Issuer{PublicURL: "http://127.0.0.1:8080", ServerKey: key[:16]},

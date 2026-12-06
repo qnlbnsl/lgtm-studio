@@ -62,10 +62,11 @@ setup() {
     web_fixture_create || status=1
     release_signals
     ((status == 0)) || return 1
-    # The web server publishes a display range of the fixture's own, never the everyday 8790 to
-    # 8809, and the moved website listener stays off.
+    # The web server publishes a display range and a plain display range of the fixture's own,
+    # never the everyday 8790 to 8849, and the moved website listener stays off.
     web_display=$(test_display_ports) || return 1
-    export LGTM_DISPLAY_PORTS=$web_display
+    web_plain_display=$(test_display_ports) || return 1
+    export LGTM_DISPLAY_PORTS=$web_display LGTM_DISPLAY_PLAIN_PORTS=$web_plain_display
     unset LGTM_WEBSITE_ADMIN_FILE LGTM_WEBSITE_PUBLISHED_PORT
     export BUILDX_CONFIG=$web_folder/buildx
     launcher=$web_root/deploy/up.sh
@@ -248,13 +249,15 @@ safe_model() {
     model=$(dc --profile '*' config --format json) || return 1
     web_fixture_owns_model <<<"$model" &&
         jq -e --arg port "$web_port" --arg https "$web_https_port" --arg tag "$web_project" \
-            --arg caddy "$web_caddy" --arg display "$web_display" '
+            --arg caddy "$web_caddy" --arg display "$web_display" --arg plain "$web_plain_display" '
             .services as $s
             | ($display | split("-") | map(tonumber)) as $range
-            | ($range[1] < 8790 or $range[0] > 8809)
+            | ($plain | split("-") | map(tonumber)) as $plain_range
+            | ($range[1] < 8790 or $range[0] > 8849) and ($plain_range[1] < 8790 or $plain_range[0] > 8849)
             and ([$s.web.ports[] | [.host_ip, .published, .target]] | sort_by(.[2])) ==
                 ([["127.0.0.1", $port, 8080], ["127.0.0.1", $https, 8443]]
-                    + [range($range[0]; $range[1] + 1) | ["127.0.0.1", tostring, .]] | sort_by(.[2]))
+                    + [range($range[0]; $range[1] + 1) | ["127.0.0.1", tostring, .]]
+                    + [range($plain_range[0]; $plain_range[1] + 1) | ["127.0.0.1", tostring, .]] | sort_by(.[2]))
             and ($s | del(.web, .["website-port"]) | all(.[]; (.ports // []) == []))
             and $s["website-port"].profiles == ["website-port"]
             and $s["website-port"].environment.LGTM_WEBSITE_PUBLISHED_PORT == ""

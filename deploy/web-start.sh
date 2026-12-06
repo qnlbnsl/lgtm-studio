@@ -1,5 +1,6 @@
 #!/bin/sh
-# Give each configured display port its own HTTPS origin under the website's local authority.
+# Give each configured display port its own HTTPS origin under the website's local authority, and
+# its own plain HTTP port of LGTM_DISPLAY_PLAIN_PORTS for a page on the local network.
 set -eu
 
 if [ "${LGTM_WEBSITE_RELAY:-}" = 1 ]; then
@@ -41,6 +42,24 @@ if [ -n "${LGTM_DISPLAY_PORTS:-}" ]; then
         exit 1
     fi
 
+    plain=${LGTM_DISPLAY_PLAIN_PORTS:-}
+    if [ -n "$plain" ]; then
+        plain_first=${plain%-*}
+        plain_last=${plain#*-}
+        for port in "$plain_first" "$plain_last"; do
+            case "$port" in
+                ''|*[!0-9]*) echo 'Invalid plain display port range.' >&2; exit 1 ;;
+            esac
+        done
+        if [ "$plain_first" -lt 1 ] || [ "$plain_last" -gt 65535 ] ||
+            [ "$((plain_last - plain_first))" -lt "$((last - first))" ] ||
+            [ "$((plain_last - plain_first))" -ge 20 ] ||
+            { [ "$plain_first" -le "$last" ] && [ "$first" -le "$plain_last" ]; }; then
+            echo 'Invalid plain display port range.' >&2
+            exit 1
+        fi
+    fi
+
     public=${LGTM_WEB_PUBLIC_ORIGIN:-}
     public=${public#https://}
     public=${public%%:*}
@@ -58,6 +77,11 @@ if [ -n "${LGTM_DISPLAY_PORTS:-}" ]; then
             fi
             printf ' {\n\ttls internal\n\treverse_proxy server:%s\n' "$port"
             printf '\thandle_errors 502 {\n\t\trespond 404\n\t}\n}\n'
+            # The plain port of this display port answers every host, as the plain website does.
+            if [ -n "$plain" ]; then
+                printf '\nhttp://:%s {\n\treverse_proxy server:%s\n' "$((plain_first + port - first))" "$port"
+                printf '\thandle_errors 502 {\n\t\trespond 404\n\t}\n}\n'
+            fi
         } >>"$rendered"
         port=$((port + 1))
     done

@@ -45,6 +45,9 @@ type Options struct {
 	WebBase string
 	// PublicAddress is the callback origin when the service setting is empty.
 	PublicAddress string
+	// PageOrigin returns the plain HTTP origin of the website page that made a call. GitHub returns
+	// the browser there, where the owner is signed in.
+	PageOrigin func(context.Context) (string, bool)
 	// Now controls credential and state expiry in tests.
 	Now func() time.Time
 	// NotifyPushFailure records a bell entry in the transaction that marks the account.
@@ -86,6 +89,7 @@ type Service struct {
 	github            *gitHubClient
 	web               *gitHubClient
 	publicAddress     string
+	pageOrigin        func(context.Context) (string, bool)
 	now               func() time.Time
 	notifyPushFailure func(context.Context, *store.Tx, string) error
 	cacheMu           sync.Mutex
@@ -114,7 +118,7 @@ func NewService(s *store.Store, secrets Secrets, options Options) (*Service, err
 	}
 	return &Service{
 		store: s, secrets: secrets, github: newGitHubClient(base, options.HTTP), web: newGitHubClient(web, options.HTTP),
-		publicAddress: strings.TrimRight(options.PublicAddress, "/"), now: now, notifyPushFailure: options.NotifyPushFailure,
+		publicAddress: strings.TrimRight(options.PublicAddress, "/"), pageOrigin: options.PageOrigin, now: now, notifyPushFailure: options.NotifyPushFailure,
 		installationCache: make(map[installationCacheKey]pushCredential),
 	}, nil
 }

@@ -9,10 +9,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 unset LGTM_WEBSITE_ADMIN_FILE LGTM_WEBSITE_ADMIN_DIGEST LGTM_WEBSITE_PUBLISHED_PORT
 export BUILDX_CONFIG=$web_folder/buildx
-export LGTM_DISPLAY_PORTS
+export LGTM_DISPLAY_PORTS LGTM_DISPLAY_PLAIN_PORTS
 LGTM_DISPLAY_PORTS=$(test_display_ports)
+LGTM_DISPLAY_PLAIN_PORTS=$(test_display_ports)
 requested=$(web_fixture_port "$web_port" "$web_https_port")
 [[ $requested -lt ${LGTM_DISPLAY_PORTS%-*} || $requested -gt ${LGTM_DISPLAY_PORTS#*-} ]]
+[[ $requested -lt ${LGTM_DISPLAY_PLAIN_PORTS%-*} || $requested -gt ${LGTM_DISPLAY_PLAIN_PORTS#*-} ]]
 docker compose --profile website-port config --format json | web_fixture_owns_model
 
 "$web_root/deploy/up.sh"

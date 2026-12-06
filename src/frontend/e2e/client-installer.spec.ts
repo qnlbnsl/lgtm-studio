@@ -10,6 +10,8 @@ import { controlledWatch, observeWebsite, serveRepositorySession, serveWebsite, 
 const exact = { exact: true };
 const build = 'go build -o ~/.local/bin/lgtm-client ./src/client/cmd/lgtm-client';
 const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-client-linux-amd64=" + 'a'.repeat(64) + "'\nmain \"$@\"\n";
+// The token names the server's public address, which differs from the page's own address.
+const tokenAddress = 'http://studio.example.test:8787';
 
 test.use({ timezoneId: 'UTC' });
 
@@ -20,7 +22,7 @@ async function openAddMachine(page: Page, website: string, installer: Answer) {
   const machines = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
   const repositories = controlledWatch<MessageInitShape<typeof WatchRepositoriesResponseSchema>>();
   const server = await serveRepositorySession({
-    pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'client-installer', registry: sessionRegistry(),
+    pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'client-installer', registry: sessionRegistry(), tokenAddress,
     controlled: { services: [ProjectService.typeName], machines: machines.read, repositories: repositories.read },
   });
   const stop = async () => { await server.stop(); await web.stop(); };
@@ -66,11 +68,12 @@ test('step 1 shows the command that installs the client from the server', async 
   const opened = await openAddMachine(page, website, { status: 200, body: filled });
   try {
     const steps = opened.dialog.locator('.svc-steps > li');
-    await expect(steps.nth(0).locator('code')).toHaveText(installCommand(opened.server));
+    // The page asks its own address for the installer, and both lines name the token's address.
+    await expect(steps.nth(0).locator('code')).toHaveText(installCommand(tokenAddress));
     await expect(opened.dialog.getByText(build, exact)).toHaveCount(0);
     expect(opened.fetched).toContain('/install/lgtm-client.sh');
     // Step 2 names the client where the installer from the server writes it.
-    await expect(steps.nth(1).locator('code')).toHaveText(/^~\/\.local\/bin\/lgtm-client join '[^']+' '[^']*'$/);
+    await expect(steps.nth(1).locator('code')).toHaveText(`~/.local/bin/lgtm-client join '${tokenAddress}' ''`);
     expect(opened.trace.errors).toEqual([]);
   } finally {
     await opened.stop();

@@ -213,6 +213,17 @@ func TestOriginAndDialPolicy(t *testing.T) {
 			{"HTTP://LocalHost:3000", "http://localhost:3000"},
 			{"http://localhost:80", "http://localhost"},
 			{"http://localhost:443", "http://localhost:443"},
+			// Plain HTTP on the local network, decided on 2026-12-06.
+			{"http://example.test", "http://example.test"},
+			{"http://Example.Test:8787", "http://example.test:8787"},
+			{"http://192.0.2.1:80", "http://192.0.2.1"},
+			{"http://10.2.3.4:8080", "http://10.2.3.4:8080"},
+			{"http://[2001:db8::1]:8787", "http://[2001:db8::1]:8787"},
+			// The path prefix of a proxy.
+			{"https://example.test/lgtm", "https://example.test/lgtm"},
+			{"https://example.test/lgtm/", "https://example.test/lgtm"},
+			{"https://example.test/a/b-c.d_e~f", "https://example.test/a/b-c.d_e~f"},
+			{"https://example.test/", "https://example.test"},
 		}
 		for _, c := range cases {
 			got, err := ParseOrigin(c.raw)
@@ -265,8 +276,11 @@ func TestOriginAndDialPolicy(t *testing.T) {
 		"https://user:secret@example.test",
 		"http://127.0.0.1@example.test",
 		"http://localhost@example.test",
-		"https://example.test/path",
-		"https://example.test/join",
+		"https://example.test//",
+		"https://example.test/a//b",
+		"https://example.test/a/../b",
+		"https://example.test/./a",
+		"https://example.test/a:b",
 		"https://example.test?x=1",
 		"https://example.test#fragment",
 		" https://example.test",
@@ -281,19 +295,11 @@ func TestOriginAndDialPolicy(t *testing.T) {
 		"https://example.test:-1",
 		"https://example.test:+443",
 		"http://127.0.0.1:0",
-		// Plain HTTP is allowed only for a loopback literal and localhost.
-		"http://example.test",
-		"http://example.test:80",
-		"http://192.0.2.1",
-		"http://192.0.2.1:8080",
-		"http://10.2.3.4:8080",
+		// The unspecified addresses name no server.
 		"http://0.0.0.0",
 		"http://[::]",
-		"http://[2001:db8::1]",
-		"http://[::ffff:192.0.2.1]",
-		// Deceptive hostnames and numeric forms.
-		"http://localhost.example.test",
-		"http://127.0.0.1.example.test",
+		"https://0.0.0.0",
+		// Deceptive numeric forms.
 		"http://example.test.127.0.0.1",
 		"http://127.1",
 		"http://0x7f.0.0.1",
@@ -328,8 +334,11 @@ func TestOriginAndDialPolicy(t *testing.T) {
 		if c, err := NewHTTPClient("http://127.0.0.1:9", pin); err == nil {
 			t.Errorf("plain loopback with a pin returned %v and no error, want an error", c)
 		}
-		if c, err := NewHTTPClient("http://192.0.2.1:9", nil); err == nil {
-			t.Errorf("plain non-loopback origin returned %v and no error, want an error", c)
+		if c, err := NewHTTPClient("http://192.0.2.1:9", pin); err == nil {
+			t.Errorf("plain network origin with a pin returned %v and no error, want an error", c)
+		}
+		if c, err := NewHTTPClient("https://example.test", pin[:16]); err == nil {
+			t.Errorf("https with a short pin returned %v and no error, want an error", c)
 		}
 		if c, err := NewHTTPClient("http://127.0.0.1:9", nil); err != nil || c == nil {
 			t.Errorf("plain loopback without a pin = %v, %v, want a client", c, err)

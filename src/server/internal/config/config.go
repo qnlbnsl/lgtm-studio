@@ -49,6 +49,11 @@ type Config struct {
 	// names a range such as 8790-8809, the default, or one port, and holds at most 20 ports. An empty
 	// value turns frames off. Stage 2, part 9, sprint G.
 	DisplayPorts []int
+	// PlainDisplayPorts are the ports on which the stack's web server passes plain HTTP to the
+	// display ports, in their order, for a page over plain HTTP on the local network.
+	// LGTM_DISPLAY_PLAIN_PORTS names a range that holds at least as many ports as LGTM_DISPLAY_PORTS.
+	// Empty means that a plain frame is reached at its display port itself.
+	PlainDisplayPorts []int
 	// PrivateStackInvalid records that LGTM_ALLOW_PRIVATE_STACK is neither true nor false, so the
 	// application names that setting and not the PostgreSQL settings.
 	PrivateStackInvalid bool
@@ -80,11 +85,19 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		DataFolder:            value("LGTM_DATA_FOLDER"),
 		ClientDownloads:       value("LGTM_CLIENT_DOWNLOADS"),
 	}
-	ports, err := displayPorts(withDefault("LGTM_DISPLAY_PORTS", defaultDisplayPorts))
+	ports, err := displayPorts("LGTM_DISPLAY_PORTS", withDefault("LGTM_DISPLAY_PORTS", defaultDisplayPorts))
 	if err != nil {
 		return cfg, err
 	}
 	cfg.DisplayPorts = ports
+	plain, err := displayPorts("LGTM_DISPLAY_PLAIN_PORTS", value("LGTM_DISPLAY_PLAIN_PORTS"))
+	if err != nil {
+		return cfg, err
+	}
+	if len(plain) > 0 && len(plain) < len(ports) {
+		return cfg, errors.New("LGTM_DISPLAY_PLAIN_PORTS must hold at least as many ports as LGTM_DISPLAY_PORTS")
+	}
+	cfg.PlainDisplayPorts = plain
 	if websiteHTTPS := value("LGTM_WEBSITE_HTTPS_PORT"); websiteHTTPS != "" {
 		port, err := strconv.ParseUint(websiteHTTPS, 10, 16)
 		if err != nil || port == 0 {
@@ -169,10 +182,10 @@ const defaultDisplayPorts = "8790-8809"
 // maxDisplayPorts is the most frames that are open at once.
 const maxDisplayPorts = 20
 
-// displayPorts reads a range of display ports such as 8790-8809, or one port. An empty value has
-// no ports.
-func displayPorts(raw string) ([]int, error) {
-	invalid := errors.New("LGTM_DISPLAY_PORTS must be a range of at most 20 ports, such as 8790-8809")
+// displayPorts reads the setting name, a range of ports such as 8790-8809, or one port. An empty
+// value has no ports.
+func displayPorts(name, raw string) ([]int, error) {
+	invalid := errors.New(name + " must be a range of at most 20 ports, such as 8790-8809")
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil

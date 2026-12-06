@@ -25,7 +25,7 @@ import (
 // Errors of the issuer of a token. The address comes from the setting LGTM_PUBLIC_URL, and the
 // sentences name it, because a person meets them only after a wrong setting.
 var (
-	ErrInvalidAddress   = store.NewDomainError("The setting LGTM_PUBLIC_URL does not hold a loopback http address.")
+	ErrInvalidAddress   = store.NewDomainError("The setting LGTM_PUBLIC_URL does not hold an http address.")
 	ErrNoCertificatePin = store.NewDomainError("The setting LGTM_PUBLIC_URL holds an https address, and this server has no certificate to pin.")
 	errInvalidServerKey = store.NewDomainError("The server's signing public key is not a valid Ed25519 key.")
 	errInvalidTokenText = errors.New("The join token text is invalid.")
@@ -40,7 +40,13 @@ type Issuer struct {
 }
 
 // TokenOptions are the choices of the owner.
-type TokenOptions struct{ HostsServer bool }
+type TokenOptions struct {
+	HostsServer bool
+	// PageAddress is the plain HTTP origin at which the owner's page reached the server, or empty.
+	// Without a public address of the owner, the token names it, so that a machine joins at the
+	// host name or address of the network that the owner uses.
+	PageAddress string
+}
 
 // NewToken is the answer of Create.
 type NewToken struct {
@@ -64,9 +70,10 @@ func NewTokens(s *store.Store, r *Registry, issuer Issuer) *Tokens {
 }
 
 // Create makes one token that works once and for 15 minutes. Its address is the owner's public
-// address from Settings → Remote access, or LGTM_PUBLIC_URL when that is empty.
+// address from Settings → Remote access, or else the page's plain HTTP address, or else
+// LGTM_PUBLIC_URL.
 func (t *Tokens) Create(ctx context.Context, o TokenOptions) (NewToken, error) {
-	address, err := t.joinAddress(ctx)
+	address, err := t.joinAddress(ctx, o.PageAddress)
 	if err != nil {
 		return NewToken{}, err
 	}
@@ -108,10 +115,12 @@ RETURNING expires_at`, id, verifier[:], o.HostsServer).Scan(&expiresAt)
 	return NewToken{ID: id, Text: text, Address: address, ExpiresAt: expiresAt}, nil
 }
 
-// joinAddress returns the address that a new token names. The owner's public address is an https
-// origin behind a proxy whose certificate the machine trusts, so the token pins no certificate.
-// Stage 2, part 9, sprint B.
-func (t *Tokens) joinAddress(ctx context.Context) (string, error) {
+// joinAddress returns the address that a new token names. The owner's public address is an http
+// address of the local network, or an https address, with an optional path, of a proxy whose
+// certificate the machine trusts, so the token pins no certificate. Stage 2, part 9, sprint B. The
+// owner decided on 2026-12-06 that plain HTTP on the local network is a normal way to host the
+// product, so the page's own plain HTTP address comes next.
+func (t *Tokens) joinAddress(ctx context.Context, page string) (string, error) {
 	if t.publicAddress != nil {
 		owner, err := t.publicAddress(ctx)
 		if err != nil {
@@ -119,6 +128,11 @@ func (t *Tokens) joinAddress(ctx context.Context) (string, error) {
 		}
 		if owner != "" {
 			return owner, nil
+		}
+	}
+	if page != "" {
+		if address, err := NormalizeAddress(page); err == nil {
+			return address, nil
 		}
 	}
 	return NormalizeAddress(t.issuer.PublicURL)
@@ -180,9 +194,7 @@ func NormalizeAddress(address string) (string, error) {
 	if rawPort := origin.Port(); rawPort != "" {
 		host = strings.TrimSuffix(host, ":"+rawPort)
 	}
-	switch host {
-	case "127.0.0.1", "[::1]", "localhost":
-	default:
+	if host == "" || strings.ContainsAny(host, "/\\@") {
 		return "", ErrInvalidAddress
 	}
 	if port != 0 && port != 80 {

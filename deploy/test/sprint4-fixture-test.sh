@@ -207,8 +207,9 @@ check_model() {
     S4_TEST_PASSWORD=$LGTM_WEB_PASSWORD jq -e \
         --arg root "$tree" --arg state "$LGTM_STACK_STATE_DIR" --arg project "$COMPOSE_PROJECT_NAME" \
         --arg port "$LGTM_WEB_PORT" --arg https "$LGTM_WEB_HTTPS_PORT" --arg tag "$LGTM_IMAGE_TAG" \
-        --arg display "${LGTM_DISPLAY_PORTS:-}" '
+        --arg display "${LGTM_DISPLAY_PORTS:-}" --arg plain "${LGTM_DISPLAY_PLAIN_PORTS:-}" '
         ($display | split("-") | map(tonumber)) as $range
+        | ($plain | split("-") | map(tonumber)) as $plain_range
         | .name == $project and .volumes.pgdata.name == ($project + "_pgdata")
         and .services.server.image == ("lgtm-server:" + $tag)
         and .services.web.image == ("lgtm-web:" + $tag)
@@ -217,11 +218,13 @@ check_model() {
         and .services.server.environment.LGTM_PUBLIC_URL == ("http://127.0.0.1:" + $port)
         and .services.server.environment.LGTM_ALLOWED_ORIGINS ==
             ("https://127.0.0.1:" + $https + ",https://localhost:" + $https)
-        # The web server publishes both website ports and the private display range.
-        and ($range | length) == 2 and ($range[1] < 8790 or $range[0] > 8809)
+        # The web server publishes both website ports, the private display range and the private
+        # plain display range, each clear of the everyday ranges 8790 to 8849.
+        and ([$range, $plain_range] | all(length == 2 and (.[1] < 8790 or .[0] > 8849)))
         and ([.services.web.ports[] | [.host_ip, (.published | tostring), .target, .protocol]] | sort_by(.[2])
             == ([["127.0.0.1", $port, 8080, "tcp"], ["127.0.0.1", $https, 8443, "tcp"]]
-                + [range($range[0]; $range[1] + 1) | ["127.0.0.1", tostring, ., "tcp"]] | sort_by(.[2])))
+                + [range($range[0]; $range[1] + 1), range($plain_range[0]; $plain_range[1] + 1)
+                    | ["127.0.0.1", tostring, ., "tcp"]] | sort_by(.[2])))
         and ([.services | del(.web) | .[] | .ports[]?] | length == 0)
         and ([.services[].volumes[]? | select(.type == "bind") | .source] |
             any(. == $state or startswith($state + "/")) and

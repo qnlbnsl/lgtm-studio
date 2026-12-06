@@ -1,7 +1,7 @@
 // The login page and the three first-run pages. LGTM Studio has one user and one password,
 // so there is no user name, no account and no pairing here.
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { Icon, cx, update, go, href, parseRoute, live, refuse, FRAMED } from '../lib';
+import { Icon, cx, update, go, href, live, refuse, FRAMED } from '../lib';
 import { usableSubscription, HARNESSES, machineOf } from '../data';
 import * as act from '../actions';
 import { AddHarness, SUPPORTED } from './harness-catalog';
@@ -24,7 +24,6 @@ import { leadRunMode } from '../server/interactive';
 import { useHarnessSettings } from '../server/harness-settings';
 import { LeadRunModeField, realLeadChoiceOptions } from '../project-lead';
 import { harnessName } from '../harnesses';
-import { SAMPLE, serverUrl } from '../server/address';
 import * as board from '../live/board';
 import * as alertsLive from '../live/alerts';
 import type { TargetedEvent } from 'preact';
@@ -35,18 +34,6 @@ interface ScreenProps { s: State }
 // `null!` keeps a null the source passes where the attribute types want undefined. Preact 11
 // writes title={null} as an empty attribute and leaves title={undefined} out, so the value stays.
 
-const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
-// The service accepts sign-in only over HTTPS or from the computer it runs on.
-// The password travels from this page to the server, so both ends must be HTTPS or this computer.
-// The sample inside the page sends nothing anywhere, so it is never blocked.
-function insecureOrigin(s: State) {
-  if (parseRoute().query.get('insecure') === '1') return true;
-  const open = (protocol: string, hostname: string) => protocol !== 'https:' && !LOOPBACK.test(hostname);
-  if (live.on) return open(location.protocol, location.hostname);
-  if (s.server.address === SAMPLE) return false;
-  if (open(location.protocol, location.hostname)) return true;
-  try { const u = new URL(serverUrl(s.server.address)); return open(u.protocol, u.hostname); } catch { return false; }
-}
 function Brand({ sub }: { sub?: string }) {
   return <div class="auth-brand"><span class="auth-mark">{t('auth.brand.lg')}</span><div><h1>{t('auth.brand.lgtm_studio')}</h1>{sub && <p>{sub}</p>}</div></div>;
 }
@@ -66,13 +53,12 @@ export function Login({ s }: ScreenProps) {
   const [retrying, setRetrying] = useState(false);
   const [caps, setCaps] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  const insecure = insecureOrigin(s);
   // The live website knows no machine until it is signed in, so it names the page's own address.
   const master = s.machines.find((m) => m.role === 'master') || s.machines[0];
   // A signed-out page knows no machine. It names the server it is connected to.
   const address = live.on ? (master ? master.address : location.host) : s.server.label;
   const down = status === 'unavailable';
-  const blocked = insecure || down;
+  const blocked = down;
   // A server with real agents keeps the outcome controls and its statements, without the inherited instructions.
   const plain = !!s.server.agentMode;
   // A screen drawn inside a frame is a picture: taking the focus there would scroll the page around it.
@@ -101,27 +87,19 @@ export function Login({ s }: ScreenProps) {
           {live.on && (" " + t('auth.login.sign_in_and_try_logging_out'))}
         </span>
       </div>}
-      {status === 'expired' && !insecure && <div class="callout info" role="status">
+      {status === 'expired' && <div class="callout info" role="status">
         <Icon name="clock" size={14} />
         <span>
           {t('auth.login.you_were_signed_out_because_the')}
           {!plain && (" " + t('auth.login.sign_in_again_and_you_return'))}
         </span>
       </div>}
-      {down && !insecure && <div class="callout error" role="alert">
+      {down && <div class="callout error" role="alert">
         <Icon name="wifi-off" size={14} />
         <span class="grow">
           <b>{t('auth.login.the_service_is_not_answering')}</b>
           {<>{" "}{t('auth.login.this_page_could_not_reach_address', { address: <span class="mono">{address}</span> })}</>}
           {!plain && <>{<>{" "}{t('auth.login.start_the_service_again_with_code', { code: <span class="mono">lgtm serve --detach</span> })}</>}</>}
-        </span>
-      </div>}
-      {insecure && <div class="callout warn" role="alert">
-        <Icon name="shield-alert" size={14} />
-        <span>
-          <b>{t('auth.login.this_page_is_not_on_a')}</b>
-          {(" " + t('auth.login.lgtm_studio_accepts_the_password_only'))}
-          {!plain && <>{<>{" "}{t('auth.login.open_the_https_address_or_forward', { code: <span class="mono">127.0.0.1</span> })}</>}</>}
         </span>
       </div>}
       <form class="auth-form" onSubmit={submit} novalidate>
@@ -147,10 +125,10 @@ export function Login({ s }: ScreenProps) {
       </form>
       <div class="auth-foot">
         <span class="auth-conn">
-          <i class={cx('dot', down ? 'failed' : insecure ? 'waiting' : 'working')} />
-          {down ? t('auth.login.service_unreachable') : insecure ? t('auth.login.sign_in_is_blocked_on_this') : t('auth.login.service_reachable')}
+          <i class={cx('dot', down ? 'failed' : 'working')} />
+          {down ? t('auth.login.service_unreachable') : t('auth.login.service_reachable')}
         </span>
-        {live.on || s.server.fixed ? <span class="mono">{insecure ? location.host : address}</span>
+        {live.on || s.server.fixed ? <span class="mono">{address}</span>
           : <button type="button" class="link mono" aria-label={t('auth.login.change_the_server_it_is_address', { address })} data-tip={t('auth.login.change_server')} onClick={changeServer}>{address}</button>}
       </div>
     </div>

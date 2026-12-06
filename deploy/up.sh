@@ -31,6 +31,12 @@ website_start_admin() {
     compose exec -T server /usr/local/bin/lgtm-server website-admin "$@" <"$LGTM_WEBSITE_ADMIN_FILE"
 }
 
+# local_binding prints a published binding as this computer reaches it: a port published on every
+# address (LGTM_WEB_ADDRESS=0.0.0.0) answers on 127.0.0.1.
+local_binding() {
+    printf '%s' "${1/#0.0.0.0:/127.0.0.1:}"
+}
+
 start_website_relay() {
     local port=$1
     LGTM_WEBSITE_PUBLISHED_PORT=$port compose --profile website-port \
@@ -65,7 +71,7 @@ reconcile_website_mapping() {
     fi
 
     if [[ $port == "$original" ]] || { start_website_relay "$port" &&
-        [[ $(compose --profile website-port port website-port 8080) == "127.0.0.1:$port" ]]; }; then
+        [[ $(local_binding "$(compose --profile website-port port website-port 8080)") == "127.0.0.1:$port" ]]; }; then
         status=$(curl --noproxy '*' --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' \
             "http://127.0.0.1:$port/healthz") || status=''
         if [[ $status == 204 ]]; then
@@ -183,7 +189,7 @@ preflight() {
         # Compose resolves the port defaults, settings files and shell overrides.
         web_settings=$(compose --profile website-port config --format json | jq -r '
             .services.web as $web
-            | ($web.ports // [] | map(select(.host_ip == "127.0.0.1"))) as $ports
+            | ($web.ports // [] | map(select(.host_ip == "127.0.0.1" or .host_ip == "0.0.0.0"))) as $ports
             | ([$ports[] | select(.target == 8080) | .published][0]) as $plain
             | [
                 ($plain != null and any($ports[]; .target == 8443 and .published == $plain)),
@@ -349,13 +355,13 @@ copy_web_root() {
 }
 
 find_address() {
-    address=$(compose port web 8080) &&
-        https_address=$(compose port web 8443) &&
+    address=$(local_binding "$(compose port web 8080)") &&
+        https_address=$(local_binding "$(compose port web 8443)") &&
         [[ -n $address && -n $https_address ]] || return 1
     if [[ -n $website_published_port ]]; then
         local relay
         relay=$(compose --profile website-port port website-port 8080 2>/dev/null) &&
-            [[ -n $relay ]] && address=$relay
+            [[ -n $relay ]] && address=$(local_binding "$relay")
     fi
     [[ -n $address && -n $https_address ]]
 }

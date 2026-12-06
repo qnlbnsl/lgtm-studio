@@ -858,15 +858,15 @@ type JoinToken struct {
 	TokenId string `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
 	// 32 random bytes. The server stores only a verifier of them.
 	Secret []byte `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`
-	// The address at which the server answers this package, such as "https://lgtm.example.net" or
-	// "http://127.0.0.1:8787": a scheme, a host and an optional port, with no path. The scheme is
-	// https, or http for a loopback address only.
+	// The address at which the server answers this package, such as "http://studio.example.net:8787"
+	// or "https://proxy.example.net/lgtm": a scheme, a host, an optional port and an optional path
+	// prefix under which a proxy serves the server. The scheme is http, for any host, or https.
 	Address string `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
 	// SHA-256 of the server's Ed25519 public key.
 	ServerKeySha256 []byte `protobuf:"bytes,4,opt,name=server_key_sha256,json=serverKeySha256,proto3" json:"server_key_sha256,omitempty"`
-	// SHA-256 of the SubjectPublicKeyInfo of the certificate that the server presents at an https
-	// address. Every https token carries it. A token for a loopback address over plain HTTP/2 has
-	// none.
+	// SHA-256 of the SubjectPublicKeyInfo of the certificate that the stack's own proxy presents at
+	// an https address. A token for the owner's proxy, whose certificate the machine's system trusts,
+	// has none, and neither has a token for plain HTTP/2.
 	CertificateKeySha256 []byte `protobuf:"bytes,5,opt,name=certificate_key_sha256,json=certificateKeySha256,proto3" json:"certificate_key_sha256,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache

@@ -613,6 +613,8 @@ main() {
             fail 'docker compose could not read the stack; check that this user may run docker.'
         published=${published%.}
         published=${published%$'\n'}
+        # A port published on every address (LGTM_WEB_ADDRESS=0.0.0.0) answers on 127.0.0.1 too.
+        published=${published/#0.0.0.0:/127.0.0.1:}
         port=${published#127.0.0.1:}
         if [[ $published != 127.0.0.1:* || ! $port =~ ^[0-9]{1,5}$ ]] ||
             (( 10#$port < 1 || 10#$port > 65535 )); then

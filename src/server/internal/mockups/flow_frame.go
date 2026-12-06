@@ -45,7 +45,7 @@ func (s *Service) OpenDesignFlowFrame(ctx context.Context, req *connect.Request[
 	handler := display.CommitPage(msg.GetPath(), func(ctx context.Context, name string) ([]byte, error) {
 		return s.readCommitted(ctx, design.place, design.record.GetCommit(), name)
 	})
-	frame, err := s.openFrame(ctx, t, handler)
+	frame, err := s.openFrame(ctx, t, handler, true)
 	if err != nil {
 		return nil, err
 	}
