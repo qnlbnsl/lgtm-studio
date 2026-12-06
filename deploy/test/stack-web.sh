@@ -185,6 +185,20 @@ web_publishes_on_loopback_only() {
     done
 }
 
+# LGTM_WEB_ADDRESS=0.0.0.0 publishes the plain and HTTPS website ports, the plain display ports
+# and the moved website listener on every address of the network, and keeps the HTTPS display
+# ports on loopback.
+web_address_publishes_on_the_network() {
+    printf 'LGTM_WEB_ADDRESS=0.0.0.0\n' >"$COMPOSE_ENV_FILES"
+    config | jq -e '
+        def published($from; $to): [.ports[] | select(.target >= $from and .target <= $to) | .host_ip] | unique;
+        (.services.web | published(8080; 8080) == ["0.0.0.0"] and published(8443; 8443) == ["0.0.0.0"]
+            and published(8810; 8829) == ["0.0.0.0"] and published(8790; 8809) == ["127.0.0.1"]
+            and ([.ports[] | select(.target >= 8810 and .target <= 8829)] | length) == 20)
+        and (.services["website-port"].ports | map(.host_ip) == ["0.0.0.0"])
+    ' >/dev/null
+}
+
 server_has_no_route_out() {
     config | jq -e '
         ((.services.server.networks // {}) | keys) == ["app", "data", "vault"]
@@ -359,25 +373,29 @@ images_are_built_from_the_pinned_files() {
     done
 }
 
-# The example lists the password, both ports, the display range and the public origin, each once and
-# under its own comment. The comment of LGTM_WEB_PORT calls it the plain port, and the comment of
-# LGTM_WEB_HTTPS_PORT names HTTPS.
+# The example lists the password, the publishing address, both ports, the display range, the plain
+# display range and the public origin, each once and under its own comment. The comment of
+# LGTM_WEB_PORT calls it the plain port, the comment of LGTM_WEB_HTTPS_PORT names HTTPS, and the
+# comment of LGTM_WEB_ADDRESS names both of its values.
 example_settings_list_every_setting() {
     awk '
         /^[[:space:]]*$/ { comment = ""; next }
         /^[[:space:]]*#[[:space:]]*[^[:space:]]/ { comment = comment " " $0; next }
         {
-            if (comment == "" || ($0 != "LGTM_WEB_PASSWORD=" && $0 != "LGTM_WEB_PORT=8787" &&
-                $0 != "LGTM_WEB_HTTPS_PORT=8788" && $0 != "LGTM_DISPLAY_PORTS=8790-8809" &&
+            if (comment == "" || ($0 != "LGTM_WEB_PASSWORD=" && $0 != "LGTM_WEB_ADDRESS=127.0.0.1" &&
+                $0 != "LGTM_WEB_PORT=8787" && $0 != "LGTM_WEB_HTTPS_PORT=8788" &&
+                $0 != "LGTM_DISPLAY_PORTS=8790-8809" && $0 != "LGTM_DISPLAY_PLAIN_PORTS=8810-8829" &&
                 $0 != "LGTM_WEB_PUBLIC_ORIGIN=")) bad = 1
             count[$0]++
             above[$0] = comment
             comment = ""
         }
         END {
-            exit (bad || count["LGTM_WEB_PASSWORD="] != 1 || count["LGTM_WEB_PORT=8787"] != 1 ||
+            exit (bad || count["LGTM_WEB_PASSWORD="] != 1 || count["LGTM_WEB_ADDRESS=127.0.0.1"] != 1 ||
+                count["LGTM_WEB_PORT=8787"] != 1 ||
                 count["LGTM_WEB_HTTPS_PORT=8788"] != 1 || count["LGTM_DISPLAY_PORTS=8790-8809"] != 1 ||
-                count["LGTM_WEB_PUBLIC_ORIGIN="] != 1 ||
+                count["LGTM_DISPLAY_PLAIN_PORTS=8810-8829"] != 1 || count["LGTM_WEB_PUBLIC_ORIGIN="] != 1 ||
+                above["LGTM_WEB_ADDRESS=127.0.0.1"] !~ /127\.0\.0\.1/ || above["LGTM_WEB_ADDRESS=127.0.0.1"] !~ /0\.0\.0\.0/ ||
                 tolower(above["LGTM_WEB_PORT=8787"]) !~ /(^|[^a-z])plain([^a-z]|$)/ ||
                 above["LGTM_WEB_HTTPS_PORT=8788"] !~ /HTTPS/)
         }
@@ -386,7 +404,7 @@ example_settings_list_every_setting() {
 
 # The tests change only their fixture settings, and restore them between assertions.
 cp -- "$COMPOSE_ENV_FILES" "$web_folder/original.env" || exit 1
-for assertion in web_publishes_on_loopback_only server_has_no_route_out server_settings_are_named \
+for assertion in web_publishes_on_loopback_only web_address_publishes_on_the_network server_has_no_route_out server_settings_are_named \
     password_follows_the_checks services_are_unprivileged server_mounts_are_read_only \
     web_keeps_its_authority_in_the_state server_waits_for_database_and_vault images_are_built_from_the_pinned_files example_settings_list_every_setting; do
     cp -- "$web_folder/original.env" "$COMPOSE_ENV_FILES" || exit 1
