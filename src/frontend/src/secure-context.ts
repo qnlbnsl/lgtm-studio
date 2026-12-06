@@ -84,5 +84,5 @@ export function copyText(text: string): Promise<void> {
   try { copied = document.execCommand('copy'); } catch { copied = false; }
   field.remove();
   focused?.focus?.();
-  return copied ? Promise.resolve() : Promise.reject(new Error('copy refused'));
+  return copied ? Promise.resolve() : Promise.reject(new Error('copy_refused'));
 }
