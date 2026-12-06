@@ -118,7 +118,9 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const tabLinks = <Tabs tabs={repoTabs} current={tab} base={`/r/${r.id}/`} />;
 
   if (s.server.repositoryMode) {
-    if (!r.folderRecords?.length) return s.server.agentMode && repoTracking(r).tracked ? <RepoSetup s={s} repo={r} /> : <div class="view-body"><NotConnected what="This page" /></div>;
+    const folders = r.folderRecords ?? [];
+    const { tracked } = repoTracking(r);
+    if (!folders.length && tracked) return s.server.agentMode ? <RepoSetup s={s} repo={r} /> : <div class="view-body"><NotConnected what="This page" /></div>;
     if (!isWatchedRepositoryPage(route.parts, child)) return <div class="view-body"><div class="page">
       <Empty title={t('repo.repo_view.this_page_does_not_exist')}><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></Empty>
     </div></div>;
@@ -129,7 +131,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
     const withTerm = (view: ComponentChildren) => serverTerm ? <div class="with-term"><div class="wt-view fill">{view}</div><ServerTerminalPanel s={s} place={{ repositoryId: r.id }} /></div> : view;
     const unavailable = terminal && terminalsOffered() ? <RepoCenter s={s} repo={r} /> : <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
     const settingsBody = tab === 'settings' ? <div class="wf" data-main>
-      {agentFiles && <>
+      {agentFiles && folders.length > 0 && <>
         <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
           <a class="wf-tab" aria-current="page" href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>
         </nav>
@@ -139,14 +141,20 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
         <div class="row">
           <span class="grow" />
           <button type="button" class="btn danger"
-            onClick={() => act.openDialog({ type: 'remove-repository', repositoryId: r.id, name: r.name, tracked: repoTracking(r).tracked })}>
+            onClick={() => act.openDialog({ type: 'remove-repository', repositoryId: r.id, name: r.name, tracked })}>
             <Icon name="trash-2" size={13} />{t('repo.remove.action')}
           </button>
         </div>
       </div>
     </div> : null;
+    if (!folders.length) return <div class="workspace"><div class="view">
+      <nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
+        <Tabs tabs={repoTabs.filter(({ id }) => id === 'settings')} current={tab} base={`/r/${r.id}/`} />
+      </nav>
+      <div class="view-body">{settingsBody ?? unavailable}</div>
+    </div></div>;
     // Actions lists workflows from the same first main checkout as the server.
-    const actionFolder = r.folderRecords.reduce((first, folder) => folder.id < first.id ? folder : first);
+    const actionFolder = folders.reduce((first, folder) => folder.id < first.id ? folder : first);
     // Files and Git show the main checkout when the server answers them.
     const code = terminal ? null : tab === 'actions' && actionsTab ? <ServerActionsTab s={s} route={route} place={{ repositoryId: r.id }} folderId={actionFolder.id} />
       : tab === 'tests' && testsTab ? <RepoTests s={s} repo={r} route={route} /> : tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ repositoryId: r.id }} base={`/r/${r.id}`} name={r.name} route={route} />

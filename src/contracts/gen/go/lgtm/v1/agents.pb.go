@@ -1276,8 +1276,10 @@ type Agent struct {
 	// The server time at which the terminal began to wait at the dialog. Present exactly when
 	// terminal_dialog is present.
 	TerminalDialogSince *timestamppb.Timestamp `protobuf:"bytes,37,opt,name=terminal_dialog_since,json=terminalDialogSince,proto3" json:"terminal_dialog_since,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// True when the idle agent has messages held in its current start's queue for usage.
+	HasUsageHeldMessages bool `protobuf:"varint,38,opt,name=has_usage_held_messages,json=hasUsageHeldMessages,proto3" json:"has_usage_held_messages,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -1553,6 +1555,13 @@ func (x *Agent) GetTerminalDialogSince() *timestamppb.Timestamp {
 		return x.TerminalDialogSince
 	}
 	return nil
+}
+
+func (x *Agent) GetHasUsageHeldMessages() bool {
+	if x != nil {
+		return x.HasUsageHeldMessages
+	}
+	return false
 }
 
 // ContextUse is the latest reading of how much of the context window a conversation uses.
@@ -3151,7 +3160,9 @@ type SendMessageRequest struct {
 	// text may be blank. Stage 2, part 8.
 	AttachmentIds []string `protobuf:"bytes,4,rep,name=attachment_ids,json=attachmentIds,proto3" json:"attachment_ids,omitempty"`
 	// True to cancel the running turn and send the message as the first message of a new turn, by
-	// rules 53 to 56 of part 7. On an idle agent it is an ordinary send. On a working agent the
+	// rules 53 to 56 of part 7. While messages wait for usage, Send now messages go first in
+	// arrival order after the hold ends. Otherwise, on an idle agent it is an ordinary send.
+	// On a working agent the
 	// server stores the message and the owner's cancellation of the running turn in one write, as
 	// CancelReply does, and sends CancelTurn for that turn; the message is never steered into the
 	// cancelled turn. When the cancelled turn has ended, the message goes as a Prompt before any
@@ -4181,7 +4192,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\tAgentList\x12&\n" +
-	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xad\x0e\n" +
+	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xe4\x0e\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -4224,7 +4235,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x0frun_mode_change\x18\" \x01(\x0e2\x1b.lgtm.v1.RunModeChangeStateR\rrunModeChange\x126\n" +
 	"\x15run_mode_change_cause\x18# \x01(\tH\rR\x12runModeChangeCause\x88\x01\x01\x12,\n" +
 	"\x0fterminal_dialog\x18$ \x01(\tH\x0eR\x0eterminalDialog\x88\x01\x01\x12N\n" +
-	"\x15terminal_dialog_since\x18% \x01(\v2\x1a.google.protobuf.TimestampR\x13terminalDialogSinceB\v\n" +
+	"\x15terminal_dialog_since\x18% \x01(\v2\x1a.google.protobuf.TimestampR\x13terminalDialogSince\x125\n" +
+	"\x17has_usage_held_messages\x18& \x01(\bR\x14hasUsageHeldMessagesB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x0e\n" +

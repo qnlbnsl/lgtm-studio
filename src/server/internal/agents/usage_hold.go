@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -138,18 +139,27 @@ func queueUsageMessage(ctx context.Context, tx *store.Tx, lead actionLead, origi
 		return DeliveredMessage{}, errActionMessagesWaiting
 	}
 	var item, revision int64
+	var idle bool
 	if err := tx.QueryRow(ctx, `
-UPDATE agents SET last_item_number = last_item_number + 1, thread_revision = thread_revision + 1
-WHERE id = $1 RETURNING last_item_number, thread_revision`, lead.agentID).Scan(&item, &revision); err != nil {
+UPDATE agents SET last_item_number = last_item_number + 1, thread_revision = thread_revision + 1,
+    state_thread_revision = CASE WHEN state = 'idle' AND active_turn IS NULL THEN thread_revision + 1 ELSE state_thread_revision END
+WHERE id = $1 RETURNING last_item_number, thread_revision, state = 'idle' AND active_turn IS NULL`, lead.agentID).Scan(&item, &revision, &idle); err != nil {
 		return DeliveredMessage{}, err
 	}
 	if err := insertMessageItem(ctx, tx, lead.agentID, *lead.startID, item, item, revision, origin, text); err != nil {
 		return DeliveredMessage{}, err
 	}
-	_, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 INSERT INTO agent_waiting_messages (agent_id, item, start_id, usage_held) VALUES ($1, $2, $3, true)`,
-		lead.agentID, item, *lead.startID)
-	return DeliveredMessage{Turn: uint64(item), Item: uint64(item), waiting: true}, err
+		lead.agentID, item, *lead.startID); err != nil {
+		return DeliveredMessage{}, err
+	}
+	if idle {
+		if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", lead.agentID); err != nil {
+			return DeliveredMessage{}, err
+		}
+	}
+	return DeliveredMessage{Turn: uint64(item), Item: uint64(item), waiting: true}, nil
 }
 
 // usageWaitingAgents holds for an idle agent, aliased a, whose run mode does not change, that the

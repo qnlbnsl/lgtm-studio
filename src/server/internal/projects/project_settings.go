@@ -225,15 +225,8 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 		if living {
 			return nil, errProjectAgentsNotStopped
 		}
-		// Every writer of a merge locks the project's row first, which this transaction holds.
-		var mergeOpen bool
-		if err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT FROM project_merges WHERE project_id = $1
-    AND (state IN ('waiting', 'merging') OR (state = 'refused' AND approved)))`, id).Scan(&mergeOpen); err != nil {
+		if err := requireNoOpenProjectMerges(ctx, tx, []string{id}); err != nil {
 			return nil, err
-		}
-		if mergeOpen {
-			return nil, errProjectMergeOpen
 		}
 		if _, err := tx.Exec(ctx, "UPDATE projects SET archived = true WHERE id = $1", id); err != nil {
 			return nil, err
@@ -246,6 +239,20 @@ SELECT EXISTS (SELECT FROM project_merges WHERE project_id = $1
 	return savedProjectReply(ctx, tx, id, func(project *webv1.Project) proto.Message {
 		return &webv1.ArchiveProjectResponse{Project: project}
 	})
+}
+
+// requireNoOpenProjectMerges checks projects whose rows the caller has already locked.
+func requireNoOpenProjectMerges(ctx context.Context, tx *store.Tx, ids []string) error {
+	var open bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM project_merges WHERE project_id = ANY($1)
+    AND (state IN ('waiting', 'merging') OR (state = 'refused' AND approved)))`, ids).Scan(&open); err != nil {
+		return err
+	}
+	if open {
+		return errProjectMergeOpen
+	}
+	return nil
 }
 
 // savedProjectReply records the project's change and encodes the reply that carries the project.

@@ -52,6 +52,7 @@ message lgtm.v1.Agent
   35 run_mode_change_cause string optional
   36 terminal_dialog string optional
   37 terminal_dialog_since google.protobuf.Timestamp
+  38 has_usage_held_messages bool
   reserved 32-32
   reserved 33-33
   reserved control

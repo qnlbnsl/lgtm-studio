@@ -366,6 +366,13 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: google.protobuf.Timestamp terminal_dialog_since = 37;
    */
   terminalDialogSince?: Timestamp | undefined;
+
+  /**
+   * True when the idle agent has messages held in its current start's queue for usage.
+   *
+   * @generated from field: bool has_usage_held_messages = 38;
+   */
+  hasUsageHeldMessages: boolean;
 };
 
 /**
@@ -1246,7 +1253,9 @@ export declare type SendMessageRequest = Message<"lgtm.v1.SendMessageRequest"> &
 
   /**
    * True to cancel the running turn and send the message as the first message of a new turn, by
-   * rules 53 to 56 of part 7. On an idle agent it is an ordinary send. On a working agent the
+   * rules 53 to 56 of part 7. While messages wait for usage, Send now messages go first in
+   * arrival order after the hold ends. Otherwise, on an idle agent it is an ordinary send.
+   * On a working agent the
    * server stores the message and the owner's cancellation of the running turn in one write, as
    * CancelReply does, and sends CancelTurn for that turn; the message is never steered into the
    * cancelled turn. When the cancelled turn has ended, the message goes as a Prompt before any

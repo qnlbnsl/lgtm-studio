@@ -60,13 +60,27 @@ SELECT EXISTS (SELECT FROM (`+repositoryRemovalMachines+`) AS m WHERE m.machine_
 	switch {
 	case changed:
 		return errLocalRepositoryChanged
-	case !attached:
-		return errTrackNotTracked
 	case agentRunning:
 		return errLocalRepositoryAgentRunning
 	}
 	if refusal, runs := repositoryRunningRefusals[running]; runs {
 		return refusal
+	}
+
+	rows, err = tx.Query(ctx, `SELECT id FROM projects WHERE repository_id = $1 ORDER BY id FOR UPDATE`, id)
+	if err != nil {
+		return err
+	}
+	projectIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if !attached && len(projectIDs) == 0 {
+		return errTrackNotTracked
+	}
+	// Merge requests and approvals take these project locks. Read merge state after locking.
+	if err := requireNoOpenProjectMerges(ctx, tx, projectIDs); err != nil {
+		return err
 	}
 
 	if _, err := tx.Exec(ctx, `

@@ -210,10 +210,12 @@ SELECT id FROM projects WHERE repository_id = $1 AND kind = 'repository' AND NOT
 }
 
 func (s *Service) untrackRepository(ctx context.Context, tx *store.Tx, id string) error {
-	var tracked, attached bool
+	var tracked, attachedOrHasProjects bool
 	err := tx.QueryRow(ctx, `
-SELECT tracked, EXISTS (SELECT FROM repository_folders WHERE repository_id = $1)
-FROM repositories WHERE id = $1 AND NOT removed`, id).Scan(&tracked, &attached)
+SELECT tracked,
+       EXISTS (SELECT FROM repository_folders WHERE repository_id = $1)
+       OR EXISTS (SELECT FROM projects WHERE repository_id = $1)
+FROM repositories WHERE id = $1 AND NOT removed`, id).Scan(&tracked, &attachedOrHasProjects)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errTrackRepositoryMissing
 	}
@@ -221,7 +223,7 @@ FROM repositories WHERE id = $1 AND NOT removed`, id).Scan(&tracked, &attached)
 		return err
 	}
 	if !tracked {
-		if !attached {
+		if !attachedOrHasProjects {
 			return errTrackNotTracked
 		}
 		return s.removeLocalRepository(ctx, tx, id)
@@ -348,7 +350,7 @@ func trackError(err error) error {
 	case errors.Is(err, errTrackNotTracked), errors.Is(err, errTrackHasProject), errors.Is(err, errTrackSettingUp),
 		errors.Is(err, errTrackAgentChanged), errors.Is(err, errTrackPreviewRuns), errors.Is(err, errTrackTerminalOpen),
 		errors.Is(err, errTrackActionRunOpen), errors.Is(err, errTrackTestRunOpen),
-		errors.Is(err, errLocalRepositoryAgentRunning), errors.Is(err, errLocalRepositoryChanged),
+		errors.Is(err, errLocalRepositoryAgentRunning), errors.Is(err, errLocalRepositoryChanged), errors.Is(err, errProjectMergeOpen),
 		errors.Is(err, errRepositoryRootUnusable), errors.Is(err, errProjectHarnessUnsupported),
 		errors.Is(err, errRepositoryNameReserved), errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
