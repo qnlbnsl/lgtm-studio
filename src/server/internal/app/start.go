@@ -511,7 +511,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The Connections part keeps the owner's GitHub accounts, with each token in OpenBao.
 	connectionService, err := connections.NewService(s, client, connections.Options{
 		APIBase: seams.GitHubAPI, WebBase: seams.GitHubWeb, Now: seams.GitHubNow,
-		PublicAddress: cfg.PublicURL, NotifyPushFailure: notify.RecordGitHubPushFailure,
+		PublicAddress: cfg.PublicURL, PageOrigin: api.PlainPageOrigin, NotifyPushFailure: notify.RecordGitHubPushFailure,
 	})
 	if err != nil {
 		return nil, []string{err.Error()}
