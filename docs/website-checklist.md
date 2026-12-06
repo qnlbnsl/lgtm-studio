@@ -382,7 +382,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Sprint. When: The move from the sprint's page is real since 2026-12-01 (commit 9ee234a0). The override of an unmet gate is real on Status → Overview since 2026-12-01 (commit 690f8925, item s1-loop-B-W2). The sprint's page lists the gate of each next move, and asks before it overrides an unmet gate, since 2026-12-02 (issue 1881, item s1-fix-1881). The design of part 3 stops no team on a move of a sprint, so the Go server has no team shutdown to confirm.
 - [x] Read the sprint plan and jump from a task to its part of the plan.
       Where: Sprint → Plan, Tasks. When: The plan, as text or as its path, and each task's section of the plan by name are real since 2026-12-01 (commit 9ee234a0). A task opens the part of the plan whose Markdown heading names its section since 2026-12-02 (issue 1881, item s1-fix-1881). A plan without such a heading, or a plan that is only a path, has no part to open.
-- [x] See task status, assignment, and points.
+- [x] See task status, assignment, and size.
       Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
 - [x] Add a task to an open sprint.
       Where: Sprint → Tasks. When: After the move: teams, tasks and the build loop. Real since 2026-12-01 (commit 9ee234a0, item s1-loop-A-W1).
