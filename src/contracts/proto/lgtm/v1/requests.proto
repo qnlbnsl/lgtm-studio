@@ -15,7 +15,7 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // shows as a question, with the recommendation, rationale, references, task, sprint, statement
 // and grant that the agent gave.
 // The session rules of AgentService apply to every call, and its rules of Lgtm-Request-Key apply
-// to AnswerRequest and SetPermissionSettings.
+// to AnswerRequest, SetPermissionSettings and RemoveRule.
 //
 // The server judges a permission request by the agent's effective level: the lowest of the
 // agent's level, a lowered level that waits to be applied, and, for a worker, the same two of its
@@ -42,6 +42,14 @@ service RequestService {
 
   // SetPermissionSettings requires Lgtm-Request-Key. It replaces the permission settings.
   rpc SetPermissionSettings(SetPermissionSettingsRequest) returns (SetPermissionSettingsResponse);
+
+  // WatchRules sends the active standing rules of one project, then each change.
+  rpc WatchRules(WatchRulesRequest) returns (stream WatchRulesResponse);
+
+  // RemoveRule requires Lgtm-Request-Key. It withdraws a single rule of the project.
+  // A rule already absent from the project leaves the project as it is.
+  // Requests that the rule already answered retain their answers.
+  rpc RemoveRule(RemoveRuleRequest) returns (RemoveRuleResponse);
 }
 
 // WatchRequestsRequest asks for the requests and their changes.
@@ -189,6 +197,8 @@ message RequestAnswer {
     // True when the owner accepted the recommendation or the grant. Stage 2, part 9, sprint I.
     bool accepted = 5;
   }
+  // True when the owner answered in the program's terminal dialog.
+  bool in_terminal = 6;
 }
 
 // RequestAnswerer is who answered a request.
@@ -247,6 +257,44 @@ message PermissionRule {
   // The request whose answer made the rule.
   string from_request_id = 6;
 }
+
+// WatchRulesRequest identifies the project whose rules to follow.
+message WatchRulesRequest {
+  // The identifier of the project.
+  string project_id = 1;
+}
+
+// WatchRulesResponse carries a snapshot or a change to the project's rules.
+message WatchRulesResponse {
+  // The snapshot or the change. Exactly one is present.
+  oneof change {
+    // The first message replaces the project's collection.
+    PermissionRuleList all = 1;
+    // A complete standing rule that was made.
+    PermissionRule saved = 2;
+    // The identifier of a withdrawn rule.
+    string removed_id = 3;
+  }
+  // The position of this response in the server's change feed.
+  FeedPosition position = 4;
+}
+
+// PermissionRuleList holds the active rules in the order they were made.
+message PermissionRuleList {
+  // The active standing rules of the project.
+  repeated PermissionRule rules = 1;
+}
+
+// RemoveRuleRequest withdraws one rule from one project.
+message RemoveRuleRequest {
+  // The identifier of the project.
+  string project_id = 1;
+  // The identifier of the rule.
+  string rule_id = 2;
+}
+
+// RemoveRuleResponse confirms that the rule is absent from the project.
+message RemoveRuleResponse {}
 
 // AnswerRequestRequest answers one open request.
 message AnswerRequestRequest {

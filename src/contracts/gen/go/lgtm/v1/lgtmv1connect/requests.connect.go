@@ -48,6 +48,12 @@ const (
 	// RequestServiceSetPermissionSettingsProcedure is the fully-qualified name of the RequestService's
 	// SetPermissionSettings RPC.
 	RequestServiceSetPermissionSettingsProcedure = "/lgtm.v1.RequestService/SetPermissionSettings"
+	// RequestServiceWatchRulesProcedure is the fully-qualified name of the RequestService's WatchRules
+	// RPC.
+	RequestServiceWatchRulesProcedure = "/lgtm.v1.RequestService/WatchRules"
+	// RequestServiceRemoveRuleProcedure is the fully-qualified name of the RequestService's RemoveRule
+	// RPC.
+	RequestServiceRemoveRuleProcedure = "/lgtm.v1.RequestService/RemoveRule"
 )
 
 // RequestServiceClient is a client for the lgtm.v1.RequestService service.
@@ -67,6 +73,12 @@ type RequestServiceClient interface {
 	WatchPermissionSettings(context.Context, *connect.Request[v1.WatchPermissionSettingsRequest]) (*connect.ServerStreamForClient[v1.WatchPermissionSettingsResponse], error)
 	// SetPermissionSettings requires Lgtm-Request-Key. It replaces the permission settings.
 	SetPermissionSettings(context.Context, *connect.Request[v1.SetPermissionSettingsRequest]) (*connect.Response[v1.SetPermissionSettingsResponse], error)
+	// WatchRules sends the active standing rules of one project, then each change.
+	WatchRules(context.Context, *connect.Request[v1.WatchRulesRequest]) (*connect.ServerStreamForClient[v1.WatchRulesResponse], error)
+	// RemoveRule requires Lgtm-Request-Key. It withdraws a single rule of the project.
+	// A rule already absent from the project leaves the project as it is.
+	// Requests that the rule already answered retain their answers.
+	RemoveRule(context.Context, *connect.Request[v1.RemoveRuleRequest]) (*connect.Response[v1.RemoveRuleResponse], error)
 }
 
 // NewRequestServiceClient constructs a client for the lgtm.v1.RequestService service. By default,
@@ -104,6 +116,18 @@ func NewRequestServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(requestServiceMethods.ByName("SetPermissionSettings")),
 			connect.WithClientOptions(opts...),
 		),
+		watchRules: connect.NewClient[v1.WatchRulesRequest, v1.WatchRulesResponse](
+			httpClient,
+			baseURL+RequestServiceWatchRulesProcedure,
+			connect.WithSchema(requestServiceMethods.ByName("WatchRules")),
+			connect.WithClientOptions(opts...),
+		),
+		removeRule: connect.NewClient[v1.RemoveRuleRequest, v1.RemoveRuleResponse](
+			httpClient,
+			baseURL+RequestServiceRemoveRuleProcedure,
+			connect.WithSchema(requestServiceMethods.ByName("RemoveRule")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -113,6 +137,8 @@ type requestServiceClient struct {
 	answerRequest           *connect.Client[v1.AnswerRequestRequest, v1.AnswerRequestResponse]
 	watchPermissionSettings *connect.Client[v1.WatchPermissionSettingsRequest, v1.WatchPermissionSettingsResponse]
 	setPermissionSettings   *connect.Client[v1.SetPermissionSettingsRequest, v1.SetPermissionSettingsResponse]
+	watchRules              *connect.Client[v1.WatchRulesRequest, v1.WatchRulesResponse]
+	removeRule              *connect.Client[v1.RemoveRuleRequest, v1.RemoveRuleResponse]
 }
 
 // WatchRequests calls lgtm.v1.RequestService.WatchRequests.
@@ -135,6 +161,16 @@ func (c *requestServiceClient) SetPermissionSettings(ctx context.Context, req *c
 	return c.setPermissionSettings.CallUnary(ctx, req)
 }
 
+// WatchRules calls lgtm.v1.RequestService.WatchRules.
+func (c *requestServiceClient) WatchRules(ctx context.Context, req *connect.Request[v1.WatchRulesRequest]) (*connect.ServerStreamForClient[v1.WatchRulesResponse], error) {
+	return c.watchRules.CallServerStream(ctx, req)
+}
+
+// RemoveRule calls lgtm.v1.RequestService.RemoveRule.
+func (c *requestServiceClient) RemoveRule(ctx context.Context, req *connect.Request[v1.RemoveRuleRequest]) (*connect.Response[v1.RemoveRuleResponse], error) {
+	return c.removeRule.CallUnary(ctx, req)
+}
+
 // RequestServiceHandler is an implementation of the lgtm.v1.RequestService service.
 type RequestServiceHandler interface {
 	// WatchRequests sends every open request and the newest 500 closed ones, then each change.
@@ -152,6 +188,12 @@ type RequestServiceHandler interface {
 	WatchPermissionSettings(context.Context, *connect.Request[v1.WatchPermissionSettingsRequest], *connect.ServerStream[v1.WatchPermissionSettingsResponse]) error
 	// SetPermissionSettings requires Lgtm-Request-Key. It replaces the permission settings.
 	SetPermissionSettings(context.Context, *connect.Request[v1.SetPermissionSettingsRequest]) (*connect.Response[v1.SetPermissionSettingsResponse], error)
+	// WatchRules sends the active standing rules of one project, then each change.
+	WatchRules(context.Context, *connect.Request[v1.WatchRulesRequest], *connect.ServerStream[v1.WatchRulesResponse]) error
+	// RemoveRule requires Lgtm-Request-Key. It withdraws a single rule of the project.
+	// A rule already absent from the project leaves the project as it is.
+	// Requests that the rule already answered retain their answers.
+	RemoveRule(context.Context, *connect.Request[v1.RemoveRuleRequest]) (*connect.Response[v1.RemoveRuleResponse], error)
 }
 
 // NewRequestServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -185,6 +227,18 @@ func NewRequestServiceHandler(svc RequestServiceHandler, opts ...connect.Handler
 		connect.WithSchema(requestServiceMethods.ByName("SetPermissionSettings")),
 		connect.WithHandlerOptions(opts...),
 	)
+	requestServiceWatchRulesHandler := connect.NewServerStreamHandler(
+		RequestServiceWatchRulesProcedure,
+		svc.WatchRules,
+		connect.WithSchema(requestServiceMethods.ByName("WatchRules")),
+		connect.WithHandlerOptions(opts...),
+	)
+	requestServiceRemoveRuleHandler := connect.NewUnaryHandler(
+		RequestServiceRemoveRuleProcedure,
+		svc.RemoveRule,
+		connect.WithSchema(requestServiceMethods.ByName("RemoveRule")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.RequestService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RequestServiceWatchRequestsProcedure:
@@ -195,6 +249,10 @@ func NewRequestServiceHandler(svc RequestServiceHandler, opts ...connect.Handler
 			requestServiceWatchPermissionSettingsHandler.ServeHTTP(w, r)
 		case RequestServiceSetPermissionSettingsProcedure:
 			requestServiceSetPermissionSettingsHandler.ServeHTTP(w, r)
+		case RequestServiceWatchRulesProcedure:
+			requestServiceWatchRulesHandler.ServeHTTP(w, r)
+		case RequestServiceRemoveRuleProcedure:
+			requestServiceRemoveRuleHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -218,4 +276,12 @@ func (UnimplementedRequestServiceHandler) WatchPermissionSettings(context.Contex
 
 func (UnimplementedRequestServiceHandler) SetPermissionSettings(context.Context, *connect.Request[v1.SetPermissionSettingsRequest]) (*connect.Response[v1.SetPermissionSettingsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RequestService.SetPermissionSettings is not implemented"))
+}
+
+func (UnimplementedRequestServiceHandler) WatchRules(context.Context, *connect.Request[v1.WatchRulesRequest], *connect.ServerStream[v1.WatchRulesResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RequestService.WatchRules is not implemented"))
+}
+
+func (UnimplementedRequestServiceHandler) RemoveRule(context.Context, *connect.Request[v1.RemoveRuleRequest]) (*connect.Response[v1.RemoveRuleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RequestService.RemoveRule is not implemented"))
 }

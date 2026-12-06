@@ -60,7 +60,9 @@ func (s *Service) ApplyRequestClosed(ctx context.Context, tx *store.Tx, machineI
 		return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), outcome, condition, args...)
 	}
 	answer, err := proto.Marshal(&webv1.RequestAnswer{
-		By: webv1.RequestAnswerer_REQUEST_ANSWERER_OWNER, Answer: &webv1.RequestAnswer_Decision{Decision: decision},
+		By:         webv1.RequestAnswerer_REQUEST_ANSWERER_OWNER,
+		Answer:     &webv1.RequestAnswer_Decision{Decision: decision},
+		InTerminal: true,
 	})
 	if err != nil {
 		return err

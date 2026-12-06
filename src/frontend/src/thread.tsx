@@ -699,6 +699,10 @@ export const requestActionWord = (r: ServerRequest): string => (r.action && ACTI
 
 /** The sentence that says how a closed request ended. Empty while it is open. */
 export function requestOutcomeText(r: ServerRequest): string {
+  if (r.record.answer?.inTerminal) {
+    if (r.outcome === 'allowed') return tx('permissions.outcome.allowed_in_terminal');
+    if (r.outcome === 'denied') return tx('permissions.outcome.denied_in_terminal');
+  }
   const by = answeredBy(r.record);
   switch (r.outcome) {
     case 'allowed': return by === 'lead' ? tx('permissions.outcome.allowed_by_lead') : tx('permissions.outcome.allowed');

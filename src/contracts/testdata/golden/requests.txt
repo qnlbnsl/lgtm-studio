@@ -2,6 +2,8 @@ rpc lgtm.v1.RequestService.WatchRequests lgtm.v1.WatchRequestsRequest stream lgt
 rpc lgtm.v1.RequestService.AnswerRequest lgtm.v1.AnswerRequestRequest lgtm.v1.AnswerRequestResponse
 rpc lgtm.v1.RequestService.WatchPermissionSettings lgtm.v1.WatchPermissionSettingsRequest stream lgtm.v1.WatchPermissionSettingsResponse
 rpc lgtm.v1.RequestService.SetPermissionSettings lgtm.v1.SetPermissionSettingsRequest lgtm.v1.SetPermissionSettingsResponse
+rpc lgtm.v1.RequestService.WatchRules lgtm.v1.WatchRulesRequest stream lgtm.v1.WatchRulesResponse
+rpc lgtm.v1.RequestService.RemoveRule lgtm.v1.RemoveRuleRequest lgtm.v1.RemoveRuleResponse
 message lgtm.v1.WatchRequestsRequest
 message lgtm.v1.WatchRequestsResponse
   1 all lgtm.v1.RequestList oneof=change
@@ -39,6 +41,7 @@ message lgtm.v1.RequestAnswer
   3 choice uint32 oneof=answer
   4 answers lgtm.v1.QuestionAnswers oneof=answer
   5 accepted bool oneof=answer
+  6 in_terminal bool
 message lgtm.v1.RuleOption
   1 id uint32
   2 match lgtm.v1.RuleMatch
@@ -56,6 +59,19 @@ message lgtm.v1.PermissionRule
   4 match lgtm.v1.RuleMatch
   5 created_at google.protobuf.Timestamp
   6 from_request_id string
+message lgtm.v1.WatchRulesRequest
+  1 project_id string
+message lgtm.v1.WatchRulesResponse
+  1 all lgtm.v1.PermissionRuleList oneof=change
+  2 saved lgtm.v1.PermissionRule oneof=change
+  3 removed_id string oneof=change
+  4 position lgtm.v1.FeedPosition
+message lgtm.v1.PermissionRuleList
+  1 rules lgtm.v1.PermissionRule repeated
+message lgtm.v1.RemoveRuleRequest
+  1 project_id string
+  2 rule_id string
+message lgtm.v1.RemoveRuleResponse
 message lgtm.v1.AnswerRequestRequest
   1 request_id string
   2 decision lgtm.v1.RequestDecision oneof=answer

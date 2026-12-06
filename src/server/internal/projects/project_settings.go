@@ -438,6 +438,11 @@ WHERE p.id = $1 FOR KEY SHARE OF r`, msg.ProjectId).Scan(&removed); err != nil {
 	return connect.NewResponse(&response), nil
 }
 
+// SetProjectRuleRemovals installs the Requests part's deletion hook before the server serves.
+func (s *Service) SetProjectRuleRemovals(record func(context.Context, *store.Tx, string) error) {
+	s.projectRuleRemovals = record
+}
+
 // DeleteProject hides an archived work project for good. The project leaves the projects watch
 // through its removed arm. Nothing on a machine is removed, and a deleted project cannot be
 // restored.
@@ -464,7 +469,15 @@ func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[webv1.
 		if err := tx.Record(store.ChangeRef{Topic: "projects", Key: msg.ProjectId, Change: store.Removed}); err != nil {
 			return nil, err
 		}
-		return []byte{}, recordDeletedProjectCollections(ctx, tx, msg.ProjectId)
+		if err := recordDeletedProjectCollections(ctx, tx, msg.ProjectId); err != nil {
+			return nil, err
+		}
+		if s.projectRuleRemovals != nil {
+			if err := s.projectRuleRemovals(ctx, tx, msg.ProjectId); err != nil {
+				return nil, err
+			}
+		}
+		return []byte{}, nil
 	})
 	if err != nil {
 		return nil, projectSettingsError(err)

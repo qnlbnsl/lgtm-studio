@@ -327,6 +327,9 @@ func validAnswers(question *linkv1.QuestionAsked, answers *webv1.QuestionAnswers
 // storeRule stores a rule of the request's project, made from its answer, and returns its
 // identifier. A rule that the project already has is not stored twice.
 func (s *Service) storeRule(ctx context.Context, tx *store.Tx, request stored, r rule) (string, error) {
+	if err := lockRuleChanges(ctx, tx, request.projectID); err != nil {
+		return "", err
+	}
 	id, err := store.NewID()
 	if err != nil {
 		return "", err
@@ -334,10 +337,21 @@ func (s *Service) storeRule(ctx context.Context, tx *store.Tx, request stored, r
 	err = tx.QueryRow(ctx, `
 INSERT INTO permission_rules (id, project_id, allow, action, match_kind, match_text, tool_server, created_at, from_request_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, transaction_timestamp(), $8)
-ON CONFLICT (project_id, allow, action, match_kind, match_text, tool_server)
-DO UPDATE SET project_id = EXCLUDED.project_id
+ON CONFLICT (project_id, allow, action, match_kind, match_text, tool_server) WHERE removed_at IS NULL
+DO NOTHING
 RETURNING id`, id, request.projectID, r.allow, int16(r.action), r.kind, r.text, r.toolServer, request.id).Scan(&id)
-	return id, err
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(ctx, `
+SELECT id FROM permission_rules
+WHERE project_id = $1 AND allow = $2 AND action = $3 AND match_kind = $4
+    AND match_text = $5 AND tool_server = $6 AND removed_at IS NULL`,
+			request.projectID, r.allow, int16(r.action), r.kind, r.text, r.toolServer).Scan(&id)
+		return id, err
+	}
+	if err != nil {
+		return "", err
+	}
+	return id, tx.RecordOnce(store.ChangeRef{Topic: rulesTopic, Scope: request.projectID, Key: id, Change: store.Saved})
 }
 
 // answerOthers answers, with the project's rules, every other open request of the project on the

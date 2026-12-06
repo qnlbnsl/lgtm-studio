@@ -205,7 +205,7 @@ func readOne(ctx context.Context, q machines.Querier, id string) (*webv1.Request
 func loadRules(ctx context.Context, q machines.Querier, projectID string) ([]rule, error) {
 	rows, err := q.Query(ctx, `
 SELECT id, allow, action, match_kind, match_text, tool_server FROM permission_rules
-WHERE project_id = $1 ORDER BY created_at, id`, projectID)
+WHERE project_id = $1 AND `+activeRule+` ORDER BY created_at, id`, projectID)
 	if err != nil {
 		return nil, err
 	}

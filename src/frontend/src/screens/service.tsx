@@ -21,6 +21,8 @@ import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
 import { clientInstallCommand, installCommand, joinCommand } from '../server/client-installer';
 import { PermissionLevel } from '@lgtm/api/agents';
+import { RequestAction, type PermissionRule } from '@lgtm/api/requests';
+import { timestampDate } from '@bufbuild/protobuf/wkt';
 import { RunMode } from '@lgtm/api/harness_settings';
 import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
 import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
@@ -36,6 +38,7 @@ import { LINK_BYTES, repoTracking, setUpRepository, trackRepository, untrackRepo
 import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { MainBranch } from './main-branch';
 import { currentPermissionSettings, permissionLevel, permissionMode, requestsOffered } from '../server/requests';
+import { ruleText } from '../thread';
 import {
   addRepository, addedFolderDialog, defaultFolderMachine, folderFailure, folderIntent, folderMachineRemoved, folderNetwork,
   folderRejected, folderRepositoryMissing, inspectFolder, type FolderIntent,
@@ -4040,9 +4043,70 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
         </ProjectSettingRow>
         <ServerLeadGrants project={p} />
       </div>
+      {scope && requestsOffered() && <ProjectStandingRules key={p.id} scope={scope} projectId={p.id} />}
     </Section>
     <ServerTeams s={s} project={p} />
   </div>;
+}
+
+function ProjectStandingRules({ scope, projectId }: { scope: server.SessionScope; projectId: string }) {
+  const [rules, setRules] = useState<PermissionRule[]>();
+  useEffect(() => {
+    setRules(undefined);
+    const feed = { controller: new AbortController() };
+    void server.followWatch(scope, feed, (signal) => scope.clients.requests.watchRules({ projectId }, { signal }), (_, { change }) => {
+      if (change.case === 'all') setRules(change.value.rules);
+      else if (change.case === 'saved') {
+        const saved = change.value;
+        setRules((current) => [...(current ?? []).filter((rule) => rule.id !== saved.id), saved]);
+      } else if (change.case === 'removedId') {
+        const removed = change.value;
+        setRules((current) => current?.filter((rule) => rule.id !== removed));
+      }
+    });
+    return () => feed.controller.abort();
+  }, [scope, projectId]);
+  return <section aria-labelledby="ps-standing-rules">
+    <div class="section-head">
+      <h3 id="ps-standing-rules">{tx('permissions.settings.standing_rules')}</h3>
+      {rules?.length === 0 && <span class="faint" style="font-size:var(--text-sm)">{tx('service.project_settings.none')}</span>}
+    </div>
+    {!!rules?.length && <div class="table-wrap">
+      <table class="table" aria-labelledby="ps-standing-rules">
+        <thead><tr>
+          <th>{tx('permissions.settings.rule_decision')}</th>
+          <th>{tx('permissions.settings.rule_match')}</th>
+          <th>{tx('permissions.settings.rule_created_at')}</th>
+          <th class="c-act" aria-label={tx('permissions.settings.remove_rule')} />
+        </tr></thead>
+        <tbody>{rules.map((rule) => <ProjectStandingRule key={rule.id} rule={rule} scope={scope} />)}</tbody>
+      </table>
+    </div>}
+  </section>;
+}
+
+function ProjectStandingRule({ rule, scope }: { rule: PermissionRule; scope: server.SessionScope }) {
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    if (busy) return;
+    setBusy(true);
+    const removed = await projectChange(() => scope.clients.requests.removeRule(
+      { projectId: rule.projectId, ruleId: rule.id }, actionOptions(scope, requestKey(), scope.signal),
+    ));
+    if (!removed) setBusy(false);
+  };
+  const match = rule.match?.match;
+  const created = rule.createdAt && timestampDate(rule.createdAt);
+  return <tr>
+    <td>{rule.allow ? tx('permissions.settings.rule_allow') : tx('permissions.settings.rule_deny')}</td>
+    <td class="wrap" style="overflow-wrap:anywhere">
+      {match?.case === 'command' ? <code style="white-space:pre-wrap">{match.value}</code> : ruleText(rule.match)}
+      {match?.case === 'folder' && <div class="muted">{rule.match?.action === RequestAction.READ
+        ? tx('permissions.action.read') : tx('permissions.action.edit')}</div>}
+    </td>
+    <td>{created && <time dateTime={created.toISOString()}>{created.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>}</td>
+    <td class="c-act"><button type="button" class="btn sm" disabled={busy} onClick={() => void remove()}>{tx('permissions.settings.remove_rule')}</button></td>
+  </tr>;
 }
 
 // ---- one project's machine for new agents, its leads' grants and its teams on a server (stage 2, part 9, sprint I) ----

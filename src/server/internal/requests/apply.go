@@ -113,6 +113,12 @@ func (s *Service) answerByRule(ctx context.Context, tx *store.Tx, refresh bool, 
 	if only != nil && !only.matches(subject) {
 		return false, nil
 	}
+	// When only is set, storeRule already holds the exclusive lock for this project.
+	if only == nil {
+		if err := lockRuleAnswers(ctx, tx, request.projectID); err != nil {
+			return false, err
+		}
+	}
 	rules, err := loadRules(ctx, tx, request.projectID)
 	if err != nil {
 		return false, err
