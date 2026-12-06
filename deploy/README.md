@@ -593,8 +593,10 @@ the data folder, and run `deploy/stack-service.sh update`.
 LGTM_WEB_ADDRESS=0.0.0.0
 ```
 
-Then open `http://studio.example.net:8787` from another computer of the
-network, with the host name or the address of the computer of the stack. The
+Then open `http://studio.example.net:8790` from another computer of the
+network, with the host name or the address of the computer of the stack.
+Port 8790 is the everyday stack's website port. If your `stack.env` sets
+another `LGTM_WEB_PORT`, use that number. The
 website answers every host name over plain HTTP. The server accepts a page
 whose origin names the host that the request was sent to, and it sends the
 session cookie without the secure attribute. "Add a machine" on that page

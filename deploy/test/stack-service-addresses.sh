@@ -22,7 +22,7 @@ check() {
 }
 
 # The script's functions under test, without running the script.
-for function in local_binding update_client; do
+for function in local_binding update_client print_addresses; do
     eval "$(sed -n "/^$function() {\$/,/^}\$/p" "$root/deploy/stack-service.sh")"
 done
 fail() { printf '%s\n' "$*" >&2; return 1; }
@@ -30,7 +30,14 @@ name=lgtm-stack
 
 # The stand-ins: Compose publishes the website at $published, and the installer records its run.
 published=''
-stack_compose() { [[ $* == 'port web 8080' && -n $published ]] && printf '%s\n' "$published"; }
+stack_compose() {
+    [[ $1 == port && $2 == web && -n $published ]] || return 1
+    case $3 in
+        8080) printf '%s\n' "$published" ;;
+        8443) printf '%s\n' "${published%:*}:8791" ;;
+        *) return 1 ;;
+    esac
+}
 client_installer() { : >"$work/installed"; }
 
 # A client of this computer, joined at the stack's loopback address as the installer joins it.
@@ -52,9 +59,20 @@ the_network_binding_updates_the_client() { updated 0.0.0.0:8790; }
 another_port_leaves_the_client_out() { ! updated 0.0.0.0:8795 && ! updated 127.0.0.1:8795; }
 no_binding_leaves_the_client_out() { ! updated ''; }
 
+# The printed links of the website open in a browser on this computer.
+the_printed_links_use_loopback_for_the_network_binding() {
+    local out
+    published=0.0.0.0:8790 state=$work/state
+    out=$(print_addresses 2>&1)
+    grep -qx 'the website is at http://127.0.0.1:8790/' <<<"$out" &&
+        grep -qx 'the website over HTTPS is at https://127.0.0.1:8791/' <<<"$out" &&
+        ! grep -q '0\.0\.0\.0' <<<"$out"
+}
+
 check the_loopback_binding_updates_the_client
 check the_network_binding_updates_the_client
 check another_port_leaves_the_client_out
 check no_binding_leaves_the_client_out
+check the_printed_links_use_loopback_for_the_network_binding
 printf '%d passed, %d failed\n' "$passed" "$failed"
 ((failed == 0))

@@ -319,6 +319,8 @@ print_addresses() {
     local address https_address
     if address=$(stack_compose port web 8080 2>/dev/null) &&
         https_address=$(stack_compose port web 8443 2>/dev/null); then
+        address=$(local_binding "$address")
+        https_address=$(local_binding "$https_address")
         printf 'the website over HTTPS is at https://%s/\n' "$https_address"
         printf 'the website root certificate is at %s/web-root.crt\n' "$state"
         printf 'the website is at http://%s/\n' "$address"
