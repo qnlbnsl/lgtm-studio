@@ -107,8 +107,11 @@ SH
         [[ $(grep -c '^LGTM_WEB_ADDRESS=' "$file") == 1 ]]
 )
 
-launcher_flags_write_the_selected_settings_file() (
-    export LGTM_STACK_STATE_DIR=$work/launcher-state COMPOSE_ENV_FILES=$work/launcher.env
+launcher_flags_write_the_selected_stack_env() (
+    local launcher=$work/launcher-deploy/up.sh
+    mkdir -p "$work/launcher-settings" "$work/launcher-deploy" || return 1
+    cp -- "$root/deploy/"{up.sh,web-address.sh} "$work/launcher-deploy/" || return 1
+    export LGTM_STACK_STATE_DIR=$work/launcher-state COMPOSE_ENV_FILES=$work/launcher-settings/stack.env
     export PATH=$work/launcher-bin:$PATH
     mkdir -p "$work/launcher-bin"
     cat >"$work/launcher-bin/docker" <<'SH'
@@ -121,20 +124,70 @@ esac
 SH
     chmod +x "$work/launcher-bin/docker"
     printf 'LGTM_WEB_PASSWORD=fixture\n' >"$COMPOSE_ENV_FILES"
-    ! bash "$root/deploy/up.sh" --lan >"$work/launcher-output" 2>&1 &&
+    ! bash "$launcher" --lan >"$work/launcher-output" 2>&1 &&
         grep -qx 'phase database start' "$work/launcher-output" &&
         grep -qx 'LGTM_WEB_ADDRESS=0.0.0.0' "$COMPOSE_ENV_FILES" &&
-        ! bash "$root/deploy/up.sh" --loopback >"$work/launcher-output" 2>&1 &&
+        ! bash "$launcher" --loopback >"$work/launcher-output" 2>&1 &&
         grep -qx 'LGTM_WEB_ADDRESS=127.0.0.1' "$COMPOSE_ENV_FILES" &&
         grep -qx 'LGTM_WEB_PASSWORD=fixture' "$COMPOSE_ENV_FILES" &&
-        ! LGTM_WEB_ADDRESS=0.0.0.0 bash "$root/deploy/up.sh" >"$work/launcher-output" 2>&1 &&
+        ! LGTM_WEB_ADDRESS=0.0.0.0 bash "$launcher" >"$work/launcher-output" 2>&1 &&
         grep -qx 'LGTM_WEB_ADDRESS=0.0.0.0' "$COMPOSE_ENV_FILES"
 )
+
+standalone_flags_persist_alongside_dotenv() (
+    local checkout=$work/standalone deploy=$work/standalone/deploy
+    mkdir -p "$deploy" || return 1
+    cp -- "$root/deploy/"{up.sh,web-address.sh,compose.yaml} "$deploy/" || return 1
+    cat >"$deploy/stack-prepare.sh" <<'SH'
+#!/usr/bin/env bash
+docker compose -f "$(dirname -- "$0")/compose.yaml" config --format json >"$TEST_MODEL" || exit 1
+exit 47
+SH
+    chmod +x "$deploy/stack-prepare.sh" || return 1
+    printf 'LGTM_WEB_PASSWORD=fixture\nLGTM_WEB_PORT=18787\nLGTM_WEB_ADDRESS=127.0.0.1\n' >"$checkout/original.env"
+    cp -- "$checkout/original.env" "$deploy/.env" || return 1
+    printf 'LGTM_WEB_ADDRESS=127.0.0.1\n' >"$deploy/stack.env"
+
+    launch_on() {
+        local address=$1 status=0
+        shift
+        env -i PATH="$PATH" HOME="$HOME" TMPDIR="$work" TEST_MODEL="$checkout/model.json" \
+            LGTM_STACK_STATE_DIR="$checkout/state" bash "$deploy/up.sh" "$@" \
+            >"$checkout/launcher-output" 2>&1 || status=$?
+        [[ $status == 47 ]] &&
+            jq -e --arg address "$address" '
+                .services.server.environment |
+                .LGTM_WEB_ADDRESS == $address and .LGTM_WEB_PASSWORD == "fixture" and
+                .LGTM_PUBLIC_URL == "http://127.0.0.1:18787"
+            ' "$checkout/model.json" >/dev/null
+    }
+
+    launch_on 0.0.0.0 --lan &&
+        grep -qx 'LGTM_WEB_ADDRESS=0.0.0.0' "$deploy/stack.env" &&
+        launch_on 0.0.0.0 &&
+        launch_on 127.0.0.1 --loopback &&
+        grep -qx 'LGTM_WEB_ADDRESS=127.0.0.1' "$deploy/stack.env" &&
+        launch_on 127.0.0.1 &&
+        cmp -s -- "$checkout/original.env" "$deploy/.env"
+)
+
+compose_model_ignores_shell_settings() {
+    LGTM_WEB_PORT=28787 LGTM_WEB_HTTPS_PORT=28788 LGTM_WEB_ADDRESS=0.0.0.0 \
+        LGTM_WEB_PASSWORD=ambient-password LGTM_WEBSITE_ADMIN_DIGEST=ambient-digest \
+        LGTM_DISPLAY_PLAIN_PORTS=28930-28949 LGTM_WEBSITE_PUBLISHED_PORT=28888 \
+        COMPOSE_PATH_SEPARATOR=';' COMPOSE_DISABLE_ENV_FILE=true \
+        bash "$root/deploy/test/stack-web.sh" --model >"$work/model-output" 2>&1 || {
+            cat "$work/model-output"
+            return 1
+        }
+}
 
 check settings_name_the_publishing_address
 check the_everyday_stack_publishes_each_port_once
 check the_network_option_keeps_each_port_once
 check service_flags_persist_through_later_updates
-check launcher_flags_write_the_selected_settings_file
+check launcher_flags_write_the_selected_stack_env
+check standalone_flags_persist_alongside_dotenv
+check compose_model_ignores_shell_settings
 printf '%d passed, %d failed\n' "$passed" "$failed"
 ((failed == 0))

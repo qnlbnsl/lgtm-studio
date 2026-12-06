@@ -143,8 +143,8 @@ other hosts on the same local network.
 
 ## Settings
 
-The launcher reads `deploy/.env` by default. An exported shell setting takes
-precedence over the value in that file.
+The launcher reads `deploy/.env` by default and applies the saved binding from
+`deploy/stack.env`. An exported shell setting takes precedence over both files.
 
 The launcher always uses `deploy/compose.yaml`. If you set `COMPOSE_FILE` in
 the shell, give it the absolute path of that file. The launcher selects its own
@@ -588,9 +588,9 @@ The stack publishes the website on loopback by default. Pass `--lan` to
 `deploy/stack-service.sh install`, `deploy/stack-service.sh update` or
 `deploy/up.sh`, or set `LGTM_WEB_ADDRESS=0.0.0.0` in the environment or in
 `stack.env`, to publish both website ports and the plain display ports on
-every Internet Protocol version 4 (IPv4) address. The flag saves the address
-in `stack.env` or in the settings file selected by `deploy/up.sh`, and
-`--loopback` saves the loopback address again.
+every Internet Protocol version 4 (IPv4) address. The standalone launcher saves
+the address in `deploy/stack.env`, and the installed service uses `stack.env`
+in its data folder. Use `--loopback` to save the loopback address again.
 
 Open one of the website addresses listed by the launcher from another
 computer on the network, or use the stack computer's host name.

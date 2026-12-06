@@ -9,12 +9,13 @@ web_passed=0 web_failed=0
 model_only=0
 if [[ ${1:-} == --model ]]; then
     model_only=1
+    unset "${!LGTM_@}" "${!COMPOSE_@}" DOCKER_DEFAULT_PLATFORM
     web_folder=$(mktemp -d) || exit 1
     trap 'rm -rf -- "$web_folder"' EXIT
     web_project=lgtm-web-model
     web_password=fixture-password
     export COMPOSE_PROJECT_NAME=$web_project LGTM_IMAGE_TAG=$web_project COMPOSE_FILE=$web_root/deploy/compose.yaml
-    export LGTM_STACK_STATE_DIR=$web_folder/state COMPOSE_ENV_FILES=$web_folder/settings.env
+    export LGTM_STACK_STATE_DIR=$web_folder/state COMPOSE_ENV_FILES=$web_folder/settings.env COMPOSE_PATH_SEPARATOR=:
     : >"$COMPOSE_ENV_FILES"
 else
     web_fixture_create || exit 1

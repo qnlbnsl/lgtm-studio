@@ -110,7 +110,7 @@ umask 077
 usage() {
     printf '%s\n' 'usage: deploy/up.sh [--until vault] [--no-build] [--lan|--loopback]' \
         'The stack listens on loopback by default. Use --lan or LGTM_WEB_ADDRESS=0.0.0.0 to listen on the local network.' \
-        'The flag saves the address in the stack settings. Use --loopback to restore loopback.' >&2
+        'The launcher saves the address in deploy/stack.env or in stack.env in the service data folder. Use --loopback to restore loopback.' >&2
     exit 2
 }
 
@@ -144,9 +144,14 @@ if [[ -n ${COMPOSE_PROFILES:-} ]]; then
     reject_override COMPOSE_PROFILES
 fi
 
+binding_source=$here/stack.env
 settings_source=${COMPOSE_ENV_FILES:-}
 if [[ -n $settings_source ]]; then
     [[ $settings_source != *,* && -f $settings_source ]] || reject_override COMPOSE_ENV_FILES
+    # The installed service selects its own stack.env for all settings.
+    if [[ ${settings_source##*/} == stack.env ]]; then
+        binding_source=$settings_source
+    fi
 else
     case ${COMPOSE_DISABLE_ENV_FILE:-} in
         1|t|T|true|TRUE|True) ;;
@@ -179,23 +184,32 @@ compose() {
     docker compose -f "$here/compose.yaml" "$@"
 }
 
-# The settings can change while the launcher waits for the lock. The launcher
-# and stack-prepare.sh share one private copy until the launcher exits.
-settings_copy() {
-    local override
-    if [[ -n $settings_source ]]; then
-        [[ -f $settings_source ]] || return 1
+# The launcher and stack-prepare.sh share private copies until the launcher exits.
+copy_settings_file() {
+    local source=$1 target=$2 override
+    if [[ -n $source ]]; then
+        [[ -f $source ]] || return 1
         # A file replaced with a pipe after the type check must not block startup.
-        dd if="$settings_source" iflag=nonblock status=none >"$settings/env" 2>/dev/null || return 1
+        dd if="$source" iflag=nonblock status=none >"$target" 2>/dev/null || return 1
     else
-        : >"$settings/env" || return 1
+        : >"$target" || return 1
     fi
     for override in COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROFILES; do
-        if grep -Eq "^[[:blank:]]*(export[[:blank:]]+)?$override[[:blank:]]*([=:]|$)" "$settings/env"; then
+        if grep -Eq "^[[:blank:]]*(export[[:blank:]]+)?$override[[:blank:]]*([=:]|$)" "$target"; then
             reject_override "$override"
         fi
     done
-    export COMPOSE_ENV_FILES=$settings/env COMPOSE_PROFILES=''
+}
+
+settings_copy() {
+    local files=$settings/env
+    copy_settings_file "$settings_source" "$files" || return 1
+    if [[ $binding_source != "$settings_source" && -e $binding_source ]]; then
+        # Compose reads the saved binding after the other standalone settings.
+        copy_settings_file "$binding_source" "$settings/binding.env" || return 1
+        files+=,$settings/binding.env
+    fi
+    export COMPOSE_ENV_FILES=$files COMPOSE_PROFILES=''
 }
 
 preflight() {
@@ -262,7 +276,7 @@ waiting_for_lock=1
 flock --exclusive "$state_lock" &
 wait "$!"
 waiting_for_lock=0
-if [[ -n ${LGTM_WEB_ADDRESS:-} ]] && ! set_web_address "${settings_source:-$here/stack.env}" "$LGTM_WEB_ADDRESS"; then
+if [[ -n ${LGTM_WEB_ADDRESS:-} ]] && ! set_web_address "$binding_source" "$LGTM_WEB_ADDRESS"; then
     printf '%s\n' 'The website address could not be stored.' >&2
     exit 1
 fi
