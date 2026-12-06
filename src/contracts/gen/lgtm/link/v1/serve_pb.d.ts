@@ -3268,11 +3268,20 @@ export declare type StatFile = Message<"lgtm.link.v1.StatFile"> & {
 export declare const StatFileSchema: GenMessage<StatFile>;
 
 /**
- * ListArchive lists the archived files of the repository that checkout_path names. Sprint J.
+ * ListArchive lists the archived files of the attached folder that folder_target names, whose
+ * checkout is checkout_path. Sprint J.
  *
  * @generated from message lgtm.link.v1.ListArchive
  */
 export declare type ListArchive = Message<"lgtm.link.v1.ListArchive"> & {
+  /**
+   * The attached folder whose labels and archive the list reads. The client lists nothing for a
+   * folder whose labels are not bound to roots, and refuses a checkout that fails the rule of
+   * identity (review of issue 2033).
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 1;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**
@@ -3336,8 +3345,8 @@ export declare type ArchivedFile = Message<"lgtm.link.v1.ArchivedFile"> & {
 export declare const ArchivedFileSchema: GenMessage<ArchivedFile>;
 
 /**
- * RestoreArchived restores an archived file of the repository that checkout_path names. Its reply
- * is EntryDone. Sprint J.
+ * RestoreArchived restores an archived file of the attached folder that folder_target names into its
+ * checkout, checkout_path. Its reply is EntryDone. Sprint J.
  *
  * @generated from message lgtm.link.v1.RestoreArchived
  */
@@ -3348,6 +3357,14 @@ export declare type RestoreArchived = Message<"lgtm.link.v1.RestoreArchived"> & 
    * @generated from field: string path = 1;
    */
   path: string;
+
+  /**
+   * The attached folder whose archive holds the file. The destination must be the folder's bound
+   * main checkout, which passes the rule of identity (review of issue 2033).
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 2;
+   */
+  folderTarget?: FolderTarget | undefined;
 };
 
 /**

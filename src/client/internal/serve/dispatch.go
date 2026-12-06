@@ -153,8 +153,8 @@ func (s *Server) readOwnSettings(id string, request *linkv1.ReadOwnSettings) *li
 // Archive holds the archived scratch files of each repository on the machine (stage 2, part 9,
 // sprint J). A refusal carries its kind through a method CallError.
 type Archive interface {
-	ListArchive(ctx context.Context, checkout string) ([]*linkv1.ArchivedFile, error)
-	RestoreArchived(ctx context.Context, checkout, path string) error
+	ListArchive(ctx context.Context, checkout string, target *linkv1.FolderTarget) ([]*linkv1.ArchivedFile, error)
+	RestoreArchived(ctx context.Context, checkout, path string, target *linkv1.FolderTarget) error
 }
 
 // archiveLimit is the most bytes of a reply of ListArchive, with room for its frame.
@@ -206,7 +206,7 @@ func (s *Server) listArchive(ctx context.Context, machineCall *linkv1.MachineCal
 	if refusal != nil {
 		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}
 	}
-	files, err := s.opts.Archive.ListArchive(ctx, path)
+	files, err := s.opts.Archive.ListArchive(ctx, path, machineCall.GetListArchive().GetFolderTarget())
 	if err != nil {
 		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: archiveError(err)}}
 	}
@@ -223,7 +223,8 @@ func (s *Server) restoreArchived(ctx context.Context, machineCall *linkv1.Machin
 	id := machineCall.GetCallId()
 	path, refusal := s.checkoutPath(ctx, machineCall)
 	if refusal == nil {
-		if err := s.opts.Archive.RestoreArchived(ctx, path, machineCall.GetRestoreArchived().GetPath()); err != nil {
+		restore := machineCall.GetRestoreArchived()
+		if err := s.opts.Archive.RestoreArchived(ctx, path, restore.GetPath(), restore.GetFolderTarget()); err != nil {
 			refusal = archiveError(err)
 		}
 	}

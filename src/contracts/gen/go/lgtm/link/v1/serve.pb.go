@@ -7054,9 +7054,14 @@ func (x *StatFile) GetCommit() string {
 	return ""
 }
 
-// ListArchive lists the archived files of the repository that checkout_path names. Sprint J.
+// ListArchive lists the archived files of the attached folder that folder_target names, whose
+// checkout is checkout_path. Sprint J.
 type ListArchive struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The attached folder whose labels and archive the list reads. The client lists nothing for a
+	// folder whose labels are not bound to roots, and refuses a checkout that fails the rule of
+	// identity (review of issue 2033).
+	FolderTarget  *FolderTarget `protobuf:"bytes,1,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7089,6 +7094,13 @@ func (x *ListArchive) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListArchive.ProtoReflect.Descriptor instead.
 func (*ListArchive) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{79}
+}
+
+func (x *ListArchive) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // ListArchiveReply holds the archived files of a repository. Sprint J.
@@ -7201,12 +7213,15 @@ func (x *ArchivedFile) GetChangedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// RestoreArchived restores an archived file of the repository that checkout_path names. Its reply
-// is EntryDone. Sprint J.
+// RestoreArchived restores an archived file of the attached folder that folder_target names into its
+// checkout, checkout_path. Its reply is EntryDone. Sprint J.
 type RestoreArchived struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The path relative to the repository's root.
-	Path          string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The attached folder whose archive holds the file. The destination must be the folder's bound
+	// main checkout, which passes the rule of identity (review of issue 2033).
+	FolderTarget  *FolderTarget `protobuf:"bytes,2,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7246,6 +7261,13 @@ func (x *RestoreArchived) GetPath() string {
 		return x.Path
 	}
 	return ""
+}
+
+func (x *RestoreArchived) GetFolderTarget() *FolderTarget {
+	if x != nil {
+		return x.FolderTarget
+	}
+	return nil
 }
 
 // ReadOwnSettings reads the owner's own settings of a harness on the machine. Stage 2, part 10.
@@ -7895,17 +7917,19 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\bStatFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
 	"\x06commit\x18\x02 \x01(\tH\x00R\x06commit\x88\x01\x01B\t\n" +
-	"\a_commit\"\r\n" +
-	"\vListArchive\"D\n" +
+	"\a_commit\"N\n" +
+	"\vListArchive\x12?\n" +
+	"\rfolder_target\x18\x01 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"D\n" +
 	"\x10ListArchiveReply\x120\n" +
 	"\x05files\x18\x01 \x03(\v2\x1a.lgtm.link.v1.ArchivedFileR\x05files\"q\n" +
 	"\fArchivedFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x04R\x04size\x129\n" +
 	"\n" +
-	"changed_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tchangedAt\"%\n" +
+	"changed_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tchangedAt\"f\n" +
 	"\x0fRestoreArchived\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\"+\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12?\n" +
+	"\rfolder_target\x18\x02 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"+\n" +
 	"\x0fReadOwnSettings\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\"W\n" +
 	"\vOwnSettings\x12\x14\n" +
@@ -8226,14 +8250,16 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	96,  // 115: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
 	85,  // 116: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
 	96,  // 117: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
-	91,  // 118: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
-	96,  // 119: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
-	9,   // 120: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
-	121, // [121:121] is the sub-list for method output_type
-	121, // [121:121] is the sub-list for method input_type
-	121, // [121:121] is the sub-list for extension type_name
-	121, // [121:121] is the sub-list for extension extendee
-	0,   // [0:121] is the sub-list for field type_name
+	95,  // 118: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	91,  // 119: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
+	96,  // 120: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	95,  // 121: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	9,   // 122: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
+	123, // [123:123] is the sub-list for method output_type
+	123, // [123:123] is the sub-list for method input_type
+	123, // [123:123] is the sub-list for extension type_name
+	123, // [123:123] is the sub-list for extension extendee
+	0,   // [0:123] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_serve_proto_init() }

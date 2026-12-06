@@ -93,6 +93,43 @@ func OpenReserved(ctx context.Context, path string, firstCommit *string) (*Reser
 	return reserved, reason
 }
 
+// OpenBound opens the checkout at path for a change that cannot be undone, such as the scratch
+// sweep, which moves and deletes files. It is stricter than the rule of identity: the saved roots
+// and the checkout's roots must both be known and share a root, and the checkout's own Git
+// association must name commonGit as its common Git folder. A linked worktree passes only through
+// Git's own relationship with that folder, so a stale entry of a moved worktree whose path now
+// holds another repository is refused (review of issue 2033).
+func OpenBound(ctx context.Context, path, commonGit string, saved []string) (*Reserved, error) {
+	held, _, err := openReserved(ctx, path, saved)
+	if held == nil {
+		return nil, err
+	}
+	if len(saved) == 0 || len(held.Roots) == 0 || !sharesRoot(saved, held.Roots) || held.start == nil ||
+		commonGit == "" || resolvedFolder(held.start.commonDir) != resolvedFolder(commonGit) {
+		_ = held.Dir.Close()
+		return nil, ErrOtherRepository
+	}
+	return held, nil
+}
+
+// CommonGitFolder returns the common Git folder that the open saw, or "" for a Reserved built
+// from a record.
+func (r *Reserved) CommonGitFolder() string {
+	if r == nil || r.start == nil {
+		return ""
+	}
+	return r.start.commonDir
+}
+
+// resolvedFolder returns the path with its links resolved, or the cleaned path when it cannot be
+// resolved.
+func resolvedFolder(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return filepath.Clean(path)
+}
+
 // OpenReservedSentence is OpenReserved with the error whose text is the sentence of a refusal.
 func OpenReservedSentence(ctx context.Context, path string, firstCommit *string) (*Reserved, linkv1.AgentReportReason, error) {
 	return openReserved(ctx, path, savedRoots(firstCommit))

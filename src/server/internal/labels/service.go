@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
@@ -473,7 +474,7 @@ func (f *files) ListArchive(ctx context.Context, req *connect.Request[lgtmv1.Lis
 		return nil, err
 	}
 	result, err := f.s.call(ctx, where, nil, func(m *linkv1.MachineCall) {
-		m.Kind = &linkv1.MachineCall_ListArchive{ListArchive: &linkv1.ListArchive{}}
+		m.Kind = &linkv1.MachineCall_ListArchive{ListArchive: &linkv1.ListArchive{FolderTarget: foldertarget.Attached(where.id, where.roots)}}
 	})
 	if err != nil {
 		return nil, err
@@ -504,7 +505,9 @@ func (f *files) RestoreArchived(ctx context.Context, req *connect.Request[lgtmv1
 		return nil, err
 	}
 	result, err := f.s.call(ctx, where, &id, func(m *linkv1.MachineCall) {
-		m.Kind = &linkv1.MachineCall_RestoreArchived{RestoreArchived: &linkv1.RestoreArchived{Path: restored}}
+		m.Kind = &linkv1.MachineCall_RestoreArchived{RestoreArchived: &linkv1.RestoreArchived{
+			Path: restored, FolderTarget: foldertarget.Attached(where.id, where.roots),
+		}}
 	})
 	if err != nil {
 		return nil, err

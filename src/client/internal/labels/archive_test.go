@@ -35,7 +35,7 @@ func TestScratchFilesAgeOut(t *testing.T) {
 	main, worktree := repository(t)
 	state := t.TempDir()
 	store := labels.Open(state)
-	if err := store.Apply(ctx, main, command(1, scratch("scratch"), scratch("draft.md"))); err != nil {
+	if err := apply(ctx, t, store, main, command(1, scratch("scratch"), scratch("draft.md"))); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
@@ -76,7 +76,7 @@ func TestScratchFilesAgeOut(t *testing.T) {
 		t.Fatalf("the sweep followed a link out of the checkout")
 	}
 
-	listed, err := store.ListArchive(ctx, main)
+	listed, err := store.ListArchive(ctx, main, folderTarget(t, main))
 	if err != nil {
 		t.Fatalf("ListArchive: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestRestoreArchived(t *testing.T) {
 	main, worktree := repository(t)
 	state := t.TempDir()
 	store := labels.Open(state)
-	if err := store.Apply(ctx, main, command(1, scratch("scratch"))); err != nil {
+	if err := apply(ctx, t, store, main, command(1, scratch("scratch"))); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
@@ -111,13 +111,16 @@ func TestRestoreArchived(t *testing.T) {
 	if err := store.Sweep(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	// The repository's worktree names the same archive.
-	if listed, err := store.ListArchive(ctx, worktree); err != nil || len(listed) != 1 {
-		t.Fatalf("ListArchive of the worktree = %v, %v", listed, err)
+	if listed, err := store.ListArchive(ctx, main, folderTarget(t, main)); err != nil || len(listed) != 1 {
+		t.Fatalf("ListArchive = %v, %v", listed, err)
+	}
+	// The archive belongs to the attached folder, so another checkout of the repository names none.
+	if _, err := store.ListArchive(ctx, worktree, folderTarget(t, main)); !isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED) {
+		t.Fatalf("ListArchive at the worktree = %v, want FOLDER_CHANGED", err)
 	}
 	taken := filepath.Join(main, "scratch", "a.txt")
 	writeFile(t, taken, "taken\n")
-	if err := store.RestoreArchived(ctx, main, "scratch/a.txt"); !isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_EXISTS) {
+	if err := store.RestoreArchived(ctx, main, "scratch/a.txt", folderTarget(t, main)); !isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_EXISTS) {
 		t.Fatalf("Restore onto a taken path = %v, want EXISTS", err)
 	}
 	if err := os.Remove(taken); err != nil {
@@ -126,19 +129,19 @@ func TestRestoreArchived(t *testing.T) {
 	if err := os.Remove(filepath.Dir(taken)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RestoreArchived(ctx, main, "scratch/a.txt"); err != nil {
+	if err := store.RestoreArchived(ctx, main, "scratch/a.txt", folderTarget(t, main)); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 	if data, err := os.ReadFile(taken); err != nil || string(data) != "kept\n" {
 		t.Fatalf("restored file = %q, %v", data, err)
 	}
-	if listed, _ := store.ListArchive(ctx, main); len(listed) != 0 {
+	if listed, _ := store.ListArchive(ctx, main, folderTarget(t, main)); len(listed) != 0 {
 		t.Fatalf("the archive still lists %v", listed)
 	}
-	if err := store.RestoreArchived(ctx, main, "scratch/a.txt"); !isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND) {
+	if err := store.RestoreArchived(ctx, main, "scratch/a.txt", folderTarget(t, main)); !isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND) {
 		t.Fatalf("Restore of a file that is not archived = %v, want NOT_FOUND", err)
 	}
-	if err := store.RestoreArchived(ctx, main, "../a.txt"); !isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_OUTSIDE) {
+	if err := store.RestoreArchived(ctx, main, "../a.txt", folderTarget(t, main)); !isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_OUTSIDE) {
 		t.Fatalf("Restore of a path that leaves = %v, want OUTSIDE", err)
 	}
 }

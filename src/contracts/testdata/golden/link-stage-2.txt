@@ -699,6 +699,7 @@ message lgtm.link.v1.StatFile
   1 path string
   2 commit string optional
 message lgtm.link.v1.ListArchive
+  1 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.ListArchiveReply
   1 files lgtm.link.v1.ArchivedFile repeated
 message lgtm.link.v1.ArchivedFile
@@ -707,6 +708,7 @@ message lgtm.link.v1.ArchivedFile
   3 changed_at google.protobuf.Timestamp
 message lgtm.link.v1.RestoreArchived
   1 path string
+  2 folder_target lgtm.link.v1.FolderTarget
 message lgtm.link.v1.ReadOwnSettings
   1 harness string
 message lgtm.link.v1.OwnSettings

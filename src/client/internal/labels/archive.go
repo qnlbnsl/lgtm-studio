@@ -60,60 +60,63 @@ func (s *Store) Run(ctx context.Context, interval time.Duration, logger *slog.Lo
 	}
 }
 
-// Sweep deletes each archived file whose last change is 30 days old, and then moves each scratch file
-// of every checkout of a repository whose last change is 7 days old into the repository's archive,
-// under its path. It never follows a link out of a checkout. A main checkout that the rule of
-// identity refuses for the record's roots, because it is gone or holds another repository, is
-// skipped, and its labels stay for the folder that comes back (review of issue 2033).
+// Sweep moves each scratch file whose last change is 7 days old, of the main checkout and of every
+// linked worktree of a bound repository, into the repository's archive under its path, and deletes
+// each archived file of that repository whose last change is 30 days old. It never follows a link
+// out of a checkout.
+//
+// The sweep touches only what it has positively bound (review of issue 2033). A record without known
+// roots moves and deletes nothing. Before any move, each checkout must open as a checkout of the
+// record's common Git folder by its own Git association, with roots that share one of the record's.
+// A refused main checkout keeps its archive as well, for the folder that comes back.
 func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	failed := deleteOld(filepath.Join(s.state, archiveFolderName), now)
+	var failed error
 	for _, record := range records(s.state) {
-		scratch := record.paths(wordScratch)
-		if record.Checkout == "" || len(scratch) == 0 {
-			continue
-		}
-		if !s.identified(ctx, record) {
+		main, err := s.bound(ctx, record)
+		if err != nil {
 			continue
 		}
 		archive := ArchiveFolder(s.state, record.FolderID)
-		for _, checkout := range s.worktrees(ctx, record.Checkout) {
-			for _, scratchPath := range scratch {
-				failed = errors.Join(failed, archiveOld(checkout, scratchPath, archive, now))
+		failed = errors.Join(failed, deleteOld(archive, now))
+		scratch := record.paths(wordScratch)
+		if len(scratch) > 0 {
+			for _, checkout := range s.worktrees(ctx, main, record) {
+				for _, scratchPath := range scratch {
+					failed = errors.Join(failed, archiveOld(checkout, scratchPath, archive, now))
+				}
 			}
 		}
+		_ = main.Dir.Close()
 	}
 	return failed
 }
 
-// identified applies the rule of identity to the record's main checkout with the record's roots. A
-// record without roots takes the roots that the checkout holds now, so that a later sweep refuses
-// another repository at the path.
-func (s *Store) identified(ctx context.Context, record Record) bool {
-	target := &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, RootCommits: record.Roots}
-	held, _, _ := folders.OpenAttached(ctx, record.Checkout, target)
-	if held == nil {
-		return false
+// errUnbound refuses a record whose roots are not known.
+var errUnbound = errors.New("the labels are not bound to a repository")
+
+// bound opens the record's main checkout when the record is bound to its repository and the checkout
+// still holds it.
+func (s *Store) bound(ctx context.Context, record Record) (*folders.Reserved, error) {
+	if record.Checkout == "" || record.GitFolder == "" || len(record.Roots) == 0 {
+		return nil, errUnbound
 	}
-	_ = held.Dir.Close()
-	if len(record.Roots) == 0 && len(held.Roots) > 0 {
-		record.Roots = slices.Clone(held.Roots)
-		_ = writeRecord(s.state, record)
-	}
-	return true
+	return folders.OpenBound(ctx, record.Checkout, record.GitFolder, record.Roots)
 }
 
-// worktrees returns the main checkout and every linked worktree of its repository that exists.
-func (s *Store) worktrees(ctx context.Context, main string) []string {
-	out := []string{main}
+// worktrees returns the main checkout and every linked worktree that Git lists for its repository
+// and that opens as a checkout of the same common Git folder with the record's roots. A listed path
+// that a moved worktree left behind, and that now holds something else, is not returned.
+func (s *Store) worktrees(ctx context.Context, main *folders.Reserved, record Record) []string {
+	out := []string{main.Path}
 	program := s.Git
 	if program == "" {
 		program = "git"
 	}
-	ctx, cancel := context.WithTimeout(ctx, gitLimit)
+	listCtx, cancel := context.WithTimeout(ctx, gitLimit)
 	defer cancel()
-	cmd := execGit(ctx, program, main, "worktree", "list", "--porcelain", "-z")
+	cmd := execGit(listCtx, program, main.Path, "worktree", "list", "--porcelain", "-z")
 	listed, err := cmd.Output()
 	if err != nil {
 		return out
@@ -124,9 +127,15 @@ func (s *Store) worktrees(ctx context.Context, main string) []string {
 			continue
 		}
 		dir = resolved(dir)
-		if info, err := os.Stat(dir); err == nil && info.IsDir() && !slices.Contains(out, dir) {
-			out = append(out, dir)
+		if dir == "" || slices.Contains(out, dir) {
+			continue
 		}
+		held, err := folders.OpenBound(ctx, dir, main.CommonGitFolder(), record.Roots)
+		if err != nil {
+			continue
+		}
+		_ = held.Dir.Close()
+		out = append(out, dir)
 	}
 	return out
 }
@@ -244,8 +253,8 @@ func copyInto(target string, source io.Reader, info fs.FileInfo) error {
 	return werr
 }
 
-// deleteOld deletes each archived file whose last change is 30 days old, and the folders that it
-// emptied below each repository's archive.
+// deleteOld deletes each archived file of one repository's archive whose last change is 30 days old,
+// and the folders that it emptied below that archive.
 func deleteOld(top string, now time.Time) error {
 	var failed error
 	var folders []string
@@ -257,7 +266,7 @@ func deleteOld(top string, now time.Time) error {
 			return err
 		}
 		if entry.IsDir() {
-			if name != top && filepath.Dir(name) != top {
+			if name != top {
 				folders = append(folders, name)
 			}
 			return nil
@@ -275,18 +284,49 @@ func deleteOld(top string, now time.Time) error {
 	return errors.Join(failed, err)
 }
 
-// ListArchive lists the archived files of the repository that holds the checkout, sorted by path,
-// with their size and last change. A repository without archived files lists none.
-func (s *Store) ListArchive(ctx context.Context, checkout string) ([]*linkv1.ArchivedFile, error) {
+// attached returns the record of the attached folder that target names, and opens its bound main
+// checkout, which must be checkout and pass the rule of identity for target. A folder without
+// labels, or whose labels are not bound to roots, has no archive to touch (review of issue 2033).
+func (s *Store) attached(ctx context.Context, checkout string, target *linkv1.FolderTarget) (Record, *folders.Reserved, error) {
+	if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED || !validFolderID(target.GetFolderId()) {
+		return Record{}, nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, folders.ErrNoTarget.Error())
+	}
+	record, found, err := readRecord(s.state, target.GetFolderId())
+	if err != nil || !found {
+		return Record{}, nil, notFound()
+	}
+	if record.Checkout != resolved(checkout) {
+		return Record{}, nil, folderChanged(folders.ErrOtherRepository)
+	}
+	if err := folders.CheckTarget(ctx, checkout, target); err != nil {
+		return Record{}, nil, folderChanged(err)
+	}
+	held, err := s.bound(ctx, record)
+	if errors.Is(err, errUnbound) {
+		return Record{}, nil, notFound()
+	}
+	if err != nil {
+		return Record{}, nil, folderChanged(err)
+	}
+	return record, held, nil
+}
+
+// ListArchive lists the archived files of the attached folder that target names, sorted by path,
+// with their size and last change. A folder without archived files lists none.
+func (s *Store) ListArchive(ctx context.Context, checkout string, target *linkv1.FolderTarget) ([]*linkv1.ArchivedFile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	record, found := s.recordOf(ctx, checkout)
-	if !found {
+	record, held, err := s.attached(ctx, checkout, target)
+	if isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	_ = held.Dir.Close()
 	archive := ArchiveFolder(s.state, record.FolderID)
 	var files []*linkv1.ArchivedFile
-	err := filepath.WalkDir(archive, func(name string, entry fs.DirEntry, err error) error {
+	err = filepath.WalkDir(archive, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
@@ -319,26 +359,28 @@ func (s *Store) ListArchive(ctx context.Context, checkout string) ([]*linkv1.Arc
 	return files, nil
 }
 
-// RestoreArchived moves an archived file of the repository that holds the checkout back to its path
-// in that checkout, when the path is free. A taken path gets EXISTS, a file that is not archived
-// NOT_FOUND, and a path that leaves the checkout OUTSIDE.
-func (s *Store) RestoreArchived(ctx context.Context, checkout, name string) error {
+// RestoreArchived moves an archived file of the attached folder that target names back to its path
+// in the folder's bound main checkout, when the path is free. A taken path gets EXISTS, a file that
+// is not archived NOT_FOUND, a path that leaves the checkout OUTSIDE, and a checkout that no longer
+// holds the folder's repository FOLDER_CHANGED.
+func (s *Store) RestoreArchived(ctx context.Context, checkout, name string, target *linkv1.FolderTarget) error {
 	if err := ValidPath(name); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	record, found := s.recordOf(ctx, checkout)
-	if !found {
-		return notFound()
+	record, held, err := s.attached(ctx, checkout, target)
+	if err != nil {
+		return err
 	}
+	defer held.Dir.Close()
 	archive := ArchiveFolder(s.state, record.FolderID)
 	source := filepath.Join(archive, filepath.FromSlash(name))
 	info, err := os.Lstat(source)
 	if err != nil || !info.Mode().IsRegular() {
 		return notFound()
 	}
-	root, err := os.OpenRoot(resolved(checkout))
+	root, err := os.OpenRoot(held.Path)
 	if err != nil {
 		return notFound()
 	}

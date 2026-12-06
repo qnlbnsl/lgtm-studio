@@ -88,7 +88,7 @@ func TestScratchStaysOutOfGitInEveryWorktree(t *testing.T) {
 	writeFile(t, filepath.Join(worktree, "odd [name]*.txt"), "draft\n")
 
 	store := labels.Open(t.TempDir())
-	if err := store.Apply(ctx, main, command(2, scratch("scratch"), scratch("odd [name]*.txt"), personal("notes/private.md"))); err != nil {
+	if err := apply(ctx, t, store, main, command(2, scratch("scratch"), scratch("odd [name]*.txt"), personal("notes/private.md"))); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	for _, dir := range []string{main, worktree} {
@@ -106,7 +106,7 @@ func TestScratchStaysOutOfGitInEveryWorktree(t *testing.T) {
 	}
 
 	// An older revision changes nothing; the newest one stays.
-	if err := store.Apply(ctx, main, command(1)); err != nil {
+	if err := apply(ctx, t, store, main, command(1)); err != nil {
 		t.Fatalf("Apply of an older revision: %v", err)
 	}
 	if status := gitRun(t, worktree, "status", "--porcelain", "--untracked-files=all"); strings.Contains(status, "scratch/") {
@@ -118,7 +118,7 @@ func TestScratchStaysOutOfGitInEveryWorktree(t *testing.T) {
 	}
 
 	// A newer revision without the label lets Git see the file again.
-	if err := store.Apply(ctx, main, command(3)); err != nil {
+	if err := apply(ctx, t, store, main, command(3)); err != nil {
 		t.Fatalf("Apply of a newer revision: %v", err)
 	}
 	if status := gitRun(t, worktree, "status", "--porcelain", "--untracked-files=all"); !strings.Contains(status, "scratch/notes.txt") {
@@ -145,7 +145,7 @@ func TestApplyRefusesInvalidLabels(t *testing.T) {
 		command(1, scratch("line\nbreak")),
 		{FolderId: "../x", Revision: 1},
 	} {
-		if err := store.Apply(ctx, main, bad); err == nil {
+		if err := apply(ctx, t, store, main, bad); err == nil {
 			t.Errorf("Apply(%v) = nil, want a refusal", bad)
 		}
 	}
@@ -201,7 +201,20 @@ func firstCommitForTest(t *testing.T, dir string) string {
 }
 
 func attachedTarget(first string) *linkv1.FolderTarget {
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, RootCommits: []string{first}}
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FolderId: folderID, RootCommits: []string{first}}
+}
+
+// folderTarget names the attached folder at main by the roots it holds now.
+func folderTarget(t *testing.T, main string) *linkv1.FolderTarget {
+	t.Helper()
+	return attachedTarget(firstCommitForTest(t, main))
+}
+
+// apply sends the command FileLabels for the attached folder at main, as the server does.
+func apply(ctx context.Context, t *testing.T, store *labels.Store, main string, cmd *linkv1.FileLabels) error {
+	t.Helper()
+	cmd.CheckoutPath, cmd.FolderTarget = main, folderTarget(t, main)
+	return store.ApplyCommand(ctx, cmd)
 }
 
 // TestSandboxHidesPersonalPaths checks the rule "Personal hides a path from agents" on the plan of a
@@ -225,7 +238,7 @@ func TestSandboxHidesPersonalPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := labels.Open(state)
-	if err := store.Apply(ctx, main, command(1, personal("notes/private.md"), personal("keys"), personal("missing.txt"),
+	if err := apply(ctx, t, store, main, command(1, personal("notes/private.md"), personal("keys"), personal("missing.txt"),
 		personal("linked"), scratch("scratch"))); err != nil {
 		t.Fatal(err)
 	}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // replaceWithAnotherRepository removes the main checkout at main and makes another repository there,
@@ -33,64 +35,143 @@ func replaceWithAnotherRepository(t *testing.T, main, name string, now time.Time
 // TestSweepSkipsAnotherRepositoryAtTheSavedPath is the review's scenario of issue 2033: a Scratch
 // label was applied, another repository was put at the saved path, and the same label command was
 // refused. The sweep must not archive or delete a file of the new repository, and the labels stay
-// for the folder that comes back. A record kept before the record held roots takes the roots of
-// its checkout at the first sweep, and is refused the same way afterwards.
+// for the folder that comes back.
 func TestSweepSkipsAnotherRepositoryAtTheSavedPath(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		name   string
-		apply  func(t *testing.T, store *labels.Store, main string)
-		sweeps int
-	}{
-		{"labels from a command with the target's roots", func(t *testing.T, store *labels.Store, main string) {
-			cmd := command(1, scratch("notes"))
-			cmd.CheckoutPath = main
-			cmd.FolderTarget = attachedTarget(firstCommitForTest(t, main))
-			if err := store.ApplyCommand(ctx, cmd); err != nil {
-				t.Fatal(err)
-			}
-		}, 0},
-		{"labels kept without roots", func(t *testing.T, store *labels.Store, main string) {
-			if err := store.Apply(ctx, main, command(1, scratch("notes"))); err != nil {
-				t.Fatal(err)
-			}
-		}, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			main, _ := repository(t)
-			state := t.TempDir()
-			store := labels.Open(state)
-			tc.apply(t, store, main)
-			for range tc.sweeps {
-				if err := store.Sweep(ctx, now); err != nil {
-					t.Fatal(err)
-				}
-			}
-			saved := attachedTarget(firstCommitForTest(t, main))
-			only := replaceWithAnotherRepository(t, main, "notes/kept.txt", now)
+	main, _ := repository(t)
+	state := t.TempDir()
+	store := labels.Open(state)
+	if err := apply(ctx, t, store, main, command(1, scratch("notes"))); err != nil {
+		t.Fatal(err)
+	}
+	saved := folderTarget(t, main)
+	only := replaceWithAnotherRepository(t, main, "notes/kept.txt", now)
 
-			again := command(1, scratch("notes"))
-			again.CheckoutPath = main
-			again.FolderTarget = saved
-			if err := store.ApplyCommand(ctx, again); err == nil {
-				t.Fatal("the label command for the saved repository was accepted by another repository")
-			}
-			for _, when := range []time.Time{now, now.Add(31 * 24 * time.Hour)} {
-				if err := store.Sweep(ctx, when); err != nil {
-					t.Fatalf("Sweep: %v", err)
-				}
-			}
-			if !exists(only) {
-				t.Fatal("the sweep moved a file of another repository at the saved path")
-			}
-			if exists(filepath.Join(labels.ArchiveFolder(state, folderID), "notes", "kept.txt")) {
-				t.Fatal("the file of another repository reached the saved repository's archive")
-			}
-			record, found, err := store.Record(folderID)
-			if err != nil || !found || len(record.Paths) != 1 || record.Checkout != main {
-				t.Fatalf("the labels of the refused folder did not stay: %+v, %v, %v", record, found, err)
-			}
-		})
+	again := command(1, scratch("notes"))
+	again.CheckoutPath, again.FolderTarget = main, saved
+	if err := store.ApplyCommand(ctx, again); err == nil {
+		t.Fatal("the label command for the saved repository was accepted by another repository")
+	}
+	sweepTwice(ctx, t, store, now)
+	if !exists(only) {
+		t.Fatal("the sweep moved a file of another repository at the saved path")
+	}
+	if exists(filepath.Join(labels.ArchiveFolder(state, folderID), "notes", "kept.txt")) {
+		t.Fatal("the file of another repository reached the saved repository's archive")
+	}
+	record, found, err := store.Record(folderID)
+	if err != nil || !found || len(record.Paths) != 1 || record.Checkout != main {
+		t.Fatalf("the labels of the refused folder did not stay: %+v, %v, %v", record, found, err)
+	}
+}
+
+// sweepTwice sweeps at now and again after an archived file's 30 days.
+func sweepTwice(ctx context.Context, t *testing.T, store *labels.Store, now time.Time) {
+	t.Helper()
+	for _, when := range []time.Time{now, now.Add(31 * 24 * time.Hour)} {
+		if err := store.Sweep(ctx, when); err != nil {
+			t.Fatalf("Sweep: %v", err)
+		}
+	}
+}
+
+// TestSweepSkipsLabelsAppliedBeforeTheRootsWereKnown is the review's second blocker of issue 2033: a
+// label was applied to a folder without a commit, so the record holds no roots, and another
+// repository took the path before the first sweep. The sweep must not take the roots it finds there
+// as the record's; an unbound record moves and deletes nothing.
+func TestSweepSkipsLabelsAppliedBeforeTheRootsWereKnown(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := filepath.Join(base, "repo")
+	if err := os.MkdirAll(main, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, main, "init", "-q", "-b", "main")
+	state := t.TempDir()
+	store := labels.Open(state)
+	cmd := command(1, scratch("notes"))
+	cmd.CheckoutPath = main
+	cmd.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FolderId: folderID}
+	if err := store.ApplyCommand(ctx, cmd); err != nil {
+		t.Fatalf("ApplyCommand for a folder without a commit: %v", err)
+	}
+	only := replaceWithAnotherRepository(t, main, "notes/kept.txt", now)
+
+	sweepTwice(ctx, t, store, now)
+	if !exists(only) {
+		t.Fatal("the sweep moved a file of the repository that took the path of an unbound record")
+	}
+	if record, _, _ := store.Record(folderID); len(record.Roots) != 0 {
+		t.Fatalf("the sweep bound the record to the roots it found at the path: %v", record.Roots)
+	}
+}
+
+// TestSweepSkipsAMovedWorktreeWhosePathHoldsAnotherCheckout is the review's first blocker of issue
+// 2033: a linked worktree was moved without Git, so Git still lists its old path, and a clone of the
+// same history now lives there. The clone shares the record's roots, but its own Git association
+// names another common Git folder, so the sweep leaves its files alone.
+func TestSweepSkipsAMovedWorktreeWhosePathHoldsAnotherCheckout(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	main, worktree := repository(t)
+	state := t.TempDir()
+	store := labels.Open(state)
+	if err := apply(ctx, t, store, main, command(1, scratch("notes"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(worktree, worktree+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, filepath.Dir(main), "clone", "-q", main, worktree)
+	only := filepath.Join(worktree, "notes", "kept.txt")
+	writeFile(t, only, "the only copy\n")
+	age(t, only, now, 40)
+	if listed := gitRun(t, main, "worktree", "list", "--porcelain"); !strings.Contains(listed, "worktree "+worktree+"\n") {
+		t.Fatalf("Git no longer lists the old path:\n%s", listed)
+	}
+
+	sweepTwice(ctx, t, store, now)
+	if !exists(only) {
+		t.Fatal("the sweep moved a file of a clone at the old path of a moved worktree")
+	}
+}
+
+// TestRestoreRefusesAReplacedCheckout is the review's archive finding of issue 2033: the archive of an
+// attached folder may only be restored into the checkout that still holds its repository. After
+// another repository took the path, a restore is refused and writes nothing there.
+func TestRestoreRefusesAReplacedCheckout(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	main, _ := repository(t)
+	state := t.TempDir()
+	store := labels.Open(state)
+	if err := apply(ctx, t, store, main, command(1, scratch("notes"))); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(main, "notes", "a.txt")
+	writeFile(t, file, "kept\n")
+	age(t, file, now, 9)
+	if err := store.Sweep(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	saved := folderTarget(t, main)
+	if listed, err := store.ListArchive(ctx, main, saved); err != nil || len(listed) != 1 {
+		t.Fatalf("ListArchive = %v, %v", listed, err)
+	}
+	replaceWithAnotherRepository(t, main, "other/b.txt", now)
+
+	if err := store.RestoreArchived(ctx, main, "notes/a.txt", saved); !isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED) {
+		t.Fatalf("Restore into another repository = %v, want FOLDER_CHANGED", err)
+	}
+	if exists(file) {
+		t.Fatal("the restore wrote an archived file into another repository")
+	}
+	if !exists(filepath.Join(labels.ArchiveFolder(state, folderID), "notes", "a.txt")) {
+		t.Fatal("the refused restore lost the archived file")
 	}
 }
