@@ -39,7 +39,7 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 		t.Fatal("The fixture's address did not parse.")
 	}
 	// The forwarder passes every byte on, the Host header among them, as the stack's web server keeps it.
-	address, connections := forwardTCP(t, host, upstream.Host)
+	address, connections := forwardTCP(t, host, func() string { return upstream.Host })
 
 	page, jar := networkPage(t, address)
 	signIn, err := lgtmv1connect.NewSessionServiceClient(page, address).SignIn(t.Context(),
@@ -107,9 +107,9 @@ func networkIPv4(t *testing.T) string {
 	return ""
 }
 
-// forwardTCP listens at an address of host and passes each connection to upstream. It returns the
-// plain HTTP address and the number of connections it accepted.
-func forwardTCP(t *testing.T, host, upstream string) (string, *atomic.Int64) {
+// forwardTCP listens at an address of host and passes each connection to the address that upstream
+// returns at that moment. It returns the plain HTTP address and the number of connections it accepted.
+func forwardTCP(t *testing.T, host string, upstream func() string) (string, *atomic.Int64) {
 	t.Helper()
 	listener, err := net.Listen("tcp4", net.JoinHostPort(host, "0"))
 	if err != nil {
@@ -126,7 +126,7 @@ func forwardTCP(t *testing.T, host, upstream string) (string, *atomic.Int64) {
 				return
 			}
 			accepted.Add(1)
-			up, err := net.Dial("tcp", upstream)
+			up, err := net.Dial("tcp", upstream())
 			if err != nil {
 				_ = down.Close()
 				continue

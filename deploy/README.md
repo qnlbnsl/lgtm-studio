@@ -638,14 +638,32 @@ trusts, and it forwards to one of the stack's loopback ports.
 
 3. Run `deploy/stack-service.sh update`, so that the stack reads the setting.
 4. Let the proxy forward the public name to the stack's plain loopback port,
-   which is 8790 on the everyday stack. The proxy keeps the browser's `Host`
-   header and passes a streamed answer on at once. With Caddy as the proxy,
-   the site reads as follows.
+   which is 8790 on the everyday stack. The proxy speaks cleartext HTTP/2
+   (h2c) to that port, because a machine's link is a stream in both
+   directions, which HTTP/1.1 does not carry. The proxy keeps the browser's
+   `Host` header and passes a streamed answer on at once. With Caddy as the
+   proxy, the site reads as follows.
 
    ```text
    studio.example.net {
-   	reverse_proxy 127.0.0.1:8790 {
+   	reverse_proxy h2c://127.0.0.1:8790 {
    		flush_interval -1
+   	}
+   }
+   ```
+
+   A proxy that serves the stack under a path, such as
+   `https://studio.example.net/lgtm`, removes that path before it forwards.
+   Save that address as the public address in Remote access, and the join
+   tokens carry the path to the machines. With Caddy, the route reads as
+   follows.
+
+   ```text
+   studio.example.net {
+   	handle_path /lgtm/* {
+   		reverse_proxy h2c://127.0.0.1:8790 {
+   			flush_interval -1
+   		}
    	}
    }
    ```
