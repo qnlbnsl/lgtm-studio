@@ -101,6 +101,7 @@ export interface LeadActions {
   canSubmitDraft?: boolean;
   /** The Send now control can also replay an unresolved override of the current draft. */
   canSubmitSendNow: boolean;
+  showSendNow: boolean;
   cancelTurn: bigint | undefined;
   canCancel: boolean;
   showStop: boolean;
@@ -338,7 +339,8 @@ export function bindRealLeadActions(
       !agent.stopping && !localStop && !state.send?.pending && state.acceptedTurn === undefined &&
       !state.compact?.pending && state.compactAcknowledged === undefined;
     return {
-      canSend, canSendFiles: sendReady, canCompact, cancelTurn, canCancel, showStop: active && showStop, canStop,
+      canSend, canSendFiles: sendReady, canCompact, showSendNow: cancelTurn !== undefined || (active && !!shown?.hasUsageHeldMessages),
+      cancelTurn, canCancel, showStop: active && showStop, canStop,
       showResume: active && final, canResume, resumeOpensNewSession: active && final && !!record?.resumeOpensNewSession,
       // A lead that failed before its start has no saved session to continue.
       resumeContinuesSession: active && final && !record?.resumeOpensNewSession && !record?.failure?.beforeStart,

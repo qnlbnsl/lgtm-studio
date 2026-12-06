@@ -23,7 +23,7 @@ func (s *Service) promptWaitingMessage(ctx context.Context, tx *store.Tx, agentI
 
 // releaseWaiting is the one path that opens a waiting message's turn. usageDecided is true when
 // the caller has just read the account's usage in the same write and found it not out, so that
-// one reading decides (issue 134).
+// one reading decides (issue 134). Send now keeps its priority when the message waits for usage.
 func (s *Service) releaseWaiting(ctx context.Context, tx *store.Tx, agentID, startID string, ended int64, usageDecided bool) (bool, error) {
 	// A start that the owner asked to stop opens no queued turn. Issue 134, review round 1.
 	var stopping bool

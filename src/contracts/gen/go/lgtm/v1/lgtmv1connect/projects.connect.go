@@ -217,18 +217,20 @@ type ProjectServiceClient interface {
 	// named after the last part of the link without .git, with no folder. A link that is not an
 	// HTTPS or SSH link to a repository, or that holds a password, returns `invalid_argument`.
 	TrackRepository(context.Context, *connect.Request[v1.TrackRepositoryRequest]) (*connect.Response[v1.TrackRepositoryResponse], error)
-	// UntrackRepository removes a tracked repository. The server forgets the repository and its
-	// folders. It deletes no file on a machine: the checkouts stay on the machines' disks. The
-	// removal stops the agents of the repository's own project as StopAgent does, and archives that
-	// project, in the same write. An archived or a deleted project does not keep a repository. An
-	// archived project of a removed repository stays in the projects watch with its repository's
-	// identifier, and it cannot be restored. A removed repository leaves the repositories watch,
-	// and its link is tracked again as a new repository.
+	// UntrackRepository removes a repository and detaches all its folders in one write. It deletes
+	// no files. For a tracked repository, removal stops the agents of its own project as StopAgent
+	// does and archives that project. A local repository with a folder can be removed when its
+	// agents have stopped. Removal releases the local folders' holds, clears their project and
+	// agent checkout references, and archives the projects. An archived project of a removed
+	// repository keeps its repository identifier in the projects watch and cannot be restored.
+	// The repository leaves the repositories watch. Its link or path can be added as a new repository.
 	//
 	// | Condition | Connect code | Display sentence |
 	// | The repository is unknown or removed | not_found | The repository was not found. |
-	// | The repository is not tracked | failed_precondition | The repository is not tracked. |
-	// | A project of the repository is neither archived nor deleted | failed_precondition | The repository has a project that is not archived. |
+	// | The repository is neither tracked nor attached | failed_precondition | The repository is not tracked. |
+	// | A work project of a tracked repository is neither archived nor deleted | failed_precondition | The repository has a project that is not archived. |
+	// | An agent of a local repository has not stopped | failed_precondition | An agent of the repository has not stopped. |
+	// | The tracking or machine attachments of a local repository change during removal | failed_precondition | The repository changed during removal. |
 	// | A set-up of the repository clones | failed_precondition | The repository is being set up. |
 	// | Another agent of the repository started during the removal | failed_precondition | The repository's agent changed during the removal. |
 	// | A preview of the repository or of one of its projects is starting or running | failed_precondition | A preview of the repository has not stopped. |
@@ -634,18 +636,20 @@ type ProjectServiceHandler interface {
 	// named after the last part of the link without .git, with no folder. A link that is not an
 	// HTTPS or SSH link to a repository, or that holds a password, returns `invalid_argument`.
 	TrackRepository(context.Context, *connect.Request[v1.TrackRepositoryRequest]) (*connect.Response[v1.TrackRepositoryResponse], error)
-	// UntrackRepository removes a tracked repository. The server forgets the repository and its
-	// folders. It deletes no file on a machine: the checkouts stay on the machines' disks. The
-	// removal stops the agents of the repository's own project as StopAgent does, and archives that
-	// project, in the same write. An archived or a deleted project does not keep a repository. An
-	// archived project of a removed repository stays in the projects watch with its repository's
-	// identifier, and it cannot be restored. A removed repository leaves the repositories watch,
-	// and its link is tracked again as a new repository.
+	// UntrackRepository removes a repository and detaches all its folders in one write. It deletes
+	// no files. For a tracked repository, removal stops the agents of its own project as StopAgent
+	// does and archives that project. A local repository with a folder can be removed when its
+	// agents have stopped. Removal releases the local folders' holds, clears their project and
+	// agent checkout references, and archives the projects. An archived project of a removed
+	// repository keeps its repository identifier in the projects watch and cannot be restored.
+	// The repository leaves the repositories watch. Its link or path can be added as a new repository.
 	//
 	// | Condition | Connect code | Display sentence |
 	// | The repository is unknown or removed | not_found | The repository was not found. |
-	// | The repository is not tracked | failed_precondition | The repository is not tracked. |
-	// | A project of the repository is neither archived nor deleted | failed_precondition | The repository has a project that is not archived. |
+	// | The repository is neither tracked nor attached | failed_precondition | The repository is not tracked. |
+	// | A work project of a tracked repository is neither archived nor deleted | failed_precondition | The repository has a project that is not archived. |
+	// | An agent of a local repository has not stopped | failed_precondition | An agent of the repository has not stopped. |
+	// | The tracking or machine attachments of a local repository change during removal | failed_precondition | The repository changed during removal. |
 	// | A set-up of the repository clones | failed_precondition | The repository is being set up. |
 	// | Another agent of the repository started during the removal | failed_precondition | The repository's agent changed during the removal. |
 	// | A preview of the repository or of one of its projects is starting or running | failed_precondition | A preview of the repository has not stopped. |

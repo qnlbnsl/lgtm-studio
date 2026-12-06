@@ -78,7 +78,11 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        a.context_observed_at, a.sign_in_id, m.isolation, a.run_mode, a.run_mode_change, a.run_mode_change_cause, a.writer_fence, m.harnesses,
        -- The dialog at which an interactive agent waits, once it counts (issue 1931).
        CASE WHEN a.terminal_dialog_shown AND a.state NOT IN ('stopped', 'failed') THEN a.terminal_dialog_text END,
-       CASE WHEN a.terminal_dialog_shown AND a.state NOT IN ('stopped', 'failed') THEN a.terminal_waiting_since END
+       CASE WHEN a.terminal_dialog_shown AND a.state NOT IN ('stopped', 'failed') THEN a.terminal_waiting_since END,
+       a.state = 'idle' AND a.active_turn IS NULL AND EXISTS (
+           SELECT FROM agent_waiting_messages w
+           WHERE w.agent_id = a.id AND w.start_id = a.start_id AND w.usage_held AND NOT w.dispatched
+       )
 FROM (SELECT a.* FROM agents a WHERE NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
@@ -165,7 +169,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
-		&agent.TerminalDialog, &dialogSince)
+		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages)
 	if err != nil {
 		return nil, err
 	}

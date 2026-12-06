@@ -86,6 +86,7 @@ message lgtm.v1.Project
   16 read_only_folders string repeated
   17 removed_machine_name string optional
   18 code string
+  19 removed_repository_name string optional
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string

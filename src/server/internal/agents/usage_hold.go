@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -22,9 +23,10 @@ import (
 //
 // While the account is out of usage, an idle agent takes no new turn: every message to it, the
 // owner's, a notice or a wake, joins the agent's queue of waiting messages, marked usage_held, in
-// the order of its arrival. Once the deadline has passed, one shared path releases the queue in
-// that order to the agent's current start, one turn per message: the agent sweep, the end of a
-// turn, or the next message to the agent, which joins the queue behind the others. A message is
+// the order of its arrival. Once the deadline has passed, one shared path releases the queue to
+// the agent's current start, one turn per message. Send now messages go first, in arrival order,
+// followed by the rest of the queue in arrival order. The agent sweep, the end of a turn, or the
+// next message to the agent can release the first waiting message. A message is
 // never thrown away because a reading of an account is missing. When the account was really
 // signed out, the start fails with its own sign-in fault, and its messages take the outcome of a
 // failed turn. The queue stays held through a restart of the machine and moves with its files to
@@ -92,9 +94,9 @@ SELECT coalesce(usage_hold_account_id = $2 AND usage_hold_until > clock_timestam
 }
 
 // usageQueue decides whether a new message to the agent joins its queue of an account's reset,
-// with one reading of the account's usage. It does while a message of the agent's current start
-// waits in that queue, so that nothing passes the queue, and while an idle agent's account is out
-// of usage. When the account is no longer out, the queue's first message opens its turn first.
+// with one reading of the account's usage. New messages join if the current start has a backlog
+// or if the idle agent's account is out of usage. Once usage is back, the queue's first message
+// can open its turn.
 func (s *Service) usageQueue(ctx context.Context, tx *store.Tx, lead actionLead) (bool, error) {
 	var backlog bool
 	if err := tx.QueryRow(ctx, `
@@ -137,18 +139,27 @@ func queueUsageMessage(ctx context.Context, tx *store.Tx, lead actionLead, origi
 		return DeliveredMessage{}, errActionMessagesWaiting
 	}
 	var item, revision int64
+	var idle bool
 	if err := tx.QueryRow(ctx, `
-UPDATE agents SET last_item_number = last_item_number + 1, thread_revision = thread_revision + 1
-WHERE id = $1 RETURNING last_item_number, thread_revision`, lead.agentID).Scan(&item, &revision); err != nil {
+UPDATE agents SET last_item_number = last_item_number + 1, thread_revision = thread_revision + 1,
+    state_thread_revision = CASE WHEN state = 'idle' AND active_turn IS NULL THEN thread_revision + 1 ELSE state_thread_revision END
+WHERE id = $1 RETURNING last_item_number, thread_revision, state = 'idle' AND active_turn IS NULL`, lead.agentID).Scan(&item, &revision, &idle); err != nil {
 		return DeliveredMessage{}, err
 	}
 	if err := insertMessageItem(ctx, tx, lead.agentID, *lead.startID, item, item, revision, origin, text); err != nil {
 		return DeliveredMessage{}, err
 	}
-	_, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 INSERT INTO agent_waiting_messages (agent_id, item, start_id, usage_held) VALUES ($1, $2, $3, true)`,
-		lead.agentID, item, *lead.startID)
-	return DeliveredMessage{Turn: uint64(item), Item: uint64(item)}, err
+		lead.agentID, item, *lead.startID); err != nil {
+		return DeliveredMessage{}, err
+	}
+	if idle {
+		if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", lead.agentID); err != nil {
+			return DeliveredMessage{}, err
+		}
+	}
+	return DeliveredMessage{Turn: uint64(item), Item: uint64(item), waiting: true}, nil
 }
 
 // usageWaitingAgents holds for an idle agent, aliased a, whose run mode does not change, that the

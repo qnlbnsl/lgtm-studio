@@ -1326,7 +1326,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const canStop = a.state === 'working' || a.state === 'waiting';
   const cancelTurn = leadActions?.cancelTurn;
   const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
-  const showSendNow = leadActions ? cancelTurn !== undefined : !liveMode.on && (canStop || pending);
+  const showSendNow = leadActions ? leadActions.showSendNow : !liveMode.on && (canStop || pending);
   const canSendNow = leadActions
     ? (files.length ? filesReady(true) : leadActions.canSubmitSendNow)
     : !!ready;

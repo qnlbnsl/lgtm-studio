@@ -2,11 +2,110 @@ package projects
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
+
+var (
+	errLocalRepositoryAgentRunning = store.NewDomainError("An agent of the repository has not stopped.")
+	errLocalRepositoryChanged      = store.NewDomainError("The repository changed during removal.")
+)
+
+const repositoryRemovalMachines = `
+SELECT machine_id FROM repository_folders WHERE repository_id = $1
+UNION SELECT machine_id FROM projects WHERE repository_id = $1
+UNION SELECT a.machine_id FROM agents a JOIN projects p ON p.id = a.project_id WHERE p.repository_id = $1`
+
+// removeLocalRepository detaches all of the repository's folders. It locks their machines and
+// those of the projects and agents before the repository, as attachment and agent starts do.
+func (s *Service) removeLocalRepository(ctx context.Context, tx *store.Tx, id string) error {
+	rows, err := tx.Query(ctx, repositoryRemovalMachines+` ORDER BY machine_id`, id)
+	if err != nil {
+		return err
+	}
+	machineIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, machineID := range machineIDs {
+		if _, err := s.registry.Lock(ctx, tx, machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+			return err
+		}
+	}
+	var tracked bool
+	err = tx.QueryRow(ctx, `SELECT tracked FROM repositories WHERE id = $1 AND NOT removed FOR UPDATE`, id).Scan(&tracked)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return errTrackRepositoryMissing
+	case err != nil:
+		return err
+	case tracked:
+		return errLocalRepositoryChanged
+	}
+	// A folder or project on a machine outside the locked set may have been added while waiting.
+	var changed, attached, agentRunning bool
+	var running string
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM (`+repositoryRemovalMachines+`) AS m WHERE m.machine_id <> ALL($2::text[])),
+       EXISTS (SELECT FROM repository_folders WHERE repository_id = $1),
+       EXISTS (SELECT FROM agents a JOIN projects p ON p.id = a.project_id WHERE p.repository_id = $1
+           AND (a.state NOT IN ('failed', 'stopped') OR a.holds_folder)),
+       `+repositoryRunning, id, machineIDs).Scan(&changed, &attached, &agentRunning, &running); err != nil {
+		return err
+	}
+	switch {
+	case changed:
+		return errLocalRepositoryChanged
+	case agentRunning:
+		return errLocalRepositoryAgentRunning
+	}
+	if refusal, runs := repositoryRunningRefusals[running]; runs {
+		return refusal
+	}
+
+	rows, err = tx.Query(ctx, `SELECT id FROM projects WHERE repository_id = $1 ORDER BY id FOR UPDATE`, id)
+	if err != nil {
+		return err
+	}
+	projectIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if !attached && len(projectIDs) == 0 {
+		return errTrackNotTracked
+	}
+	// Merge requests and approvals take these project locks. Read merge state after locking.
+	if err := requireNoOpenProjectMerges(ctx, tx, projectIDs); err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `
+UPDATE agents SET checkout_folder_id = NULL
+WHERE checkout_folder_id IN (SELECT id FROM repository_folders WHERE repository_id = $1)`, id); err != nil {
+		return err
+	}
+	archived, err := tx.Exec(ctx, `UPDATE projects SET archived = true, folder_id = '' WHERE repository_id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if archived.RowsAffected() > 0 {
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: projectsRefreshKey, Change: store.Saved}); err != nil {
+			return err
+		}
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved}); err != nil {
+			return err
+		}
+	}
+	// Deleting the attachment also deletes its holds. No command is sent to any machine.
+	if _, err := tx.Exec(ctx, `DELETE FROM repository_folders WHERE repository_id = $1`, id); err != nil {
+		return err
+	}
+	return forgetRepository(ctx, tx, id)
+}
 
 // RemoveMachine closes outstanding folder operations and removes repository
 // membership in Link's write while Machines holds the machine lock.

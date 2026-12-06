@@ -274,6 +274,8 @@ message Agent {
   // The server time at which the terminal began to wait at the dialog. Present exactly when
   // terminal_dialog is present.
   google.protobuf.Timestamp terminal_dialog_since = 37;
+  // True when the idle agent has messages held in its current start's queue for usage.
+  bool has_usage_held_messages = 38;
 }
 
 // ContextUse is the latest reading of how much of the context window a conversation uses.
@@ -769,7 +771,9 @@ message SendMessageRequest {
   // text may be blank. Stage 2, part 8.
   repeated string attachment_ids = 4;
   // True to cancel the running turn and send the message as the first message of a new turn, by
-  // rules 53 to 56 of part 7. On an idle agent it is an ordinary send. On a working agent the
+  // rules 53 to 56 of part 7. While messages wait for usage, Send now messages go first in
+  // arrival order after the hold ends. Otherwise, on an idle agent it is an ordinary send.
+  // On a working agent the
   // server stores the message and the owner's cancellation of the running turn in one write, as
   // CancelReply does, and sends CancelTurn for that turn; the message is never steered into the
   // cancelled turn. When the cancelled turn has ended, the message goes as a Prompt before any
