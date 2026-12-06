@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -61,7 +62,9 @@ func (s *Store) Run(ctx context.Context, interval time.Duration, logger *slog.Lo
 
 // Sweep deletes each archived file whose last change is 30 days old, and then moves each scratch file
 // of every checkout of a repository whose last change is 7 days old into the repository's archive,
-// under its path. It never follows a link out of a checkout.
+// under its path. It never follows a link out of a checkout. A main checkout that the rule of
+// identity refuses for the record's roots, because it is gone or holds another repository, is
+// skipped, and its labels stay for the folder that comes back (review of issue 2033).
 func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -69,6 +72,9 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 	for _, record := range records(s.state) {
 		scratch := record.paths(wordScratch)
 		if record.Checkout == "" || len(scratch) == 0 {
+			continue
+		}
+		if !s.identified(ctx, record) {
 			continue
 		}
 		archive := ArchiveFolder(s.state, record.FolderID)
@@ -79,6 +85,23 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 		}
 	}
 	return failed
+}
+
+// identified applies the rule of identity to the record's main checkout with the record's roots. A
+// record without roots takes the roots that the checkout holds now, so that a later sweep refuses
+// another repository at the path.
+func (s *Store) identified(ctx context.Context, record Record) bool {
+	target := &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, RootCommits: record.Roots}
+	held, _, _ := folders.OpenAttached(ctx, record.Checkout, target)
+	if held == nil {
+		return false
+	}
+	_ = held.Dir.Close()
+	if len(record.Roots) == 0 && len(held.Roots) > 0 {
+		record.Roots = slices.Clone(held.Roots)
+		_ = writeRecord(s.state, record)
+	}
+	return true
 }
 
 // worktrees returns the main checkout and every linked worktree of its repository that exists.

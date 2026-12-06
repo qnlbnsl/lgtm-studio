@@ -73,8 +73,12 @@ type Record struct {
 	// Checkout is the resolved path of the main checkout, when the client knows it.
 	Checkout string `json:"checkout,omitempty"`
 	// GitFolder is the resolved common Git folder of the main checkout, when the client knows it.
-	GitFolder string  `json:"git_folder,omitempty"`
-	Paths     []Entry `json:"paths"`
+	GitFolder string `json:"git_folder,omitempty"`
+	// Roots are the root commits of the repository that the main checkout held when its labels
+	// arrived, or when the first sweep found them. The sweep touches the checkout only while the
+	// rule of identity accepts it for these roots (review of issue 2033).
+	Roots []string `json:"roots,omitempty"`
+	Paths []Entry  `json:"paths"`
 }
 
 // paths returns the paths of one label, sorted.
@@ -140,7 +144,7 @@ func (s *Store) Apply(ctx context.Context, checkout string, cmd *linkv1.FileLabe
 		record = stored
 	}
 	if found {
-		record.Checkout, record.GitFolder = stored.Checkout, stored.GitFolder
+		record.Checkout, record.GitFolder, record.Roots = stored.Checkout, stored.GitFolder, stored.Roots
 	}
 	if checkout != "" {
 		resolved, git, err := s.mainCheckout(ctx, checkout)
@@ -148,6 +152,11 @@ func (s *Store) Apply(ctx context.Context, checkout string, cmd *linkv1.FileLabe
 			return err
 		}
 		record.Checkout, record.GitFolder = resolved, git
+		// The command passed the rule of identity for its target, so the target's roots name the
+		// repository at the checkout.
+		if roots := cmd.GetFolderTarget().GetRootCommits(); len(roots) > 0 {
+			record.Roots = slices.Clone(roots)
+		}
 	}
 	if record.GitFolder != "" {
 		if err := WriteExclude(record.GitFolder, record.paths(wordScratch)); err != nil {
