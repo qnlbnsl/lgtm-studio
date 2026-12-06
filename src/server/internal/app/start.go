@@ -547,6 +547,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The Requests part holds the requests that agents wait on, their rules and the permission
 	// settings, stage 1, part 2.
 	requestService := requests.NewService(s, sessions, registry, state, follower, st.life)
+	projectService.SetProjectRuleRemovals(requests.RecordDeletedProjectRules)
 	if err := registerRequestHooks(state, requestService, agentService); err != nil {
 		return nil, []string{err.Error()}
 	}

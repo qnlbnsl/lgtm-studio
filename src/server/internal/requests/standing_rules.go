@@ -65,11 +65,14 @@ func (s *Service) WatchRules(ctx context.Context, req *connect.Request[webv1.Wat
 	}, stream.Send)
 }
 
+const activeRule = `removed_at IS NULL AND NOT EXISTS (
+    SELECT FROM projects p WHERE p.id = permission_rules.project_id AND p.deleted)`
+
 func readActiveRules(ctx context.Context, tx *store.ReadTx, projectID, ruleID string) ([]*webv1.PermissionRule, error) {
 	rows, err := tx.Query(ctx, `
 SELECT id, allow, action, match_kind, match_text, tool_server, created_at, from_request_id
 FROM permission_rules
-WHERE project_id = $1 AND ($2 = '' OR id = $2) AND removed_at IS NULL
+WHERE project_id = $1 AND ($2 = '' OR id = $2) AND `+activeRule+`
 ORDER BY created_at, id`, projectID, ruleID)
 	if err != nil {
 		return nil, err
@@ -88,6 +91,27 @@ ORDER BY created_at, id`, projectID, ruleID)
 			CreatedAt: timestamppb.New(created), FromRequestId: from,
 		}, nil
 	})
+}
+
+// RecordDeletedProjectRules publishes the remaining rules as removed in the project deletion
+// write. The rules stay stored so earlier requests can still refer to them.
+func RecordDeletedProjectRules(ctx context.Context, tx *store.Tx, projectID string) error {
+	if err := lockRuleChanges(ctx, tx, projectID); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT id FROM permission_rules WHERE project_id = $1 AND removed_at IS NULL ORDER BY id`, projectID)
+	if err != nil {
+		return err
+	}
+	changes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.ChangeRef, error) {
+		ref := store.ChangeRef{Topic: rulesTopic, Scope: projectID, Change: store.Removed}
+		err := row.Scan(&ref.Key)
+		return ref, err
+	})
+	if err != nil {
+		return err
+	}
+	return tx.RecordRemovals(changes)
 }
 
 // RemoveRule withdraws a standing rule and records the removal for the project's watch.
@@ -118,7 +142,7 @@ func (s *Service) RemoveRule(ctx context.Context, req *connect.Request[webv1.Rem
 		}
 		updated, err := tx.Exec(ctx, `
 UPDATE permission_rules SET removed_at = transaction_timestamp()
-WHERE project_id = $1 AND id = $2 AND removed_at IS NULL`, projectID, ruleID)
+WHERE project_id = $1 AND id = $2 AND `+activeRule, projectID, ruleID)
 		if err != nil || updated.RowsAffected() == 0 {
 			return nil, err
 		}
