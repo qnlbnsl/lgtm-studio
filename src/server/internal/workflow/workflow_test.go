@@ -79,6 +79,24 @@ func TestShippedBuildLoop(t *testing.T) {
 		}
 	}
 
+	// The end result is agreed before the mockups are made (issue 1545, the owner's decision of
+	// 2026-11-20, confirmed on 2026-12-05). 1 Define writes and reads the end-result page and makes
+	// no mockups. The agreement moves the project into 2 Design and teams, which makes the mockups
+	// first.
+	define, design := workflow.Phase(w, "define").GetSteps(), strings.Split(workflow.Phase(w, "design").GetSteps(), "\n")
+	if strings.Contains(strings.ToLower(define), "mockup") {
+		t.Errorf("1 Define makes mockups before the end result is agreed:\n%s", define)
+	}
+	for _, line := range []string{"Change described -> End-result page written: Write the page (HTML)", "End-result page written -> Page read: Read the page [OWNER]"} {
+		if !strings.Contains(define, line+"\n") {
+			t.Errorf("The steps of 1 Define lack the line %q.", line)
+		}
+	}
+	if len(design) < 3 || design[0] != "Change approved -> Mockups made if screens change: Make mockups from the agreed page" ||
+		design[1] != "Mockups made if screens change -> Mockups read: Open mockups [OWNER]" || design[2] != "Mockups read -> Tests on?" {
+		t.Errorf("2 Design and teams does not begin with the mockups of the agreed end result:\n%v", design)
+	}
+
 	type move struct {
 		from, to string
 		by       webv1.MoveActor
