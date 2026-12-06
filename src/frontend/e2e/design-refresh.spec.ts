@@ -51,9 +51,10 @@ async function designSite(website: string) {
       });
       mockups.register(router);
       versions.register(router);
-      router.rpc(MockupService.method.openMockFrame, (request) => ({
-        frame: { id: String(++frame), url: display + '/preview/' + request.rev + '/' + (request.state || 'default') },
-      }));
+      router.rpc(MockupService.method.openMockFrame, (request) => {
+        const id = String(++frame);
+        return { frame: { id, url: display + '/preview/' + (request.rev ?? 'latest') + '/' + (request.state || 'default') + '?frame=' + id } };
+      });
       router.rpc(MockupService.method.openDesignFlowFrame, (request) => ({
         frame: { id: String(++frame), url: display + '/flow/' + request.commit.slice(0, 7) + '/' + request.path },
       }));
@@ -78,13 +79,15 @@ designTest('project refresh replaces the selected preview and preserves the open
   const preview = page.locator('iframe[title="Reports preview"]');
   await expect(page.getByText('Revision 2', { exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'State' }).selectOption('Empty');
-  await expect(preview).toHaveAttribute('src', display + '/preview/2/Empty');
+  const currentState = /\/preview\/latest\/Empty\?frame=\d+$/;
+  await expect(preview).toHaveAttribute('src', currentState);
+  const previousAddress = (await preview.getAttribute('src'))!;
 
   const recorded = screen(3);
   const refresh = page.getByRole('button', { name: refreshName });
   await refresh.click();
   await expect(page.getByRole('status').filter({ hasText: 'Refreshing design' })).toBeVisible();
-  await expect(preview).toHaveAttribute('src', display + '/preview/2/Empty');
+  await expect(preview).toHaveAttribute('src', previousAddress);
   await expect.poll(() => site.mockups.attempts.length).toBe(2);
   await expect.poll(() => site.mockups.attempts[0]?.aborted).toBe(true);
   expect(site.mockups.calls[1]?.body.projectId).toBe(project.id);
@@ -96,7 +99,9 @@ designTest('project refresh replaces the selected preview and preserves the open
   const canvasLabel = editor.contentFrame().getByRole('textbox', { name: 'Canvas label' });
   await canvasLabel.fill('Unsaved label');
   site.mockups.attempts[1]!.send({ change: { case: 'all', value: { states: [recorded] } } });
-  await expect(preview).toHaveAttribute('src', display + '/preview/3/Empty');
+  await expect(page.getByText('Revision 3', { exact: true })).toBeVisible();
+  await expect(preview).not.toHaveAttribute('src', previousAddress);
+  await expect(preview).toHaveAttribute('src', currentState);
   await expect(canvasLabel).toHaveValue('Unsaved label');
   expect(site.editorRequests).toEqual([{ projectId: project.id, repositoryId: '' }]);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();

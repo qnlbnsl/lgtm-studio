@@ -115,7 +115,8 @@ function fixture(services: string[]) {
       },
       openMockFrame: (r, ctx) => {
         record('openMockFrame', ctx, r);
-        return { frame: { id: String(calls.length), url: display + '/' + [r.screenId || r.componentId, r.rev ?? 'latest', r.state ?? 'default'].join('/') } };
+        const rev = r.rev ?? 'latest-' + (r.repositoryId ? 1 : work.revision);
+        return { frame: { id: String(calls.length), url: display + '/' + [r.screenId || r.componentId, rev, r.state ?? 'default'].join('/') } };
       },
       releaseMockFrame: (r, ctx) => { record('releaseMockFrame', ctx, r); return {}; },
       markMockChangesSeen: (r, ctx) => { record('markMockChangesSeen', ctx, r); change.seen = true; changed(); return {}; },
@@ -142,7 +143,10 @@ function fixture(services: string[]) {
       openDesignEditor: (r, ctx) => { record('openDesignEditor', ctx, r); return { frame: { id: 'editor', url: display + '/editor' } }; },
     });
   }
-  return { routes, callsOf: (method: string) => calls.filter((c) => c.method === method) };
+  return {
+    routes, callsOf: (method: string) => calls.filter((c) => c.method === method),
+    setDesign: (design: Partial<typeof work>) => { Object.assign(work, design); changed(); },
+  };
 }
 
 const check = test.extend<{ services: string[]; site: { origin: string; peer: ReturnType<typeof fixture> } }>({
@@ -180,10 +184,10 @@ check('mockups open on demand with states, revisions, components and field filte
   await page.getByRole('button', { name: 'Desktop', ...exact }).click();
   await expect(page.locator('iframe[title="Inbox preview"]')).toHaveCSS('width', '1180px');
   await page.getByRole('combobox', { name: 'State', ...exact }).selectOption('Empty');
-  await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('src', display + '/inbox/2/Empty');
+  await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('src', display + '/inbox/latest-2/Empty');
   await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('sandbox', 'allow-scripts allow-popups');
   await page.getByRole('link', { name: 'Next screen', ...exact }).click();
-  await expect(page.locator('iframe[title="Account settings preview"]')).toHaveAttribute('src', display + '/settings/1/default');
+  await expect(page.locator('iframe[title="Account settings preview"]')).toHaveAttribute('src', display + '/settings/latest-2/default');
 
   await nav(page).getByRole('link', { name: /^Changes/ }).click();
   await page.getByRole('button', { name: 'Compare', ...exact }).click();
@@ -205,6 +209,39 @@ check('mockups open on demand with states, revisions, components and field filte
   await expect(page.getByRole('row').filter({ hasText: 'request.group' })).toContainText('Account settings');
   await expect(page.getByText('request.title', exact)).toHaveCount(0);
   await expect.poll(() => site.peer.callsOf('releaseMockFrame').length).toBeGreaterThanOrEqual(6);
+});
+
+check('open screen previews follow a new design with unchanged screen revisions', async ({ page, site }) => {
+  await page.goto(site.origin + '/#' + projectDesign);
+  const inbox = page.getByRole('row').filter({ hasText: 'Inbox' });
+  const preview = page.locator('iframe[title="Inbox preview"]');
+  await inbox.getByRole('button', { name: 'Inbox preview', ...exact }).click();
+  await expect(preview).toHaveAttribute('src', display + '/inbox/latest-2/default');
+  site.peer.setDesign({ revision: 3 });
+  await expect(preview).toHaveAttribute('src', display + '/inbox/latest-3/default');
+
+  await inbox.getByRole('link', { name: 'Inbox', ...exact }).click();
+  await page.getByRole('combobox', { name: 'State', ...exact }).selectOption('Empty');
+  await expect(preview).toHaveAttribute('src', display + '/inbox/latest-3/Empty');
+  site.peer.setDesign({ revision: 4 });
+  await expect(preview).toHaveAttribute('src', display + '/inbox/latest-4/Empty');
+  await expect(page.getByText('Revision 2', exact).first()).toBeVisible();
+});
+
+check('the owner can approve a recorded design with no screens', async ({ page, site }) => {
+  site.peer.setDesign({ revision: 0, screens: [], changes: [], components: [], fields: [], comments: [] });
+  await page.goto(site.origin + '/#' + projectDesign);
+  const approve = page.getByRole('button', { name: 'Approve design', ...exact });
+  await expect(approve).toBeDisabled();
+  site.peer.setDesign({ revision: 3 });
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Approve design', ...exact }).click();
+  await expect(page.getByText('Approved', exact)).toBeVisible();
+  await expect(approve).toHaveCount(0);
+  const call = site.peer.callsOf('approveDesign')[0];
+  expect(call?.body).toMatchObject({ projectId: project.id, revision: 3 });
+  keyed(call);
 });
 
 check('feedback and approval use the project and reflect server updates', async ({ page, site }) => {

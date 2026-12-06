@@ -217,7 +217,6 @@ VALUES ($1, $2, $3, $4, $5, $6) RETURNING recorded_at`,
 	if err != nil {
 		return nil, err
 	}
-	unchanged := len(lastScreens) == len(req.Screens)
 	for _, screen := range req.Screens {
 		old := lastScreens[screen.Id]
 		fingerprint := screenFingerprint(screen, objects)
@@ -235,11 +234,7 @@ WHERE scope = $1 AND screen_id = $2 ORDER BY revision DESC LIMIT 1`, key, screen
 		changed := old != nil && !bytes.Equal(old.fingerprint, fingerprint)
 		rev, status := nextScreen(old, changed)
 		agent, updated := c.agent, at
-		switch {
-		case old == nil:
-			unchanged = false
-		case changed:
-			unchanged = false
+		if changed {
 			result.ChangedScreens = append(result.ChangedScreens, screen.Id)
 			id, err := store.NewID()
 			if err != nil {
@@ -250,7 +245,7 @@ INSERT INTO mockup_changes (scope, id, screen_id, from_rev, to_rev, agent_id)
 VALUES ($1, $2, $3, $4, $5, $6)`, key, id, screen.Id, old.rev, rev, c.agent); err != nil {
 				return nil, err
 			}
-		default:
+		} else if old != nil {
 			agent, updated = old.agent, old.updated
 		}
 		if _, err := tx.Exec(ctx, `
@@ -259,7 +254,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, key, result.Revision, screen.Id, rev, 
 			return nil, err
 		}
 	}
-	if unchanged && last.approved != nil {
+	if last.approved != nil && proto.Equal(last.record, req) {
 		if err := keepMockupApproval(ctx, tx, t, last, result.Revision); err != nil {
 			return nil, err
 		}

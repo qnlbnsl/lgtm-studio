@@ -4321,6 +4321,7 @@
   "workflows.server.by_lead": "The lead",
   "workflows.server.by_owner": "The owner",
   "workflows.server.gate": "Gate",
+  "workflows.server.mockup_approval_before_planning": "Approve mockups before planning",
   "workflows.server.moved_by": "Moved by",
   "workflows.server.new_block": "New block",
   "workflows.server.new_phase": "New phase",

@@ -1181,17 +1181,17 @@
     {
       "from": "phase-2-screens",
       "to": "phase-2-mockups",
-      "when": "yes: make mockups from the agreed page"
+      "when": "yes: record screens_change true with write_end_result, then make mockups from the agreed page"
     },
     {
       "from": "phase-2-screens",
       "to": "phase-2-state-2",
-      "when": "no"
+      "when": "no: record screens_change false with write_end_result"
     },
     {
       "from": "phase-2-mockups",
       "to": "phase-2-mockups-read",
-      "when": "Open mockups [OWNER]"
+      "when": "Open and approve the design [OWNER]"
     },
     {
       "from": "phase-2-mockups-read",

@@ -116,4 +116,16 @@ VALUES ('project', 'repo', 'design', $1, true, true, $2)`, make([]byte, 32), rev
 	approve(3, false)
 	save(project, "second")
 	checkApproval(true)
+
+	// The screen still resolves to the same blob. Its relative stylesheet is read at the new commit.
+	req.Commit = "1123456789abcdef0123456789abcdef01234567"
+	if result := save(project, "second"); len(result.GetChangedScreens()) != 0 {
+		t.Fatalf("The stylesheet-only commit changed the screen revisions: %v.", result)
+	}
+	checkApproval(false)
+
+	approve(5, false)
+	req.Note = "Review the spacing."
+	save(project, "second")
+	checkApproval(false)
 }

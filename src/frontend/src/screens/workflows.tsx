@@ -560,7 +560,11 @@ function ServerWorkflows({ s }: { s: State }) {
     <small>{m.label}{m.gate && <> · <span class="mono">{m.gate}</span></>}</small>
   </div>;
   const settings = draft ? wf.settingsOf(draft) : undefined;
-  const flags: [keyof NonNullable<typeof settings>, string][] = [['tests', t('workflows.workflows.tests')], ['testsFirst', t('workflows.server.tests_first')], ['agentReview', t('workflows.workflows.agent_review')], ['planReview', t('workflows.server.plan_review')]];
+  const flags: [keyof NonNullable<typeof settings>, string][] = [
+    ['tests', t('workflows.workflows.tests')], ['testsFirst', t('workflows.server.tests_first')],
+    ['agentReview', t('workflows.workflows.agent_review')], ['planReview', t('workflows.server.plan_review')],
+    ['mockupApprovalBeforePlanning', t('workflows.server.mockup_approval_before_planning')],
+  ];
   const counts: [keyof NonNullable<typeof settings>, string][] = [['fullRounds', t('workflows.workflows.full_review_rounds')], ['approvalFromRound', t('workflows.workflows.approval_after_round')],
     ['stuckPoints', t('workflows.workflows.stuck_points')], ['stuckSharePercent', t('workflows.workflows.stuck_share')], ['stuckRounds', t('workflows.workflows.stuck_rounds')], ['leadCapPoints', t('settings.workflow.lead_cap')]];
   const setSetting = (k: string, v: unknown) => edit((d) => { d.settings = wf.settingsOf(d); (d.settings as unknown as Record<string, unknown>)[k] = v; });
