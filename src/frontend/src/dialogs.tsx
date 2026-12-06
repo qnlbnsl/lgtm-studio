@@ -6,7 +6,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon, cx, followed, go, store, update, useKey } from './lib';
 import {
   usableSubscription, projectOf, repoOf, agentOf, teamOf, teamName, machineOf, subOf, byId, HARNESSES, openRequests, agentStatus, projectStatus, routeForAgent,
-  HARNESS_ORDER, PERMISSION_MODES, stageWord,
+  HARNESS_ORDER, PERMISSION_MODES, permissionModesOf, stageWord,
 } from './data';
 import { homeTab } from './define';
 import * as act from './actions';
@@ -626,7 +626,7 @@ function RealNewProject({ s, d }: DialogProps) {
       <div class="field new-project-row" style="margin-top:var(--space-2)">
         <label for="np-permission">{tx('dialogs.real_new_project.permission')}</label>
         <select id="np-permission" class="select" value={level} onChange={(e) => edit({ lead: { ...lead, permissionLevel: PERMISSION_MODES.indexOf(e.currentTarget.value) + 1 } })}>
-          {PERMISSION_MODES.map((mode) => <option value={mode}>{mode}</option>)}
+          {permissionModesOf(harness).map((mode) => <option value={mode}>{mode}</option>)}
         </select>
       </div>
     </div>

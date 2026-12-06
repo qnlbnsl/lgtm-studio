@@ -8,7 +8,7 @@ import { compact, busy, watchThread } from '../live/chat';
 import { Icon, cx, dayLabel, href, useMedia, ago, useNow } from '../lib';
 import {
   agentOf, teamOf, teamName, agentStatus, HARNESSES, subLabel, machineOf, sprintsOf, sprintProgress, agentsOfTeam, agentsOfProject, routeForAgent,
-  openRequests, PERMISSION_MODES, roleLabel,
+  openRequests, permissionModesOf, roleLabel,
   taskPath, CONTEXT_WARN_PERCENT, agentWaitWord, agentTerminalPlace,
 } from '../data';
 import * as act from '../actions';
@@ -75,7 +75,7 @@ function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
         <dd>{a.model} · {a.effort}</dd>
         <dt>{tx('chat.aside.permission')}</dt>
         <dd>
-          <Menu class="pick" label={tx('chat.aside.permission_mode')} trigger={<><span>{a.permission}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('chat.aside.narrowest_to_widest') }, ...PERMISSION_MODES.map((m) => ({ label: m, checked: m === a.permission, onSelect: () => act.setAgentConfig(a.id, { permission: m }) }))]} />
+          <Menu class="pick" label={tx('chat.aside.permission_mode')} trigger={<><span>{a.permission}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('chat.aside.narrowest_to_widest') }, ...permissionModesOf(a.harness).map((m) => ({ label: m, checked: m === a.permission, onSelect: () => act.setAgentConfig(a.id, { permission: m }) }))]} />
         </dd>
         <dt>{tx('chat.aside.machine')}</dt>
         <dd>{machineOf(s, project.machine).name}</dd>

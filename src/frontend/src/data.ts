@@ -75,6 +75,11 @@ export let HARNESSES = createHarnessCatalog();
 export function selectHarnessCatalog(state: State): void { HARNESSES = state.harnessCatalog; }
 export const PERMISSION_MODES = ['Read only', 'Ask before every change', 'Edit files without asking', 'Automatic review', 'Full access'];
 
+/** The levels that a harness offers, in the order of PERMISSION_MODES. Codex has no setting that asks before every change, so it does not offer that level (issue 272, decision of 2026-12-05); the server refuses it with the same rule. */
+export function permissionModesOf(harness: string | undefined): string[] {
+  return harness === 'codex' ? PERMISSION_MODES.filter((mode) => mode !== 'Ask before every change') : PERMISSION_MODES;
+}
+
 // ---- seed ------------------------------------------------------------------
 function agent(id: Id, project: Id, team: Id | null, role: string, name: string, o: Partial<Agent> = {}): Agent {
   return {

@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 // levelCommandTTL is the lifetime of the command SetLevel.
@@ -51,15 +52,16 @@ type levelAgent struct {
 	previousID *string
 	activeTurn *int64
 	lastTurn   int64
+	harness    string
 }
 
 const levelAgentColumns = `id, state, start_id, permission_level, requested_level, level_ceiling, level_command_id,
-    level_previous_command_id, active_turn, last_turn`
+    level_previous_command_id, active_turn, last_turn, harness`
 
 func scanLevelAgent(row pgx.Row) (levelAgent, error) {
 	var agent levelAgent
 	err := row.Scan(&agent.id, &agent.state, &agent.startID, &agent.permission, &agent.requested, &agent.ceiling,
-		&agent.commandID, &agent.previousID, &agent.activeTurn, &agent.lastTurn)
+		&agent.commandID, &agent.previousID, &agent.activeTurn, &agent.lastTurn, &agent.harness)
 	return agent, err
 }
 
@@ -139,6 +141,9 @@ func levelWriteError(err error) error {
 	if errors.Is(err, errLevelAboveLead) {
 		return connect.NewError(connect.CodeFailedPrecondition, errLevelAboveLead)
 	}
+	if errors.Is(err, selection.ErrLevelNotOffered) {
+		return connect.NewError(connect.CodeFailedPrecondition, selection.ErrLevelNotOffered)
+	}
 	return agentActionWriteError(err)
 }
 
@@ -162,6 +167,9 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 	agent, err := scanLevelAgent(tx.QueryRow(ctx, `SELECT `+levelAgentColumns+` FROM agents WHERE id = $1 FOR UPDATE`, agentID))
 	if err != nil {
 		return err
+	}
+	if !selection.OffersLevel(agent.harness, level) {
+		return selection.ErrLevelNotOffered
 	}
 	if leadID != nil {
 		leadLevel, err := EffectiveLevel(ctx, tx, *leadID)
@@ -195,8 +203,9 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 
 // lowerWorkers lowers every agent below the lead, the workers of its team leads included, whose
 // level, or the level that waits for it, is above the lead's new level. A living worker gets
-// SetLevel, and a final worker stores the level for its next start. Workers run on their lead's
-// machine.
+// SetLevel, and a final worker stores the level for its next start. A worker whose harness does not
+// offer the lead's level gets the next lower level that it offers (issue 272). Workers run on their
+// lead's machine.
 func (s *Service) lowerWorkers(ctx context.Context, tx *store.Tx, machineID, leadID string, level webv1.PermissionLevel) error {
 	rows, err := tx.Query(ctx, `
 WITH RECURSIVE below (id) AS (
@@ -215,7 +224,7 @@ ORDER BY id FOR UPDATE`, leadID, int32(level))
 		return err
 	}
 	for _, worker := range workers {
-		if err := s.changeLevel(ctx, tx, machineID, worker, level); err != nil {
+		if err := s.changeLevel(ctx, tx, machineID, worker, selection.OfferedLevelAtMost(worker.harness, level)); err != nil {
 			return err
 		}
 	}

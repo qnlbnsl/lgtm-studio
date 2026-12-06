@@ -42,8 +42,8 @@ func harnessRecognizedMode(harness string) func(string) bool {
 }
 
 // harnessModeLevel returns the level whose mode the harness names by the identifier, or the
-// unspecified level for a mode that no level maps to. A mode that serves two levels, such as
-// Codex's read-only, has the lower one as its level.
+// unspecified level for a mode that no level maps to. A mode that serves several levels, such as
+// Cursor's agent, has the lowest of them as its level.
 func harnessModeLevel(harness, mode string) linkv1.PermissionLevel {
 	for level := linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY; level <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS; level++ {
 		if mode != "" && harnessPermissionMode(harness, level) == mode {

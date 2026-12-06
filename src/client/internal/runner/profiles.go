@@ -94,10 +94,13 @@ var harnessProfiles = map[string]*harnessProfile{
 		resolver:                func(r *Runner) func(context.Context, bool) (adapterLaunch, error) { return r.adapter },
 	},
 	// The modes of the Codex adapter 2.12.1 are read-only, workspace-write, agent and
-	// agent-full-access. Read-only asks before every change, so it serves both narrow levels.
+	// agent-full-access. No setting of Codex asks before every change, so Codex does not offer
+	// that level (issue 272, decision of 2026-12-05): it has no mode, and a start or a change of
+	// level to it is refused. The server's selection.OffersLevel and the website's menus hold
+	// the same rule.
 	codexHarness: {
 		name:              codexHarness,
-		levelModes:        [5]string{"read-only", "read-only", "workspace-write", "agent", "agent-full-access"},
+		levelModes:        [5]string{"read-only", "", "workspace-write", "agent", "agent-full-access"},
 		compactionCommand: "/compact",
 		steering:          true,
 		sessionParams:     codexSessionParams,

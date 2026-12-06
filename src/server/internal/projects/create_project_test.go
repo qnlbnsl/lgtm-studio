@@ -1203,3 +1203,37 @@ func TestCreateRepositoryProjectKeepsItsGoalAlone(t *testing.T) {
 		t.Fatalf("The repository agent's start carries %q and its first item %q, want its goal alone.", start, item)
 	}
 }
+
+// TestCreateProjectRefusesALevelThatTheHarnessDoesNotOffer holds issue 272: Codex does not offer
+// "Ask before every change" (owner, 2026-12-05). A Codex lead at that level is refused with the
+// statement, whether the request names the level or the settings' lead level gives it, and nothing
+// is stored. The rule never gives the lead another level. Claude Code still starts at that level.
+func TestCreateProjectRefusesALevelThatTheHarnessDoesNotOffer(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 4)
+	s := f.projectService(t, f.db, f.commands)
+	ask := webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
+	request := func(key, harness string, level *webv1.PermissionLevel) *webv1.CreateProjectRequest {
+		repo := seedSprintFiveRepository(t, f.observer)
+		f.addFolder(t, f.machine, repo, "/work/"+key, nil)
+		msg := createProjectRequest(f.machine, repo)
+		msg.Harness, msg.PermissionLevel = harness, level
+		return msg
+	}
+	refused := func(key string, msg *webv1.CreateProjectRequest) {
+		t.Helper()
+		before := f.snapshot(t)
+		requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, key), connect.CodeFailedPrecondition,
+			"This harness does not offer that permission level.")
+		f.requireUnchanged(t, before)
+	}
+
+	refused("codex-named", request("codex-named", "codex", &ask))
+	execProjectMigrationSQL(t, f.observer, `
+INSERT INTO permission_settings (id, lead_level, worker_level, rules_answer) VALUES (1, $1, $2, true)`,
+		int32(ask), int32(webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY))
+	refused("codex-settings", request("codex-settings", "codex", nil))
+	requireCreatedProject(t, runCreateProject(t.Context(), s, request("claude-settings", "claude", nil), "claude-settings"))
+}

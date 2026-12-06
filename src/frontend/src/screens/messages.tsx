@@ -10,7 +10,7 @@ import {
 } from '../lib';
 import {
   agentOf, teamOf, teamName, agentsOfProject, agentStatus, openRequests, byId, routeForAgent, routeForRequest,
-  taskByLabel, HARNESSES, PERMISSION_MODES, machineOf, agentLabel, KIND_LABEL, subLabel,
+  taskByLabel, HARNESSES, permissionModesOf, machineOf, agentLabel, KIND_LABEL, subLabel,
   taskPath, CONTEXT_WARN_PERCENT, USAGE_WARN_PERCENT,
 } from '../data';
 import * as act from '../actions';
@@ -653,7 +653,7 @@ function serverAgentMenu(s: State, a: Agent, send: () => void): MenuItem[] {
   return [
     ...actions,
     { sep: true }, { heading: tx('messages.agent_menu.permission') },
-    ...PERMISSION_MODES.map((permission) => ({
+    ...permissionModesOf(a.harness).map((permission) => ({
       label: permission, checked: permission === a.permission, disabled: !record || levelBusy,
       onSelect: () => { if (permission !== a.permission) void act.setAgentConfig(a.id, { permission }); },
     })),
@@ -676,7 +676,7 @@ function agentMenu(s: State, a: Agent) {
     { label: tx('messages.agent_menu.nudge'), disabled: chatLive.busy('agent:' + a.id), icon: 'bell-ring', hint: 'Posts a status check that wakes it', onSelect: () => nudge(a.id) },
     off ? { label: tx('messages.agent_menu.resume'), disabled: chatLive.busy('agent:' + a.id), icon: 'play', onSelect: () => { act.resumeAgent(a.id); if (!live.on) act.toast(`Resumed ${a.name}`); } } : { label: tx('messages.agent_menu.stop'), disabled: chatLive.busy('agent:' + a.id), icon: 'square', danger: true, onSelect: () => act.stopAgent(a.id) },
     { sep: true }, { heading: tx('messages.agent_menu.permission') },
-    ...PERMISSION_MODES.map((m) => ({ label: m, checked: m === a.permission, onSelect: () => { act.setAgentConfig(a.id, { permission: m }); if (!live.on) act.toast(tx('messages.agent_settings.mode_notice', { name: a.name, mode: m.toLowerCase() })); } })),
+    ...permissionModesOf(a.harness).map((m) => ({ label: m, checked: m === a.permission, onSelect: () => { act.setAgentConfig(a.id, { permission: m }); if (!live.on) act.toast(tx('messages.agent_settings.mode_notice', { name: a.name, mode: m.toLowerCase() })); } })),
     { sep: true }, { heading: tx('messages.agent_menu.model_from_the_next_turn') },
     // A live model is a choice with an id; a sample model is its name.
     ...((live.on ? a.models || [] : h.models) as any[]).map((m) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => { act.setAgentConfig(a.id, { model: m.id || m }); if (!live.on) act.toast(tx('messages.agent_settings.model_notice', { name: a.name, model: m })); } })),
