@@ -23,6 +23,11 @@ func TestPlainOriginAtTheRequestHostIsAdmitted(t *testing.T) {
 		{name: "other port", origin: "http://studio.example.test:8787", host: "studio.example.test:9000", refuse: true},
 		{name: "https page at the host", origin: "https://studio.example.test:8787", host: "studio.example.test:8787", refuse: true},
 		{name: "no host", origin: "http://studio.example.test:8787", host: "", refuse: true},
+		{name: "fully qualified name", origin: "http://studio.example.test.:8787", host: "studio.example.test.:8787"},
+		{name: "final dot on the page only", origin: "http://studio.example.test.:8787", host: "studio.example.test:8787", refuse: true},
+		{name: "final dot on the host only", origin: "http://studio.example.test:8787", host: "studio.example.test.:8787", refuse: true},
+		{name: "two final dots", origin: "http://studio.example.test..:8787", host: "studio.example.test..:8787", refuse: true},
+		{name: "only a dot", origin: "http://.:8787", host: ".:8787", refuse: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := originRequest(c.origin)

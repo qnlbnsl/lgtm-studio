@@ -158,14 +158,16 @@ func (o browserOrigin) String() string {
 	return o.scheme + "://" + host
 }
 
-func parseOrigin(raw string, allowRootSlash bool) (browserOrigin, bool) {
+// parseOrigin reads a configured origin, which may end in one slash, or a browser's origin, whose
+// host may end in one dot.
+func parseOrigin(raw string, configured bool) (browserOrigin, bool) {
 	if strings.ContainsAny(raw, "?#%") {
 		return browserOrigin{}, false
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil ||
 		(u.Scheme != "http" && u.Scheme != "https") ||
-		(u.Path != "" && !(allowRootSlash && u.Path == "/")) ||
+		(u.Path != "" && !(configured && u.Path == "/")) ||
 		strings.HasSuffix(u.Host, ":") {
 		return browserOrigin{}, false
 	}
@@ -178,7 +180,7 @@ func parseOrigin(raw string, allowRootSlash bool) (browserOrigin, bool) {
 		}
 		host = ip.String()
 	} else {
-		if !validOriginHost(host) {
+		if !validOriginHost(host, !configured) {
 			return browserOrigin{}, false
 		}
 		host = strings.ToLower(host)
@@ -196,7 +198,13 @@ func parseOrigin(raw string, allowRootSlash bool) (browserOrigin, bool) {
 	return browserOrigin{scheme: u.Scheme, host: host, port: port}, true
 }
 
-func validOriginHost(host string) bool {
+// validOriginHost accepts a host name of letters, digits, '-', '_' and dots. With finalDot, one
+// final dot names a fully qualified name, which a browser keeps in the page's origin and in the
+// Host header, so the caller keeps it too.
+func validOriginHost(host string, finalDot bool) bool {
+	if finalDot {
+		host = strings.TrimSuffix(host, ".")
+	}
 	if host == "" || host[0] == '.' || host[len(host)-1] == '.' || strings.Contains(host, "..") {
 		return false
 	}
