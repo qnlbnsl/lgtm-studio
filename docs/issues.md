@@ -44,7 +44,8 @@ Found on 2026-11-03 while the old client interface was planned. State: open, for
 While the stack is down, another user of the same computer can listen on its loopback port.
 A browser then shows that user's page as if it were LGTM Studio.
 Hypertext Transfer Protocol Secure (HTTPS) with the server's own certificate would expose such a page, and plain loopback does not.
-What must hold: the owner is told of this limit, or the website is reached only over HTTPS.
+What must hold: the penetration test decides whether a page on the website's loopback port while the stack is down needs a remedy.
+The owner decided on 2026-12-06 that plain HTTP is a normal way to host the product, so a remedy that reaches the website only over HTTPS is withdrawn.
 Where: the listen address in `deploy/Caddyfile` and `src/server/internal/config/`.
 It does not block the move.
 
@@ -163,7 +164,8 @@ The design says that a machine presents a self-signed certificate made from its 
 The challenge that both ends sign already proves the machine.
 Row 36 of `.plans/plans/go-s2-stack-web/decisions.md` asked the owner whether the certificate stays.
 The owner decided on 2026-12-06 that the certificate stays in the design, and that it is taken up with the design of a proxy.
-How the server learns the key of a certificate that the web server holds waits for that design, and until then a token carries the loopback address and no pin.
+How the server learns the key of a certificate that the web server holds waits for that design.
+Since 2026-12-06, a token carries the owner's public address, the page's plain HTTP address or `LGTM_PUBLIC_URL`, and it carries a pin only for the stack's own proxy.
 What must hold: the design of a proxy says how the server sees a machine's own certificate, and the server checks it.
 Where: `docs/specs/2026-11-25-go-rewrite-foundation-design.md`; `NormalizeAddress` in `src/server/internal/machines/tokens.go`.
 It does not block the move.
@@ -1473,8 +1475,51 @@ The second group came with the merge of the interactive mode's paired checks: `T
 The third group is older: `TestOwnerSeesScreenedStartAndTurnDiagnostics`, `TestSprintFiveOutput` and `TestSprintFiveOutputFilter`.
 `TestSprintFiveHistoryEffects` fails only sometimes.
 At the merge of the owner's four decisions of 2026-12-06, in the merge commit `7f73feea`, all fifteen failed again, `TestSprintFiveHistoryEffects` included, and the other 270 paired checks passed, two of them only on a second run alone.
+At the merge of plain HTTP on the local network, in the merge commit `787e0d8f`, fourteen of them failed again and `TestSprintFiveHistoryEffects` passed.
+The other 270 paired checks passed at that merge on their first run, and three skipped by design.
 What must hold: every paired check passes when it runs alone.
 Where: `src/linktest/`.
+It does not block the move.
+
+## 2039. A machine paired through a moved website port is stranded by the next move
+
+Found on 2026-12-06 by the second review of plain Hypertext Transfer Protocol (HTTP) on the local network. State: open.
+With no public address saved, the owner applies a new website port and pairs a machine from that page over plain HTTP.
+The machine's token and its saved enrollment carry the moved port.
+The stack keeps its original publication only to carry machine traffic through a move of the website port.
+A later move removes the moved port's mapping, and the machine keeps retrying an address that no longer answers.
+What must hold: a token issued from a moved stack listener names the browser's host with the stable machine port, a saved public address stays authoritative, and the moved-port check pairs a machine from the moved page before it moves the port again.
+Where: `IssueToken` and its default address in `src/server/internal/machines/tokens.go`; the website relay in `deploy/compose.yaml` and `deploy/stack-service.sh`; the moved-port check in `deploy/test/stack-web.sh`.
+It does not block the move.
+
+## 2040. The old plain website port keeps serving the page to network browsers after a move
+
+Found on 2026-12-06 by the second review of plain Hypertext Transfer Protocol (HTTP) on the local network. State: open.
+After a move of the website port, the original publication stays for the machines.
+The website gate tests the effective port only for loopback hosts.
+A bookmark to the original port at the server's network name therefore still opens the website.
+What must hold: the gate applies the effective-port test to the stack's plain network browser traffic too, the machine routes on the original port and the configured proxy route keep working, and the moved-port check also sends a network host.
+Where: the website gate in `src/server/internal/settings/website.go`; the `(app)` rules in `deploy/Caddyfile`; the moved-port check in `deploy/test/stack-web.sh`.
+It does not block the move.
+
+## 2041. The trusted proxy paired check replaces the issued token's address
+
+Found on 2026-12-06 by the second review of plain Hypertext Transfer Protocol (HTTP) on the local network. State: open.
+`TestMachineOnlineThroughTrustedProxy` brings a machine online through the documented proxy at the root and under a prefix.
+The fixture's join helper replaces the issued token's address whenever it differs from the test's target.
+The check therefore passes even when the server stops putting the proxy's address or path into its tokens.
+What must hold: the check saves the proxy's address as the public address through the server before it issues each token, requires the issued address and an empty certificate pin, and passes the issued token to the client unchanged.
+Where: `src/linktest/trusted_proxy_test.go`; the join helper in `src/linktest/fixture_test.go`.
+It does not block the move.
+
+## 2042. The network binding does not publish on Internet Protocol version 6
+
+Found on 2026-12-06 by the second review of plain Hypertext Transfer Protocol (HTTP) on the local network. State: open.
+The guide's setting `LGTM_WEB_ADDRESS=0.0.0.0` publishes the website and its plain display ports only on Internet Protocol version 4 (IPv4).
+An owner on an Internet Protocol version 6 (IPv6) network can give the client a valid bracketed address, but the stack does not answer there.
+The paired check of enrollment on the network skips a computer without a non-loopback IPv4 address.
+What must hold: the stack can publish the website and its plain display ports on an IPv6 address when the owner chooses it, the default stays loopback, and a paired check covers a non-loopback IPv6 listener on a test computer that has one.
+Where: the network section of `deploy/README.md`; the web ports in `deploy/compose.yaml`; `src/client/internal/transport/transport.go`; `src/linktest/lan_http_test.go`.
 It does not block the move.
 
 ## Waits for the owner
@@ -1544,7 +1589,8 @@ Found on 2026-12-04 while repairing the browser suite. State: open, a risk to ch
 Chromium opens at most six connections to one host over HTTP/1.1, and each open watch of the website holds one of them.
 In two fixtures a seventh request, a write, waited until the page closed: the connection spec's saved settings and the account clear of the usage spec.
 Both fixtures now use fewer streams or HTTP/2, so the suite passes.
-The stack serves HTTP/2 on its HTTPS listener, but its plain loopback listener reaches a browser as HTTP/1.1.
+The stack serves HTTP/2 on its HTTPS listener, but its plain listener reaches a browser as HTTP/1.1.
+Since 2026-12-06, the plain listener answers every address of the local network, so a page there has the same limit of six connections.
 What must hold: on every address the owner can open, a write never waits for a watch to end.
 Where: the plain listeners in `deploy/Caddyfile`, and the number of watches the website opens at once in `src/frontend/src/server/`.
 It does not block the move.
@@ -1702,4 +1748,15 @@ The check of sprint planning allows the tool as soon as the project leaves 1 Def
 It reads neither a decision that screens stay the same nor a sign that the owner opened the mockups.
 What must hold: the owner chooses whether a gate is built, and with a gate, the shipped workflow allows sprint planning only after the owner records that no screen changes, or after the owner acknowledges the mockups.
 Where: `PlanSprint` in `src/server/internal/board/sprints.go`; the decision in `src/server/internal/workflow/build-loop.json`; the end result in `src/server/internal/board/end_result.go`.
+It does not block the move.
+
+## 2043. The stack publishes the website on a loopback address by default, and Remote access does not show the address
+
+Found on 2026-12-06 by the builder of plain Hypertext Transfer Protocol (HTTP) on the local network. State: waits for the owner.
+`deploy/compose.yaml`, `deploy/example.env` and the `stack.env` that `deploy/stack-service.sh` writes publish the website's two ports and its plain display ports on 127.0.0.1 by default.
+Another computer of the local network reaches the website only after the owner sets `LGTM_WEB_ADDRESS=0.0.0.0` in `stack.env` and updates the stack.
+The Remote access screen in Settings does not show which address the website listens on.
+The builder kept the loopback default, because many deploy checks and the launcher assume it.
+What must hold: the owner decides whether the default stays loopback, and whether Remote access shows the address that the website listens on.
+Where: `LGTM_WEB_ADDRESS` in `deploy/compose.yaml`, in `deploy/example.env` and in `write_settings` of `deploy/stack-service.sh`; `Remote` in `src/frontend/src/screens/service.tsx`.
 It does not block the move.
