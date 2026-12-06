@@ -153,12 +153,16 @@ func archiveOld(checkout, scratchPath, archive string, now time.Time) error {
 		return nil
 	}
 	var failed error
-	// consider archives one old file and reports whether it moved.
+	// consider archives one old file and reports whether it moved. A file whose place in the archive
+	// is taken, by the same path of another worktree, stays in its checkout until that entry is gone.
 	consider := func(name string, info fs.FileInfo) bool {
 		if !info.Mode().IsRegular() || now.Sub(info.ModTime()) < ArchiveAfter {
 			return false
 		}
 		err := moveOut(root, name, filepath.Join(archive, filepath.FromSlash(name)), info)
+		if errors.Is(err, fs.ErrExist) {
+			return false
+		}
 		failed = errors.Join(failed, err)
 		return err == nil
 	}
@@ -192,6 +196,8 @@ func archiveOld(checkout, scratchPath, archive string, now time.Time) error {
 
 // moveOut moves the file name of root to target, keeping its last change. The file is renamed
 // through the descriptor of its folder, so a link that replaces a folder on the way is not followed.
+// An existing target is never replaced: the move fails with fs.ErrExist and the file stays (narrow
+// look at the scratch sweep, issue 2033).
 func moveOut(root *os.Root, name, target string, info fs.FileInfo) error {
 	if err := privateFolder(filepath.Dir(target)); err != nil {
 		return err
@@ -207,7 +213,10 @@ func moveOut(root *os.Root, name, target string, info fs.FileInfo) error {
 	}
 	defer destination.Close()
 	base := path.Base(name)
-	err = unix.Renameat(int(parent.Fd()), base, int(destination.Fd()), filepath.Base(target))
+	err = renameNoReplace(int(parent.Fd()), base, int(destination.Fd()), filepath.Base(target))
+	if errors.Is(err, unix.EEXIST) {
+		return fs.ErrExist
+	}
 	if !errors.Is(err, unix.EXDEV) {
 		return err
 	}
@@ -224,7 +233,7 @@ func moveOut(root *os.Root, name, target string, info fs.FileInfo) error {
 }
 
 // copyInto writes source into target through a temporary file of target's folder, with the mode and
-// the last change of info.
+// the last change of info. An existing target is never replaced: the copy fails with fs.ErrExist.
 func copyInto(target string, source io.Reader, info fs.FileInfo) error {
 	temp, err := os.CreateTemp(filepath.Dir(target), ".archive-*")
 	if err != nil {
@@ -245,12 +254,27 @@ func copyInto(target string, source io.Reader, info fs.FileInfo) error {
 		werr = os.Chtimes(name, info.ModTime(), info.ModTime())
 	}
 	if werr == nil {
-		werr = os.Rename(name, target)
+		werr = publishNoReplace(name, target)
 	}
 	if werr != nil {
 		_ = os.Remove(name)
 	}
 	return werr
+}
+
+// publishNoReplace moves the temporary file name to target in the same folder, and fails with
+// fs.ErrExist when target exists.
+func publishNoReplace(name, target string) error {
+	dir, err := os.Open(filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	err = renameNoReplace(int(dir.Fd()), filepath.Base(name), int(dir.Fd()), filepath.Base(target))
+	if errors.Is(err, unix.EEXIST) {
+		return fs.ErrExist
+	}
+	return err
 }
 
 // deleteOld deletes each archived file of one repository's archive whose last change is 30 days old,

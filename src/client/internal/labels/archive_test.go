@@ -150,3 +150,45 @@ func isKind(err error, kind linkv1.CallErrorKind) bool {
 	var refusal interface{ CallError() *linkv1.CallError }
 	return errors.As(err, &refusal) && refusal.CallError().GetKind() == kind
 }
+
+// TestAnArchiveEntryIsNeverOverwritten is the third finding of the narrow look at the scratch sweep
+// (issue 2033): the main checkout and a linked worktree hold different old files at the same scratch
+// path. One sweep archives one of them, and the other stays in its checkout instead of replacing the
+// archived one. Nothing is lost.
+func TestAnArchiveEntryIsNeverOverwritten(t *testing.T) {
+	ctx := context.Background()
+	main, worktree := repository(t)
+	state := t.TempDir()
+	store := labels.Open(state)
+	if err := apply(ctx, t, store, main, command(1, scratch("notes"))); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	drafts := map[string]string{
+		filepath.Join(main, "notes", "draft.txt"):     "the main checkout's draft\n",
+		filepath.Join(worktree, "notes", "draft.txt"): "the worktree's draft\n",
+	}
+	for path, text := range drafts {
+		writeFile(t, path, text)
+		age(t, path, now, 8)
+	}
+	if err := store.Sweep(ctx, now); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	archived, err := os.ReadFile(filepath.Join(labels.ArchiveFolder(state, folderID), "notes", "draft.txt"))
+	if err != nil {
+		t.Fatalf("no draft was archived: %v", err)
+	}
+	var kept []string
+	for path, text := range drafts {
+		if data, err := os.ReadFile(path); err == nil {
+			if string(data) != text {
+				t.Fatalf("the draft at %s changed", path)
+			}
+			kept = append(kept, text)
+		}
+	}
+	if len(kept) != 1 || kept[0] == string(archived) {
+		t.Fatalf("the sweep kept %q and archived %q, want one draft in each place", kept, archived)
+	}
+}
