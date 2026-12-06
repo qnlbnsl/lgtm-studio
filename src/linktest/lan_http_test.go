@@ -108,25 +108,31 @@ func networkIPv4(t *testing.T) string {
 }
 
 // forwardTCP listens at an address of host and passes each connection to the address that upstream
-// returns at that moment. It returns the plain HTTP address and the number of connections it accepted.
+// returns at that moment. It returns the plain HTTP address and the number of connections it
+// accepted. Its cleanup cancels a dial in progress and joins the accept loop before it closes the
+// connections and waits for their copies, so nothing starts after the cleanup.
 func forwardTCP(t *testing.T, host string, upstream func() string) (string, *atomic.Int64) {
 	t.Helper()
 	listener, err := net.Listen("tcp4", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Skipf("Cannot listen at %s: %v", host, err)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	var accepted atomic.Int64
 	var open sync.WaitGroup
 	var mu sync.Mutex
 	var live []net.Conn
+	loop := make(chan struct{})
 	go func() {
+		defer close(loop)
+		dialer := net.Dialer{Timeout: 5 * time.Second}
 		for {
 			down, err := listener.Accept()
 			if err != nil {
 				return
 			}
 			accepted.Add(1)
-			up, err := net.Dial("tcp", upstream())
+			up, err := dialer.DialContext(ctx, "tcp", upstream())
 			if err != nil {
 				_ = down.Close()
 				continue
@@ -146,7 +152,9 @@ func forwardTCP(t *testing.T, host string, upstream func() string) (string, *ato
 		}
 	}()
 	t.Cleanup(func() {
+		cancel()
 		_ = listener.Close()
+		<-loop
 		mu.Lock()
 		for _, conn := range live {
 			_ = conn.Close()
