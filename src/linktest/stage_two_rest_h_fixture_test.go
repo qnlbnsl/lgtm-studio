@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -268,14 +269,15 @@ func (f *restHFixture) requirePage(t *testing.T, what string, request *webv1.Ope
 	return address
 }
 
-// frameAsset reads a path of a frame that is already open, with the frame's cookie.
+// frameAsset reads a relative path of a frame that is already open, as its page does: against the
+// frame's address, which carries a mockup's key in its path.
 func (f *restHFixture) frameAsset(t *testing.T, frame, name string) (int, string) {
 	t.Helper()
-	address, err := frameOrigin(frame)
+	address, err := url.Parse(frame)
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, body, _ := f.fetch(t, address+"/"+name)
+	status, body, _ := f.fetch(t, address.ResolveReference(&url.URL{Path: name}).String())
 	return status, body
 }
 

@@ -93,6 +93,10 @@ type Spec struct {
 	// Handler answers every request that carries the frame's key or cookie. The listener has
 	// removed the website's cookies and the frame's key from the request.
 	Handler http.Handler
+	// KeyInPath puts the frame's key in a path prefix of its address, /lgtm-frame/<key>/. A
+	// sandboxed page without an origin of its own sends no cookie, so its relative assets carry the
+	// key in their path instead.
+	KeyInPath bool
 }
 
 // Frame is an open frame as the website receives it.
@@ -123,6 +127,8 @@ type frame struct {
 	server         *http.Server
 	// secure is true when the frame's address is https, so that its cookie needs a secure transport.
 	secure bool
+	// keyInPath is true when the frame's address carries its key in a path prefix.
+	keyInPath bool
 	// slot is the configured port that the frame holds.
 	slot int
 
@@ -179,7 +185,7 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 	}
 	f := &frame{
 		id: id, key: strings.ToLower(keyEncoding.EncodeToString(raw)), owner: spec.Owner, kind: spec.Kind,
-		handler: spec.Handler, secure: scheme == "https",
+		handler: spec.Handler, secure: scheme == "https", keyInPath: spec.KeyInPath,
 	}
 	f.deadline = l.options.Now().Add(l.life(spec.Kind))
 
@@ -208,6 +214,9 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 
 	address := url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(published)), Path: "/",
 		RawQuery: keyParameter + "=" + f.key}
+	if f.keyInPath {
+		address.Path, address.RawQuery = keyPathPrefix+f.key+"/", ""
+	}
 	return Frame{ID: id, URL: address.String(), Port: f.port, ExpiresAt: f.deadline}, nil
 }
 

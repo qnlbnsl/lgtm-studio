@@ -37,6 +37,24 @@ func sameKey(got, want string) bool {
 	return len(got) == len(want) && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
+// keyPathPrefix opens the path of a frame whose address carries its key in the path.
+const keyPathPrefix = "/lgtm-frame/"
+
+// takePathKey removes the prefix /lgtm-frame/<key> from the request's path and returns the key.
+func takePathKey(r *http.Request) (string, bool) {
+	rest, ok := strings.CutPrefix(r.URL.Path, keyPathPrefix)
+	if !ok {
+		return "", false
+	}
+	key, tail, _ := strings.Cut(rest, "/")
+	if key == "" {
+		return "", false
+	}
+	r.URL.Path, r.URL.RawPath = "/"+tail, ""
+	r.RequestURI = r.URL.RequestURI()
+	return key, true
+}
+
 // takeKey removes the key parameter from the request's address and returns its value. The other
 // parameters keep their order and spelling.
 func takeKey(r *http.Request) (string, bool) {
