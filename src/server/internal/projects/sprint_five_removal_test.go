@@ -206,7 +206,8 @@ func testRemovalClosesCreationOperations(t *testing.T) {
 	survivor := removal.addFolder(t, reply.GetRepository().GetId(), peer.ID, "/workspace/surviving-checkout")
 	resolvedRow := f.row(t, resolved.row)
 
-	refused := f.admitCreation(t)
+	// The resolved creation's folder is attached, so this creation takes another name (issue 2033).
+	refused := f.admitCreationNamed(t, "taken-repository")
 	f.applyMade(t, madeRefusal(refused, linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_NAME_EXISTS))
 	const earlierRefusal = "That repository name already exists on the machine."
 	f.requireCreationFailure(t, refused, "failed", connect.CodeAlreadyExists, earlierRefusal)

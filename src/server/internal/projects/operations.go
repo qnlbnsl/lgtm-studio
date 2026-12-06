@@ -115,6 +115,9 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 		if errors.Is(err, errMachineRunsNoAgents) {
 			return connect.NewError(connect.CodeFailedPrecondition, errMachineRunsNoAgents)
 		}
+		if errors.Is(err, errRepositoryDestinationAttached) {
+			return connect.NewError(connect.CodeAlreadyExists, errRepositoryDestinationAttached)
+		}
 		return folderOperationError(err)
 	}
 	if result.state == "open" {
@@ -192,6 +195,13 @@ func (s *Service) startFolderOperation(ctx context.Context, tx *store.Tx, key st
 		root, workspace, err := s.repositoryCreationRoot(ctx, tx, request.machineID, request.requestedName)
 		if err != nil {
 			return nil, err
+		}
+		// Make never takes a destination that is already an attached folder, so that a creation
+		// report can only describe a folder attached after the creation began (issue 2033).
+		if attached, err := attachedDestination(ctx, tx, request.machineID, root, request.requestedName); err != nil {
+			return nil, err
+		} else if attached {
+			return nil, errRepositoryDestinationAttached
 		}
 		requestedName, expectedRoot = &request.requestedName, &root
 		command.Action = &linkv1.Command_MakeRepository{MakeRepository: &linkv1.MakeRepository{

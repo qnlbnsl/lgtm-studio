@@ -20,7 +20,31 @@ var (
 	// errRepositoryNameReserved refuses to make or clone a repository whose folder would take a
 	// folder that the client keeps in its repositories folder.
 	errRepositoryNameReserved = store.NewDomainError("A repository on a machine cannot be named merges or worktrees.")
+	// errRepositoryDestinationAttached refuses to make a repository at a path where the server holds
+	// an attached folder (issue 2033). It is the sentence of a name that exists on the machine.
+	errRepositoryDestinationAttached = store.NewDomainError("That repository name already exists on the machine.")
 )
+
+// attachedDestination says whether the server holds an attached folder on the machine at the path
+// where Make would put the repository name under root. A root in the home folder matches the paths
+// that a creation report could name (reportedCreationPath).
+func attachedDestination(ctx context.Context, tx *store.Tx, machineID, root, name string) (bool, error) {
+	rows, err := tx.Query(ctx, `SELECT resolved_path FROM repository_folders WHERE machine_id = $1`, machineID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var resolved string
+		if err := rows.Scan(&resolved); err != nil {
+			return false, err
+		}
+		if reportedCreationPath(resolved, root, name) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
 
 // reservedRepositoryFolders are the folders that the client keeps in its repositories folder: the
 // temporary worktrees of merges and the worktrees of agents. A clone or a new repository under one
