@@ -17,8 +17,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-// Stage 1, part 3, sprint B: reviews of the other vendor, tests written first, and the cap of a
-// team's points.
+// Stage 1, part 3, sprint B: reviews of the other vendor and tests written first. The cap of a
+// team's points was removed by the owner's decision of 2026-12-06 (issue 1635).
 //
 // When a build or tests task finishes as complete and the sprint's workflow has agent review on,
 // the task goes to review and keeps its holder. The server adds a review task to the same sprint.
@@ -111,35 +111,6 @@ func checkTaker(ctx context.Context, q querier, task taskRow, workerID string) e
 	return nil
 }
 
-// checkCap returns the refusal of a claim or an assignment that would put the claimed tasks of the
-// lead's team above the cap of points of the task's workflow. A task that is claimed already, and
-// moves from a holder that ended, adds no points. Zero is no cap.
-func checkCap(ctx context.Context, q querier, task taskRow, leadID string) error {
-	if task.State == stateClaimed {
-		return nil
-	}
-	settings, err := sprintSettings(ctx, q, task.SprintID)
-	if err != nil {
-		return err
-	}
-	limit := int(settings.GetLeadCapPoints())
-	if limit == 0 {
-		return nil
-	}
-	var held int
-	if err := q.QueryRow(ctx, `
-SELECT coalesce(sum(t.points), 0)::integer FROM tasks t
-WHERE t.project_id = $2 AND t.state = 'claimed' AND `+inTeamOf("t.sprint_id", "$1::text"),
-		leadID, task.ProjectID).Scan(&held); err != nil {
-		return err
-	}
-	if held+int(task.Points) > limit {
-		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_POINTS_CAP, "The claim would put the team's claimed tasks at "+
-			strconv.Itoa(held+int(task.Points))+" points, above the workflow's cap of "+strconv.Itoa(limit)+".")
-	}
-	return nil
-}
-
 // checkReviewFinish checks the verdict, the grade and the flags of a finish. Only a review task
 // has them, and only with the outcome complete. A review task that the server added for a subject
 // finishes as complete only with a verdict.
@@ -174,10 +145,6 @@ func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 // "done when" checks, summary and commit, within 16 kibibytes. The summary is cut first; the
 // reviewer reads the rest with read_task.
 func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary string, commit *string, tested *taskTestEvidence) error {
-	var complexity int32
-	if err := tx.QueryRow(ctx, "SELECT complexity FROM tasks WHERE id = $1", subject.ID).Scan(&complexity); err != nil {
-		return err
-	}
 	var head strings.Builder
 	head.WriteString("Review task " + subject.label() + ", " + subject.Title + ", a " + kindWord(subject.Kind) + " task.\n")
 	head.WriteString("Its identifier: " + subject.ID + "\n")
@@ -204,7 +171,7 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 	}
 	spec := &linkv1.TaskSpec{
 		Title: "Review " + subject.label(), Brief: brief, Kind: linkv1.TaskKind_TASK_KIND_REVIEW, DoneWhen: reviewDoneWhen,
-		Complexity: linkv1.WorkerComplexity(complexity),
+		Complexity: subject.Complexity,
 	}
 	id, _, err := insertTask(ctx, tx, subject.ProjectID, subject.SprintID, spec, nil, false)
 	if err != nil {

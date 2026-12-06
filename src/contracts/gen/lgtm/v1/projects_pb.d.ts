@@ -1791,13 +1791,6 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
   stuckPoints?: number | undefined;
 
   /**
-   * A lead's cap of points, 0 to 1,000. Absent for the workflow's value.
-   *
-   * @generated from field: optional uint32 lead_cap_points = 4;
-   */
-  leadCapPoints?: number | undefined;
-
-  /**
    * True when fix sprints that users cannot see merge on their own. True for a new project.
    *
    * @generated from field: bool auto_merge_fix = 5;

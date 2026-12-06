@@ -65,7 +65,7 @@ func TestReviews(t *testing.T) {
 	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Reviews")
 	tests := &linkv1.TaskSpec{Title: "the tests", Brief: "Write the tests of the store.", Kind: linkv1.TaskKind_TASK_KIND_TESTS,
-		Files: []string{"store_test.go"}, DoneWhen: "Each test fails on its assertion.", Points: 2,
+		Files: []string{"store_test.go"}, DoneWhen: "Each test fails on its assertion.",
 		Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH}
 	storeTask := build("the store", []string{"store.go"})
 	storeTask.TestsTaskId = proto.String("#1")
@@ -219,12 +219,12 @@ func TestReviews(t *testing.T) {
 	}
 }
 
-// The cap of points: with a cap in the workflow, a claim or an assignment that would put the team's
-// claimed points above it is refused. Without agent review, a complete task is done at once.
-func TestPointsCapAndNoReview(t *testing.T) {
+// A team has no cap of points since the owner's decision of 2026-12-06 (issue 1635): two workers of
+// one lead hold tasks at once, by a claim and by an assignment. Without agent review, a complete
+// task is done at once.
+func TestNoCapAndNoReview(t *testing.T) {
 	f := newReviewFixture(t)
 	capped := proto.CloneOf(workflow.Shipped().Workflow)
-	capped.Settings.LeadCapPoints = 5
 	capped.Settings.AgentReview = false
 	body, err := protojson.Marshal(capped)
 	if err != nil {
@@ -247,15 +247,11 @@ func TestPointsCapAndNoReview(t *testing.T) {
 		}})
 	}).GetTasks()
 	if _, err := f.claim("builder-3", proto.String(refs[0].GetTaskId())); err != nil {
-		t.Fatalf("A claim within the cap was refused: %v", err)
+		t.Fatalf("The first claim of the team was refused: %v", err)
 	}
-	if _, err := f.claim("builder-4", nil); !refusedAs(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_POINTS_CAP) {
-		t.Errorf("A claim above the cap returned %v, want points cap.", err)
-	}
-	refused(f, "An assignment above the cap", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_POINTS_CAP,
-		func(ctx context.Context, tx *store.Tx) (Assigned, error) {
-			return f.board.AssignTask(ctx, tx, "lead-2", &linkv1.AssignTaskRequest{TaskId: refs[1].GetTaskId(), WorkerId: "builder-4"})
-		})
+	must(f, "The assignment of a second task to the same team", func(ctx context.Context, tx *store.Tx) (Assigned, error) {
+		return f.board.AssignTask(ctx, tx, "lead-2", &linkv1.AssignTaskRequest{TaskId: refs[1].GetTaskId(), WorkerId: "builder-4"})
+	})
 	if got := f.finish("builder-3", &linkv1.FinishTaskRequest{TaskId: refs[0].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
 		Summary: "Done."}); got.GetState() != linkv1.TaskState_TASK_STATE_DONE {
 		t.Fatalf("Without agent review a complete task is %v, want done.", got.GetState())
@@ -263,8 +259,8 @@ func TestPointsCapAndNoReview(t *testing.T) {
 	if got := f.task(refs[0].GetTaskId()); len(got.GetReviewTaskIds()) != 0 {
 		t.Fatalf("Without agent review the task has the reviews %v.", got.GetReviewTaskIds())
 	}
-	if _, err := f.claim("builder-4", nil); err != nil {
-		t.Fatalf("A claim within the cap was refused after the first task was done: %v", err)
+	if got := f.task(refs[1].GetTaskId()); got.GetState() != webv1.TaskState_TASK_STATE_CLAIMED || got.GetHolderAgentId() != "builder-4" {
+		t.Fatalf("The assigned task is %v held by %q, want claimed by builder-4.", got.GetState(), got.GetHolderAgentId())
 	}
 }
 

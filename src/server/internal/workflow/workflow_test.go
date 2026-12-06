@@ -169,8 +169,8 @@ func TestShippedBuildLoop(t *testing.T) {
 	wantSettings := &webv1.WorkflowSettings{
 		Tests: true, AgentReview: true, PlanReview: true,
 		ReviewVendor: webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_PREFERRED,
-		TestsFirst:   true, LeadCapPoints: 0,
-		StuckPoints: 12, StuckSharePercent: 30, StuckRounds: 3,
+		TestsFirst:   true,
+		StuckPoints:  12, StuckSharePercent: 30, StuckRounds: 3,
 		FullRounds: 3, ApprovalFromRound: 5,
 	}
 	if !proto.Equal(w.GetSettings(), wantSettings) {
@@ -179,6 +179,31 @@ func TestShippedBuildLoop(t *testing.T) {
 }
 
 // Each rule of a valid file refuses a file that breaks it, with a sentence for the owner.
+// Work is sized low, medium or high, and a lead has no cap of points (the owner's decision of
+// 2026-12-06, issue 1635). The shipped design phase sizes so, and a workflow file that still sets
+// a cap is not a workflow.
+func TestSizedLowMediumOrHigh(t *testing.T) {
+	w := workflow.Shipped().Workflow
+	design := workflow.Phase(w, "design").GetSteps()
+	for _, want := range []string{
+		"Split by domain -> Sized low, medium or high: Size each unit low, medium or high; split what is high where it can be split",
+		"Sized low, medium or high -> Teams decided",
+	} {
+		if !strings.Contains(design, want) {
+			t.Errorf("The steps of 2 Design and teams lack %q.", want)
+		}
+	}
+	for _, p := range w.GetPhases() {
+		if strings.Contains(p.GetSteps(), "points") || regexp.MustCompile(`\bcap\b`).MatchString(p.GetSteps()) {
+			t.Errorf("The steps of %s still size in points or name a cap.", p.GetName())
+		}
+	}
+	file := []byte(`{"version": 1, "name": "Build loop", "settings": {"lead_cap_points": 5}}`)
+	if _, err := workflow.Parse(file); err == nil || !strings.Contains(err.Error(), "lead_cap_points") {
+		t.Errorf("A workflow file with a cap of points returned %v, want a refusal that names the field.", err)
+	}
+}
+
 func TestInvalidFiles(t *testing.T) {
 	base := workflow.Shipped().Workflow
 	encode := func(w *webv1.Workflow) []byte {

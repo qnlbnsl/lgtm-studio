@@ -70,7 +70,7 @@ type taskRow struct {
 	Files        []string
 	DependsOn    []string
 	DoneWhen     string
-	Points       int32
+	Complexity   linkv1.WorkerComplexity
 	PlanSection  *string
 	State        string
 	Holder       *string
@@ -90,18 +90,18 @@ func (t taskRow) label() string { return strconv.Itoa(t.SprintNumber) + "." + st
 
 const taskRowSelect = `
 SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
-    t.depends_on, t.done_when, t.points, t.plan_section, t.state, t.holder_agent_id,
+    t.depends_on, t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
     coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed'), false),
     t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
 func scanTaskRow(row pgx.Row) (taskRow, error) {
 	var t taskRow
-	var kind int32
+	var kind, complexity int32
 	err := row.Scan(&t.ID, &t.ProjectID, &t.SprintID, &t.SprintNumber, &t.SprintName, &t.Number, &t.Title, &t.Brief,
-		&kind, &t.Files, &t.DependsOn, &t.DoneWhen, &t.Points, &t.PlanSection, &t.State, &t.Holder, &t.HolderName,
+		&kind, &t.Files, &t.DependsOn, &t.DoneWhen, &complexity, &t.PlanSection, &t.State, &t.Holder, &t.HolderName,
 		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID)
-	t.Kind = linkv1.TaskKind(kind)
+	t.Kind, t.Complexity = linkv1.TaskKind(kind), linkv1.WorkerComplexity(complexity)
 	return t, err
 }
 
@@ -120,7 +120,7 @@ func readTask(ctx context.Context, q querier, projectID, taskID string) (taskRow
 func (t taskRow) summary() *linkv1.TaskSummary {
 	return &linkv1.TaskSummary{
 		TaskId: t.ID, Label: t.label(), Title: t.Title, Kind: t.Kind, State: stateValues[t.State],
-		HolderAgentId: t.Holder, HolderName: t.HolderName, HolderEnded: t.HolderEnded, Points: uint32(t.Points),
+		HolderAgentId: t.Holder, HolderName: t.HolderName, HolderEnded: t.HolderEnded, Complexity: t.Complexity,
 	}
 }
 
@@ -196,10 +196,9 @@ func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.Ta
 		return checked, invalid("A task's kind must be build, tests, review or other.")
 	case !validText(spec.GetDoneWhen(), maxDoneWhenBytes):
 		return checked, invalid("A task's \"done when\" checks must be text of at most 4,096 bytes.")
-	case spec.GetPoints() > maxPoints:
-		return checked, invalid("A task has at most 100 points.")
-	case linkv1.WorkerComplexity_name[int32(spec.GetComplexity())] == "":
-		return checked, invalid("The task's complexity is not known.")
+	case spec.GetComplexity() == linkv1.WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED ||
+		linkv1.WorkerComplexity_name[int32(spec.GetComplexity())] == "":
+		return checked, invalid("A task's complexity must be low, medium or high.")
 	case spec.PlanSection != nil && !validText(spec.GetPlanSection(), maxPlanSectionBytes):
 		return checked, invalid("A task's section of the plan must be at most 256 bytes.")
 	}
@@ -314,11 +313,11 @@ func insertTask(ctx context.Context, tx *store.Tx, projectID, sprintID string, s
 		return "", 0, err
 	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, points,
+INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when,
     complexity, plan_section, state, added_by_owner)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'queued', $14)`,
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'queued', $13)`,
 		id, projectID, sprintID, number, spec.GetTitle(), spec.GetBrief(), int32(spec.GetKind()), nonNil(spec.GetFiles()),
-		nonNil(dependsOn), spec.GetDoneWhen(), int32(spec.GetPoints()), int32(spec.GetComplexity()), emptyNil(spec.PlanSection),
+		nonNil(dependsOn), spec.GetDoneWhen(), int32(spec.GetComplexity()), emptyNil(spec.PlanSection),
 		byOwner)
 	return id, number, err
 }
@@ -423,13 +422,8 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	// The fields are checked as a whole task, with the stored values in place of absent ones.
 	spec := &linkv1.TaskSpec{
 		Title: task.Title, Brief: task.Brief, Kind: task.Kind, Files: task.Files, DoneWhen: task.DoneWhen,
-		Points: uint32(task.Points), PlanSection: task.PlanSection, TestsTaskId: task.TestsTaskID,
+		Complexity: task.Complexity, PlanSection: task.PlanSection, TestsTaskId: task.TestsTaskID,
 	}
-	var complexity int32
-	if err := tx.QueryRow(ctx, "SELECT complexity FROM tasks WHERE id = $1", task.ID).Scan(&complexity); err != nil {
-		return nil, err
-	}
-	spec.Complexity = linkv1.WorkerComplexity(complexity)
 	if req.Title != nil {
 		spec.Title = req.GetTitle()
 	}
@@ -438,9 +432,6 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	}
 	if req.DoneWhen != nil {
 		spec.DoneWhen = req.GetDoneWhen()
-	}
-	if req.Points != nil {
-		spec.Points = req.GetPoints()
 	}
 	if req.Complexity != nil {
 		spec.Complexity = req.GetComplexity()
@@ -478,9 +469,9 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 		checked.dependsOn = dependsOn
 	}
 	_, err = tx.Exec(ctx, `
-UPDATE tasks SET title = $2, brief = $3, done_when = $4, points = $5, complexity = $6, plan_section = $7,
-    files = $8, depends_on = $9
-WHERE id = $1`, task.ID, spec.GetTitle(), spec.GetBrief(), spec.GetDoneWhen(), int32(spec.GetPoints()),
+UPDATE tasks SET title = $2, brief = $3, done_when = $4, complexity = $5, plan_section = $6,
+    files = $7, depends_on = $8
+WHERE id = $1`, task.ID, spec.GetTitle(), spec.GetBrief(), spec.GetDoneWhen(),
 		int32(spec.GetComplexity()), emptyNil(spec.PlanSection), nonNil(spec.GetFiles()), nonNil(checked.dependsOn))
 	if err != nil {
 		return nil, err
@@ -748,9 +739,6 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		if err := checkTakeable(ctx, tx, task, worker.Role, false); err != nil {
 			return nil, err
 		}
-		if err := checkCap(ctx, tx, task, worker.LeadID); err != nil {
-			return nil, err
-		}
 	} else {
 		rows, err := tx.Query(ctx, `
 SELECT t.id FROM tasks t JOIN sprints s ON s.id = t.sprint_id
@@ -767,8 +755,7 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 			return nil, err
 		}
 		// The oldest ready task that this worker may take: not its own work's review, not the build
-		// of its own tests, and within the team's cap of points. Without one, the first of those
-		// refusals answers.
+		// of its own tests. Without one, the first of those refusals answers.
 		var first error
 		for _, id := range ids {
 			candidate, _, err := readTask(ctx, tx, worker.ProjectID, id)
@@ -776,9 +763,6 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 				return nil, err
 			}
 			err = checkTaker(ctx, tx, candidate, worker.ID)
-			if err == nil {
-				err = checkCap(ctx, tx, candidate, worker.LeadID)
-			}
 			var refusal *Refusal
 			if errors.As(err, &refusal) {
 				first = cmp.Or(first, err)
@@ -842,9 +826,6 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 		}
 	}
 	if err := checkTakeable(ctx, tx, task, role, true); err != nil {
-		return assignment{}, err
-	}
-	if err := checkCap(ctx, tx, task, lead.ID); err != nil {
 		return assignment{}, err
 	}
 	return assignment{lead: lead, project: p, task: task}, nil
@@ -1252,7 +1233,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 	}
 	linkSpec := &linkv1.TaskSpec{
 		Title: spec.GetTitle(), Brief: spec.GetBrief(), Kind: linkv1.TaskKind(spec.GetKind()), Files: spec.GetFiles(),
-		DependsOn: spec.GetDependsOn(), DoneWhen: spec.GetDoneWhen(), Points: spec.GetPoints(),
+		DependsOn: spec.GetDependsOn(), DoneWhen: spec.GetDoneWhen(),
 		Complexity: linkv1.WorkerComplexity(spec.GetComplexity()), PlanSection: spec.PlanSection, TestsTaskId: spec.TestsTaskId,
 	}
 	checked, err := checkSpec(ctx, tx, p.ID, linkSpec, 0)
@@ -1287,7 +1268,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 
 const taskSelect = `
 SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.kind, t.files, t.depends_on,
-    t.done_when, t.points, t.complexity, t.plan_section, t.state, t.holder_agent_id,
+    t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
     coalesce(a.state IN ('stopped', 'failed'), false), t.outcome, t.summary, t.commit, t.files_changed,
     t.handoff_note, t.added_by_owner, t.tests_task_id, t.subject_task_id,
     array(SELECT r.id FROM tasks r WHERE r.subject_task_id = t.id ORDER BY r.created_at, r.number),
@@ -1306,12 +1287,12 @@ func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*we
 	}
 	tasks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Task, error) {
 		var t webv1.Task
-		var number, sprintNumber, kind, points, complexity int32
+		var number, sprintNumber, kind, complexity int32
 		var state, harness, model string
 		var outcome, verdict, grade, round *int32
 		var flags []int32
 		err := row.Scan(&t.Id, &t.ProjectId, &t.SprintId, &number, &sprintNumber, &t.Title, &t.Brief, &kind, &t.Files,
-			&t.DependsOnTaskIds, &t.DoneWhen, &points, &complexity, &t.PlanSection, &state, &t.HolderAgentId,
+			&t.DependsOnTaskIds, &t.DoneWhen, &complexity, &t.PlanSection, &state, &t.HolderAgentId,
 			&t.HolderEnded, &outcome, &t.Summary, &t.Commit, &t.FilesChanged, &t.HandoffNote, &t.AddedByOwner,
 			&t.TestsTaskId, &t.SubjectTaskId, &t.ReviewTaskIds, &verdict, &grade, &flags, &t.SameVendor, &harness, &model,
 			&t.SeriesId, &round, &t.ProjectCode, &t.RepositoryLetters)
@@ -1332,7 +1313,7 @@ func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*we
 			t.HolderVendor = vendorOf(harness, model)
 		}
 		t.Number, t.Label = uint32(number), strconv.Itoa(int(sprintNumber))+"."+strconv.Itoa(int(number))
-		t.Kind, t.Points, t.Complexity = webv1.TaskKind(kind), uint32(points), webv1.WorkerComplexity(complexity)
+		t.Kind, t.Complexity = webv1.TaskKind(kind), webv1.WorkerComplexity(complexity)
 		t.State = webv1.TaskState(stateValues[state])
 		if outcome != nil {
 			value := webv1.TaskOutcome(*outcome)

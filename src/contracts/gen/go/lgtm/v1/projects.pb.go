@@ -3701,8 +3701,6 @@ type ProjectSettings struct {
 	FullRounds *uint32 `protobuf:"varint,2,opt,name=full_rounds,json=fullRounds,proto3,oneof" json:"full_rounds,omitempty"`
 	// The points of the stuck rule, 1 to 100. Absent for the workflow's value.
 	StuckPoints *uint32 `protobuf:"varint,3,opt,name=stuck_points,json=stuckPoints,proto3,oneof" json:"stuck_points,omitempty"`
-	// A lead's cap of points, 0 to 1,000. Absent for the workflow's value.
-	LeadCapPoints *uint32 `protobuf:"varint,4,opt,name=lead_cap_points,json=leadCapPoints,proto3,oneof" json:"lead_cap_points,omitempty"`
 	// True when fix sprints that users cannot see merge on their own. True for a new project.
 	AutoMergeFix bool `protobuf:"varint,5,opt,name=auto_merge_fix,json=autoMergeFix,proto3" json:"auto_merge_fix,omitempty"`
 	// True when commits carry no credit lines of agents.
@@ -3775,13 +3773,6 @@ func (x *ProjectSettings) GetFullRounds() uint32 {
 func (x *ProjectSettings) GetStuckPoints() uint32 {
 	if x != nil && x.StuckPoints != nil {
 		return *x.StuckPoints
-	}
-	return 0
-}
-
-func (x *ProjectSettings) GetLeadCapPoints() uint32 {
-	if x != nil && x.LeadCapPoints != nil {
-		return *x.LeadCapPoints
 	}
 	return 0
 }
@@ -4345,33 +4336,31 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x124\n" +
 	"\bsettings\x18\x02 \x01(\v2\x18.lgtm.v1.ProjectSettingsR\bsettings\"H\n" +
 	"\x1aSetProjectSettingsResponse\x12*\n" +
-	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"\x87\x06\n" +
+	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"\xdd\x05\n" +
 	"\x0fProjectSettings\x12&\n" +
 	"\fagent_review\x18\x01 \x01(\bH\x00R\vagentReview\x88\x01\x01\x12$\n" +
 	"\vfull_rounds\x18\x02 \x01(\rH\x01R\n" +
 	"fullRounds\x88\x01\x01\x12&\n" +
-	"\fstuck_points\x18\x03 \x01(\rH\x02R\vstuckPoints\x88\x01\x01\x12+\n" +
-	"\x0flead_cap_points\x18\x04 \x01(\rH\x03R\rleadCapPoints\x88\x01\x01\x12$\n" +
+	"\fstuck_points\x18\x03 \x01(\rH\x02R\vstuckPoints\x88\x01\x01\x12$\n" +
 	"\x0eauto_merge_fix\x18\x05 \x01(\bR\fautoMergeFix\x12*\n" +
-	"\x0eremove_credits\x18\x06 \x01(\bH\x04R\rremoveCredits\x88\x01\x01\x123\n" +
-	"\tgithub_as\x18\a \x01(\x0e2\x11.lgtm.v1.GithubAsH\x05R\bgithubAs\x88\x01\x01\x12&\n" +
-	"\fcheck_action\x18\b \x01(\tH\x06R\vcheckAction\x88\x01\x01\x12+\n" +
-	"\x0ffull_run_action\x18\t \x01(\tH\aR\rfullRunAction\x88\x01\x01\x12(\n" +
+	"\x0eremove_credits\x18\x06 \x01(\bH\x03R\rremoveCredits\x88\x01\x01\x123\n" +
+	"\tgithub_as\x18\a \x01(\x0e2\x11.lgtm.v1.GithubAsH\x04R\bgithubAs\x88\x01\x01\x12&\n" +
+	"\fcheck_action\x18\b \x01(\tH\x05R\vcheckAction\x88\x01\x01\x12+\n" +
+	"\x0ffull_run_action\x18\t \x01(\tH\x06R\rfullRunAction\x88\x01\x01\x12(\n" +
 	"\x10nightly_full_run\x18\n" +
 	" \x01(\bR\x0enightlyFullRun\x124\n" +
-	"\x14new_agents_client_id\x18\v \x01(\tH\bR\x11newAgentsClientId\x88\x01\x01\x126\n" +
+	"\x14new_agents_client_id\x18\v \x01(\tH\aR\x11newAgentsClientId\x88\x01\x01\x126\n" +
 	"\rlead_may_plan\x18\f \x01(\v2\x12.lgtm.v1.LeadGrantR\vleadMayPlan\x128\n" +
 	"\x0elead_may_start\x18\r \x01(\v2\x12.lgtm.v1.LeadGrantR\fleadMayStartB\x0f\n" +
 	"\r_agent_reviewB\x0e\n" +
 	"\f_full_roundsB\x0f\n" +
-	"\r_stuck_pointsB\x12\n" +
-	"\x10_lead_cap_pointsB\x11\n" +
+	"\r_stuck_pointsB\x11\n" +
 	"\x0f_remove_creditsB\f\n" +
 	"\n" +
 	"_github_asB\x0f\n" +
 	"\r_check_actionB\x12\n" +
 	"\x10_full_run_actionB\x17\n" +
-	"\x15_new_agents_client_id\"Z\n" +
+	"\x15_new_agents_client_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"Z\n" +
 	"\tLeadGrant\x123\n" +
 	"\asetting\x18\x01 \x01(\x0e2\x19.lgtm.v1.LeadGrantSettingR\asetting\x12\x18\n" +
 	"\agranted\x18\x02 \x01(\bR\agranted*\x85\x01\n" +

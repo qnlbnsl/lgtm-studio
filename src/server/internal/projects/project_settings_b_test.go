@@ -85,7 +85,7 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 	t.Run("Settings", func(t *testing.T) {
 		as := webv1.GithubAs_GITHUB_AS_BOT
 		want := &webv1.ProjectSettings{
-			AgentReview: proto.Bool(false), FullRounds: proto.Uint32(2), StuckPoints: proto.Uint32(40), LeadCapPoints: proto.Uint32(0),
+			AgentReview: proto.Bool(false), FullRounds: proto.Uint32(2), StuckPoints: proto.Uint32(40),
 			AutoMergeFix: false, RemoveCredits: proto.Bool(true), GithubAs: &as, NightlyFullRun: true,
 		}
 		result := runProjectCall(t.Context(), s.SetProjectSettings, &webv1.SetProjectSettingsRequest{ProjectId: id, Settings: want}, "sprint-b-settings")
@@ -96,7 +96,6 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 		for key, bad := range map[string]*webv1.ProjectSettings{
 			"rounds": {FullRounds: proto.Uint32(21)},
 			"points": {StuckPoints: proto.Uint32(0)},
-			"cap":    {LeadCapPoints: proto.Uint32(1001)},
 		} {
 			requireOperationRefusal(t, runProjectCall(t.Context(), s.SetProjectSettings,
 				&webv1.SetProjectSettingsRequest{ProjectId: id, Settings: bad}, "bad-"+key), connect.CodeInvalidArgument)

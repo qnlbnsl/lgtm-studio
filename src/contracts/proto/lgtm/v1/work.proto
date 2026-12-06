@@ -173,10 +173,9 @@ message Sprint {
   repeated PhaseOutput outputs = 15;
   // The counts of the sprint's tasks by state.
   TaskCounts task_counts = 16;
-  // The points of every task that is not dropped.
-  uint32 points_total = 17;
-  // The points of the tasks that are done.
-  uint32 points_done = 18;
+  // The sums of the points of tasks were removed by the owner's decision of 2026-12-06 (issue 1635).
+  reserved 17, 18;
+  reserved "points_total", "points_done";
   // The server time at which the sprint was planned.
   google.protobuf.Timestamp created_at = 19;
   // The server time at which the sprint entered its phase.
@@ -296,9 +295,10 @@ message Task {
   repeated string depends_on_task_ids = 10;
   // The checks that say the task is done.
   string done_when = 11;
-  // The task's points.
-  uint32 points = 12;
-  // How demanding the task is.
+  // A task's points were removed by the owner's decision of 2026-12-06 (issue 1635).
+  reserved 12;
+  reserved "points";
+  // The task's size: low, medium or high.
   WorkerComplexity complexity = 13;
   // The section of the plan that the task builds. Absent without one.
   optional string plan_section = 14;
@@ -676,9 +676,10 @@ message TaskSpec {
   repeated string depends_on = 5;
   // The checks that say the task is done, at most 4,096 bytes.
   string done_when = 6;
-  // The task's points, at most 100.
-  uint32 points = 7;
-  // How demanding the task is.
+  // A task's points were removed by the owner's decision of 2026-12-06 (issue 1635).
+  reserved 7;
+  reserved "points";
+  // The task's size: low, medium or high. It is required.
   WorkerComplexity complexity = 8;
   // The section of the plan that the task builds. Absent without one.
   optional string plan_section = 9;
@@ -797,8 +798,9 @@ message WorkflowSettings {
   ReviewVendorRule review_vendor = 4;
   // True when tests are written first.
   bool tests_first = 5;
-  // The cap of a team's claimed points. Zero for no cap.
-  uint32 lead_cap_points = 6;
+  // A lead's cap of points was removed by the owner's decision of 2026-12-06 (issue 1635).
+  reserved 6;
+  reserved "lead_cap_points";
   // The points in one round at which a statement is stuck.
   uint32 stuck_points = 7;
   // The share of a round's points, in percent, at which a statement is stuck.
@@ -1307,14 +1309,14 @@ enum SprintLane {
   SPRINT_LANE_DONE = 4;
 }
 
-// WorkerComplexity is how demanding a task is.
+// WorkerComplexity is how demanding a task is. It is the size of a task.
 enum WorkerComplexity {
   WORKER_COMPLEXITY_UNSPECIFIED = 0;
-  // A small, mechanical task.
+  // One file or a mechanical change, with a clear check and no design choice.
   WORKER_COMPLEXITY_LOW = 1;
-  // An ordinary task.
+  // A few files that follow an existing pattern, with a known approach.
   WORKER_COMPLEXITY_MEDIUM = 2;
-  // A hard task to do.
+  // Many files, a boundary between parts, an unknown cause, a new design, or a risky subject.
   WORKER_COMPLEXITY_HIGH = 3;
 }
 

@@ -67,7 +67,6 @@ const (
 	maxPathBytes        = 1024
 	maxTaskDepends      = 32
 	maxDoneWhenBytes    = 4096
-	maxPoints           = 100
 	maxPlanSectionBytes = 256
 	maxSummaryBytes     = 20 << 10
 	maxHandoffNoteBytes = 4096

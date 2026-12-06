@@ -535,29 +535,29 @@ func (s *Service) lockOwnedProject(ctx context.Context, tx *store.Tx, id string)
 
 // projectSettingsColumns are the columns of a project's settings of sprint B, in the order of
 // settingsRow.targets.
-const projectSettingsColumns = `agent_review, full_rounds, stuck_points, lead_cap_points, auto_merge_fix,
+const projectSettingsColumns = `agent_review, full_rounds, stuck_points, auto_merge_fix,
     remove_credits, github_as, check_action, full_run_action, nightly_full_run`
 
 // settingsRow is the part of a project's row that holds the settings of sprint B.
 type settingsRow struct {
-	agentReview                            *bool
-	fullRounds, stuckPoints, leadCapPoints *int32
-	autoMergeFix                           bool
-	removeCredits                          *bool
-	githubAs                               *int16
-	checkAction, fullRunAction             *string
-	nightlyFullRun                         bool
+	agentReview                *bool
+	fullRounds, stuckPoints    *int32
+	autoMergeFix               bool
+	removeCredits              *bool
+	githubAs                   *int16
+	checkAction, fullRunAction *string
+	nightlyFullRun             bool
 }
 
 // targets are the scan targets of projectSettingsColumns.
 func (r *settingsRow) targets() []any {
-	return []any{&r.agentReview, &r.fullRounds, &r.stuckPoints, &r.leadCapPoints, &r.autoMergeFix,
+	return []any{&r.agentReview, &r.fullRounds, &r.stuckPoints, &r.autoMergeFix,
 		&r.removeCredits, &r.githubAs, &r.checkAction, &r.fullRunAction, &r.nightlyFullRun}
 }
 
 // isDefault reports whether every setting has the value of a new project.
 func (r settingsRow) isDefault() bool {
-	return r.agentReview == nil && r.fullRounds == nil && r.stuckPoints == nil && r.leadCapPoints == nil &&
+	return r.agentReview == nil && r.fullRounds == nil && r.stuckPoints == nil &&
 		r.autoMergeFix && r.removeCredits == nil && r.githubAs == nil && r.checkAction == nil &&
 		r.fullRunAction == nil && r.nightlyFullRun
 }
@@ -577,7 +577,6 @@ func projectSettings(b settingsRow, lead leadSettingsRow) *webv1.ProjectSettings
 	settings.AgentReview = b.agentReview
 	settings.FullRounds = unsigned(b.fullRounds)
 	settings.StuckPoints = unsigned(b.stuckPoints)
-	settings.LeadCapPoints = unsigned(b.leadCapPoints)
 	settings.AutoMergeFix = b.autoMergeFix
 	settings.RemoveCredits = b.removeCredits
 	if b.githubAs != nil {
@@ -610,8 +609,8 @@ func signed(value *uint32) *int32 {
 const maxActionPathBytes = 512
 
 // validProjectSettings checks the settings of sprint B: the rounds of a full review 1 to 20, the
-// points of the stuck rule 1 to 100, a lead's cap 0 to 1,000, the bot or the owner, and the paths
-// of the check and the full run.
+// points of the stuck rule 1 to 100, the bot or the owner, and the paths of the check and the full
+// run.
 func validProjectSettings(settings *webv1.ProjectSettings) bool {
 	inside := func(value *uint32, low, high uint32) bool { return value == nil || low <= *value && *value <= high }
 	action := func(path *string) bool {
@@ -621,7 +620,7 @@ func validProjectSettings(settings *webv1.ProjectSettings) bool {
 	as := settings.GithubAs == nil || settings.GetGithubAs() == webv1.GithubAs_GITHUB_AS_BOT ||
 		settings.GetGithubAs() == webv1.GithubAs_GITHUB_AS_OWNER
 	return inside(settings.FullRounds, 1, 20) && inside(settings.StuckPoints, 1, 100) &&
-		inside(settings.LeadCapPoints, 0, 1000) && as && action(settings.CheckAction) && action(settings.FullRunAction)
+		as && action(settings.CheckAction) && action(settings.FullRunAction)
 }
 
 // saveProjectSettings stores the settings of sprint B of a project, in the write of
@@ -633,11 +632,11 @@ func saveProjectSettings(ctx context.Context, tx *store.Tx, id string, settings 
 		githubAs = &as
 	}
 	tag, err := tx.Exec(ctx, `
-UPDATE projects SET agent_review = $2, full_rounds = $3, stuck_points = $4, lead_cap_points = $5,
-    auto_merge_fix = $6, remove_credits = $7, github_as = $8, check_action = $9, full_run_action = $10,
-    nightly_full_run = $11
+UPDATE projects SET agent_review = $2, full_rounds = $3, stuck_points = $4,
+    auto_merge_fix = $5, remove_credits = $6, github_as = $7, check_action = $8, full_run_action = $9,
+    nightly_full_run = $10
 WHERE id = $1 AND NOT deleted`, id, settings.AgentReview, signed(settings.FullRounds), signed(settings.StuckPoints),
-		signed(settings.LeadCapPoints), settings.GetAutoMergeFix(), settings.RemoveCredits, githubAs,
+		settings.GetAutoMergeFix(), settings.RemoveCredits, githubAs,
 		settings.CheckAction, settings.FullRunAction, settings.GetNightlyFullRun())
 	if err != nil {
 		return err
@@ -677,5 +676,5 @@ func WorkflowValues(ctx context.Context, tx *store.Tx, projectID string) (*webv1
 		return nil, err
 	}
 	return &webv1.ProjectSettings{AgentReview: b.agentReview, FullRounds: unsigned(b.fullRounds),
-		StuckPoints: unsigned(b.stuckPoints), LeadCapPoints: unsigned(b.leadCapPoints)}, nil
+		StuckPoints: unsigned(b.stuckPoints)}, nil
 }

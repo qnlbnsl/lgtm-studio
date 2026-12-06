@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -141,13 +142,17 @@ func TestStepsMessage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Plans agreed -> Tests on?", "Block: Fix team", // the steps
-		"Tests are on.", "A reviewer of another vendor is preferred.", "There is no cap of points.", // the settings
+		"Tests are on.", "A reviewer of another vendor is preferred.", // the settings
 		"To 5 Verify, by the lead (All teams merged), when every task of the sprint is done or dropped.",
 		"To 3 Plan, by the lead (Plan wrong).",
 	} {
 		if !slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, want) }) {
 			t.Errorf("The message of 4 Build lacks %q:\n%s", want, text)
 		}
+	}
+	// A lead has no cap of points since the owner's decision of 2026-12-06 (issue 1635).
+	if regexp.MustCompile(`\bcap\b`).MatchString(text) {
+		t.Errorf("The message of 4 Build still names a cap:\n%s", text)
 	}
 	if strings.Contains(text, "6 Review") || strings.Contains(text, "Verified ->") {
 		t.Error("The message of 4 Build holds the steps or moves of another phase.")

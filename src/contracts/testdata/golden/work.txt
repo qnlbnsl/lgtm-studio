@@ -48,8 +48,6 @@ message lgtm.v1.Sprint
   14 plan_path string optional
   15 outputs lgtm.v1.PhaseOutput repeated
   16 task_counts lgtm.v1.TaskCounts
-  17 points_total uint32
-  18 points_done uint32
   19 created_at google.protobuf.Timestamp
   20 phase_entered_at google.protobuf.Timestamp
   21 workflow_sha256 bytes
@@ -60,6 +58,10 @@ message lgtm.v1.Sprint
   26 next_moves lgtm.v1.GateState repeated
   27 project_code string
   28 repository_letters string
+  reserved 17-17
+  reserved 18-18
+  reserved points_total
+  reserved points_done
 message lgtm.v1.PhaseOutput
   1 phase_id string
   2 text string
@@ -101,7 +103,6 @@ message lgtm.v1.Task
   9 files string repeated
   10 depends_on_task_ids string repeated
   11 done_when string
-  12 points uint32
   13 complexity lgtm.v1.WorkerComplexity
   14 plan_section string optional
   15 state lgtm.v1.TaskState
@@ -127,6 +128,8 @@ message lgtm.v1.Task
   35 test_run_id string optional
   36 project_code string
   37 repository_letters string
+  reserved 12-12
+  reserved points
 message lgtm.v1.TaskEvent
   1 at google.protobuf.Timestamp
   2 kind lgtm.v1.TaskEventKind
@@ -240,10 +243,11 @@ message lgtm.v1.TaskSpec
   4 files string repeated
   5 depends_on string repeated
   6 done_when string
-  7 points uint32
   8 complexity lgtm.v1.WorkerComplexity
   9 plan_section string optional
   10 tests_task_id string optional
+  reserved 7-7
+  reserved points
 message lgtm.v1.GetWorkflowRequest
   1 project_id string
 message lgtm.v1.GetWorkflowResponse
@@ -289,12 +293,13 @@ message lgtm.v1.WorkflowSettings
   3 plan_review bool
   4 review_vendor lgtm.v1.ReviewVendorRule
   5 tests_first bool
-  6 lead_cap_points uint32
   7 stuck_points uint32
   8 stuck_share_percent uint32
   9 stuck_rounds uint32
   10 full_rounds uint32
   11 approval_from_round uint32
+  reserved 6-6
+  reserved lead_cap_points
 message lgtm.v1.WatchTeamsRequest
   1 project_id string
 message lgtm.v1.WatchTeamsResponse

@@ -600,9 +600,7 @@ SELECT s.id, s.project_id, s.number, s.name, s.goal, s.epic, s.priority, s.phase
     s.statements, p.code, r.letters,
     count(t.id) FILTER (WHERE t.state = 'queued'), count(t.id) FILTER (WHERE t.state = 'claimed'),
     count(t.id) FILTER (WHERE t.state = 'review'), count(t.id) FILTER (WHERE t.state = 'blocked'),
-    count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped'),
-    coalesce(sum(t.points) FILTER (WHERE t.state <> 'dropped'), 0),
-    coalesce(sum(t.points) FILTER (WHERE t.state = 'done'), 0)
+    count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped')
 FROM sprints s JOIN projects p ON p.id = s.project_id AND NOT p.deleted
 JOIN repositories r ON r.id = p.repository_id
 LEFT JOIN tasks t ON t.sprint_id = s.id`
@@ -621,8 +619,7 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 		var statements []int32
 		err := row.Scan(&s.Id, &s.ProjectId, &number, &s.Name, &s.Goal, &s.Epic, &priority, &s.PhaseId, &lane, &s.Rank,
 			&s.DependsOnSprintIds, &s.Plan, &s.PlanPath, &s.WorkflowSha256, &created, &entered, &s.Fix, &s.FixReason,
-			&statements, &s.ProjectCode, &s.RepositoryLetters, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped,
-			&s.PointsTotal, &s.PointsDone)
+			&statements, &s.ProjectCode, &s.RepositoryLetters, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped)
 		s.Number, s.Label = uint32(number), strconv.Itoa(int(number))
 		s.Priority, s.Lane = webv1.SprintPriority(priority), webv1.SprintLane(lane)
 		s.TaskCounts, s.CreatedAt, s.PhaseEnteredAt = &counts, timestamppb.New(created), timestamppb.New(entered)
@@ -736,7 +733,7 @@ func (b *Board) withProjectValues(ctx context.Context, tx *store.Tx, projectID s
 	if err != nil {
 		return workflow.Effective{}, err
 	}
-	if values.AgentReview == nil && values.FullRounds == nil && values.StuckPoints == nil && values.LeadCapPoints == nil {
+	if values.AgentReview == nil && values.FullRounds == nil && values.StuckPoints == nil {
 		return effective, nil
 	}
 	copied := proto.CloneOf(effective.Workflow)
@@ -751,9 +748,6 @@ func (b *Board) withProjectValues(ctx context.Context, tx *store.Tx, projectID s
 	}
 	if values.StuckPoints != nil {
 		copied.Settings.StuckPoints = values.GetStuckPoints()
-	}
-	if values.LeadCapPoints != nil {
-		copied.Settings.LeadCapPoints = values.GetLeadCapPoints()
 	}
 	body, err := protojson.MarshalOptions{Multiline: true, Indent: "  "}.Marshal(copied)
 	if err != nil {

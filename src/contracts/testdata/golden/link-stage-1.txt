@@ -224,10 +224,11 @@ message lgtm.link.v1.TaskSpec
   4 files string repeated
   5 depends_on string repeated
   6 done_when string
-  7 points uint32
   8 complexity lgtm.link.v1.WorkerComplexity
   9 plan_section string optional
   10 tests_task_id string optional
+  reserved 7-7
+  reserved points
 message lgtm.link.v1.AddTasksRequest
   1 sprint_id string
   2 tasks lgtm.link.v1.TaskSpec repeated
@@ -241,13 +242,14 @@ message lgtm.link.v1.UpdateTaskRequest
   2 title string optional
   3 brief string optional
   4 done_when string optional
-  5 points uint32 optional
   6 complexity lgtm.link.v1.WorkerComplexity optional
   7 plan_section string optional
   8 files lgtm.link.v1.TaskPaths optional
   9 depends_on lgtm.link.v1.TaskIds optional
   10 drop bool
   11 tests_task_id string optional
+  reserved 5-5
+  reserved points
 message lgtm.link.v1.TaskPaths
   1 paths string repeated
 message lgtm.link.v1.TaskIds
@@ -275,7 +277,9 @@ message lgtm.link.v1.TaskSummary
   6 holder_agent_id string optional
   7 holder_name string
   8 holder_ended bool
-  9 points uint32
+  10 complexity lgtm.link.v1.WorkerComplexity
+  reserved 9-9
+  reserved points
 message lgtm.link.v1.ReadTaskRequest
   1 task_id string
 message lgtm.link.v1.ReadTaskResult

@@ -238,7 +238,6 @@ func TestToolSetLists(t *testing.T) {
 // typed requests of the contract, with words for enumerations and lists for the wrapped lists.
 func TestBoardToolRequests(t *testing.T) {
 	optional := func(value string) *string { return &value }
-	points := uint32(5)
 	cases := []struct {
 		name      string
 		arguments string
@@ -255,16 +254,17 @@ func TestBoardToolRequests(t *testing.T) {
 		{"move_sprint", `{"sprint_id":"s-1","to_phase_id":"build","output":"The plan.","output_url":"https://example.com/plan"}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_MoveSprint{MoveSprint: &linkv1.MoveSprintRequest{
 				SprintId: "s-1", ToPhaseId: "build", Output: "The plan.", OutputUrl: optional("https://example.com/plan")}}}},
-		{"add_tasks", `{"sprint_id":"s-1","tasks":[{"title":"Lexer","brief":"Write it.","kind":"build","files":["lex.go"],"done_when":"Tests pass.","points":3,"complexity":"high"},` +
-			`{"title":"Parser","brief":"Parse.","kind":"tests","depends_on":["#1"],"plan_section":"2"}]}`,
+		{"add_tasks", `{"sprint_id":"s-1","tasks":[{"title":"Lexer","brief":"Write it.","kind":"build","files":["lex.go"],"done_when":"Tests pass.","complexity":"high"},` +
+			`{"title":"Parser","brief":"Parse.","kind":"tests","depends_on":["#1"],"plan_section":"2","complexity":"medium"}]}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_AddTasks{AddTasks: &linkv1.AddTasksRequest{SprintId: "s-1", Tasks: []*linkv1.TaskSpec{
 				{Title: "Lexer", Brief: "Write it.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Files: []string{"lex.go"}, DoneWhen: "Tests pass.",
-					Points: 3, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH},
-				{Title: "Parser", Brief: "Parse.", Kind: linkv1.TaskKind_TASK_KIND_TESTS, DependsOn: []string{"#1"}, PlanSection: optional("2")},
+					Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH},
+				{Title: "Parser", Brief: "Parse.", Kind: linkv1.TaskKind_TASK_KIND_TESTS, DependsOn: []string{"#1"}, PlanSection: optional("2"),
+					Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
 			}}}}},
-		{"update_task", `{"task_id":"t-1","title":"Lexer 2","points":5,"complexity":"low","files":["a.go","b.go"],"depends_on":[],"drop":true}`,
+		{"update_task", `{"task_id":"t-1","title":"Lexer 2","complexity":"low","files":["a.go","b.go"],"depends_on":[],"drop":true}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_UpdateTask{UpdateTask: &linkv1.UpdateTaskRequest{
-				TaskId: "t-1", Title: optional("Lexer 2"), Points: &points, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW.Enum(),
+				TaskId: "t-1", Title: optional("Lexer 2"), Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW.Enum(),
 				Files: &linkv1.TaskPaths{Paths: []string{"a.go", "b.go"}}, DependsOn: &linkv1.TaskIds{}, Drop: true}}}},
 		{"assign_task", `{"task_id":"t-1","worker_id":"w-1"}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_AssignTask{AssignTask: &linkv1.AssignTaskRequest{TaskId: "t-1", WorkerId: "w-1"}}}},
@@ -312,7 +312,9 @@ func TestBoardToolRequests(t *testing.T) {
 		{"post", `{"text":"a\u0000b","kind":"note"}`},
 		{"post", `{"to_lead":"yes","kind":"note","text":"x"}`},
 		{"list_tasks", `[]`},
-		{"update_task", `{"task_id":"t-1","points":4294967296}`},
+		// A task has no points since the owner's decision of 2026-12-06 (issue 1635).
+		{"update_task", `{"task_id":"t-1","points":5}`},
+		{"add_tasks", `{"sprint_id":"s-1","tasks":[{"title":"x","brief":"y","kind":"build","complexity":"low","points":3}]}`},
 	}
 	for _, tc := range refused {
 		if request, refusal := toolRequest(tc.name, json.RawMessage(tc.arguments)); refusal == "" {
@@ -406,13 +408,14 @@ func TestBoardToolResults(t *testing.T) {
 	}{
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{
 			Task: &linkv1.TaskSummary{TaskId: "t-1", Label: "1.1", Title: "Lexer", Kind: linkv1.TaskKind_TASK_KIND_BUILD,
-				State: linkv1.TaskState_TASK_STATE_CLAIMED, HolderName: "Builder 1", Points: 3},
+				State: linkv1.TaskState_TASK_STATE_CLAIMED, HolderName: "Builder 1",
+				Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
 			SprintLabel: "1", Brief: "Write it.", Files: []string{"lex.go"},
 			DependsOn: []*linkv1.TaskRef{{TaskId: "t-0", Label: "1.0"}},
 			Outcome:   linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
 			`{"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
-				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
-				`"label":"1.1","points":3,"state":"claimed","task_id":"t-1","title":"Lexer"}}`},
+				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"complexity":"medium","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
+				`"label":"1.1","state":"claimed","task_id":"t-1","title":"Lexer"}}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MoveSprint{MoveSprint: &linkv1.MoveSprintResult{
 			PhaseId: "build", Lane: linkv1.SprintLane_SPRINT_LANE_IN_PROGRESS}}},
 			`{"lane":"in_progress","phase_id":"build"}`},
