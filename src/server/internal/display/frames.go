@@ -69,6 +69,13 @@ type Options struct {
 	Address func(context.Context) (string, error)
 	// HTTPS advertises HTTPS when the stack's proxy terminates TLS on the display ports.
 	HTTPS bool
+	// PlainPorts are the ports on which the stack's web server passes plain HTTP to the display
+	// ports, in their order: PlainPorts[i] reaches Ports[i]. Empty means that a plain frame is
+	// reached at its display port itself, which holds only when HTTPS is false.
+	PlainPorts []int
+	// PageOrigin returns the plain HTTP origin of the page that asks for a frame. Such a page gets a
+	// plain frame at its own host, so that a second computer of the local network reaches it.
+	PageOrigin func(context.Context) (string, bool)
 	// Listen opens a port. Nil uses net.Listen.
 	Listen func(network, address string) (net.Listener, error)
 	// Now is the clock. Nil uses time.Now.
@@ -155,9 +162,12 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 	if len(l.options.Ports) == 0 {
 		return Frame{}, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
 	}
-	scheme, host, err := l.displayHost(ctx)
-	if err != nil {
-		return Frame{}, err
+	scheme, host, plain := "http", "", false
+	if host, plain = l.pageHost(ctx); !plain {
+		var err error
+		if scheme, host, err = l.displayHost(ctx); err != nil {
+			return Frame{}, err
+		}
 	}
 	id, err := store.NewID()
 	if err != nil {
@@ -178,12 +188,16 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 	if l.closed {
 		return Frame{}, connect.NewError(connect.CodeUnavailable, errors.New(sentenceNoPorts))
 	}
-	listener, slot, err := l.takePort()
+	listener, slot, index, err := l.takePort()
 	if err != nil {
 		return Frame{}, err
 	}
 	f.slot = slot
 	f.port = listener.Addr().(*net.TCPAddr).Port
+	published := f.port
+	if plain && index < len(l.options.PlainPorts) {
+		published = l.options.PlainPorts[index]
+	}
 	f.server = &http.Server{
 		Handler:           l.serveFrame(f),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -192,13 +206,14 @@ func (l *Listener) Open(ctx context.Context, spec Spec) (Frame, error) {
 	l.frames[id] = f
 	go func() { _ = f.server.Serve(listener) }()
 
-	address := url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(f.port)), Path: "/",
+	address := url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(published)), Path: "/",
 		RawQuery: keyParameter + "=" + f.key}
 	return Frame{ID: id, URL: address.String(), Port: f.port, ExpiresAt: f.deadline}, nil
 }
 
-// takePort opens the first free display port. The caller holds the lock.
-func (l *Listener) takePort() (net.Listener, int, error) {
+// takePort opens the first free display port and returns its slot and its index among the
+// configured ports. The caller holds the lock.
+func (l *Listener) takePort() (net.Listener, int, int, error) {
 	used := 0
 	for _, f := range l.frames {
 		if !f.isEnded() {
@@ -206,7 +221,7 @@ func (l *Listener) takePort() (net.Listener, int, error) {
 		}
 	}
 	if used >= MaxFrames {
-		return nil, 0, connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
+		return nil, 0, 0, connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
 	}
 	for i, port := range l.options.Ports {
 		// A port 0 is a free port of the system, so each of them is its own slot.
@@ -223,9 +238,27 @@ func (l *Listener) takePort() (net.Listener, int, error) {
 			continue
 		}
 		l.busy[slot] = true
-		return listener, slot, nil
+		return listener, slot, i, nil
 	}
-	return nil, 0, connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
+	return nil, 0, 0, connect.NewError(connect.CodeResourceExhausted, errors.New(sentencePortsUsed))
+}
+
+// pageHost returns the host of a page over plain HTTP that asks for a frame, when a plain frame
+// can reach it: through the plain ports of the stack's web server, or at the display port itself
+// when no proxy holds TLS on it.
+func (l *Listener) pageHost(ctx context.Context) (string, bool) {
+	if l.options.PageOrigin == nil || (l.options.HTTPS && len(l.options.PlainPorts) == 0) {
+		return "", false
+	}
+	origin, ok := l.options.PageOrigin(ctx)
+	if !ok {
+		return "", false
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme != "http" || parsed.Hostname() == "" {
+		return "", false
+	}
+	return parsed.Hostname(), true
 }
 
 // displayHost returns the scheme and the host of frame addresses.

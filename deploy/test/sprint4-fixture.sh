@@ -151,9 +151,9 @@ s4_model() {
 s4_valid_model() {
     local tree=$1 tag=$2
     jq -e --arg tree "$tree" --arg state "$s4_state" --arg project "$s4_project"         --arg port "$s4_port" --arg https "$s4_https_port" --arg tag "$tag" --arg run "$s4_run" \
-        --arg display "$s4_display" '
+        --arg display "$s4_display" --arg plain "${s4_plain_display:-}" '
         def labeled: .labels["lgtm.sprint4.run"] == $run;
-        def display_ports: $display | split("-") | map(tonumber) | [range(.[0]; .[-1] + 1)];
+        def display_ports: ($display, $plain) | split("-") | map(tonumber) | range(.[0]; .[-1] + 1);
         .name == $project
         and (.services | keys == ["editor","openbao","openbao-init","postgres","prepare","server","web",
             "website-port"])
@@ -165,13 +165,15 @@ s4_valid_model() {
         and (.networks | keys == ["app","data","display","edge","vault"])
         and (.networks | to_entries | all(.[]; .key as $key |
             .value | labeled and .name == ($project + "_" + $key) and .external != true))
-        # The web server publishes both website ports and the display range, each display port at
-        # the same number inside.
+        # The web server publishes both website ports, the display range and the plain display
+        # range, each port at the same number inside.
         and ([.services.web.ports[] | [.host_ip, (.published | tostring), .target, .protocol]] | sort_by(.[2]))
             == ([["127.0.0.1", $port, 8080, "tcp"], ["127.0.0.1", $https, 8443, "tcp"]]
-                + [display_ports[] | ["127.0.0.1", tostring, ., "tcp"]] | sort_by(.[2]))
+                + [display_ports | ["127.0.0.1", tostring, ., "tcp"]] | sort_by(.[2]))
         and .services.server.environment.LGTM_DISPLAY_PORTS == $display
         and .services.web.environment.LGTM_DISPLAY_PORTS == $display
+        and .services.server.environment.LGTM_DISPLAY_PLAIN_PORTS == $plain
+        and .services.web.environment.LGTM_DISPLAY_PLAIN_PORTS == $plain
         and ([.services | del(.web) | .[] | .ports[]?] | length == 0)
         and (.services.server.environment.LGTM_PUBLIC_URL == ("http://127.0.0.1:" + $port))
         and (.services.server.environment.LGTM_ALLOWED_ORIGINS ==
@@ -208,9 +210,9 @@ s4_valid_model() {
 s4_container() {
     local service=$1
     jq -e --arg service "$service" --arg run "$s4_run" --arg project "$s4_project"         --arg state "$s4_state" --arg candidate "$s4_candidate"         --arg port "$s4_port" --arg https "$s4_https_port" \
-        --arg display "$s4_display" '
-        def display_bindings: $display | split("-") | map(tonumber) |
-            reduce range(.[0]; .[-1] + 1) as $p ({};
+        --arg display "$s4_display" --arg plain "${s4_plain_display:-}" '
+        def display_bindings: [$display, $plain | split("-") | map(tonumber) | range(.[0]; .[-1] + 1)] |
+            reduce .[] as $p ({};
                 . + {("\($p)/tcp"): [{"HostIp": "127.0.0.1", "HostPort": ($p | tostring)}]});
         .[0] |
         .Config.Labels as $labels |
@@ -424,8 +426,9 @@ sprint4_fixture_open() {
     port=$(s4_fixture_port) && https_port=$(s4_fixture_port "$port") ||
         { s4_fail 'A private loopback port could not be selected.'; return 1; }
     s4_port=$port s4_https_port=$https_port
-    # The server publishes display ports of its own, never the everyday stack's 8790 to 8809.
-    s4_display=$(test_display_ports) ||
+    # The stack publishes display ports and plain display ports of its own, never the everyday
+    # stack's 8790 to 8829.
+    s4_display=$(test_display_ports) && s4_plain_display=$(test_display_ports) ||
         { s4_fail 'Private display ports could not be selected.'; return 1; }
     if ! (
         umask 077
@@ -470,7 +473,7 @@ sprint4_select() {
             export COMPOSE_FILE="$tree/deploy/compose.yaml:$s4_dir/ownership.yaml" COMPOSE_PATH_SEPARATOR=:
             export COMPOSE_PROJECT_NAME=$s4_project COMPOSE_ENV_FILES=$s4_dir/settings.env
             export LGTM_STACK_STATE_DIR=$s4_state LGTM_IMAGE_TAG=$tag LGTM_WEB_PORT=$s4_port
-            export LGTM_WEB_HTTPS_PORT=$s4_https_port LGTM_DISPLAY_PORTS=$s4_display
+            export LGTM_WEB_HTTPS_PORT=$s4_https_port LGTM_DISPLAY_PORTS=$s4_display LGTM_DISPLAY_PLAIN_PORTS=${s4_plain_display:-}
             unset LGTM_WEB_PASSWORD
             set -o pipefail
             LGTM_WEB_PASSWORD=$(s4_password) && export LGTM_WEB_PASSWORD &&
@@ -486,7 +489,7 @@ sprint4_select() {
     export COMPOSE_FILE="$tree/deploy/compose.yaml:$s4_dir/ownership.yaml" COMPOSE_PATH_SEPARATOR=:
     export COMPOSE_PROJECT_NAME=$s4_project COMPOSE_ENV_FILES=$s4_dir/settings.env
     export LGTM_STACK_STATE_DIR=$s4_state LGTM_IMAGE_TAG=$tag LGTM_WEB_PORT=$s4_port
-    export LGTM_WEB_HTTPS_PORT=$s4_https_port LGTM_DISPLAY_PORTS=$s4_display
+    export LGTM_WEB_HTTPS_PORT=$s4_https_port LGTM_DISPLAY_PORTS=$s4_display LGTM_DISPLAY_PLAIN_PORTS=${s4_plain_display:-}
     s4_tree=$tree s4_tag=$tag
 }
 
@@ -779,7 +782,7 @@ sprint4_fixture_run() (
             chmod 0700 "$s4_dir/bin/$tool" || exit 1
     done
     export s4_library s4_dir s4_state s4_paths s4_docker s4_daemon_id s4_curl s4_config_id
-    export s4_run s4_project s4_port s4_https_port s4_display s4_tree s4_tag s4_candidate
+    export s4_run s4_project s4_port s4_https_port s4_display s4_plain_display s4_tree s4_tag s4_candidate
     export BUILDX_CONFIG=$s4_dir/buildx
     unset BUILDX_BUILDER
     if [[ ${1:-} == bash && ${2:-} == "$s4_tree/deploy/up.sh" ]]; then

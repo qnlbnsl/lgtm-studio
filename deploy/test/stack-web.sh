@@ -58,7 +58,7 @@ remote_status() {
 remote_access_live() (
     set -e
     umask 077
-    local client_pid='' occupied_pid='' machine connected current moved_port occupied_port display digest
+    local client_pid='' occupied_pid='' machine connected current moved_port occupied_port display plain_display digest
     local original=http://127.0.0.1:$web_port cookie=$web_folder/first.cookie recovered_cookie=$web_folder/recovered.cookie
     finish_remote_case() {
         if [[ -n $occupied_pid ]]; then kill "$occupied_pid" 2>/dev/null || :; wait "$occupied_pid" 2>/dev/null || :; fi
@@ -72,7 +72,9 @@ remote_access_live() (
     trap finish_remote_case EXIT
     moved_port=$(web_fixture_port "$web_port" "$web_https_port")
     display=$(test_display_ports)
+    plain_display=$(test_display_ports)
     [[ $moved_port -lt ${display%-*} || $moved_port -gt ${display#*-} ]]
+    [[ $moved_port -lt ${plain_display%-*} || $moved_port -gt ${plain_display#*-} ]]
     export LGTM_STACK_NAME=$web_project LGTM_STACK_HOME=$web_folder
     export LGTM_CLIENT_STATE_DIR=$web_folder/client
     export LGTM_WEBSITE_ADMIN_FILE=$web_folder/website-admin.key
@@ -81,7 +83,8 @@ remote_access_live() (
     COMPOSE_ENV_FILES=$web_folder/stack.env
     web_fixture_random 32 | tr -d '\n' >"$web_folder/website-admin.key"
     digest=$(sha256sum <"$web_folder/website-admin.key")
-    printf 'LGTM_WEBSITE_ADMIN_DIGEST=%s\nLGTM_DISPLAY_PORTS=%s\n' "${digest%% *}" "$display" >>"$COMPOSE_ENV_FILES"
+    printf 'LGTM_WEBSITE_ADMIN_DIGEST=%s\nLGTM_DISPLAY_PORTS=%s\nLGTM_DISPLAY_PLAIN_PORTS=%s\n' \
+        "${digest%% *}" "$display" "$plain_display" >>"$COMPOSE_ENV_FILES"
     docker compose --profile website-port config --format json | web_fixture_owns_model
 
     "$web_root/deploy/up.sh"
@@ -154,8 +157,8 @@ with_ports_only() {
     printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\n' "$1" "$2" >"$COMPOSE_ENV_FILES"
 }
 
-# The web server publishes exactly two loopback ports: the plain website on 8080 and the
-# website over HTTPS on 8443. The HTTPS port defaults to 8788.
+# The web server publishes the plain website on 8080 and the website over HTTPS on 8443, both on
+# loopback by default. The HTTPS port defaults to 8788.
 web_publishes_on_loopback_only() {
     local ports port https_port
     for ports in '8787 8788' '18787 18788'; do
@@ -170,9 +173,10 @@ web_publishes_on_loopback_only() {
                 {mode:"ingress", host_ip:"127.0.0.1", published:$port, target:8080, protocol:"tcp"},
                 {mode:"ingress", host_ip:"127.0.0.1", published:$https, target:8443, protocol:"tcp"}]
             and (.services.web.ports | all(.[]; .host_ip == "127.0.0.1"))
-            # The display range, at the same numbers inside, so that each frame has its own origin.
+            # The display range and the plain display range, at the same numbers inside, so that each
+            # frame has its own origin.
             and (.services.web.ports | map(select(.target != 8080 and .target != 8443)) | sort_by(.target)) ==
-                [range(8790; 8810) | {mode:"ingress", host_ip:"127.0.0.1", published:tostring, target:., protocol:"tcp"}]
+                [range(8790; 8830) | {mode:"ingress", host_ip:"127.0.0.1", published:tostring, target:., protocol:"tcp"}]
             and (.services["website-port"] |
                 .profiles == ["website-port"] and
                 .ports == [{mode:"ingress", host_ip:"127.0.0.1", published:"8787", target:8080, protocol:"tcp"}])
@@ -231,7 +235,7 @@ server_settings_are_named() {
             LGTM_PUBLIC_URL:"http://127.0.0.1:18787",
             LGTM_WEBSITE_ADMIN_DIGEST:"", LGTM_WEBSITE_HTTPS_PORT:"18788",
             LGTM_ALLOWED_ORIGINS:"https://127.0.0.1:18788,https://localhost:18788",
-            LGTM_DISPLAY_PORTS:"8790-8809", LGTM_DISPLAY_HTTPS:"true",
+            LGTM_DISPLAY_PORTS:"8790-8809", LGTM_DISPLAY_HTTPS:"true", LGTM_DISPLAY_PLAIN_PORTS:"8810-8829",
             LGTM_POSTGRES_HOST:"postgres",
             LGTM_POSTGRES_PORT:"5432", LGTM_POSTGRES_DATABASE:"lgtm_app", LGTM_POSTGRES_USER:"lgtm_app",
             LGTM_POSTGRES_PASSWORD_FILE:"/run/lgtm/postgres.password", LGTM_ALLOW_PRIVATE_STACK:"true",
@@ -305,7 +309,8 @@ web_keeps_its_authority_in_the_state() {
         .services.web.volumes == [{type:"bind", source:($state + "/web"), target:"/data",
             bind:{create_host_path:false}}]
         and .services.web.environment ==
-            {XDG_DATA_HOME:"/data", LGTM_WEB_PUBLIC_ORIGIN:"", LGTM_DISPLAY_PORTS:"8790-8809"}
+            {XDG_DATA_HOME:"/data", LGTM_WEB_PUBLIC_ORIGIN:"", LGTM_DISPLAY_PORTS:"8790-8809",
+                LGTM_DISPLAY_PLAIN_PORTS:"8810-8829"}
         and .services.web.read_only == true
     ' >/dev/null
 }

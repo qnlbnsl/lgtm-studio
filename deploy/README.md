@@ -599,8 +599,11 @@ website answers every host name over plain HTTP. The server accepts a page
 whose origin names the host that the request was sent to, and it sends the
 session cookie without the secure attribute. "Add a machine" on that page
 gives a join token for that address, and the machine connects there over
-plain HTTP. The previews, the codebase map and the mockups open on display
-ports that stay on the loopback address.
+plain HTTP. The previews, the codebase map and the mockups open in frames on
+the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8810 to 8829 by default,
+at the host of the page. The stack publishes them on the same address as the
+website, so another computer reaches them too. A page over HTTPS keeps its
+frames on the HTTPS display ports, which stay on the loopback address.
 
 Without that setting, forward both loopback ports with SSH. Replace `stack-host`
 with the host name you use to connect to the computer running the stack.

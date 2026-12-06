@@ -16,7 +16,7 @@ source "$root/deploy/test/test-ports.sh" || { printf 'test-ports.sh could not be
 PGIMG='postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d'
 BAOIMG='openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9'
 
-declare -A NCHECKS=() FAILED=() DISPLAY_PORTS=()
+declare -A NCHECKS=() FAILED=() DISPLAY_PORTS=() PLAIN_PORTS=()
 ASSERTIONS=()
 PASSED=0
 FAILCOUNT=0
@@ -24,6 +24,7 @@ STACKS=()
 P=''
 STATE=''
 DPORTS=''
+PPORTS=''
 OUT=''
 RC=0
 WORK=$(mktemp -d)
@@ -67,8 +68,8 @@ rnd() { od -An -N4 -tx1 /dev/urandom | tr -d ' \n'; }
 # Projects and state folders
 # ---------------------------------------------------------------------------
 
-# Each stack has display ports of its own, so that its server never publishes the everyday
-# stack's 8790 to 8809 or another test stack's range.
+# Each stack has display ports and plain display ports of its own, so that it never publishes the
+# everyday stack's 8790 to 8829 or another test stack's range.
 stack_new() {
     P=lgtm-s1v-$(rnd)
     STATE=$(mktemp -d)
@@ -77,16 +78,22 @@ stack_new() {
         printf 'No free display ports could be chosen for the stack %s.\n' "$P" >&2
         exit 2
     }
+    PPORTS=$(test_display_ports) || {
+        printf 'No free plain display ports could be chosen for the stack %s.\n' "$P" >&2
+        exit 2
+    }
     DISPLAY_PORTS[$P]=$DPORTS
+    PLAIN_PORTS[$P]=$PPORTS
 }
 
 # DPORTS is the display range of the current stack. It is exported, because an associative array
 # does not reach the child shells that run the exported helpers.
-stack_use() { P=$1; STATE=$2; DPORTS=${DISPLAY_PORTS[$1]:-$DPORTS}; }
+stack_use() { P=$1; STATE=$2; DPORTS=${DISPLAY_PORTS[$1]:-$DPORTS}; PPORTS=${PLAIN_PORTS[$1]:-$PPORTS}; }
 
 envrun() {
     env LGTM_STACK_STATE_DIR="$STATE" COMPOSE_PROJECT_NAME="$P" \
-        LGTM_DISPLAY_PORTS="${DPORTS:?the stack has no display ports}" "$@"
+        LGTM_DISPLAY_PORTS="${DPORTS:?the stack has no display ports}" \
+        LGTM_DISPLAY_PLAIN_PORTS="${PPORTS:?the stack has no plain display ports}" "$@"
 }
 
 # dc runs Docker Compose on the stack's own file in the current project.
@@ -330,6 +337,6 @@ compose_config() { dc --profile '*' config --format json 2>/dev/null; }
 
 neg() { ! "$@"; }
 
-export root PGIMG BAOIMG WORK P STATE DPORTS
+export root PGIMG BAOIMG WORK P STATE DPORTS PPORTS
 export_fns() { export -f $(declare -F | awk '{print $3}'); }
 export_fns
