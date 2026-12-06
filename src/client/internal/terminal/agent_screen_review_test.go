@@ -130,7 +130,7 @@ func TestAgentDoesNotClearTextThatTheKeeperTypedAgain(t *testing.T) {
 	h := &AgentHost{k: &keeper{agent: a, master: master}}
 	cancelled, _ := h.OwnerInput()
 	quietEditor(a)
-	typed, err := h.SubmitIfEmpty(func(int) []byte { return []byte("Say one word") }, func() bool { return true }, func() error { return nil })
+	typed, _, err := h.SubmitIfEmpty(func(int) []byte { return []byte("Say one word") }, func() bool { return true }, func() error { return nil }, 0)
 	if !typed || err != nil {
 		t.Fatalf("typed = %t, %v", typed, err)
 	}

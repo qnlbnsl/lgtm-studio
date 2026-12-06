@@ -120,7 +120,7 @@ func TestInteractiveC6AgentSession(t *testing.T) {
 		t.Fatalf("The editor's next change after the draft is %+v, want the second page's clear of the input box.", editor[draftAt])
 	}
 	submitted := slices.IndexFunc(editor[draftAt:], func(entry interactiveEditorEntry) bool { return entry.Submitted })
-	if _, rest, _ := strings.Cut(editor[draftAt+max(submitted, 0)].Text, "\n"); submitted < 0 || rest != idle {
+	if submitted < 0 || editor[draftAt+submitted].Text != idle {
 		t.Fatalf("After the clear, the editor's changes are %+v, want the keeper's delivery of the message as the next submission.", editor[draftAt:])
 	}
 

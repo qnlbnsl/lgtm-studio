@@ -326,7 +326,7 @@ func (s *nativeSession) openShellTurn() *nativeTurn {
 }
 
 // acceptPrompt says whether the transcript's record of a prompt belongs to the open turn's output.
-// The record of the open turn's own prompt does: a delivery of the keeper by its marker, and a
+// The record of the open turn's own prompt does: a delivery of the keeper by its text, and a
 // prompt of the owner by the program's identifier of the prompt when the turn and the record both
 // carry one, or else by its exact text. The record of another prompt that the program took into the
 // same turn belongs to it too. The record of a prompt that still waits in the program's queue
@@ -338,9 +338,10 @@ func (s *nativeSession) openShellTurn() *nativeTurn {
 // the delivery while another turn ran (finding 3 of the review of x8). The pinned program runs no
 // second hook when it takes the prompt from its queue, and the record is its evidence then: a record
 // of a user's prompt, from the program's queue, under an identifier of its own that is not the one
-// the hook named, whose first line is the delivery's marker. The record binds the delivery to that
-// identifier, and the delivery is used: it began the turn when it opens it, and else it was steered
-// into it.
+// the hook named, whose text is the delivery's. Two prompts with the same text that wait in the
+// program's queue are named in the order of the queue, as the program takes them. The record binds
+// the delivery to that identifier, and the delivery is used: it began the turn when it opens it, and
+// else it was steered into it.
 func (s *nativeSession) acceptPrompt(turn *nativeTurn, prompt string, record nativeTranscriptRecord) bool {
 	t := s.transcript
 	s.r.mu.Lock()

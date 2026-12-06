@@ -12,14 +12,14 @@ import (
 // The tests below check the findings of the cross-vendor review of issue 1913, part A, by the
 // findings' numbers in that review.
 
-// keeperReturned says that the keeper typed a turn's text, with a new marker, and wrote its Return.
+// keeperReturned says that the keeper typed a turn's text and wrote its Return.
 func keeperReturned(turn *nativeTurn) {
 	turn.typing, turn.returned = true, true
-	turn.prompt = newNativePrompt(turn.text, newNativeMarker())
+	turn.prompt = newNativePrompt(turn.text)
 }
 
-// keeperPrompt is the keeper's prompt of a turn, with its marker line, as the program's hook and
-// transcript name it, quoted as a JSON string.
+// keeperPrompt is the keeper's prompt of a turn, as the program's hook and transcript name it,
+// quoted as a JSON string.
 func keeperPrompt(turn *nativeTurn) string {
 	return hookText(turn.prompt.text)
 }
@@ -53,8 +53,8 @@ func turnAnswer(f *transcriptReviewFixture, turn uint64) string {
 }
 
 // TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn checks finding 1. A prompt hook is the keeper's
-// only after the keeper wrote its Return, and only when it names the delivery's marker line. An
-// owner's prompt keeps the text that the program named, wrapper-shaped text included.
+// only after the keeper wrote its Return, and only when it names the delivery's text. An owner's
+// prompt keeps the text that the program named, wrapper-shaped text included.
 func TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn(t *testing.T) {
 	t.Run("the owner's same text before the keeper's Return", func(t *testing.T) {
 		f := newTranscriptReviewFixture(t)
@@ -77,10 +77,10 @@ func TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn(t *testing.T) {
 		name     string
 		reported func(keeper *nativeTurn) string
 	}{
-		{"the keeper's text without its marker", func(k *nativeTurn) string { return k.text }},
-		{"the marker of another delivery", func(k *nativeTurn) string { return nativeMarkerLine(newNativeMarker()) + "\n" + k.text }},
-		{"the marker inside a line", func(k *nativeTurn) string { return "x " + k.prompt.text }},
-		{"a marker of another length", func(k *nativeTurn) string { return "[lgtm " + k.prompt.marker + "0]\n" + k.text }},
+		{"another text", func(k *nativeTurn) string { return "Say goodbye" }},
+		{"the text after a word", func(k *nativeTurn) string { return "x " + k.prompt.text }},
+		{"the text after a line", func(k *nativeTurn) string { return "Note:\n" + k.prompt.text }},
+		{"the text inside another wrapper", func(k *nativeTurn) string { return "<other>\n" + k.prompt.text + "\n</other>" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTranscriptReviewFixture(t)

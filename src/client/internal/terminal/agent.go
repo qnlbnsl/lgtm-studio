@@ -67,6 +67,13 @@ type agentTerminal struct {
 	// an attachment that reached the program (agent_input.go).
 	refused   atomic.Bool
 	lastInput atomic.Int64
+	// holdMu guards hold and heldKeys: while the keeper delivers a prompt, the input of every
+	// attachment waits in heldKeys, in order, and reaches the program when the hold ends
+	// (agent_input.go).
+	holdMu    sync.Mutex
+	hold      *InputHold
+	heldKeys  [][]byte
+	heldBytes int
 
 	// The keeper's mutex guards the screen and the editor acknowledgement.
 	screen         *screen.Screen
@@ -152,11 +159,21 @@ func (k *keeper) input(data []byte) {
 		_, _ = k.master.Write(data)
 		return
 	}
-	k.agent.inputMu.Lock()
-	defer k.agent.inputMu.Unlock()
-	if k.agent.refused.Load() {
+	a := k.agent
+	a.inputMu.Lock()
+	defer a.inputMu.Unlock()
+	if a.refused.Load() {
 		return
 	}
+	if k.holdKeys(data) {
+		return
+	}
+	k.flushHeldKeys(false)
+	k.writeOwnerKeys(data)
+}
+
+// writeOwnerKeys writes keys of an attachment to the program. The input lock is held.
+func (k *keeper) writeOwnerKeys(data []byte) {
 	k.mu.Lock()
 	k.agent.noteOwnerInput(data)
 	k.mu.Unlock()

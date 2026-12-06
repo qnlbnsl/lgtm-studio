@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -322,14 +321,16 @@ func (s *nativeSession) expireGoal(goal *nativeTurn) {
 	r.mu.Unlock()
 	s.transcriptMu.Unlock()
 	if expired {
+		goal.endHold()
 		s.endAgent(linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT)
 	}
 }
 
-// typeNativePrompt types a delivery with a new marker each time it types it, and writes the Return
-// that submits it. The write of the Return is marked in the turn before it begins (returning), and
-// its result after it ends (returned), so a prompt hook that names the marker is applied after the
-// write (awaitReturn).
+// typeNativePrompt types a delivery and writes the Return that submits it. The write of the Return is
+// marked in the turn before it begins (returning), and its result after it ends (returned), so a
+// prompt hook that names the text is applied after the write (awaitReturn). The owner's keys are held
+// from the moment the keeper decides to type until the delivery's receipt, or until the delivery is
+// given up (endHold), and at most until the receipt's deadline.
 func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text string, turn *nativeTurn, canStart func() bool) error {
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
@@ -377,14 +378,12 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		}
 		return nil
 	}
-	// Each typing of the delivery carries a marker of its own, so a marker that an earlier typing
-	// left in the editor is never the receipt of a later one.
+	prompt := newNativePrompt(text)
 	data := func(int) []byte {
-		s.r.mu.Lock()
-		defer s.r.mu.Unlock()
-		prompt := newNativePrompt(text, s.newMarkerLocked())
 		if turn != nil {
+			s.r.mu.Lock()
 			turn.prompt = prompt
+			s.r.mu.Unlock()
 		}
 		return prompt.input()
 	}
@@ -427,10 +426,23 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 			asked = true
 			return allowedToType()
 		}
-		if attempted, err := s.host.SubmitIfEmpty(data, allowedOnce, submit); attempted {
+		holdLimit := time.Duration(0)
+		if turn != nil {
+			holdLimit = nativeSubmitPause + nativeReturnReceiptLimit
+		}
+		if attempted, hold, err := s.host.SubmitIfEmpty(data, allowedOnce, submit, holdLimit); attempted {
+			if turn != nil {
+				s.r.mu.Lock()
+				turn.hold = hold
+				s.r.mu.Unlock()
+			}
 			returnWritten(err)
 			if errors.Is(err, errNativeReturnAbandoned) {
 				s.clearNativeRestore()
+			}
+			if err != nil {
+				// The owner's keys follow the erasure of an abandoned paste.
+				hold.Release()
 			}
 			return err
 		}
@@ -445,19 +457,6 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		case <-s.exited:
 			return errInteractiveEnded
 		case <-ticker.C:
-		}
-	}
-}
-
-// newMarkerLocked returns a new marker that no delivery of the session holds, so a marker names
-// one delivery (finding 3 of the review of x8). Runner.mu is held.
-func (s *nativeSession) newMarkerLocked() string {
-	for {
-		marker := newNativeMarker()
-		if !slices.ContainsFunc(slices.Concat([]*nativeTurn{s.turn, s.queued}, s.pending, s.delivered), func(t *nativeTurn) bool {
-			return t != nil && t.prompt.marker == marker
-		}) {
-			return marker
 		}
 	}
 }

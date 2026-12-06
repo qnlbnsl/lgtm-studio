@@ -13,28 +13,28 @@ import (
 // the findings' numbers in that review.
 
 // TestNativeInputNeverExposesACommand checks finding 1: the pinned program's editor drops invisible
-// characters before it reads a leading ! or /, so the keeper drops them first. The marker line of the
-// delivery comes before the text, so no character that the program drops can expose a command, and
+// characters before it reads a leading ! or /, so the keeper drops them first, and then makes a
+// leading ! or / an ordinary prompt. No character that the program drops can expose a command, and
 // the text that the keeper types holds none of them.
 func TestNativeInputNeverExposesACommand(t *testing.T) {
 	for text, want := range map[string]string{
-		"\uFEFF/exit":           "/exit",
-		"\u200B!echo hi":        "!echo hi",
-		"\u2060/cost":           "/cost",
-		"\u200E\u200F /exit":    " /exit",
-		"\U000E0041/exit":       "/exit",
-		"\u00AD!rm -rf build":   "!rm -rf build",
-		"\uFE0F/model opus":     "/model opus",
-		"\u2028/exit":           "/exit",
-		"\u180E\u034F/exit":     "/exit",
-		"\U0001107F!echo again": "!echo again",
+		"\uFEFF/exit":           "\\/exit",
+		"\u200B!echo hi":        " !echo hi",
+		"\u2060/cost":           "\\/cost",
+		"\u200E\u200F /exit":    " \\/exit",
+		"\U000E0041/exit":       "\\/exit",
+		"\u00AD!rm -rf build":   " !rm -rf build",
+		"\uFE0F/model opus":     "\\/model opus",
+		"\u2028/exit":           "\\/exit",
+		"\u180E\u034F/exit":     "\\/exit",
+		"\U0001107F!echo again": " !echo again",
 	} {
-		got := string(newNativePrompt(text, "0123abcd").input())
-		if got != "\x1b[200~[lgtm 0123abcd]\n"+want+"\x1b[201~" {
+		got := string(newNativePrompt(text).input())
+		if got != "\x1b[200~"+want+"\x1b[201~" {
 			t.Errorf("The keeper types %q as %q.", text, got)
 		}
 	}
-	if got := string(newNativePrompt("a\u200Bb\uFEFFc\u2029d", "0123abcd").input()); got != "\x1b[200~[lgtm 0123abcd]\nabc\nd\x1b[201~" {
+	if got := string(newNativePrompt("a\u200Bb\uFEFFc\u2029d").input()); got != "\x1b[200~abc\nd\x1b[201~" {
 		t.Errorf("The keeper typed the invisible characters as %q.", got)
 	}
 }
@@ -49,9 +49,9 @@ Steps:
 3. Run the tests.`
 
 // TestNativeOpeningPasteIsTheKeepers checks finding 9: the keeper takes its opening paste as its
-// own in the form in which the pinned program names it, wrapped and with the tag escaped, because
-// the marker line of the delivery stays byte for byte inside the wrapper; the same text without
-// the marker is not its receipt.
+// own in the form in which the pinned program names it, wrapped and with the tag escaped: the
+// comparison of the texts leaves out the backslash of the program's escaping. Another text in the
+// same wrapper is not its receipt.
 func TestNativeOpeningPasteIsTheKeepers(t *testing.T) {
 	keeper := &nativeTurn{t: newRunnerTurn(1), text: nativeOpening}
 	keeperReturned(keeper)
@@ -59,7 +59,7 @@ func TestNativeOpeningPasteIsTheKeepers(t *testing.T) {
 	wrap := func(body string) string {
 		return "\n\n" + `<pasted_content id="c3d4">` + "\n" + body + "\n" + `</pasted_content id="c3d4">` + "\n"
 	}
-	if !keeper.receipt(wrap(escaped)) || keeper.receipt(wrap(nativeOpening)) {
+	if !keeper.receipt(wrap(escaped)) || !keeper.receipt(wrap(nativeOpening)) || keeper.receipt(wrap(nativeOpening+"\n4. Ship it.")) {
 		t.Fatalf("The keeper's opening paste %+v is not recognised in the program's form.", keeper.prompt)
 	}
 }

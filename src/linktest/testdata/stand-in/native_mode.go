@@ -41,10 +41,10 @@ const nativeSlowHook = 2 * time.Second
 
 // nativeDropped says whether the program loses a submitted prompt, and marks that it lost it.
 func nativeDropped(dir, text string) bool {
-	if nativeModeLose.MatchString(nativeMessage(text)) {
+	if nativeModeLose.MatchString(text) {
 		return true
 	}
-	found := nativeModeDrop.FindStringSubmatch(nativeMessage(text))
+	found := nativeModeDrop.FindStringSubmatch(text)
 	if found == nil {
 		return false
 	}

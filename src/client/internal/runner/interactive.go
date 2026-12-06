@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -477,59 +476,47 @@ const nativeTabSpaces = "    "
 // (docs/research/2026-12-05-real-claude-code-findings.md, question 8, and the section of the
 // delivery receipt).
 //
-// Every delivery begins with its marker line, "[lgtm " and eight hexadecimal digits and "]", which
-// the keeper makes for that delivery alone (newNativeMarker). The pinned program names the marker
-// line byte for byte in the prompt hook and in the transcript, also inside its wrapper of a pasted
-// block and for a prompt that it queues, and a hook or a record that names it is the delivery's
-// receipt (nativeMarkerFirst). A prompt hook cannot take the line out again, so the model reads it.
-// The marker line also makes every text an ordinary prompt: the program runs a text whose first
-// character after white space is ! or / as a command, and a first line of other text prevents that.
+// The keeper types the message's text as it is, as one bracketed paste, into an empty input box,
+// and adds nothing to it. The model reads the message only. The keeper holds the owner's keys from
+// the moment it decides to type until the program's prompt hook names the text, so a prompt hook
+// during that hold whose prompt is the typed text is the delivery's receipt (nativeSamePrompt). A
+// text that the program's editor would read as a command or a mode gets the smallest change that
+// makes it an ordinary prompt (nativeOrdinary).
 //
 // The text is normalised once, by nativeText. Control characters other than line feeds are
 // dropped, so a prompt cannot press keys or move the program's screen; a tab becomes four spaces,
 // as the program makes of a pasted tab; and every character that the program's editor drops as
-// invisible is dropped first. A text of several lines, which every marked text is, is pasted
-// between the markers of a bracketed paste, so its line feeds stay inside the prompt. The program
-// takes a paste of more than two line breaks, or of more than 800 characters, as a pasted block
-// (on a screen of fewer than 12 rows, fewer line breaks do), and then names it inside a wrapper.
+// invisible is dropped first, so no removal by the program can expose a leading command character.
+// The text is pasted between the brackets of a bracketed paste, so its line feeds stay inside the
+// prompt. The program takes a paste of more than two line breaks, or of more than 800 characters,
+// as a pasted block (on a screen of fewer than 12 rows, fewer line breaks do), and then names it
+// inside a wrapper.
 type nativePrompt struct {
-	// text is the text that the program receives, and marker the token of its marker line.
-	text   string
-	marker string
+	// text is the text that the program receives.
+	text string
 }
 
-// nativeMarkerDigits is the number of hexadecimal digits of a delivery marker.
-const nativeMarkerDigits = 8
-
-// newNativeMarker returns a new token for the marker line of one delivery: four random bytes as
-// hexadecimal digits. Nobody can guess the token of a delivery that waits.
-func newNativeMarker() string {
-	var token [nativeMarkerDigits / 2]byte
-	_, _ = rand.Read(token[:])
-	return hex.EncodeToString(token[:])
-}
-
-// nativeMarkerLine is the marker line of a delivery's token.
-func nativeMarkerLine(marker string) string {
-	return "[lgtm " + marker + "]"
-}
-
-// nativeMarkerFirst says whether a prompt that a hook or a transcript record names begins with the
-// marker line of the token, alone on its first line. The pinned program names a long paste inside
-// one wrapper of its own, "\n\n<pasted_content id=\"…\">\n", the text, and the closing tag with the
-// same identifier and a line feed; the first line inside that wrapper counts then. A marker line
-// anywhere else is no receipt.
-func nativeMarkerFirst(reported, marker string) bool {
-	if len(marker) != nativeMarkerDigits {
+// nativeSamePrompt says whether a prompt that a hook or a transcript record names is the typed
+// text. The pinned program names a long paste inside one wrapper of its own, and the text inside
+// it counts then. The program drops white space at the ends of a prompt that it does not wrap, and
+// it writes a backslash after a bracket that begins a tag named like its wrapper's; the comparison
+// leaves out white space at the ends and every backslash, so it needs no model of the program's
+// escaping. Two texts that differ only there are taken as one; the hold of the owner's keys keeps
+// the owner from typing such a text while the keeper waits for its receipt.
+func nativeSamePrompt(reported, typed string) bool {
+	if typed == "" {
 		return false
 	}
-	first, _, _ := strings.Cut(nativeUnwrapped(reported), "\n")
-	return first == nativeMarkerLine(marker)
+	plain := func(text string) string {
+		return strings.ReplaceAll(strings.TrimSpace(text), "\\", "")
+	}
+	return plain(nativeUnwrapped(reported)) == plain(typed)
 }
 
 // nativeUnwrapped returns the text of a prompt that the pinned program names inside its one
-// wrapper of a pasted block, or the prompt as it is. The wrapper's identifier is four lowercase
-// hexadecimal digits, and the opening and closing tags name the same one.
+// wrapper of a pasted block, or the prompt as it is. The wrapper is "\n\n<pasted_content id=\"…\">\n",
+// the text, and the closing tag with the same identifier and a line feed. The wrapper's identifier
+// is four lowercase hexadecimal digits.
 func nativeUnwrapped(reported string) string {
 	rest, ok := strings.CutPrefix(reported, "\n\n<pasted_content id=\"")
 	if !ok || len(rest) < 6 || strings.Trim(rest[:4], "0123456789abcdef") != "" || rest[4:6] != "\">" {
@@ -547,14 +534,34 @@ func nativeUnwrapped(reported string) string {
 	return inner
 }
 
-// newNativePrompt returns what the keeper types for a text with the marker of its delivery, or a
-// prompt with no text when the text is empty.
-func newNativePrompt(text, marker string) nativePrompt {
+// newNativePrompt returns what the keeper types for a text, or a prompt with no text when the text
+// is empty.
+func newNativePrompt(text string) nativePrompt {
 	body := strings.TrimLeft(nativeText(text), "\n")
 	if strings.TrimSpace(body) == "" {
 		return nativePrompt{}
 	}
-	return nativePrompt{text: nativeMarkerLine(marker) + "\n" + body, marker: marker}
+	return nativePrompt{text: nativeOrdinary(body)}
+}
+
+// nativeOrdinary returns a normalised text in the smallest form that the pinned program takes as an
+// ordinary prompt (the check first_characters of scripts/real-program-check). Only two first
+// characters are special to its editor. A text whose first character is ! switches the editor to
+// its shell mode, also in a pasted block, and a leading space makes it a prompt. A text whose first
+// character after white space is / runs as a command of the program, also after a space or a line
+// feed, unless the program draws it as a pasted block, and a backslash before that / makes it a
+// prompt. The model then reads the text with that one space or that one backslash. Every other
+// first character, among them #, ?, &, @, %, $, >, :, *, -, ~, +, =, |, a backslash and a period,
+// reaches the model as it is.
+func nativeOrdinary(text string) string {
+	if strings.HasPrefix(text, "!") {
+		return " " + text
+	}
+	if rest := strings.TrimLeftFunc(text, unicode.IsSpace); strings.HasPrefix(rest, "/") {
+		lead := text[:len(text)-len(rest)]
+		return lead + "\\" + rest
+	}
+	return text
 }
 
 // nativeHidden says whether the pinned program's editor drops a character as invisible. The

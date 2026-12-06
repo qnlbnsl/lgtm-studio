@@ -45,8 +45,8 @@ type nativeGateRecord struct {
 type nativeHookTrace struct {
 	Event    string `json:"event"`
 	PromptID string `json:"prompt_id"`
-	// Prompt is the prompt that a UserPromptSubmit hook named, with the keeper's marker line, so
-	// that a check can read the receipt of a delivery.
+	// Prompt is the prompt that a UserPromptSubmit hook named, so that a check can read the
+	// receipt of a delivery.
 	Prompt string `json:"prompt,omitempty"`
 }
 

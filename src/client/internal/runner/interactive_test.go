@@ -220,7 +220,7 @@ func TestClaudeNativeSignals(t *testing.T) {
 }
 
 // TestNativeInputTypesOnlyText checks that a prompt cannot press keys: control characters are
-// dropped, and the marker line and the text are pasted.
+// dropped, and the text alone is pasted, with nothing added.
 func TestNativeInputTypesOnlyText(t *testing.T) {
 	for text, want := range map[string]string{
 		"Say hello":             "Say hello",
@@ -229,11 +229,11 @@ func TestNativeInputTypesOnlyText(t *testing.T) {
 		"one\ntwo":              "one\ntwo",
 		"café\ttab":             "café    tab",
 	} {
-		if got := string(newNativePrompt(text, "0123abcd").input()); got != "\x1b[200~[lgtm 0123abcd]\n"+want+"\x1b[201~" {
+		if got := string(newNativePrompt(text).input()); got != "\x1b[200~"+want+"\x1b[201~" {
 			t.Errorf("The keeper types %q as %q, want %q.", text, got, want)
 		}
 	}
-	if got := newNativePrompt("\x1b", "0123abcd").input(); got != nil {
+	if got := newNativePrompt("\x1b").input(); got != nil {
 		t.Errorf("The keeper types an escape alone as %q.", got)
 	}
 }

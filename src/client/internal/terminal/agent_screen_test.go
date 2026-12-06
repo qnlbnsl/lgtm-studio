@@ -105,11 +105,11 @@ func TestAgentSubmitsOnlyAfterTheOwnersDraftClears(t *testing.T) {
 	}
 	try := func(want bool) {
 		t.Helper()
-		written, err := host.SubmitIfEmpty(func(int) []byte { return []byte("queued") }, func() bool { return true }, func() error { return nil })
+		written, _, err := host.SubmitIfEmpty(func(int) []byte { return []byte("queued") }, func() bool { return true }, func() error { return nil }, 0)
 		// An empty editor counts on two readings at least screen.Settle apart.
 		for deadline := time.Now().Add(time.Second); want && !written && err == nil && time.Now().Before(deadline); {
 			time.Sleep(20 * time.Millisecond)
-			written, err = host.SubmitIfEmpty(func(int) []byte { return []byte("queued") }, func() bool { return true }, func() error { return nil })
+			written, _, err = host.SubmitIfEmpty(func(int) []byte { return []byte("queued") }, func() bool { return true }, func() error { return nil }, 0)
 		}
 		if written != want || err != nil {
 			t.Fatalf("submitted = %v, err = %v, want %v", written, err, want)

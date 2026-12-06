@@ -258,7 +258,8 @@ func (h *AgentHost) DiscardDraft() bool {
 // empty editor and submits it. Unlike SubmitIfEmpty, the editor may also belong to a working turn:
 // the pinned program takes /exit during a turn and ends.
 func (h *AgentHost) SubmitCommandIfEmpty(data []byte, allowed func() bool, beforeReturn func() error) (bool, error) {
-	return h.submit(func(int) []byte { return data }, true, allowed, beforeReturn)
+	attempted, _, err := h.submit(func(int) []byte { return data }, true, allowed, beforeReturn, 0)
+	return attempted, err
 }
 
 // ErrOwnerTyped says that the owner's input changed while the keeper typed, so the keeper did not
@@ -299,23 +300,36 @@ func matchesRestoredInput(drawn, expected string) bool {
 // the bytes to type for the screen's rows, which the program's handling of a paste depends on. The
 // callback may hold the return until the corresponding dispatch receipt has been recorded. The
 // Return follows only when the owner's input did not change since the typing began.
-func (h *AgentHost) SubmitIfEmpty(data func(rows int) []byte, allowed func() bool, beforeReturn func() error) (bool, error) {
-	return h.submit(data, false, allowed, beforeReturn)
+//
+// The keeper takes turns with the owner: from the moment it decides to type, the owner's keys wait
+// (InputHold) until the caller releases the returned hold, or until holdLimit passes. The hold is
+// returned whenever the typing was attempted, also with an error, so that the caller ends it after
+// it has erased an abandoned paste. A delivery waits while an earlier hold lasts.
+func (h *AgentHost) SubmitIfEmpty(data func(rows int) []byte, allowed func() bool, beforeReturn func() error, holdLimit time.Duration) (bool, *InputHold, error) {
+	return h.submit(data, false, allowed, beforeReturn, holdLimit)
 }
 
-func (h *AgentHost) submit(data func(rows int) []byte, working bool, allowed func() bool, beforeReturn func() error) (bool, error) {
+func (h *AgentHost) submit(data func(rows int) []byte, working bool, allowed func() bool, beforeReturn func() error, holdLimit time.Duration) (bool, *InputHold, error) {
 	k, a := h.k, h.k.agent
 	a.inputMu.Lock()
 	defer a.inputMu.Unlock()
+	// Keys that an ended hold kept back reach the program before the editor is read.
+	k.flushHeldKeys(false)
 	k.mu.Lock()
 	empty := a.emptyEditor(working)
 	rows := a.screen.Rows()
 	k.mu.Unlock()
 	if !empty || !allowed() {
-		return false, nil
+		return false, nil, nil
+	}
+	var hold *InputHold
+	if holdLimit > 0 {
+		if hold = k.beginHold(holdLimit); hold == nil {
+			return false, nil, nil
+		}
 	}
 	if err := k.writeAgentInput(data(rows)); err != nil {
-		return true, err
+		return true, hold, err
 	}
 	// The same text typed again is not the restored prompt of an earlier cancelled turn.
 	k.mu.Lock()
@@ -323,15 +337,15 @@ func (h *AgentHost) submit(data func(rows int) []byte, working bool, allowed fun
 	typed := a.screen.EditorInput().Revision
 	k.mu.Unlock()
 	if err := beforeReturn(); err != nil {
-		return true, err
+		return true, hold, err
 	}
 	k.mu.Lock()
 	changed := a.screen.EditorInput().Revision != typed
 	k.mu.Unlock()
 	if changed {
-		return true, ErrOwnerTyped
+		return true, hold, ErrOwnerTyped
 	}
-	return true, k.writeAgentInput([]byte("\r"))
+	return true, hold, k.writeAgentInput([]byte("\r"))
 }
 
 // resizeAgent sets the size of the program's terminal. It waits for a prompt that the keeper is
