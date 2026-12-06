@@ -13,11 +13,13 @@ type Look struct {
 	// when the folder has none. A folder whose entry holds no mark reports no mark.
 	Attach bool
 	// Attached is the attached folder that the server holds at the path (LookAtFolder.attached).
-	// The folder must pass its check, and the inspection writes a mark only to adopt one.
+	// The folder must pass its check, and the inspection writes no mark.
 	Attached *linkv1.FolderTarget
-	// Adopt offers a mark for an attached folder that the server holds without one. The
-	// inspection reports the mark only after the server accepted it.
-	Adopt Adopt
+	// Lookup names the attached folder that the server holds at the resolved root of the
+	// checkout, when Attached is nil (issue 1977). A found folder is compared as Attached is, and
+	// an Add writes no mark into it. An error refuses the inspection as not readable, so no mark is
+	// written without the question answered.
+	Lookup func(ctx context.Context, root string) (*linkv1.FolderTarget, error)
 }
 
 // Inspect reports local checkout facts after establishing the working tree's status, with the
@@ -33,24 +35,22 @@ func Inspect(ctx context.Context, path, home string, look Look) (*linkv1.FolderF
 		return nil, folderNotReadable
 	}
 	facts.Clean = clean
+	if look.Attached == nil && look.Lookup != nil {
+		saved, err := look.Lookup(ctx, checkout.root)
+		if err != nil {
+			return nil, folderNotReadable
+		}
+		if saved != nil {
+			look.Attached, look.Attach = saved, false
+		}
+	}
 	switch {
 	case look.Attached != nil:
-		kind := look.Attached.GetKind()
-		if kind != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED &&
-			kind != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK {
+		if look.Attached.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED {
 			return nil, folderPathNotUsable
 		}
 		facts.AttachmentMark = look.Attached.AttachmentMark
-		err := checkMark(ctx, checkout.root, checkout, look.Attached, func(ctx context.Context, folderID, path, mark string) error {
-			if look.Adopt == nil {
-				return ErrNotAttached
-			}
-			if err := look.Adopt(ctx, folderID, path, mark); err != nil {
-				return err
-			}
-			facts.AttachmentMark = &mark
-			return nil
-		})
+		err := checkMark(ctx, checkout, look.Attached)
 		switch {
 		case errors.Is(err, ErrGitFolderTrackable):
 			return nil, linkv1.FolderRefusal_FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE

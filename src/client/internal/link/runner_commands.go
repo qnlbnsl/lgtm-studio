@@ -88,7 +88,7 @@ const actionBranchLimit = 255
 // LabelsApplier keeps the labels of a repository. An error fails the command: done means that the
 // client stored the revision and wrote info/exclude.
 type LabelsApplier interface {
-	ApplyCommand(context.Context, *linkv1.FileLabels, folders.Adopt) error
+	ApplyCommand(context.Context, *linkv1.FileLabels) error
 }
 
 // fileLabelsLimit is the most paths of FileLabels, and fileLabelsBudget bounds its Git runs.
@@ -668,7 +668,8 @@ func (h *commandHandler) fileLabelsOutcome(ctx context.Context, labels *linkv1.F
 	}
 	ctx, cancel := context.WithTimeout(ctx, fileLabelsBudget)
 	defer cancel()
-	if h.runner.labels.ApplyCommand(ctx, labels, h.adopt) != nil {
+	if err := h.runner.labels.ApplyCommand(ctx, labels); err != nil {
+		h.warnLabelsRefused(err)
 		return outcomeFailed
 	}
 	return outcomeDone

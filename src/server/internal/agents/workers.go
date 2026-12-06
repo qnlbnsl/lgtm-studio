@@ -56,16 +56,18 @@ var (
 	errWorkerMachineFull  = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, "The machine already runs as many agents as its limit allows.")
 	errWorkerLevelTooHigh = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH, "A worker's permission level cannot be above its lead's.")
 	errWorkerChoice       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, "The harness, model or effort is not in the machine's latest description.")
-	errWorkerBranch       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_INVALID, "The branch breaks Git's rules for a branch name or is longer than 255 bytes.")
-	errWorkerBranchHeld   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_HELD, "A living worker's worktree already holds this branch.")
-	errWorkerBranchBeside = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout cannot have a branch.")
-	errWorkerRole         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The role must be builder, test writer or reviewer.")
-	errWorkerComplexity   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The complexity must be low, medium or high.")
-	errWorkerTask         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
-	errWorkerUnknown      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
-	errWorkerEnded        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED, "The worker has ended.")
-	errWorkerLeadWorktree = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "The lead's worktree is not known yet.")
-	errWorkerFallbacks    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The fallback harnesses must be at most 8 "+
+	// errWorkerLevelNotOffered refuses a worker at a level that its harness does not offer (issue 272).
+	errWorkerLevelNotOffered = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, selection.ErrLevelNotOffered.Error())
+	errWorkerBranch          = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_INVALID, "The branch breaks Git's rules for a branch name or is longer than 255 bytes.")
+	errWorkerBranchHeld      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_HELD, "A living worker's worktree already holds this branch.")
+	errWorkerBranchBeside    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout cannot have a branch.")
+	errWorkerRole            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The role must be builder, test writer or reviewer.")
+	errWorkerComplexity      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The complexity must be low, medium or high.")
+	errWorkerTask            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
+	errWorkerUnknown         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
+	errWorkerEnded           = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED, "The worker has ended.")
+	errWorkerLeadWorktree    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "The lead's worktree is not known yet.")
+	errWorkerFallbacks       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The fallback harnesses must be at most 8 "+
 		"supported harnesses without repeats and without the named harness, and cannot come with a model or an effort.")
 	errWorkerTeamLead = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead starts a team lead, "+
 		"so a project has at most two levels below its project lead.")
@@ -340,6 +342,13 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	}
 	if err != nil {
 		return StartedWorker{}, err
+	}
+	// A worker starts only at a level that its harness offers. The start is refused rather than
+	// moved to another level, so it never runs with more permission than was asked (issue 272).
+	if offered, err := selection.OfferedLevels(ctx, tx, machineID, launch.Harness); err != nil {
+		return StartedWorker{}, err
+	} else if !offered.Offers(permission) {
+		return StartedWorker{}, errWorkerLevelNotOffered
 	}
 	modelID, effortID := optionalChoice(launch.Model), optionalChoice(launch.Effort)
 

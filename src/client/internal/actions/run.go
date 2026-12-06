@@ -95,9 +95,6 @@ type Options struct {
 	// Check resolves the checkout of a run, which must be a checkout that the client knows. Nil
 	// takes an absolute folder as it is.
 	Check func(ctx context.Context, path string) (string, error)
-	// Adopt offers the mark of an attached folder that the server holds without one, and returns nil
-	// when the server accepted it (issue 1718). Nil refuses such a folder.
-	Adopt folders.Adopt
 	// Token returns GITHUB_TOKEN for the registered folder: the token of the account that pushes.
 	// Nil, or an empty token, leaves the secret empty.
 	Token func(ctx context.Context, folderID string) (string, error)
@@ -599,7 +596,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	}
 	// The run's worktree is made only from the folder that the command names (issue 1718). A
 	// mark that the check takes for a folder held without one is accepted by the server first.
-	if err := folders.CheckTarget(r.ctx, c.request.GetCheckoutPath(), c.request.GetFolderTarget(), r.opts.Adopt); err != nil {
+	if err := folders.CheckTarget(r.ctx, c.request.GetCheckoutPath(), c.request.GetFolderTarget()); err != nil {
 		return errored(err.Error())
 	}
 	c.verified = true

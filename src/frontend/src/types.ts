@@ -47,6 +47,8 @@ export interface Harness {
   installed?: boolean; version?: string | null; path?: string; defaultModel?: string; defaultEffort?: string; recipe?: HarnessRecipe;
   installationReason?: string; autoPermissionReason?: string; reason?: string; effortReason?: string; signInCommand?: string;
   modelLabels?: Record<string, string>; effortLabels?: Record<string, string>;
+  /** The sample's description of the levels that the harness offers, numbered as the contract's PermissionLevel. */
+  levels?: number[];
   /** Live only: the engine's settings record for the harness. */
   settings?: { id: string; [field: string]: unknown };
 }

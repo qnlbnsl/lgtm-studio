@@ -240,7 +240,7 @@ func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
 	first := f.first
 	request := &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: leadPath, FirstCommit: &first, WorktreeBranch: &branch,
 		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE}}
-	worker, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-1", request, nil)
+	worker, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-1", request)
 	if worker == nil {
 		t.Fatalf("the worker's start from its lead's worktree was refused with %s and %v", reason, err)
 	}
@@ -255,7 +255,7 @@ func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
 	// The lead's own checkout is attached, not a worktree of the client, so a worktree target on it
 	// is refused.
 	request.ResolvedPath = f.lead
-	if refused, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-2", request, nil); refused != nil ||
+	if refused, reason, err := openAttachedWorktree(t.Context(), f.workspace, "worker-2", request); refused != nil ||
 		reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED || err == nil {
 		if refused != nil {
 			_ = refused.Dir.Close()

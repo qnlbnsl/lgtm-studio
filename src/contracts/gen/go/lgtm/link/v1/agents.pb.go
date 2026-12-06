@@ -2790,7 +2790,12 @@ type HarnessDescription struct {
 	AccountUsage *AccountUsageObserved `protobuf:"bytes,8,opt,name=account_usage,json=accountUsage,proto3" json:"account_usage,omitempty"`
 	// The account that the harness signed in with, as the harness names it, at most 256 bytes.
 	// Absent when the harness names none. Stage 2, part 6.
-	Account       *string `protobuf:"bytes,9,opt,name=account,proto3,oneof" json:"account,omitempty"`
+	Account *string `protobuf:"bytes,9,opt,name=account,proto3,oneof" json:"account,omitempty"`
+	// The permission levels that the harness offers, in ascending order, from the client's profile
+	// of the harness. A level that the harness has no mode for is left out (issue 272, decision of
+	// 2026-12-05). The server refuses a start or a change at a level that the latest description
+	// leaves out. The base of the size limit includes this list.
+	Levels        []PermissionLevel `protobuf:"varint,10,rep,packed,name=levels,proto3,enum=lgtm.link.v1.PermissionLevel" json:"levels,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2886,6 +2891,13 @@ func (x *HarnessDescription) GetAccount() string {
 		return *x.Account
 	}
 	return ""
+}
+
+func (x *HarnessDescription) GetLevels() []PermissionLevel {
+	if x != nil {
+		return x.Levels
+	}
+	return nil
 }
 
 // HarnessOption is one permission mode or effort choice.
@@ -4254,7 +4266,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\vdescription\x18\x03 \x01(\v2 .lgtm.link.v1.HarnessDescriptionH\x00R\vdescription\x12C\n" +
 	"\afailure\x18\x04 \x01(\x0e2'.lgtm.link.v1.HarnessDescriptionFailureH\x00R\afailure\x12'\n" +
 	"\x0fadapter_refusal\x18\x05 \x01(\tR\x0eadapterRefusalB\b\n" +
-	"\x06result\"\xcb\x03\n" +
+	"\x06result\"\x82\x04\n" +
 	"\x12HarnessDescription\x12'\n" +
 	"\x0fadapter_version\x18\x01 \x01(\tR\x0eadapterVersion\x12\x1b\n" +
 	"\tsigned_in\x18\x02 \x01(\bR\bsignedIn\x121\n" +
@@ -4265,7 +4277,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\n" +
 	"account_id\x18\a \x01(\tH\x00R\taccountId\x88\x01\x01\x12G\n" +
 	"\raccount_usage\x18\b \x01(\v2\".lgtm.link.v1.AccountUsageObservedR\faccountUsage\x12\x1d\n" +
-	"\aaccount\x18\t \x01(\tH\x01R\aaccount\x88\x01\x01B\r\n" +
+	"\aaccount\x18\t \x01(\tH\x01R\aaccount\x88\x01\x01\x125\n" +
+	"\x06levels\x18\n" +
+	" \x03(\x0e2\x1d.lgtm.link.v1.PermissionLevelR\x06levelsB\r\n" +
 	"\v_account_idB\n" +
 	"\n" +
 	"\b_account\"5\n" +
@@ -4567,25 +4581,26 @@ var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	32, // 15: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
 	33, // 16: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
 	46, // 17: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
-	32, // 18: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
-	35, // 19: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
-	11, // 20: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
-	8,  // 21: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
-	38, // 22: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
-	39, // 23: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
-	41, // 24: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
-	40, // 25: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
-	13, // 26: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
-	7,  // 27: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
-	9,  // 28: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
-	10, // 29: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
-	47, // 30: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
-	11, // 31: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	12, // 18: lgtm.link.v1.HarnessDescription.levels:type_name -> lgtm.link.v1.PermissionLevel
+	32, // 19: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
+	35, // 20: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
+	11, // 21: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
+	8,  // 22: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
+	38, // 23: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
+	39, // 24: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
+	41, // 25: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
+	40, // 26: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
+	13, // 27: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
+	7,  // 28: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
+	9,  // 29: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
+	10, // 30: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
+	47, // 31: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
+	11, // 32: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_agents_proto_init() }

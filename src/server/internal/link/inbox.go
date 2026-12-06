@@ -780,6 +780,14 @@ func validHarnessDescription(description *linkv1.HarnessDescription) bool {
 		!validHarnessOptions(description.Modes) || !validHarnessOptions(description.DefaultModelEfforts) {
 		return false
 	}
+	// The offered levels are known levels in ascending order, each once.
+	previous := linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
+	for _, level := range description.Levels {
+		if level <= previous || level > linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS {
+			return false
+		}
+		previous = level
+	}
 	for _, model := range description.Models {
 		if !validRequiredReportText(model.GetId(), 128) || !validReportText(model.GetLabel(), 128) ||
 			!validHarnessOptions(model.GetEfforts()) {
@@ -1179,13 +1187,4 @@ func ValidSignInCode(report *linkv1.SignInCode) bool {
 	parsed, err := url.Parse(address)
 	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.Hostname() != "" && parsed.User == nil &&
 		parsed.Opaque == ""
-}
-
-// attachmentMark is the form of an attachment mark: 32 lowercase hexadecimal digits. Issue 1718.
-var attachmentMark = regexp.MustCompile(`^[0-9a-f]{32}$`)
-
-// validAdoptAttachmentMark accepts an offer that names a row, a clean absolute path and a mark.
-func validAdoptAttachmentMark(offer *linkv1.AdoptAttachmentMarkRequest) bool {
-	return offer != nil && runUUID.MatchString(offer.GetFolderId()) && attachmentMark.MatchString(offer.GetAttachmentMark()) &&
-		validResolvedPath(offer.GetResolvedPath())
 }

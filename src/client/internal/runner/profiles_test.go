@@ -39,7 +39,8 @@ func TestHarnessProfiles(t *testing.T) {
 			t.Fatalf("the guard accepts a launch of the harness %q", name)
 		}
 	}
-	// Claude Code's and Codex's behaviour is unchanged.
+	// Claude Code's and Codex's behaviour is unchanged, except that Codex names no mode for "Ask
+	// before every change" (issue 272).
 	for _, row := range []struct {
 		harness string
 		modes   [5]string
@@ -47,7 +48,7 @@ func TestHarnessProfiles(t *testing.T) {
 		report  bool
 	}{
 		{"claude", [5]string{"plan", "default", "acceptEdits", "auto", "bypassPermissions"}, "auto", true},
-		{"codex", [5]string{"read-only", "read-only", "workspace-write", "agent", "agent-full-access"}, "agent", false},
+		{"codex", [5]string{"read-only", "", "workspace-write", "agent", "agent-full-access"}, "agent", false},
 	} {
 		for i, want := range row.modes {
 			if got := harnessPermissionMode(row.harness, linkv1.PermissionLevel(i+1)); got != want {
@@ -205,6 +206,40 @@ func TestPartWithSeveralMembers(t *testing.T) {
 			openArchive: func(context.Context, string) (io.ReadCloser, error) { return nil, errors.New("no transfer") }}
 		if _, err := cache.resolve(t.Context(), true); !errors.Is(err, errGuardAdapter) || validPartMembers(&part) {
 			t.Fatalf("a member stored as %q was admitted", stored)
+		}
+	}
+}
+
+// Codex has no setting that asks before every change, so the owner decided on 2026-12-05 that Codex
+// does not offer "Ask before every change" (issue 272). Its profile names no mode for the level, so
+// a start or a change of level to it is refused: a start's configuration refuses an empty mode, and
+// a change of level returns false for it. Read only still maps to read-only.
+func TestCodexOffersNoLevelThatAsksBeforeEveryChange(t *testing.T) {
+	if mode := harnessPermissionMode(codexHarness, linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE); mode != "" {
+		t.Fatalf("Codex maps \"Ask before every change\" to the mode %q, want none", mode)
+	}
+	if acpIdentifier("", 128) {
+		t.Fatal("an empty mode passes the check of a start's mode")
+	}
+	if level := harnessModeLevel(codexHarness, "read-only"); level != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		t.Fatalf("Codex's read-only is the level %s, want Read only", level)
+	}
+	if !harnessRecognizedMode(codexHarness)("read-only") || harnessRecognizedMode(codexHarness)("") {
+		t.Fatal("Codex's recognized modes changed")
+	}
+	for _, harness := range []string{claudeHarness, cursorHarness, antigravityHarness} {
+		if harnessPermissionMode(harness, linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE) == "" {
+			t.Errorf("%s lost its mode of \"Ask before every change\"", harness)
+		}
+	}
+	// The profile is the one source of the offered levels: the harness description carries them
+	// to the server's checks and the website's menus (issue 272, review M5).
+	all := []linkv1.PermissionLevel{1, 2, 3, 4, 5}
+	for harness, want := range map[string][]linkv1.PermissionLevel{
+		codexHarness: {1, 3, 4, 5}, claudeHarness: all, cursorHarness: all, antigravityHarness: all,
+	} {
+		if got := harnessProfileOf(harness).offeredLevels(); !slices.Equal(got, want) {
+			t.Errorf("%s offers the levels %v, want %v", harness, got, want)
 		}
 	}
 }

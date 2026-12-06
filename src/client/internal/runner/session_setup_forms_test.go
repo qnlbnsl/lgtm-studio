@@ -46,6 +46,7 @@ func TestSessionSetupWrongForms(t *testing.T) {
 		report, err := f.run()
 		after := time.Now()
 		requireDescription(t, report, err, &linkv1.HarnessDescription{
+			Levels:         describedLevels,
 			AdapterVersion: "fixture", Modes: []*linkv1.HarnessOption{descriptionOption("plan", "Read only")},
 		})
 		if f.setDeadline.Before(before.Add(limit)) || f.setDeadline.After(after.Add(limit)) {

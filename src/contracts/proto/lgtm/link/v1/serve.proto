@@ -1134,10 +1134,10 @@ message OwnSettings {
 message FolderTarget {
   FolderTargetKind kind = 1;
   // The mark that the server stored when the folder was attached, 32 lowercase hexadecimal
-  // characters. Present exactly when kind is FOLDER_TARGET_KIND_ATTACHED.
+  // characters, for kind FOLDER_TARGET_KIND_ATTACHED. A folder that the server holds without a
+  // mark is named without one, and the client refuses it as a changed folder.
   optional string attachment_mark = 2;
-  // The identifier of the attachment's row on the server, for an attached folder. Required when
-  // kind is FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK, whose AdoptAttachmentMarkRequest names it.
+  // The identifier of the attachment's row on the server, for an attached folder.
   string folder_id = 3;
 }
 
@@ -1146,14 +1146,13 @@ enum FolderTargetKind {
   // An unset kind is refused.
   FOLDER_TARGET_KIND_UNSPECIFIED = 0;
   // The attached folder, which must hold FolderTarget.attachment_mark. A folder without a mark,
-  // with another mark or with an entry that holds no mark is refused.
+  // with another mark or with an entry that holds no mark is refused, and so is a target without
+  // a mark. No folder takes a mark after it was attached.
   FOLDER_TARGET_KIND_ATTACHED = 1;
-  // An attached folder that the server holds without a mark, because it was attached before the
-  // mark existed. The client takes the folder's mark, writing one when the folder has none, and
-  // offers it for the row FolderTarget.folder_id with AdoptAttachmentMark. It uses the folder only
-  // after the server accepted the mark. Later commands name it with FOLDER_TARGET_KIND_ATTACHED.
-  // An entry that holds no mark is refused.
-  FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK = 2;
+  // The value 2 named an attached folder without a mark, which took the folder's mark at its first
+  // use. The owner decided on 2026-12-05 that no folder takes a mark after it was attached.
+  reserved 2;
+  reserved "FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK";
   // A worktree that the client made for an agent. It has no mark of its own. As the source of a
   // new worktree, it must be a worktree in the client's own folder of worktrees.
   FOLDER_TARGET_KIND_WORKTREE = 3;
@@ -1162,17 +1161,15 @@ enum FolderTargetKind {
   FOLDER_TARGET_KIND_WORKSPACE = 4;
 }
 
-// AdoptAttachmentMarkRequest offers the mark of an attached folder that the server holds without
-// one (issue 1718). folder_id is FolderTarget.folder_id of the command that may adopt, and
-// resolved_path is the folder's resolved path as that command named it.
-message AdoptAttachmentMarkRequest {
-  string folder_id = 1;
-  string resolved_path = 2;
-  // The folder's mark, 32 lowercase hexadecimal characters.
-  string attachment_mark = 3;
+// FindAttachedFolderRequest names a resolved path on the calling machine: absolute, clean, with
+// no link in it, at most 4096 bytes.
+message FindAttachedFolderRequest {
+  string resolved_path = 1;
 }
 
-// AdoptAttachmentMarkResponse accepts the offered mark: the row held no mark and now holds it, or
-// it held this same mark. A row with another mark, or a row of another machine or path, is refused
-// with FAILED_PRECONDITION, and the client then refuses the command.
-message AdoptAttachmentMarkResponse {}
+// FindAttachedFolderResponse names the attached folder that the server holds at the path. It is
+// absent when the server holds none there. A folder held without a mark is named without one, and
+// the client refuses it as a changed folder.
+message FindAttachedFolderResponse {
+  FolderTarget attached = 1;
+}

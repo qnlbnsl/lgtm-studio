@@ -28,6 +28,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 const (
@@ -103,6 +104,13 @@ func (f *createProjectFixture) applyLimit(t *testing.T, machine string, limit ui
 type createProjectAgentsDouble struct {
 	rejectChoices bool
 	defaultEffort string
+	// levels are the levels that each harness's description offers. A harness without an entry
+	// has no description.
+	levels map[string]selection.Levels
+}
+
+func (d *createProjectAgentsDouble) OfferedLevels(_ context.Context, _ *store.Tx, _, harness string) (selection.Levels, error) {
+	return d.levels[harness], nil
 }
 
 func (*createProjectAgentsDouble) CountHeldLeads(ctx context.Context, tx *store.Tx, machine string) (uint32, error) {
@@ -1202,4 +1210,44 @@ func TestCreateRepositoryProjectKeepsItsGoalAlone(t *testing.T) {
 	if start, item := f.leadInput(t, reply.GetLeadAgentId()); start != request.GetGoal() || item != request.GetGoal() {
 		t.Fatalf("The repository agent's start carries %q and its first item %q, want its goal alone.", start, item)
 	}
+}
+
+// TestCreateProjectRefusesALevelThatTheHarnessDoesNotOffer holds issue 272: Codex does not offer
+// "Ask before every change" (owner, 2026-12-05). A Codex lead at that level is refused with the
+// statement, whether the request names the level or the settings' lead level gives it, and nothing
+// is stored. The rule never gives the lead another level. Claude Code still starts at that level.
+func TestCreateProjectRefusesALevelThatTheHarnessDoesNotOffer(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 4)
+	s := f.projectService(t, f.db, f.commands)
+	ask := webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
+	request := func(key, harness string, level *webv1.PermissionLevel) *webv1.CreateProjectRequest {
+		repo := seedSprintFiveRepository(t, f.observer)
+		f.addFolder(t, f.machine, repo, "/work/"+key, nil)
+		msg := createProjectRequest(f.machine, repo)
+		msg.Harness, msg.PermissionLevel = harness, level
+		return msg
+	}
+	refused := func(key string, msg *webv1.CreateProjectRequest) {
+		t.Helper()
+		before := f.snapshot(t)
+		requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, key), connect.CodeFailedPrecondition,
+			"This harness does not offer that permission level.")
+		f.requireUnchanged(t, before)
+	}
+
+	// The levels come from the machine's description of Codex, as the client's profile reports
+	// them (review M5): Codex offers no "Ask before every change".
+	f.agents.levels = map[string]selection.Levels{"codex": {1, 3, 4, 5}, "claude": {1, 2, 3, 4, 5}}
+	refused("codex-named", request("codex-named", "codex", &ask))
+	execProjectMigrationSQL(t, f.observer, `
+INSERT INTO permission_settings (id, lead_level, worker_level, rules_answer) VALUES (1, $1, $2, true)`,
+		int32(ask), int32(webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY))
+	refused("codex-settings", request("codex-settings", "codex", nil))
+	requireCreatedProject(t, runCreateProject(t.Context(), s, request("claude-settings", "claude", nil), "claude-settings"))
+	// Without a description, this rule refuses nothing: the client refuses the level at the start.
+	delete(f.agents.levels, "codex")
+	requireCreatedProject(t, runCreateProject(t.Context(), s, request("codex-unknown", "codex", &ask), "codex-unknown"))
 }

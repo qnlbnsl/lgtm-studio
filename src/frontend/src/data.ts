@@ -21,8 +21,8 @@ const at = (msAgo: number) => T - msAgo;
 export const usableSubscription = (account: Subscription | null | undefined): boolean => !!account && (account.signInKnown === false || account.signedIn === true);
 export const STAGES = ['Define', 'Design', 'Plan', 'Build', 'Review', 'Hand over'];
 export const PHASES = [
-  { id: 'define', n: 1, name: tx('data.phases.name_define'), stage: null, what: tx('data.phases.what_say_what_to_change_mockups_are_made_if') },
-  { id: 'design', n: 2, name: tx('data.phases.name_design_and_teams'), stage: 'Design', what: tx('data.phases.what_the_code_is_read_the_work_is_split') },
+  { id: 'define', n: 1, name: tx('data.phases.name_define'), stage: null, what: tx('data.phases.what_say_what_to_change_the_end_result_page') },
+  { id: 'design', n: 2, name: tx('data.phases.name_design_and_teams'), stage: 'Design', what: tx('data.phases.what_mockups_are_made_if_screens_change_the_code') },
   { id: 'plan', n: 3, name: tx('data.phases.name_plan'), stage: 'Plan', what: tx('data.phases.what_each_team_writes_its_plan_reviewers_score_it') },
   { id: 'build', n: 4, name: tx('data.phases.name_build'), stage: 'Build', what: tx('data.phases.what_tests_come_first_and_must_fail_builders_write') },
   { id: 'verify', n: 5, name: tx('data.phases.name_verify'), stage: 'Build', what: tx('data.phases.what_install_smoke_test_full_suite_and_user_flows') },
@@ -64,7 +64,7 @@ export const HARNESS_ORDER: readonly string[] = ['claude', 'codex', 'antigravity
 function createHarnessCatalog(): Record<string, Harness> {
   return {
     claude: { name: 'Claude Code', models: ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'], efforts: ['Low', 'Medium', 'High', 'Max'], noEffort: ['Haiku 5.5'], runMode: 'ACP' },
-    codex: { name: 'Codex', models: ['GPT-6.1 Sol', 'GPT-6 Luna'], efforts: ['Low', 'Medium', 'High'], noEffort: [], runMode: 'ACP' },
+    codex: { name: 'Codex', models: ['GPT-6.1 Sol', 'GPT-6 Luna'], efforts: ['Low', 'Medium', 'High'], noEffort: [], runMode: 'ACP', levels: [1, 3, 4, 5] },
     antigravity: { name: 'Antigravity CLI', models: ['Gemini 4 Hydrogen'], efforts: ['Low', 'Medium', 'High', 'Extra high'], noEffort: [], runMode: 'ACP' },
     cursor: { name: 'Cursor', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
   };
@@ -74,6 +74,27 @@ function createHarnessCatalog(): Record<string, Harness> {
 export let HARNESSES = createHarnessCatalog();
 export function selectHarnessCatalog(state: State): void { HARNESSES = state.harnessCatalog; }
 export const PERMISSION_MODES = ['Read only', 'Ask before every change', 'Edit files without asking', 'Automatic review', 'Full access'];
+
+/**
+ * The names of the levels that a harness's description offers, in the order of PERMISSION_MODES. The client's profile of
+ * the harness is their one source, which the description carries (issue 272). Without a description every level shows,
+ * and the server or the client refuses a level that the harness does not offer.
+ */
+export function permissionModesOf(levels: readonly number[] | undefined): string[] {
+  return levels?.length ? PERMISSION_MODES.filter((_, index) => levels.includes(index + 1)) : PERMISSION_MODES;
+}
+
+/**
+ * The level that a start form selects for a harness: the chosen level when the harness offers it, and otherwise the form's
+ * default level, or the next lower level that the harness offers, so that no change of harness or machine keeps a level that
+ * the picker does not show and no level is above the one asked for (second review m1). Without known levels the chosen level
+ * stays.
+ */
+export function offeredLevel<Level extends number>(levels: readonly number[] | undefined, chosen: Level, fallback: Level): Level {
+  if (!levels?.length || levels.includes(chosen)) return chosen;
+  for (let level = fallback; level >= 1; level--) if (levels.includes(level)) return level as Level;
+  return levels[0] as Level;
+}
 
 // ---- seed ------------------------------------------------------------------
 function agent(id: Id, project: Id, team: Id | null, role: string, name: string, o: Partial<Agent> = {}): Agent {

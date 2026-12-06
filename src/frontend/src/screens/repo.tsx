@@ -6,7 +6,7 @@ import type { ComponentChildren, ComponentType } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { Icon, cx, go, href, store } from '../lib';
-import { byId, mainOf, PERMISSION_MODES, HARNESSES } from '../data';
+import { byId, mainOf, PERMISSION_MODES, permissionModesOf, offeredLevel, HARNESSES } from '../data';
 import * as act from '../actions';
 import { Dialog, Empty, NotConnected, registerDialog, Tabs, type TabItem } from '../ui';
 import { ProjectShell, TalkToggle } from './mission';
@@ -307,6 +307,8 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const models = description?.models ?? [];
   const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((m) => m.id === pick.modelId)?.efforts ?? [];
   const machine = byId(s.machines, clientId);
+  // A level that the harness does not offer gives way to Automatic review, or the next lower offered level (second review m1).
+  const level = offeredLevel(description?.levels, pick.permissionLevel, PermissionLevel.AUTOMATIC_REVIEW);
   const choice = scope && harness && machine?.status === 'online' ? resolveRealLeadChoice(scope, clientId, {
     harness, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
     permissionLevel: pick.permissionLevel,
@@ -372,9 +374,9 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       <option value="">{t('repositories.page.harness_default')}</option>
       {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
     </select>)}
-    {field(prefix + '-level', t('repositories.page.permission'), <select id={prefix + '-level'} class="select" value={String(pick.permissionLevel)}
+    {field(prefix + '-level', t('repositories.page.permission'), <select id={prefix + '-level'} class="select" value={String(level)}
       onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
-      {PERMISSION_MODES.map((mode, i) => <option key={mode} value={String(i + 1)}>{mode}</option>)}
+      {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
     </select>)}
     {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
     <span class="row"><button type="submit" class="btn primary" disabled={!ready || phase !== 'idle'} aria-busy={phase !== 'idle'}>

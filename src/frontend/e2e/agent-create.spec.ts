@@ -4,6 +4,7 @@ import { AgentRole, AgentService, AgentState, HarnessDescriptionFailure, Permiss
 import { RunMode } from '@lgtm/api/harness_settings';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { CreateProjectRequestSchema, CreateRepositoryRequestSchema, ProjectService } from '@lgtm/api/projects';
+import { RequestService } from '@lgtm/api/requests';
 import { SessionService, SignInResult } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
@@ -45,7 +46,8 @@ function choices(clientId: string, models = [model, alternate]): MessageInitShap
   };
 }
 
-async function serveCreation(pageOrigin: string) {
+// A saved lead level adds the permission settings of the Requests service to the rig.
+async function serveCreation(pageOrigin: string, savedLeadLevel?: PermissionLevel) {
   const machines = controlledAgentWatch(ClientService.method.watchClients);
   const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
@@ -64,7 +66,8 @@ async function serveCreation(pageOrigin: string) {
     routes(router) {
       router.service(SessionService, {
         getServer(_request, context) {
-          return { product: 'lgtm-studio', contract: 1, signedIn: authorized(context), services: [ProjectService.typeName, AgentService.typeName] };
+          return { product: 'lgtm-studio', contract: 1, signedIn: authorized(context),
+            services: [ProjectService.typeName, AgentService.typeName, ...(savedLeadLevel ? [RequestService.typeName] : [])] };
         },
         signIn(_request, context) {
           context.responseHeader.set('Set-Cookie', cookie + '; Path=/; HttpOnly; SameSite=Strict');
@@ -73,6 +76,17 @@ async function serveCreation(pageOrigin: string) {
       });
       for (const watch of Object.values(watches)) watch.register(router);
       for (const unary of [makeRepo, makeProject, inspect, attach]) unary.register(router);
+      if (!savedLeadLevel) return;
+      // Both watches close after their snapshot: the page has six connections to this HTTP/1.1 rig, which the other watches
+      // and the create calls need.
+      router.rpc(RequestService.method.watchRequests, async function* () {
+        yield { change: { case: 'all', value: { requests: [] } } };
+      });
+      router.rpc(RequestService.method.watchPermissionSettings, async function* () {
+        yield { change: { case: 'all', value: { settings: [{
+          leadLevel: savedLeadLevel, workerLevel: PermissionLevel.AUTOMATIC_REVIEW, rulesAnswer: true,
+        }] } } };
+      });
     },
   });
   return { ...server, ...watches, makeRepo, makeProject, inspect, attach, watches };
@@ -484,6 +498,64 @@ creationTest('editing a lost project submission replaces only the project intent
   projectBody(edited, { repositoryId: created.id, goal: replacementGoal });
   differentKey(original, edited);
   expect(peer.makeRepo.calls).toHaveLength(1);
+});
+
+// A lead whose harness does not offer the level, also the settings' default level, is refused with its own sentence,
+// which the page takes from the text catalog (issue 272, review M8).
+// The second review's m1: a saved default level that Codex does not offer gives way to the next lower level that it offers,
+// so the form shows and sends a level that the picker offers.
+const askByDefault = test.extend<{ rig: { web: string; peer: Peer } }>({
+  rig: async ({ website }, use) => {
+    const web = await serveWebsite(website);
+    try {
+      const peer = await serveCreation(web.origin, PermissionLevel.ASK_BEFORE_EVERY_CHANGE);
+      try { await use({ web: web.origin, peer }); } finally { await peer.stop(); }
+    } finally {
+      await web.stop();
+    }
+  },
+});
+
+askByDefault('a saved default level that Codex does not offer gives way to the next lower offered level', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await publishChoice(page, peer, {
+    id: machine.id + '-codex', clientId: machine.id, harness: 'codex',
+    result: { case: 'description', value: { signedIn: true, models: [], defaultModelEfforts: [], levels: [
+      PermissionLevel.READ_ONLY, PermissionLevel.EDIT_WITHOUT_ASKING, PermissionLevel.AUTOMATIC_REVIEW, PermissionLevel.FULL_ACCESS,
+    ] } },
+  });
+  await expect.poll(() => page.evaluate(() => window.lgtm.store.state.settings.defaultPermission),
+    'The saved default level reached the website.').toBe('Ask before every change');
+  await openProject(page, { newRepo: true });
+  const level = dialog(page).getByRole('combobox', { name: 'Permission', ...exact });
+  await expect(level, 'Claude Code takes the saved default level.').toHaveValue('Ask before every change');
+  const harness = dialog(page).getByRole('button', { name: /\(Harness\)$/ });
+  await harness.click();
+  await dialog(page).getByRole('menuitemradio', { name: 'Codex', ...exact }).click();
+  await expect(harness).toHaveText('Codex');
+  await expect(level, 'Codex takes the next lower level that it offers.').toHaveValue('Read only');
+  await expect(level.getByRole('option', { name: 'Ask before every change', ...exact })).toHaveCount(0);
+  await clickCreate(page);
+  const repository = await callAt(peer.makeRepo.calls, 0, 'CreateRepository of the Codex project');
+  expect(repository.reply(repositoryReply)).toBe(true);
+  const project = await callAt(peer.makeProject.calls, 0, 'CreateProject of the Codex project');
+  expect(project.body.harness).toBe('codex');
+  expect(project.body.permissionLevel, 'The form sends the level that it shows.').toBe(PermissionLevel.READ_ONLY);
+});
+
+creationTest('a project whose lead level the harness does not offer shows the refusal\'s sentence', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const repository = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before the level refusal');
+  expect(repository.reply(repositoryReply)).toBe(true);
+  const refused = await callAt(peer.makeProject.calls, 0, 'CreateProject before the level refusal');
+  expect(refused.refuse(new ConnectError('This harness does not offer that permission level.', Code.FailedPrecondition))).toBe(true);
+  await feedback(page, 'This harness does not offer that permission level.');
+  await expect(page.getByText('The server refused the request.', exact)).toHaveCount(0);
 });
 
 for (const [label, code, sentence] of [

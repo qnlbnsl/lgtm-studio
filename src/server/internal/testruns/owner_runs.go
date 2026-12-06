@@ -159,6 +159,12 @@ WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, r
 		return err
 	}
 	source := packed.GetSource()
+	if packed.GetFault() == linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED {
+		// The run keeps why its source was not packed (review m1).
+		if _, err := tx.Exec(ctx, "UPDATE test_runs SET failure = 'folder_changed' WHERE id = $1", runID); err != nil {
+			return err
+		}
+	}
 	if !link.ValidTestSource(source) || source.GetCommit() == "" || source.GetWithChanges() {
 		return failPackingRun(ctx, tx, repositoryID, runID)
 	}

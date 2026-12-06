@@ -40,7 +40,7 @@ var worktreeGit = findWorktreeGit
 // The reason is FOLDER_MISSING or FOLDER_CHANGED when the lead's checkout fails its checks,
 // WORKTREE_REFUSED when the worktree cannot be made, and START_TIMED_OUT when ctx ended.
 func openWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent) (*folders.Reserved, linkv1.AgentReportReason) {
-	checkout, reason, _ := openAttachedWorktree(ctx, workspace, agentID, request, nil)
+	checkout, reason, _ := openAttachedWorktree(ctx, workspace, agentID, request)
 	return checkout, reason
 }
 
@@ -50,12 +50,9 @@ var errNotClientWorktree = errors.New("The folder at this path is not a worktree
 
 // openAttachedWorktree is openWorktree, and it also returns the error of a refused target. The
 // source of the worktree is the folder that StartAgent.folder_target names, and the worktree is
-// made only after its check (issue 1718). An attached source must hold its mark; a mark that the
-// check takes for a folder held without one is accepted by the server with adopt first, and
-// without adopt the start is refused. A worktree source, the lead's own worktree, must be a
-// worktree in the client's folder of worktrees.
-func openAttachedWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent,
-	adopt folders.Adopt) (*folders.Reserved, linkv1.AgentReportReason, error) {
+// made only after its check (issue 1718). An attached source must hold its mark. A worktree
+// source, the lead's own worktree, must be a worktree in the client's folder of worktrees.
+func openAttachedWorktree(ctx context.Context, workspace, agentID string, request *linkv1.StartAgent) (*folders.Reserved, linkv1.AgentReportReason, error) {
 	var lead *folders.Reserved
 	var reason linkv1.AgentReportReason
 	var err error
@@ -66,7 +63,7 @@ func openAttachedWorktree(ctx context.Context, workspace, agentID string, reques
 			lead, reason, err = nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED, errNotClientWorktree
 		}
 	} else {
-		lead, reason, err = folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()), adopt)
+		lead, reason, err = folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()))
 	}
 	if lead == nil {
 		return nil, reason, err

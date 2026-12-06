@@ -459,6 +459,7 @@ LA7 is the owner's own check.
 
 - A new project starts in 1 Define. The lead writes the end result as numbered statements, and the owner reads it on the End result view.
 - The owner agrees the end result, and the project moves to 2 Design and teams. Until then, the lead plans no sprint.
+- The end result is agreed before any mockup is made. 1 Define writes the end-result page and the owner reads it, and 2 Design and teams makes the mockups of the agreed page first, when screens change. The owner decided this order on 2026-11-20 and confirmed it on 2026-12-05 (issue 1545).
 - Each time a sprint enters a phase, the lead receives the steps of that phase from the project's workflow. A workflow file of the owner's changes those steps.
 - A move whose condition is not met is refused. A sprint leaves 4 Build only when its tasks are done. Only the owner approves 7 Hand over, except for a fix sprint whose change no person using the product would notice.
 - The project lead starts a team lead for a sprint. The team lead runs its own workers. The Team view shows each team with its lead, branch, agents and tasks.
@@ -496,6 +497,7 @@ The server checks it when the lead or the owner makes the move.
 - Each project has one end result: its goal, a draft or agreed state, numbered statements, exclusions, and next steps of at most 4 kibibytes.
 - The lead writes it with `write_end_result`. A new statement gets the next number. A statement keeps its number when its text changes. The server keeps each earlier wording with the revision it belonged to.
 - The owner agrees the end result on the website, which makes the move from 1 Define to 2 Design and teams.
+- The shipped steps make no mockup in 1 Define. 2 Design and teams first asks whether screens change. When they do, the mockups are made from the agreed end-result page, and the owner opens them before the teams are planned. When they do not, the step goes on to the tests without mockups. The user-flow tests use the mockups when they exist.
 - After the owner agreed, the lead's `write_end_result` is refused. The owner reopens the end result to make it a draft again. From sprint C on, the owner's decision about a stuck statement also changes a statement.
 - `plan_sprint` is refused while the project is in 1 Define.
 - A sprint names the statements that it delivers. The End result view shows, for each statement, the sprints that deliver it and their phase.

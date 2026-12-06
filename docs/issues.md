@@ -911,6 +911,13 @@ An Add through another spelling of a folder that the server holds without a mark
 What must hold: the client resolves the path before it writes a mark, and the server compares the facts of every inspection and Add with the saved attachment at the resolved path, also when the facts carry no mark.
 Where: `startFolderOperation` in `src/server/internal/projects/operations.go`; `ApplyFolderSeen` and `attachRepository` in `src/server/internal/projects/reports.go`; `Inspect` in `src/client/internal/folders/inspect.go`; `src/client/internal/folders/checkout.go`.
 It does not block the move.
+Partly answered on 2026-12-05 by the review of issue 1718 (finding M1).
+A look or an Add whose command names no saved folder now asks the server with the link call `FindAttachedFolder` for the folder at the root that the client resolved, before it returns facts or writes a mark.
+A saved folder found there is compared with its stored mark, and an Add writes no mark into it.
+An unanswered call refuses the look as not readable, so no mark is written without the answer.
+The server also compares the facts of every inspection with the saved attachment at the resolved path, as it already did for an Add.
+What is left: an Add through any spelling of a folder that the server holds without a mark is still refused as a changed folder, because the owner decided on 2026-12-05 that no folder takes a mark after it was attached.
+What is left: a look needs the server to answer the call, so a look is refused while the call cannot be answered, although the command arrived on the stream.
 
 ## 1978. A refused preview first shows a generic failure, and keeps it when the detailed report is lost
 

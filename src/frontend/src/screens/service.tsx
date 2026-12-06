@@ -9,7 +9,7 @@ import {
   Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, useQuery, uid, MIN, HOUR, DAY, live, refuse,
 } from '../lib';
 import {
-  usableSubscription, HARNESSES, PERMISSION_MODES, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
+  usableSubscription, HARNESSES, PERMISSION_MODES, permissionModesOf, offeredLevel, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
   machineOf, subOf, subLabel, agentStatus, routeForAgent, routeForRequest, openRequests, hasEffort, harnessOfModel, WORK_KINDS, proposeAssignment,
   sampleIdentifiers, USAGE_WARN_PERCENT,
 } from '../data';
@@ -1359,6 +1359,8 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   const description = offered?.case === 'description' ? offered.value : undefined;
   const models = description?.models ?? [];
   const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((x) => x.id === pick.modelId)?.efforts ?? [];
+  // A level that the harness does not offer gives way to Automatic review, or the next lower offered level (second review m1).
+  const level = offeredLevel(description?.levels, pick.permissionLevel, PermissionLevel.AUTOMATIC_REVIEW);
   const choice = scope && harness && m?.status === 'online' ? resolveRealLeadChoice(scope, clientId, {
     harness, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
     permissionLevel: pick.permissionLevel,
@@ -1434,9 +1436,9 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
           <option value="">{tx('repositories.page.harness_default')}</option>
           {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
         </select>)}
-        {field('rs-level', tx('repositories.page.permission'), <select id="rs-level" class="select" value={String(pick.permissionLevel)} disabled={busy}
+        {field('rs-level', tx('repositories.page.permission'), <select id="rs-level" class="select" value={String(level)} disabled={busy}
           onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
-          {PERMISSION_MODES.map((mode, i) => <option key={mode} value={String(i + 1)}>{mode}</option>)}
+          {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
         </select>)}
       </div>
       {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
@@ -4012,7 +4014,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
           {interactive ? lead?.permission : <span class="col" style="gap:4px">
             <select id="ps-lead-level" class="select" value={value} disabled={!lead || pending} onChange={(e) => { const mode = e.currentTarget.value; e.currentTarget.value = value; void change(mode); }}>
               {!value && <option value="" disabled />}
-              {PERMISSION_MODES.map((mode) => <option key={mode} value={mode}>{mode}</option>)}
+              {permissionModesOf(menus?.levels).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
             </select>
             {requested && requested !== lead?.permission && <span class="muted" role="status">{tx('permissions.settings.level_requested', { level: requested })}</span>}
           </span>}

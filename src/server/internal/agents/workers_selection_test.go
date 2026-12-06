@@ -13,10 +13,21 @@ import (
 // efforts, in the order given.
 func (f *workersFixture) selectionDescription(t *testing.T, harness string, models map[string][]string, order ...string) {
 	t.Helper()
+	f.selectionDescriptionOn(t, f.connected, harness, models, order...)
+}
+
+// selectionDescriptionOn saves the description of the harness on the machine.
+func (f *workersFixture) selectionDescriptionOn(t *testing.T, machine, harness string, models map[string][]string, order ...string) {
+	t.Helper()
 	description := &webv1.HarnessDescription{
 		AdapterVersion: "1.0.0", SignedIn: true,
 		Modes:               []*webv1.HarnessOption{{Id: defaultLeadMode(harness), Label: "Default"}},
 		DefaultModelEfforts: []*webv1.HarnessOption{{Id: "medium", Label: "Medium"}},
+		// The levels as the client's profile reports them: Codex has no "Ask before every change".
+		Levels: []webv1.PermissionLevel{1, 2, 3, 4, 5},
+	}
+	if harness == "codex" {
+		description.Levels = []webv1.PermissionLevel{1, 3, 4, 5}
 	}
 	for _, id := range order {
 		model := &webv1.HarnessModel{Id: id, Label: id}
@@ -26,7 +37,7 @@ func (f *workersFixture) selectionDescription(t *testing.T, harness string, mode
 		description.Models = append(description.Models, model)
 	}
 	choice := &webv1.HarnessChoice{
-		Id: recordsID(t), ClientId: f.connected, Harness: harness,
+		Id: recordsID(t), ClientId: machine, Harness: harness,
 		Result: &webv1.HarnessChoice_Description{Description: description},
 	}
 	savedChoiceDouble(t, f.leadRecordsFixture, choice, true, choice)

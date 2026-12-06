@@ -36,7 +36,7 @@
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { AdoptAttachmentMarkRequestSchema, AdoptAttachmentMarkResponseSchema, GitIdentity, ServeRequestSchema, ServeResponseSchema } from "./serve_pb.js";
+import type { FindAttachedFolderRequestSchema, FindAttachedFolderResponseSchema, GitIdentity, ServeRequestSchema, ServeResponseSchema } from "./serve_pb.js";
 import type { Event, EventAck, Heartbeat, HeartbeatAck } from "./events_pb.js";
 import type { Command, CommandResult, MachineState } from "./commands_pb.js";
 import type { CallToolRequestSchema, CallToolResponseSchema } from "./tools_pb.js";
@@ -933,6 +933,8 @@ export declare const PushPathSchema: GenEnum<PushPath>;
  *                                         a usable Welcome mark.
  *   Open  unauthenticated      dial again The machine's signature did not verify.
  *   Open  aborted              dial again A newer stream of the same machine replaced this one.
+ *                                         A replaced stream may instead end with unavailable,
+ *                                         as the current stream section says.
  *   Open  invalid_argument     dial again A message out of order, or one that breaks a value rule.
  *   Open  deadline_exceeded    dial again Hello or Proof came more than 10 seconds late.
  *   both  unavailable          dial again The server cannot read its database. It never answers a
@@ -1049,7 +1051,10 @@ export declare const LinkService: GenService<{
    *   The incumbent's preceding event writes and any advance made in admission are included.
    * - Once a newer admission of the same machine commits, the server does not start to send the
    *   Welcome of an older stream. A Welcome it had already started to send may still arrive. The
-   *   older stream ends with `aborted`, also when the newer stream has already ended.
+   *   older stream ends with `aborted` or `unavailable`, also when the newer stream has already
+   *   ended. It ends with `unavailable` when the reply to the newer stream's commit is lost while
+   *   a removal of the machine commits (issue 1667, the owner's decision of 2026-12-05). The
+   *   machine dials again after either code.
    * - A stream stops being current when it ends, when a newer stream becomes current, or when the
    *   removal of its machine commits.
    *
@@ -1204,18 +1209,6 @@ export declare const LinkService: GenService<{
     output: typeof GetPushTokenResponseSchema;
   },
   /**
-   * AdoptAttachmentMark stores the mark of an attached folder that the server holds without one,
-   * for the command that named the row, under the rules of GetPushToken (issue 1718). The client
-   * uses the folder only after this call accepted the mark.
-   *
-   * @generated from rpc lgtm.link.v1.LinkService.AdoptAttachmentMark
-   */
-  adoptAttachmentMark: {
-    methodKind: "unary";
-    input: typeof AdoptAttachmentMarkRequestSchema;
-    output: typeof AdoptAttachmentMarkResponseSchema;
-  },
-  /**
    * GetStartFiles returns a page of the agent files of one start, a call beside the stream from
    * stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
    *
@@ -1270,6 +1263,19 @@ export declare const LinkService: GenService<{
     methodKind: "server_streaming";
     input: typeof GetTestSourceRequestSchema;
     output: typeof GetTestSourceResponseSchema;
+  },
+  /**
+   * FindAttachedFolder names the folder that the server holds attached for this machine at a
+   * resolved path, under the rules of GetSignIn (issue 1977). A look or an Add calls it with the
+   * root of the checkout that it resolved, before it returns facts or writes a mark, so a saved
+   * folder reached through a subdirectory or another spelling is compared with its stored mark.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.FindAttachedFolder
+   */
+  findAttachedFolder: {
+    methodKind: "unary";
+    input: typeof FindAttachedFolderRequestSchema;
+    output: typeof FindAttachedFolderResponseSchema;
   },
 }>;
 

@@ -100,7 +100,10 @@ type commandHandler struct {
 	// warnFolderBusy writes the diagnostic of a folder command that found both read permits held
 	// by earlier reads, such as a stalled read of the sign-in file (issue 1703).
 	warnFolderBusy func()
-	filter         *OutgoingFilter
+	// warnLabelsRefused keeps why a FileLabels command failed, such as the sentence of a folder
+	// that is not the folder that was attached (review m1 of issue 1718).
+	warnLabelsRefused func(error)
+	filter            *OutgoingFilter
 
 	current   *session
 	state     *linkv1.MachineState
@@ -120,9 +123,9 @@ type commandHandler struct {
 	}
 	remoteLocator *checkout.Locator
 	remoteTokens  func(context.Context, string, string) (*linkv1.GetPushTokenResponse, error)
-	// adopt offers the mark of an attached folder that the server holds without one, and returns
-	// nil when the server accepted it (issue 1718). Without it such a folder is refused.
-	adopt folders.Adopt
+	// findAttached names the attached folder that the server holds at a resolved path (issue
+	// 1977). Nil leaves a look to the target that its command names.
+	findAttached func(context.Context, string) (*linkv1.FolderTarget, error)
 
 	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
 	// one slot each bounds description and creation.
@@ -156,6 +159,7 @@ func newCommandHandler(store *Store, scan func(context.Context, bool) (bool, err
 		store: store, scan: scan, send: send, elapsed: elapsed,
 		warnStateConflict: func() { logger.Warn(conflictingStateMessage) },
 		warnFolderBusy:    func() { logger.Warn("folder_command_refused", "code", "folder_reads_busy") },
+		warnLabelsRefused: func(err error) { logger.Warn("file_labels_refused", "reason", err.Error()) },
 		completed:         make(chan scanCompletion, 1),
 		folderReads:       make(chan struct{}, 2),
 		folderCompleted:   make(chan folderInspection, 1),
@@ -448,7 +452,7 @@ func (h *commandHandler) startPush(ctx context.Context, attempt commandAttempt, 
 func (h *commandHandler) pushBranch(ctx context.Context, request *linkv1.PushBranch, machine string) (*linkv1.PushBranchResult, error) {
 	// The push asks for credentials only for the attached folder (issue 1718).
 	checkout, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit,
-		folders.OnlyAttached(request.GetFolderTarget()), h.adopt)
+		folders.OnlyAttached(request.GetFolderTarget()))
 	if err != nil {
 		return nil, err
 	}

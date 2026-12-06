@@ -46,6 +46,7 @@ func TestSprint5Description(t *testing.T) {
 		report, err := f.run()
 
 		want := &linkv1.HarnessDescription{
+			Levels:         describedLevels,
 			AdapterVersion: screened, SignedIn: true,
 			Modes:               []*linkv1.HarnessOption{descriptionOption("default", "Ask"), descriptionOption("auto", screened), descriptionOption("plan", "Read only")},
 			DefaultModelEfforts: []*linkv1.HarnessOption{descriptionOption("medium", "Medium first"), descriptionOption("low", "Low")},
@@ -71,6 +72,7 @@ func TestSprint5Description(t *testing.T) {
 		f := build.describe(t, script, descriptionFixtureFilter(), "fixture")
 		report, err := f.run()
 		want := &linkv1.HarnessDescription{
+			Levels:         describedLevels,
 			AdapterVersion: "fixture", SignedIn: true,
 			Modes:  []*linkv1.HarnessOption{descriptionOption("auto", "Auto")},
 			Models: []*linkv1.HarnessModel{{Id: "local", Label: "Local"}, {Id: "third", Label: "Third"}},
@@ -91,8 +93,10 @@ func TestSprint5Description(t *testing.T) {
 		medium := descriptionOption("medium", "Medium")
 		first := longOptions("a", firstModelEfforts)
 		second := longOptions("b", secondModelEfforts)
-		second = append(second, descriptionOption("edge", strings.Repeat("L", 51)))
+		// The levels of Claude Code take 7 bytes of the budget.
+		second = append(second, descriptionOption("edge", strings.Repeat("L", 44)))
 		want := &linkv1.HarnessDescription{
+			Levels:         describedLevels,
 			AdapterVersion: "fixture", SignedIn: true, Cut: true,
 			Modes:               []*linkv1.HarnessOption{descriptionOption("auto", "Auto")},
 			DefaultModelEfforts: []*linkv1.HarnessOption{medium},
@@ -150,6 +154,7 @@ func TestSprint5Description(t *testing.T) {
 		}
 		const retained = 123
 		want := &linkv1.HarnessDescription{
+			Levels:         describedLevels,
 			AdapterVersion: "fixture", SignedIn: true, Cut: true,
 			Modes:               []*linkv1.HarnessOption{descriptionOption("auto", "Auto")},
 			DefaultModelEfforts: efforts[:retained],
@@ -181,6 +186,7 @@ func TestSprint5Description(t *testing.T) {
 			descriptionOption("medium", "Medium"), descriptionOption("low", "Low"),
 		}}
 		want := &linkv1.HarnessDescription{
+			Levels:         describedLevels,
 			AdapterVersion: "fixture", SignedIn: true, Cut: true,
 			Modes:               []*linkv1.HarnessOption{descriptionOption("auto", "Auto"), descriptionOption("plan", "Plan")},
 			DefaultModelEfforts: defaultModel.Efforts,
@@ -230,6 +236,7 @@ func TestSprint5Description(t *testing.T) {
 		f := build.describe(t, describeACPChoices("fixture", true, modes), nil, "fixture")
 		report, err := f.run()
 		requireDescription(t, report, err, &linkv1.HarnessDescription{
+			Levels:         describedLevels,
 			AdapterVersion: "fixture", SignedIn: true, Modes: []*linkv1.HarnessOption{descriptionOption("auto", "Auto")},
 		})
 		f.requireProbe(t)
@@ -240,6 +247,7 @@ func TestSprint5Description(t *testing.T) {
 		f := build.describe(t, describeACPChoices("fixture", false, modes), nil, "fixture")
 		report, err := f.run()
 		requireDescription(t, report, err, &linkv1.HarnessDescription{
+			Levels:         describedLevels,
 			AdapterVersion: "fixture", Modes: []*linkv1.HarnessOption{descriptionOption("plan", "Read only")},
 		})
 		f.requireProbe(t)
@@ -394,6 +402,9 @@ func (f *acpDescriptionFixture) requireProbe(t *testing.T, configs ...string) {
 	requireACPHandshake(t, f.wire, "")
 	f.wire.requireNoGoal(t)
 }
+
+// describedLevels are the permission levels that the profile of Claude Code offers: all five.
+var describedLevels = []linkv1.PermissionLevel{1, 2, 3, 4, 5}
 
 func requireDescription(t *testing.T, report *linkv1.HarnessDescribed, err error, want *linkv1.HarnessDescription) {
 	t.Helper()

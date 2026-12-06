@@ -363,7 +363,7 @@ func (PushFailureReason) EnumDescriptor() ([]byte, []int) {
 
 // LookAtFolder performs read-only inspection of local repository facts without execution of
 // repository-controlled programs. The one exception is the attachment mark, which an Add of a new
-// folder or an adoption writes into the Git folder when the checkout has none, as
+// folder writes into the Git folder when the checkout has none, as
 // FolderFacts.attachment_mark describes. Its only
 // network access is the short lookup of the remote's default branch that FolderFacts.main_branch
 // describes. The client commits FolderSeen before
@@ -381,9 +381,8 @@ type LookAtFolder struct {
 	SaveCheckout bool `protobuf:"varint,3,opt,name=save_checkout,json=saveCheckout,proto3" json:"save_checkout,omitempty"`
 	// The attached folder that the server already holds at this path, absent for a folder that it
 	// does not hold. The client compares the folder's mark with it and never writes a mark into a
-	// held folder, except for FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK. A folder that fails the
-	// check is refused with FOLDER_REFUSAL_FOLDER_CHANGED, and the server keeps the mark that it
-	// stored. Issue 1718.
+	// held folder. A folder that fails the check, or a target without a mark, is refused with
+	// FOLDER_REFUSAL_FOLDER_CHANGED, and the server keeps what it stored. Issue 1718.
 	Attached      *FolderTarget `protobuf:"bytes,4,opt,name=attached,proto3" json:"attached,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

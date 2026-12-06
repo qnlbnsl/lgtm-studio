@@ -250,6 +250,13 @@ export declare type TestRun = Message<"lgtm.v1.TestRun"> & {
    * @generated from field: bool definition_differs = 19;
    */
   definitionDiffers: boolean;
+
+  /**
+   * Why an errored run errored, when a fixed reason is known.
+   *
+   * @generated from field: lgtm.v1.TestRunFailure failure = 20;
+   */
+  failure: TestRunFailure;
 };
 
 /**
@@ -1212,6 +1219,30 @@ export declare type TestTrendPoint = Message<"lgtm.v1.TestTrendPoint"> & {
  * Use `create(TestTrendPointSchema)` to create a new message.
  */
 export declare const TestTrendPointSchema: GenMessage<TestTrendPoint>;
+
+/**
+ * TestRunFailure is the fixed reason of an errored run.
+ *
+ * @generated from enum lgtm.v1.TestRunFailure
+ */
+export enum TestRunFailure {
+  /**
+   * @generated from enum value: TEST_RUN_FAILURE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The folder of the source is not the folder that was attached (issue 1718).
+   *
+   * @generated from enum value: TEST_RUN_FAILURE_FOLDER_CHANGED = 1;
+   */
+  FOLDER_CHANGED = 1,
+}
+
+/**
+ * Describes the enum lgtm.v1.TestRunFailure.
+ */
+export declare const TestRunFailureSchema: GenEnum<TestRunFailure>;
 
 /**
  * TestScope is which tests a run runs. It mirrors the link's values.

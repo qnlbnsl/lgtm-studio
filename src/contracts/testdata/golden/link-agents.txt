@@ -72,6 +72,7 @@ message lgtm.link.v1.HarnessDescription
   7 account_id string optional
   8 account_usage lgtm.link.v1.AccountUsageObserved
   9 account string optional
+  10 levels lgtm.link.v1.PermissionLevel repeated
 message lgtm.link.v1.HarnessOption
   1 id string
   2 label string

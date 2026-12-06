@@ -1092,6 +1092,15 @@ export declare type HarnessDescription = Message<"lgtm.v1.HarnessDescription"> &
    * @generated from field: bool cut = 6;
    */
   cut: boolean;
+
+  /**
+   * The permission levels that the harness offers, in ascending order, from the client's profile
+   * of the harness. The level menus show only these, and the server refuses another level with
+   * "This harness does not offer that permission level." (issue 272).
+   *
+   * @generated from field: repeated lgtm.v1.PermissionLevel levels = 7;
+   */
+  levels: PermissionLevel[];
 };
 
 /**
@@ -1955,6 +1964,14 @@ export enum AgentFailureReason {
    * @generated from enum value: AGENT_FAILURE_REASON_START_REPORT_REFUSED = 25;
    */
   START_REPORT_REFUSED = 25,
+
+  /**
+   * The automatic resume was refused, because the agent's harness does not offer its permission
+   * level (issue 272).
+   *
+   * @generated from enum value: AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED = 26;
+   */
+  LEVEL_NOT_OFFERED = 26,
 }
 
 /**

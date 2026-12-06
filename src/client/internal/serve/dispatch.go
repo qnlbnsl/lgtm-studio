@@ -762,7 +762,7 @@ func (s *Server) terminalFolder(ctx context.Context, cwd string, target *linkv1.
 		}
 		return resolved, nil
 	}
-	if err := folders.CheckTarget(ctx, cwd, target, s.opts.Adopt); err != nil {
+	if err := folders.CheckTarget(ctx, cwd, target); err != nil {
 		kind := linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED
 		if errors.Is(err, folders.ErrNoTarget) {
 			kind = linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER

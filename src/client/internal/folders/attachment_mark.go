@@ -65,20 +65,15 @@ func ValidAttachmentMark(mark string) bool {
 	return true
 }
 
-// Adopt offers the mark that the check of a command's folder took for the attachment row folderID,
-// whose resolved path is path, and returns nil only when the server accepted it (issue 1718). The
-// folder is used only after that. A refusal, or no answer, refuses the folder.
-type Adopt func(ctx context.Context, folderID, path, mark string) error
-
 // CheckTarget proves, before a command uses the checkout whose working-tree root is path, that it
 // is the folder that target names (issue 1718). Every command that runs or writes in a folder
 // checks it: a start, an action, a preview, a terminal, a test source pack, a merge, a push and the
 // labels of files. An unset target is refused. A worktree target passes. An attached target must
-// hold its mark. An attached target without a mark takes the folder's mark, writing one when the
-// folder has none, and offers it with adopt for the target's row; without adopt, or when the
-// server does not accept it, the folder is refused. A refusal is ErrNoTarget, ErrNotAttached or
+// hold its mark, and an attached target without a mark, which the server sends for a folder that it
+// holds without one, is refused as not the attached folder: no folder takes a mark after it was
+// attached (decision of 2026-12-05). A refusal is ErrNoTarget, ErrNotAttached or
 // ErrGitFolderTrackable.
-func CheckTarget(ctx context.Context, path string, target *linkv1.FolderTarget, adopt Adopt) error {
+func CheckTarget(ctx context.Context, path string, target *linkv1.FolderTarget) error {
 	if err := targetShape(target); err != nil {
 		return err
 	}
@@ -92,59 +87,40 @@ func CheckTarget(ctx context.Context, path string, target *linkv1.FolderTarget, 
 	if refusal != folderOK {
 		return ErrNotAttached
 	}
-	return checkMark(ctx, path, paths, target, adopt)
+	return checkMark(ctx, paths, target)
 }
 
-// targetShape refuses an unset target, an attached target without a valid mark, and a target
-// without a mark that names one or names no row, with ErrNoTarget. A workspace target is a
-// terminal's alone, which checks it itself, so it is refused here.
+// targetShape refuses an unset target and an attached target whose mark is present but malformed,
+// with ErrNoTarget. An attached target without a mark names a folder that the server holds without
+// one, and it is refused with ErrNotAttached, as a folder with another mark is. A workspace target
+// is a terminal's alone, which checks it itself, so it is refused here.
 func targetShape(target *linkv1.FolderTarget) error {
 	switch target.GetKind() {
 	case linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE:
 		return nil
 	case linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED:
-		if ValidAttachmentMark(target.GetAttachmentMark()) {
-			return nil
+		if target.AttachmentMark == nil {
+			return ErrNotAttached
 		}
-	case linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK:
-		if target.AttachmentMark == nil && validFolderID(target.GetFolderId()) {
+		if ValidAttachmentMark(target.GetAttachmentMark()) {
 			return nil
 		}
 	}
 	return ErrNoTarget
 }
 
-// validFolderID says whether id has the form of a row identifier: a UUID in lowercase.
-func validFolderID(id string) bool {
-	if len(id) != 36 {
-		return false
-	}
-	for i, c := range []byte(id) {
-		switch {
-		case i == 8 || i == 13 || i == 18 || i == 23:
-			if c != '-' {
-				return false
-			}
-		case (c < '0' || c > '9') && (c < 'a' || c > 'f'):
-			return false
-		}
-	}
-	return true
-}
-
 // OnlyAttached returns target when it names an attached folder, and nil otherwise. A command that
 // only ever uses the attached folder (a merge and its GitHub sync, a push, the labels of files and
 // a test source pack) checks OnlyAttached(target), so that it refuses a worktree target as unset.
 func OnlyAttached(target *linkv1.FolderTarget) *linkv1.FolderTarget {
-	switch target.GetKind() {
-	case linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK:
+	if target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED {
 		return target
 	}
 	return nil
 }
 
-// checkMark is CheckTarget for the checkout at path whose Git association is already resolved.
-func checkMark(ctx context.Context, path string, paths checkoutPaths, target *linkv1.FolderTarget, adopt Adopt) error {
+// checkMark is CheckTarget for a checkout whose Git association is already resolved.
+func checkMark(ctx context.Context, paths checkoutPaths, target *linkv1.FolderTarget) error {
 	if err := targetShape(target); err != nil {
 		return err
 	}
@@ -153,13 +129,6 @@ func checkMark(ctx context.Context, path string, paths checkoutPaths, target *li
 	}
 	if gitFolderTrackable(paths.root, paths.gitDir) {
 		return ErrGitFolderTrackable
-	}
-	if target.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK {
-		mark, err := ensureAttachmentMark(ctx, paths.gitDir)
-		if err != nil || mark == "" || adopt == nil || adopt(ctx, target.GetFolderId(), path, mark) != nil {
-			return ErrNotAttached
-		}
-		return nil
 	}
 	found, err := readAttachmentMark(ctx, paths.gitDir)
 	if err != nil || found != target.GetAttachmentMark() {

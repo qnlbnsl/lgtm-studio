@@ -87,6 +87,12 @@ async function peer(pageOrigin: string) {
             { id: 'quick', label: 'Quick', efforts: [{ id: 'low', label: 'Low' }] },
             { id: 'careful', label: 'Careful', efforts: [{ id: 'high', label: 'High' }] },
           ] } },
+        }, {
+          // The levels come from the client's profile of Codex, which offers no "Ask before every change" (issue 272).
+          id: 'roster-codex-choices', clientId: workerMachine.id, harness: 'codex',
+          result: { case: 'description', value: { signedIn: true, levels: [
+            PermissionLevel.READ_ONLY, PermissionLevel.EDIT_WITHOUT_ASKING, PermissionLevel.AUTOMATIC_REVIEW, PermissionLevel.FULL_ACCESS,
+          ] } },
         }] } } };
         await untilAborted(signal);
       });
@@ -283,4 +289,31 @@ rosterTest('G3 replays a lost nudge receipt and reflects only watched configurat
   expect(rig.choices.calls[1]?.reply({})).toBe(true);
   rig.agentSaved({ ...changed, effortId: 'high' });
   await expect(row).toContainText('high');
+});
+
+rosterTest('G4 leaves Ask before every change out of the level menu of a Codex agent', async ({ page, rig }, info) => {
+  rosterTest.skip(info.project.name === 'phone', 'This check reads all columns of the desktop roster.');
+  await rig.open(root + '/agents');
+  const roster = page.locator('.agents-page');
+  await roster.getByRole('button', { name: 'Table', ...exact }).click();
+  const codex = { ...worker, id: 'roster-codex', name: 'Codex worker', harness: 'codex', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW };
+  rig.agentSaved(codex);
+  const levels = async (agent: { name: string }) => {
+    await roster.getByRole('button', { name: 'More for ' + agent.name, ...exact }).click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitemradio', { name: 'Read only', ...exact })).toBeVisible();
+    const names = await menu.getByRole('menuitemradio').allTextContents();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    return names.map((name) => name.trim());
+  };
+  const codexLevels = await levels(codex);
+  expect(codexLevels).toEqual(expect.arrayContaining(['Read only', 'Edit files without asking', 'Automatic review', 'Full access']));
+  expect(codexLevels).not.toContain('Ask before every change');
+  expect(await levels(worker)).toContain('Ask before every change');
+  // The levels come from the description of the harness on the agent's machine, not from the harness's name (review
+  // M5). Without a description every level shows, and the server or the client refuses one that is not offered.
+  const elsewhere = { ...codex, id: 'roster-codex-elsewhere', name: 'Codex elsewhere', clientId: siteMachine.id };
+  rig.agentSaved(elsewhere);
+  expect(await levels(elsewhere)).toContain('Ask before every change');
 });

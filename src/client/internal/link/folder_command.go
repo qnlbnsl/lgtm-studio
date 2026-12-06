@@ -52,7 +52,12 @@ func (h *commandHandler) startFolder(ctx context.Context, attempt commandAttempt
 	path, home, filter := action.GetPath(), h.folderHome, h.filter
 	// An Add of a folder that the server does not hold attaches it, and a held folder is compared
 	// with its mark (issue 1718).
-	look := folders.Look{Attach: action.GetSaveCheckout() && action.Attached == nil, Attached: action.Attached, Adopt: h.adopt}
+	look := folders.Look{Attach: action.GetSaveCheckout() && action.Attached == nil, Attached: action.Attached}
+	if action.Attached == nil && h.findAttached != nil {
+		// The server named no folder at the typed path, so the look asks for the one at the root
+		// that it resolves before it returns facts or writes a mark (issue 1977).
+		look.Lookup = h.findAttached
+	}
 	reads, completed, inspect := h.folderReads, h.folderCompleted, inspectFolder
 	canStart := func() bool { return clock.canStart(admission, expiry) }
 	warnBusy := h.warnFolderBusy
@@ -342,7 +347,6 @@ func (h *commandHandler) runMerge(ctx context.Context, id string, request *linkv
 		result, err := h.mergeOrSync(ctx, id, request, folders.MergeOptions{
 			Workspace: h.runner.repositoryRoot,
 			SafeKey:   func(value string) bool { return !filter.ContainsSecret(value) },
-			Adopted:   h.adopt,
 		})
 		switch {
 		case ctx.Err() != nil:
@@ -387,7 +391,7 @@ func (h *commandHandler) mergeOrSync(ctx context.Context, id string, request *li
 	defer cancel()
 	// The sync asks for credentials only for the attached folder (issue 1718).
 	checkout, _, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit,
-		folders.OnlyAttached(request.GetFolderTarget()), opts.Adopted)
+		folders.OnlyAttached(request.GetFolderTarget()))
 	if checkout == nil {
 		return folders.MergeResult{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED}, nil
 	}
@@ -457,7 +461,7 @@ func (h *commandHandler) runPack(ctx context.Context, id string, request *linkv1
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if canStart() {
 		packCtx, cancel := context.WithTimeout(ctx, packBudget)
-		packed := packTestSource(packCtx, request, h.sources, h.clientStateDir(), h.adopt)
+		packed := packTestSource(packCtx, request, h.sources, h.clientStateDir())
 		cancel()
 		if ctx.Err() != nil {
 			// The started receipt stays, and the next run answers it as interrupted.
@@ -475,7 +479,7 @@ func (h *commandHandler) runPack(ctx context.Context, id string, request *linkv1
 
 // packCheckout verifies the main checkout, snapshots the commit at the head of the branch as for a
 // named commit, and makes sure that the server holds the source, with the run as its owner.
-func packCheckout(ctx context.Context, request *linkv1.PackTestSource, sender testsource.Sender, stateDir string, adopt folders.Adopt) *linkv1.TestSourcePacked {
+func packCheckout(ctx context.Context, request *linkv1.PackTestSource, sender testsource.Sender, stateDir string) *linkv1.TestSourcePacked {
 	packed := &linkv1.TestSourcePacked{RunId: request.GetRunId()}
 	fault := func(err error) *linkv1.TestSourcePacked {
 		kind := linkv1.TestJobFault_TEST_JOB_FAULT_SOURCE_UNAVAILABLE
@@ -489,8 +493,14 @@ func packCheckout(ctx context.Context, request *linkv1.PackTestSource, sender te
 		return packed
 	}
 	// The source comes only from the attached folder (issue 1718).
-	main, _, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()), adopt)
+	main, reason, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()))
 	if main == nil {
+		// A folder that fails its target is reported as changed, so the run keeps the sentence of
+		// a changed folder (review m1).
+		if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED {
+			packed.Result = &linkv1.TestSourcePacked_Fault{Fault: linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED}
+			return packed
+		}
 		return fault(testsource.ErrNotRepository)
 	}
 	defer main.Dir.Close()
@@ -574,7 +584,7 @@ func validTestSourcePacked(packed *linkv1.TestSourcePacked) bool {
 		return size <= changedPathsSize
 	case *linkv1.TestSourcePacked_Fault:
 		return result != nil && result.Fault >= linkv1.TestJobFault_TEST_JOB_FAULT_PREPARE_FAILED &&
-			result.Fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER && packed.GetSizeBytes() == 0 && len(packed.GetSha256()) == 0
+			result.Fault <= linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED && packed.GetSizeBytes() == 0 && len(packed.GetSha256()) == 0
 	default:
 		return false
 	}

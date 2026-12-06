@@ -1050,7 +1050,7 @@ func validTestToolName(name string) bool {
 }
 
 func validTestFault(fault linkv1.TestJobFault) bool {
-	return fault >= linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED && fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER
+	return fault >= linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED && fault <= linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED
 }
 
 func validTestOutput(output *string) bool {

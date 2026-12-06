@@ -368,6 +368,7 @@ var failureSentences = map[string]string{
 	"adapter_missing":        "The harness's adapter is missing on the machine.",
 	"signed_out":             "The harness is not signed in on the machine.",
 	"choice_refused":         "The harness refused the model, the effort or the permission level.",
+	"level_not_offered":      "This harness does not offer that permission level.",
 	"start_timed_out":        "The start did not finish in time.",
 	"start_not_delivered":    "The start did not reach the machine.",
 	"start_interrupted":      "The start was interrupted.",

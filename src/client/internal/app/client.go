@@ -266,9 +266,6 @@ func Run(ctx context.Context, opts Options) (status int) {
 		ActionLogs:        actions.LogsRoot(paths.Dir),
 		Terminals:         terminals,
 		Archive:           fileLabels,
-		// A mark taken for a folder that the server holds without one is offered beside the stream
-		// (issue 1718).
-		Adopt: linkOptions.Calls.AdoptAttachmentMark,
 	})
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
@@ -327,7 +324,6 @@ func newActionRunner(opts Options, stateDir string, settings config.Settings, ca
 			reply, err := calls.GetPushToken(ctx, folderID)
 			return reply.GetToken(), err
 		},
-		Adopt:  calls.AdoptAttachmentMark,
 		Logger: logger,
 	})
 }
@@ -364,7 +360,6 @@ func newPreviewRunner(opts Options, stateDir string, settings config.Settings, c
 			defer opened.Close()
 			return opened.Path, nil
 		},
-		Adopt:  calls.AdoptAttachmentMark,
 		Logger: logger,
 	})
 }
@@ -561,7 +556,7 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 		options := settings
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
 		options.Workspace, options.Instructions, options.Tools = runtime.Workspace, runtime.Instructions, runtime.Tools
-		options.KeeperTaken, options.Adopt = runtime.KeeperTaken, runtime.Adopt
+		options.KeeperTaken = runtime.KeeperTaken
 		// Every launch runs in the machine's sandbox (stage 2, part 12).
 		options.Isolation = linkOptions.Isolation
 		return runner.New(ctx, options)

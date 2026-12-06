@@ -300,9 +300,15 @@ func (f *workersFixture) startedWorker(t *testing.T, request WorkerStart) report
 // gave it.
 func (f *workersFixture) levelCommands(t *testing.T) map[string]*linkv1.Command {
 	t.Helper()
+	return f.levelCommandsOn(t, f.connected)
+}
+
+// levelCommandsOn returns the newest SetLevel command of each agent queued on the machine.
+func (f *workersFixture) levelCommandsOn(t *testing.T, machine string) map[string]*linkv1.Command {
+	t.Helper()
 	const stored = `FROM link_commands WHERE machine_id = $1 AND action = 'set_level' ORDER BY seq`
-	ids := storetest.Rows[string](t, f.observer, "SELECT id "+stored, f.connected)
-	payloads := storetest.Rows[[]byte](t, f.observer, "SELECT payload "+stored, f.connected)
+	ids := storetest.Rows[string](t, f.observer, "SELECT id "+stored, machine)
+	payloads := storetest.Rows[[]byte](t, f.observer, "SELECT payload "+stored, machine)
 	if len(ids) != len(payloads) {
 		t.Fatal("The SetLevel commands changed while the fixture read them.")
 	}
@@ -326,8 +332,14 @@ func (f *workersFixture) levelCommandCount(t *testing.T) int {
 // settleLevel applies the outcome of a SetLevel command, as Link's machine-locked settlement does.
 func (f *workersFixture) settleLevel(t *testing.T, command *linkv1.Command, outcome link.SettlementOutcome) {
 	t.Helper()
-	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-		return f.service.SettleLevel(ctx, tx, link.Settlement{MachineID: f.connected, Command: command, Outcome: outcome})
+	f.settleLevelOn(t, f.connected, command, outcome)
+}
+
+// settleLevelOn applies the outcome of a SetLevel command of the machine under its lock.
+func (f *workersFixture) settleLevelOn(t *testing.T, machine string, command *linkv1.Command, outcome link.SettlementOutcome) {
+	t.Helper()
+	f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.SettleLevel(ctx, tx, link.Settlement{MachineID: machine, Command: command, Outcome: outcome})
 	})
 }
 

@@ -383,25 +383,28 @@ func (c *Calls) GetPushToken(ctx context.Context, folderID string) (*linkv1.GetP
 	return c.getPushToken(ctx, &linkv1.GetPushTokenRequest{FolderId: folderID})
 }
 
-// AdoptAttachmentMark offers the mark that the check of a command's folder took for the attachment
-// row folderID, whose resolved path is path, and returns nil only when the server accepted it
-// (issue 1718). It waits at most adoptionWait, so that a command whose offer is not answered is
-// refused instead of holding its caller.
-func (c *Calls) AdoptAttachmentMark(ctx context.Context, folderID, path, mark string) error {
-	if !validCommandID(folderID) || !folders.ValidAttachmentMark(mark) || !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return fmt.Errorf("%w: the offered mark breaks a value rule", ErrCallRefused)
+// FindAttachedFolder asks for the attached folder that the server holds for this machine at the
+// resolved path, and returns nil when it holds none there (issue 1977). It waits at most
+// findAttachedWait, so that a look whose call is not answered is refused instead of holding the
+// folder reads.
+func (c *Calls) FindAttachedFolder(ctx context.Context, path string) (*linkv1.FolderTarget, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return nil, fmt.Errorf("%w: the path is not a clean absolute path", ErrCallRefused)
 	}
-	ctx, cancel := context.WithTimeout(ctx, adoptionWait)
+	ctx, cancel := context.WithTimeout(ctx, findAttachedWait)
 	defer cancel()
-	_, err := call(ctx, c, &linkv1.AdoptAttachmentMarkRequest{FolderId: folderID, ResolvedPath: path, AttachmentMark: mark},
-		func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.AdoptAttachmentMarkRequest]) (*connect.Response[linkv1.AdoptAttachmentMarkResponse], error) {
-			return client.AdoptAttachmentMark(ctx, request)
+	response, err := call(ctx, c, &linkv1.FindAttachedFolderRequest{ResolvedPath: path},
+		func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.FindAttachedFolderRequest]) (*connect.Response[linkv1.FindAttachedFolderResponse], error) {
+			return client.FindAttachedFolder(ctx, request)
 		})
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return response.GetAttached(), nil
 }
 
-// adoptionWait bounds the offer of an attachment mark.
-const adoptionWait = 5 * time.Second
+// findAttachedWait bounds the question for the attached folder at a resolved path.
+const findAttachedWait = 5 * time.Second
 
 // GetRemotePushToken binds a credential delivery to the accepted Git remote operation.
 func (c *Calls) GetRemotePushToken(ctx context.Context, folderID, operationID string) (*linkv1.GetPushTokenResponse, error) {

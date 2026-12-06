@@ -234,6 +234,7 @@ func (d *describer) describeChoices(ctx context.Context, session *acpSession, ve
 		AdapterVersion: d.display(version),
 		SignedIn:       session.signedIn(),
 		Cut:            true,
+		Levels:         harnessProfileOf(d.harness).offeredLevels(),
 	}
 	modes := d.screenOptions(session.selectConfig("mode"), harnessRecognizedMode(d.harness))
 	efforts := d.screenOptions(session.selectConfig("thought_level"), nil)

@@ -282,6 +282,10 @@ func TestCodexDescription(t *testing.T) {
 	if !slices.Equal(modes, []string{"read-only", "workspace-write", "agent", "agent-full-access"}) {
 		t.Fatal("the description did not keep exactly the four Codex modes that the levels use")
 	}
+	want := []linkv1.PermissionLevel{1, 3, 4, 5}
+	if !slices.Equal(description.GetLevels(), want) {
+		t.Fatalf("the description offers the levels %v, want %v without Ask before every change", description.GetLevels(), want)
+	}
 	if len(description.GetModels()) != 1 || description.GetModels()[0].GetId() != "gpt-fixture" ||
 		len(description.GetModels()[0].GetEfforts()) != 2 || len(description.GetDefaultModelEfforts()) != 2 {
 		t.Fatal("the description did not report Codex's model and its efforts")

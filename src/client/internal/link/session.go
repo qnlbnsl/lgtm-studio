@@ -187,9 +187,8 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 		r.commands.pushTokens = opts.Calls
 		r.commands.remoteLocator = opts.GitRemoteLocator
 		r.commands.remoteTokens = opts.Calls.GetRemotePushToken
-		// A mark taken for a folder that the server holds without one is offered beside the stream
-		// (issue 1718).
-		r.commands.adopt = opts.Calls.AdoptAttachmentMark
+		// A look or an Add asks for the saved folder at the root that it resolved (issue 1977).
+		r.commands.findAttached = opts.Calls.FindAttachedFolder
 	}
 	if opts.NewRunner != nil {
 		if err := r.startRunner(); err != nil {
@@ -313,7 +312,6 @@ func (r *clientRun) startRunner() error {
 	if r.opts.Calls != nil {
 		runtime.Instructions = startInstructions{r.opts.Calls}
 		runtime.Tools = r.opts.Calls
-		runtime.Adopt = r.opts.Calls.AdoptAttachmentMark
 	}
 	r.runner, err = r.opts.NewRunner(r.ctx, runtime)
 	if err != nil || r.runner == nil {

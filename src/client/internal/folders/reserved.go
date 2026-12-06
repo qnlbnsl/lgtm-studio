@@ -106,10 +106,10 @@ func OpenReserved(ctx context.Context, path string, firstCommit *string) (*Reser
 }
 
 // OpenAttached verifies the exact saved checkout as OpenReserved does, and then that it is the
-// folder that target names, with the check of CheckTarget and its report of an adopted mark (issue
-// 1718). An unset target is refused before the folder is opened. A refusal of the target is
-// FOLDER_CHANGED with an error whose text is one sentence.
-func OpenAttached(ctx context.Context, path string, firstCommit *string, target *linkv1.FolderTarget, adopt Adopt) (*Reserved, linkv1.AgentReportReason, error) {
+// folder that target names, with the check of CheckTarget (issue 1718). An unset target is refused
+// before the folder is opened. A refusal of the target is FOLDER_CHANGED with an error whose text
+// is one sentence.
+func OpenAttached(ctx context.Context, path string, firstCommit *string, target *linkv1.FolderTarget) (*Reserved, linkv1.AgentReportReason, error) {
 	const changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
 	if err := targetShape(target); err != nil {
 		return nil, changed, err
@@ -118,7 +118,7 @@ func OpenAttached(ctx context.Context, path string, firstCommit *string, target 
 	if reserved == nil {
 		return nil, reason, nil
 	}
-	err := checkMark(ctx, path, reserved.start.checkoutPaths, target, adopt)
+	err := checkMark(ctx, reserved.start.checkoutPaths, target)
 	if err == nil && !reservedPathMatches(ctx, reserved.Dir, path) {
 		err = ErrNotAttached
 	}

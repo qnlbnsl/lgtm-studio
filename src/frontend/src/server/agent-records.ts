@@ -395,6 +395,8 @@ export interface AgentChoiceMenus {
   effort: ChoiceOption | undefined;
   /** True while a change waits for the machine. */
   pending: boolean;
+  /** The permission levels that the description offers, empty without a description (issue 272). */
+  levels: readonly number[];
 }
 
 /**
@@ -428,5 +430,6 @@ export function agentChoiceMenus(scope: SessionScope, agentId: string): AgentCho
     efforts,
     effort: effortId === undefined ? undefined : efforts.find((effort) => effort.id === effortId) ?? { id: effortId, label: effortId },
     pending,
+    levels: description?.levels ?? [],
   };
 }

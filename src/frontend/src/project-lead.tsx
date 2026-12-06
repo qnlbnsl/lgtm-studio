@@ -1,7 +1,7 @@
 // The same four controls run on sample data and on the authenticated website.
 import { useState, useEffect } from 'preact/hooks';
 import { live, Icon } from './lib';
-import { HARNESSES, usableSubscription } from './data';
+import { HARNESSES, offeredLevel, usableSubscription } from './data';
 import { Menu } from './ui';
 import * as liveGit from './live/git';
 import { loadProjectLeadChoices, loadSetup } from './live/board';
@@ -36,7 +36,8 @@ export function realLeadChoiceOptions(scope: SessionScope, machineId: string): r
 export function resolveRealLeadChoice(
   scope: SessionScope,
   machineId: string,
-  { harness, modelId, effortId, permissionLevel = PermissionLevel.AUTOMATIC_REVIEW }: { harness: string; modelId?: string; effortId?: string; permissionLevel?: PermissionLevel },
+  { harness, modelId, effortId, permissionLevel = PermissionLevel.AUTOMATIC_REVIEW, defaultLevel = PermissionLevel.AUTOMATIC_REVIEW }:
+  { harness: string; modelId?: string; effortId?: string; permissionLevel?: PermissionLevel; defaultLevel?: PermissionLevel },
 ): { harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel } | undefined {
   const result = realLeadChoiceOptions(scope, machineId).find((choice) => choice.harness === harness)?.result;
   if (result?.case !== 'description') return undefined;
@@ -51,7 +52,7 @@ export function resolveRealLeadChoice(
     harness,
     ...(modelId !== undefined && { modelId }),
     ...(effortId !== undefined && { effortId }),
-    permissionLevel,
+    permissionLevel: offeredLevel(description.levels, permissionLevel, defaultLevel),
   };
 }
 

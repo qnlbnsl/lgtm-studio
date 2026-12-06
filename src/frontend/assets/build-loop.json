@@ -42,12 +42,6 @@
           "steps": []
         },
         {
-          "id": "phase-1-state-5",
-          "name": "Mockups made if screens change",
-          "role": "designer",
-          "steps": []
-        },
-        {
           "id": "phase-1-state-6",
           "name": "End-result page written",
           "role": "project-lead",
@@ -123,6 +117,24 @@
           "id": "phase-2-state-1",
           "name": "Change approved",
           "role": "orchestrator",
+          "steps": []
+        },
+        {
+          "id": "phase-2-screens",
+          "name": "Screens change?",
+          "role": "orchestrator",
+          "steps": []
+        },
+        {
+          "id": "phase-2-mockups",
+          "name": "Mockups made",
+          "role": "designer",
+          "steps": []
+        },
+        {
+          "id": "phase-2-mockups-read",
+          "name": "Mockups read",
+          "role": "owner",
           "steps": []
         },
         {
@@ -1083,18 +1095,13 @@
     },
     {
       "from": "phase-1-state-4",
-      "to": "phase-1-state-5",
-      "when": "Make mockups"
-    },
-    {
-      "from": "phase-1-state-5",
       "to": "phase-1-state-6",
       "when": "Write the page (HTML)"
     },
     {
       "from": "phase-1-state-6",
       "to": "phase-1-state-7",
-      "when": "Read page, open mockups [OWNER]"
+      "when": "Read the page [OWNER]"
     },
     {
       "from": "phase-1-state-7",
@@ -1168,6 +1175,26 @@
     },
     {
       "from": "phase-2-state-1",
+      "to": "phase-2-screens",
+      "when": "Continue"
+    },
+    {
+      "from": "phase-2-screens",
+      "to": "phase-2-mockups",
+      "when": "yes: make mockups from the agreed page"
+    },
+    {
+      "from": "phase-2-screens",
+      "to": "phase-2-state-2",
+      "when": "no"
+    },
+    {
+      "from": "phase-2-mockups",
+      "to": "phase-2-mockups-read",
+      "when": "Open mockups [OWNER]"
+    },
+    {
+      "from": "phase-2-mockups-read",
       "to": "phase-2-state-2",
       "when": "Continue"
     },
@@ -1219,7 +1246,7 @@
     {
       "from": "phase-2-tests-flows",
       "to": "phase-2-state-11",
-      "when": "yes: write from page, mockups"
+      "when": "yes: write from page, and from mockups when they exist"
     },
     {
       "from": "phase-2-state-11",
