@@ -21,8 +21,8 @@ const at = (msAgo: number) => T - msAgo;
 export const usableSubscription = (account: Subscription | null | undefined): boolean => !!account && (account.signInKnown === false || account.signedIn === true);
 export const STAGES = ['Define', 'Design', 'Plan', 'Build', 'Review', 'Hand over'];
 export const PHASES = [
-  { id: 'define', n: 1, name: tx('data.phases.name_define'), stage: null, what: tx('data.phases.what_say_what_to_change_mockups_are_made_if') },
-  { id: 'design', n: 2, name: tx('data.phases.name_design_and_teams'), stage: 'Design', what: tx('data.phases.what_the_code_is_read_the_work_is_split') },
+  { id: 'define', n: 1, name: tx('data.phases.name_define'), stage: null, what: tx('data.phases.what_say_what_to_change_the_end_result_page') },
+  { id: 'design', n: 2, name: tx('data.phases.name_design_and_teams'), stage: 'Design', what: tx('data.phases.what_mockups_are_made_if_screens_change_the_code') },
   { id: 'plan', n: 3, name: tx('data.phases.name_plan'), stage: 'Plan', what: tx('data.phases.what_each_team_writes_its_plan_reviewers_score_it') },
   { id: 'build', n: 4, name: tx('data.phases.name_build'), stage: 'Build', what: tx('data.phases.what_tests_come_first_and_must_fail_builders_write') },
   { id: 'verify', n: 5, name: tx('data.phases.name_verify'), stage: 'Build', what: tx('data.phases.what_install_smoke_test_full_suite_and_user_flows') },

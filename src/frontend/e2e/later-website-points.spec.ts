@@ -201,3 +201,21 @@ sampleTest('the sample Design file and Git history say errored for an agent and 
   await expect(page.getByText(/An errored start is already an open request\./)).toBeVisible();
   await expect(page.getByText(/failed start/i)).toHaveCount(0);
 });
+
+// The second review of 2026-12-05 (finding m3): the mockups, the design agents and the Design output belong to
+// 2 Design and teams, after the owner agrees to the end result in Define (issue 1545).
+sampleTest('the sample overview places the mockups and the design agents in Design and teams', async ({ page, web }) => {
+  await openSample(page, web, '/p/console/status?phase=define');
+  const define = page.getByRole('region', { name: 'Define', ...exact });
+  await expect(define).toBeVisible();
+  await expect(define.getByText('Say what to change. The end-result page is written, and you agree to it.', exact)).toBeVisible();
+  for (const absent of ['Design lead', 'Designer']) await expect(define.getByText(absent, exact)).toHaveCount(0);
+  await expect(define.getByRole('link', { name: /^Design/ })).toHaveCount(0);
+
+  await navigate(page, '/p/console/status?phase=design');
+  const design = page.getByRole('region', { name: 'Design and teams', ...exact });
+  await expect(design).toBeVisible();
+  await expect(design.getByText(/^Mockups are made from the agreed page if screens change\./)).toBeVisible();
+  for (const agent of ['Design lead', 'Designer']) await expect(design.getByText(agent, exact)).toBeVisible();
+  await expect(design.getByRole('link', { name: /^Design\s*Screens drawn by the Design team/ })).toBeVisible();
+});
