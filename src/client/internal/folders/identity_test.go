@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -205,6 +207,27 @@ func TestEveryReaderTakesTheRootsOfAllLocalReferences(t *testing.T) {
 	}
 	if held := requireAccepted(t, "the folder", source, []string{other}); !slices.Equal(held, want) {
 		t.Fatalf("the opened folder holds roots %v, want %v", held, want)
+	}
+}
+
+// A history with more roots than a message carries reports its roots as unknown, never a part of
+// them as known (review 2 of issue 2033).
+func TestInspectReportsTooManyRootsAsUnknown(t *testing.T) {
+	f := newCheckoutFixture(t)
+	source := f.repo(t, "source", "main")
+	f.commit(t, source, "first")
+	tree := strings.TrimSpace(f.gitCommand(t, source, "rev-parse", "HEAD^{tree}"))
+	for i := range maxRootCommits {
+		root := strings.TrimSpace(f.gitCommand(t, source, "commit-tree", tree, "-m", "root "+strconv.Itoa(i)))
+		f.gitCommand(t, source, "update-ref", "refs/heads/root-"+strconv.Itoa(i), root)
+	}
+	facts, refusal := Inspect(t.Context(), source, f.home)
+	if refusal != folderOK || len(facts.GetRootCommits()) != 0 || !facts.GetRootsUnknown() || facts.FirstCommit != nil {
+		t.Fatalf("the inspection of %d roots gave %s with %d roots, unknown %v and first commit %v", maxRootCommits+1,
+			refusal, len(facts.GetRootCommits()), facts.GetRootsUnknown(), facts.FirstCommit)
+	}
+	if held := requireAccepted(t, "the folder", source, nil); len(held) != 0 {
+		t.Fatalf("the opened folder holds %d roots, want them unknown", len(held))
 	}
 }
 

@@ -22,7 +22,8 @@ import (
 )
 
 const (
-	// maxRootCommits is the most root commits that facts report (issue 2033).
+	// maxRootCommits is the most root commits that facts report (issue 2033). A history with more has
+	// roots that are unknown.
 	maxRootCommits         = 32
 	maxTypedFolderBytes    = 4096
 	maxResolvedFolderBytes = 8192
@@ -734,8 +735,8 @@ type checkoutView struct {
 	// refs/remotes/origin/HEAD. Only an inspection asks; a reserved checkout reads local facts.
 	askRemote bool
 	// rootCommits are the root commits that all local references and HEAD reach, which facts
-	// reads, sorted and at most maxRootCommits. They are empty without a commit and for a shallow
-	// history, whose roots are unknown.
+	// reads, sorted. They are empty without a commit, and for a shallow history or one with more
+	// than maxRootCommits roots, whose roots are unknown.
 	// The reported first commit is the least of them (issue 2033).
 	rootCommits []string
 }
@@ -1382,7 +1383,9 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 		slices.Sort(roots)
 		roots = slices.Compact(roots)
 		if len(roots) > maxRootCommits {
-			roots = roots[:maxRootCommits]
+			// A set too large for the message is unknown, never a part marked known (review 2 of
+			// issue 2033).
+			roots, unknown = nil, true
 		}
 		if len(roots) > 0 {
 			first := roots[0]
