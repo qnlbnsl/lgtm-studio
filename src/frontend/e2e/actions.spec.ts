@@ -128,7 +128,7 @@ function fixture() {
     router.rpc(WorkService.method.watchTeams, async function* (_, { signal }) { yield { change: { case: 'all', value: { teams: [] } } }; await untilAborted(signal); });
     router.rpc(WorkService.method.watchChannels, async function* (_, { signal }) { await untilAborted(signal); });
     router.rpc(WorkService.method.watchPosts, async function* (_, { signal }) { await untilAborted(signal); });
-    router.rpc(WorkService.method.getWorkflow, () => ({ workflow: { version: 1, name: 'Build loop', settings: { agentReview: true, fullRounds: 3, stuckPoints: 9, leadCapPoints: 0 } } }));
+    router.rpc(WorkService.method.getWorkflow, () => ({ workflow: { version: 1, name: 'Build loop', settings: { agentReview: true, fullRounds: 3, stuckPoints: 9 } } }));
     router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n }, effectivePublicAddress: 'https://127.0.0.1:8443' }] } } };
       await untilAborted(signal);

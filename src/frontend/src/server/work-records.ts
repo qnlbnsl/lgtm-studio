@@ -25,7 +25,7 @@ import {
 } from '@lgtm/api/work';
 import { toast } from '../actions';
 import { DAY, update } from '../lib';
-import type { Agent, Channel, Id, Post, Sprint, State, Task, Team } from '../types';
+import type { Agent, Channel, Id, Post, Sprint, State, Task, TaskSize, Team } from '../types';
 import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
@@ -292,21 +292,23 @@ function toSprint(sp: WireSprint, day: (ms: number) => number): Sprint {
   };
 }
 
+const SIZE_OF: Record<number, TaskSize> = { [WorkerComplexity.LOW]: 'low', [WorkerComplexity.MEDIUM]: 'medium', [WorkerComplexity.HIGH]: 'high' };
+
 function toTask(task: WireTask): Task {
   return {
     id: task.id, project: task.projectId, label: task.label, title: task.title, sprint: task.sprintId, team: null,
-    owner: task.holderAgentId ?? null, state: TASK_STATE_VALUE[task.state] ?? 'queue', points: task.points,
+    owner: task.holderAgentId ?? null, state: TASK_STATE_VALUE[task.state] ?? 'queue', size: SIZE_OF[task.complexity] ?? 'medium',
     files: [...task.files], history: [], ...(task.planSection && { sectionName: task.planSection }),
   };
 }
 
-/** The progress of a sprint: its tasks that are done of those not dropped, and its points. */
-export function sprintCounts(id: Id): { done: number; total: number; pointsDone: number; pointsTotal: number } | undefined {
+/** The progress of a sprint: its tasks that are done of those not dropped. */
+export function sprintCounts(id: Id): { done: number; total: number } | undefined {
   const sp = wire.sprints.get(id);
   if (!sp) return undefined;
   const c = sp.taskCounts;
   const total = c ? c.queued + c.claimed + c.review + c.blocked + c.done : 0;
-  return { done: c?.done ?? 0, total, pointsDone: sp.pointsDone, pointsTotal: sp.pointsTotal };
+  return { done: c?.done ?? 0, total };
 }
 
 // ---- the owner's actions -----------------------------------------------------------------
@@ -378,7 +380,7 @@ export function rankSprint(sprintId: Id, beforeSprintId: Id | null): Promise<boo
 }
 
 /** What the owner gives for a new task. */
-export type TaskDraft = Pick<MessageInitShape<typeof TaskSpecSchema>, 'title' | 'brief' | 'kind' | 'points' | 'complexity' | 'doneWhen'>;
+export type TaskDraft = Pick<MessageInitShape<typeof TaskSpecSchema>, 'title' | 'brief' | 'kind' | 'complexity' | 'doneWhen'>;
 
 /** Adds a task to a sprint whose lane is not done. The reply is the new task's label. */
 export function addTask(sprintId: Id, task: TaskDraft): Promise<string | undefined> {

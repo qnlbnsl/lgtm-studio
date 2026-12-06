@@ -66,7 +66,7 @@ const plan = '# Gates\nThe page lists the gates.\n\n## Name the gates\nEach unme
 const building: SprintInit = {
   id: 'tg-sprint-1', projectId: project.id, number: 1, label: '1', name: 'Gates on the sprint page', goal: 'Show the gates.',
   phaseId: 'build', lane: SprintLane.IN_PROGRESS, priority: SprintPriority.NORMAL, rank: 1n, teamId: 'tg-team-lead', statements: [1],
-  taskCounts: { claimed: 1, done: 1 }, pointsTotal: 5, pointsDone: 2, plan,
+  taskCounts: { claimed: 1, done: 1 }, plan,
   createdAt: timestampFromMs(now - 3 * hour), phaseEnteredAt: timestampFromMs(now - 2 * hour),
   nextMoves: [
     { toPhaseId: 'plan', by: MoveActor.LEAD, met: true },
@@ -82,8 +82,8 @@ const planning: SprintInit = {
 
 type TaskInit = MessageInitShape<typeof TaskSchema>;
 const tasks: TaskInit[] = [
-  { id: 'tg-task-1', projectId: project.id, sprintId: building.id, number: 1, label: '1.1', title: 'List the gates', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, points: 2, planSection: 'Name the gates' },
-  { id: 'tg-task-2', projectId: project.id, sprintId: building.id, number: 2, label: '1.2', title: 'Ask before the override', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.CLAIMED, points: 3, holderAgentId: teamBuilder.id, planSection: 'A section that the plan does not have' },
+  { id: 'tg-task-1', projectId: project.id, sprintId: building.id, number: 1, label: '1.1', title: 'List the gates', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, planSection: 'Name the gates' },
+  { id: 'tg-task-2', projectId: project.id, sprintId: building.id, number: 2, label: '1.2', title: 'Ask before the override', kind: TaskKind.BUILD, complexity: WorkerComplexity.MEDIUM, state: TaskState.CLAIMED, holderAgentId: teamBuilder.id, planSection: 'A section that the plan does not have' },
 ];
 
 type TeamInit = MessageInitShape<typeof TeamSchema>;
@@ -196,7 +196,7 @@ gateTest('the Board names each sprint\'s team, and a lane names the gate that ke
   // The table has a column of teams.
   await page.getByRole('link', { name: 'Table', ...exact }).click();
   const table = page.getByRole('table');
-  await expect(table.getByRole('columnheader')).toHaveText(['Title', 'Epic', 'Priority', 'Team', 'Phase', 'Status', 'Tasks', 'Points']);
+  await expect(table.getByRole('columnheader')).toHaveText(['Title', 'Epic', 'Priority', 'Team', 'Phase', 'Status', 'Tasks']);
   await expect(table.getByRole('row').filter({ hasText: building.name! }).getByRole('cell').nth(3)).toHaveText('Team 1');
   await expect(table.getByRole('row').filter({ hasText: planning.name! }).getByRole('cell').nth(3)).toHaveText(project.name);
 });

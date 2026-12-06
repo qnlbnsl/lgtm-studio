@@ -562,7 +562,7 @@ function ServerWorkflows({ s }: { s: State }) {
   const settings = draft ? wf.settingsOf(draft) : undefined;
   const flags: [keyof NonNullable<typeof settings>, string][] = [['tests', t('workflows.workflows.tests')], ['testsFirst', t('workflows.server.tests_first')], ['agentReview', t('workflows.workflows.agent_review')], ['planReview', t('workflows.server.plan_review')]];
   const counts: [keyof NonNullable<typeof settings>, string][] = [['fullRounds', t('workflows.workflows.full_review_rounds')], ['approvalFromRound', t('workflows.workflows.approval_after_round')],
-    ['stuckPoints', t('workflows.workflows.stuck_points')], ['stuckSharePercent', t('workflows.workflows.stuck_share')], ['stuckRounds', t('workflows.workflows.stuck_rounds')], ['leadCapPoints', t('settings.workflow.lead_cap')]];
+    ['stuckPoints', t('workflows.workflows.stuck_points')], ['stuckSharePercent', t('workflows.workflows.stuck_share')], ['stuckRounds', t('workflows.workflows.stuck_rounds')]];
   const setSetting = (k: string, v: unknown) => edit((d) => { d.settings = wf.settingsOf(d); (d.settings as unknown as Record<string, unknown>)[k] = v; });
   const older = record?.versions.filter((v) => v.version !== record.version) ?? [];
   const entryNote = (e: wf.WorkflowEntry) => e.scope === wf.WorkflowScope.SHIPPED ? t('workflows.workflows.default_read_only') : e.scope === wf.WorkflowScope.REPOSITORY ? t('workflows.workflows.repository_workflow') : t('workflows.workflows.your_workflow');

@@ -12,7 +12,7 @@ state.server.agentMode = true;
 state.agents = [agent];
 state.tasks = [{
   id: 'task', project: agent.project, sprint: 'sprint', label: '1.1', title: 'Draw the page',
-  team: agent.team, owner: agent.id, state: 'blocked', points: 0, files: [], history: [],
+  team: agent.team, owner: agent.id, state: 'blocked', size: 'low', files: [], history: [],
 }];
 const snapshot = (patch: Partial<Agent> = {}) => messages.situation(state, { ...agent, ...patch }, 0);
 const alias = (parts: string[]) => {

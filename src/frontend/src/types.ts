@@ -120,9 +120,11 @@ export interface Sprint {
   [more: string]: unknown;
 }
 export interface TaskEvent { ts: Ms; who: Id; text: string }
+/** The size of a task, which is its complexity (the owner's decision of 2026-12-06, issue 1635). */
+export type TaskSize = 'low' | 'medium' | 'high';
 export interface Task {
   id: Id; project: Id; label: string; title: string; sprint: Id; team: Id | null; owner: Id | null; state: string;
-  points: number; files: string[]; history: TaskEvent[]; blockedBy?: string | null; section?: string; sectionName?: string;
+  size: TaskSize; files: string[]; history: TaskEvent[]; blockedBy?: string | null; section?: string; sectionName?: string;
   /** Live only: the worktree the task's changes are read from. */
   worktreeId?: Id;
   [more: string]: unknown;

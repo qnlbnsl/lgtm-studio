@@ -17,7 +17,7 @@ import { AgentChanges } from './git';
 import type { ComponentChildren, JSX, TargetedDragEvent, TargetedKeyboardEvent } from 'preact';
 import type { LaneNeed } from '../data';
 import { taskPath } from '../data';
-import type { Agent, Id, Project, Repo, Route, Sprint, State, Task, TaskEvent, Team } from '../types';
+import type { Agent, Id, Project, Repo, Route, Sprint, State, Task, TaskEvent, TaskSize, Team } from '../types';
 import { t as tx } from '../texts';
 import * as work from '../server/work-records';
 import { TaskEventKind, TaskKind, TaskOutcome, WorkerComplexity, type WireTask, type WireTeam } from '../server/work-records';
@@ -81,7 +81,7 @@ function SprintCard({ s, sp, hover, dnd, inRepo }: { s: State; sp: Sprint; hover
     </div>}
   </a>;
 }
-// A card of the server's Board names its phase and its team, and counts its tasks and points.
+// A card of the server's Board names its phase and its team, and counts its tasks.
 function ServerCardFoot({ sp, team }: { sp: Sprint; team: Team | undefined }) {
   const c = work.sprintCounts(sp.id);
   return <div class="card-foot">
@@ -89,7 +89,6 @@ function ServerCardFoot({ sp, team }: { sp: Sprint; team: Team | undefined }) {
     {team && <span class="muted truncate">{teamName(team)}</span>}
     <span class="grow" />
     {c && c.total > 0 && <span class="faint num" title={tx('board.card.tasks_done', { done: c.done, total: c.total })}>{c.done}/{c.total}</span>}
-    {c && c.pointsTotal > 0 && <span class="faint num">{tx('board.card.points', { done: c.pointsDone, total: c.pointsTotal })}</span>}
   </div>;
 }
 function useBoardFilter(s: State, project: Project) {
@@ -198,7 +197,7 @@ const TCOLS: TCol[] = [
   { id: 'progress', label: tx('project.table_columns.tasks'), key: (s, x) => sprintProgress(s, x).done, num: true },
 ];
 const PCOL: TCol = { id: 'epic', label: tx('project.table_columns.project'), key: (s, x) => byId(s.projects, x.project)?.name || '' };
-// The server's sprints count their points.
+// The server's sprints count their tasks.
 const RCOLS: TCol[] = [
   TCOLS[0]!,
   { id: 'epic', label: tx('project.table_columns.epic'), key: (s, x) => x.epic || '' },
@@ -207,7 +206,6 @@ const RCOLS: TCol[] = [
   { id: 'stage', label: tx('board.table.phase'), key: (s, x) => x.phase },
   { id: 'status', label: tx('project.table_columns.status'), key: (s, x) => work.SERVER_LANES.indexOf(x.column as typeof work.SERVER_LANES[number]) },
   { id: 'progress', label: tx('project.table_columns.tasks'), key: (s, x) => work.sprintCounts(x.id)?.done ?? 0, num: true },
-  { id: 'points', label: tx('board.table.points'), key: (s, x) => work.sprintCounts(x.id)?.pointsDone ?? 0, num: true },
 ];
 function TableView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: boolean }) {
   const [sort, setSort] = useState({ col: 'status', dir: 'asc' });
@@ -255,7 +253,6 @@ function ServerCounts({ id }: { id: Id }) {
   const c = work.sprintCounts(id);
   return <>
     <td class="num muted">{c?.total ? tx('project.table_view.done_of_total', { done: c.done, total: c.total }) : '—'}</td>
-    <td class="num muted">{c?.pointsTotal ? tx('project.table_view.done_of_total', { done: c.pointsDone, total: c.pointsTotal }) : '—'}</td>
   </>;
 }
 // The roadmap: one row for each epic, with its sprints under it, along a time line in days.
@@ -401,7 +398,7 @@ export function TaskTable({ s, tasks, showSprint = false, wrap = false }: { s: S
   if (!tasks.length) return <Empty title={tx('project.task_table.no_tasks')} />;
   return <table class="table">
     <thead>
-      <tr><th>{tx('project.task_table.task')}</th><th>{tx('project.task_table.title')}</th><th>{tx('project.task_table.state')}</th><th>{tx('project.task_table.owner')}</th>{showSprint && <th>{tx('project.task_table.sprint')}</th>}<th class="num">{tx('project.task_table.points')}</th></tr>
+      <tr><th>{tx('project.task_table.task')}</th><th>{tx('project.task_table.title')}</th><th>{tx('project.task_table.state')}</th><th>{tx('project.task_table.owner')}</th>{showSprint && <th>{tx('project.task_table.sprint')}</th>}<th>{tx('project.task_table.size')}</th></tr>
     </thead>
     <tbody>
       {tasks.map((t) => { const o = t.owner ? agentOf(s, t.owner) : undefined; const sp = byId(s.sprints, t.sprint);
@@ -415,7 +412,7 @@ export function TaskTable({ s, tasks, showSprint = false, wrap = false }: { s: S
           {o ? <span class="row" style="gap:6px"><Avatar agent={o} s={s} size="sm" /><span style={wrap ? { minWidth: 0, overflowWrap: "anywhere" } : undefined}>{o.name}</span></span> : <span class="faint">{tx('project.task_table.unassigned')}</span>}
         </td>
         {showSprint && <td class="muted">{sp?.label}</td>}
-        <td class="num muted">{t.points}</td>
+        <td class="muted">{SIZE_WORD[t.size]}</td>
       </tr>; })}
     </tbody>
   </table>;
@@ -495,7 +492,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
     update((st) => {
       const labels = [...st.sprints, ...st.tasks].filter((work) => work.project === project.id).map((work) => work.label);
       const label = sampleTaskLabel(repoOf(st, project).prefix, project.prefix, labels);
-      st.tasks.push({ id: uid('t'), project: project.id, label, title: title.trim(), sprint: sp.id, team: sp.team, owner: null, state: 'queue', points: 2, files: [], history: [{ ts: Date.now(), who: 'owner', text: 'You added this task. The project lead was told.' }] }); });
+      st.tasks.push({ id: uid('t'), project: project.id, label, title: title.trim(), sprint: sp.id, team: sp.team, owner: null, state: 'queue', size: 'medium', files: [], history: [{ ts: Date.now(), who: 'owner', text: 'You added this task. The project lead was told.' }] }); });
     act.toast(tx('project.sprint_page.task_added_the_project_lead_was')); setTitle(''); setAdding(false); };
   // The tabs. Requests is there only while a request waits, and it opens first. Otherwise Tasks opens, or Plan when there is a plan and no task.
   const tabs = ([reqs.length > 0 && ['requests', tx('project.sprint_tabs.requests'), reqs.length], ['tasks', tx('project.sprint_tabs.tasks'), null], ['plan', tx('project.sprint_tabs.plan'), null]] as (false | [string, string, number | null])[]).filter((x): x is [string, string, number | null] => !!x);
@@ -543,7 +540,6 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
   const facts: [string, ComponentChildren][] = real ? [
     [tx('project.sprint_actions.status'), laneWord(sp.column)], [tx('project.sprint_actions.phase'), stageWord(sp.phase)], [tx('project.sprint_actions.priority'), serverPriority(sp.priority)], [tx('project.sprint_actions.epic'), epic ? epic.name : none],
     [tx('board.team.team'), teamLink() || none], [tx('project.sprint_page.depends_on'), deps.length ? depLinks() : none],
-    [tx('board.sprint.points'), counts?.pointsTotal ? tx('project.table_view.done_of_total', { done: counts.pointsDone, total: counts.pointsTotal }) : none],
   ] : [...(live.on ? [[tx('project.sprint_actions.status'), laneWord(sp.column)] as [string, ComponentChildren]] : []), [tx('project.sprint_actions.phase'), stageWord(sp.phase)], [tx('project.sprint_actions.priority'), sp.priority ? priorityWord(sp.priority) : none], [tx('project.sprint_actions.epic'), epic ? epic.name : none], [tx('project.sprint_actions.team'), teamLink() || none], [tx('project.sprint_page.depends_on'), deps.length ? depLinks() : none]];
   const nextFor = () => <span class="tk-gate-for">
     <span class="muted">{tx('project.sprint_page.before_next', { next: next && laneWord(next) })}</span>
@@ -649,7 +645,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
                   <th>{tx('project.sprint_page.title')}</th>
                   <th class="tk-c-status">{tx('project.sprint_page.status')}</th>
                   <th class="tk-c-owner">{tx('project.sprint_page.owner')}</th>
-                  <th class="num tk-wide tk-c-points">{tx('project.sprint_page.points')}</th>
+                  <th class="tk-wide tk-c-size">{tx('project.sprint_page.size')}</th>
                   <th class="tk-c-sec" aria-label={tx('project.sprint_page.part_of_the_plan')} />
                 </tr>
               </thead>
@@ -671,7 +667,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
                 <span class="tk-tight" aria-label={tx('project.sprint_page.unassigned')}>–</span>
               </span>}
               </td>
-              <td class="num muted tk-wide">{k.points}</td>
+              <td class="muted tk-wide">{SIZE_WORD[k.size]}</td>
               <td class="tk-t-sec">
                 {anchorOf(k) && <button type="button" class="icon-btn" aria-label={tx('project.sprint_page.show_label_in_the_plan_section', { label: k.label, section_name: String(k.sectionName) })} title={tx('project.sprint_page.in_the_plan_section_name', { section_name: String(k.sectionName) })} onClick={(e) => { e.stopPropagation(); toSection(k); }}>
                 <Icon name="file-text" size={14} />
@@ -752,7 +748,7 @@ function TaskDoc({ s, project, t, onClose }: { s: State; project: Project; t: Ta
     </header>
     <p class="status-line">
       <TaskState t={t} />
-      <span>{t.points == null ? '' : tx('project.task_doc.points', { points: t.points })}</span>
+      {SIZE_WORD[t.size] && <span>{tx('board.task.size', { size: SIZE_WORD[t.size] })}</span>}
     </p>
     {reqs.length > 0 && <div class="stack">
       {reqs.map((r) => <RequestBlock key={r.id} s={s} request={r} openThread={() => act.openSidePanel(r.agent, r.id)} />)}
@@ -810,6 +806,8 @@ const KIND_WORD: Record<number, string> = {
 const COMPLEXITY_WORD: Record<number, string> = {
   [WorkerComplexity.LOW]: tx('board.complexity.low'), [WorkerComplexity.MEDIUM]: tx('board.complexity.medium'), [WorkerComplexity.HIGH]: tx('board.complexity.high'),
 };
+// A task's size is its complexity: low, medium or high (the owner's decision of 2026-12-06, issue 1635).
+const SIZE_WORD: Record<TaskSize, string> = { low: tx('board.complexity.low'), medium: tx('board.complexity.medium'), high: tx('board.complexity.high') };
 const OUTCOME_WORD: Record<number, string> = {
   [TaskOutcome.COMPLETE]: tx('board.outcome.complete'), [TaskOutcome.BLOCKED]: tx('board.outcome.blocked'), [TaskOutcome.HANDOFF]: tx('board.outcome.handoff'),
 };
@@ -875,8 +873,7 @@ function ServerTaskDoc({ s, project, t, onClose }: { s: State; project: Project;
     <p class="status-line">
       <ServerTaskWord t={t} />
       <span>{KIND_WORD[w.kind] || ''}</span>
-      <span>{tx('project.task_doc.points', { points: w.points })}</span>
-      {COMPLEXITY_WORD[w.complexity] && <span>{tx('board.task.complexity', { complexity: COMPLEXITY_WORD[w.complexity] })}</span>}
+      {COMPLEXITY_WORD[w.complexity] && <span>{tx('board.task.size', { size: COMPLEXITY_WORD[w.complexity] })}</span>}
     </p>
     <p style="white-space:pre-wrap">{w.brief}</p>
     <dl class="dl facts">
@@ -917,13 +914,12 @@ function ServerTaskDoc({ s, project, t, onClose }: { s: State; project: Project;
 function AddTaskForm({ sprintId, onDone }: { sprintId: Id; onDone: () => void }) {
   const [title, setTitle] = useState(''); const [brief, setBrief] = useState(''); const [doneWhen, setDoneWhen] = useState('');
   const [kind, setKind] = useState<TaskKind>(TaskKind.BUILD); const [complexity, setComplexity] = useState<WorkerComplexity>(WorkerComplexity.MEDIUM);
-  const [points, setPoints] = useState('1');
-  const busy = work.workBusy('add:' + sprintId); const n = Number(points);
-  const ok = !!title.trim() && !!brief.trim() && points.trim() !== '' && Number.isInteger(n) && n >= 0 && n <= 100;
+  const busy = work.workBusy('add:' + sprintId);
+  const ok = !!title.trim() && !!brief.trim();
   const submit = async (e: Event) => {
     e.preventDefault();
     if (!ok || busy) return;
-    const label = await work.addTask(sprintId, { title: title.trim(), brief: brief.trim(), doneWhen: doneWhen.trim(), kind, complexity, points: n });
+    const label = await work.addTask(sprintId, { title: title.trim(), brief: brief.trim(), doneWhen: doneWhen.trim(), kind, complexity });
     if (!label) return;
     act.toast(tx('project.sprint_page.task_added_the_project_lead_was'));
     onDone();
@@ -938,13 +934,10 @@ function AddTaskForm({ sprintId, onDone }: { sprintId: Id; onDone: () => void })
           {Object.entries(KIND_WORD).map(([k, word]) => <option key={k} value={k}>{word}</option>)}
         </select>
       </label>
-      <label class="row" style="gap:6px"><span class="muted">{tx('board.add_task.complexity')}</span>
+      <label class="row" style="gap:6px"><span class="muted">{tx('board.add_task.size')}</span>
         <select class="input" value={complexity} onChange={(e) => setComplexity(Number(e.currentTarget.value) as WorkerComplexity)}>
           {Object.entries(COMPLEXITY_WORD).map(([k, word]) => <option key={k} value={k}>{word}</option>)}
         </select>
-      </label>
-      <label class="row" style="gap:6px"><span class="muted">{tx('board.add_task.points')}</span>
-        <input class="input num" type="number" min={0} max={100} step={1} style="width:5.5em" value={points} onInput={(e) => setPoints(e.currentTarget.value)} />
       </label>
       <span class="grow" />
       <button type="submit" class="btn" disabled={!ok || busy} aria-busy={busy}>{busy ? tx('project.sprint_page.adding') : tx('project.sprint_page.add')}</button>
@@ -1207,7 +1200,7 @@ export function ServerTeamPage({ s, project, teamId }: { s: State; project: Proj
     <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('board.team.tasks')}</h2><span class="count">{tasks.length}</span></div>
     <div class="table-wrap">
       <table class="table" aria-label={tx('board.team.tasks_of_the_team')}>
-        <thead><tr><th>{tx('project.task_table.task')}</th><th>{tx('project.task_table.title')}</th><th>{tx('project.task_table.state')}</th><th>{tx('project.task_table.owner')}</th><th class="num">{tx('project.task_table.points')}</th></tr></thead>
+        <thead><tr><th>{tx('project.task_table.task')}</th><th>{tx('project.task_table.title')}</th><th>{tx('project.task_table.state')}</th><th>{tx('project.task_table.owner')}</th><th>{tx('project.task_table.size')}</th></tr></thead>
         <tbody>
           {tasks.length === 0 ? <tr><td colspan={5} class="muted" data-empty>{tx('project.task_table.no_tasks')}</td></tr>
           : tasks.map((t) => <tr key={t.id}>
@@ -1215,7 +1208,7 @@ export function ServerTeamPage({ s, project, teamId }: { s: State; project: Proj
             <td class="wrap">{t.title}</td>
             <td class="muted">{serverTaskWord(TASK_STATE_WORD_OF[t.state] ?? '')}</td>
             <td class="muted">{holder(t.holderAgentId) || (t.holderAgentId ? tx('board.team.agent_gone') : '—')}</td>
-            <td class="num muted">{t.points}</td>
+            <td class="muted">{COMPLEXITY_WORD[t.complexity] ?? '—'}</td>
           </tr>)}
         </tbody>
       </table>

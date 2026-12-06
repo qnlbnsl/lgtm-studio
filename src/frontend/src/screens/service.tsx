@@ -4360,18 +4360,15 @@ export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; projec
   const flow = workflowOf(p.id);
   const service = settings.serviceSettings();
   const [busy, setBusy] = useState(false);
-  const [capDraft, setCapDraft] = useState<string | null>(null);
   const save = async (edit: (n: settings.ProjectSettings) => void) => {
     if (busy) return;
     setBusy(true);
     if (await projectChange(() => settings.setProjectSettings(p.id, edit))) markSaved();
     setBusy(false);
-    setCapDraft(null);
   };
   const review = record.agentReview ?? flow?.settings?.agentReview;
   const rounds = record.fullRounds ?? flow?.settings?.fullRounds;
   const stuck = record.stuckPoints ?? flow?.settings?.stuckPoints;
-  const cap = record.leadCapPoints ?? flow?.settings?.leadCapPoints;
   const credits = record.removeCredits ?? service?.settings.removeAgentCredits;
   const stepper = (value: number | undefined, lo: number, hi: number, less: string, more: string, set: (n: settings.ProjectSettings, v: number) => void, unit?: string) => <div class="wf-step">
     <button type="button" class="btn icon sm" aria-label={less} disabled={busy || value === undefined || value <= lo} onClick={() => save((n) => set(n, Math.max(lo, value! - 1)))}><Icon name="minus" size={13} /></button>
@@ -4379,11 +4376,6 @@ export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; projec
     <button type="button" class="btn icon sm" aria-label={more} disabled={busy || value === undefined || value >= hi} onClick={() => save((n) => set(n, Math.min(hi, value! + 1)))}><Icon name="plus" size={13} /></button>
     {unit && <span class="muted">{unit}</span>}
   </div>;
-  const commitCap = (text: string) => {
-    const v = Number(text);
-    if (text === '' || !Number.isInteger(v) || v < 0 || v > 1000 || v === cap) { setCapDraft(null); return; }
-    void save((n) => { n.leadCapPoints = v; });
-  };
   return <div class="page svc-project" aria-busy={busy}>
     <dl class="ps-facts">
       <div><dt>{tx('workflow.settings.workflow')}</dt><dd><a class="link" href={href('/workflows')}>{flow?.name || tx('workflow.settings.build_loop')}</a></dd></div>
@@ -4399,13 +4391,6 @@ export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; projec
         </Row>
         <Row label={tx('workflow.settings.stuck_at')}>
           {stepper(stuck, 1, 100, tx('service.server_workflow_settings.fewer_points'), tx('service.server_workflow_settings.more_points'), (n, v) => { n.stuckPoints = v; }, tx('service.server_workflow_settings.points'))}
-        </Row>
-        <Row label={tx('settings.workflow.lead_cap')} id="wf-lead-cap" hint={tx('settings.workflow.lead_cap_hint')}>
-          <span class="row" style="gap:6px">
-            <input id="wf-lead-cap" class="input num-field" type="number" inputmode="numeric" min={0} max={1000} disabled={busy || cap === undefined}
-              value={capDraft ?? (cap === undefined ? '' : String(cap))} onInput={(e) => setCapDraft(e.currentTarget.value)} onChange={(e) => commitCap(e.currentTarget.value)} />
-            <span class="muted">{tx('service.server_workflow_settings.points')}</span>
-          </span>
         </Row>
       </div>
     </Section>

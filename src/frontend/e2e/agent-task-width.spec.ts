@@ -15,7 +15,7 @@ test('the agent task table fits beside the conversation at 1440 pixels', async (
     });
     const table = page.locator('.agp table');
     await expect(page.locator('.mc-talk')).toBeVisible();
-    await expect(table.getByRole('columnheader', { name: 'Points' })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'Size' })).toBeVisible();
     const fits = await table.evaluate((element) => {
       const page = element.closest('.agp')!.getBoundingClientRect();
       const wrapper = element.parentElement!;

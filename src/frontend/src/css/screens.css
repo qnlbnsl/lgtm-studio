@@ -233,13 +233,13 @@ th.num .th-sort { flex-direction: row-reverse; }
 .tk-tasks { table-layout: fixed; }
 .tk-tasks th:first-child, .tk-tasks td:first-child { padding-left: 0; }
 .tk-tasks th:last-child, .tk-tasks td:last-child { padding-right: 0; }
-.tk-c-label { width: 64px; } .tk-c-status { width: 176px; } .tk-c-owner { width: 52px; } .tk-c-points { width: 64px; } .tk-c-sec { width: 28px; }
+.tk-c-label { width: 64px; } .tk-c-status { width: 176px; } .tk-c-owner { width: 52px; } .tk-c-size { width: 72px; } .tk-c-sec { width: 28px; }
 .tk-t-title { overflow: hidden; text-overflow: ellipsis; }
 .tk-state { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-sm); }
 .tk-state.warn-text { font-weight: var(--weight-medium); }
 .tk-owner { gap: 6px; }
 .tk-t-sec .icon-btn { width: 24px; height: 24px; color: var(--color-muted); }
-/* An owner's name and the points show only when the page is wide enough for them. */
+/* An owner's name and the size show only when the page is wide enough for them. */
 .tk-wide { display: none; }
 @container tk (min-width: 900px) { .tk-wide { display: revert; } .tk-tight { display: none; } .tk-c-owner { width: 150px; } }
 /* A task table narrower than 480 pixels stacks, as "The phone" in DESIGN.md says: the name on the

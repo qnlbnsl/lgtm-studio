@@ -83,7 +83,7 @@ const reviewing: SprintInit = {
 type TaskInit = MessageInitShape<typeof TaskSchema>;
 const reviewTask = (id: string, number: number, sprint: SprintInit, seriesId: string, round: number, holder: { id: string; harness: string }, review: Partial<TaskInit>): TaskInit => ({
   id, projectId: project.id, sprintId: sprint.id!, number, label: `${sprint.label}.${number}`, title: `Review round ${round}`,
-  kind: TaskKind.REVIEW, complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE, points: 1,
+  kind: TaskKind.REVIEW, complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE,
   holderAgentId: holder.id, holderVendor: holder.harness === 'codex' ? 'OpenAI' : 'Anthropic', seriesId, round, ...review,
 });
 const planSeries = 'rv-series-plan';

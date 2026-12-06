@@ -181,7 +181,7 @@
         },
         {
           "id": "phase-2-state-9",
-          "name": "Sized in points",
+          "name": "Sized low, medium or high",
           "role": "orchestrator",
           "steps": []
         },
@@ -701,7 +701,7 @@
             {
               "from": "Plans read",
               "to": "Subitems assigned",
-              "when": "Assign up to its cap",
+              "when": "Assign subitems",
               "role": "build-lead"
             },
             {
@@ -1231,7 +1231,7 @@
     {
       "from": "phase-2-state-8",
       "to": "phase-2-state-9",
-      "when": "Size; split what's over a lead's cap"
+      "when": "Size each unit low, medium or high; split what is high where it can be split"
     },
     {
       "from": "phase-2-state-9",
@@ -1366,7 +1366,7 @@
     {
       "from": "phase-4-state-7",
       "to": "phase-4-state-8",
-      "when": "Assign up to its cap"
+      "when": "Assign subitems"
     },
     {
       "from": "phase-4-state-8",
