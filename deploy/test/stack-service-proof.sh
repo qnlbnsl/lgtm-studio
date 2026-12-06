@@ -56,7 +56,7 @@ password=$(random 32)
 postgres_image=$(sed -n 's/^x-postgres-image: &postgres-image //p' "$repo/deploy/compose.yaml")
 old_images=()
 # The files of this change, which the proof takes from the working checkout.
-proof_files=(deploy/up.sh deploy/stack-service.sh deploy/lgtm-stack.service
+proof_files=(deploy/up.sh deploy/stack-service.sh deploy/lgtm-stack.service deploy/web-address.sh
     deploy/test/stack-service-api.py deploy/test/stack-service-proof.sh)
 printf 'private stack %s on loopback ports %s and %s in %s\n' "$name" "$port" "$https_port" "$scratch"
 

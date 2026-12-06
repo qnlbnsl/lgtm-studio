@@ -2601,7 +2601,13 @@ function ServerDefaults(props: ScreenProps) {
     {offered && <ServerCredits />}
   </>;
 }
-// Remote access on a server: the public address behind the owner's proxy, or the forwarding of a port without one.
+function websiteListener(address: string, port: number) {
+  if (address === '0.0.0.0' || address === '::') return tx('settings.remote.network_listener', { port });
+  if (address.startsWith('127.') || address === '::1' || address === 'localhost') return tx('settings.remote.loopback_listener', { port });
+  return tx('settings.remote.specific_listener', { address, port });
+}
+
+// Remote access shows the effective website listener and public address.
 function ServerRemote({ s }: ScreenProps) {
   const { record, saving, save } = useServiceSettings();
   const saved = record?.settings.publicAddress ?? '';
@@ -2672,6 +2678,9 @@ function ServerRemote({ s }: ScreenProps) {
         </Row>}
         {!proxy && <Row label={tx('service.remote.from_another_device')} top>
           <Command text={`ssh -L ${port}:127.0.0.1:${port} ${host}`} />
+        </Row>}
+        {record?.siteAddress && record.sitePort > 0 && <Row label={tx('service.remote.listens_on')}>
+          <span>{websiteListener(record.siteAddress, record.sitePort)}</span>
         </Row>}
         <Row label={tx('settings.remote.links_use')}><span class="mono" style="overflow-wrap:anywhere">{record?.effective || '—'}</span></Row>
       </div>
@@ -3079,6 +3088,7 @@ function Defaults({ s }: ScreenProps) {
 }
 function Remote({ s }: ScreenProps) {
   const set = s.settings;
+  const sampleListener = s.server.sample && settings.settingsOffered() ? settings.serviceSettings() : undefined;
   // Only fields edited here override refreshed store values.
   const [edits, setEdits] = useState<Partial<Settings>>({});
   const f = { webEnabled: set.webEnabled, port: set.port, checkIn: set.checkIn, proxyMode: set.proxyMode, publicAddress: set.publicAddress, ...edits };
@@ -3099,7 +3109,8 @@ function Remote({ s }: ScreenProps) {
       <Row label={tx('service.remote.web_page')} hint={tx('service.remote.turn_it_off_to_use_lgtm')}>
         <Switch on={f.webEnabled} label={tx('service.remote.web_page')} onChange={(v) => setF({ webEnabled: v })} />
       </Row>
-      <Row label={tx('service.remote.listens_on')} hint={tx('service.remote.this_computer_only_the_service_never')}>
+      <Row label={tx(sampleListener ? 'service.remote.port' : 'service.remote.listens_on')}
+        hint={sampleListener ? undefined : tx('service.remote.this_computer_only_the_service_never')}>
         <span class="row" style="gap:6px">
           <span class="svc-fixed mono">http://127.0.0.1:</span>
           <input class="input num-field mono" type="number" aria-label={tx('service.remote.port')} value={f.port} onInput={(e) => setF({ port: +e.currentTarget.value })} />
@@ -3123,6 +3134,10 @@ function Remote({ s }: ScreenProps) {
         <Command text={fwd} />
         <span class="svc-hint">{tx('service.remote.then_open_code_on_that_device', { code: <span class="mono">http://127.0.0.1:{f.port}</span> })}</span>
       </Row>}
+      {sampleListener && <>
+        <Row label={tx('service.remote.listens_on')}><span>{websiteListener(sampleListener.siteAddress, sampleListener.sitePort)}</span></Row>
+        <Row label={tx('settings.remote.links_use')}><span class="mono" style="overflow-wrap:anywhere">{set.proxyMode ? set.publicAddress : sampleListener.effective}</span></Row>
+      </>}
     </div>
     <div class="svc-save">
       <button type="submit" class="btn primary" disabled={!dirty || !!bad || !!badPort}>{tx('service.remote.save')}</button>

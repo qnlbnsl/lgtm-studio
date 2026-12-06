@@ -143,8 +143,8 @@ other hosts on the same local network.
 
 ## Settings
 
-The launcher reads `deploy/.env` by default. An exported shell setting takes
-precedence over the value in that file.
+The launcher reads `deploy/.env` by default and applies the saved binding from
+`deploy/stack.env`. An exported shell setting takes precedence over both files.
 
 The launcher always uses `deploy/compose.yaml`. If you set `COMPOSE_FILE` in
 the shell, give it the absolute path of that file. The launcher selects its own
@@ -584,17 +584,16 @@ again before setting a password.
 
 ## Reach the stack from another computer
 
-The owner decided on 2026-12-06 that plain HTTP on the local network is a
-normal way to host LGTM Studio. To open the website on every address of the
-local network, set the publishing address in the settings file `stack.env` of
-the data folder, and run `deploy/stack-service.sh update`.
+The stack publishes the website on loopback by default. Pass `--lan` to
+`deploy/stack-service.sh install`, `deploy/stack-service.sh update` or
+`deploy/up.sh`, or set `LGTM_WEB_ADDRESS=0.0.0.0` in the environment or in
+`stack.env`, to publish both website ports and the plain display ports on
+every Internet Protocol version 4 (IPv4) address. The standalone launcher saves
+the address in `deploy/stack.env`, and the installed service uses `stack.env`
+in its data folder. Use `--loopback` to save the loopback address again.
 
-```bash
-LGTM_WEB_ADDRESS=0.0.0.0
-```
-
-Then open `http://studio.example.net:8790` from another computer of the
-network, with the host name or the address of the computer of the stack.
+Open one of the website addresses listed by the launcher from another
+computer on the network, or use the stack computer's host name.
 Port 8790 is the everyday stack's website port. If your `stack.env` sets
 another `LGTM_WEB_PORT`, use that number. The
 website answers every host name over plain HTTP. The server accepts a page

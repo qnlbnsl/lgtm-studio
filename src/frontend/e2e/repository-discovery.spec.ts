@@ -3,6 +3,7 @@ import { AgentService } from '@lgtm/api/agents';
 import { ClientSchema, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { GetServerResponseSchema } from '@lgtm/api/session';
+import { SettingsService } from '@lgtm/api/settings';
 import { WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import {
@@ -14,8 +15,8 @@ const otherService = 'lgtm.v1.FutureService';
 const compatibilityId = 'console';
 const workerId = 'discovery-worker';
 const simulationPeriod = 4200;
-// The sample answers the work service itself, so its discovery reply names it (src/mock-server/src/engine.ts).
-const sampleDiscovery = { contract: 1, sample: true, services: [WorkService.typeName] };
+// The sample answers these calls itself, so its discovery reply names their services.
+const sampleDiscovery = { contract: 1, sample: true, services: [WorkService.typeName, SettingsService.typeName] };
 const addedProcedures = new Set([
   ...Object.values(AgentService.method).map((method) => `/${AgentService.typeName}/${method.name}`),
   ...[ProjectService.method.watchProjects, ProjectService.method.createRepository, ProjectService.method.createProject]

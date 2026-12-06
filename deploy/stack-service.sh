@@ -8,7 +8,10 @@ umask 077
 export LC_ALL=C
 
 usage() {
-    printf '%s\n' 'usage: deploy/stack-service.sh install | update [--no-backup] [--no-client] | apply | recover | backup | restore BACKUP | remove | client [ARGUMENT...]' >&2
+    printf '%s\n' \
+        'usage: deploy/stack-service.sh install [--lan|--loopback] | update [--lan|--loopback] [--no-backup] [--no-client] | apply | recover | backup | restore BACKUP | remove | client [ARGUMENT...]' \
+        'The stack listens on loopback by default. Use --lan or LGTM_WEB_ADDRESS=0.0.0.0 to listen on the local network.' \
+        'Install and update save the address in stack.env. Use --loopback to restore loopback.' >&2
     exit 2
 }
 
@@ -38,7 +41,7 @@ service_path() {
 # Every Compose call names this stack's project, image tag, state folder and settings file, and
 # ignores the shell's own Compose selections.
 stack_compose() {
-    env -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_DISABLE_ENV_FILE -u LGTM_WEBSITE_ADMIN_DIGEST \
+    env -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_DISABLE_ENV_FILE -u LGTM_WEBSITE_ADMIN_DIGEST -u LGTM_WEB_ADDRESS \
         COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
         LGTM_STACK_STATE_DIR="$state" COMPOSE_ENV_FILES="$settings" \
         docker compose -f "$here/compose.yaml" "$@"
@@ -78,7 +81,7 @@ lock_home() {
 }
 
 write_settings() {
-    local temp
+    local temp address=${1:-127.0.0.1}
     temp=$(mktemp -- "$settings.XXXXXX") || fail 'A temporary settings file could not be created.'
     cat >"$temp" <<EOF
 # The settings of the everyday stack $name. Keep this file private.
@@ -86,7 +89,7 @@ write_settings() {
 LGTM_WEB_PASSWORD=
 
 # The address of the website's ports: 127.0.0.1 for this computer, 0.0.0.0 for every address of the network.
-LGTM_WEB_ADDRESS=127.0.0.1
+LGTM_WEB_ADDRESS=$address
 
 # The ports of the website over HTTP and over HTTPS, and the display ports.
 LGTM_WEB_PORT=$default_port
@@ -94,8 +97,8 @@ LGTM_WEB_HTTPS_PORT=$default_https_port
 LGTM_DISPLAY_PORTS=$default_display_ports
 
 # The public HTTPS origin of a proxy that the owner runs on this computer, such as
-# https://studio.example.net. The proxy forwards to one of the loopback ports. Empty means
-# loopback only.
+# https://studio.example.net. The proxy forwards to one of the loopback ports. Leave it empty
+# if there is no proxy.
 LGTM_WEB_PUBLIC_ORIGIN=
 EOF
     mv -T -- "$temp" "$settings" || fail 'The settings file could not be written.'
@@ -316,14 +319,13 @@ check_linger() {
 }
 
 print_addresses() {
-    local address https_address
+    local address https_address relay
     if address=$(stack_compose port web 8080 2>/dev/null) &&
         https_address=$(stack_compose port web 8443 2>/dev/null); then
-        address=$(local_binding "$address")
-        https_address=$(local_binding "$https_address")
-        printf 'the website over HTTPS is at https://%s/\n' "$https_address"
-        printf 'the website root certificate is at %s/web-root.crt\n' "$state"
-        printf 'the website is at http://%s/\n' "$address"
+        if relay=$(stack_compose --profile website-port port website-port 8080 2>/dev/null) && [[ -n $relay ]]; then
+            address=$relay
+        fi
+        print_web_addresses "$address" "$https_address" "$state"
     fi
 }
 
@@ -423,12 +425,24 @@ cleanup() {
 }
 
 cmd_install() {
+    local address=${LGTM_WEB_ADDRESS:-}
+    if (($#)); then
+        case $1 in
+            --lan) address=0.0.0.0 ;;
+            --loopback) address=127.0.0.1 ;;
+            *) usage ;;
+        esac
+        shift
+    fi
     (($# == 0)) || usage
     need_tools
     lock_home
     if [[ ! -e $settings ]]; then
-        write_settings
+        write_settings "$address"
         fail "Wrote $settings. Set LGTM_WEB_PASSWORD there with a text editor, then run deploy/stack-service.sh install again."
+    fi
+    if [[ -n $address ]]; then
+        set_web_address "$settings" "$address" || fail 'The website address could not be stored.'
     fi
     check_settings
     prepare_website_admin
@@ -445,9 +459,10 @@ cmd_install() {
 }
 
 cmd_update() {
-    local backup=1 client=1 option
+    local backup=1 client=1 option binding='' address
     for option; do
         case $option in
+            --lan|--loopback) [[ -z $binding ]] || usage; binding=$option ;;
             --no-backup) ((backup)) || usage; backup=0 ;;
             --no-client) ((client)) || usage; client=0 ;;
             *) usage ;;
@@ -456,6 +471,14 @@ cmd_update() {
     need_tools
     lock_home
     [[ -f $unit_file ]] || fail "$unit is not installed; run deploy/stack-service.sh install."
+    address=${LGTM_WEB_ADDRESS:-}
+    case $binding in
+        --lan) address=0.0.0.0 ;;
+        --loopback) address=127.0.0.1 ;;
+    esac
+    if [[ -n $address && -f $settings ]]; then
+        set_web_address "$settings" "$address" || fail 'The website address could not be stored.'
+    fi
     check_settings
     prepare_website_admin
     # The images are built while the old stack still serves.
@@ -541,6 +564,7 @@ cmd_client() {
 [[ $(uname -s) == Linux ]] || fail 'stack-service.sh runs the stack on Linux only; on macOS run deploy/install-client.sh.'
 
 here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+source "$here/web-address.sh"
 repo=${here%/deploy}
 safe_path "$repo" || fail 'The checkout path holds a character that a unit file cannot carry.'
 

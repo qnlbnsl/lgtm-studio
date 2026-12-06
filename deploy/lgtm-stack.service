@@ -12,7 +12,7 @@ Environment=LGTM_STACK_STATE_DIR=@LGTM_STACK_STATE_DIR@
 Environment=COMPOSE_ENV_FILES=@LGTM_STACK_SETTINGS@
 Environment=LGTM_WEBSITE_ADMIN_FILE=@LGTM_STACK_ADMIN_FILE@
 Environment=PATH=@LGTM_STACK_PATH@
-UnsetEnvironment=COMPOSE_FILE COMPOSE_PROFILES
+UnsetEnvironment=COMPOSE_FILE COMPOSE_PROFILES LGTM_WEB_ADDRESS
 # A start never builds, so a changed checkout reaches the stack only through an update.
 ExecStart=@LGTM_STACK_REPO@/deploy/up.sh --no-build
 # The stop keeps the PostgreSQL volume and the state folder.

@@ -13,10 +13,11 @@ import { MapService, MapState, type CodebaseMap } from '@lgtm/api/map';
 import { PreviewService, PreviewState, type Preview, type WatchPreviewsResponse } from '@lgtm/api/preview';
 import { ProjectService, type WatchRepositoriesResponse } from '@lgtm/api/projects';
 import { SessionService, SignInResult } from '@lgtm/api/session';
+import { SettingsService } from '@lgtm/api/settings';
 import { WorkService } from '@lgtm/api/work';
 import { registerBoard } from './board.ts';
 import { sampleProjects, sampleRepositories as identifierRepositories } from './identifiers.ts';
-import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews, sampleRepositories } from './sample.ts';
+import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews, sampleRepositories, sampleWebsiteSettings } from './sample.ts';
 import { interactiveSample, interactiveServices, registerInteractiveSample } from './interactive.ts';
 
 export interface EngineOptions {
@@ -212,7 +213,7 @@ export function createEngine(options: EngineOptions = {}) {
       getServer(_req, ctx) {
         // The interactive sample answers the project and work services itself, so it names its own services.
         const services = interactive ? interactiveServices
-          : options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [WorkService.typeName];
+          : options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [WorkService.typeName, SettingsService.typeName];
         return { product: 'lgtm-studio', version: '0.9.0-sample', contract: CONTRACT, sample: !options.repositoryMode, signedIn: signedIn(ctx), services };
       },
       signIn(req, ctx) {
@@ -275,6 +276,11 @@ export function createEngine(options: EngineOptions = {}) {
       yield { change: { case: 'all', value: { projects: Object.values(sampleProjects) } } };
     });
     if (interactive) registerInteractiveSample(router, interactive);
+    if (!options.repositoryMode && !interactive) router.rpc(SettingsService.method.watchServiceSettings, async function* (_req, ctx) {
+      needSession(ctx);
+      yield { change: { case: 'all', value: { views: [sampleWebsiteSettings] } } };
+      if (!ctx.signal.aborted) await new Promise<void>((resolve) => ctx.signal.addEventListener('abort', () => resolve(), { once: true }));
+    });
 
     router.service(ClientService, {
       async *watchClients(_req, ctx) {

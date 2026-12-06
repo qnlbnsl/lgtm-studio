@@ -32,6 +32,7 @@ interface SettingsRecord {
   settings: ServiceSettings;
   effective: string;
   siteEnabled: boolean;
+  siteAddress: string;
   sitePort: number;
   siteApplyState: SiteApplyState;
 }
@@ -59,7 +60,8 @@ function current(): Held | undefined {
     if (view?.settings) {
       mine.record = {
         settings: view.settings, effective: view.effectivePublicAddress,
-        siteEnabled: view.effectiveSiteEnabled, sitePort: view.effectiveSitePort, siteApplyState: view.siteApplyState,
+        siteEnabled: view.effectiveSiteEnabled, siteAddress: view.effectiveSiteAddress,
+        sitePort: view.effectiveSitePort, siteApplyState: view.siteApplyState,
       };
       if (view.siteApplyState !== SiteApplyState.UNSPECIFIED) {
         setWebsiteCheckInterval(scope, view.settings.siteCheckIntervalSeconds ?? 15, view.effectiveSiteEnabled);
