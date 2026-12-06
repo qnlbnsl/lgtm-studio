@@ -173,8 +173,8 @@ func TestLateEntryAfterTheWorkflowGainsAProjectPhase(t *testing.T) {
 	f.addProject("p3", "r3", "lead-3")
 	f.write("The project could not be created", func(ctx context.Context, tx *store.Tx) error {
 		steps, err := f.board.EnterFirstPhase(ctx, tx, "p3")
-		if err == nil && steps != "" {
-			t.Errorf("A project under a workflow without a project phase hears %q, want no steps.", steps)
+		if err == nil && steps != nil {
+			t.Errorf("A project under a workflow without a project phase hears %q, want no steps.", steps.GetText())
 		}
 		return err
 	})
@@ -206,26 +206,28 @@ func TestLateEntryAfterTheWorkflowGainsAProjectPhase(t *testing.T) {
 // none.
 func TestOpeningStepsFollowTheProjectsPhase(t *testing.T) {
 	f := newFixture(t)
+	var phase string
 	steps := func(agentID string) string {
 		t.Helper()
-		var got string
+		var got *webv1.PhaseSteps
 		f.write("The opening steps could not be read", func(ctx context.Context, tx *store.Tx) error {
 			var err error
 			got, err = f.board.OpeningSteps(ctx, tx, agentID)
 			return err
 		})
-		return got
+		phase = got.GetPhaseName()
+		return got.GetText()
 	}
 	shipped := workflow.Shipped().Workflow
-	if got, want := steps(lead), workflow.StepsMessage(shipped, "define", "The project is in 1 Define."); got != want {
-		t.Errorf("The lead in 1 Define hears %q, want %q.", got, want)
+	if got, want := steps(lead), workflow.StepsMessage(shipped, "define", "The project is in 1 Define."); got != want || phase != "1 Define" {
+		t.Errorf("The lead in 1 Define hears %q of the phase %q, want %q of 1 Define.", got, phase, want)
 	}
 	if got := steps(builder1); got != "" {
 		t.Errorf("A builder hears %q, want no steps.", got)
 	}
 	f.leaveDefine(lead)
 	design := workflow.Phase(shipped, "design")
-	if got, want := steps(lead), workflow.StepsMessage(shipped, "design", "The project is in "+design.GetName()+"."); got != want {
-		t.Errorf("The lead in 2 Design hears %q, want %q.", got, want)
+	if got, want := steps(lead), workflow.StepsMessage(shipped, "design", "The project is in "+design.GetName()+"."); got != want || phase != design.GetName() {
+		t.Errorf("The lead in 2 Design hears %q of the phase %q, want %q.", got, phase, want)
 	}
 }

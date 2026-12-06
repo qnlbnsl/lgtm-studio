@@ -32,8 +32,8 @@ func TestSprintFiveProjectSchema(t *testing.T) {
 				// Sprint 6 adds the table of folder holds as migration 3, stage 1 the kinds of a project as 4 and the plan as 7,
 				// stage 2 the read-only folders of a project as 9 and the lead settings of sprint I as 10, and the
 				// settings of a project of sprint B as 11, the GitHub delivery of a merge review as 12, removed machine names as 13, and removed repositories as 14.
-				// Migration 15 assigns the permanent repository letters and project codes, migration 16 adds the attachment mark of a
-				// folder, and migration 17 removes it again (issue 2033).
+				// Migration 15 assigns the permanent repository letters and project codes, migration 16 adds the attachment mark of a folder, and migration 17 gives a repository's internal project the code ZZZ.
+				// Migration 17 of this branch removes the attachment mark again (issue 2033).
 				t.Errorf("Projects manifest application %d recorded version %d, want 17.", run, version)
 			}
 			if !storetest.Scalar[bool](t, observer, "SELECT to_regclass('projects') IS NOT NULL") {

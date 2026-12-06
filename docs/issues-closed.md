@@ -25795,6 +25795,7 @@ Where: `src/frontend/src/screens/service.tsx`; `deploy/install-client.sh`.
 It does not block the move.
 
 State: closed on 2026-12-05 as fixed, in commits `78eb2aa8`, `5922b5e4` and `61264ffe`. The server's image carries the client for linux/amd64, linux/arm64 and darwin/arm64 and the pinned Actions runner, and the server hands them out under `/install/` without a sign-in, with `deploy/install-client.sh` as the installer. The server writes the SHA-256 digest of each file into the installer that it hands out, and the installer refuses a download that does not match. Step 1 of "Add machine" shows one command that fetches the installer from the server's address into a temporary file and runs it only after a complete download with status 200. The command is shown only for an address on Hypertext Transfer Protocol Secure (HTTPS) or on loopback. The installer downloads the program for its platform, installs the user service or the launch agent, and leaves the join to step 2. The service starts with `run --wait-for-join` and takes no lock of the state folder before the join. A server without the client, such as a development run, still shows the build from a checkout, and so does a server that skipped a required file at its start. The checks are `src/server/internal/clientinstall/clientinstall_test.go`, `src/client/internal/app/wait_join_test.go`, `deploy/test/installer-served.sh` and `src/frontend/e2e/client-installer.spec.ts`. Two checks have not run: the whole image build check `deploy/test/server-image.sh`, and an install from a served line on another machine. Issue 1950 holds both. Issues 1945 to 1949 hold what the two reviews left.
+Added on 2026-12-06: the owner decided on that day that a server on the local network over plain HTTP is a normal way to host. Step 1 of "Add a machine" now shows the served installer on every address and scheme, as the usual pipe into the shell: `curl -fsSL --globoff` of the installer piped into `bash -s -- --server` with the server's address, both addresses quoted for the shell. The installer takes the address as it is given and has no allow-list of addresses. It keeps its checks of the downloaded files. The website's probe follows a redirect on the server's own origin, as the line's curl does. This was done in the commits `5baca82a`, `a5eeaf4c` and `ece945b5`, which the merge commit `7f73feea` brought into the trial branch. Issue 1950 still holds the run on a second machine and the whole image check.
 
 ## 1667. A replaced stream can end with `unavailable` instead of `aborted`
 
@@ -25808,6 +25809,7 @@ Where: `src/contracts/proto/lgtm/link/v1/link.proto`; `src/server/internal/link/
 It does not block the move.
 
 State: closed on 2026-12-06 by the owner's decision of 2026-12-05, in the commit `aa6fe7b3`, which the merge commit `b5a44f7b` brought into the trial branch. The link contract changed its statement: an older stream ends with `aborted` or `unavailable` when a newer stream of the same machine is admitted. It ends with `unavailable` when the reply to the newer stream's commit is lost while a removal of the machine commits, and the machine dials again after either code. The comment of the current stream and the row `Open aborted` of the table of codes in `src/contracts/proto/lgtm/link/v1/link.proto` say so, and the SHA-256 values of the last revision in `src/contracts/testdata/link-frozen.json` are renewed. The code of `src/server/internal/link/stream.go` and its tests stay, because every test that expects `aborted` replaces a stream where `unavailable` cannot occur. The two minor findings of the fifth review that waited with this entry are not recorded as issues of their own.
+Added on 2026-12-06: issue 2037 records the two minor findings.
 
 ## 1663. The launcher has three faults when a caller overrides Docker Compose
 
@@ -26261,6 +26263,19 @@ It does not block the move.
 
 State: closed on 2026-12-05 as fixed, in commit `a558ed00`. The menu was not disabled. The dialog drew it enabled, with Cursor as its value, because the page had received the signed-in choice of the machine. Since 2026-12-04 the website names a value picker by its shown value followed by the name of its setting, for example "Cursor (Harness)". The check looked for a button whose exact name was "Harness", so it found nothing and timed out. The check now finds the harness menu by a name that ends in " (Harness)", and it finds the other two menus by the names "Model (Model)" and "Effort (Effort)". It also requires that the harness menu names Cursor after the pick. The dialog and `realLeadChoiceOptions` did not change. `TestCursorPairedFastModels` passed once on the merged tree, with the built website.
 
+## 1945. "Add machine" offers addresses that the installer refuses
+
+Found on 2026-12-05 by the second review of the fix of issue 1661. State: open.
+The website treats every address that begins with `127.` as loopback and accepts any path that the address parser keeps, for example one with a percent-encoded space.
+The installer accepts only `127.0.0.1`, `localhost` and `[::1]` over plain Hypertext Transfer Protocol, and a smaller set of path characters.
+Step 1 can therefore show a line whose installer then refuses its own address before it downloads the client.
+The sign-in screen keeps a separate test for HTTPS or loopback.
+What must hold: one address rule decides which addresses step 1 offers, the installer accepts every address that step 1 offers, and a test passes the website's line through the installer's own address check.
+Where: `src/frontend/src/server/address.ts`; `installerAddressAllowed` in `src/frontend/src/server/client-installer.ts`; `src/frontend/src/screens/auth.tsx`; `deploy/install-client.sh`.
+It does not block the move.
+
+State: closed on 2026-12-06 as not wanted: the owner decided on 2026-12-06 that the installer is one line piped to the shell and that plain HTTP on the local network is a normal way to host. Since commit `5baca82a`, which the merge commit `7f73feea` brought into the trial branch, step 1 of "Add a machine" shows the served line on every address and scheme. The installer takes the server's address as it is given and has no allow-list of addresses, and `installerAddressAllowed` is removed from the website. No address that step 1 offers is therefore refused by the installer. The test for HTTPS or loopback in `src/frontend/src/screens/auth.tsx` belongs to the sign-in screen and not to the installer.
+
 ## 1955. The toast after "Remove repository" says "Stopped tracking"
 
 Found on 2026-12-05 by the check of the fix of issue 1936. State: open.
@@ -26271,6 +26286,22 @@ Where: the removal in `src/frontend/src/screens/repo.tsx`; `repositories.trackin
 It does not block the move.
 
 State: closed on 2026-12-05 as fixed, in commit `24f77567`. After a removal on a repository's Settings tab, the toast says "Removed {name}.", through the new text `repo.remove.removed_name`. The Stop tracking action of Repository setup keeps its toast "Stopped tracking {name}.", because its button says "Stop tracking". The browser case of the removal in `src/frontend/e2e/repository-removal.spec.ts` checks the toast.
+
+## 1967. The first message of a work project's thread shows the phase's steps below the owner's goal
+
+Found on 2026-12-05 at the merge of issue 1894 into the trial branch. State: open, a choice for the owner.
+The lead of a work project receives its goal and the steps of the first phase in one input.
+The server stores that input as the lead's first thread item, so the thread shows what the lead received.
+The website draws the item as the owner's message.
+The goal therefore now carries the heading of the entry into 1 Define, and the steps, the settings and the moves of that phase, below its own text.
+The opening item of a fresh session carries the steps of the current phase in the same way.
+The project keeps the owner's goal alone, in `projects.goal`.
+The builder of issue 1894 named this as a choice for the owner.
+What must hold: the owner decides whether the thread shows the whole input, or the goal as the owner's message and the steps as a message of LGTM Studio.
+Where: `saveProjectAndStart` in `src/server/internal/projects/create_project.go`; `resumeFolder` in `src/server/internal/agents/resume.go`; the thread in `src/frontend/src/`.
+It does not block the move.
+
+State: closed on 2026-12-06 as fixed, by the owner's decision of that day, in the commits `0b91497f` and `2ae5affa`, which the merge commit `7f73feea` brought into the trial branch. The opening message of a lead's thread shows the owner's goal. The steps of the phase that the lead was given with it fold under one line, "Steps of" and the phase's name, which opens them when pressed. The line is a button like the fold of a long output. The web contract carries the steps as their own field, `ThreadItem.phase_steps` with the phase's name. Migration `0035_thread_item_steps.sql` of the Agents part keeps them apart from the item's text, at a lead's creation and in the opening item of a fresh session. The branch numbered that migration 0034, and the merge renumbered it, because the trial branch already held `0034_level_waits_for_workers.sql`. The opening item of every fresh session holds the original goal and the owner's follow-up. The lead still hears the goal and the steps in one input. The checks are `TestLeadFirstItemKeepsStepsApart`, `TestCreateProjectEntersFirstPhase`, the case 1967 of `src/frontend/e2e/thread-text.spec.ts`, and the paired check `TestSprintSixResume`. Issues 2035 and 2036 hold what the second review of the change left.
 
 ## 1968. The opening input of an interactive work-project lead is now always a paste of several lines
 
@@ -26288,6 +26319,20 @@ Where: `samePrompt` and `nativeInput` in `src/client/internal/runner/interactive
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 State: closed on 2026-12-05 as fixed, in the commits `692b7fc1` and `41d75469` of part A of issue 1913, which the merge commit `43bf8e58` brought into the trial branch. `samePrompt` is gone. `newNativePrompt` in `src/client/internal/runner/interactive.go` decides by the program's own rule whether a typed text becomes a pasted block: more than two line breaks or more than 800 characters, and fewer line breaks on a screen of fewer than 12 rows. `reportedAs` recognises the keeper's prompt in the wrapped form, with any identifier of four hexadecimal digits, and with the backslash that the program writes into a tag named `pasted_content`. Both stand-ins report a paste as the pinned program does. `TestInteractiveKeeperOwnsItsOpeningPaste` types a goal, a blank line and steps into the stand-in program and requires that the goal's turn ends as the keeper's turn and that no turn of the owner opens. The paired check `TestInteractiveLeadReportsBothTerminalTurns` requires the same against the Go server: the opening input stays the message of turn 1, and no later turn holds the wrapped text. The real-program check `keeper_forms` typed such an opening input into Claude Code 2.1.331 on the merged tree, and the hook and the transcript named it in the form that the keeper expects. Issue 1999 holds the texts whose form the keeper still cannot tell.
+
+## 1979. A preview or a label command holds the link loop while its mark is offered
+
+Found on 2026-12-05 by the second review of issue 1718. State: open.
+A command for a folder that the server holds without a mark offers the folder's mark with the call `AdoptAttachmentMark` and waits at most 5 seconds for the answer.
+The handlers of `RunPreview` and `FileLabels` make that offer inside the link's command loop.
+A slow server therefore holds every other command of the machine for up to 5 seconds.
+A push and the pack of a test run's source make the offer outside the loop.
+The wait happens once for each folder that was attached before the mark existed.
+What must hold: the offer and the completion of the command run outside the link loop.
+Where: `previewOutcome` and `fileLabelsOutcome` in `src/client/internal/link/runner_commands.go`; `Run` in `src/client/internal/previews/run.go`; `ApplyCommand` in `src/client/internal/labels/labels.go`; `AdoptAttachmentMark` in `src/client/internal/link/calls.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 as obsolete. The call `AdoptAttachmentMark` that this entry names was removed with the merge of the owner's decisions of 2026-12-05, in the commit `85919a35`, which the merge commit `b5a44f7b` brought into the trial branch. No preview and no label command offers a mark any longer, so no such offer holds the link loop. `src/contracts/revision_four_test.go` checks that the link contract declares no `AdoptAttachmentMark`.
 
 ## 1982. The first adoption of an older attachment can accept a clone with the same history
 

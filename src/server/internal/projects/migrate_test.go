@@ -72,8 +72,8 @@ FOR EACH ROW EXECUTE FUNCTION refuse_project_migration();`)
 		// Sprint 6 adds the table of folder holds as migration 3, and stage 1 the kinds of a project as 4, the plan as 7
 		// and the refused agent of a set-up as 8. Stage 2 adds the read-only folders of a project as 9 and the lead settings of sprint I as 10, and the settings
 		// of a project of sprint B as 11, the GitHub delivery of a merge review as 12, removed machine names as 13, and removed repositories as 14.
-		// Migration 15 assigns the permanent repository letters and project codes, migration 16 adds the attachment mark of a folder,
-		// and migration 17 removes it again (issue 2033).
+		// Migration 15 assigns the permanent repository letters and project codes, migration 16 adds the attachment mark of a folder, and migration 17 gives a repository's internal project the code ZZZ.
+		// Migration 17 of this branch removes the attachment mark again (issue 2033).
 		t.Fatalf("The Projects ledger records version %d, want 17.", got)
 	}
 	checkLegacy()

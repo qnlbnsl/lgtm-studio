@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -720,7 +721,7 @@ func (h *nativeHookState) gate(ctx context.Context, s *nativeSession, input json
 	if json.Unmarshal(input, &hook) != nil {
 		return ""
 	}
-	permission, ok := nativePermission(hook)
+	permission, ok := nativePermission(hook, nativeAgentFolder(l.checkout.Dir))
 	if !ok {
 		return ""
 	}
@@ -1010,12 +1011,14 @@ var nativePathKeys = map[string][]string{
 // describes. The kinds are those that the pinned adapter of Claude Code gives the same tools. A tool
 // whose request is a question to the owner, or whose shape is unknown, is not described.
 //
-// A folder rule answers a request only for an absolute path, which is resolved with its links
-// followed in the order that the file system follows them. A relative path or an input that names
-// more than one target leaves the request's files unresolved, so that
-// no folder rule answers it and the owner or the lead is asked. The working directory is not used:
-// the program may change it while the request waits.
-func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
+// A folder rule answers a request for an absolute path, which is resolved with its links followed
+// in the order that the file system follows them. A relative path is resolved against the working
+// folder that the hook reports with the request, with its links followed in the same order, and it
+// names a file only when the result lies inside the agent's folder, which is folder, with its links
+// resolved (the owner's decision of 2026-12-06). A relative path without a reported working folder,
+// a relative path that leaves the agent's folder or whose resolution is uncertain, and an input that names more than one target leave the request's files unresolved, so that no folder
+// rule answers it and the owner or the lead is asked.
+func nativePermission(hook nativePermissionInput, folder string) (*acpPermission, bool) {
 	name := hook.Tool
 	if name == "" || len(name) > nativeToolNameLimit {
 		return nil, false
@@ -1058,7 +1061,7 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 	case len(named) > 1:
 		in.filesCut = true
 	case len(named) == 1:
-		if path, ok := nativeAbsolutePath(named[0]); ok {
+		if path, ok := nativeRequestPath(named[0], hook.Cwd, folder); ok {
 			in.files = append(in.files, path)
 		} else {
 			in.filesCut = true
@@ -1092,6 +1095,74 @@ func nativePermission(hook nativePermissionInput) (*acpPermission, bool) {
 		p.title = name + " " + in.files[0]
 	}
 	return p, true
+}
+
+// nativeAgentFolder returns the path of the agent's folder, or nothing without one.
+func nativeAgentFolder(dir *os.File) string {
+	if dir == nil {
+		return ""
+	}
+	return dir.Name()
+}
+
+// nativeRequestPath returns the absolute path of a request's target. A relative path is put after
+// the reported working folder with every component kept and resolved to the place where the file
+// system puts it, and it is kept only when that place lies inside the agent's folder with its links
+// resolved. A working folder that the program spells through a link into the agent's folder is
+// resolved before the comparison.
+//
+// A path without a parent component resolves through the part of it that exists, as the shared
+// resolver of request paths does. In a path with a parent component, every directory before the
+// last component must exist and is resolved in the order that the file system follows it, and the
+// last component may name a file that does not exist yet. A missing directory before a parent
+// component, a link whose target is missing and an agent's folder that cannot be resolved leave
+// the path unresolved, so the request stays a card.
+func nativeRequestPath(path, cwd, folder string) (string, bool) {
+	if filepath.IsAbs(path) {
+		return nativeAbsolutePath(path)
+	}
+	if !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) || strings.ContainsRune(path, 0) || !filepath.IsAbs(folder) {
+		return "", false
+	}
+	joined := strings.TrimRight(cwd, string(filepath.Separator)) + string(filepath.Separator) + path
+	physical, ok := nativePhysicalPath(joined)
+	if !ok {
+		return "", false
+	}
+	root, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, physical)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	return physical, true
+}
+
+// nativePhysicalPath resolves an absolute path, which may hold parent components, to the place
+// where the file system puts it. See nativeRequestPath.
+func nativePhysicalPath(path string) (string, bool) {
+	if !slices.Contains(strings.Split(path, string(filepath.Separator)), "..") {
+		return resolveRequestPath("", path)
+	}
+	dir, last := filepath.Split(path)
+	if last == "" || last == "." || last == ".." {
+		resolved, err := filepath.EvalSymlinks(path)
+		return resolved, err == nil
+	}
+	parent, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", false
+	}
+	target := filepath.Join(parent, last)
+	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
+		return target, true
+	} else if err != nil {
+		return "", false
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	return resolved, err == nil
 }
 
 // nativeAbsolutePath returns an absolute path for the shared resolver of request paths, which

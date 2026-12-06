@@ -343,7 +343,7 @@ WHERE id = $1 RETURNING last_item_number, thread_revision`, f.agentID).Scan(&num
 		if err != nil {
 			return err
 		}
-		return insertUserItem(ctx, tx, f.agentID, number, revision, "A later prompt")
+		return insertUserItem(ctx, tx, f.agentID, number, revision, "A later prompt", nil)
 	})
 	requireRecordsWrite(t, err, "The fixture could not open the later turn.")
 	return number
