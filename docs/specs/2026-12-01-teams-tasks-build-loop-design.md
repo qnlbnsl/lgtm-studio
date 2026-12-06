@@ -2,6 +2,7 @@
 
 This document is a design.
 It was written on 2026-12-01 against the code at commit `5cf792ad`, and it was not reviewed.
+The owner decided on 2026-12-06 (issue 1635) that work is sized low, medium or high by a task's complexity, that a task has no points and a lead has no cap of points, and that the reviewer's role holds the table of what a grade means; where this document describes points of a task or a cap, it records what was true before that decision.
 It is part 3 of stage 1 of the work after the move, as `.plans/epics/go-rewrite/epic.md` orders it in "The work after the move".
 Four other designs of stage 1 were written at the same time: full survival, permissions, usage of each account, and repositories in full.
 
