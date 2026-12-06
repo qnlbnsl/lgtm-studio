@@ -117,12 +117,16 @@ message TestRun {
 // TestRunFailure is the fixed reason of an errored run.
 enum TestRunFailure {
   TEST_RUN_FAILURE_UNSPECIFIED = 0;
+  // The value 1 named a folder without its attachment mark, which the owner removed on 2026-12-06
+  // (issue 2033).
+  reserved 1;
+  reserved "TEST_RUN_FAILURE_FOLDER_CHANGED";
   // The attached folder of the source is gone (issue 2033).
-  TEST_RUN_FAILURE_FOLDER_GONE = 1;
+  TEST_RUN_FAILURE_FOLDER_GONE = 2;
   // The folder at the saved path of the source is not a Git repository (issue 2033).
-  TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY = 2;
+  TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY = 3;
   // The folder at the saved path of the source holds another repository (issue 2033).
-  TEST_RUN_FAILURE_OTHER_REPOSITORY = 3;
+  TEST_RUN_FAILURE_OTHER_REPOSITORY = 4;
 }
 
 // TestScope is which tests a run runs. It mirrors the link's values.

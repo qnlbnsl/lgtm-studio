@@ -31,6 +31,13 @@ func TestOpenMatchesItsDescription(t *testing.T) {
 	matchDescription(t, "testdata/golden/open.txt")
 }
 
+// TestStageTwoMatchesItsDescription compares the description of stage 2 with the generated
+// descriptors, so that a removed or changed name of the link cannot stay in it (review of issue
+// 2033).
+func TestStageTwoMatchesItsDescription(t *testing.T) {
+	matchDescription(t, "testdata/golden/link-stage-2.txt")
+}
+
 // headerLine matches the first line of a block of a description file.
 var headerLine = regexp.MustCompile(`^(rpc|message|enum) (\S+)`)
 

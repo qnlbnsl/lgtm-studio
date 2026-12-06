@@ -1066,8 +1066,10 @@ func validTestToolName(name string) bool {
 	return true
 }
 
+// validTestFault allows the faults of the contract. The value 8 is reserved (issue 2033).
 func validTestFault(fault linkv1.TestJobFault) bool {
-	return fault >= linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED && fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY
+	return fault >= linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED && fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY &&
+		fault != linkv1.TestJobFault(8)
 }
 
 func validTestOutput(output *string) bool {

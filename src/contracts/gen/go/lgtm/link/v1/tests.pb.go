@@ -180,11 +180,11 @@ const (
 	// No more specific fault applies.
 	TestJobFault_TEST_JOB_FAULT_OTHER TestJobFault = 7
 	// The attached folder at the saved path is gone, so no source is packed from it (issue 2033).
-	TestJobFault_TEST_JOB_FAULT_FOLDER_GONE TestJobFault = 8
+	TestJobFault_TEST_JOB_FAULT_FOLDER_GONE TestJobFault = 9
 	// The folder at the saved path is not a Git repository (issue 2033).
-	TestJobFault_TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY TestJobFault = 9
+	TestJobFault_TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY TestJobFault = 10
 	// The folder at the saved path holds another repository (issue 2033).
-	TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY TestJobFault = 10
+	TestJobFault_TEST_JOB_FAULT_OTHER_REPOSITORY TestJobFault = 11
 )
 
 // Enum value maps for TestJobFault.
@@ -198,9 +198,9 @@ var (
 		5:  "TEST_JOB_FAULT_STOPPED",
 		6:  "TEST_JOB_FAULT_INTERRUPTED",
 		7:  "TEST_JOB_FAULT_OTHER",
-		8:  "TEST_JOB_FAULT_FOLDER_GONE",
-		9:  "TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY",
-		10: "TEST_JOB_FAULT_OTHER_REPOSITORY",
+		9:  "TEST_JOB_FAULT_FOLDER_GONE",
+		10: "TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY",
+		11: "TEST_JOB_FAULT_OTHER_REPOSITORY",
 	}
 	TestJobFault_value = map[string]int32{
 		"TEST_JOB_FAULT_UNSPECIFIED":          0,
@@ -211,9 +211,9 @@ var (
 		"TEST_JOB_FAULT_STOPPED":              5,
 		"TEST_JOB_FAULT_INTERRUPTED":          6,
 		"TEST_JOB_FAULT_OTHER":                7,
-		"TEST_JOB_FAULT_FOLDER_GONE":          8,
-		"TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY": 9,
-		"TEST_JOB_FAULT_OTHER_REPOSITORY":     10,
+		"TEST_JOB_FAULT_FOLDER_GONE":          9,
+		"TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY": 10,
+		"TEST_JOB_FAULT_OTHER_REPOSITORY":     11,
 	}
 )
 
@@ -2074,7 +2074,7 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\"TEST_ITEM_OUTCOME_STOPPED_AT_LIMIT\x10\x04\x12\x1d\n" +
 	"\x19TEST_ITEM_OUTCOME_MISSING\x10\x05\x12)\n" +
 	"%TEST_ITEM_OUTCOME_FAILS_BESIDE_OTHERS\x10\x06\x12 \n" +
-	"\x1cTEST_ITEM_OUTCOME_MEMORY_CAP\x10\a*\x84\x03\n" +
+	"\x1cTEST_ITEM_OUTCOME_MEMORY_CAP\x10\a*\xa9\x03\n" +
 	"\fTestJobFault\x12\x1e\n" +
 	"\x1aTEST_JOB_FAULT_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dTEST_JOB_FAULT_PREPARE_FAILED\x10\x01\x12%\n" +
@@ -2084,10 +2084,10 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\x16TEST_JOB_FAULT_STOPPED\x10\x05\x12\x1e\n" +
 	"\x1aTEST_JOB_FAULT_INTERRUPTED\x10\x06\x12\x18\n" +
 	"\x14TEST_JOB_FAULT_OTHER\x10\a\x12\x1e\n" +
-	"\x1aTEST_JOB_FAULT_FOLDER_GONE\x10\b\x12'\n" +
-	"#TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY\x10\t\x12#\n" +
-	"\x1fTEST_JOB_FAULT_OTHER_REPOSITORY\x10\n" +
-	"BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
+	"\x1aTEST_JOB_FAULT_FOLDER_GONE\x10\t\x12'\n" +
+	"#TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY\x10\n" +
+	"\x12#\n" +
+	"\x1fTEST_JOB_FAULT_OTHER_REPOSITORY\x10\v\"\x04\b\b\x10\b*\x1dTEST_JOB_FAULT_FOLDER_CHANGEDBIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
 
 var (
 	file_lgtm_link_v1_tests_proto_rawDescOnce sync.Once

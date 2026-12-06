@@ -1234,23 +1234,23 @@ export enum TestRunFailure {
   /**
    * The attached folder of the source is gone (issue 2033).
    *
-   * @generated from enum value: TEST_RUN_FAILURE_FOLDER_GONE = 1;
+   * @generated from enum value: TEST_RUN_FAILURE_FOLDER_GONE = 2;
    */
-  FOLDER_GONE = 1,
+  FOLDER_GONE = 2,
 
   /**
    * The folder at the saved path of the source is not a Git repository (issue 2033).
    *
-   * @generated from enum value: TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY = 2;
+   * @generated from enum value: TEST_RUN_FAILURE_NOT_A_GIT_REPOSITORY = 3;
    */
-  NOT_A_GIT_REPOSITORY = 2,
+  NOT_A_GIT_REPOSITORY = 3,
 
   /**
    * The folder at the saved path of the source holds another repository (issue 2033).
    *
-   * @generated from enum value: TEST_RUN_FAILURE_OTHER_REPOSITORY = 3;
+   * @generated from enum value: TEST_RUN_FAILURE_OTHER_REPOSITORY = 4;
    */
-  OTHER_REPOSITORY = 3,
+  OTHER_REPOSITORY = 4,
 }
 
 /**

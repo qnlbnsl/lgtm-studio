@@ -339,10 +339,14 @@ enum TestJobFault {
   TEST_JOB_FAULT_INTERRUPTED = 6;
   // No more specific fault applies.
   TEST_JOB_FAULT_OTHER = 7;
+  // The value 8 refused a folder by its attachment mark, which the owner removed on 2026-12-06
+  // (issue 2033).
+  reserved 8;
+  reserved "TEST_JOB_FAULT_FOLDER_CHANGED";
   // The attached folder at the saved path is gone, so no source is packed from it (issue 2033).
-  TEST_JOB_FAULT_FOLDER_GONE = 8;
+  TEST_JOB_FAULT_FOLDER_GONE = 9;
   // The folder at the saved path is not a Git repository (issue 2033).
-  TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY = 9;
+  TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY = 10;
   // The folder at the saved path holds another repository (issue 2033).
-  TEST_JOB_FAULT_OTHER_REPOSITORY = 10;
+  TEST_JOB_FAULT_OTHER_REPOSITORY = 11;
 }

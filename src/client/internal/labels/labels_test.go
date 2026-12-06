@@ -154,7 +154,8 @@ func TestApplyRefusesInvalidLabels(t *testing.T) {
 // TestCommandNamesItsCheckout checks the command FileLabels: it names the folder's path on the
 // machine, because the client knows no folder identifiers, and the attached folder there (issue
 // 1718). The client writes info/exclude only into that folder. A command without a target, or for
-// a folder with another mark, keeps nothing and writes nothing.
+// a folder that holds another repository than the target's roots (issue 2033), keeps nothing and
+// writes nothing.
 func TestCommandNamesItsCheckout(t *testing.T) {
 	ctx := context.Background()
 	store := labels.Open(t.TempDir())

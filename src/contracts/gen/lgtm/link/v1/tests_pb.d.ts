@@ -1099,23 +1099,23 @@ export enum TestJobFault {
   /**
    * The attached folder at the saved path is gone, so no source is packed from it (issue 2033).
    *
-   * @generated from enum value: TEST_JOB_FAULT_FOLDER_GONE = 8;
+   * @generated from enum value: TEST_JOB_FAULT_FOLDER_GONE = 9;
    */
-  FOLDER_GONE = 8,
+  FOLDER_GONE = 9,
 
   /**
    * The folder at the saved path is not a Git repository (issue 2033).
    *
-   * @generated from enum value: TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY = 9;
+   * @generated from enum value: TEST_JOB_FAULT_NOT_A_GIT_REPOSITORY = 10;
    */
-  NOT_A_GIT_REPOSITORY = 9,
+  NOT_A_GIT_REPOSITORY = 10,
 
   /**
    * The folder at the saved path holds another repository (issue 2033).
    *
-   * @generated from enum value: TEST_JOB_FAULT_OTHER_REPOSITORY = 10;
+   * @generated from enum value: TEST_JOB_FAULT_OTHER_REPOSITORY = 11;
    */
-  OTHER_REPOSITORY = 10,
+  OTHER_REPOSITORY = 11,
 }
 
 /**
