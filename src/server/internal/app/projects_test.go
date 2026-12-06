@@ -279,10 +279,12 @@ func beginProjectRPC[T any](t *testing.T, call func() (*connect.Response[T], err
 }
 
 func projectFacts(path, name, remote string) *linkv1.FolderFacts {
-	branch, commit := "work", "fixture-first-commit"
+	// A report names a first commit exactly when it names its root commits, and the first commit is
+	// the least root, under the rule of identity of issue 2033.
+	branch, commit := "work", "f1e2d3c4b5a69788f1e2d3c4b5a69788f1e2d3c4"
 	return &linkv1.FolderFacts{
 		ResolvedPath: path, Name: name, MainBranch: "main", CheckedOutBranch: &branch,
-		Remote: &remote, FirstCommit: &commit,
+		Remote: &remote, FirstCommit: &commit, RootCommits: []string{commit},
 	}
 }
 
@@ -674,8 +676,12 @@ func testProjectAppFolderRefusals(t *testing.T) {
 	result := f.add(t, p, m.ID, typed, "owned-elsewhere", &otherID, facts)
 	requireProjectStatus(t, result.err, connect.CodeAlreadyExists, "The folder is already saved for another repository.")
 	addedID := added.GetRepository().GetId()
-	result = f.add(t, p, m.ID, "~/mismatch", "mismatch", &addedID,
-		projectFacts("/mismatch/checkout", "checkout", otherFacts.GetRemote()))
+	// A new path belongs to the chosen repository when their roots share one, and the remote is not
+	// compared (issue 2033), so the mismatch is a history with another root.
+	mismatch := projectFacts("/mismatch/checkout", "checkout", otherFacts.GetRemote())
+	otherRoot := "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+	mismatch.FirstCommit, mismatch.RootCommits = &otherRoot, []string{otherRoot}
+	result = f.add(t, p, m.ID, "~/mismatch", "mismatch", &addedID, mismatch)
 	requireProjectStatus(t, result.err, connect.CodeFailedPrecondition, "The folder does not belong to the selected repository.")
 
 	// Let the server's wait end while the dispatched operation remains open.

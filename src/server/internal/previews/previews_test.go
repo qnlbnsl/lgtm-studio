@@ -87,7 +87,7 @@ func newFixture(t *testing.T, parts ...store.Migrations) *fixture {
 CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text NOT NULL DEFAULT '');
 CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
-    resolved_path text NOT NULL, first_commit text);
+    resolved_path text NOT NULL, first_commit text, root_commits text[] NOT NULL DEFAULT '{}');
 CREATE TABLE projects (id text PRIMARY KEY, lead_agent_id text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, machine_id text NOT NULL, branch text, worktree_path text);
 INSERT INTO repositories VALUES ('r1', 'main');
