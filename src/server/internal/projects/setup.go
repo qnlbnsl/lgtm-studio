@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 // The states of a stored set-up.
@@ -127,6 +128,20 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 	if !projectHarness(msg.Harness) {
 		return nil, errProjectHarnessUnsupported
 	}
+	permission := msg.GetPermissionLevel()
+	if msg.PermissionLevel == nil {
+		permission = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+	}
+	// The level of the repository agent is checked before the clone is queued, so that a clone
+	// never waits for an agent that its harness refuses (issue 272, review M3).
+	if s.agents == nil {
+		return nil, errProjectStartNotReady
+	}
+	if offered, err := s.agents.OfferedLevels(ctx, tx, machine.ID, msg.Harness); err != nil {
+		return nil, err
+	} else if !offered.Offers(permission) {
+		return nil, selection.ErrLevelNotOffered
+	}
 	parsed, ok := parseTrackedLink(*cloneLink)
 	if !ok {
 		return nil, errRepositoryRootUnusable
@@ -148,10 +163,6 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machine.ID, command, folderCommandTTL)
 	if err != nil {
 		return nil, err
-	}
-	permission := msg.GetPermissionLevel()
-	if msg.PermissionLevel == nil {
-		permission = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
 	}
 	// A new set-up replaces the row of a failed one.
 	if _, err := tx.Exec(ctx, "DELETE FROM repository_setups WHERE repository_id = $1", msg.RepositoryId); err != nil {
@@ -227,7 +238,7 @@ func recordRepository(ctx context.Context, tx *store.Tx, repositoryID string) er
 var setupAgentRefusals = []error{
 	errProjectStartNotReady, errProjectFolderUnusable, errProjectFolderHeld, errProjectAgentLimit,
 	errProjectHarnessUnsupported, errProjectRepositoryHasAgent, ErrLeadChoiceUnavailable,
-	errFolderMachineUnavailable, errProjectRepositoryMissing,
+	errFolderMachineUnavailable, errProjectRepositoryMissing, selection.ErrLevelNotOffered,
 }
 
 // startSetupAgent starts the repository agent of a set-up on its new folder, in the write of the

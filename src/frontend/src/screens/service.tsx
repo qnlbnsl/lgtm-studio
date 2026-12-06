@@ -1436,7 +1436,7 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
         </select>)}
         {field('rs-level', tx('repositories.page.permission'), <select id="rs-level" class="select" value={String(pick.permissionLevel)} disabled={busy}
           onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
-          {permissionModesOf(harness).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
+          {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
         </select>)}
       </div>
       {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
@@ -4012,7 +4012,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
           {interactive ? lead?.permission : <span class="col" style="gap:4px">
             <select id="ps-lead-level" class="select" value={value} disabled={!lead || pending} onChange={(e) => { const mode = e.currentTarget.value; e.currentTarget.value = value; void change(mode); }}>
               {!value && <option value="" disabled />}
-              {permissionModesOf(harness).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
+              {permissionModesOf(menus?.levels).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
             </select>
             {requested && requested !== lead?.permission && <span class="muted" role="status">{tx('permissions.settings.level_requested', { level: requested })}</span>}
           </span>}

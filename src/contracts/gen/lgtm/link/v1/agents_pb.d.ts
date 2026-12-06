@@ -1269,6 +1269,16 @@ export declare type HarnessDescription = Message<"lgtm.link.v1.HarnessDescriptio
    * @generated from field: optional string account = 9;
    */
   account?: string | undefined;
+
+  /**
+   * The permission levels that the harness offers, in ascending order, from the client's profile
+   * of the harness. A level that the harness has no mode for is left out (issue 272, decision of
+   * 2026-12-05). The server refuses a start or a change at a level that the latest description
+   * leaves out. The base of the size limit includes this list.
+   *
+   * @generated from field: repeated lgtm.link.v1.PermissionLevel levels = 10;
+   */
+  levels: PermissionLevel[];
 };
 
 /**

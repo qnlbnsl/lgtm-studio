@@ -75,7 +75,7 @@ function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
         <dd>{a.model} · {a.effort}</dd>
         <dt>{tx('chat.aside.permission')}</dt>
         <dd>
-          <Menu class="pick" label={tx('chat.aside.permission_mode')} trigger={<><span>{a.permission}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('chat.aside.narrowest_to_widest') }, ...permissionModesOf(a.harness).map((m) => ({ label: m, checked: m === a.permission, onSelect: () => act.setAgentConfig(a.id, { permission: m }) }))]} />
+          <Menu class="pick" label={tx('chat.aside.permission_mode')} trigger={<><span>{a.permission}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('chat.aside.narrowest_to_widest') }, ...permissionModesOf(HARNESSES[a.harness]?.levels).map((m) => ({ label: m, checked: m === a.permission, onSelect: () => act.setAgentConfig(a.id, { permission: m }) }))]} />
         </dd>
         <dt>{tx('chat.aside.machine')}</dt>
         <dd>{machineOf(s, project.machine).name}</dd>
@@ -179,6 +179,7 @@ const AGENT_FAILURE: Partial<Record<AgentFailureReason, string>> = {
   [AgentFailureReason.ACCOUNT_CHANGED]: tx('usage.live.account_changed'),
   [AgentFailureReason.ISOLATION_UNAVAILABLE]: tx('mission.lead_failure.isolation_unavailable'),
   [AgentFailureReason.MEMORY_LIMIT]: tx('mission.lead_failure.memory_limit'),
+  [AgentFailureReason.LEVEL_NOT_OFFERED]: tx('mission.lead_failure.level_not_offered'),
   ...survivalFailureText,
 };
 export function agentFailure(record: AgentRecord): string {

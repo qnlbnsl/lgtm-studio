@@ -345,7 +345,9 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	}
 	// A worker starts only at a level that its harness offers. The start is refused rather than
 	// moved to another level, so it never runs with more permission than was asked (issue 272).
-	if !selection.OffersLevel(launch.Harness, permission) {
+	if offered, err := selection.OfferedLevels(ctx, tx, machineID, launch.Harness); err != nil {
+		return StartedWorker{}, err
+	} else if !offered.Offers(permission) {
 		return StartedWorker{}, errWorkerLevelNotOffered
 	}
 	modelID, effortID := optionalChoice(launch.Model), optionalChoice(launch.Effort)

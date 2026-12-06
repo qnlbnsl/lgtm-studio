@@ -374,7 +374,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     </select>)}
     {field(prefix + '-level', t('repositories.page.permission'), <select id={prefix + '-level'} class="select" value={String(pick.permissionLevel)}
       onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
-      {permissionModesOf(harness).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
+      {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
     </select>)}
     {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
     <span class="row"><button type="submit" class="btn primary" disabled={!ready || phase !== 'idle'} aria-busy={phase !== 'idle'}>

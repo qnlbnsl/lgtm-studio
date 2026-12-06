@@ -201,6 +201,14 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if mode == modeInteractive && harnesssettings.Support(lead.harness, machine.Harnesses) != webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE {
 		return 0, harnesssettings.ErrInteractiveUnavailable
 	}
+	// A resume starts only at a level that the harness offers, for the owner's Resume and the
+	// automatic one alike, so no start is created for a level that the client would refuse
+	// (issue 272, review M6).
+	if offered, err := selection.OfferedLevels(ctx, tx, machineID, lead.harness); err != nil {
+		return 0, err
+	} else if !offered.Offers(lead.permission) {
+		return 0, selection.ErrLevelNotOffered
+	}
 	var terminalID *string
 	if mode == modeInteractive {
 		id, err := store.NewID()
@@ -620,7 +628,7 @@ ORDER BY role <> 'lead', id`, machineID)
 			if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT automatic_resume"); err != nil {
 				return err
 			}
-			if err := s.refuseAutomaticResume(ctx, tx, agent.ID); err != nil {
+			if err := s.refuseAutomaticResume(ctx, tx, agent.ID, err); err != nil {
 				return err
 			}
 		default:
@@ -636,7 +644,7 @@ func automaticResumeRefused(err error) bool {
 	for _, refusal := range []error{
 		errResumeAgentLive, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
-		harnesssettings.ErrInteractiveUnavailable,
+		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,
 	} {
 		if errors.Is(err, refusal) {
 			return true
@@ -647,13 +655,20 @@ func automaticResumeRefused(err error) bool {
 
 // refuseAutomaticResume clears the mark of an agent whose automatic resume was refused. The agent
 // stays failed with its loss marked, so the bell names it. Its waiting messages are marked as not
-// delivered, and its lead hears of its end, as in sprint 9.
-func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agentID string) error {
+// delivered, and its lead hears of its end, as in sprint 9. A resume refused for a level that the
+// harness does not offer stores that as the agent's failure reason, so the owner sees the fixed
+// refusal (issue 272, review M6).
+func (s *Service) refuseAutomaticResume(ctx context.Context, tx *store.Tx, agentID string, refusal error) error {
 	var reason string
 	var lastTurn int64
+	var levelReason *string
+	if errors.Is(refusal, selection.ErrLevelNotOffered) {
+		levelReason = new("level_not_offered")
+	}
 	err := tx.QueryRow(ctx, `
-UPDATE agents SET resume_mark = NULL WHERE id = $1 AND resume_mark IS NOT NULL
-RETURNING failure_reason, last_turn`, agentID).Scan(&reason, &lastTurn)
+UPDATE agents SET resume_mark = NULL, failure_reason = coalesce($2, failure_reason)
+WHERE id = $1 AND resume_mark IS NOT NULL
+RETURNING failure_reason, last_turn`, agentID, levelReason).Scan(&reason, &lastTurn)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -708,7 +723,8 @@ func resumeWriteError(err error) error {
 	switch {
 	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive),
 		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),
-		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived):
+		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived),
+		errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errResumeNotReady):
 		return connect.NewError(connect.CodeUnavailable, err)

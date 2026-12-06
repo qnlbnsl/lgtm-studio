@@ -229,6 +229,10 @@ func harnessChoiceResult(harness string, report *linkv1.HarnessDescribed) *webv1
 			Modes:               translateHarnessOptions(description.GetModes()),
 			DefaultModelEfforts: translateHarnessOptions(description.GetDefaultModelEfforts()),
 		}
+		// The levels come from the client's profile of the harness (issue 272).
+		for _, level := range description.GetLevels() {
+			translated.Levels = append(translated.Levels, webv1.PermissionLevel(level))
+		}
 		if translated.GetSignedIn() && !supportsLeadSelection(harness, translated, "", "") {
 			return harnessChoiceFailure(webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER)
 		}

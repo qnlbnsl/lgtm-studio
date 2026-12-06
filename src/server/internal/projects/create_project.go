@@ -70,6 +70,9 @@ type AgentLifecycle interface {
 	// StopProjectAgents stops every living agent of the project as the owner's Stop does. It
 	// locks the machines of the agents, so the caller holds no repository lock yet.
 	StopProjectAgents(ctx context.Context, tx *store.Tx, projectID string) error
+	// OfferedLevels returns the permission levels that the harness offers on the machine, from its
+	// latest description, or nil when no description is known (issue 272).
+	OfferedLevels(ctx context.Context, tx *store.Tx, machineID, harness string) (selection.Levels, error)
 }
 
 // ErrLeadChoiceUnavailable reports that the requested harness choice is unavailable.
@@ -320,7 +323,10 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	}
 	// A lead starts only at a level that its harness offers, also when the level is the settings'
 	// lead level. The start is refused rather than moved to another level (issue 272).
-	if !selection.OffersLevel(msg.Harness, permission) {
+	// The harness's description on the machine names its levels.
+	if offered, err := s.agents.OfferedLevels(ctx, tx, machine.ID, msg.Harness); err != nil {
+		return nil, err
+	} else if !offered.Offers(permission) {
 		return nil, selection.ErrLevelNotOffered
 	}
 	// A machine whose last reported probe of its sandbox is absent or not "Works" runs no agent.

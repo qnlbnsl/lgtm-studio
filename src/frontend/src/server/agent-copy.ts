@@ -127,11 +127,16 @@ const agentRefusals: Partial<Record<Code, readonly string[]>> = {
   ],
 };
 
+/** The server's sentence for a permission level that the harness does not offer. */
+const levelNotOffered = 'This harness does not offer that permission level.';
+
 /** Shows only a contract sentence under its own code, or the existing generic feedback. */
 export function agentActionFailure(error: unknown): string {
   if (error instanceof ConnectError) {
     const { code, rawMessage } = error;
     if (agentRefusals[code]?.includes(rawMessage)) return rawMessage;
+    // A start or a change at a level that the harness does not offer (issue 272).
+    if (code === Code.FailedPrecondition && rawMessage === levelNotOffered) return t('server.agent_copy.level_not_offered');
     if (code === Code.FailedPrecondition && rawMessage.startsWith('Isolation unavailable on ')) return rawMessage;
     if (code === Code.DeadlineExceeded || code === Code.Unavailable || (code === Code.Unknown && error.cause instanceof TypeError)) {
       return noAnswer;

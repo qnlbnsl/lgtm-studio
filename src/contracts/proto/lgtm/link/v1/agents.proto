@@ -638,6 +638,11 @@ message HarnessDescription {
   // The account that the harness signed in with, as the harness names it, at most 256 bytes.
   // Absent when the harness names none. Stage 2, part 6.
   optional string account = 9;
+  // The permission levels that the harness offers, in ascending order, from the client's profile
+  // of the harness. A level that the harness has no mode for is left out (issue 272, decision of
+  // 2026-12-05). The server refuses a start or a change at a level that the latest description
+  // leaves out. The base of the size limit includes this list.
+  repeated PermissionLevel levels = 10;
 }
 
 // HarnessOption is one permission mode or effort choice.

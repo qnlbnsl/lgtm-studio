@@ -77,7 +77,7 @@ const SAMPLE_DECLARATIONS = [
  */
 const PROTOCOL = [
   { file: 'live/terminal.tsx', names: ['OUTPUT_ELSEWHERE'] },
-  { file: 'server/agent-copy.ts', names: ['agentRefusals', 'notTaken'] },
+  { file: 'server/agent-copy.ts', names: ['agentRefusals', 'notTaken', 'levelNotOffered'] },
   { file: 'server/attachments.ts', names: ['attachmentRefusals'] },
   { file: 'server/checkouts.ts', names: ['SENTENCES'] },
   { file: 'server/folders.ts', names: ['folderRefusals', 'folderWait'] },

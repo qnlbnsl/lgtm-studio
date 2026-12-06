@@ -64,7 +64,7 @@ export const HARNESS_ORDER: readonly string[] = ['claude', 'codex', 'antigravity
 function createHarnessCatalog(): Record<string, Harness> {
   return {
     claude: { name: 'Claude Code', models: ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'], efforts: ['Low', 'Medium', 'High', 'Max'], noEffort: ['Haiku 5.5'], runMode: 'ACP' },
-    codex: { name: 'Codex', models: ['GPT-6.1 Sol', 'GPT-6 Luna'], efforts: ['Low', 'Medium', 'High'], noEffort: [], runMode: 'ACP' },
+    codex: { name: 'Codex', models: ['GPT-6.1 Sol', 'GPT-6 Luna'], efforts: ['Low', 'Medium', 'High'], noEffort: [], runMode: 'ACP', levels: [1, 3, 4, 5] },
     antigravity: { name: 'Antigravity CLI', models: ['Gemini 4 Hydrogen'], efforts: ['Low', 'Medium', 'High', 'Extra high'], noEffort: [], runMode: 'ACP' },
     cursor: { name: 'Cursor', models: [], efforts: [], noEffort: [], runMode: 'ACP' },
   };
@@ -75,9 +75,13 @@ export let HARNESSES = createHarnessCatalog();
 export function selectHarnessCatalog(state: State): void { HARNESSES = state.harnessCatalog; }
 export const PERMISSION_MODES = ['Read only', 'Ask before every change', 'Edit files without asking', 'Automatic review', 'Full access'];
 
-/** The levels that a harness offers, in the order of PERMISSION_MODES. Codex has no setting that asks before every change, so it does not offer that level (issue 272, decision of 2026-12-05); the server refuses it with the same rule. */
-export function permissionModesOf(harness: string | undefined): string[] {
-  return harness === 'codex' ? PERMISSION_MODES.filter((mode) => mode !== 'Ask before every change') : PERMISSION_MODES;
+/**
+ * The names of the levels that a harness's description offers, in the order of PERMISSION_MODES. The client's profile of
+ * the harness is their one source, which the description carries (issue 272). Without a description every level shows,
+ * and the server or the client refuses a level that the harness does not offer.
+ */
+export function permissionModesOf(levels: readonly number[] | undefined): string[] {
+  return levels?.length ? PERMISSION_MODES.filter((_, index) => levels.includes(index + 1)) : PERMISSION_MODES;
 }
 
 // ---- seed ------------------------------------------------------------------

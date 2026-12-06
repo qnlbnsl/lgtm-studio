@@ -136,6 +136,12 @@ func (s *Service) SetAgentLevel(ctx context.Context, req *connect.Request[webv1.
 	return connect.NewResponse(response), nil
 }
 
+// OfferedLevels returns the permission levels that the harness offers on the machine, from its
+// latest description, or nil when no description is known (issue 272).
+func (s *Service) OfferedLevels(ctx context.Context, tx *store.Tx, machineID, harness string) (selection.Levels, error) {
+	return selection.OfferedLevels(ctx, tx, machineID, harness)
+}
+
 // levelWriteError maps an error of the write of SetAgentLevel to the response's code and sentence.
 func levelWriteError(err error) error {
 	if errors.Is(err, errLevelAboveLead) {
@@ -168,7 +174,9 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 	if err != nil {
 		return err
 	}
-	if !selection.OffersLevel(agent.harness, level) {
+	if offered, err := selection.OfferedLevels(ctx, tx, machineID, agent.harness); err != nil {
+		return err
+	} else if !offered.Offers(level) {
 		return selection.ErrLevelNotOffered
 	}
 	if leadID != nil {
@@ -201,31 +209,43 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 	return s.lowerWorkers(ctx, tx, machineID, agentID, level)
 }
 
-// lowerWorkers lowers every agent below the lead, the workers of its team leads included, whose
-// level, or the level that waits for it, is above the lead's new level. A living worker gets
-// SetLevel, and a final worker stores the level for its next start. A worker whose harness does not
-// offer the lead's level gets the next lower level that it offers (issue 272). Workers run on their
-// lead's machine.
+// lowerWorkers lowers the agents below the lead so that none is above its own lead, on every
+// level of a team. Each agent's ceiling is the level of its immediate lead after the lowering,
+// adjusted down to a level that the agent's own harness offers: a Codex team lead lowered to
+// "Ask before every change" goes to Read only, and so do its workers, whatever their harness
+// (issue 272, review M2). An agent at a level that its harness does not offer is lowered to one
+// that it offers. A living worker gets SetLevel, and a final worker stores the level for its next
+// start. Workers run on their lead's machine.
 func (s *Service) lowerWorkers(ctx context.Context, tx *store.Tx, machineID, leadID string, level webv1.PermissionLevel) error {
-	rows, err := tx.Query(ctx, `
-WITH RECURSIVE below (id) AS (
-    SELECT id FROM agents WHERE started_by_agent_id = $1 AND role <> 'lead'
-    UNION
-    SELECT a.id FROM agents AS a JOIN below AS b ON a.started_by_agent_id = b.id WHERE a.role <> 'lead'
-)
-SELECT `+levelAgentColumns+` FROM agents
-WHERE id IN (SELECT id FROM below) AND coalesce(requested_level, permission_level) > $2
-ORDER BY id FOR UPDATE`, leadID, int32(level))
-	if err != nil {
-		return err
+	type parent struct {
+		id      string
+		ceiling webv1.PermissionLevel
 	}
-	workers, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (levelAgent, error) { return scanLevelAgent(row) })
-	if err != nil {
-		return err
-	}
-	for _, worker := range workers {
-		if err := s.changeLevel(ctx, tx, machineID, worker, selection.OfferedLevelAtMost(worker.harness, level)); err != nil {
+	offered := map[string]selection.Levels{}
+	for queue := []parent{{leadID, level}}; len(queue) > 0; queue = queue[1:] {
+		rows, err := tx.Query(ctx, `
+SELECT `+levelAgentColumns+` FROM agents WHERE started_by_agent_id = $1 AND role <> 'lead' ORDER BY id FOR UPDATE`,
+			queue[0].id)
+		if err != nil {
 			return err
+		}
+		workers, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (levelAgent, error) { return scanLevelAgent(row) })
+		if err != nil {
+			return err
+		}
+		for _, worker := range workers {
+			levels, known := offered[worker.harness]
+			if !known {
+				if levels, err = selection.OfferedLevels(ctx, tx, machineID, worker.harness); err != nil {
+					return err
+				}
+				offered[worker.harness] = levels
+			}
+			lowered := levels.AtMost(min(worker.target(), queue[0].ceiling))
+			if err := s.changeLevel(ctx, tx, machineID, worker, lowered); err != nil {
+				return err
+			}
+			queue = append(queue, parent{worker.id, lowered})
 		}
 	}
 	return nil

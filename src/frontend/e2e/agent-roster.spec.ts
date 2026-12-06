@@ -87,6 +87,12 @@ async function peer(pageOrigin: string) {
             { id: 'quick', label: 'Quick', efforts: [{ id: 'low', label: 'Low' }] },
             { id: 'careful', label: 'Careful', efforts: [{ id: 'high', label: 'High' }] },
           ] } },
+        }, {
+          // The levels come from the client's profile of Codex, which offers no "Ask before every change" (issue 272).
+          id: 'roster-codex-choices', clientId: workerMachine.id, harness: 'codex',
+          result: { case: 'description', value: { signedIn: true, levels: [
+            PermissionLevel.READ_ONLY, PermissionLevel.EDIT_WITHOUT_ASKING, PermissionLevel.AUTOMATIC_REVIEW, PermissionLevel.FULL_ACCESS,
+          ] } },
         }] } } };
         await untilAborted(signal);
       });
@@ -305,4 +311,9 @@ rosterTest('G4 leaves Ask before every change out of the level menu of a Codex a
   expect(codexLevels).toEqual(expect.arrayContaining(['Read only', 'Edit files without asking', 'Automatic review', 'Full access']));
   expect(codexLevels).not.toContain('Ask before every change');
   expect(await levels(worker)).toContain('Ask before every change');
+  // The levels come from the description of the harness on the agent's machine, not from the harness's name (review
+  // M5). Without a description every level shows, and the server or the client refuses one that is not offered.
+  const elsewhere = { ...codex, id: 'roster-codex-elsewhere', name: 'Codex elsewhere', clientId: siteMachine.id };
+  rig.agentSaved(elsewhere);
+  expect(await levels(elsewhere)).toContain('Ask before every change');
 });

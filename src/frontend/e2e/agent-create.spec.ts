@@ -486,6 +486,22 @@ creationTest('editing a lost project submission replaces only the project intent
   expect(peer.makeRepo.calls).toHaveLength(1);
 });
 
+// A lead whose harness does not offer the level, also the settings' default level, is refused with its own sentence,
+// which the page takes from the text catalog (issue 272, review M8).
+creationTest('a project whose lead level the harness does not offer shows the refusal\'s sentence', async ({ page, rig }) => {
+  await visit(page, rig);
+  const { peer } = rig;
+  await openProject(page, { newRepo: true });
+  await chooseExplicit(page);
+  await clickCreate(page);
+  const repository = await callAt(peer.makeRepo.calls, 0, 'CreateRepository before the level refusal');
+  expect(repository.reply(repositoryReply)).toBe(true);
+  const refused = await callAt(peer.makeProject.calls, 0, 'CreateProject before the level refusal');
+  expect(refused.refuse(new ConnectError('This harness does not offer that permission level.', Code.FailedPrecondition))).toBe(true);
+  await feedback(page, 'This harness does not offer that permission level.');
+  await expect(page.getByText('The server refused the request.', exact)).toHaveCount(0);
+});
+
 for (const [label, code, sentence] of [
   ['capacity', Code.ResourceExhausted, 'The machine has reached its agent limit.'],
   ['inventory', Code.Unavailable, 'The machine is checking its running agents.'],

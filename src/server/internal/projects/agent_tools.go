@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 // The Projects side of the repository agent's tools, from stage 1, part 5. The Teams part calls
@@ -197,6 +198,7 @@ func AgentProjectRefusal(err error) (linkv1.ToolRefusalKind, string, bool) {
 		{errProjectAgentLimit, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL},
 		{errProjectHarnessUnsupported, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE},
 		{ErrLeadChoiceUnavailable, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE},
+		{selection.ErrLevelNotOffered, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE},
 		{errProjectFolderUnusable, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
 		{errProjectFolderHeld, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
 		{errProjectRepositoryMissing, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},

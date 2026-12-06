@@ -101,6 +101,7 @@ enum lgtm.v1.AgentFailureReason
   23 AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE
   24 AGENT_FAILURE_REASON_MEMORY_LIMIT
   25 AGENT_FAILURE_REASON_START_REPORT_REFUSED
+  26 AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED
 message lgtm.v1.WatchThreadRequest
   1 agent_id string
 message lgtm.v1.WatchThreadResponse
@@ -201,6 +202,7 @@ message lgtm.v1.HarnessDescription
   4 default_model_efforts lgtm.v1.HarnessOption repeated
   5 models lgtm.v1.HarnessModel repeated
   6 cut bool
+  7 levels lgtm.v1.PermissionLevel repeated
 message lgtm.v1.HarnessOption
   1 id string
   2 label string

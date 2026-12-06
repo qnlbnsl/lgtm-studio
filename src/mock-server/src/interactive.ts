@@ -38,7 +38,9 @@ export function interactiveSample() {
   const choices: MessageInitShape<typeof HarnessChoiceSchema>[] = [
     { id: 'studio-claude', clientId: machine.id, harness: 'claude', interactiveSupport: InteractiveSupport.AVAILABLE, result: { case: 'description', value: description } },
     { id: 'field-claude', clientId: otherMachine.id, harness: 'claude', interactiveSupport: InteractiveSupport.MACHINE_UNSUPPORTED, result: { case: 'description', value: description } },
-    { id: 'studio-codex', clientId: machine.id, harness: 'codex', interactiveSupport: InteractiveSupport.HARNESS_UNPROVEN, result: { case: 'description', value: description } },
+    // The client's profile of Codex offers no "Ask before every change" (issue 272).
+    { id: 'studio-codex', clientId: machine.id, harness: 'codex', interactiveSupport: InteractiveSupport.HARNESS_UNPROVEN, result: { case: 'description', value: {
+      ...description, levels: [PermissionLevel.READ_ONLY, PermissionLevel.EDIT_WITHOUT_ASKING, PermissionLevel.AUTOMATIC_REVIEW, PermissionLevel.FULL_ACCESS] } } },
   ];
   const thread = [{ number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.AGENT,
     content: { case: 'text', value: 'The sample conversation is still here.' } }] as const;

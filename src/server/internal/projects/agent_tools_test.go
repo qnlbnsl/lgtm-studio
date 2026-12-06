@@ -8,6 +8,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 // agentToolsLeads stands in for the Agents part like createProjectAgentsDouble, and also stores
@@ -77,6 +78,8 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text N
 		Permission: webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING, PlanGoalID: &line,
 	}
 
+	// Codex's description offers no "Ask before every change" (issue 272, review M4).
+	f.agents.levels = map[string]selection.Levels{"codex": {1, 3, 4, 5}}
 	t.Run("Refusals", func(t *testing.T) {
 		before := f.snapshot(t)
 		for name, change := range map[string]func(*projects.AgentProjectStart) linkv1.ToolRefusalKind{
@@ -87,6 +90,10 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text N
 			"InvalidTarget": func(s *projects.AgentProjectStart) linkv1.ToolRefusalKind {
 				s.MergeTarget = new("a..b")
 				return linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_INVALID
+			},
+			"LevelNotOffered": func(s *projects.AgentProjectStart) linkv1.ToolRefusalKind {
+				s.Harness, s.Permission = "codex", webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
+				return linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE
 			},
 			"UnavailableModel": func(s *projects.AgentProjectStart) linkv1.ToolRefusalKind {
 				s.ModelID = new("not-offered")
@@ -101,6 +108,10 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text N
 					return err
 				})
 				requireAgentToolRefusal(t, err, want)
+				if _, sentence, _ := projects.AgentProjectRefusal(err); name == "LevelNotOffered" &&
+					sentence != "This harness does not offer that permission level." {
+					t.Errorf("The refusal of the level says %q.", sentence)
+				}
 			})
 		}
 		f.requireUnchanged(t, before)

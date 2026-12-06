@@ -254,6 +254,9 @@ const (
 	AgentFailureReason_AGENT_FAILURE_REASON_MEMORY_LIMIT AgentFailureReason = 24
 	// The adapter reported an unexpected tool server, plugin, or skill.
 	AgentFailureReason_AGENT_FAILURE_REASON_START_REPORT_REFUSED AgentFailureReason = 25
+	// The automatic resume was refused, because the agent's harness does not offer its permission
+	// level (issue 272).
+	AgentFailureReason_AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED AgentFailureReason = 26
 )
 
 // Enum value maps for AgentFailureReason.
@@ -285,6 +288,7 @@ var (
 		23: "AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE",
 		24: "AGENT_FAILURE_REASON_MEMORY_LIMIT",
 		25: "AGENT_FAILURE_REASON_START_REPORT_REFUSED",
+		26: "AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED",
 	}
 	AgentFailureReason_value = map[string]int32{
 		"AGENT_FAILURE_REASON_UNSPECIFIED":            0,
@@ -313,6 +317,7 @@ var (
 		"AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE":  23,
 		"AGENT_FAILURE_REASON_MEMORY_LIMIT":           24,
 		"AGENT_FAILURE_REASON_START_REPORT_REFUSED":   25,
+		"AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED":      26,
 	}
 )
 
@@ -2857,7 +2862,11 @@ type HarnessDescription struct {
 	Models []*HarnessModel `protobuf:"bytes,5,rep,name=models,proto3" json:"models,omitempty"`
 	// True when the description omitted choices to fit its size limit.
 	// A cut description can still be selectable. Omitted selections use adapter defaults.
-	Cut           bool `protobuf:"varint,6,opt,name=cut,proto3" json:"cut,omitempty"`
+	Cut bool `protobuf:"varint,6,opt,name=cut,proto3" json:"cut,omitempty"`
+	// The permission levels that the harness offers, in ascending order, from the client's profile
+	// of the harness. The level menus show only these, and the server refuses another level with
+	// "This harness does not offer that permission level." (issue 272).
+	Levels        []PermissionLevel `protobuf:"varint,7,rep,packed,name=levels,proto3,enum=lgtm.v1.PermissionLevel" json:"levels,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2932,6 +2941,13 @@ func (x *HarnessDescription) GetCut() bool {
 		return x.Cut
 	}
 	return false
+}
+
+func (x *HarnessDescription) GetLevels() []PermissionLevel {
+	if x != nil {
+		return x.Levels
+	}
+	return nil
 }
 
 // HarnessOption is one mode or effort offered by a harness.
@@ -4262,14 +4278,15 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13interactive_support\x18\a \x01(\x0e2\x1b.lgtm.v1.InteractiveSupportR\x12interactiveSupport\x12'\n" +
 	"\x0fadapter_refusal\x18\b \x01(\tR\x0eadapterRefusalB\b\n" +
 	"\x06resultB\r\n" +
-	"\v_sign_in_id\"\x95\x02\n" +
+	"\v_sign_in_id\"\xc7\x02\n" +
 	"\x12HarnessDescription\x12'\n" +
 	"\x0fadapter_version\x18\x01 \x01(\tR\x0eadapterVersion\x12\x1b\n" +
 	"\tsigned_in\x18\x02 \x01(\bR\bsignedIn\x12,\n" +
 	"\x05modes\x18\x03 \x03(\v2\x16.lgtm.v1.HarnessOptionR\x05modes\x12J\n" +
 	"\x15default_model_efforts\x18\x04 \x03(\v2\x16.lgtm.v1.HarnessOptionR\x13defaultModelEfforts\x12-\n" +
 	"\x06models\x18\x05 \x03(\v2\x15.lgtm.v1.HarnessModelR\x06models\x12\x10\n" +
-	"\x03cut\x18\x06 \x01(\bR\x03cut\"5\n" +
+	"\x03cut\x18\x06 \x01(\bR\x03cut\x120\n" +
+	"\x06levels\x18\a \x03(\x0e2\x18.lgtm.v1.PermissionLevelR\x06levels\"5\n" +
 	"\rHarnessOption\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\"f\n" +
@@ -4355,7 +4372,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13AGENT_STATE_WORKING\x10\x02\x12\x14\n" +
 	"\x10AGENT_STATE_IDLE\x10\x03\x12\x17\n" +
 	"\x13AGENT_STATE_STOPPED\x10\x04\x12\x16\n" +
-	"\x12AGENT_STATE_FAILED\x10\x05*\xe2\b\n" +
+	"\x12AGENT_STATE_FAILED\x10\x05*\x8e\t\n" +
 	"\x12AgentFailureReason\x12$\n" +
 	" AGENT_FAILURE_REASON_UNSPECIFIED\x10\x00\x12(\n" +
 	"$AGENT_FAILURE_REASON_ADAPTER_MISSING\x10\x01\x12#\n" +
@@ -4383,7 +4400,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"$AGENT_FAILURE_REASON_ACCOUNT_CHANGED\x10\x16\x12.\n" +
 	"*AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE\x10\x17\x12%\n" +
 	"!AGENT_FAILURE_REASON_MEMORY_LIMIT\x10\x18\x12-\n" +
-	")AGENT_FAILURE_REASON_START_REPORT_REFUSED\x10\x19*f\n" +
+	")AGENT_FAILURE_REASON_START_REPORT_REFUSED\x10\x19\x12*\n" +
+	"&AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED\x10\x1a*f\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x18\n" +
@@ -4606,42 +4624,43 @@ var file_lgtm_v1_agents_proto_depIdxs = []int32{
 	33, // 42: lgtm.v1.HarnessDescription.modes:type_name -> lgtm.v1.HarnessOption
 	33, // 43: lgtm.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.v1.HarnessOption
 	34, // 44: lgtm.v1.HarnessDescription.models:type_name -> lgtm.v1.HarnessModel
-	33, // 45: lgtm.v1.HarnessModel.efforts:type_name -> lgtm.v1.HarnessOption
-	24, // 46: lgtm.v1.SendMessageRequest.references:type_name -> lgtm.v1.MessageReference
-	22, // 47: lgtm.v1.ListThreadItemsResponse.items:type_name -> lgtm.v1.ThreadItem
-	11, // 48: lgtm.v1.SetAgentLevelRequest.level:type_name -> lgtm.v1.PermissionLevel
-	57, // 49: lgtm.v1.ChangeAgentRunModeRequest.run_mode:type_name -> lgtm.v1.RunMode
-	13, // 50: lgtm.v1.AgentService.WatchAgents:input_type -> lgtm.v1.WatchAgentsRequest
-	19, // 51: lgtm.v1.AgentService.WatchThread:input_type -> lgtm.v1.WatchThreadRequest
-	28, // 52: lgtm.v1.AgentService.WatchHarnessChoices:input_type -> lgtm.v1.WatchHarnessChoicesRequest
-	35, // 53: lgtm.v1.AgentService.SendMessage:input_type -> lgtm.v1.SendMessageRequest
-	37, // 54: lgtm.v1.AgentService.CancelReply:input_type -> lgtm.v1.CancelReplyRequest
-	39, // 55: lgtm.v1.AgentService.StopAgent:input_type -> lgtm.v1.StopAgentRequest
-	41, // 56: lgtm.v1.AgentService.ResumeAgent:input_type -> lgtm.v1.ResumeAgentRequest
-	43, // 57: lgtm.v1.AgentService.ListThreadItems:input_type -> lgtm.v1.ListThreadItemsRequest
-	45, // 58: lgtm.v1.AgentService.GetToolOutput:input_type -> lgtm.v1.GetToolOutputRequest
-	47, // 59: lgtm.v1.AgentService.SetAgentLevel:input_type -> lgtm.v1.SetAgentLevelRequest
-	49, // 60: lgtm.v1.AgentService.SetAgentChoices:input_type -> lgtm.v1.SetAgentChoicesRequest
-	51, // 61: lgtm.v1.AgentService.CompactAgent:input_type -> lgtm.v1.CompactAgentRequest
-	53, // 62: lgtm.v1.AgentService.ChangeAgentRunMode:input_type -> lgtm.v1.ChangeAgentRunModeRequest
-	14, // 63: lgtm.v1.AgentService.WatchAgents:output_type -> lgtm.v1.WatchAgentsResponse
-	20, // 64: lgtm.v1.AgentService.WatchThread:output_type -> lgtm.v1.WatchThreadResponse
-	29, // 65: lgtm.v1.AgentService.WatchHarnessChoices:output_type -> lgtm.v1.WatchHarnessChoicesResponse
-	36, // 66: lgtm.v1.AgentService.SendMessage:output_type -> lgtm.v1.SendMessageResponse
-	38, // 67: lgtm.v1.AgentService.CancelReply:output_type -> lgtm.v1.CancelReplyResponse
-	40, // 68: lgtm.v1.AgentService.StopAgent:output_type -> lgtm.v1.StopAgentResponse
-	42, // 69: lgtm.v1.AgentService.ResumeAgent:output_type -> lgtm.v1.ResumeAgentResponse
-	44, // 70: lgtm.v1.AgentService.ListThreadItems:output_type -> lgtm.v1.ListThreadItemsResponse
-	46, // 71: lgtm.v1.AgentService.GetToolOutput:output_type -> lgtm.v1.GetToolOutputResponse
-	48, // 72: lgtm.v1.AgentService.SetAgentLevel:output_type -> lgtm.v1.SetAgentLevelResponse
-	50, // 73: lgtm.v1.AgentService.SetAgentChoices:output_type -> lgtm.v1.SetAgentChoicesResponse
-	52, // 74: lgtm.v1.AgentService.CompactAgent:output_type -> lgtm.v1.CompactAgentResponse
-	54, // 75: lgtm.v1.AgentService.ChangeAgentRunMode:output_type -> lgtm.v1.ChangeAgentRunModeResponse
-	63, // [63:76] is the sub-list for method output_type
-	50, // [50:63] is the sub-list for method input_type
-	50, // [50:50] is the sub-list for extension type_name
-	50, // [50:50] is the sub-list for extension extendee
-	0,  // [0:50] is the sub-list for field type_name
+	11, // 45: lgtm.v1.HarnessDescription.levels:type_name -> lgtm.v1.PermissionLevel
+	33, // 46: lgtm.v1.HarnessModel.efforts:type_name -> lgtm.v1.HarnessOption
+	24, // 47: lgtm.v1.SendMessageRequest.references:type_name -> lgtm.v1.MessageReference
+	22, // 48: lgtm.v1.ListThreadItemsResponse.items:type_name -> lgtm.v1.ThreadItem
+	11, // 49: lgtm.v1.SetAgentLevelRequest.level:type_name -> lgtm.v1.PermissionLevel
+	57, // 50: lgtm.v1.ChangeAgentRunModeRequest.run_mode:type_name -> lgtm.v1.RunMode
+	13, // 51: lgtm.v1.AgentService.WatchAgents:input_type -> lgtm.v1.WatchAgentsRequest
+	19, // 52: lgtm.v1.AgentService.WatchThread:input_type -> lgtm.v1.WatchThreadRequest
+	28, // 53: lgtm.v1.AgentService.WatchHarnessChoices:input_type -> lgtm.v1.WatchHarnessChoicesRequest
+	35, // 54: lgtm.v1.AgentService.SendMessage:input_type -> lgtm.v1.SendMessageRequest
+	37, // 55: lgtm.v1.AgentService.CancelReply:input_type -> lgtm.v1.CancelReplyRequest
+	39, // 56: lgtm.v1.AgentService.StopAgent:input_type -> lgtm.v1.StopAgentRequest
+	41, // 57: lgtm.v1.AgentService.ResumeAgent:input_type -> lgtm.v1.ResumeAgentRequest
+	43, // 58: lgtm.v1.AgentService.ListThreadItems:input_type -> lgtm.v1.ListThreadItemsRequest
+	45, // 59: lgtm.v1.AgentService.GetToolOutput:input_type -> lgtm.v1.GetToolOutputRequest
+	47, // 60: lgtm.v1.AgentService.SetAgentLevel:input_type -> lgtm.v1.SetAgentLevelRequest
+	49, // 61: lgtm.v1.AgentService.SetAgentChoices:input_type -> lgtm.v1.SetAgentChoicesRequest
+	51, // 62: lgtm.v1.AgentService.CompactAgent:input_type -> lgtm.v1.CompactAgentRequest
+	53, // 63: lgtm.v1.AgentService.ChangeAgentRunMode:input_type -> lgtm.v1.ChangeAgentRunModeRequest
+	14, // 64: lgtm.v1.AgentService.WatchAgents:output_type -> lgtm.v1.WatchAgentsResponse
+	20, // 65: lgtm.v1.AgentService.WatchThread:output_type -> lgtm.v1.WatchThreadResponse
+	29, // 66: lgtm.v1.AgentService.WatchHarnessChoices:output_type -> lgtm.v1.WatchHarnessChoicesResponse
+	36, // 67: lgtm.v1.AgentService.SendMessage:output_type -> lgtm.v1.SendMessageResponse
+	38, // 68: lgtm.v1.AgentService.CancelReply:output_type -> lgtm.v1.CancelReplyResponse
+	40, // 69: lgtm.v1.AgentService.StopAgent:output_type -> lgtm.v1.StopAgentResponse
+	42, // 70: lgtm.v1.AgentService.ResumeAgent:output_type -> lgtm.v1.ResumeAgentResponse
+	44, // 71: lgtm.v1.AgentService.ListThreadItems:output_type -> lgtm.v1.ListThreadItemsResponse
+	46, // 72: lgtm.v1.AgentService.GetToolOutput:output_type -> lgtm.v1.GetToolOutputResponse
+	48, // 73: lgtm.v1.AgentService.SetAgentLevel:output_type -> lgtm.v1.SetAgentLevelResponse
+	50, // 74: lgtm.v1.AgentService.SetAgentChoices:output_type -> lgtm.v1.SetAgentChoicesResponse
+	52, // 75: lgtm.v1.AgentService.CompactAgent:output_type -> lgtm.v1.CompactAgentResponse
+	54, // 76: lgtm.v1.AgentService.ChangeAgentRunMode:output_type -> lgtm.v1.ChangeAgentRunModeResponse
+	64, // [64:77] is the sub-list for method output_type
+	51, // [51:64] is the sub-list for method input_type
+	51, // [51:51] is the sub-list for extension type_name
+	51, // [51:51] is the sub-list for extension extendee
+	0,  // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_agents_proto_init() }

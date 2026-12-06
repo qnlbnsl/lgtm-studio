@@ -626,7 +626,7 @@ function RealNewProject({ s, d }: DialogProps) {
       <div class="field new-project-row" style="margin-top:var(--space-2)">
         <label for="np-permission">{tx('dialogs.real_new_project.permission')}</label>
         <select id="np-permission" class="select" value={level} onChange={(e) => edit({ lead: { ...lead, permissionLevel: PERMISSION_MODES.indexOf(e.currentTarget.value) + 1 } })}>
-          {permissionModesOf(harness).map((mode) => <option value={mode}>{mode}</option>)}
+          {permissionModesOf(description?.levels).map((mode) => <option value={mode}>{mode}</option>)}
         </select>
       </div>
     </div>

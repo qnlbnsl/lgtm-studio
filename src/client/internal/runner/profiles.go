@@ -161,6 +161,19 @@ func (p *harnessProfile) levelMode(level linkv1.PermissionLevel) string {
 	return p.levelModes[level-linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY]
 }
 
+// offeredLevels returns the levels that the harness offers, in ascending order: each level that
+// names a mode. The harness description carries them, and the server and the website read them
+// there, so this profile is their one source (issue 272).
+func (p *harnessProfile) offeredLevels() []linkv1.PermissionLevel {
+	var levels []linkv1.PermissionLevel
+	for level := linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY; p != nil && level <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS; level++ {
+		if p.levelMode(level) != "" {
+			levels = append(levels, level)
+		}
+	}
+	return levels
+}
+
 // modelMethod returns the method of a change of model in the older shape of choices.
 func (p *harnessProfile) modelMethod() string {
 	if p != nil && p.setModelMethod != "" {

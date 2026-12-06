@@ -379,6 +379,9 @@ enum AgentFailureReason {
   AGENT_FAILURE_REASON_MEMORY_LIMIT = 24;
   // The adapter reported an unexpected tool server, plugin, or skill.
   AGENT_FAILURE_REASON_START_REPORT_REFUSED = 25;
+  // The automatic resume was refused, because the agent's harness does not offer its permission
+  // level (issue 272).
+  AGENT_FAILURE_REASON_LEVEL_NOT_OFFERED = 26;
 }
 
 // WatchThreadRequest selects the thread of one agent.
@@ -707,6 +710,10 @@ message HarnessDescription {
   // True when the description omitted choices to fit its size limit.
   // A cut description can still be selectable. Omitted selections use adapter defaults.
   bool cut = 6;
+  // The permission levels that the harness offers, in ascending order, from the client's profile
+  // of the harness. The level menus show only these, and the server refuses another level with
+  // "This harness does not offer that permission level." (issue 272).
+  repeated PermissionLevel levels = 7;
 }
 
 // HarnessOption is one mode or effort offered by a harness.

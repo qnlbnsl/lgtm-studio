@@ -780,6 +780,14 @@ func validHarnessDescription(description *linkv1.HarnessDescription) bool {
 		!validHarnessOptions(description.Modes) || !validHarnessOptions(description.DefaultModelEfforts) {
 		return false
 	}
+	// The offered levels are known levels in ascending order, each once.
+	previous := linkv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
+	for _, level := range description.Levels {
+		if level <= previous || level > linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS {
+			return false
+		}
+		previous = level
+	}
 	for _, model := range description.Models {
 		if !validRequiredReportText(model.GetId(), 128) || !validReportText(model.GetLabel(), 128) ||
 			!validHarnessOptions(model.GetEfforts()) {

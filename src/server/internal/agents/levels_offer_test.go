@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -82,5 +83,61 @@ func TestCodexIsNeverAtAskBeforeEveryChange(t *testing.T) {
 	}
 	if got := target(claude.ID); got != levelAsk {
 		t.Errorf("Lowering the lead changed the Claude Code worker to %v.", got)
+	}
+}
+
+// TestEachLeadsLevelBoundsItsOwnWorkers holds review M2 of issue 272: each parent's level,
+// adjusted to what its harness offers, bounds its own children on every level of a team. A Claude
+// Code project lead lowered to "Ask before every change" lowers its Codex team lead to Read only,
+// and the Claude Code builders of that team lead go to Read only too, also a builder that was
+// already at "Ask before every change". No agent is above its immediate lead in its stored or
+// requested level, in its effective level, or in the level that SetLevel sends to its harness.
+func TestEachLeadsLevelBoundsItsOwnWorkers(t *testing.T) {
+	f := newWorkersFixture(t, 8)
+	lead := f.leadReport
+	f.selectionDescription(t, "claude", map[string][]string{"sonnet": {"medium"}}, "sonnet")
+	f.selectionDescription(t, "codex", map[string][]string{"gpt": {"medium"}}, "gpt")
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.registry.ApplyIsolation(ctx, tx, f.connected, &linkv1.Isolation{
+			Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS,
+			NestedHarnesses: []string{"codex"}}, time.Now())
+	})
+	setLevel := func(agentID string, level webv1.PermissionLevel) {
+		t.Helper()
+		requireActionReply(t, f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+			return f.service.setAgentLevel(ctx, tx, agentID, level)
+		}))
+	}
+	setLevel(lead.agent, levelAutomatic)
+	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, Task: workerTestTask,
+		Harness: "codex", PermissionLevel: levelAutomatic})
+	if err != nil {
+		t.Fatalf("The project lead could not start a Codex team lead: %v", err)
+	}
+	teamLead := f.workerReport(t, started)
+	report := teamLead.started(teamLead.run)
+	report.WorktreePath = proto.String("/workspace/worktrees/" + teamLead.agent)
+	f.apply(t, teamLead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, teamLead.machine, report)
+	})
+	builder := f.startedWorker(t, WorkerStart{LeadID: teamLead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask,
+		Harness: "claude", PermissionLevel: levelAutomatic})
+	asking := f.startedWorker(t, WorkerStart{LeadID: teamLead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask,
+		Harness: "claude", PermissionLevel: levelAsk})
+
+	setLevel(lead.agent, levelAsk)
+	commands := f.levelCommands(t)
+	for agent, want := range map[string]webv1.PermissionLevel{
+		lead.agent: levelAsk, teamLead.agent: levelReadOnly, builder.agent: levelReadOnly, asking.agent: levelReadOnly,
+	} {
+		if sent := commands[agent].GetSetLevel().GetLevel(); sent != linkv1.PermissionLevel(want) {
+			t.Errorf("Agent %s was sent the level %v, want %v.", agent, sent, want)
+		}
+		if record := f.record(t, agent); record.RequestedLevel == nil || record.GetRequestedLevel() != want {
+			t.Errorf("Agent %s shows the requested level %v, want %v.", agent, record.RequestedLevel, want)
+		}
+		if got := f.effectiveLevel(t, agent); got != want {
+			t.Errorf("The effective level of agent %s is %v, want %v.", agent, got, want)
+		}
 	}
 }

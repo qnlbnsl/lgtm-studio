@@ -14,6 +14,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 // maxCloneLinkBytes is the limit of a clone link in the contract.
@@ -324,7 +325,7 @@ func trackError(err error) error {
 		errors.Is(err, errTrackAgentChanged), errors.Is(err, errTrackPreviewRuns), errors.Is(err, errTrackTerminalOpen),
 		errors.Is(err, errTrackActionRunOpen), errors.Is(err, errTrackTestRunOpen),
 		errors.Is(err, errRepositoryRootUnusable), errors.Is(err, errProjectHarnessUnsupported),
-		errors.Is(err, errRepositoryNameReserved):
+		errors.Is(err, errRepositoryNameReserved), errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errSetupFolderOnMachine), errors.Is(err, errProjectRepositoryHasAgent):
 		return connect.NewError(connect.CodeAlreadyExists, err)

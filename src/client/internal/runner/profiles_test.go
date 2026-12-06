@@ -232,4 +232,14 @@ func TestCodexOffersNoLevelThatAsksBeforeEveryChange(t *testing.T) {
 			t.Errorf("%s lost its mode of \"Ask before every change\"", harness)
 		}
 	}
+	// The profile is the one source of the offered levels: the harness description carries them
+	// to the server's checks and the website's menus (issue 272, review M5).
+	all := []linkv1.PermissionLevel{1, 2, 3, 4, 5}
+	for harness, want := range map[string][]linkv1.PermissionLevel{
+		codexHarness: {1, 3, 4, 5}, claudeHarness: all, cursorHarness: all, antigravityHarness: all,
+	} {
+		if got := harnessProfileOf(harness).offeredLevels(); !slices.Equal(got, want) {
+			t.Errorf("%s offers the levels %v, want %v", harness, got, want)
+		}
+	}
 }

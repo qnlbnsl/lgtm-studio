@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
@@ -372,5 +373,40 @@ func TestTrackedRepositoryRemoval(t *testing.T) {
 	}
 	if f.repository(t, other).GetSetup().GetFailure() != webv1.CloneFailureReason_CLONE_FAILURE_REASON_MACHINE_REMOVED {
 		t.Error("A set-up that the removed machine cloned must fail with the reason machine removed.")
+	}
+}
+
+// TestSetUpRepositoryChecksTheLevelBeforeTheClone holds review M3 of issue 272: the level of the
+// repository agent is checked before the clone is queued, with the fixed refusal, and a clone
+// whose agent is refused for its level still stores its folder and fails the set-up with the
+// reason, so that its report is never stuck.
+func TestSetUpRepositoryChecksTheLevelBeforeTheClone(t *testing.T) {
+	f := newSetupFixture(t)
+	f.agents.levels = map[string]selection.Levels{"codex": {1, 3, 4, 5}, "claude": {1, 2, 3, 4, 5}}
+	ask := webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
+	setUp := func(repository, key, harness string) operationResult {
+		return runProjectCall(t.Context(), f.service.SetUpRepository, &webv1.SetUpRepositoryRequest{
+			RepositoryId: repository, ClientId: f.machine, Harness: harness, ModelId: new("model"), PermissionLevel: &ask,
+		}, key)
+	}
+
+	refused := f.track(t, setupLink, "track-codex").GetId()
+	requireOperationRefusal(t, setUp(refused, "setup-codex", "codex"), connect.CodeFailedPrecondition,
+		"This harness does not offer that permission level.")
+	if f.repository(t, refused).Setup != nil || observeCreateProject[bool](t, f.createProjectFixture,
+		"SELECT EXISTS (SELECT FROM project_test_clones)") {
+		t.Fatal("A set-up refused for its level must store no set-up and queue no clone.")
+	}
+
+	// The description changed after the clone was queued: the report still stores the folder.
+	if result := setUp(refused, "setup-claude", "claude"); result.err != nil {
+		t.Fatalf("A Claude Code set-up at Ask before every change was refused: %v", result.err)
+	}
+	operation, command, _ := f.clone(t, refused)
+	f.agents.levels["claude"] = selection.Levels{1, 3, 4, 5}
+	f.apply(t, clonedFacts(operation, command))
+	stored := f.repository(t, refused)
+	if len(stored.GetFolders()) != 1 || stored.GetSetup().GetFailure() != webv1.CloneFailureReason_CLONE_FAILURE_REASON_AGENT_REFUSED {
+		t.Fatalf("A clone whose agent was refused for its level must store its folder and fail the set-up, got %v.", stored.GetSetup())
 	}
 }
