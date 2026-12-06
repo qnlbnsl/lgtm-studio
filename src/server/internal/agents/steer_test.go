@@ -56,8 +56,9 @@ func TestSteerJoinsRunningTurn(t *testing.T) {
 
 // TestSteerIdlePromptBeganOnItsReceipt checks Delivery receipt rule 5 for a message that the server
 // sends to an idle lead as the Prompt of its own turn, with no waiting row. It reads as sent until
-// the machine reports that it began its turn, and then as begun. A late report that names a steered
-// message changes nothing, and neither report changes the running turn.
+// the machine reports that it began its turn, and then as begun. A repeated receipt makes no new
+// revision of the thread. A late report that names a steered message changes nothing, and no report
+// changes the running turn.
 func TestSteerIdlePromptBeganOnItsReceipt(t *testing.T) {
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
@@ -68,12 +69,72 @@ func TestSteerIdlePromptBeganOnItsReceipt(t *testing.T) {
 	f.delivered(t, lead, 2, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
 	f.requireMessage(t, lead, 2, 2, "owner", "began_turn")
 	f.requireAgent(t, lead, "working", 2)
+	revisions := func() string {
+		return storetest.Scalar[string](t, f.observer, `
+SELECT a.thread_revision || ' ' || i.revision FROM agents a JOIN thread_items i ON i.agent_id = a.id AND i.number = 2 WHERE a.id = $1`, lead.agent)
+	}
+	before := revisions()
+	f.delivered(t, lead, 2, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
+	if after := revisions(); after != before {
+		t.Errorf("A repeated receipt changed the revisions of the thread and the message from %s to %s.", before, after)
+	}
 
 	f.send(t, lead, "Also update the notes.", 2, 3)
 	f.delivered(t, lead, 3, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED)
 	f.delivered(t, lead, 3, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
 	f.requireMessage(t, lead, 3, 2, "owner", "steered")
 	f.requireAgent(t, lead, "working", 2)
+}
+
+// TestSteerOwnTurnReceiptIsNarrow checks the items that a receipt without a waiting row may mark as
+// begun: only a message of the reporting start that the server supplied as the opening of its own
+// turn, whose delivery is unresolved (finding 2 of the second review of x6).
+func TestSteerOwnTurnReceiptIsNarrow(t *testing.T) {
+	began := linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN
+	t.Run("an item of an earlier start", func(t *testing.T) {
+		f := newSteerFixture(t)
+		lead := f.idleLead(t, f.connected)
+		f.send(t, lead, "Start the work.", 2, 2)
+		// The item stays from a start that the current one replaced, as the unanswered opening
+		// item of a start that ended does.
+		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE thread_items SET start_id = $3 WHERE agent_id = $1 AND number = $2", lead.agent, 2, recordsID(t))
+			return err
+		})
+		f.delivered(t, lead, 2, began)
+		if got := storetest.Scalar[string](t, f.observer, "SELECT delivery FROM thread_items WHERE agent_id = $1 AND number = 2", lead.agent); got != "sent" {
+			t.Errorf("A receipt of the current start marked the item of an earlier start as %s, want sent.", got)
+		}
+	})
+	t.Run("an item typed in the terminal", func(t *testing.T) {
+		f := newSteerFixture(t)
+		lead := f.idleLead(t, f.connected)
+		f.send(t, lead, "Start the work.", 2, 2)
+		// The owner's prompt in an interactive agent's terminal carries the program's turn
+		// identifier (output.go).
+		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE thread_items SET terminal_turn_id = 'p1' WHERE agent_id = $1 AND number = $2", lead.agent, 2)
+			return err
+		})
+		f.delivered(t, lead, 2, began)
+		f.requireMessage(t, lead, 2, 2, "owner", "sent")
+	})
+	t.Run("a failed Prompt and a late receipt", func(t *testing.T) {
+		f := newSteerFixture(t)
+		lead := f.idleLead(t, f.connected)
+		f.send(t, lead, "Start the work.", 2, 2)
+		prompts := f.agentCommands(t, lead, link.CommandPrompt)
+		if len(prompts) != 1 {
+			t.Fatalf("The lead has %d prompts, want one.", len(prompts))
+		}
+		settleAgentDouble(t, f.leadReportsFixture, link.Settlement{MachineID: lead.machine, Outcome: link.OutcomeFailed, Command: prompts[0]})
+		f.requireMessage(t, lead, 2, 2, "owner", "not_delivered")
+		if !storetest.Scalar[bool](t, f.observer, "SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND turn = 2 AND kind = 'note')", lead.agent) {
+			t.Error("The failed Prompt has no note that its message did not reach the agent.")
+		}
+		f.delivered(t, lead, 2, began)
+		f.requireMessage(t, lead, 2, 2, "owner", "not_delivered")
+	})
 }
 
 // TestSteerWaitingMessagesBeginTurns checks that messages left when a turn ends, also a cancelled

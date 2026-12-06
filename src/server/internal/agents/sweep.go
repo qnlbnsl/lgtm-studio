@@ -313,7 +313,7 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 		return false, err
 	}
 	// A notice to an idle lead begins a turn of its own. It reads as begun once the machine's receipt
-	// says that the lead took it (markBeganTurn).
+	// says that the lead took it (settleOwnTurnMessage).
 	return true, nil
 }
 

@@ -270,7 +270,7 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 		// A Prompt to an idle agent has no waiting row. The machine's report of the delivery that
 		// began its turn is the receipt: the ACP runner's written prompt, or the program's prompt
 		// hook that names the keeper's marker (Delivery receipt, rule 5).
-		return markBeganTurn(ctx, tx, report.AgentId, item)
+		return settleOwnTurnMessage(ctx, tx, report.AgentId, report.StartId, item, delivery)
 	}
 	if err != nil || !found {
 		return err
@@ -420,22 +420,24 @@ RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
 	return turn, true, recordThreadItemChange(ctx, tx, agentID, item, revision)
 }
 
-// markBeganTurn records that a message which the server sent as the Prompt of its own turn began
-// that turn. It changes only a message that still reads as sent, so a later report never turns a
-// steered or undelivered message into a begun one.
-func markBeganTurn(ctx context.Context, tx *store.Tx, agentID string, item int64) error {
+// settleOwnTurnMessage gives a delivery to a message that the server sent as the goal or the Prompt
+// of its own turn, with no waiting row: began_turn on the machine's receipt (Delivery receipt, rule
+// 5), or not_delivered when its Prompt failed. Only a message of the start that reports, that the
+// server supplied and not the owner typed in the terminal, and whose delivery is still unresolved
+// changes, so a late or repeated report never changes a settled message or the thread's revision.
+func settleOwnTurnMessage(ctx context.Context, tx *store.Tx, agentID, startID string, item int64, delivery string) error {
 	var revision int64
 	err := tx.QueryRow(ctx, `
 WITH next AS (
     UPDATE agents SET thread_revision = thread_revision + 1
     WHERE id = $1 AND EXISTS (
-        SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND turn = number
-            AND coalesce(delivery, 'sent') = 'sent')
+        SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND start_id = $3 AND kind = 'user'
+            AND turn = number AND terminal_turn_id IS NULL AND coalesce(delivery, 'sent') = 'sent')
     RETURNING thread_revision
 )
-UPDATE thread_items SET delivery = 'began_turn', revision = next.thread_revision
+UPDATE thread_items SET delivery = $4, revision = next.thread_revision
 FROM next WHERE agent_id = $1 AND number = $2
-RETURNING revision`, agentID, item).Scan(&revision)
+RETURNING revision`, agentID, item, startID, delivery).Scan(&revision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

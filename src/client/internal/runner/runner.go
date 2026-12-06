@@ -685,7 +685,14 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if err == nil {
 		number, err = r.emit(ctx, event)
 	}
+	unreported := false
 	if number > 0 {
+		if reply != nil {
+			// The written goal began the opening turn. Its receipt follows the start's report and
+			// comes before the turn's output, as the receipt of a Prompt does (announceMessage).
+			_, reportErr := r.reportMessage(ctx, l, initial.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
+			unreported = reportErr != nil
+		}
 		close(l.startNumber)
 		err = r.checkpoint(ctx, "after-agent-started-buffered", l, number)
 	}
@@ -695,6 +702,10 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	beforeStart := number == 0 && l.endReason == 0
 	if number == 0 {
 		close(l.startAbort)
+		r.signalEndLocked(l, reasonOther, true)
+	}
+	if unreported && l.endReason == 0 {
+		// The agent received a goal that the server cannot learn of, so the agent ends.
 		r.signalEndLocked(l, reasonOther, true)
 	}
 	if l.endReason != 0 {

@@ -108,7 +108,9 @@ func TestSprint5FastStart(t *testing.T) {
 		start.require(t, runnerDone)
 		f.turnEnded(t, runnerStart, 1, runnerFinished)
 		rows := f.reports.snapshot()
-		if len(rows) != 2 || rows[0].GetAgentStarted() == nil || rows[1].GetTurnEnded().GetTurn() != 1 {
+		// The goal's receipt follows the numbered start (TestACPOpeningGoalReceipt).
+		if len(rows) != 3 || rows[0].GetAgentStarted() == nil || rows[1].GetMessageDelivered().GetItem() != 1 ||
+			rows[2].GetTurnEnded().GetTurn() != 1 {
 			t.Fatal("the terminal report of an empty first turn overtook the numbered start")
 		}
 		requireRunnerStarted(t, rows[0], runnerAgent, runnerStart, runnerRun)

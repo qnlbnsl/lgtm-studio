@@ -604,7 +604,7 @@ ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
 				return err
 			}
 			// A try that begins a turn reads as begun once the machine's receipt says that the agent
-			// took it (markBeganTurn).
+			// took it (settleOwnTurnMessage).
 			agent.Tries++
 		}
 		if _, err := tx.Exec(ctx, `
