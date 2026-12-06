@@ -53,15 +53,17 @@ type levelAgent struct {
 	activeTurn *int64
 	lastTurn   int64
 	harness    string
+	// machineID is the machine that runs the agent, which receives its SetLevel.
+	machineID string
 }
 
 const levelAgentColumns = `id, state, start_id, permission_level, requested_level, level_ceiling, level_command_id,
-    level_previous_command_id, active_turn, last_turn, harness`
+    level_previous_command_id, active_turn, last_turn, harness, machine_id`
 
 func scanLevelAgent(row pgx.Row) (levelAgent, error) {
 	var agent levelAgent
 	err := row.Scan(&agent.id, &agent.state, &agent.startID, &agent.permission, &agent.requested, &agent.ceiling,
-		&agent.commandID, &agent.previousID, &agent.activeTurn, &agent.lastTurn, &agent.harness)
+		&agent.commandID, &agent.previousID, &agent.activeTurn, &agent.lastTurn, &agent.harness, &agent.machineID)
 	return agent, err
 }
 
@@ -215,13 +217,18 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 // "Ask before every change" goes to Read only, and so do its workers, whatever their harness
 // (issue 272, review M2). An agent at a level that its harness does not offer is lowered to one
 // that it offers. A living worker gets SetLevel, and a final worker stores the level for its next
-// start. Workers run on their lead's machine.
+// start. A worker may run on another machine than its lead, when the project places new agents
+// there: its levels are read for its own machine and harness, and its SetLevel is queued on its
+// own machine under that machine's lock (review B1). A second machine is locked without waiting,
+// so that two writes that lock each other's machines retry.
 func (s *Service) lowerWorkers(ctx context.Context, tx *store.Tx, machineID, leadID string, level webv1.PermissionLevel) error {
 	type parent struct {
 		id      string
 		ceiling webv1.PermissionLevel
 	}
-	offered := map[string]selection.Levels{}
+	type harnessOn struct{ machine, harness string }
+	offered := map[harnessOn]selection.Levels{}
+	locked := map[string]bool{machineID: true}
 	for queue := []parent{{leadID, level}}; len(queue) > 0; queue = queue[1:] {
 		rows, err := tx.Query(ctx, `
 SELECT `+levelAgentColumns+` FROM agents WHERE started_by_agent_id = $1 AND role <> 'lead' ORDER BY id FOR UPDATE`,
@@ -234,15 +241,22 @@ SELECT `+levelAgentColumns+` FROM agents WHERE started_by_agent_id = $1 AND role
 			return err
 		}
 		for _, worker := range workers {
-			levels, known := offered[worker.harness]
-			if !known {
-				if levels, err = selection.OfferedLevels(ctx, tx, machineID, worker.harness); err != nil {
+			if !locked[worker.machineID] {
+				if _, err := s.registry.TryLock(ctx, tx, worker.machineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
 					return err
 				}
-				offered[worker.harness] = levels
+				locked[worker.machineID] = true
+			}
+			key := harnessOn{worker.machineID, worker.harness}
+			levels, known := offered[key]
+			if !known {
+				if levels, err = selection.OfferedLevels(ctx, tx, worker.machineID, worker.harness); err != nil {
+					return err
+				}
+				offered[key] = levels
 			}
 			lowered := levels.AtMost(min(worker.target(), queue[0].ceiling))
-			if err := s.changeLevel(ctx, tx, machineID, worker, lowered); err != nil {
+			if err := s.changeLevel(ctx, tx, worker.machineID, worker, lowered); err != nil {
 				return err
 			}
 			queue = append(queue, parent{worker.id, lowered})
