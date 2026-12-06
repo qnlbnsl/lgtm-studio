@@ -97,14 +97,14 @@ func TestShippedBuildLoop(t *testing.T) {
 	// From the approved page, a change with screens reaches the tests decision through the mockups
 	// that the owner opens, and a change without screens reaches it without them (review M7). The
 	// user-flow tests use mockups when they exist.
-	steps := map[string][]string{}
+	steps := map[string][]labeledEdge{}
 	for _, line := range design {
-		edge, _, _ := strings.Cut(line, ": ")
+		edge, label, _ := strings.Cut(line, ": ")
 		if from, to, ok := strings.Cut(edge, " -> "); ok {
-			steps[from] = append(steps[from], to)
+			steps[from] = append(steps[from], labeledEdge{to, label})
 		}
 	}
-	requireMockupPaths(t, "the shipped workflow", steps, "Change approved", "Tests on?", "Mockups read",
+	requireScreensBranches(t, "the shipped workflow", steps, "Change approved", "Screens change?", "Tests on?", "Mockups read",
 		func(node string) bool { return strings.Contains(node, "Mockup") })
 	if !slices.Contains(design, "Tests on? -> User-flow tests written: yes: write from page, and from mockups when they exist") {
 		t.Errorf("The user-flow tests of the shipped workflow do not use mockups only when they exist:\n%v", design)
@@ -122,7 +122,7 @@ func TestShippedBuildLoop(t *testing.T) {
 	if err := json.Unmarshal(sampleBody, &sample); err != nil {
 		t.Fatal(err)
 	}
-	names, graph := map[string]string{}, map[string][]string{}
+	names, graph := map[string]string{}, map[string][]labeledEdge{}
 	for _, phase := range sample.Phases {
 		for _, block := range phase.Blocks {
 			names[block.ID] = block.Name
@@ -130,10 +130,10 @@ func TestShippedBuildLoop(t *testing.T) {
 	}
 	userFlows := false
 	for _, m := range sample.Moves {
-		graph[m.From] = append(graph[m.From], m.To)
+		graph[m.From] = append(graph[m.From], labeledEdge{m.To, m.When})
 		userFlows = userFlows || m.When == "yes: write from page, and from mockups when they exist"
 	}
-	requireMockupPaths(t, "the sample workflow", graph, "phase-2-state-1", "phase-2-state-2", "phase-2-mockups-read",
+	requireScreensBranches(t, "the sample workflow", graph, "phase-2-state-1", "phase-2-screens", "phase-2-state-2", "phase-2-mockups-read",
 		func(node string) bool { return strings.Contains(names[node], "Mockup") })
 	if !userFlows {
 		t.Error("The user-flow tests of the sample workflow do not use mockups only when they exist.")
@@ -287,30 +287,50 @@ func TestShippedPlanStepsFollowTheSettings(t *testing.T) {
 	}
 }
 
-// requireMockupPaths checks that the graph leads from the approved page to the tests decision both
-// through the block where the owner reads the mockups and around every block of mockups.
-func requireMockupPaths(t *testing.T, name string, graph map[string][]string, from, to, read string, mockup func(string) bool) {
+// labeledEdge is a move of a workflow graph with its label.
+type labeledEdge struct{ to, label string }
+
+// requireScreensBranches checks the decision whether screens change by the label of each branch
+// (second review M3): the approved page leads to the decision, which has exactly a "yes" and a "no"
+// branch. Every path of "yes" to the tests decision passes the block where the owner reads the
+// mockups, and "no" reaches the tests decision without any block of mockups. Swapping the two
+// labels fails both checks.
+func requireScreensBranches(t *testing.T, name string, graph map[string][]labeledEdge, approved, decision, tests, read string, mockup func(string) bool) {
 	t.Helper()
 	reaches := func(from, to string, avoid func(string) bool) bool {
 		seen := map[string]bool{from: true}
 		for queue := []string{from}; len(queue) > 0; queue = queue[1:] {
+			if queue[0] == to {
+				return true
+			}
 			for _, next := range graph[queue[0]] {
-				if next == to {
-					return true
-				}
-				if !seen[next] && !avoid(next) {
-					seen[next] = true
-					queue = append(queue, next)
+				if !seen[next.to] && (next.to == to || !avoid(next.to)) {
+					seen[next.to] = true
+					queue = append(queue, next.to)
 				}
 			}
 		}
 		return false
 	}
 	never := func(string) bool { return false }
-	if !reaches(from, read, never) || !reaches(read, to, never) {
-		t.Errorf("In %s, a change with screens does not reach the tests decision through the mockups that the owner reads.", name)
+	if !reaches(approved, decision, never) {
+		t.Errorf("In %s, the approved page does not lead to the decision whether screens change.", name)
 	}
-	if !reaches(from, to, mockup) {
-		t.Errorf("In %s, a change without screens cannot reach the tests decision without mockups.", name)
+	branches := map[string]string{}
+	for _, edge := range graph[decision] {
+		answer, _, _ := strings.Cut(edge.label, ":")
+		branches[strings.ToLower(strings.TrimSpace(answer))] = edge.to
+	}
+	yes, hasYes := branches["yes"]
+	no, hasNo := branches["no"]
+	if !hasYes || !hasNo || len(graph[decision]) != 2 {
+		t.Fatalf("In %s, the decision whether screens change has the branches %v, want exactly yes and no.", name, graph[decision])
+	}
+	if !mockup(yes) || !reaches(yes, read, never) || !reaches(read, tests, never) ||
+		reaches(yes, tests, func(node string) bool { return node == read }) {
+		t.Errorf("In %s, the yes branch does not make the mockups and pass the owner's reading before the tests decision.", name)
+	}
+	if mockup(no) || !reaches(no, tests, mockup) {
+		t.Errorf("In %s, the no branch does not reach the tests decision without mockups.", name)
 	}
 }
