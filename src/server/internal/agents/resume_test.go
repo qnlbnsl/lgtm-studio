@@ -104,7 +104,13 @@ func TestResumeStartAndCleanup(t *testing.T) {
 	}
 	if origin := storetest.Scalar[string](t, f.observer,
 		"SELECT origin FROM thread_items WHERE agent_id = $1 AND number = 7", lead.agent); origin != "lgtm_studio" {
-		t.Fatalf("The carry-on message had origin %q, want LGTM Studio.", origin)
+		t.Fatalf("The opening message of the new session had origin %q, want LGTM Studio.", origin)
+	}
+	// The opening item of the new session holds the original goal, also for a lead whose workflow
+	// has no project phase (review round 1 of the four decisions, finding 6).
+	if text := storetest.Scalar[string](t, f.observer,
+		"SELECT text FROM thread_items WHERE agent_id = $1 AND number = 7", lead.agent); text != initialRecordsGoal {
+		t.Fatalf("The opening message of the new session holds %q, want the original goal.", text)
 	}
 
 	resumed.start = storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id = $1", lead.agent)

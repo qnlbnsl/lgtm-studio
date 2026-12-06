@@ -288,9 +288,9 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	withoutTurn := handoff || req.automatic && req.withoutTurn && !lead.resumeOpensNewSession()
 	var carried, resent []carriedMessage
-	// opening is the text of the opening item of a fresh session that carries the steps of the
-	// project's phase: the goal, and the owner's message after it. The item keeps the steps apart
-	// (issue 1967), and the session's first input holds the goal, the steps and the message.
+	// opening is the text of the opening item of a fresh session: the original goal, and the owner's
+	// message after it. The item keeps the steps of a lead's phase apart (issue 1967), and the
+	// session's first input holds the goal, the steps when there are any, and the message.
 	var opening string
 	var openingSteps *webv1.PhaseSteps
 	start.Goal = message
@@ -305,15 +305,13 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 				return 0, err
 			}
 		}
+		opening = originalGoal
 		if openingSteps != nil {
-			opening = originalGoal
 			start.Goal += "\n\n" + openingSteps.GetText()
 		}
 		if message != "" {
 			start.Goal += "\n\n" + message
-			if openingSteps != nil {
-				opening += "\n\n" + message
-			}
+			opening += "\n\n" + message
 		}
 	case withoutTurn:
 		// The runner resumes the session and writes nothing, so the start opens no turn.
