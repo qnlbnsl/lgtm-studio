@@ -51,8 +51,17 @@ func itemSevenLargeSession() itemSevenSession {
 
 // itemSevenExpectedDescription is the oracle of the contract's priority for a session whose
 // other models have no efforts of their own. It returns the description the client must send.
+// Every description carries the permission levels of the harness's profile, which are all five
+// for Claude Code, and they count in the budget before any option (issue 272).
 func itemSevenExpectedDescription(session itemSevenSession) *linkv1.HarnessDescription {
-	description := &linkv1.HarnessDescription{AdapterVersion: session.version, SignedIn: true, Cut: true}
+	description := &linkv1.HarnessDescription{AdapterVersion: session.version, SignedIn: true, Cut: true,
+		Levels: []linkv1.PermissionLevel{
+			linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
+			linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE,
+			linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING,
+			linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
+			linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS,
+		}}
 	cut := false
 	take := func(dst *[]*linkv1.HarnessOption, options []itemSevenOption, keep func(string) bool) {
 		for _, option := range options {
@@ -131,13 +140,19 @@ func itemSevenReferenceEvent(description *linkv1.HarnessDescription) (*linkv1.Ha
 }
 
 // itemSevenWebDescription is the copy of a link description that the website receives. The
-// two messages share their field numbers.
+// two messages share their field numbers, except the permission levels, which are field 10 of
+// the link message and field 7 of the website message.
 func itemSevenWebDescription(t *testing.T, description *linkv1.HarnessDescription) *webv1.HarnessDescription {
 	t.Helper()
-	encoded, err := proto.Marshal(description)
+	copied := proto.Clone(description).(*linkv1.HarnessDescription)
+	copied.Levels = nil
+	encoded, err := proto.Marshal(copied)
 	web := new(webv1.HarnessDescription)
 	if err != nil || proto.Unmarshal(encoded, web) != nil {
 		t.Fatal("Could not copy the description to the website message.")
+	}
+	for _, level := range description.GetLevels() {
+		web.Levels = append(web.Levels, webv1.PermissionLevel(level))
 	}
 	return web
 }
