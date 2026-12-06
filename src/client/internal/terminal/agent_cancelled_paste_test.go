@@ -77,23 +77,29 @@ func TestAgentHoldsReturnUntilTheAbandonedPasteIsErased(t *testing.T) {
 				}
 			}()
 			result := make(chan error, 1)
-			const draft = "cancelled draft "
-			const paste = "\x1b[200~" + draft + "\x1b[201~"
+			draft, erase := "cancelled draft ", "\x15"
+			drawing := "\x1b[2;3H" + draft
+			if redraw {
+				draft, erase = "first line  \nsecond line ", "\x03"
+				border := strings.Repeat("─", 28)
+				drawing = "\x1b[2J\x1b[H" + border + "\r\n❯ first line  \r\n  second line \r\n" +
+					border + "\r\n⏵⏵ auto mode on\x1b[3;15H"
+			}
+			paste := "\x1b[200~" + draft + "\x1b[201~"
+			const holdLimit = 800 * time.Millisecond
 			go func() {
 				_, hold, err := h.SubmitIfEmpty(func(int) []byte { return []byte(paste) },
-					func() bool { return true }, func() error { <-decide; return abandoned }, time.Minute)
+					func() bool { return true }, func() error { <-decide; return abandoned }, holdLimit)
 				hold.Release()
 				result <- err
 			}()
 			readThrough(paste)
-			draw([]byte("\x1b[2;3H" + draft))
-			keysWritten := make(chan struct{})
-			go func() {
-				h.k.input([]byte("\rowner"))
-				close(keysWritten)
-			}()
+			draw([]byte(drawing))
+			h.k.input([]byte("\r"))
+			h.k.input([]byte("owner"))
+			stopped := time.Now()
 			close(decide)
-			if got := readThrough("\x15"); got != "\x15" {
+			if got := readThrough(erase); got != erase {
 				t.Fatalf("The program received %q when it should have received only the erasure.", got)
 			}
 			select {
@@ -104,22 +110,15 @@ func TestAgentHoldsReturnUntilTheAbandonedPasteIsErased(t *testing.T) {
 			if redraw {
 				draw(reviewEmptyEditor())
 			}
-			if err := <-result; !errors.Is(err, abandoned) {
-				t.Fatalf("The abandoned attempt returned %v.", err)
+			if err := <-result; !errors.Is(err, abandoned) || errors.Is(err, ErrPasteUnconfirmed) == redraw {
+				t.Fatalf("The abandoned attempt returned %v with redraw confirmation %t.", err, redraw)
 			}
-			<-keysWritten
-			if redraw {
-				if got := readThrough("\rowner"); got != "\rowner" {
-					t.Fatalf("The program read %q after erasure, want the held input only.", got)
-				}
-				return
+			if !redraw && time.Since(stopped) < holdLimit {
+				t.Fatal("The keeper left the abandoned paste before its deadline.")
 			}
-			// Fence the owner frames with a keeper write, which can still reach the program.
-			if err := h.Write([]byte("keeper")); err != nil {
-				t.Fatal(err)
-			}
-			if got := readThrough("keeper"); got != "keeper" {
-				t.Fatalf("The program read %q when the draft's erasure was unconfirmed.", got)
+			h.k.input([]byte(" later"))
+			if got := readThrough(" later"); got != "\rowner later" {
+				t.Fatalf("The program read %q, want the held input and the next owner input in order.", got)
 			}
 		})
 	}

@@ -201,7 +201,7 @@ func reviewEmptyEditor() []byte {
 func TestAgentDoesNotDeliverInsideAnOwnerPaste(t *testing.T) {
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a}}
-	for _, frame := range []string{"\x1b[20", "0~first chunk\n", "next chunk\x1b[2", "01"} {
+	for _, frame := range []string{"\x1b", "[20", "0~first chunk\n", "next chunk\x1b[2", "01"} {
 		a.noteOwnerInput([]byte(frame))
 		quietEditor(a)
 		if h.EmptyInput() {
@@ -212,5 +212,16 @@ func TestAgentDoesNotDeliverInsideAnOwnerPaste(t *testing.T) {
 	quietEditor(a)
 	if !h.EmptyInput() {
 		t.Fatal("The completed paste kept an empty editor ineligible.")
+	}
+}
+
+func TestAgentCanDeliverAfterAnIsolatedEscape(t *testing.T) {
+	a := reviewAgentTerminal()
+	h := &AgentHost{k: &keeper{agent: a}}
+	a.noteOwnerInput([]byte("\x1b"))
+	quietEditor(a)
+	a.pasteEscapeAt = time.Now().Add(-ownerEscapeSettle)
+	if !h.EmptyInput() {
+		t.Fatal("An Escape past the program's recovery window kept the editor ineligible.")
 	}
 }

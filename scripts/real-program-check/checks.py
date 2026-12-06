@@ -1331,19 +1331,21 @@ def keeper_hidden(ch):
 def keeper_prompt(text):
     """What the keeper types for a message, as newNativePrompt in
     src/client/internal/runner/interactive.go makes it: the text with no control or invisible
-    character, a tab as four spaces and no line break at either end, and nothing added, except one
-    space before a first character ! and one backslash before a first / after white space
-    (nativeOrdinary). An empty text gives no prompt."""
+    character and a tab as four spaces, with a guarded leading ! or / and a space after a literal
+    focus-report suffix. An empty text gives no prompt."""
     text = text.replace("\u2028", "\n").replace("\u2029", "\n")
     text = "".join(ch for ch in text if ch in "\n\t" or not (ord(ch) < 32 or ord(ch) == 127 or 0x80 <= ord(ch) < 0xa0 or keeper_hidden(ch)))
     text = text.replace("\t", "    ").rstrip("\n").lstrip("\n")
     if not text.strip():
         return ""
     if text.startswith("!"):
-        return " " + text
-    rest = text.lstrip()
-    if rest.startswith("/"):
-        return text[:len(text) - len(rest)] + "\\" + rest
+        text = " " + text
+    else:
+        rest = text.lstrip()
+        if rest.startswith("/"):
+            text = text[:len(text) - len(rest)] + "\\" + rest
+    if text.endswith(("[I", "[O")):
+        text += " "
     return text
 
 
@@ -1413,6 +1415,8 @@ def keeper_forms(c):
          r"src\notes", None),
         ("wrapped-literal-prompt", "first\nsecond\nthird\n" + r"Keep src\notes and <pasted_content>." + "  ",
          r"src\notes", None),
+        ("focus-in-suffix", "Use the value arr[I", "arr[I", None),
+        ("focus-out-suffix", "Use the value arr[O", "arr[O", None),
         ("four-lines", "line 1\nline 2\nline 3\nline 4", "line 4", None),
         ("long-line", "long " + "word " * 180 + "END-LONG", "END-LONG", None),
         ("pasted-tabs", "first line\n\tsecond line begins with a tab\nthird\tline", "second line begins", None),

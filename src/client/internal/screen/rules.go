@@ -165,10 +165,14 @@ func editorText(s *Screen, first, end int) string {
 			text.WriteByte('\n')
 		}
 		if first+i == end-1 {
-			text.WriteString(cellsText(line[2:col]))
+			line = line[:col]
 		} else {
-			text.WriteString(lineText(line[2:]))
+			// Skip undrawn terminal padding and retain spaces the program actually wrote.
+			for len(line) > 2 && line[len(line)-1] == (cell{}) {
+				line = line[:len(line)-1]
+			}
 		}
+		text.WriteString(cellsText(line[2:]))
 	}
 	return text.String()
 }

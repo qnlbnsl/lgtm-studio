@@ -151,15 +151,17 @@ The runs behind this section are in `docs/research/2026-12-05-real-claude-code-f
 - A resize and the other control frames are not held.
 - The delivery's deadline of rule 6 bounds the hold.
 - A hold usually lasts about 0.54 seconds: the keeper's pause of half a second before its Return, and the program's hook a few hundredths of a second after it. Eight deliveries to the pinned program on 2026-12-06 held from 0.53 to 0.69 seconds.
-- A change to the ACP mode refuses the owner's keys by rule 4, and the keys that a hold kept back reach the program before the refusal takes effect.
+- A change to the ACP mode refuses new owner keys by rule 4. The keeper keeps the active receipt eligible and drains accepted keys after the hold ends.
+- A full input queue makes the next input frame wait for the hold to end.
+- If the keeper abandons a paste before Return, it clears its reserved draft and waits for an empty redraw. The held keys go through in order even if erasure remains unconfirmed at the deadline. The keeper reports an unconfirmed delivery as withheld and the terminal keeps accepting input.
 
 **What the keeper types.**
 
-- The keeper types the message's text as it is, as one bracketed paste, into an empty input box (rules 12 and 16).
-- It adds nothing to the text, and the model reads the message only.
+- The keeper types the message as one bracketed paste into an empty input box (rules 12 and 16).
 - Two first characters are special to the pinned program's editor, and the keeper changes the smallest part of such a text.
 - A text whose first character is `!` switches the editor to its shell mode, also in a pasted block. The keeper types one space before the `!`, and the model reads that space.
 - A text whose first character after white space is `/` runs as a command of the program, unless the program draws it as a pasted block. The keeper types one backslash before the `/`, and the model reads that backslash.
+- A text ending in `[I` or `[O` gets a trailing space so the paste handler preserves that suffix. The editor trims that space on a short prompt.
 - Every other first character reaches the model as it is. The runs tried `#`, `?`, `&`, `@`, `%`, `$`, `>`, `:`, `*`, `-`, `~`, `+`, `=`, `|`, a backslash and a period.
 
 **What counts as a receipt.**
@@ -169,7 +171,8 @@ The agent can write into its harness folder, so a transcript record is only corr
 - The receipt is the program's prompt hook, which reaches the keeper over the keeper's own hook socket.
 - The hook must arrive during the hold, after the keeper wrote the Return, and its prompt must be the pasted text.
 - A long paste counts inside the program's one wrapper `<pasted_content id="…">`.
-- The comparison leaves out white space at the ends of the text and every backslash, because the program drops that white space and writes a backslash into a tag that looks like its wrapper.
+- The comparison preserves leading white space. It trims trailing white space from the expected short prompt and preserves white space inside a wrapped paste.
+- The comparison expects the program's backslash after the opening bracket of a literal wrapper tag with an underscore or a hyphen in its name. It preserves other backslashes.
 - Every prompt hook outside a hold is the owner's.
 - At idle, the receipt also gives the program's identifier of the turn, and the keeper binds it.
 - A queued delivery's prompt hook says that the program queued it, and names the running turn's identifier.

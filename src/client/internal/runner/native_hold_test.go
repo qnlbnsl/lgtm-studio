@@ -11,9 +11,8 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// heldDelivery types a delivery into a terminal whose program draws an idle, empty editor, and
-// returns the hold of the owner's keys that the typing began.
-func heldDelivery(t *testing.T, text string) *terminal.InputHold {
+// nativeHoldHost serves a program that draws an empty editor once and then reads its input.
+func nativeHoldHost(t *testing.T) *terminal.AgentHost {
 	t.Helper()
 	master, program, err := pty.Open()
 	if err != nil {
@@ -42,6 +41,13 @@ func heldDelivery(t *testing.T, text string) *terminal.InputHold {
 			}
 		}
 	}()
+	return host
+}
+
+// heldDelivery types a delivery into an idle, empty editor and returns its input hold.
+func heldDelivery(t *testing.T, text string) *terminal.InputHold {
+	t.Helper()
+	host := nativeHoldHost(t)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		typed, hold, err := host.SubmitIfEmpty(func(int) []byte { return newNativePrompt(text).input() },
 			func() bool { return true }, func() error { return nil }, time.Minute)
@@ -131,5 +137,34 @@ func TestNativeMatchingHookAfterHoldEndsIsTheOwners(t *testing.T) {
 	got := deliveredItems(f, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
 	if keeper.submitted || turn == nil || !turn.owned() || got[4] != 1 {
 		t.Fatalf("The late hook submitted the delivery or failed to leave it withheld once: %+v, %v.", turn, got)
+	}
+}
+
+func TestNativeUnconfirmedCancelledPasteIsWithheld(t *testing.T) {
+	f := newTranscriptReviewFixture(t)
+	s := f.nativeSession
+	s.host = nativeHoldHost(t)
+	for deadline := time.Now().Add(3 * time.Second); !s.host.EmptyInput(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("The editor did not settle: %+v.", s.host.Screen())
+		}
+	}
+	previous := nativeReturnReceiptLimit
+	nativeReturnReceiptLimit = 150 * time.Millisecond
+	t.Cleanup(func() { nativeReturnReceiptLimit = previous })
+
+	typed := &nativeTurn{t: newRunnerTurn(4), text: "Cancel this draft."}
+	s.turn = typed
+	canStart := func() bool {
+		if typed.typing {
+			// Model the cancellation after paste and before the keeper decides its Return.
+			typed.cancelled = true
+		}
+		return true
+	}
+	outcome, err := s.r.deliverNative(t.Context(), s.l, s, typed, 0, canStart)
+	got := deliveredItems(f, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
+	if err != nil || outcome != actionExpired || got[4] != 1 {
+		t.Fatalf("The unconfirmed cancelled paste returned %v, %v, with withheld reports %v.", outcome, err, got)
 	}
 }

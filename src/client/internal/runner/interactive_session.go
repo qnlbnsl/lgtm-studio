@@ -1112,23 +1112,15 @@ func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, t
 		r.mu.Lock()
 		displaced, cancelled := typed.displaced, typed.cancelled
 		r.mu.Unlock()
-		if cancelled {
-			// The cancellation ended the turn as cancelled before its Return, and reports it.
-			return actionExpired, nil
-		}
-		if errors.Is(err, errNativeReturnAbandoned) {
-			err = errNativePromptExpired
-		}
-		if errors.Is(err, errNativePromptExpired) {
-			if displaced {
-				// The server no longer expects this prompt's turn, so the command's outcome settles
-				// nothing there. The report says that the message was not delivered.
-				_, _ = r.reportMessage(ctx, l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
-			}
-			return actionExpired, nil
-		}
-		if dispatchOrder != 0 || displaced {
+		expired := errors.Is(err, errNativeReturnAbandoned) || errors.Is(err, errNativePromptExpired)
+		switch {
+		case errors.Is(err, terminal.ErrPasteUnconfirmed):
+			_, _ = r.reportMessage(r.ctx, l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
+		case !cancelled && (displaced || dispatchOrder != 0 && !expired):
 			_, _ = r.reportMessage(ctx, l, typed.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
+		}
+		if cancelled || expired {
+			return actionExpired, nil
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return actionFailed, err

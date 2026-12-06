@@ -244,8 +244,8 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 - A prompt with `@name` of a file is reported unchanged.
 - The program's own code of version 2.1.331 makes a paste a pasted block when it holds more than two line breaks or more than 800 characters. On a screen of fewer than 12 rows, fewer line breaks make a block, and on a screen of 10 rows or fewer, every line break does. This was read in the program and decided on 2026-12-05 as the keeper's rule.
 - The wrapper's identifier is four hexadecimal digits that the program chooses.
-- The editor drops invisible characters, such as a byte order mark or a zero-width space, before it reads a leading `!` or `/`. The keeper drops the same characters before its command guard, so a message that begins with one of them still gets the keeper's first line (finding 1 of the second review, 2026-12-05).
-- The program writes a backslash after the opening bracket of a tag named `pasted_content`, in typed text and inside a wrapped paste, and it reports the escaped text in the hook and in the transcript. It leaves the word alone when no bracket begins a tag with it. The keeper models this exactly for Basic Latin text and for the scripts that hold none of the program's lookalike characters. Near another character, such a delivery stays unconfirmed (finding 9 of the second review, 2026-12-05).
+- The editor drops invisible characters, such as a byte order mark or a zero-width space, before it reads a leading `!` or `/`. The keeper removes those characters before it decides whether to prefix a space to a leading `!` or a backslash to a leading `/`.
+- The program writes a backslash after the opening bracket of a tag named `pasted_content`, in typed text and inside a wrapped paste, and it reports the escaped text in the hook and in the transcript. It leaves the word alone when no bracket begins a tag with it. The keeper matches the escape for literal tag names with an underscore or a hyphen and keeps all other backslashes. The program's other tag spellings can still leave a delivery unconfirmed.
 - The program also wraps a short paste that names `ultraplan`. The keeper does not model this case, so such a delivery stays unconfirmed.
 
 **Answer for texts that are not prompts.**
@@ -267,7 +267,9 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 
 **Evidence.** `<out>/runs/prompt_submit/result.json`, `<out>/runs/prompt_edge/result.json`, and `hooks.jsonl` in both folders.
 
-**What this means for LGTM Studio's code.** `samePrompt` and `nativeInput` in `runner/interactive.go` are contradicted for long prompts, pastes and tabs (contradiction 1). `nativeInput` is contradicted for a leading `!` or `/` (contradiction 7). `claudeNativeSignal` in `runner/interactive.go` is confirmed for the event names and for `source`. `observe` is confirmed where it accepts hooks of a new identifier after `/clear`; `useHookPath` and `drainTranscript` then read nothing (contradiction 11). `prompt()` in `runner/native_transcript.go` does not skip the records `<bash-input>` and `<bash-stdout>` of a `!command`, so it reads them as prompts.
+**What the first runs found in the code.** `samePrompt` and `nativeInput` in `runner/interactive.go` disagreed with the program for long prompts, pastes and tabs (contradiction 1). `nativeInput` also disagreed for a leading `!` or `/` (contradiction 7). `claudeNativeSignal` in `runner/interactive.go` matched the event names and `source`. `observe` accepted hooks of a new identifier after `/clear`, but `useHookPath` and `drainTranscript` read nothing (contradiction 11). `prompt()` in `runner/native_transcript.go` read the `<bash-input>` and `<bash-stdout>` records of a `!command` as prompts.
+
+**What the keeper compares now.** The keeper compares the prompt hook with the typed text after the program's literal wrapper-tag escapes. It preserves leading white space and the white space inside a wrapped paste. It trims trailing white space from the expected text of a short prompt. All other backslashes must match exactly.
 
 ## Question 9: How long is it from Enter to `UserPromptSubmit`, and does the hook run before the request?
 
@@ -535,7 +537,7 @@ The check `first_characters` pasted 18 first characters, each as one line and as
 - The first characters `#`, `?`, `&`, `@`, `%`, `$`, `>`, `:`, `*`, `-`, `~`, `+`, `=`, `|`, a backslash and a period were ordinary prompts, in one line and in four lines.
 - The program reported each ordinary prompt as it was pasted, with the leading space or the backslash, and the model received the same text.
 
-**The keeper's choice.** The keeper types one space before a first `!`, and one backslash before a first `/` after white space. Every other text is typed as it is.
+**The keeper's choice.** The keeper types one space before a first `!`, and one backslash before a first `/` after white space. A text that ends in `[I` or `[O` gets one trailing space to prevent the paste handler from removing that suffix as a focus report. The editor trims the added space from a short prompt before the hook.
 
 ### The keeper's form, proven
 

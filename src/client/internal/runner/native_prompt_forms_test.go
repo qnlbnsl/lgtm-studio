@@ -34,8 +34,8 @@ func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
 // message in a form that the program runs as a shell command or as a command of its own. The pinned
 // program switches to its shell mode on a first character !, and a leading space prevents that. It
 // runs a text whose first character after white space is / as a command, and a backslash before the
-// / prevents that (the check first_characters of scripts/real-program-check). Every other text is
-// typed as it is, with nothing added. A command that the keeper sends on purpose is typed as it is.
+// / prevents that (the check first_characters of scripts/real-program-check). A trailing space
+// keeps a literal focus-report suffix in the prompt. The keeper types its own commands as they are.
 func TestNativeInputNeverTypesACommand(t *testing.T) {
 	for text, want := range map[string]string{
 		"!rm -rf build":                         " !rm -rf build",
@@ -46,6 +46,8 @@ func TestNativeInputNeverTypesACommand(t *testing.T) {
 		"!a\nb\nc\nd":                           " !a\nb\nc\nd",
 		"/cost " + strings.Repeat("word ", 200): "\\/cost " + strings.Repeat("word ", 200),
 		"#note, ?help and &job":                 "#note, ?help and &job",
+		"Use the value arr[I":                   "Use the value arr[I ",
+		"Use the value arr[O":                   "Use the value arr[O ",
 		"Fix the build.":                        "Fix the build.",
 		"col1\tcol2":                            "col1    col2",
 		"first\nsecond\n\n":                     "first\nsecond",

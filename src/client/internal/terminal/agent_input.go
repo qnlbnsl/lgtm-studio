@@ -5,20 +5,20 @@ import (
 	"time"
 )
 
-// RefuseInput drops the keys of every attachment while refuse is true, and takes them again when
-// it is false. The keeper's own Write still reaches the program. A change of an interactive agent
-// to the ACP mode refuses keys while the keeper waits for the program's idle moment (rule 4 of the
-// interactive parity design). The gate turns between two writes: once RefuseInput returns, no key
-// of an attachment is on its way to the program, and LastInput names the last one that reached it.
-// Keys that a delivery's hold kept back were taken before the gate closed, so they reach the
-// program before RefuseInput returns, and the hold ends.
+// RefuseInput closes or opens admission of attachment input between writes. A delivery's hold
+// stays active, and the keys already accepted reach the program when it ends.
 func (h *AgentHost) RefuseInput(refuse bool) {
 	h.k.agent.inputMu.Lock()
 	defer h.k.agent.inputMu.Unlock()
-	if refuse {
-		h.k.flushHeldKeys(true)
-	}
 	h.k.agent.refused.Store(refuse)
+}
+
+// InputHeld reports a delivery that holds input or keys that are still waiting to be written.
+func (h *AgentHost) InputHeld() bool {
+	a := h.k.agent
+	a.holdMu.Lock()
+	defer a.holdMu.Unlock()
+	return a.hold != nil || len(a.heldKeys) != 0
 }
 
 // InputRefused says whether the keys of attachments are dropped now.
@@ -41,8 +41,7 @@ func (h *AgentHost) LastInput() time.Time {
 // right after. A prompt hook during a hold is therefore never a prompt that the owner typed during
 // it. A resize and the other frames are not held.
 
-// heldKeysLimit bounds the keys held while waiting for a receipt. Keys beyond it end that hold
-// early and reach the program in order.
+// heldKeysLimit bounds the queue. An input frame that would exceed it waits for the hold to end.
 const heldKeysLimit = 1 << 20
 
 // InputHold is the hold of one delivery. The terminal's hold mutex guards its timer.
@@ -55,10 +54,6 @@ type InputHold struct {
 // Release ends this hold if it is still active. A caller can claim a receipt by successfully
 // releasing its hold. This method may run under any caller lock.
 func (h *InputHold) Release() bool {
-	return h.finish(false)
-}
-
-func (h *InputHold) finish(discard bool) bool {
 	if h == nil {
 		return false
 	}
@@ -68,18 +63,17 @@ func (h *InputHold) finish(discard bool) bool {
 		a.holdMu.Unlock()
 		return false
 	}
-	a.endHoldLocked()
-	if discard {
-		a.heldKeys, a.heldBytes = nil, 0
+	a.hold = nil
+	if h.timer != nil {
+		h.timer.Stop()
 	}
+	close(h.done)
 	a.holdMu.Unlock()
-	if !discard {
-		go func() {
-			a.inputMu.Lock()
-			defer a.inputMu.Unlock()
-			h.k.flushHeldKeys(false)
-		}()
-	}
+	go func() {
+		a.inputMu.Lock()
+		defer a.inputMu.Unlock()
+		h.k.flushHeldKeys()
+	}()
 	return true
 }
 
@@ -121,49 +115,38 @@ func (h *InputHold) awaitReceipt(limit time.Duration) {
 	h.timer = time.AfterFunc(limit, func() { h.Release() })
 }
 
-// holdKeys queues owner input. During the paste, input may queue without the input lock, which
-// the keeper holds through the Return or erasure. Only later can a full queue end the hold.
-func (k *keeper) holdKeys(data []byte, pastingOnly bool) bool {
+// holdKeys queues input if there is room. An earlier caller can queue during the paste without
+// the input lock. With the input lock held, the caller takes the active hold's end as backpressure.
+func (k *keeper) holdKeys(data []byte, pastingOnly bool) (queued bool, wait <-chan struct{}) {
 	a := k.agent
 	a.holdMu.Lock()
-	hold := a.hold
-	if hold != nil && (hold.timer == nil || !pastingOnly && a.heldBytes+len(data) <= heldKeysLimit) {
-		a.heldKeys = append(a.heldKeys, slices.Clone(data))
-		a.heldBytes += len(data)
-		a.holdMu.Unlock()
-		return true
+	defer a.holdMu.Unlock()
+	h := a.hold
+	if h == nil || pastingOnly && (h.timer != nil || a.refused.Load()) {
+		return false, nil
 	}
-	a.holdMu.Unlock()
-	if hold != nil && !pastingOnly {
-		k.flushHeldKeys(true)
+	if len(data) > heldKeysLimit-a.heldBytes {
+		return false, h.done
 	}
-	return false
+	a.heldKeys = append(a.heldKeys, slices.Clone(data))
+	a.heldBytes += len(data)
+	return true, nil
 }
 
-func (a *agentTerminal) endHoldLocked() {
-	if h := a.hold; h != nil {
-		a.hold = nil
-		if h.timer != nil {
-			h.timer.Stop()
-		}
-		close(h.done)
-	}
-}
-
-// flushHeldKeys writes the keys that a hold kept back, in order, once no hold lasts, or at once when
-// force is true, which also ends the hold. The input lock is held.
-func (k *keeper) flushHeldKeys(force bool) {
+// flushHeldKeys writes all accepted keys once the hold ends. The input lock is held.
+func (k *keeper) flushHeldKeys() {
 	a := k.agent
 	a.holdMu.Lock()
-	if a.hold != nil && !force {
+	if a.hold != nil {
 		a.holdMu.Unlock()
 		return
 	}
-	a.endHoldLocked()
 	keys := a.heldKeys
-	a.heldKeys, a.heldBytes = nil, 0
 	a.holdMu.Unlock()
 	for _, data := range keys {
 		k.writeOwnerKeys(data)
 	}
+	a.holdMu.Lock()
+	a.heldKeys, a.heldBytes = nil, 0
+	a.holdMu.Unlock()
 }

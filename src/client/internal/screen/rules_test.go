@@ -111,3 +111,13 @@ func TestClaudeReadsNoPromptUnlessTheCursorEndsIt(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeReadsWrittenSpacesBeforeANewline(t *testing.T) {
+	s := New(80, 24)
+	border := strings.Repeat("─", 28)
+	s.Feed([]byte("\x1b[2J\x1b[H" + border + "\r\n❯ first  \r\n  second \r\n" +
+		border + "\r\n⏵⏵ auto mode on\x1b[3;10H"))
+	if got := ForHarness("claude").Read(s).EditorText; got != "first  \nsecond " {
+		t.Fatalf("The editor drew %q, want the written spaces and no terminal padding.", got)
+	}
+}

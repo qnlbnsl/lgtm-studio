@@ -571,7 +571,13 @@ func newNativePrompt(text string) nativePrompt {
 	if strings.TrimSpace(body) == "" {
 		return nativePrompt{}
 	}
-	return nativePrompt{text: nativeOrdinary(body)}
+	body = nativeOrdinary(body)
+	if strings.HasSuffix(body, "[I") || strings.HasSuffix(body, "[O") {
+		// The paste handler strips a focus-report suffix. A space moves it away from the
+		// end, and the editor trims the space when it submits a short prompt.
+		body += " "
+	}
+	return nativePrompt{text: body}
 }
 
 // nativeOrdinary returns a normalised text in the smallest form that the pinned program takes as an

@@ -32,7 +32,8 @@ var (
 	errNativeGoalEditor    = errors.New("The program's input box did not become empty before the goal expired.")
 	// errNativeReturnAbandoned says that the keeper pasted a delivery but did not write its Return,
 	// because a cancellation, the end of the attempt or the end of the command's validity came
-	// during the pause before it. The terminal clears the paste before releasing the held keys.
+	// during the pause before it. The terminal waits for an erasure redraw or the hold deadline
+	// before releasing the held keys.
 	errNativeReturnAbandoned = errors.New("the delivery was abandoned before its Return")
 )
 
