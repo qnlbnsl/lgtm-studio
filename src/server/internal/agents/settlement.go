@@ -92,8 +92,16 @@ func (s *Service) applySettlement(ctx context.Context, tx *store.Tx, machineID s
 	case link.CommandPrompt:
 		switch outcome {
 		case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported:
-			if _, _, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", false); err != nil {
+			_, waited, err := settleWaitingMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered", false)
+			if err != nil {
 				return err
+			}
+			if !waited {
+				// A Prompt to an idle agent has no waiting row: its message reads as not delivered
+				// beside the note, so that a late receipt does not mark it as begun.
+				if err := settleOwnTurnMessage(ctx, tx, target.agentID, target.startID, target.turn, "not_delivered"); err != nil {
+					return err
+				}
 			}
 			if err := appendSettlementNote(ctx, tx, target.agentID, target.turn,
 				webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED); err != nil {

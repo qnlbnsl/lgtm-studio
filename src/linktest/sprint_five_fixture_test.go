@@ -395,6 +395,12 @@ func (l *relayLeg) recordSprintFiveRequest(frame *linkv1.OpenRequest, stage stri
 		ended := payload.AgentEnded
 		report.kind = "agent_ended"
 		report.agentID, report.startID, report.runID = ended.GetAgentId(), ended.GetStartId(), ended.GetRunId()
+	case *linkv1.Event_MessageDelivered:
+		delivered := payload.MessageDelivered
+		report.kind = "message_delivered"
+		report.agentID, report.startID, report.runID = delivered.GetAgentId(), delivered.GetStartId(), delivered.GetRunId()
+		// The turn of a delivery's report is the item that it names.
+		report.turn = delivered.GetItem()
 	case *linkv1.Event_AgentStarts:
 		report.kind = "agent_starts"
 		for _, start := range payload.AgentStarts.GetStarts() {

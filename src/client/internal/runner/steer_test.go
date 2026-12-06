@@ -79,6 +79,9 @@ func TestSprint6Steering(t *testing.T) {
 		if steerCount(rows, steerEnded(2)) != 0 || steerCount(rows, steerIsDelivered) != 1 {
 			t.Fatal("a steered message began a turn of its own")
 		}
+		if steerCount(rows, steerDelivered(1, deliveryBeganTurn)) != 1 {
+			t.Fatal("the goal that began the first turn was not reported once as begun")
+		}
 		if runnerTurnText(rows, 1) != "Steered answer." {
 			t.Fatal("the steered turn did not pass its output on")
 		}
@@ -330,7 +333,11 @@ func steerDelivered(item uint64, outcome linkv1.MessageDeliveryOutcome) steerMat
 	}
 }
 
-func steerIsDelivered(e *linkv1.Event) bool { return e.GetMessageDelivered() != nil }
+// steerIsDelivered matches a delivery report of a message sent after the start. The goal's receipt,
+// which the start reports for item 1, is not one.
+func steerIsDelivered(e *linkv1.Event) bool {
+	return e.GetMessageDelivered() != nil && e.GetMessageDelivered().GetItem() != 1
+}
 
 func steerEnded(turn uint64) steerMatch {
 	return func(e *linkv1.Event) bool { return e.GetTurnEnded() != nil && e.GetTurnEnded().GetTurn() == turn }

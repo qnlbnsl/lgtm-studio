@@ -126,7 +126,8 @@ INSERT INTO agents (
 	return insertUserItem(ctx, tx, lead.GetId(), firstTurn, firstRevision, goal)
 }
 
-// BindLeadStart saves the start command identifier in the same write that created the lead.
+// BindLeadStart saves the start command identifier in the same write that created the lead, and
+// binds the lead's goal to that start.
 func (s *Service) BindLeadStart(ctx context.Context, tx *store.Tx, agentID, startID string) error {
 	tag, err := tx.Exec(ctx, `
 UPDATE agents SET start_id = $2
@@ -137,7 +138,11 @@ WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
 	if tag.RowsAffected() != 1 {
 		return errLeadStartBinding
 	}
-	return nil
+	// The goal that opens the agent's first turn belongs to its first start, as every later message
+	// belongs to the start that it was sent to, so that only that start's receipt marks it as begun.
+	_, err = tx.Exec(ctx, `
+UPDATE thread_items SET start_id = $2 WHERE agent_id = $1 AND number = 1 AND kind = 'user' AND start_id IS NULL`, agentID, startID)
+	return err
 }
 
 // readStartHarnessDescription uses the selected Antigravity account's checked

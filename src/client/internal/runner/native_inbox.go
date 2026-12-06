@@ -398,6 +398,8 @@ func (r *Runner) admitNativeSteer(l *lead, request *linkv1.Steer, canStart func(
 			// message for its next Prompt.
 			return actionDone, nil
 		}
+		// The message waits in the inbox for a hook of its turn.
+		_ = r.checkpoint(ctx, "native-steer-admitted", l, waiting.item)
 		return r.awaitNativeMessage(ctx, l, s, h, waiting)
 	}), nil
 }

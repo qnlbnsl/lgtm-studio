@@ -126,6 +126,7 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 	record.Started = true
 	write()
 	display := openNativeScreen(input, output)
+	display.editorLog = filepath.Join(dir, "native-editor-"+session+".jsonl")
 	defer display.stop()
 	display.show("stand-in program ready")
 

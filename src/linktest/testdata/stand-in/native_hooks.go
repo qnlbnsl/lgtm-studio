@@ -45,6 +45,9 @@ type nativeGateRecord struct {
 type nativeHookTrace struct {
 	Event    string `json:"event"`
 	PromptID string `json:"prompt_id"`
+	// Prompt is the prompt that a UserPromptSubmit hook named, with the keeper's marker line, so
+	// that a check can read the receipt of a delivery.
+	Prompt string `json:"prompt,omitempty"`
 }
 
 // nativeDecision is the answer of the permission hook to one call.
@@ -153,8 +156,9 @@ func (h *nativeHookSet) runContext(parent context.Context, event string, extra m
 	}
 	data, _ := json.Marshal(input)
 	id, _ := input["prompt_id"].(string)
+	prompt, _ := input["prompt"].(string)
 	h.traceMu.Lock()
-	h.trace = append(h.trace, nativeHookTrace{Event: event, PromptID: id})
+	h.trace = append(h.trace, nativeHookTrace{Event: event, PromptID: id, Prompt: prompt})
 	if data, err := json.Marshal(h.trace); err == nil {
 		_ = os.WriteFile(h.tracePath+".new", data, 0o600)
 		_ = os.Rename(h.tracePath+".new", h.tracePath)

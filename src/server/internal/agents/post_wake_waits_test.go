@@ -71,9 +71,9 @@ func TestWakeWaitsForTheAgent(t *testing.T) {
 SELECT EXISTS (SELECT FROM thread_items q JOIN thread_items r ON r.agent_id = q.agent_id
     WHERE q.agent_id = $1
         AND q.post_id = $2 AND q.origin = 'agent' AND q.origin_agent_id = $3 AND q.text = 'A question.'
-        AND q.turn = q.number AND q.delivery = 'began_turn'
+        AND q.turn = q.number AND coalesce(q.delivery, 'sent') = 'sent'
         AND r.post_id = $4 AND r.origin = 'owner' AND r.text = 'The owner''s reply.'
         AND r.turn = q.turn AND r.number > q.number)`, asker.agent, question, author.agent, reply) {
-		t.Fatal("The waiting wakes did not reach the agent in order, each with its post, the first beginning a turn.")
+		t.Fatal("The waiting wakes did not reach the agent in order, each with its post, the first beginning a turn that reads as sent until its receipt.")
 	}
 }

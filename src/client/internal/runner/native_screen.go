@@ -403,6 +403,7 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		close(turn.returning)
 		turn.returning = nil
 	}
+	waitedForEditor := false
 	for {
 		if cause := context.Cause(editorWait); cause != nil {
 			return cause
@@ -420,12 +421,23 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 			}
 		}
 		s.clearNativeRestore()
-		if attempted, err := s.host.SubmitIfEmpty(data, allowedToType, submit); attempted {
+		// The host asks allowedToType only when the editor is empty.
+		asked := false
+		allowedOnce := func() bool {
+			asked = true
+			return allowedToType()
+		}
+		if attempted, err := s.host.SubmitIfEmpty(data, allowedOnce, submit); attempted {
 			returnWritten(err)
 			if errors.Is(err, errNativeReturnAbandoned) {
 				s.clearNativeRestore()
 			}
 			return err
+		}
+		if !asked && turn != nil && !waitedForEditor {
+			// The delivery waits because the input box holds a draft (rule 12).
+			waitedForEditor = true
+			_ = s.r.checkpoint(ctx, "native-prompt-waits-for-editor", s.l, turn.t.number)
 		}
 		select {
 		case <-editorWait.Done():

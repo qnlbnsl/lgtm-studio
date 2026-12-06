@@ -3,9 +3,11 @@ package main
 // The stand-in's part of the paired checks of a change of run mode (item X4 of the interactive
 // parity design of 2026-12-04).
 //
-// A prompt of the interactive program may hold two requests:
+// A prompt of the interactive program may hold these requests:
 //   - "call <tool> <arguments>" calls a tool of LGTM Studio's server with the JSON arguments and
-//     appends the answer to native-calls-<session>.jsonl beside the program.
+//     appends the answer to native-calls-<session>.jsonl beside the program. A prompt may hold
+//     several calls, each ended by a semicolon or by the end of the prompt, and the program makes
+//     them in order.
 //   - "hold <name>" keeps the turn open, with no Stop hook, until a file of that name appears beside
 //     the program, so that a check sees the program at work.
 //   - "slow-hook" draws the idle editor and runs the prompt hook two seconds late, as a program whose
@@ -22,11 +24,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
 var (
-	nativeModeCall = regexp.MustCompile(`call ([a-z_]+) (\{.*\})`)
+	nativeModeCall = regexp.MustCompile(`call ([a-z_]+) `)
 	nativeModeHold = regexp.MustCompile(`hold ([a-z0-9-]+)`)
 	nativeModeDrop = regexp.MustCompile(`drop-once ([a-z0-9-]+)`)
 	nativeModeSlow = regexp.MustCompile(`slow-hook`)
@@ -59,13 +62,50 @@ type nativeModeAnswer struct {
 	Text    string `json:"text"`
 }
 
+// nativeModeCalls returns the tool calls of a prompt in order, each with its JSON arguments. Each
+// call names its tool, and one JSON object follows, which a decoder reads whole, so that a
+// semicolon or a brace inside a string of the arguments does not end it. A semicolon or the end of
+// the prompt follows the object. A call whose arguments are not one such object has no arguments,
+// and a decoded object is consumed also when the delimiter after it is wrong.
+func nativeModeCalls(text string) []nativeModeRequest {
+	var calls []nativeModeRequest
+	for rest := text; ; {
+		found := nativeModeCall.FindStringSubmatchIndex(rest)
+		if found == nil {
+			return calls
+		}
+		call := nativeModeRequest{tool: rest[found[2]:found[3]]}
+		rest = rest[found[1]:]
+		decoder := json.NewDecoder(strings.NewReader(rest))
+		var arguments map[string]any
+		if err := decoder.Decode(&arguments); err == nil && arguments != nil {
+			// The decoded object is consumed also when no delimiter follows it, so that a text
+			// inside its strings is never read as a call of its own.
+			after := strings.TrimLeft(rest[decoder.InputOffset():], " \t\r\n")
+			if after == "" || strings.HasPrefix(after, ";") {
+				call.arguments = arguments
+			}
+			rest = after
+		}
+		calls = append(calls, call)
+	}
+}
+
+// nativeModeRequest is one tool call of a prompt.
+type nativeModeRequest struct {
+	tool      string
+	arguments map[string]any
+}
+
 // nativeModeTurn runs the requests of one prompt before the program answers it.
 func nativeModeTurn(dir, session string, client *mcpClient, text string) {
-	if found := nativeModeCall.FindStringSubmatch(text); found != nil && client != nil {
-		answer := nativeModeAnswer{Tool: found[1], IsError: true, Text: "The call failed."}
-		var arguments map[string]any
-		if json.Unmarshal([]byte(found[2]), &arguments) == nil {
-			reply, err := client.request("tools/call", map[string]any{"name": found[1], "arguments": arguments}, mcpCallLimit)
+	for _, found := range nativeModeCalls(text) {
+		if client == nil {
+			break
+		}
+		answer := nativeModeAnswer{Tool: found.tool, IsError: true, Text: "The call failed."}
+		if found.arguments != nil {
+			reply, err := client.request("tools/call", map[string]any{"name": found.tool, "arguments": found.arguments}, mcpCallLimit)
 			if err == nil && reply.Error == nil {
 				answer.IsError, answer.Text = mcpIsError(reply.Result), mcpText(reply.Result)
 			}

@@ -1092,6 +1092,7 @@ func (k *keeper) GetStartInstructions(ctx context.Context, _ *linkv1.GetStartIns
 // the others of a kept start itself, so the keeper does not relay them twice.
 var keeperCheckpoints = map[string]bool{
 	"before-prompt-write": true, "before-startup-teardown": true, "stop-latched": true,
+	"native-prompt-waits-for-editor": true, "native-steer-admitted": true,
 }
 
 var errKeeperCheckpoint = errors.New("runner: the client refused a checkpoint of the keeper")
