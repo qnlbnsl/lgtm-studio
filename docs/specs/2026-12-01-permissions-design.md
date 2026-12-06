@@ -514,6 +514,8 @@ None of these is in the work items.
 6. **Rules for every project**, beside the rules of one project. One rule for `go test` would then serve every repository.
 7. **A notice on the phone when a request waits.** The checklist places this notice with the rest of the website; it is named here because it would shorten the wait the most.
 
+On 2026-12-06 the owner approved item 1, and it was built in Project Settings with `WatchRules` and `RemoveRule`.
+
 ## Choices for the owner
 
 Each item is built as its default until the owner answers.

@@ -334,6 +334,13 @@ export declare type RequestAnswer = Message<"lgtm.v1.RequestAnswer"> & {
     value: boolean;
     case: "accepted";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * True when the owner answered in the program's terminal dialog.
+   *
+   * @generated from field: bool in_terminal = 6;
+   */
+  inTerminal: boolean;
 };
 
 /**
@@ -491,6 +498,138 @@ export declare type PermissionRule = Message<"lgtm.v1.PermissionRule"> & {
  * Use `create(PermissionRuleSchema)` to create a new message.
  */
 export declare const PermissionRuleSchema: GenMessage<PermissionRule>;
+
+/**
+ * WatchRulesRequest identifies the project whose rules to follow.
+ *
+ * @generated from message lgtm.v1.WatchRulesRequest
+ */
+export declare type WatchRulesRequest = Message<"lgtm.v1.WatchRulesRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.WatchRulesRequest.
+ * Use `create(WatchRulesRequestSchema)` to create a new message.
+ */
+export declare const WatchRulesRequestSchema: GenMessage<WatchRulesRequest>;
+
+/**
+ * WatchRulesResponse carries a snapshot or a change to the project's rules.
+ *
+ * @generated from message lgtm.v1.WatchRulesResponse
+ */
+export declare type WatchRulesResponse = Message<"lgtm.v1.WatchRulesResponse"> & {
+  /**
+   * The snapshot or the change. Exactly one is present.
+   *
+   * @generated from oneof lgtm.v1.WatchRulesResponse.change
+   */
+  change: {
+    /**
+     * The first message replaces the project's collection.
+     *
+     * @generated from field: lgtm.v1.PermissionRuleList all = 1;
+     */
+    value: PermissionRuleList;
+    case: "all";
+  } | {
+    /**
+     * A complete standing rule that was made.
+     *
+     * @generated from field: lgtm.v1.PermissionRule saved = 2;
+     */
+    value: PermissionRule;
+    case: "saved";
+  } | {
+    /**
+     * The identifier of a withdrawn rule.
+     *
+     * @generated from field: string removed_id = 3;
+     */
+    value: string;
+    case: "removedId";
+  } | { case: undefined; value?: undefined };
+
+  /**
+   * The position of this response in the server's change feed.
+   *
+   * @generated from field: lgtm.v1.FeedPosition position = 4;
+   */
+  position?: FeedPosition | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.WatchRulesResponse.
+ * Use `create(WatchRulesResponseSchema)` to create a new message.
+ */
+export declare const WatchRulesResponseSchema: GenMessage<WatchRulesResponse>;
+
+/**
+ * PermissionRuleList holds the active rules in the order they were made.
+ *
+ * @generated from message lgtm.v1.PermissionRuleList
+ */
+export declare type PermissionRuleList = Message<"lgtm.v1.PermissionRuleList"> & {
+  /**
+   * The active standing rules of the project.
+   *
+   * @generated from field: repeated lgtm.v1.PermissionRule rules = 1;
+   */
+  rules: PermissionRule[];
+};
+
+/**
+ * Describes the message lgtm.v1.PermissionRuleList.
+ * Use `create(PermissionRuleListSchema)` to create a new message.
+ */
+export declare const PermissionRuleListSchema: GenMessage<PermissionRuleList>;
+
+/**
+ * RemoveRuleRequest withdraws one rule from one project.
+ *
+ * @generated from message lgtm.v1.RemoveRuleRequest
+ */
+export declare type RemoveRuleRequest = Message<"lgtm.v1.RemoveRuleRequest"> & {
+  /**
+   * The identifier of the project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The identifier of the rule.
+   *
+   * @generated from field: string rule_id = 2;
+   */
+  ruleId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RemoveRuleRequest.
+ * Use `create(RemoveRuleRequestSchema)` to create a new message.
+ */
+export declare const RemoveRuleRequestSchema: GenMessage<RemoveRuleRequest>;
+
+/**
+ * RemoveRuleResponse confirms that the rule is absent from the project.
+ *
+ * @generated from message lgtm.v1.RemoveRuleResponse
+ */
+export declare type RemoveRuleResponse = Message<"lgtm.v1.RemoveRuleResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.RemoveRuleResponse.
+ * Use `create(RemoveRuleResponseSchema)` to create a new message.
+ */
+export declare const RemoveRuleResponseSchema: GenMessage<RemoveRuleResponse>;
 
 /**
  * AnswerRequestRequest answers one open request.
@@ -1428,7 +1567,7 @@ export declare const RequestActionSchema: GenEnum<RequestAction>;
  * shows as a question, with the recommendation, rationale, references, task, sprint, statement
  * and grant that the agent gave.
  * The session rules of AgentService apply to every call, and its rules of Lgtm-Request-Key apply
- * to AnswerRequest and SetPermissionSettings.
+ * to AnswerRequest, SetPermissionSettings and RemoveRule.
  *
  * The server judges a permission request by the agent's effective level: the lowest of the
  * agent's level, a lowered level that waits to be applied, and, for a worker, the same two of its
@@ -1486,6 +1625,28 @@ export declare const RequestService: GenService<{
     methodKind: "unary";
     input: typeof SetPermissionSettingsRequestSchema;
     output: typeof SetPermissionSettingsResponseSchema;
+  },
+  /**
+   * WatchRules sends the active standing rules of one project, then each change.
+   *
+   * @generated from rpc lgtm.v1.RequestService.WatchRules
+   */
+  watchRules: {
+    methodKind: "server_streaming";
+    input: typeof WatchRulesRequestSchema;
+    output: typeof WatchRulesResponseSchema;
+  },
+  /**
+   * RemoveRule requires Lgtm-Request-Key. It withdraws a single rule of the project.
+   * A rule already absent from the project leaves the project as it is.
+   * Requests that the rule already answered retain their answers.
+   *
+   * @generated from rpc lgtm.v1.RequestService.RemoveRule
+   */
+  removeRule: {
+    methodKind: "unary";
+    input: typeof RemoveRuleRequestSchema;
+    output: typeof RemoveRuleResponseSchema;
   },
 }>;
 

@@ -895,7 +895,9 @@ type RequestAnswer struct {
 	//	*RequestAnswer_Choice
 	//	*RequestAnswer_Answers
 	//	*RequestAnswer_Accepted
-	Answer        isRequestAnswer_Answer `protobuf_oneof:"answer"`
+	Answer isRequestAnswer_Answer `protobuf_oneof:"answer"`
+	// True when the owner answered in the program's terminal dialog.
+	InTerminal    bool `protobuf:"varint,6,opt,name=in_terminal,json=inTerminal,proto3" json:"in_terminal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -976,6 +978,13 @@ func (x *RequestAnswer) GetAccepted() bool {
 		if x, ok := x.Answer.(*RequestAnswer_Accepted); ok {
 			return x.Accepted
 		}
+	}
+	return false
+}
+
+func (x *RequestAnswer) GetInTerminal() bool {
+	if x != nil {
+		return x.InTerminal
 	}
 	return false
 }
@@ -1306,6 +1315,303 @@ func (x *PermissionRule) GetFromRequestId() string {
 	return ""
 }
 
+// WatchRulesRequest identifies the project whose rules to follow.
+type WatchRulesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId     string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchRulesRequest) Reset() {
+	*x = WatchRulesRequest{}
+	mi := &file_lgtm_v1_requests_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchRulesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchRulesRequest) ProtoMessage() {}
+
+func (x *WatchRulesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_requests_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchRulesRequest.ProtoReflect.Descriptor instead.
+func (*WatchRulesRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *WatchRulesRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+// WatchRulesResponse carries a snapshot or a change to the project's rules.
+type WatchRulesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The snapshot or the change. Exactly one is present.
+	//
+	// Types that are valid to be assigned to Change:
+	//
+	//	*WatchRulesResponse_All
+	//	*WatchRulesResponse_Saved
+	//	*WatchRulesResponse_RemovedId
+	Change isWatchRulesResponse_Change `protobuf_oneof:"change"`
+	// The position of this response in the server's change feed.
+	Position      *FeedPosition `protobuf:"bytes,4,opt,name=position,proto3" json:"position,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchRulesResponse) Reset() {
+	*x = WatchRulesResponse{}
+	mi := &file_lgtm_v1_requests_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchRulesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchRulesResponse) ProtoMessage() {}
+
+func (x *WatchRulesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_requests_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchRulesResponse.ProtoReflect.Descriptor instead.
+func (*WatchRulesResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *WatchRulesResponse) GetChange() isWatchRulesResponse_Change {
+	if x != nil {
+		return x.Change
+	}
+	return nil
+}
+
+func (x *WatchRulesResponse) GetAll() *PermissionRuleList {
+	if x != nil {
+		if x, ok := x.Change.(*WatchRulesResponse_All); ok {
+			return x.All
+		}
+	}
+	return nil
+}
+
+func (x *WatchRulesResponse) GetSaved() *PermissionRule {
+	if x != nil {
+		if x, ok := x.Change.(*WatchRulesResponse_Saved); ok {
+			return x.Saved
+		}
+	}
+	return nil
+}
+
+func (x *WatchRulesResponse) GetRemovedId() string {
+	if x != nil {
+		if x, ok := x.Change.(*WatchRulesResponse_RemovedId); ok {
+			return x.RemovedId
+		}
+	}
+	return ""
+}
+
+func (x *WatchRulesResponse) GetPosition() *FeedPosition {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+type isWatchRulesResponse_Change interface {
+	isWatchRulesResponse_Change()
+}
+
+type WatchRulesResponse_All struct {
+	// The first message replaces the project's collection.
+	All *PermissionRuleList `protobuf:"bytes,1,opt,name=all,proto3,oneof"`
+}
+
+type WatchRulesResponse_Saved struct {
+	// A complete standing rule that was made.
+	Saved *PermissionRule `protobuf:"bytes,2,opt,name=saved,proto3,oneof"`
+}
+
+type WatchRulesResponse_RemovedId struct {
+	// The identifier of a withdrawn rule.
+	RemovedId string `protobuf:"bytes,3,opt,name=removed_id,json=removedId,proto3,oneof"`
+}
+
+func (*WatchRulesResponse_All) isWatchRulesResponse_Change() {}
+
+func (*WatchRulesResponse_Saved) isWatchRulesResponse_Change() {}
+
+func (*WatchRulesResponse_RemovedId) isWatchRulesResponse_Change() {}
+
+// PermissionRuleList holds the active rules in the order they were made.
+type PermissionRuleList struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The active standing rules of the project.
+	Rules         []*PermissionRule `protobuf:"bytes,1,rep,name=rules,proto3" json:"rules,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PermissionRuleList) Reset() {
+	*x = PermissionRuleList{}
+	mi := &file_lgtm_v1_requests_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PermissionRuleList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PermissionRuleList) ProtoMessage() {}
+
+func (x *PermissionRuleList) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_requests_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PermissionRuleList.ProtoReflect.Descriptor instead.
+func (*PermissionRuleList) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *PermissionRuleList) GetRules() []*PermissionRule {
+	if x != nil {
+		return x.Rules
+	}
+	return nil
+}
+
+// RemoveRuleRequest withdraws one rule from one project.
+type RemoveRuleRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the project.
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The identifier of the rule.
+	RuleId        string `protobuf:"bytes,2,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveRuleRequest) Reset() {
+	*x = RemoveRuleRequest{}
+	mi := &file_lgtm_v1_requests_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveRuleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveRuleRequest) ProtoMessage() {}
+
+func (x *RemoveRuleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_requests_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveRuleRequest.ProtoReflect.Descriptor instead.
+func (*RemoveRuleRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *RemoveRuleRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *RemoveRuleRequest) GetRuleId() string {
+	if x != nil {
+		return x.RuleId
+	}
+	return ""
+}
+
+// RemoveRuleResponse confirms that the rule is absent from the project.
+type RemoveRuleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveRuleResponse) Reset() {
+	*x = RemoveRuleResponse{}
+	mi := &file_lgtm_v1_requests_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveRuleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveRuleResponse) ProtoMessage() {}
+
+func (x *RemoveRuleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_requests_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveRuleResponse.ProtoReflect.Descriptor instead.
+func (*RemoveRuleResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{12}
+}
+
 // AnswerRequestRequest answers one open request.
 type AnswerRequestRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1329,7 +1635,7 @@ type AnswerRequestRequest struct {
 
 func (x *AnswerRequestRequest) Reset() {
 	*x = AnswerRequestRequest{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[8]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1341,7 +1647,7 @@ func (x *AnswerRequestRequest) String() string {
 func (*AnswerRequestRequest) ProtoMessage() {}
 
 func (x *AnswerRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[8]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1354,7 +1660,7 @@ func (x *AnswerRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerRequestRequest.ProtoReflect.Descriptor instead.
 func (*AnswerRequestRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AnswerRequestRequest) GetRequestId() string {
@@ -1458,7 +1764,7 @@ type AnswerRequestResponse struct {
 
 func (x *AnswerRequestResponse) Reset() {
 	*x = AnswerRequestResponse{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[9]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1470,7 +1776,7 @@ func (x *AnswerRequestResponse) String() string {
 func (*AnswerRequestResponse) ProtoMessage() {}
 
 func (x *AnswerRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[9]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1483,7 +1789,7 @@ func (x *AnswerRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerRequestResponse.ProtoReflect.Descriptor instead.
 func (*AnswerRequestResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AnswerRequestResponse) GetRequest() *Request {
@@ -1509,7 +1815,7 @@ type PermissionSettings struct {
 
 func (x *PermissionSettings) Reset() {
 	*x = PermissionSettings{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[10]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1521,7 +1827,7 @@ func (x *PermissionSettings) String() string {
 func (*PermissionSettings) ProtoMessage() {}
 
 func (x *PermissionSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[10]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1534,7 +1840,7 @@ func (x *PermissionSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionSettings.ProtoReflect.Descriptor instead.
 func (*PermissionSettings) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PermissionSettings) GetLeadLevel() PermissionLevel {
@@ -1567,7 +1873,7 @@ type WatchPermissionSettingsRequest struct {
 
 func (x *WatchPermissionSettingsRequest) Reset() {
 	*x = WatchPermissionSettingsRequest{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[11]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1579,7 +1885,7 @@ func (x *WatchPermissionSettingsRequest) String() string {
 func (*WatchPermissionSettingsRequest) ProtoMessage() {}
 
 func (x *WatchPermissionSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[11]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1592,7 +1898,7 @@ func (x *WatchPermissionSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchPermissionSettingsRequest.ProtoReflect.Descriptor instead.
 func (*WatchPermissionSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{16}
 }
 
 // WatchPermissionSettingsResponse carries the settings or a change to them.
@@ -1614,7 +1920,7 @@ type WatchPermissionSettingsResponse struct {
 
 func (x *WatchPermissionSettingsResponse) Reset() {
 	*x = WatchPermissionSettingsResponse{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[12]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1626,7 +1932,7 @@ func (x *WatchPermissionSettingsResponse) String() string {
 func (*WatchPermissionSettingsResponse) ProtoMessage() {}
 
 func (x *WatchPermissionSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[12]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1639,7 +1945,7 @@ func (x *WatchPermissionSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchPermissionSettingsResponse.ProtoReflect.Descriptor instead.
 func (*WatchPermissionSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *WatchPermissionSettingsResponse) GetChange() isWatchPermissionSettingsResponse_Change {
@@ -1719,7 +2025,7 @@ type PermissionSettingsList struct {
 
 func (x *PermissionSettingsList) Reset() {
 	*x = PermissionSettingsList{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[13]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1731,7 +2037,7 @@ func (x *PermissionSettingsList) String() string {
 func (*PermissionSettingsList) ProtoMessage() {}
 
 func (x *PermissionSettingsList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[13]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1744,7 +2050,7 @@ func (x *PermissionSettingsList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionSettingsList.ProtoReflect.Descriptor instead.
 func (*PermissionSettingsList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *PermissionSettingsList) GetSettings() []*PermissionSettings {
@@ -1765,7 +2071,7 @@ type SetPermissionSettingsRequest struct {
 
 func (x *SetPermissionSettingsRequest) Reset() {
 	*x = SetPermissionSettingsRequest{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[14]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1777,7 +2083,7 @@ func (x *SetPermissionSettingsRequest) String() string {
 func (*SetPermissionSettingsRequest) ProtoMessage() {}
 
 func (x *SetPermissionSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[14]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1790,7 +2096,7 @@ func (x *SetPermissionSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPermissionSettingsRequest.ProtoReflect.Descriptor instead.
 func (*SetPermissionSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SetPermissionSettingsRequest) GetSettings() *PermissionSettings {
@@ -1811,7 +2117,7 @@ type SetPermissionSettingsResponse struct {
 
 func (x *SetPermissionSettingsResponse) Reset() {
 	*x = SetPermissionSettingsResponse{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[15]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1823,7 +2129,7 @@ func (x *SetPermissionSettingsResponse) String() string {
 func (*SetPermissionSettingsResponse) ProtoMessage() {}
 
 func (x *SetPermissionSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[15]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1836,7 +2142,7 @@ func (x *SetPermissionSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPermissionSettingsResponse.ProtoReflect.Descriptor instead.
 func (*SetPermissionSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SetPermissionSettingsResponse) GetSettings() *PermissionSettings {
@@ -1882,7 +2188,7 @@ type PermissionAsked struct {
 
 func (x *PermissionAsked) Reset() {
 	*x = PermissionAsked{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[16]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1894,7 +2200,7 @@ func (x *PermissionAsked) String() string {
 func (*PermissionAsked) ProtoMessage() {}
 
 func (x *PermissionAsked) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[16]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1907,7 +2213,7 @@ func (x *PermissionAsked) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionAsked.ProtoReflect.Descriptor instead.
 func (*PermissionAsked) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PermissionAsked) GetAction() RequestAction {
@@ -2047,7 +2353,7 @@ type RequestFiles struct {
 
 func (x *RequestFiles) Reset() {
 	*x = RequestFiles{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[17]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2059,7 +2365,7 @@ func (x *RequestFiles) String() string {
 func (*RequestFiles) ProtoMessage() {}
 
 func (x *RequestFiles) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[17]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2072,7 +2378,7 @@ func (x *RequestFiles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestFiles.ProtoReflect.Descriptor instead.
 func (*RequestFiles) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RequestFiles) GetPaths() []string {
@@ -2102,7 +2408,7 @@ type RequestTool struct {
 
 func (x *RequestTool) Reset() {
 	*x = RequestTool{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[18]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2114,7 +2420,7 @@ func (x *RequestTool) String() string {
 func (*RequestTool) ProtoMessage() {}
 
 func (x *RequestTool) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[18]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2127,7 +2433,7 @@ func (x *RequestTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestTool.ProtoReflect.Descriptor instead.
 func (*RequestTool) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RequestTool) GetServer() string {
@@ -2161,7 +2467,7 @@ type RequestChoice struct {
 
 func (x *RequestChoice) Reset() {
 	*x = RequestChoice{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[19]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2173,7 +2479,7 @@ func (x *RequestChoice) String() string {
 func (*RequestChoice) ProtoMessage() {}
 
 func (x *RequestChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[19]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2186,7 +2492,7 @@ func (x *RequestChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestChoice.ProtoReflect.Descriptor instead.
 func (*RequestChoice) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{19}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *RequestChoice) GetId() uint32 {
@@ -2230,7 +2536,7 @@ type QuestionAsked struct {
 
 func (x *QuestionAsked) Reset() {
 	*x = QuestionAsked{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[20]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2242,7 +2548,7 @@ func (x *QuestionAsked) String() string {
 func (*QuestionAsked) ProtoMessage() {}
 
 func (x *QuestionAsked) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[20]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2255,7 +2561,7 @@ func (x *QuestionAsked) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuestionAsked.ProtoReflect.Descriptor instead.
 func (*QuestionAsked) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{20}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *QuestionAsked) GetMessage() string {
@@ -2295,7 +2601,7 @@ type Question struct {
 
 func (x *Question) Reset() {
 	*x = Question{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[21]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2307,7 +2613,7 @@ func (x *Question) String() string {
 func (*Question) ProtoMessage() {}
 
 func (x *Question) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[21]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2320,7 +2626,7 @@ func (x *Question) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Question.ProtoReflect.Descriptor instead.
 func (*Question) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{21}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Question) GetHeader() string {
@@ -2385,7 +2691,7 @@ type QuestionOption struct {
 
 func (x *QuestionOption) Reset() {
 	*x = QuestionOption{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[22]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2397,7 +2703,7 @@ func (x *QuestionOption) String() string {
 func (*QuestionOption) ProtoMessage() {}
 
 func (x *QuestionOption) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[22]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2410,7 +2716,7 @@ func (x *QuestionOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuestionOption.ProtoReflect.Descriptor instead.
 func (*QuestionOption) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *QuestionOption) GetLabel() string {
@@ -2438,7 +2744,7 @@ type QuestionAnswers struct {
 
 func (x *QuestionAnswers) Reset() {
 	*x = QuestionAnswers{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[23]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2450,7 +2756,7 @@ func (x *QuestionAnswers) String() string {
 func (*QuestionAnswers) ProtoMessage() {}
 
 func (x *QuestionAnswers) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[23]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2463,7 +2769,7 @@ func (x *QuestionAnswers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuestionAnswers.ProtoReflect.Descriptor instead.
 func (*QuestionAnswers) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *QuestionAnswers) GetAnswers() []*QuestionAnswer {
@@ -2486,7 +2792,7 @@ type QuestionAnswer struct {
 
 func (x *QuestionAnswer) Reset() {
 	*x = QuestionAnswer{}
-	mi := &file_lgtm_v1_requests_proto_msgTypes[24]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2498,7 +2804,7 @@ func (x *QuestionAnswer) String() string {
 func (*QuestionAnswer) ProtoMessage() {}
 
 func (x *QuestionAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_requests_proto_msgTypes[24]
+	mi := &file_lgtm_v1_requests_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2511,7 +2817,7 @@ func (x *QuestionAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuestionAnswer.ProtoReflect.Descriptor instead.
 func (*QuestionAnswer) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *QuestionAnswer) GetOptions() []uint32 {
@@ -2586,13 +2892,15 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\n" +
 	"_sprint_idB\f\n" +
 	"\n" +
-	"_statement\"\xe9\x01\n" +
+	"_statement\"\x8a\x02\n" +
 	"\rRequestAnswer\x12(\n" +
 	"\x02by\x18\x01 \x01(\x0e2\x18.lgtm.v1.RequestAnswererR\x02by\x126\n" +
 	"\bdecision\x18\x02 \x01(\x0e2\x18.lgtm.v1.RequestDecisionH\x00R\bdecision\x12\x18\n" +
 	"\x06choice\x18\x03 \x01(\rH\x00R\x06choice\x124\n" +
 	"\aanswers\x18\x04 \x01(\v2\x18.lgtm.v1.QuestionAnswersH\x00R\aanswers\x12\x1c\n" +
-	"\baccepted\x18\x05 \x01(\bH\x00R\bacceptedB\b\n" +
+	"\baccepted\x18\x05 \x01(\bH\x00R\baccepted\x12\x1f\n" +
+	"\vin_terminal\x18\x06 \x01(\bR\n" +
+	"inTerminalB\b\n" +
 	"\x06answer\"F\n" +
 	"\n" +
 	"RuleOption\x12\x0e\n" +
@@ -2614,7 +2922,24 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x05match\x18\x04 \x01(\v2\x12.lgtm.v1.RuleMatchR\x05match\x129\n" +
 	"\n" +
 	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12&\n" +
-	"\x0ffrom_request_id\x18\x06 \x01(\tR\rfromRequestId\"\x97\x02\n" +
+	"\x0ffrom_request_id\x18\x06 \x01(\tR\rfromRequestId\"2\n" +
+	"\x11WatchRulesRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"\xd4\x01\n" +
+	"\x12WatchRulesResponse\x12/\n" +
+	"\x03all\x18\x01 \x01(\v2\x1b.lgtm.v1.PermissionRuleListH\x00R\x03all\x12/\n" +
+	"\x05saved\x18\x02 \x01(\v2\x17.lgtm.v1.PermissionRuleH\x00R\x05saved\x12\x1f\n" +
+	"\n" +
+	"removed_id\x18\x03 \x01(\tH\x00R\tremovedId\x121\n" +
+	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
+	"\x06change\"C\n" +
+	"\x12PermissionRuleList\x12-\n" +
+	"\x05rules\x18\x01 \x03(\v2\x17.lgtm.v1.PermissionRuleR\x05rules\"K\n" +
+	"\x11RemoveRuleRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x17\n" +
+	"\arule_id\x18\x02 \x01(\tR\x06ruleId\"\x14\n" +
+	"\x12RemoveRuleResponse\"\x97\x02\n" +
 	"\x14AnswerRequestRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x126\n" +
@@ -2742,12 +3067,16 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x13REQUEST_ACTION_TOOL\x10\x05\x12\x17\n" +
 	"\x13REQUEST_ACTION_MODE\x10\x06\x12\x1a\n" +
 	"\x16REQUEST_ACTION_SANDBOX\x10\a\x12 \n" +
-	"\x1cREQUEST_ACTION_PERSONAL_FILE\x10\b2\x8a\x03\n" +
+	"\x1cREQUEST_ACTION_PERSONAL_FILE\x10\b2\x9a\x04\n" +
 	"\x0eRequestService\x12P\n" +
 	"\rWatchRequests\x12\x1d.lgtm.v1.WatchRequestsRequest\x1a\x1e.lgtm.v1.WatchRequestsResponse0\x01\x12N\n" +
 	"\rAnswerRequest\x12\x1d.lgtm.v1.AnswerRequestRequest\x1a\x1e.lgtm.v1.AnswerRequestResponse\x12n\n" +
 	"\x17WatchPermissionSettings\x12'.lgtm.v1.WatchPermissionSettingsRequest\x1a(.lgtm.v1.WatchPermissionSettingsResponse0\x01\x12f\n" +
-	"\x15SetPermissionSettings\x12%.lgtm.v1.SetPermissionSettingsRequest\x1a&.lgtm.v1.SetPermissionSettingsResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
+	"\x15SetPermissionSettings\x12%.lgtm.v1.SetPermissionSettingsRequest\x1a&.lgtm.v1.SetPermissionSettingsResponse\x12G\n" +
+	"\n" +
+	"WatchRules\x12\x1a.lgtm.v1.WatchRulesRequest\x1a\x1b.lgtm.v1.WatchRulesResponse0\x01\x12E\n" +
+	"\n" +
+	"RemoveRule\x12\x1a.lgtm.v1.RemoveRuleRequest\x1a\x1b.lgtm.v1.RemoveRuleResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
 	file_lgtm_v1_requests_proto_rawDescOnce sync.Once
@@ -2762,7 +3091,7 @@ func file_lgtm_v1_requests_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_requests_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_lgtm_v1_requests_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_lgtm_v1_requests_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_lgtm_v1_requests_proto_goTypes = []any{
 	(LeadGrantKind)(0),                      // 0: lgtm.v1.LeadGrantKind
 	(RequestState)(0),                       // 1: lgtm.v1.RequestState
@@ -2778,82 +3107,95 @@ var file_lgtm_v1_requests_proto_goTypes = []any{
 	(*RuleOption)(nil),                      // 11: lgtm.v1.RuleOption
 	(*RuleMatch)(nil),                       // 12: lgtm.v1.RuleMatch
 	(*PermissionRule)(nil),                  // 13: lgtm.v1.PermissionRule
-	(*AnswerRequestRequest)(nil),            // 14: lgtm.v1.AnswerRequestRequest
-	(*AnswerRequestResponse)(nil),           // 15: lgtm.v1.AnswerRequestResponse
-	(*PermissionSettings)(nil),              // 16: lgtm.v1.PermissionSettings
-	(*WatchPermissionSettingsRequest)(nil),  // 17: lgtm.v1.WatchPermissionSettingsRequest
-	(*WatchPermissionSettingsResponse)(nil), // 18: lgtm.v1.WatchPermissionSettingsResponse
-	(*PermissionSettingsList)(nil),          // 19: lgtm.v1.PermissionSettingsList
-	(*SetPermissionSettingsRequest)(nil),    // 20: lgtm.v1.SetPermissionSettingsRequest
-	(*SetPermissionSettingsResponse)(nil),   // 21: lgtm.v1.SetPermissionSettingsResponse
-	(*PermissionAsked)(nil),                 // 22: lgtm.v1.PermissionAsked
-	(*RequestFiles)(nil),                    // 23: lgtm.v1.RequestFiles
-	(*RequestTool)(nil),                     // 24: lgtm.v1.RequestTool
-	(*RequestChoice)(nil),                   // 25: lgtm.v1.RequestChoice
-	(*QuestionAsked)(nil),                   // 26: lgtm.v1.QuestionAsked
-	(*Question)(nil),                        // 27: lgtm.v1.Question
-	(*QuestionOption)(nil),                  // 28: lgtm.v1.QuestionOption
-	(*QuestionAnswers)(nil),                 // 29: lgtm.v1.QuestionAnswers
-	(*QuestionAnswer)(nil),                  // 30: lgtm.v1.QuestionAnswer
-	(*FeedPosition)(nil),                    // 31: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),           // 32: google.protobuf.Timestamp
-	(PermissionLevel)(0),                    // 33: lgtm.v1.PermissionLevel
+	(*WatchRulesRequest)(nil),               // 14: lgtm.v1.WatchRulesRequest
+	(*WatchRulesResponse)(nil),              // 15: lgtm.v1.WatchRulesResponse
+	(*PermissionRuleList)(nil),              // 16: lgtm.v1.PermissionRuleList
+	(*RemoveRuleRequest)(nil),               // 17: lgtm.v1.RemoveRuleRequest
+	(*RemoveRuleResponse)(nil),              // 18: lgtm.v1.RemoveRuleResponse
+	(*AnswerRequestRequest)(nil),            // 19: lgtm.v1.AnswerRequestRequest
+	(*AnswerRequestResponse)(nil),           // 20: lgtm.v1.AnswerRequestResponse
+	(*PermissionSettings)(nil),              // 21: lgtm.v1.PermissionSettings
+	(*WatchPermissionSettingsRequest)(nil),  // 22: lgtm.v1.WatchPermissionSettingsRequest
+	(*WatchPermissionSettingsResponse)(nil), // 23: lgtm.v1.WatchPermissionSettingsResponse
+	(*PermissionSettingsList)(nil),          // 24: lgtm.v1.PermissionSettingsList
+	(*SetPermissionSettingsRequest)(nil),    // 25: lgtm.v1.SetPermissionSettingsRequest
+	(*SetPermissionSettingsResponse)(nil),   // 26: lgtm.v1.SetPermissionSettingsResponse
+	(*PermissionAsked)(nil),                 // 27: lgtm.v1.PermissionAsked
+	(*RequestFiles)(nil),                    // 28: lgtm.v1.RequestFiles
+	(*RequestTool)(nil),                     // 29: lgtm.v1.RequestTool
+	(*RequestChoice)(nil),                   // 30: lgtm.v1.RequestChoice
+	(*QuestionAsked)(nil),                   // 31: lgtm.v1.QuestionAsked
+	(*Question)(nil),                        // 32: lgtm.v1.Question
+	(*QuestionOption)(nil),                  // 33: lgtm.v1.QuestionOption
+	(*QuestionAnswers)(nil),                 // 34: lgtm.v1.QuestionAnswers
+	(*QuestionAnswer)(nil),                  // 35: lgtm.v1.QuestionAnswer
+	(*FeedPosition)(nil),                    // 36: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),           // 37: google.protobuf.Timestamp
+	(PermissionLevel)(0),                    // 38: lgtm.v1.PermissionLevel
 }
 var file_lgtm_v1_requests_proto_depIdxs = []int32{
 	8,  // 0: lgtm.v1.WatchRequestsResponse.all:type_name -> lgtm.v1.RequestList
 	9,  // 1: lgtm.v1.WatchRequestsResponse.saved:type_name -> lgtm.v1.Request
-	31, // 2: lgtm.v1.WatchRequestsResponse.position:type_name -> lgtm.v1.FeedPosition
+	36, // 2: lgtm.v1.WatchRequestsResponse.position:type_name -> lgtm.v1.FeedPosition
 	9,  // 3: lgtm.v1.RequestList.requests:type_name -> lgtm.v1.Request
-	32, // 4: lgtm.v1.Request.asked_at:type_name -> google.protobuf.Timestamp
+	37, // 4: lgtm.v1.Request.asked_at:type_name -> google.protobuf.Timestamp
 	1,  // 5: lgtm.v1.Request.state:type_name -> lgtm.v1.RequestState
-	22, // 6: lgtm.v1.Request.permission:type_name -> lgtm.v1.PermissionAsked
-	26, // 7: lgtm.v1.Request.question:type_name -> lgtm.v1.QuestionAsked
+	27, // 6: lgtm.v1.Request.permission:type_name -> lgtm.v1.PermissionAsked
+	31, // 7: lgtm.v1.Request.question:type_name -> lgtm.v1.QuestionAsked
 	11, // 8: lgtm.v1.Request.rule_options:type_name -> lgtm.v1.RuleOption
 	2,  // 9: lgtm.v1.Request.outcome:type_name -> lgtm.v1.RequestOutcome
-	32, // 10: lgtm.v1.Request.closed_at:type_name -> google.protobuf.Timestamp
+	37, // 10: lgtm.v1.Request.closed_at:type_name -> google.protobuf.Timestamp
 	10, // 11: lgtm.v1.Request.answer:type_name -> lgtm.v1.RequestAnswer
 	13, // 12: lgtm.v1.Request.rule:type_name -> lgtm.v1.PermissionRule
 	0,  // 13: lgtm.v1.Request.grant:type_name -> lgtm.v1.LeadGrantKind
 	3,  // 14: lgtm.v1.RequestAnswer.by:type_name -> lgtm.v1.RequestAnswerer
 	4,  // 15: lgtm.v1.RequestAnswer.decision:type_name -> lgtm.v1.RequestDecision
-	29, // 16: lgtm.v1.RequestAnswer.answers:type_name -> lgtm.v1.QuestionAnswers
+	34, // 16: lgtm.v1.RequestAnswer.answers:type_name -> lgtm.v1.QuestionAnswers
 	12, // 17: lgtm.v1.RuleOption.match:type_name -> lgtm.v1.RuleMatch
 	5,  // 18: lgtm.v1.RuleMatch.action:type_name -> lgtm.v1.RequestAction
-	24, // 19: lgtm.v1.RuleMatch.tool:type_name -> lgtm.v1.RequestTool
+	29, // 19: lgtm.v1.RuleMatch.tool:type_name -> lgtm.v1.RequestTool
 	12, // 20: lgtm.v1.PermissionRule.match:type_name -> lgtm.v1.RuleMatch
-	32, // 21: lgtm.v1.PermissionRule.created_at:type_name -> google.protobuf.Timestamp
-	4,  // 22: lgtm.v1.AnswerRequestRequest.decision:type_name -> lgtm.v1.RequestDecision
-	29, // 23: lgtm.v1.AnswerRequestRequest.answers:type_name -> lgtm.v1.QuestionAnswers
-	9,  // 24: lgtm.v1.AnswerRequestResponse.request:type_name -> lgtm.v1.Request
-	33, // 25: lgtm.v1.PermissionSettings.lead_level:type_name -> lgtm.v1.PermissionLevel
-	33, // 26: lgtm.v1.PermissionSettings.worker_level:type_name -> lgtm.v1.PermissionLevel
-	19, // 27: lgtm.v1.WatchPermissionSettingsResponse.all:type_name -> lgtm.v1.PermissionSettingsList
-	16, // 28: lgtm.v1.WatchPermissionSettingsResponse.saved:type_name -> lgtm.v1.PermissionSettings
-	31, // 29: lgtm.v1.WatchPermissionSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
-	16, // 30: lgtm.v1.PermissionSettingsList.settings:type_name -> lgtm.v1.PermissionSettings
-	16, // 31: lgtm.v1.SetPermissionSettingsRequest.settings:type_name -> lgtm.v1.PermissionSettings
-	16, // 32: lgtm.v1.SetPermissionSettingsResponse.settings:type_name -> lgtm.v1.PermissionSettings
-	5,  // 33: lgtm.v1.PermissionAsked.action:type_name -> lgtm.v1.RequestAction
-	23, // 34: lgtm.v1.PermissionAsked.files:type_name -> lgtm.v1.RequestFiles
-	24, // 35: lgtm.v1.PermissionAsked.tool:type_name -> lgtm.v1.RequestTool
-	25, // 36: lgtm.v1.PermissionAsked.choices:type_name -> lgtm.v1.RequestChoice
-	33, // 37: lgtm.v1.RequestChoice.level:type_name -> lgtm.v1.PermissionLevel
-	27, // 38: lgtm.v1.QuestionAsked.questions:type_name -> lgtm.v1.Question
-	28, // 39: lgtm.v1.Question.options:type_name -> lgtm.v1.QuestionOption
-	30, // 40: lgtm.v1.QuestionAnswers.answers:type_name -> lgtm.v1.QuestionAnswer
-	6,  // 41: lgtm.v1.RequestService.WatchRequests:input_type -> lgtm.v1.WatchRequestsRequest
-	14, // 42: lgtm.v1.RequestService.AnswerRequest:input_type -> lgtm.v1.AnswerRequestRequest
-	17, // 43: lgtm.v1.RequestService.WatchPermissionSettings:input_type -> lgtm.v1.WatchPermissionSettingsRequest
-	20, // 44: lgtm.v1.RequestService.SetPermissionSettings:input_type -> lgtm.v1.SetPermissionSettingsRequest
-	7,  // 45: lgtm.v1.RequestService.WatchRequests:output_type -> lgtm.v1.WatchRequestsResponse
-	15, // 46: lgtm.v1.RequestService.AnswerRequest:output_type -> lgtm.v1.AnswerRequestResponse
-	18, // 47: lgtm.v1.RequestService.WatchPermissionSettings:output_type -> lgtm.v1.WatchPermissionSettingsResponse
-	21, // 48: lgtm.v1.RequestService.SetPermissionSettings:output_type -> lgtm.v1.SetPermissionSettingsResponse
-	45, // [45:49] is the sub-list for method output_type
-	41, // [41:45] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	37, // 21: lgtm.v1.PermissionRule.created_at:type_name -> google.protobuf.Timestamp
+	16, // 22: lgtm.v1.WatchRulesResponse.all:type_name -> lgtm.v1.PermissionRuleList
+	13, // 23: lgtm.v1.WatchRulesResponse.saved:type_name -> lgtm.v1.PermissionRule
+	36, // 24: lgtm.v1.WatchRulesResponse.position:type_name -> lgtm.v1.FeedPosition
+	13, // 25: lgtm.v1.PermissionRuleList.rules:type_name -> lgtm.v1.PermissionRule
+	4,  // 26: lgtm.v1.AnswerRequestRequest.decision:type_name -> lgtm.v1.RequestDecision
+	34, // 27: lgtm.v1.AnswerRequestRequest.answers:type_name -> lgtm.v1.QuestionAnswers
+	9,  // 28: lgtm.v1.AnswerRequestResponse.request:type_name -> lgtm.v1.Request
+	38, // 29: lgtm.v1.PermissionSettings.lead_level:type_name -> lgtm.v1.PermissionLevel
+	38, // 30: lgtm.v1.PermissionSettings.worker_level:type_name -> lgtm.v1.PermissionLevel
+	24, // 31: lgtm.v1.WatchPermissionSettingsResponse.all:type_name -> lgtm.v1.PermissionSettingsList
+	21, // 32: lgtm.v1.WatchPermissionSettingsResponse.saved:type_name -> lgtm.v1.PermissionSettings
+	36, // 33: lgtm.v1.WatchPermissionSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	21, // 34: lgtm.v1.PermissionSettingsList.settings:type_name -> lgtm.v1.PermissionSettings
+	21, // 35: lgtm.v1.SetPermissionSettingsRequest.settings:type_name -> lgtm.v1.PermissionSettings
+	21, // 36: lgtm.v1.SetPermissionSettingsResponse.settings:type_name -> lgtm.v1.PermissionSettings
+	5,  // 37: lgtm.v1.PermissionAsked.action:type_name -> lgtm.v1.RequestAction
+	28, // 38: lgtm.v1.PermissionAsked.files:type_name -> lgtm.v1.RequestFiles
+	29, // 39: lgtm.v1.PermissionAsked.tool:type_name -> lgtm.v1.RequestTool
+	30, // 40: lgtm.v1.PermissionAsked.choices:type_name -> lgtm.v1.RequestChoice
+	38, // 41: lgtm.v1.RequestChoice.level:type_name -> lgtm.v1.PermissionLevel
+	32, // 42: lgtm.v1.QuestionAsked.questions:type_name -> lgtm.v1.Question
+	33, // 43: lgtm.v1.Question.options:type_name -> lgtm.v1.QuestionOption
+	35, // 44: lgtm.v1.QuestionAnswers.answers:type_name -> lgtm.v1.QuestionAnswer
+	6,  // 45: lgtm.v1.RequestService.WatchRequests:input_type -> lgtm.v1.WatchRequestsRequest
+	19, // 46: lgtm.v1.RequestService.AnswerRequest:input_type -> lgtm.v1.AnswerRequestRequest
+	22, // 47: lgtm.v1.RequestService.WatchPermissionSettings:input_type -> lgtm.v1.WatchPermissionSettingsRequest
+	25, // 48: lgtm.v1.RequestService.SetPermissionSettings:input_type -> lgtm.v1.SetPermissionSettingsRequest
+	14, // 49: lgtm.v1.RequestService.WatchRules:input_type -> lgtm.v1.WatchRulesRequest
+	17, // 50: lgtm.v1.RequestService.RemoveRule:input_type -> lgtm.v1.RemoveRuleRequest
+	7,  // 51: lgtm.v1.RequestService.WatchRequests:output_type -> lgtm.v1.WatchRequestsResponse
+	20, // 52: lgtm.v1.RequestService.AnswerRequest:output_type -> lgtm.v1.AnswerRequestResponse
+	23, // 53: lgtm.v1.RequestService.WatchPermissionSettings:output_type -> lgtm.v1.WatchPermissionSettingsResponse
+	26, // 54: lgtm.v1.RequestService.SetPermissionSettings:output_type -> lgtm.v1.SetPermissionSettingsResponse
+	15, // 55: lgtm.v1.RequestService.WatchRules:output_type -> lgtm.v1.WatchRulesResponse
+	18, // 56: lgtm.v1.RequestService.RemoveRule:output_type -> lgtm.v1.RemoveRuleResponse
+	51, // [51:57] is the sub-list for method output_type
+	45, // [45:51] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_requests_proto_init() }
@@ -2885,32 +3227,37 @@ func file_lgtm_v1_requests_proto_init() {
 		(*RuleMatch_Host)(nil),
 		(*RuleMatch_Tool)(nil),
 	}
-	file_lgtm_v1_requests_proto_msgTypes[8].OneofWrappers = []any{
+	file_lgtm_v1_requests_proto_msgTypes[9].OneofWrappers = []any{
+		(*WatchRulesResponse_All)(nil),
+		(*WatchRulesResponse_Saved)(nil),
+		(*WatchRulesResponse_RemovedId)(nil),
+	}
+	file_lgtm_v1_requests_proto_msgTypes[13].OneofWrappers = []any{
 		(*AnswerRequestRequest_Decision)(nil),
 		(*AnswerRequestRequest_Choice)(nil),
 		(*AnswerRequestRequest_Answers)(nil),
 		(*AnswerRequestRequest_Accept)(nil),
 	}
-	file_lgtm_v1_requests_proto_msgTypes[12].OneofWrappers = []any{
+	file_lgtm_v1_requests_proto_msgTypes[17].OneofWrappers = []any{
 		(*WatchPermissionSettingsResponse_All)(nil),
 		(*WatchPermissionSettingsResponse_Saved)(nil),
 		(*WatchPermissionSettingsResponse_RemovedId)(nil),
 	}
-	file_lgtm_v1_requests_proto_msgTypes[16].OneofWrappers = []any{
+	file_lgtm_v1_requests_proto_msgTypes[21].OneofWrappers = []any{
 		(*PermissionAsked_Command)(nil),
 		(*PermissionAsked_Files)(nil),
 		(*PermissionAsked_Host)(nil),
 		(*PermissionAsked_Tool)(nil),
 	}
-	file_lgtm_v1_requests_proto_msgTypes[21].OneofWrappers = []any{}
-	file_lgtm_v1_requests_proto_msgTypes[24].OneofWrappers = []any{}
+	file_lgtm_v1_requests_proto_msgTypes[26].OneofWrappers = []any{}
+	file_lgtm_v1_requests_proto_msgTypes[29].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_requests_proto_rawDesc), len(file_lgtm_v1_requests_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   25,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

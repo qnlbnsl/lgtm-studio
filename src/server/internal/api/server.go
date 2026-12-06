@@ -361,6 +361,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.RequestServiceAnswerRequestProcedure:           true,
 	lgtmv1connect.RequestServiceWatchPermissionSettingsProcedure: true,
 	lgtmv1connect.RequestServiceSetPermissionSettingsProcedure:   true,
+	lgtmv1connect.RequestServiceWatchRulesProcedure:              true,
+	lgtmv1connect.RequestServiceRemoveRuleProcedure:              true,
 
 	lgtmv1connect.StreamServiceOpenStreamsProcedure: true,
 	lgtmv1connect.StreamServiceStartStreamProcedure: true,
@@ -682,7 +684,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.RequestServiceWatchRequestsProcedure,
 			lgtmv1connect.RequestServiceAnswerRequestProcedure,
 			lgtmv1connect.RequestServiceWatchPermissionSettingsProcedure,
-			lgtmv1connect.RequestServiceSetPermissionSettingsProcedure)
+			lgtmv1connect.RequestServiceSetPermissionSettingsProcedure,
+			lgtmv1connect.RequestServiceWatchRulesProcedure,
+			lgtmv1connect.RequestServiceRemoveRuleProcedure)
 	}
 	if options.Work != nil {
 		var work lgtmv1connect.WorkServiceHandler = options.Work
@@ -1378,4 +1382,11 @@ func (s redactingRequestService) WatchPermissionSettings(ctx context.Context, re
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
 	}
 	return s.RequestServiceHandler.WatchPermissionSettings(ctx, req, stream)
+}
+
+func (s redactingRequestService) WatchRules(ctx context.Context, req *connect.Request[lgtmv1.WatchRulesRequest], stream *connect.ServerStream[lgtmv1.WatchRulesResponse]) error {
+	if hasMalformedMark(req) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
+	}
+	return s.RequestServiceHandler.WatchRules(ctx, req, stream)
 }
