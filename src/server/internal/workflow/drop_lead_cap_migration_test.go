@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -42,38 +43,11 @@ func TestMigrationDropsTheLeadCapFromStoredBodies(t *testing.T) {
 CREATE TABLE sprints (id text PRIMARY KEY, workflow_sha256 bytea NOT NULL);
 CREATE TABLE project_stages (project_id text PRIMARY KEY, workflow_sha256 bytea NOT NULL)`)
 
-	current := workflow.Migrations()
-	entries, err := fs.ReadDir(current.Files, ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := fstest.MapFS{}
-	for _, entry := range entries {
-		if strings.Compare(entry.Name(), "0004_") >= 0 {
-			break
-		}
-		data, err := fs.ReadFile(current.Files, entry.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		before[entry.Name()] = &fstest.MapFile{Data: data}
-	}
-	if err := db.Migrate(t.Context(), store.Migrations{Part: current.Part, Files: before}); err != nil {
+	if err := db.Migrate(t.Context(), migrationsBefore(t, "0004_")); err != nil {
 		t.Fatalf("The schema could not migrate to version 3: %v", err)
 	}
 
-	withKey := func(key string, value int) []byte {
-		var body map[string]any
-		if err := json.Unmarshal(workflow.Shipped().Body, &body); err != nil {
-			t.Fatal(err)
-		}
-		body["settings"].(map[string]any)[key] = value
-		data, err := json.MarshalIndent(body, "", "  ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
+	withKey := func(key string, value int) []byte { return withSetting(t, workflow.Shipped().Workflow, key, value) }
 	old := withKey("lead_cap_points", 0)
 	oldSum := sha256.Sum256(old)
 	notJSON := []byte("This copy is not JSON.")
@@ -138,4 +112,45 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1')`, withKey("leadCapPoints", 1
 	if _, err := workflow.Parse(override); err != nil {
 		t.Errorf("The rewritten override does not parse: %v", err)
 	}
+}
+
+// migrationsBefore returns the migrations of the Workflow part whose files sort before the name from.
+func migrationsBefore(t *testing.T, from string) store.Migrations {
+	t.Helper()
+	current := workflow.Migrations()
+	entries, err := fs.ReadDir(current.Files, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := fstest.MapFS{}
+	for _, entry := range entries {
+		if strings.Compare(entry.Name(), from) >= 0 {
+			break
+		}
+		data, err := fs.ReadFile(current.Files, entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	return store.Migrations{Part: current.Part, Files: before}
+}
+
+// withSetting returns the JSON of a workflow with one more setting, as a file written before the
+// setting left the workflow held it.
+func withSetting(t *testing.T, w *webv1.Workflow, key string, value int) []byte {
+	t.Helper()
+	body, err := workflow.Marshal(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]any
+	if err := json.Unmarshal(body, &file); err != nil {
+		t.Fatal(err)
+	}
+	file["settings"].(map[string]any)[key] = value
+	if body, err = json.MarshalIndent(file, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	return body
 }

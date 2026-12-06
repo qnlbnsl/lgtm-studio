@@ -441,6 +441,8 @@ func (w *Workflows) GetWorkflowDefinition(ctx context.Context, req *connect.Requ
 		if err != nil {
 			return nil, err
 		}
+		// A version that was saved before a setting left the workflow opens without it.
+		body, _ = withoutRemovedSettings(body)
 	}
 	workflow, err := Parse(body)
 	if err != nil {
@@ -510,13 +512,14 @@ func (w *Workflows) SaveWorkflow(ctx context.Context, req *connect.Request[webv1
 		return nil, err
 	}
 	// A file that the owner changed by hand since the latest version is not overwritten. A file that
-	// holds this save already is an earlier try of the same request.
+	// holds this save already is an earlier try of the same request. A file that differs from the
+	// latest version only by a setting that left the workflow is that version.
 	onDisk, err := f.read(ctx, OverrideFile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
 		return nil, err
-	case !bytes.Equal(onDisk, body) && (!exists || !bytes.Equal(onDisk, current.body)):
+	case !bytes.Equal(onDisk, body) && (!exists || !bytes.Equal(onDisk, current.body) && !sameApartFromRemoved(onDisk, current.body)):
 		return nil, refuse(connect.CodeAborted, sentenceChanged)
 	}
 	next := current.version + 1
