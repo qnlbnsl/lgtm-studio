@@ -194,6 +194,13 @@ check 'no service is installed for a refused program' test ! -e "$H/.config/syst
 check 'no temporary file of the refused program stays' test "$(find "$H/.local/bin" -name 'lgtm-client.*' | wc -l)" -eq 0
 serve_installer || exit 1
 
+# A proxy may serve the site under a prefix with brackets, which curl reads as they are only with
+# --globoff (review round 1 of the four decisions, finding 4).
+mkdir -p "$served/lab[blue]" && ln -s ../install "$served/lab[blue]/install" || exit 1
+run -- --server "$ADDRESS/lab[blue]"
+check 'a server under a bracketed prefix is taken as given' test "$RC" -eq 0
+check 'it installs the program from under that prefix' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
+
 run SHIM_MACHINE=riscv64 -- --server "$ADDRESS"
 check 'a processor that the server hands out no program for is refused' test "$RC" -ne 0
 check 'the refusal names the system and processor' grep -q 'hands out no lgtm-client for this system and processor' "$OUT"

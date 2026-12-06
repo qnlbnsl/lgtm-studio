@@ -62,10 +62,29 @@ test('the line pipes the installer into bash and passes the address as data', ()
     expect(result.status, result.stderr).toBe(0);
     expect(existsSync(join(box.folder, 'pwned'))).toBe(false);
     expect(installCommand('http://studio.example.net:8080'))
-      .toBe("curl -fsSL 'http://studio.example.net:8080/install/lgtm-client.sh' | bash -s -- --server 'http://studio.example.net:8080'");
-    expect(box.lines('curl')).toEqual(['-fsSL', hostile + '/install/lgtm-client.sh']);
+      .toBe("curl -fsSL --globoff 'http://studio.example.net:8080/install/lgtm-client.sh' | bash -s -- --server 'http://studio.example.net:8080'");
+    expect(box.lines('curl')).toEqual(['-fsSL', '--globoff', hostile + '/install/lgtm-client.sh']);
     // Bash reads the installer from the pipe and gets the address as its one argument.
     expect(box.lines('bash')).toEqual(['-s', '--', '--server', hostile, 'script #!/bin/sh']);
+  } finally {
+    box.done();
+  }
+});
+
+test('a bracketed prefix reaches the real curl as it is, not as a pattern', () => {
+  // A proxy may serve the site under a prefix such as /lab[blue], which curl reads as a pattern
+  // without --globoff (review round 1, finding 4). The real curl fetches a file address here.
+  const box = scratch();
+  try {
+    const curl = spawnSync('/bin/sh', ['-c', 'command -v curl'], { encoding: 'utf8' }).stdout.trim();
+    const prefix = join(box.folder, 'lab[blue]');
+    execFileSync('mkdir', ['-p', join(prefix, 'install')]);
+    writeFileSync(join(prefix, 'install/lgtm-client.sh'), '#!/bin/sh\n');
+    rmSync(join(box.folder, 'bin/curl'));
+    symlinkSync(curl, join(box.folder, 'bin/curl'));
+    const result = box.run(installCommand('file://' + prefix));
+    expect(result.stderr).not.toContain('curl:');
+    expect(box.lines('bash')).toEqual(['-s', '--', '--server', 'file://' + prefix, 'script #!/bin/sh']);
   } finally {
     box.done();
   }

@@ -135,7 +135,7 @@ download() {
         if [[ ${pair%%=*} == "$name" ]]; then want=${pair#*=}; fi
     done
     [[ $want =~ ^[0-9a-f]{64}$ ]] || fail "This installer carries no checksum for $name."
-    curl --disable --silent --show-error --fail --proto '=https,http' --max-time 300 \
+    curl --disable --silent --show-error --fail --globoff --proto '=https,http' --max-time 300 \
         --output "$output" "$server/install/$name" || fail "$name could not be downloaded from $server."
     sum=$(sha256_of "$output") || fail "$name could not be checked."
     [[ $sum == "$want" ]] || fail "$name from $server did not match the checksum that this installer carries."

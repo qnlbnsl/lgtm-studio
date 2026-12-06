@@ -17,10 +17,11 @@ export function shellArgument(value: string): string {
 
 /**
  * The one line that installs the client: curl fetches the installer and pipes it into Bash, which
- * gets the server's address as its argument. Each address is one quoted argument of the shell.
+ * gets the server's address as its argument. Each address is one quoted argument of the shell, and
+ * curl reads brackets and braces of an address as they are, not as a pattern of addresses.
  */
 export function installCommand(url: string): string {
-  return `curl -fsSL ${shellArgument(url + scriptPath)} | bash -s -- --server ${shellArgument(url)}`;
+  return `curl -fsSL --globoff ${shellArgument(url + scriptPath)} | bash -s -- --server ${shellArgument(url)}`;
 }
 
 /** Step 2's line: the program, then the address and the token, each as one shell argument. */
