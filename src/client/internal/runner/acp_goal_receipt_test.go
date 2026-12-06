@@ -60,3 +60,39 @@ func TestACPOpeningGoalReceipt(t *testing.T) {
 		requireReceipt(t, f.reports.snapshot(), resumeOpening)
 	})
 }
+
+// TestACPIdlePromptReceipt checks that a Prompt to an idle ACP agent, which the server sends with no
+// dispatch order and no waiting row (a message of the owner, a notice to an idle lead, a try of the
+// usage watch), reports that it began its turn once the runner wrote it, before the turn's output.
+// Since the merge of x6 on 2026-12-05 the server marks such a message as begun only on that receipt
+// (settleOwnTurnMessage), so without it the message read as sent for ever.
+func TestACPIdlePromptReceipt(t *testing.T) {
+	f := newRunnerFixture(t, buildACPFixture(t), 1)
+	dir := f.repo(t, "lead")
+	f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).
+		startReport(acpFixtureSession, runnerCleanReport(dir)).frame(runnerText("First turn.")).
+		reply(acpFields{"stopReason": "end_turn"}).
+		turn(runnerNext).startReport(acpFixtureSession, runnerCleanReport(dir)).frame(runnerText("Second turn.")).
+		reply(acpFields{"stopReason": "end_turn"}).wait("stay"))
+	f.start(t, runnerAgent, runnerStart, dir, nil).require(t, runnerDone)
+	f.turnEnded(t, runnerStart, 1, runnerFinished)
+	f.prompt(t, runnerStart, 2, runnerNext).require(t, runnerDone)
+	f.turnEnded(t, runnerStart, 2, runnerFinished)
+	output := -1
+	var receipts []int
+	for i, row := range f.reports.snapshot() {
+		switch {
+		case row.GetMessageDelivered().GetItem() == 2:
+			if row.GetMessageDelivered().GetOutcome() != linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN {
+				t.Fatalf("The idle Prompt's item was reported as %v, want began_turn.", row.GetMessageDelivered().GetOutcome())
+			}
+			receipts = append(receipts, i)
+		case row.GetThreadOutput().GetTurn() == 2 && output < 0:
+			output = i
+		}
+	}
+	if len(receipts) != 1 || output < 0 || receipts[0] > output {
+		t.Fatalf("The second turn's output was reported at %d and the idle Prompt's receipts at %v, want one receipt before it.",
+			output, receipts)
+	}
+}

@@ -41,6 +41,11 @@ type runnerTurn struct {
 	// delivered is closed when the queued message's delivery report is buffered, or when no report
 	// will follow. The turn's output and terminal report wait for it.
 	delivered chan struct{}
+	// beganOnly marks the prompt of a message that the server sent to an idle agent with no
+	// dispatch order and no waiting row. Its receipt says only that it began its turn: a prompt
+	// that never reached the agent reports nothing, and the server gives its message the note of
+	// the command's outcome. A cancellation of such an unwritten prompt does not wait for it.
+	beganOnly bool
 	// steering counts the steering calls into this turn that have no report yet. The turn's
 	// terminal report waits for them, so that a steered message is numbered inside its turn.
 	steering  int
@@ -78,7 +83,7 @@ func (r *Runner) admitPrompt(request *linkv1.Prompt, canStart func() bool) (acti
 		return nil, errRunnerCommand
 	}
 	files := r.messageFilesOf(request.GetAgentId(), request.GetTurn(), request.GetAttachments())
-	return r.admitTurnWith(request.GetAgentId(), request.GetStartId(), request.GetTurn(), request.GetDispatchOrder(), func(*acpSession) string {
+	return r.admitTurnWith(request.GetAgentId(), request.GetStartId(), request.GetTurn(), request.GetDispatchOrder(), true, func(*acpSession) string {
 		return request.GetText()
 	}, files, canStart)
 }
@@ -86,11 +91,14 @@ func (r *Runner) admitPrompt(request *linkv1.Prompt, canStart func() bool) (acti
 // admitTurn admits one exact turn on an idle session, whose prompt text writes. A text of "" says
 // that the harness has no such prompt, and the command is unsupported.
 func (r *Runner) admitTurn(agent, start string, turn uint64, text func(*acpSession) string, canStart func() bool) (action, error) {
-	return r.admitTurnWith(agent, start, turn, 0, text, nil, canStart)
+	return r.admitTurnWith(agent, start, turn, 0, false, text, nil, canStart)
 }
 
-// admitTurnWith is admitTurn for a message with attached files. With files, the text may be "".
-func (r *Runner) admitTurnWith(agent, start string, turn, dispatchOrder uint64, text func(*acpSession) string, files *messageFiles, canStart func() bool) (action, error) {
+// admitTurnWith is admitTurn for a message with attached files. With files, the text may be "". The
+// prompt of a message reports on its receipt that it began its turn (announceMessage), also one
+// with no dispatch order that the server sent to an idle agent with no waiting row (Delivery
+// receipt, rule 5).
+func (r *Runner) admitTurnWith(agent, start string, turn, dispatchOrder uint64, message bool, text func(*acpSession) string, files *messageFiles, canStart func() bool) (action, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closing {
@@ -113,8 +121,9 @@ func (r *Runner) admitTurnWith(agent, start string, turn, dispatchOrder uint64, 
 	t := newRunnerTurn(turn)
 	t.previous = previous.numbered
 	t.files = files
-	if dispatchOrder != 0 {
+	if message {
 		t.delivered = make(chan struct{})
+		t.beganOnly = dispatchOrder == 0
 	}
 	l.turn, l.latest = t, max(l.latest, t.number)
 	l.dispatchOrder = max(l.dispatchOrder, dispatchOrder)
@@ -174,8 +183,14 @@ func (r *Runner) runPrompt(ctx context.Context, l *lead, t *runnerTurn, text str
 	}
 	r.mu.Unlock()
 
-	if t.delivered != nil {
+	if t.delivered != nil && (err == nil || !t.beganOnly) {
 		return r.announceMessage(ctx, l, t, err, partial, job)
+	}
+	if t.delivered != nil {
+		// A prompt to an idle agent that did not reach the agent reports nothing (beganOnly).
+		r.mu.Lock()
+		r.settleMessageLocked(l, t)
+		r.mu.Unlock()
 	}
 	switch {
 	case err == nil:
@@ -509,7 +524,7 @@ func (r *Runner) cancelTurn(ctx context.Context, request *linkv1.CancelTurn, can
 		case <-r.ctx.Done():
 			return actionFailed, r.ctx.Err()
 		}
-		if t.delivered != nil {
+		if t.delivered != nil && !t.beganOnly {
 			// The withheld message is reported before the end of its turn.
 			select {
 			case <-t.delivered:

@@ -102,15 +102,34 @@ func testSprintSevenNoticeBeginsTurn(t *testing.T) {
 	worker := f.worker(t, lead)
 	f.writeArguments(t, leadStart, "read-arguments", map[string]any{"worker_id": worker.GetId()})
 	f.idle(t, lead)
+	// A notice to an idle lead is stored as sent, and reads as begun once the machine's receipt says
+	// that the lead took it as the prompt of its own turn (Delivery receipt, rule 5, merged with wt/x6
+	// on 2026-12-05). The relay holds the lead's next report of a delivery, which is that receipt.
+	receipt := f.holds.hold(t, lead, "message_delivered")
 	workerStart, _ := f.startAgentOf(t, worker.GetId())
 	f.release(t, workerStart, "go")
 
-	notice := f.notices(t, lead, worker.GetId(), "the notice of the finished worker")[0]
-	if notice.GetTurn() != notice.GetNumber() || notice.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
-		t.Fatal("The notice of the finished worker did not begin a turn of the idle lead.")
+	held, ok := lifecycleReceived(f.allLegs(), receipt.wait(t))
+	notices := sprintSevenNotices(f.thread(t, lead), worker.GetId())
+	if !ok || len(notices) != 1 || held.turn != notices[0].GetNumber() ||
+		held.delivery != linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN {
+		t.Fatal("The relay did not hold the receipt of the one notice of the finished worker.")
+	}
+	notice := notices[0]
+	if notice.GetTurn() != notice.GetNumber() || notice.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_SENT {
+		t.Fatal("While its receipt was held, the notice of the finished worker did not read as sent in its own turn.")
 	}
 	if !strings.Contains(notice.GetText(), sprintSevenAnswer) {
 		t.Fatal("The notice of the finished worker did not hold the worker's answer.")
+	}
+	receipt.open()
+	begun := f.waitThread(t, lead, "the notice to read as begun on its receipt", func(items []*webv1.ThreadItem) bool {
+		notices := sprintSevenNotices(items, worker.GetId())
+		return len(notices) > 0 && notices[0].GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_SENT
+	})
+	if notices := sprintSevenNotices(begun, worker.GetId()); len(notices) != 1 || notices[0].GetNumber() != notice.GetNumber() ||
+		notices[0].GetTurn() != notice.GetNumber() || notices[0].GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
+		t.Fatal("The notice of the finished worker did not begin a turn of the idle lead.")
 	}
 	read := f.record(t, leadStart, "read")
 	requireSprintSevenGiven(t, read)
@@ -119,8 +138,11 @@ func testSprintSevenNoticeBeginsTurn(t *testing.T) {
 	}
 	f.idle(t, lead)
 	prompts := sprintSixCalls(f.journal(t, leadStart), "session/prompt")
-	if len(prompts) < 2 || !strings.Contains(prompts[1].text(t), sprintSevenAnswer) {
-		t.Fatal("The notice was not written to the idle lead as the prompt of its next turn.")
+	if len(prompts) != 2 || strings.Contains(prompts[0].text(t), sprintSevenAnswer) || !strings.Contains(prompts[1].text(t), sprintSevenAnswer) {
+		t.Fatal("The notice was not written to the idle lead once, as the prompt of its next turn.")
+	}
+	if notices := sprintSevenNotices(f.thread(t, lead), worker.GetId()); len(notices) != 1 {
+		t.Fatalf("The idle lead's thread holds %d notices of the finished worker, want one.", len(notices))
 	}
 }
 

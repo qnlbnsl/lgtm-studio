@@ -1532,11 +1532,62 @@ func (f *sprintFiveOutputFixture) beforeReply(_ context.Context, frame *linkv1.O
 		return true
 	}
 	f.starts = append(f.starts, command.GetId())
-	if os.WriteFile(path, sprintFiveStartScript(f.scenario(command.GetId()), command.GetStartAgent(), f.opts), 0o600) != nil {
+	script := sprintFiveOpeningPrompt(f.scenario(command.GetId()), command.GetStartAgent())
+	if os.WriteFile(path, sprintFiveStartScript(script, command.GetStartAgent(), f.opts), 0o600) != nil {
 		f.writeErr = true
 		return false
 	}
 	return true
+}
+
+// sprintFiveOpeningPrompt returns a start's scenario whose first session/prompt expects the
+// project lead's whole opening input, when the scenario expects that input's goal part. Since issue
+// 1894 (2026-12-05), a new lead's first prompt is its goal and then the steps of its project's first
+// phase in one input. The whole input is still compared byte for byte, and every later prompt and
+// every other start are unchanged.
+func sprintFiveOpeningPrompt(script []byte, start *linkv1.StartAgent) []byte {
+	goal := openingGoal(start)
+	if goal == start.GetGoal() {
+		return script
+	}
+	var scenario map[string]json.RawMessage
+	var steps []map[string]json.RawMessage
+	if json.Unmarshal(script, &scenario) != nil || json.Unmarshal(scenario["steps"], &steps) != nil {
+		return script
+	}
+	for _, step := range steps {
+		var method string
+		if json.Unmarshal(step["expect_method"], &method) != nil || method != "session/prompt" {
+			continue
+		}
+		var params struct {
+			SessionID string `json:"sessionId"`
+			Prompt    []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"prompt"`
+		}
+		if json.Unmarshal(step["expect_params"], &params) != nil || len(params.Prompt) != 1 || params.Prompt[0].Text != goal {
+			return script
+		}
+		params.Prompt[0].Text = start.GetGoal()
+		expected, err := json.Marshal(params)
+		if err != nil {
+			return script
+		}
+		step["expect_params"] = expected
+		break
+	}
+	encoded, err := json.Marshal(steps)
+	if err != nil {
+		return script
+	}
+	scenario["steps"] = encoded
+	whole, err := json.Marshal(scenario)
+	if err != nil {
+		return script
+	}
+	return whole
 }
 
 func (f *sprintFiveOutputFixture) holdEvent(uint64) <-chan struct{} {
