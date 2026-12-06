@@ -71,6 +71,10 @@ const (
 // The headers of a starting call that the in-process call of its watch carries.
 var forwardedStreamHeaders = []string{"Cookie", "Origin", "Sec-Fetch-Site"}
 
+// streamHostHeader carries the host of the starting call to the inner call of a watch. It is set
+// by StartStream only and removed before the router reads the request, so a page cannot send it.
+const streamHostHeader = "X-Lgtm-Stream-Host"
+
 type streamHub struct {
 	router   http.Handler
 	sessions *auth.Sessions
@@ -210,6 +214,14 @@ func (h *streamHub) StartStream(ctx context.Context, req *connect.Request[lgtmv1
 			header.Add(name, value)
 		}
 	}
+	// A watch on a page over plain HTTP is admitted by the address that the page was served from
+	// (auth.PlainSameOrigin). The inner call has no connection of its own, so it carries the host
+	// of the call that started it.
+	if origin, ok := PlainPageOrigin(ctx); ok {
+		if _, host, found := strings.Cut(origin, "://"); found {
+			header.Set(streamHostHeader, host)
+		}
+	}
 	go h.run(watchCtx, shared, id, watch, msg.GetProcedure(), msg.GetRequest(), header)
 	return connect.NewResponse(&lgtmv1.StartStreamResponse{}), nil
 }
@@ -307,6 +319,8 @@ func (h *streamHub) follow(ctx context.Context, procedure string, request []byte
 	if err != nil {
 		return connect.CodeInvalidArgument.String(), messageNotAWatch
 	}
+	req.Host = header.Get(streamHostHeader)
+	header.Del(streamHostHeader)
 	req.Header = header
 	req.Header.Set("Content-Type", connectStreamingProto)
 	req.Header.Set("Connect-Protocol-Version", "1")
