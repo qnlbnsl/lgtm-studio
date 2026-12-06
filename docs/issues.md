@@ -125,12 +125,12 @@ It does not block the move.
 
 ## 1627. A repository cannot hold sprints and tasks of its own
 
-Found on 2026-11-24 when identifiers changed to the form "LS-A01-12". State: open.
+Found on 2026-11-24 when identifiers changed to the form "LS-A01-12". State: open, narrowed on 2026-12-06.
 The first half is built on 2026-12-05: the server assigns a repository's letters and a project's code once, when it creates the row, in migration `0015_identifiers.sql` of the Projects part.
 The web contract carries the stored values for repositories, projects, sprints and tasks, and the website shows them in the project's identifier.
 A repository's own sprints and tasks, in the form "LS-12", still have no screen and no place in the contract.
-Every stored project consumes a code, also the internal project that holds a repository's agent, so the first work project of a repository can be A02.
-What must hold: a repository can hold sprints and tasks of its own, and their identifiers use the repository's letters and a number. The owner decides whether the repository's own project keeps a code.
+What must hold: a repository can hold sprints and tasks of its own, and their identifiers use the repository's letters and a number.
+Added on 2026-12-06: the owner decided on that day that the internal project that holds a repository's agent has the code ZZZ. Since commit `876a3da6`, that project uses up no code of the sequence, so the first project that the owner creates in a repository is A01. Migration `0017_repository_project_code.sql` of the Projects part gives existing internal projects the code ZZZ and renumbers nothing else. It also gives a repository its counter back when the whole allocation went to its internal projects, so that the first project that the owner creates there after the upgrade is A01 (commit `415b1b03`). The board's links of labels accept ZZZ. The merge commit `7f73feea` brought these commits into the trial branch.
 Where: `src/contracts/proto/lgtm/v1/work.proto`; `src/server/internal/projects/migrations/0015_identifiers.sql`; the repository's board in `src/frontend/src/screens/`.
 It does not block the move.
 
@@ -547,17 +547,6 @@ What must hold: a lead reads every open request once also while requests close, 
 Where: `workerRequests` in `src/server/internal/teams/worker_requests.go`; `titleWhole` in `src/client/internal/runner/acp_wire.go` and `src/client/internal/runner/requests_classify.go`; `reminderDue` in `src/server/internal/notify/reminders.go`; `deliverNoticeNow` in `src/server/internal/agents/sweep.go`.
 It does not block the move.
 
-## 1945. "Add machine" offers addresses that the installer refuses
-
-Found on 2026-12-05 by the second review of the fix of issue 1661. State: open.
-The website treats every address that begins with `127.` as loopback and accepts any path that the address parser keeps, for example one with a percent-encoded space.
-The installer accepts only `127.0.0.1`, `localhost` and `[::1]` over plain Hypertext Transfer Protocol, and a smaller set of path characters.
-Step 1 can therefore show a line whose installer then refuses its own address before it downloads the client.
-The sign-in screen keeps a separate test for HTTPS or loopback.
-What must hold: one address rule decides which addresses step 1 offers, the installer accepts every address that step 1 offers, and a test passes the website's line through the installer's own address check.
-Where: `src/frontend/src/server/address.ts`; `installerAddressAllowed` in `src/frontend/src/server/client-installer.ts`; `src/frontend/src/screens/auth.tsx`; `deploy/install-client.sh`.
-It does not block the move.
-
 ## 1946. A download that is overwritten in place keeps its old checksum
 
 Found on 2026-12-05 by the second review of the fix of issue 1661. State: open.
@@ -603,13 +592,14 @@ It does not block the move.
 
 ## 1950. The served installer has not run on another machine, and the image check has not run whole
 
-Found on 2026-12-05 by the builder of the fix of issue 1661. State: open.
+Found on 2026-12-05 by the builder of the fix of issue 1661. State: open, narrowed on 2026-12-06.
 `deploy/test/server-image.sh` builds the server's image with the three client programs and the three files of the Actions runner and checks the exact list of added files.
 It has not run as a whole since the image gained the runner layer.
 No install has run from the line that step 1 shows, over HTTPS through the web stack, on a second Linux computer or on a Mac.
 No real `lgtm-client join` has run while the installed service waits for it.
 `deploy/test/installer-live.sh` and the browser suite against the real server need the host's stack and have not run with the served installer.
 What must hold: the image check passes once on the host, and one install from the served line on another machine ends with a joined client.
+Added on 2026-12-06: since commit `5baca82a`, which the merge commit `7f73feea` brought into the trial branch, step 1 shows the served installer on every address and scheme, also on plain HTTP on the local network. The installer accepts any address, and `deploy/test/installer-served.sh` installs from a name that is not loopback. The whole image check stays open. The run on a second machine, one install from the served line that ends with a joined client, stays open as the owner's step.
 Where: `deploy/test/server-image.sh`; `deploy/test/installer-live.sh`; `deploy/server.Dockerfile`; `deploy/install-client.sh`.
 It does not block the move, because the build from a checkout still installs a client.
 
@@ -790,20 +780,6 @@ What must hold: the website names the phases and offers the moves from the workf
 Where: `src/server/internal/board/stages.go`; `src/server/internal/workflow/service.go`; `ServerOverview` in `src/frontend/src/screens/workflow.tsx`; `src/frontend/src/server/work-records.ts`.
 It does not block the move.
 
-## 1967. The first message of a work project's thread shows the phase's steps below the owner's goal
-
-Found on 2026-12-05 at the merge of issue 1894 into the trial branch. State: open, a choice for the owner.
-The lead of a work project receives its goal and the steps of the first phase in one input.
-The server stores that input as the lead's first thread item, so the thread shows what the lead received.
-The website draws the item as the owner's message.
-The goal therefore now carries the heading of the entry into 1 Define, and the steps, the settings and the moves of that phase, below its own text.
-The opening item of a fresh session carries the steps of the current phase in the same way.
-The project keeps the owner's goal alone, in `projects.goal`.
-The builder of issue 1894 named this as a choice for the owner.
-What must hold: the owner decides whether the thread shows the whole input, or the goal as the owner's message and the steps as a message of LGTM Studio.
-Where: `saveProjectAndStart` in `src/server/internal/projects/create_project.go`; `resumeFolder` in `src/server/internal/agents/resume.go`; the thread in `src/frontend/src/`.
-It does not block the move.
-
 ## 1969. A request that the owner allowed in the terminal reads on the website like a card's answer
 
 Found on 2026-12-05 at the merge of part B of issue 1913 into the trial branch. State: open.
@@ -923,18 +899,6 @@ It keeps the generic sentence when the client stops in between.
 An action run reports the changed folder through its durable end record and has no such gap.
 What must hold: the report of a refusal has its number before the command settles.
 Where: `Run` in `src/client/internal/previews/run.go`; `settleRun` in `src/server/internal/previews/service.go`; `src/frontend/src/screens/browser.tsx`.
-It does not block the move.
-
-## 1979. A preview or a label command holds the link loop while its mark is offered
-
-Found on 2026-12-05 by the second review of issue 1718. State: open.
-A command for a folder that the server holds without a mark offers the folder's mark with the call `AdoptAttachmentMark` and waits at most 5 seconds for the answer.
-The handlers of `RunPreview` and `FileLabels` make that offer inside the link's command loop.
-A slow server therefore holds every other command of the machine for up to 5 seconds.
-A push and the pack of a test run's source make the offer outside the loop.
-The wait happens once for each folder that was attached before the mark existed.
-What must hold: the offer and the completion of the command run outside the link loop.
-Where: `previewOutcome` and `fileLabelsOutcome` in `src/client/internal/link/runner_commands.go`; `Run` in `src/client/internal/previews/run.go`; `ApplyCommand` in `src/client/internal/labels/labels.go`; `AdoptAttachmentMark` in `src/client/internal/link/calls.go`.
 It does not block the move.
 
 ## 1980. External Git metadata can outlive the working folder that it marks
@@ -1454,6 +1418,63 @@ The owner decided on 2026-12-06 that a folder is identified by its Git informati
 What must hold: the hidden mark file and every check of it go away, and every command for an attached folder compares the folder's path, first commit and remote with the saved attachment.
 Where: `src/client/internal/folders/attachment_mark.go`; `src/server/internal/foldertarget/target.go`; `FolderTarget` in `src/contracts/proto/lgtm/link/v1/serve.proto`; the link call `FindAttachedFolder`; the column `attachment_mark` of `src/server/internal/projects/migrations/0016_attachment_mark.sql`.
 Issues 1977 and 1980 are about the mark and change or end with this work.
+It does not block the move.
+
+## 2034. A qualified label of a sprint or a task in a board post does not link to the server's record
+
+Found on 2026-12-06 by the second review of the owner's four decisions of that day (finding M2). State: open.
+The board turns a label such as `3D-ZZZ-3` or `LS-A01-12` in a post into a link through `linkify`.
+That function compares the whole text with a sprint's `label`.
+The server sends a sprint's label as its local number alone, such as `3`.
+It sends the project's code and the repository's letters in separate fields.
+Task labels are local too, such as `3.2`.
+On a live server, therefore, a qualified label stays plain text on the message board, also one with the code ZZZ.
+This was so before the code ZZZ, too.
+What must hold: a qualified label is resolved from the repository's letters, the project's code and the local label of a record in the post's project, and a task keeps its sprint's number, so that task 2 of two sprints stays apart. A browser check exercises the link against server records.
+Where: `linkify` in `src/frontend/src/screens/messages.tsx`; `src/frontend/src/labels.ts`; `src/frontend/src/server/work-records.ts`; `src/server/internal/board/sprints.go`; `src/server/internal/board/tasks.go`.
+It does not block the move.
+
+## 2035. A fresh session's opening message shows the edited project goal instead of the lead's original goal
+
+Found on 2026-12-06 by the second review of the owner's four decisions of that day (finding m4). State: open.
+When a lead's saved session is gone, the resume reads the project's current goal in `resumeFolder`.
+It uses that goal both for the agent's input and for the opening item of the new session.
+After the owner edits the project's goal in Project Settings, the opening item therefore shows the edited goal where the original goal belongs.
+What must hold: the opening item keeps the lead's original goal, for instance from the lead's first item, and the agent still receives the current goal, the steps of the phase and the follow-up, in their order. A check resumes a lead after a goal edit.
+Where: `resumeFolder` in `src/server/internal/agents/workers.go`; the opening item in `src/server/internal/agents/resume.go`; the goal's edit in `src/server/internal/projects/project_settings.go`.
+It does not block the move.
+
+## 2036. The thread draws two consecutive blank lines of the opening goal as one
+
+Found on 2026-12-06 by the second review of the owner's four decisions of that day (finding m5). State: open.
+The server keeps the goal's whitespace as the owner typed it.
+The shared rich-text renderer skips every blank line between paragraphs.
+A goal whose sections are parted by two blank lines therefore looks like one whose sections are parted by a single blank line.
+What must hold: the opening goal is drawn with the blank lines that the owner typed, and the browser case of issue 1967 has a goal of several lines with two blank lines.
+Where: `richBlocks` in `src/frontend/src/ui.tsx`; the owner's row in `src/frontend/src/screens/chat.tsx`; `src/frontend/e2e/thread-text.spec.ts`.
+It does not block the move.
+
+## 2037. A machine's approval can show Offline while its first stream is live, and a displaced stream's held frame has no test
+
+Found on 2026-11-27 by the fifth review of the built server stream, and recorded on 2026-12-06, because the closing of issue 1667 left both findings unrecorded. State: open.
+Both findings are minor.
+The reply to an approval of a machine can show the machine as Offline while its first stream is still live.
+No test covers a frame of a displaced stream that arrives while the publication of its replacement is held.
+What must hold: the reply to an approval shows the state of a machine whose stream is live, and a test sends a frame on a displaced stream while the replacement's publication is held.
+Where: `ApproveClient` in `src/server/internal/machines/records.go`; `src/server/internal/link/stream.go`.
+It does not block the move.
+
+## 2038. Fifteen paired checks fail when run alone
+
+Found on 2026-12-06 on the trial branch at `e8dacafe`, when every paired check ran in its own process. State: being repaired.
+Each check below fails when it runs alone under a disposable PostgreSQL database, one process for each check.
+The first group depends on the attachment mark, and it is repaired with issue 2033: `TestBotIdentityG1VerifiedPush`, `TestBotIdentityG2OwnerRefresh`, `TestBotIdentityG3ModeSwitch`, `TestBotIdentityG4OwnerSigning`, `TestBotIdentityG5MachineCredentials`, `TestBotIdentityG6Failures`, `TestSprintFourWaitingReplay` and `TestSprintFourPendingRun`.
+The second group came with the merge of the interactive mode's paired checks: `TestSprintFiveConversation`, `TestSprintFivePermission` and `TestSprintSevenNotices`.
+The third group is older: `TestOwnerSeesScreenedStartAndTurnDiagnostics`, `TestSprintFiveOutput` and `TestSprintFiveOutputFilter`.
+`TestSprintFiveHistoryEffects` fails only sometimes.
+At the merge of the owner's four decisions of 2026-12-06, in the merge commit `7f73feea`, all fifteen failed again, `TestSprintFiveHistoryEffects` included, and the other 270 paired checks passed, two of them only on a second run alone.
+What must hold: every paired check passes when it runs alone.
+Where: `src/linktest/`.
 It does not block the move.
 
 ## Waits for the owner
