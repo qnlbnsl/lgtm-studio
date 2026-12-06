@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -15,9 +14,10 @@ import (
 // TestRepositoryAttachmentKeepsTheMarkOfTheFolder holds issue 1718 on the server: a folder is
 // attached only with the mark that its client reports, a look at a held folder names the stored
 // mark and the row, a folder with another mark at the same path is refused as changed, and the
-// stored mark is never replaced. A folder held without a mark takes one mark once, only through
-// AdoptAttachmentMark for its row; a report by path alone adopts nothing, and a folder that
-// replaced the attached one between two commands issued while the row held no mark is refused.
+// stored mark is never replaced. A folder held without a mark never takes one: the owner decided on
+// 2026-12-05 that nothing attached before the mark is adopted (issue 1982). The look names the row
+// as an attached folder without a mark, which its client refuses, and every report is refused as a
+// changed folder.
 func TestRepositoryAttachmentKeepsTheMarkOfTheFolder(t *testing.T) {
 	f := newReportFixture(t, reportControls{})
 	const checkout = "/workspace/marked"
@@ -60,19 +60,6 @@ func TestRepositoryAttachmentKeepsTheMarkOfTheFolder(t *testing.T) {
 		t.Helper()
 		c := issue()
 		return c.op, report(c, mark), c.target
-	}
-	adopt := func(folderID, path, mark string) error {
-		t.Helper()
-		// The write masks an error, so the refusal is taken inside it, as Link's call does.
-		var refusal error
-		if err := write(func(ctx context.Context, tx *store.Tx) error {
-			refusal = f.service.AdoptAttachmentMark(ctx, tx, f.machine,
-				&linkv1.AdoptAttachmentMarkRequest{FolderId: folderID, ResolvedPath: path, AttachmentMark: mark})
-			return refusal
-		}); err != nil && refusal == nil {
-			t.Fatalf("the offer did not apply: %v", err)
-		}
-		return refusal
 	}
 	stored := func() *string {
 		t.Helper()
@@ -124,55 +111,17 @@ func TestRepositoryAttachmentKeepsTheMarkOfTheFolder(t *testing.T) {
 	requireRepositoryAdd(t, f, op, result)
 	requireStored(&first, "adding the same folder again")
 
-	// A folder that holds a mark accepts the same mark again and refuses another one.
-	if err := adopt(row, checkout, first); err != nil {
-		t.Fatalf("an offer of the stored mark was refused: %v", err)
-	}
-	if err := adopt(row, checkout, replaced); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("an offer of another mark gave %v, want a refusal", err)
-	}
-	requireStored(&first, "an offer for a folder with a mark")
-
-	// A folder held without a mark, as the migration leaves a folder attached before the mark: the
-	// look names the row for adoption, and a report by path alone adopts nothing.
+	// A folder held without a mark: the look names the row as an attached folder without a mark,
+	// and a report with any mark is refused as a changed folder and stores nothing.
 	f.exec(t, "UPDATE repository_folders SET attachment_mark = NULL WHERE resolved_path = $1", checkout)
 	third := "33333333333333333333333333333333"
-	op, _, target = add(&third)
-	if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK || target.AttachmentMark != nil ||
-		target.GetFolderId() != row {
-		t.Fatalf("the look at a folder held without a mark named %v, want the row %s without a mark", target, row)
-	}
-	requireFailed(op, "folder_changed", "a report by path alone")
-	requireStored(nil, "a report by path alone")
-
-	// An offer for another path, or for a row that the machine does not hold, is refused.
-	if err := adopt(row, "/workspace/other", third); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("an offer for another path gave %v, want a refusal", err)
-	}
-	if err := adopt("0b6a9b4e-3f1c-4d2a-9c11-5e7f00a1b2c3", checkout, third); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("an offer for an unknown row gave %v, want a refusal", err)
-	}
-	requireStored(nil, "refused offers")
-
-	// Two commands are issued while the row holds no mark. The first folder's mark is accepted and
-	// attached. The folder is then replaced at the path, and the second command's offer of the new
-	// folder's mark is refused, as is its report.
-	one, two := issue(), issue()
-	for _, c := range []issued{one, two} {
-		if c.target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK || c.target.GetFolderId() != row {
-			t.Fatalf("a command issued while the row held no mark named %v", c.target)
+	for _, mark := range []string{third, first} {
+		op, _, target = add(&mark)
+		if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED || target.AttachmentMark != nil ||
+			target.GetFolderId() != row {
+			t.Fatalf("the look at a folder held without a mark named %v, want the row %s as attached without a mark", target, row)
 		}
+		requireFailed(op, "folder_changed", "a report for a folder held without a mark")
+		requireStored(nil, "a report for a folder held without a mark")
 	}
-	if err := adopt(row, checkout, third); err != nil {
-		t.Fatalf("the first offer was refused: %v", err)
-	}
-	requireRepositoryAdd(t, f, one.op, report(one, &third))
-	requireStored(&third, "the first adoption")
-	fourth := "44444444444444444444444444444444"
-	if err := adopt(row, checkout, fourth); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("the offer of the replaced folder gave %v, want a refusal", err)
-	}
-	report(two, &fourth)
-	requireFailed(two.op, "folder_changed", "the second command in the replaced folder")
-	requireStored(&third, "the replaced folder")
 }

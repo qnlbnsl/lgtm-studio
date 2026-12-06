@@ -258,24 +258,6 @@ func (s *Service) GetPushToken(ctx context.Context, req *connect.Request[linkv1.
 	return response, nil
 }
 
-// AdoptAttachmentMark stores the mark that the machine of the current stream offers for an attached
-// folder that the server holds without one, for the row that a command named (issue 1718). A
-// refusal is FAILED_PRECONDITION, and the client then refuses the command.
-func (s *Service) AdoptAttachmentMark(ctx context.Context, req *connect.Request[linkv1.AdoptAttachmentMarkRequest]) (*connect.Response[linkv1.AdoptAttachmentMarkResponse], error) {
-	msg := req.Msg
-	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
-		validAdoptAttachmentMark(msg) && proto.Size(msg) <= unaryLinkLimit,
-		func(ctx context.Context, tx *store.Tx, _ *State, machineID, _ string) (*linkv1.AdoptAttachmentMarkResponse, error) {
-			if s.adoptAttachmentMark == nil {
-				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part stores attachment marks."))
-			}
-			if err := s.adoptAttachmentMark(ctx, tx, machineID, msg); err != nil {
-				return nil, err
-			}
-			return &linkv1.AdoptAttachmentMarkResponse{}, nil
-		})
-}
-
 // PutSignIn stores a sign-in that the machine of the current stream read or renewed. Neither the
 // request nor the reply is stored or logged. Stage 2, part 6.
 func (s *Service) PutSignIn(ctx context.Context, req *connect.Request[linkv1.PutSignInRequest]) (*connect.Response[linkv1.PutSignInResponse], error) {

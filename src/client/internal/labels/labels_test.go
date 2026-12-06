@@ -165,13 +165,13 @@ func TestCommandNamesItsCheckout(t *testing.T) {
 
 	unnamed := command(4, scratch("scratch"))
 	unnamed.CheckoutPath = main
-	if err := store.ApplyCommand(ctx, unnamed, nil); !errors.Is(err, folders.ErrNoTarget) {
+	if err := store.ApplyCommand(ctx, unnamed); !errors.Is(err, folders.ErrNoTarget) {
 		t.Fatalf("ApplyCommand without a target = %v, want ErrNoTarget", err)
 	}
 	other := command(4, scratch("scratch"))
 	other.CheckoutPath = main
 	other.FolderTarget = attachedTarget(strings.Repeat("0", 32))
-	if err := store.ApplyCommand(ctx, other, nil); !errors.Is(err, folders.ErrNotAttached) {
+	if err := store.ApplyCommand(ctx, other); !errors.Is(err, folders.ErrNotAttached) {
 		t.Fatalf("ApplyCommand for another folder = %v, want ErrNotAttached", err)
 	}
 	if _, ok, err := store.Record(folderID); err != nil || ok {
@@ -184,7 +184,7 @@ func TestCommandNamesItsCheckout(t *testing.T) {
 	named := command(5, scratch("scratch"))
 	named.CheckoutPath = main
 	named.FolderTarget = attachedTarget(markForTest(t, main))
-	if err := store.ApplyCommand(ctx, named, nil); err != nil {
+	if err := store.ApplyCommand(ctx, named); err != nil {
 		t.Fatalf("ApplyCommand for its attached folder = %v", err)
 	}
 	if status := gitRun(t, worktree, "status", "--porcelain", "--untracked-files=all"); strings.Contains(status, "scratch/") {
@@ -192,28 +192,27 @@ func TestCommandNamesItsCheckout(t *testing.T) {
 	}
 }
 
-// TestCommandAdoptsTheMarkOfAFolderHeldWithoutOne checks that FileLabels for a folder that the
-// server holds without a mark reports the adopted mark before it writes info/exclude (issue 1718).
-func TestCommandAdoptsTheMarkOfAFolderHeldWithoutOne(t *testing.T) {
+// TestCommandRefusesAFolderHeldWithoutAMark checks that FileLabels for a folder that the server
+// holds without a mark is refused as a folder with another mark is, and writes no mark and no
+// info/exclude (issue 1982, decision of 2026-12-05).
+func TestCommandRefusesAFolderHeldWithoutAMark(t *testing.T) {
 	ctx := context.Background()
 	store := labels.Open(t.TempDir())
 	main, _ := repository(t)
+	exclude := filepath.Join(main, ".git", "info", "exclude")
+	before, _ := os.ReadFile(exclude)
 	cmd := command(1, scratch("scratch"))
 	cmd.CheckoutPath = main
-	cmd.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK,
+	cmd.FolderTarget = &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED,
 		FolderId: "0b6a9b4e-3f1c-4d2a-9c11-5e7f00a1b2c3"}
-	var reported string
-	err := store.ApplyCommand(ctx, cmd, func(_ context.Context, _, path, mark string) error {
-		if path == main {
-			reported = mark
-		}
-		return nil
-	})
-	if err != nil || !folders.ValidAttachmentMark(reported) {
-		t.Fatalf("ApplyCommand with an adoption = %v, reported %q", err, reported)
+	if err := store.ApplyCommand(ctx, cmd); !errors.Is(err, folders.ErrNotAttached) {
+		t.Fatalf("ApplyCommand for a folder held without a mark = %v, want ErrNotAttached", err)
 	}
-	if err := folders.CheckTarget(ctx, main, attachedTarget(reported), nil); err != nil {
-		t.Fatalf("the reported mark does not prove the folder: %v", err)
+	if _, err := os.Lstat(filepath.Join(main, ".git", folders.AttachmentMarkName)); !os.IsNotExist(err) {
+		t.Errorf("the refused command wrote a mark (error %v)", err)
+	}
+	if after, _ := os.ReadFile(exclude); string(after) != string(before) {
+		t.Errorf("the refused command wrote info/exclude:\n%s", after)
 	}
 }
 

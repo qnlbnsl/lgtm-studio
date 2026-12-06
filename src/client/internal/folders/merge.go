@@ -48,9 +48,6 @@ type MergeOptions struct {
 	Limit time.Duration
 	// Git is the Git program. Empty means the one on the client's search path.
 	Git string
-	// Adopted reports an attachment mark that the check of the folder adopted, before the merge
-	// uses the folder (issue 1718). Without it, or when it fails, the merge is refused.
-	Adopted Adopt
 }
 
 // MergeResult is a merge that was made or found made, or the fixed reason it was refused.
@@ -82,7 +79,7 @@ func mergeRefused(refusal linkv1.MergeRefusal) MergeResult { return MergeResult{
 // off, or that failed, could not be confirmed undone.
 func MergeBranch(ctx context.Context, command *linkv1.MergeBranch, opts MergeOptions) (MergeResult, error) {
 	// The main checkout must be the attached folder (issue 1718).
-	main, reason, err := OpenAttached(ctx, command.GetResolvedPath(), command.FirstCommit, OnlyAttached(command.GetFolderTarget()), opts.Adopted)
+	main, reason, err := OpenAttached(ctx, command.GetResolvedPath(), command.FirstCommit, OnlyAttached(command.GetFolderTarget()))
 	if main == nil {
 		if err != nil {
 			return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED), nil

@@ -1180,12 +1180,3 @@ func ValidSignInCode(report *linkv1.SignInCode) bool {
 	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.Hostname() != "" && parsed.User == nil &&
 		parsed.Opaque == ""
 }
-
-// attachmentMark is the form of an attachment mark: 32 lowercase hexadecimal digits. Issue 1718.
-var attachmentMark = regexp.MustCompile(`^[0-9a-f]{32}$`)
-
-// validAdoptAttachmentMark accepts an offer that names a row, a clean absolute path and a mark.
-func validAdoptAttachmentMark(offer *linkv1.AdoptAttachmentMarkRequest) bool {
-	return offer != nil && runUUID.MatchString(offer.GetFolderId()) && attachmentMark.MatchString(offer.GetAttachmentMark()) &&
-		validResolvedPath(offer.GetResolvedPath())
-}

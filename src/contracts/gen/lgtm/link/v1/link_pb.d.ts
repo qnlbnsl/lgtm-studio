@@ -36,7 +36,7 @@
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { AdoptAttachmentMarkRequestSchema, AdoptAttachmentMarkResponseSchema, GitIdentity, ServeRequestSchema, ServeResponseSchema } from "./serve_pb.js";
+import type { GitIdentity, ServeRequestSchema, ServeResponseSchema } from "./serve_pb.js";
 import type { Event, EventAck, Heartbeat, HeartbeatAck } from "./events_pb.js";
 import type { Command, CommandResult, MachineState } from "./commands_pb.js";
 import type { CallToolRequestSchema, CallToolResponseSchema } from "./tools_pb.js";
@@ -1202,18 +1202,6 @@ export declare const LinkService: GenService<{
     methodKind: "unary";
     input: typeof GetPushTokenRequestSchema;
     output: typeof GetPushTokenResponseSchema;
-  },
-  /**
-   * AdoptAttachmentMark stores the mark of an attached folder that the server holds without one,
-   * for the command that named the row, under the rules of GetPushToken (issue 1718). The client
-   * uses the folder only after this call accepted the mark.
-   *
-   * @generated from rpc lgtm.link.v1.LinkService.AdoptAttachmentMark
-   */
-  adoptAttachmentMark: {
-    methodKind: "unary";
-    input: typeof AdoptAttachmentMarkRequestSchema;
-    output: typeof AdoptAttachmentMarkResponseSchema;
   },
   /**
    * GetStartFiles returns a page of the agent files of one start, a call beside the stream from

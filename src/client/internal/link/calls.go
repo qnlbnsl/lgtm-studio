@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -382,26 +381,6 @@ func (c *Calls) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSign
 func (c *Calls) GetPushToken(ctx context.Context, folderID string) (*linkv1.GetPushTokenResponse, error) {
 	return c.getPushToken(ctx, &linkv1.GetPushTokenRequest{FolderId: folderID})
 }
-
-// AdoptAttachmentMark offers the mark that the check of a command's folder took for the attachment
-// row folderID, whose resolved path is path, and returns nil only when the server accepted it
-// (issue 1718). It waits at most adoptionWait, so that a command whose offer is not answered is
-// refused instead of holding its caller.
-func (c *Calls) AdoptAttachmentMark(ctx context.Context, folderID, path, mark string) error {
-	if !validCommandID(folderID) || !folders.ValidAttachmentMark(mark) || !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return fmt.Errorf("%w: the offered mark breaks a value rule", ErrCallRefused)
-	}
-	ctx, cancel := context.WithTimeout(ctx, adoptionWait)
-	defer cancel()
-	_, err := call(ctx, c, &linkv1.AdoptAttachmentMarkRequest{FolderId: folderID, ResolvedPath: path, AttachmentMark: mark},
-		func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.AdoptAttachmentMarkRequest]) (*connect.Response[linkv1.AdoptAttachmentMarkResponse], error) {
-			return client.AdoptAttachmentMark(ctx, request)
-		})
-	return err
-}
-
-// adoptionWait bounds the offer of an attachment mark.
-const adoptionWait = 5 * time.Second
 
 // GetRemotePushToken binds a credential delivery to the accepted Git remote operation.
 func (c *Calls) GetRemotePushToken(ctx context.Context, folderID, operationID string) (*linkv1.GetPushTokenResponse, error) {

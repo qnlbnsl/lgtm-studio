@@ -111,9 +111,9 @@ func recordPath(state, folderID string) string {
 // ApplyCommand applies the command FileLabels at the folder's path that the command names
 // (checkout_path), because the client knows no folder identifiers. The folder must be the attached
 // folder that the command's target names, or nothing is kept or written (issue 1718).
-func (s *Store) ApplyCommand(ctx context.Context, cmd *linkv1.FileLabels, adopt folders.Adopt) error {
+func (s *Store) ApplyCommand(ctx context.Context, cmd *linkv1.FileLabels) error {
 	// info/exclude is written only into the attached folder that the command names (issue 1718).
-	if err := folders.CheckTarget(ctx, cmd.GetCheckoutPath(), folders.OnlyAttached(cmd.GetFolderTarget()), adopt); err != nil {
+	if err := folders.CheckTarget(ctx, cmd.GetCheckoutPath(), folders.OnlyAttached(cmd.GetFolderTarget())); err != nil {
 		return err
 	}
 	return s.Apply(ctx, cmd.GetCheckoutPath(), cmd)

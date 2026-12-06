@@ -16,15 +16,16 @@ type Querier interface {
 }
 
 // Attached names the attached folder of the row folderID by the attachment mark that the server
-// stored for it. A folder that the server holds without a mark, because it was attached before the
-// mark existed, is named for adoption: its client offers the folder's mark for the row with
-// AdoptAttachmentMark, and the server stores it only while the row holds none.
+// stored for it. A folder that the server holds without a mark is named without one, and its client
+// refuses the command as it refuses a folder with another mark: the owner decided on 2026-12-05
+// that no folder takes a mark after it was attached.
 func Attached(folderID string, mark *string) *linkv1.FolderTarget {
-	if mark == nil {
-		return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK, FolderId: folderID}
+	target := &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FolderId: folderID}
+	if mark != nil {
+		stored := *mark
+		target.AttachmentMark = &stored
 	}
-	stored := *mark
-	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &stored, FolderId: folderID}
+	return target
 }
 
 // Workspace names the machine's workspace folder, which only the terminal of a machine uses.

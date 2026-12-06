@@ -3428,15 +3428,15 @@ export declare type FolderTarget = Message<"lgtm.link.v1.FolderTarget"> & {
 
   /**
    * The mark that the server stored when the folder was attached, 32 lowercase hexadecimal
-   * characters. Present exactly when kind is FOLDER_TARGET_KIND_ATTACHED.
+   * characters, for kind FOLDER_TARGET_KIND_ATTACHED. A folder that the server holds without a
+   * mark is named without one, and the client refuses it as a changed folder.
    *
    * @generated from field: optional string attachment_mark = 2;
    */
   attachmentMark?: string | undefined;
 
   /**
-   * The identifier of the attachment's row on the server, for an attached folder. Required when
-   * kind is FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK, whose AdoptAttachmentMarkRequest names it.
+   * The identifier of the attachment's row on the server, for an attached folder.
    *
    * @generated from field: string folder_id = 3;
    */
@@ -3448,54 +3448,6 @@ export declare type FolderTarget = Message<"lgtm.link.v1.FolderTarget"> & {
  * Use `create(FolderTargetSchema)` to create a new message.
  */
 export declare const FolderTargetSchema: GenMessage<FolderTarget>;
-
-/**
- * AdoptAttachmentMarkRequest offers the mark of an attached folder that the server holds without
- * one (issue 1718). folder_id is FolderTarget.folder_id of the command that may adopt, and
- * resolved_path is the folder's resolved path as that command named it.
- *
- * @generated from message lgtm.link.v1.AdoptAttachmentMarkRequest
- */
-export declare type AdoptAttachmentMarkRequest = Message<"lgtm.link.v1.AdoptAttachmentMarkRequest"> & {
-  /**
-   * @generated from field: string folder_id = 1;
-   */
-  folderId: string;
-
-  /**
-   * @generated from field: string resolved_path = 2;
-   */
-  resolvedPath: string;
-
-  /**
-   * The folder's mark, 32 lowercase hexadecimal characters.
-   *
-   * @generated from field: string attachment_mark = 3;
-   */
-  attachmentMark: string;
-};
-
-/**
- * Describes the message lgtm.link.v1.AdoptAttachmentMarkRequest.
- * Use `create(AdoptAttachmentMarkRequestSchema)` to create a new message.
- */
-export declare const AdoptAttachmentMarkRequestSchema: GenMessage<AdoptAttachmentMarkRequest>;
-
-/**
- * AdoptAttachmentMarkResponse accepts the offered mark: the row held no mark and now holds it, or
- * it held this same mark. A row with another mark, or a row of another machine or path, is refused
- * with FAILED_PRECONDITION, and the client then refuses the command.
- *
- * @generated from message lgtm.link.v1.AdoptAttachmentMarkResponse
- */
-export declare type AdoptAttachmentMarkResponse = Message<"lgtm.link.v1.AdoptAttachmentMarkResponse"> & {
-};
-
-/**
- * Describes the message lgtm.link.v1.AdoptAttachmentMarkResponse.
- * Use `create(AdoptAttachmentMarkResponseSchema)` to create a new message.
- */
-export declare const AdoptAttachmentMarkResponseSchema: GenMessage<AdoptAttachmentMarkResponse>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.
@@ -3994,22 +3946,12 @@ export enum FolderTargetKind {
 
   /**
    * The attached folder, which must hold FolderTarget.attachment_mark. A folder without a mark,
-   * with another mark or with an entry that holds no mark is refused.
+   * with another mark or with an entry that holds no mark is refused, and so is a target without
+   * a mark. No folder takes a mark after it was attached.
    *
    * @generated from enum value: FOLDER_TARGET_KIND_ATTACHED = 1;
    */
   ATTACHED = 1,
-
-  /**
-   * An attached folder that the server holds without a mark, because it was attached before the
-   * mark existed. The client takes the folder's mark, writing one when the folder has none, and
-   * offers it for the row FolderTarget.folder_id with AdoptAttachmentMark. It uses the folder only
-   * after the server accepted the mark. Later commands name it with FOLDER_TARGET_KIND_ATTACHED.
-   * An entry that holds no mark is refused.
-   *
-   * @generated from enum value: FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK = 2;
-   */
-  ATTACHED_WITHOUT_MARK = 2,
 
   /**
    * A worktree that the client made for an agent. It has no mark of its own. As the source of a

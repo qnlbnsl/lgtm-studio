@@ -1744,8 +1744,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\bPushPath\x12\x19\n" +
 	"\x15PUSH_PATH_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rPUSH_PATH_GIT\x10\x01\x12\x18\n" +
-	"\x14PUSH_PATH_GITHUB_API\x10\x022\x97\n" +
-	"\n" +
+	"\x14PUSH_PATH_GITHUB_API\x10\x022\xab\t\n" +
 	"\vLinkService\x12=\n" +
 	"\x04Join\x12\x19.lgtm.link.v1.JoinRequest\x1a\x1a.lgtm.link.v1.JoinResponse\x12A\n" +
 	"\x04Open\x12\x19.lgtm.link.v1.OpenRequest\x1a\x1a.lgtm.link.v1.OpenResponse(\x010\x01\x12m\n" +
@@ -1755,8 +1754,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\tPutSignIn\x12\x1e.lgtm.link.v1.PutSignInRequest\x1a\x1f.lgtm.link.v1.PutSignInResponse\x12[\n" +
 	"\x0eReadAttachment\x12#.lgtm.link.v1.ReadAttachmentRequest\x1a$.lgtm.link.v1.ReadAttachmentResponse\x12D\n" +
 	"\x05Serve\x12\x1a.lgtm.link.v1.ServeRequest\x1a\x1b.lgtm.link.v1.ServeResponse(\x010\x01\x12U\n" +
-	"\fGetPushToken\x12!.lgtm.link.v1.GetPushTokenRequest\x1a\".lgtm.link.v1.GetPushTokenResponse\x12j\n" +
-	"\x13AdoptAttachmentMark\x12(.lgtm.link.v1.AdoptAttachmentMarkRequest\x1a).lgtm.link.v1.AdoptAttachmentMarkResponse\x12X\n" +
+	"\fGetPushToken\x12!.lgtm.link.v1.GetPushTokenRequest\x1a\".lgtm.link.v1.GetPushTokenResponse\x12X\n" +
 	"\rGetStartFiles\x12\".lgtm.link.v1.GetStartFilesRequest\x1a#.lgtm.link.v1.GetStartFilesResponse\x12^\n" +
 	"\x0fGetStartSecrets\x12$.lgtm.link.v1.GetStartSecretsRequest\x1a%.lgtm.link.v1.GetStartSecretsResponse\x12X\n" +
 	"\rHasTestSource\x12\".lgtm.link.v1.HasTestSourceRequest\x1a#.lgtm.link.v1.HasTestSourceResponse\x12Z\n" +
@@ -1813,18 +1811,16 @@ var file_lgtm_link_v1_link_proto_goTypes = []any{
 	(*GetSignInRequest)(nil),             // 32: lgtm.link.v1.GetSignInRequest
 	(*PutSignInRequest)(nil),             // 33: lgtm.link.v1.PutSignInRequest
 	(*ServeRequest)(nil),                 // 34: lgtm.link.v1.ServeRequest
-	(*AdoptAttachmentMarkRequest)(nil),   // 35: lgtm.link.v1.AdoptAttachmentMarkRequest
-	(*HasTestSourceRequest)(nil),         // 36: lgtm.link.v1.HasTestSourceRequest
-	(*PutTestSourceRequest)(nil),         // 37: lgtm.link.v1.PutTestSourceRequest
-	(*GetTestSourceRequest)(nil),         // 38: lgtm.link.v1.GetTestSourceRequest
-	(*CallToolResponse)(nil),             // 39: lgtm.link.v1.CallToolResponse
-	(*GetSignInResponse)(nil),            // 40: lgtm.link.v1.GetSignInResponse
-	(*PutSignInResponse)(nil),            // 41: lgtm.link.v1.PutSignInResponse
-	(*ServeResponse)(nil),                // 42: lgtm.link.v1.ServeResponse
-	(*AdoptAttachmentMarkResponse)(nil),  // 43: lgtm.link.v1.AdoptAttachmentMarkResponse
-	(*HasTestSourceResponse)(nil),        // 44: lgtm.link.v1.HasTestSourceResponse
-	(*PutTestSourceResponse)(nil),        // 45: lgtm.link.v1.PutTestSourceResponse
-	(*GetTestSourceResponse)(nil),        // 46: lgtm.link.v1.GetTestSourceResponse
+	(*HasTestSourceRequest)(nil),         // 35: lgtm.link.v1.HasTestSourceRequest
+	(*PutTestSourceRequest)(nil),         // 36: lgtm.link.v1.PutTestSourceRequest
+	(*GetTestSourceRequest)(nil),         // 37: lgtm.link.v1.GetTestSourceRequest
+	(*CallToolResponse)(nil),             // 38: lgtm.link.v1.CallToolResponse
+	(*GetSignInResponse)(nil),            // 39: lgtm.link.v1.GetSignInResponse
+	(*PutSignInResponse)(nil),            // 40: lgtm.link.v1.PutSignInResponse
+	(*ServeResponse)(nil),                // 41: lgtm.link.v1.ServeResponse
+	(*HasTestSourceResponse)(nil),        // 42: lgtm.link.v1.HasTestSourceResponse
+	(*PutTestSourceResponse)(nil),        // 43: lgtm.link.v1.PutTestSourceResponse
+	(*GetTestSourceResponse)(nil),        // 44: lgtm.link.v1.GetTestSourceResponse
 }
 var file_lgtm_link_v1_link_proto_depIdxs = []int32{
 	22, // 0: lgtm.link.v1.GetPushTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
@@ -1853,29 +1849,27 @@ var file_lgtm_link_v1_link_proto_depIdxs = []int32{
 	3,  // 23: lgtm.link.v1.LinkService.ReadAttachment:input_type -> lgtm.link.v1.ReadAttachmentRequest
 	34, // 24: lgtm.link.v1.LinkService.Serve:input_type -> lgtm.link.v1.ServeRequest
 	5,  // 25: lgtm.link.v1.LinkService.GetPushToken:input_type -> lgtm.link.v1.GetPushTokenRequest
-	35, // 26: lgtm.link.v1.LinkService.AdoptAttachmentMark:input_type -> lgtm.link.v1.AdoptAttachmentMarkRequest
-	7,  // 27: lgtm.link.v1.LinkService.GetStartFiles:input_type -> lgtm.link.v1.GetStartFilesRequest
-	10, // 28: lgtm.link.v1.LinkService.GetStartSecrets:input_type -> lgtm.link.v1.GetStartSecretsRequest
-	36, // 29: lgtm.link.v1.LinkService.HasTestSource:input_type -> lgtm.link.v1.HasTestSourceRequest
-	37, // 30: lgtm.link.v1.LinkService.PutTestSource:input_type -> lgtm.link.v1.PutTestSourceRequest
-	38, // 31: lgtm.link.v1.LinkService.GetTestSource:input_type -> lgtm.link.v1.GetTestSourceRequest
-	15, // 32: lgtm.link.v1.LinkService.Join:output_type -> lgtm.link.v1.JoinResponse
-	17, // 33: lgtm.link.v1.LinkService.Open:output_type -> lgtm.link.v1.OpenResponse
-	2,  // 34: lgtm.link.v1.LinkService.GetStartInstructions:output_type -> lgtm.link.v1.GetStartInstructionsResponse
-	39, // 35: lgtm.link.v1.LinkService.CallTool:output_type -> lgtm.link.v1.CallToolResponse
-	40, // 36: lgtm.link.v1.LinkService.GetSignIn:output_type -> lgtm.link.v1.GetSignInResponse
-	41, // 37: lgtm.link.v1.LinkService.PutSignIn:output_type -> lgtm.link.v1.PutSignInResponse
-	4,  // 38: lgtm.link.v1.LinkService.ReadAttachment:output_type -> lgtm.link.v1.ReadAttachmentResponse
-	42, // 39: lgtm.link.v1.LinkService.Serve:output_type -> lgtm.link.v1.ServeResponse
-	6,  // 40: lgtm.link.v1.LinkService.GetPushToken:output_type -> lgtm.link.v1.GetPushTokenResponse
-	43, // 41: lgtm.link.v1.LinkService.AdoptAttachmentMark:output_type -> lgtm.link.v1.AdoptAttachmentMarkResponse
-	8,  // 42: lgtm.link.v1.LinkService.GetStartFiles:output_type -> lgtm.link.v1.GetStartFilesResponse
-	11, // 43: lgtm.link.v1.LinkService.GetStartSecrets:output_type -> lgtm.link.v1.GetStartSecretsResponse
-	44, // 44: lgtm.link.v1.LinkService.HasTestSource:output_type -> lgtm.link.v1.HasTestSourceResponse
-	45, // 45: lgtm.link.v1.LinkService.PutTestSource:output_type -> lgtm.link.v1.PutTestSourceResponse
-	46, // 46: lgtm.link.v1.LinkService.GetTestSource:output_type -> lgtm.link.v1.GetTestSourceResponse
-	32, // [32:47] is the sub-list for method output_type
-	17, // [17:32] is the sub-list for method input_type
+	7,  // 26: lgtm.link.v1.LinkService.GetStartFiles:input_type -> lgtm.link.v1.GetStartFilesRequest
+	10, // 27: lgtm.link.v1.LinkService.GetStartSecrets:input_type -> lgtm.link.v1.GetStartSecretsRequest
+	35, // 28: lgtm.link.v1.LinkService.HasTestSource:input_type -> lgtm.link.v1.HasTestSourceRequest
+	36, // 29: lgtm.link.v1.LinkService.PutTestSource:input_type -> lgtm.link.v1.PutTestSourceRequest
+	37, // 30: lgtm.link.v1.LinkService.GetTestSource:input_type -> lgtm.link.v1.GetTestSourceRequest
+	15, // 31: lgtm.link.v1.LinkService.Join:output_type -> lgtm.link.v1.JoinResponse
+	17, // 32: lgtm.link.v1.LinkService.Open:output_type -> lgtm.link.v1.OpenResponse
+	2,  // 33: lgtm.link.v1.LinkService.GetStartInstructions:output_type -> lgtm.link.v1.GetStartInstructionsResponse
+	38, // 34: lgtm.link.v1.LinkService.CallTool:output_type -> lgtm.link.v1.CallToolResponse
+	39, // 35: lgtm.link.v1.LinkService.GetSignIn:output_type -> lgtm.link.v1.GetSignInResponse
+	40, // 36: lgtm.link.v1.LinkService.PutSignIn:output_type -> lgtm.link.v1.PutSignInResponse
+	4,  // 37: lgtm.link.v1.LinkService.ReadAttachment:output_type -> lgtm.link.v1.ReadAttachmentResponse
+	41, // 38: lgtm.link.v1.LinkService.Serve:output_type -> lgtm.link.v1.ServeResponse
+	6,  // 39: lgtm.link.v1.LinkService.GetPushToken:output_type -> lgtm.link.v1.GetPushTokenResponse
+	8,  // 40: lgtm.link.v1.LinkService.GetStartFiles:output_type -> lgtm.link.v1.GetStartFilesResponse
+	11, // 41: lgtm.link.v1.LinkService.GetStartSecrets:output_type -> lgtm.link.v1.GetStartSecretsResponse
+	42, // 42: lgtm.link.v1.LinkService.HasTestSource:output_type -> lgtm.link.v1.HasTestSourceResponse
+	43, // 43: lgtm.link.v1.LinkService.PutTestSource:output_type -> lgtm.link.v1.PutTestSourceResponse
+	44, // 44: lgtm.link.v1.LinkService.GetTestSource:output_type -> lgtm.link.v1.GetTestSourceResponse
+	31, // [31:45] is the sub-list for method output_type
+	17, // [17:31] is the sub-list for method input_type
 	17, // [17:17] is the sub-list for extension type_name
 	17, // [17:17] is the sub-list for extension extendee
 	0,  // [0:17] is the sub-list for field type_name
