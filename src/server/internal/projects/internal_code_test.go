@@ -63,15 +63,22 @@ func TestMigrationGivesInternalProjectsCodeZZZ(t *testing.T) {
 	storetest.Exec(t, observer, insertRepositoryProject, "agent-old", "first", true)
 	storetest.Exec(t, observer, insertRepositoryProject, "agent-home", "first", false)
 	storetest.Exec(t, observer, insertIdentifierProject, "work-first", "first")
+	// A repository whose only project is its internal one gets its counter back (review round 1,
+	// finding 5).
+	storetest.Exec(t, observer, insertIdentifierRepository, "second", "mill-stream")
+	storetest.Exec(t, observer, insertRepositoryProject, "agent-second", "second", false)
 	if err := db.Migrate(t.Context(), current); err != nil {
 		t.Fatal(err)
 	}
 	got := storetest.Scalar[[]string](t, observer, "SELECT array_agg(id || '=' || code ORDER BY id) FROM projects")
-	want := []string{"agent-home=ZZZ", "agent-old=ZZZ", "work-first=A03"}
+	want := []string{"agent-home=ZZZ", "agent-old=ZZZ", "agent-second=ZZZ", "work-first=A03"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("After the migration the projects have the codes %v, want %v.", got, want)
 	}
 	if got := storetest.Scalar[string](t, observer, insertIdentifierProject, "work-next", "first"); got != "A04" {
 		t.Fatalf("The next work project received code %q, want A04.", got)
+	}
+	if got := storetest.Scalar[string](t, observer, insertIdentifierProject, "work-second", "second"); got != "A01" {
+		t.Fatalf("The first work project of the repository with only its internal project received code %q, want A01.", got)
 	}
 }
