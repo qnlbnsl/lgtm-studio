@@ -19,7 +19,7 @@ func TestReviewOfASubjectIsNotDropped(t *testing.T) {
 	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Dropped review")
 	refs := f.add(sprint.GetSprintId(), build("the store", []string{"store.go"}),
-		&linkv1.TaskSpec{Title: "a review by hand", Brief: "Read the store.", Kind: linkv1.TaskKind_TASK_KIND_REVIEW})
+		&linkv1.TaskSpec{Title: "a review by hand", Brief: "Read the store.", Kind: linkv1.TaskKind_TASK_KIND_REVIEW, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM})
 	buildID, byHand := refs[0].GetTaskId(), refs[1].GetTaskId()
 	if _, err := f.claim(builder1, proto.String(buildID)); err != nil {
 		t.Fatalf("The builder could not claim the build task: %v", err)

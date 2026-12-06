@@ -148,7 +148,7 @@ func (f *fixture) addReview(sprintID, reviewer string) string {
 	f.added++
 	added := must(f, "add_tasks", func(ctx context.Context, tx *store.Tx) (*linkv1.AddTasksResult, error) {
 		result, err := f.work.AddTasks(ctx, tx, lead, &linkv1.AddTasksRequest{SprintId: sprintID, Tasks: []*linkv1.TaskSpec{{
-			Title: "Lens " + reviewer, Brief: "Review the plan through one lens.", Kind: linkv1.TaskKind_TASK_KIND_REVIEW,
+			Title: "Lens " + reviewer, Brief: "Review the plan through one lens.", Kind: linkv1.TaskKind_TASK_KIND_REVIEW, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM,
 		}}})
 		if err != nil {
 			return nil, err

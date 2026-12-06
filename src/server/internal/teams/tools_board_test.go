@@ -142,8 +142,8 @@ func TestBoardTools(t *testing.T) {
 		t.Fatalf("plan_sprint returned %v, want sprint 1.", planned)
 	}
 	added := mustCall(testLead, &linkv1.AddTasksRequest{SprintId: planned.GetSprintId(), Tasks: []*linkv1.TaskSpec{
-		{Title: "Lexer", Brief: "Write the lexer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Files: []string{"lexer.go"}, DoneWhen: "go test passes."},
-		{Title: "Parser", Brief: "Write the parser.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Files: []string{"parser.go"}},
+		{Title: "Lexer", Brief: "Write the lexer.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, Files: []string{"lexer.go"}, DoneWhen: "go test passes."},
+		{Title: "Parser", Brief: "Write the parser.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, Files: []string{"parser.go"}},
 	}}).GetAddTasks().GetTasks()
 	if len(added) != 2 || added[0].GetLabel() != "1.1" || added[1].GetLabel() != "1.2" {
 		t.Fatalf("add_tasks returned %v, want the tasks 1.1 and 1.2.", added)
