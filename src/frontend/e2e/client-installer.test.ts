@@ -90,12 +90,14 @@ test('a bracketed prefix reaches the real curl as it is, not as a pattern', () =
   }
 });
 
-test('a failed fetch fails the line with curl\'s message and runs nothing', () => {
+test('a failed fetch shows curl\'s message and gives bash no script to run', () => {
+  // The line's exit status is the one that a pipe gives, which is bash's: bash reads an empty
+  // script and exits with 0 (review round 1 of the four decisions, finding 8).
   const box = scratch();
   try {
     const failed = box.run(installCommand('http://studio.example.net'), { STUB_EXIT: '22' });
-    expect(failed.stderr).toContain('curl: (22)');
-    expect(box.lines('bash').filter((line) => line.startsWith('script '))).toEqual([]);
+    expect(failed.stderr, 'curl\'s message is shown').toContain('curl: (22)');
+    expect(box.lines('bash').filter((line) => line.startsWith('script ')), 'bash ran no script text').toEqual([]);
   } finally {
     box.done();
   }
