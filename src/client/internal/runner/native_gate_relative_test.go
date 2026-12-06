@@ -16,7 +16,9 @@ import (
 // request names it only when the result lies inside the agent's folder. A request without a reported
 // working folder, a working folder outside the agent's folder, a path that leaves the agent's folder,
 // a link followed by a parent component that leads out of it, and a parent component that does not
-// resolve keep the files unresolved, so the request stays a card (review round 1, finding 1).
+// resolve keep the files unresolved, so the request stays a card (review round 1, finding 1). A new
+// file whose directories exist inside the agent's folder is named, and a working folder reported
+// through a link into the agent's folder is resolved first (review round 2, finding 1).
 func TestNativePermissionResolvesRelativePaths(t *testing.T) {
 	checkout, outside := t.TempDir(), t.TempDir()
 	if err := os.MkdirAll(filepath.Join(checkout, "src", "deep"), 0o700); err != nil {
@@ -36,6 +38,15 @@ func TestNativePermissionResolvesRelativePaths(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "deep"), filepath.Join(checkout, "link")); err != nil {
 		t.Fatal(err)
 	}
+	// outside/alias is a second name of the checkout, as a working folder may be reported, and
+	// checkout/dangling is a link whose target is missing (review round 2, finding 1).
+	if err := os.Symlink(checkout, filepath.Join(outside, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "missing"), filepath.Join(checkout, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(outside, "alias", "src")
 	dir, err := os.Open(checkout)
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +73,9 @@ func TestNativePermissionResolvesRelativePaths(t *testing.T) {
 		`{"tool_name":"Read","tool_input":{"file_path":"./deep/../main.go"},"cwd":"` + sub + `"}`:  filepath.Join(resolved, "src", "main.go"),
 		`{"tool_name":"Write","tool_input":{"file_path":"../README.md"},"cwd":"` + sub + `"}`:      filepath.Join(resolved, "README.md"),
 		`{"tool_name":"Read","tool_input":{"file_path":"deep"},"cwd":"` + sub + `/"}`:              filepath.Join(resolved, "src", "deep"),
+		`{"tool_name":"Write","tool_input":{"file_path":"../new.md"},"cwd":"` + sub + `"}`:         filepath.Join(resolved, "new.md"),
+		`{"tool_name":"Read","tool_input":{"file_path":"./main.go"},"cwd":"` + alias + `"}`:        filepath.Join(resolved, "src", "main.go"),
+		`{"tool_name":"Write","tool_input":{"file_path":"../new.md"},"cwd":"` + alias + `"}`:       filepath.Join(resolved, "new.md"),
 	} {
 		got := files(input)
 		if got.GetUnresolved() || !slices.Equal(got.GetPaths(), []string{want}) {
@@ -77,6 +91,9 @@ func TestNativePermissionResolvesRelativePaths(t *testing.T) {
 		`{"tool_name":"Edit","tool_input":{"file_path":"link/../x"},"cwd":"` + checkout + `"}`,
 		`{"tool_name":"Edit","tool_input":{"file_path":"../x"},"cwd":"` + filepath.Join(checkout, "link") + `"}`,
 		`{"tool_name":"Write","tool_input":{"file_path":"missing/../new.md"},"cwd":"` + checkout + `"}`,
+		`{"tool_name":"Write","tool_input":{"file_path":"dangling"},"cwd":"` + checkout + `"}`,
+		`{"tool_name":"Write","tool_input":{"file_path":"src/../dangling"},"cwd":"` + checkout + `"}`,
+		`{"tool_name":"Write","tool_input":{"file_path":"../new.md"},"cwd":"` + filepath.Join(checkout, "link") + `"}`,
 	} {
 		got := files(input)
 		if !got.GetUnresolved() || len(got.GetPaths()) != 0 {

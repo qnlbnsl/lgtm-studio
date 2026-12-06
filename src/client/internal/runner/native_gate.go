@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -1105,19 +1106,26 @@ func nativeAgentFolder(dir *os.File) string {
 }
 
 // nativeRequestPath returns the absolute path of a request's target. A relative path is put after
-// the reported working folder with every component kept, and passes nativeAbsolutePath, which
-// follows a parent component after a link as the file system does. It is kept only when the result
-// lies inside the agent's folder with its links resolved. A path whose resolution is uncertain, such
-// as a parent component that does not resolve or an agent's folder that cannot be resolved, is not
-// kept, so the request stays a card.
+// the reported working folder with every component kept and resolved to the place where the file
+// system puts it, and it is kept only when that place lies inside the agent's folder with its links
+// resolved. A working folder that the program spells through a link into the agent's folder is
+// resolved before the comparison.
+//
+// A path without a parent component resolves through the part of it that exists, as the shared
+// resolver of request paths does. In a path with a parent component, every directory before the
+// last component must exist and is resolved in the order that the file system follows it, and the
+// last component may name a file that does not exist yet. A missing directory before a parent
+// component, a link whose target is missing and an agent's folder that cannot be resolved leave
+// the path unresolved, so the request stays a card.
 func nativeRequestPath(path, cwd, folder string) (string, bool) {
 	if filepath.IsAbs(path) {
 		return nativeAbsolutePath(path)
 	}
-	if !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) || !filepath.IsAbs(folder) {
+	if !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) || strings.ContainsRune(path, 0) || !filepath.IsAbs(folder) {
 		return "", false
 	}
-	resolved, ok := nativeAbsolutePath(strings.TrimRight(cwd, string(filepath.Separator)) + string(filepath.Separator) + path)
+	joined := strings.TrimRight(cwd, string(filepath.Separator)) + string(filepath.Separator) + path
+	physical, ok := nativePhysicalPath(joined)
 	if !ok {
 		return "", false
 	}
@@ -1125,12 +1133,36 @@ func nativeRequestPath(path, cwd, folder string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	// A path without a parent component has no link that a cleaning could skip.
-	rel, err := filepath.Rel(root, filepath.Clean(resolved))
+	rel, err := filepath.Rel(root, physical)
 	if err != nil || !filepath.IsLocal(rel) {
 		return "", false
 	}
-	return resolved, true
+	return physical, true
+}
+
+// nativePhysicalPath resolves an absolute path, which may hold parent components, to the place
+// where the file system puts it. See nativeRequestPath.
+func nativePhysicalPath(path string) (string, bool) {
+	if !slices.Contains(strings.Split(path, string(filepath.Separator)), "..") {
+		return resolveRequestPath("", path)
+	}
+	dir, last := filepath.Split(path)
+	if last == "" || last == "." || last == ".." {
+		resolved, err := filepath.EvalSymlinks(path)
+		return resolved, err == nil
+	}
+	parent, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", false
+	}
+	target := filepath.Join(parent, last)
+	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
+		return target, true
+	} else if err != nil {
+		return "", false
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	return resolved, err == nil
 }
 
 // nativeAbsolutePath returns an absolute path for the shared resolver of request paths, which
