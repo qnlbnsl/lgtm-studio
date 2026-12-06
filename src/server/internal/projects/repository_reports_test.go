@@ -694,9 +694,10 @@ retention_started_at = clock_timestamp() - interval '1 hour' WHERE id = $1`, op.
 
 			// Give the saved checkout a later hold and different per-checkout evidence.
 			holder := projectMigrationID(t)
-			// The repository's roots share none with the folder's, so a report of the folder changes
-			// neither (issue 2033).
-			checkoutRoot, savedRoot := rootOf("checkout-first-commit"), rootOf("saved-first-commit")
+			// The repository's set is its one folder's set, from which it is derived, so a report of
+			// the same roots changes neither (review 2 of issue 2033).
+			checkoutRoot := rootOf("checkout-first-commit")
+			savedRoot := checkoutRoot
 			f.exec(t, `UPDATE repository_folders SET held_by_agent_id = $2, first_commit = $3, root_commits = ARRAY[$3] WHERE id = $1`,
 				firstFolder.GetId(), holder, checkoutRoot)
 			f.exec(t, `UPDATE repositories SET main_branch = 'saved-main', first_commit = $2, root_commits = ARRAY[$2],

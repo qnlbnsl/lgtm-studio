@@ -695,5 +695,9 @@ WHERE a.id = $1 AND a.machine_id = $2`, report.AgentId, machineID).Scan(&folderI
 	if err != nil {
 		return err
 	}
-	return foldertarget.RecordRoots(ctx, tx, folderID, report.RootCommits)
+	// A folder whose roots changed after the start opened it keeps its saved roots.
+	if err := foldertarget.RecordRoots(ctx, tx, folderID, report.RootCommits); !errors.Is(err, foldertarget.ErrDisjoint) {
+		return err
+	}
+	return nil
 }

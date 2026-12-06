@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strings"
 	"unicode/utf8"
@@ -201,12 +202,18 @@ WHERE machine_id = $1 AND resolved_path = $2 ORDER BY id LIMIT 1`, machineID, fa
 	if !foldertarget.SharesRoot(stored, roots) {
 		return false, nil
 	}
-	return true, recordFolderReport(ctx, tx, folderID, repositoryID, facts, roots)
+	err = recordFolderReport(ctx, tx, folderID, repositoryID, facts, roots)
+	if errors.Is(err, foldertarget.ErrDisjoint) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // recordFolderReport records what a folder that the rule of identity accepted now reports: its root
-// commits in the folder's row and the repository's row together (rule 3), and its remote when the
-// folder names a usable one that differs from the stored one (rule 5). The remote is never compared.
+// commits in the folder's row, from which the repository's set is derived (rule 3), and its remote
+// when the folder names a usable one that differs from the stored one (rule 5). The remote is never
+// compared. A folder whose roots, read under the locks, share none with the report is refused with
+// foldertarget.ErrDisjoint before anything changes.
 func recordFolderReport(ctx context.Context, tx *store.Tx, folderID, repositoryID string, facts *webv1.FolderFacts, roots []string) error {
 	if err := foldertarget.RecordRoots(ctx, tx, folderID, roots); err != nil {
 		return err
@@ -277,7 +284,11 @@ SELECT root_commits FROM repositories WHERE id = $1 AND NOT removed FOR UPDATE`,
 		if !foldertarget.SharesRoot(stored, roots) {
 			return nil, otherRepository
 		}
-		if err := recordFolderReport(ctx, tx, folder.Id, repositoryID, facts, roots); err != nil {
+		err := recordFolderReport(ctx, tx, folder.Id, repositoryID, facts, roots)
+		if errors.Is(err, foldertarget.ErrDisjoint) {
+			return nil, otherRepository
+		}
+		if err != nil {
 			return nil, err
 		}
 	}

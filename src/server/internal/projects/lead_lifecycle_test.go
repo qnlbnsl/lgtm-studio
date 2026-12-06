@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth/authtest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -28,7 +29,7 @@ type leadReportDouble struct {
 func newLeadReportDouble(t *testing.T) *leadReportDouble {
 	t.Helper()
 	at := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
-	db, observer, _ := authtest.ClockStore(t, at, projects.Migrations())
+	db, observer, _ := authtest.ClockStore(t, at, auth.Migrations(), machines.Migrations(), projects.Migrations())
 	service := projects.NewService(db, nil, machines.NewRegistry(), nil, nil, t.Context())
 	return &leadReportDouble{db: db, observer: observer, service: service}
 }
@@ -206,8 +207,10 @@ func TestReleaseLeadFolderFirstCommit(t *testing.T) {
 			evidence: first, want: leadCheckoutState{folderCommit: first}},
 		{name: "FolderConflict", before: leadCheckoutState{folderCommit: first},
 			evidence: other, want: leadCheckoutState{folderCommit: first}},
+		// The repository's set is derived from its attachments' sets, so a set that no attachment
+		// holds gives way (review 2 of issue 2033).
 		{name: "DifferentRepositoryCommit", before: leadCheckoutState{repositoryCommit: other},
-			evidence: first, want: leadCheckoutState{folderCommit: first, repositoryCommit: other}},
+			evidence: first, want: leadCheckoutState{folderCommit: first, repositoryCommit: first}, wantSave: true},
 		{name: "RepositoryCommitAgainstSavedFolderCommit", before: leadCheckoutState{folderCommit: first, repositoryCommit: other},
 			evidence: other, want: leadCheckoutState{folderCommit: first, repositoryCommit: other}},
 		{name: "EmptyEvidence", evidence: proto.String("")},

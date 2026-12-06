@@ -214,12 +214,13 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 			requireRepositoryFolder(t, reply.GetFolder(), f.machine, resolved)
 			requireRepositoryProjection(t, f, reply.GetRepository(), priorFolder, reply.GetFolder())
 			// The repository keeps its saved roots when the folder's are unknown or none, and
-			// otherwise takes the folder's set. It takes the folder's remote when the remote differs.
+			// otherwise takes the union of its folders' sets (review 2 of issue 2033). It takes the
+			// folder's remote when the remote differs.
 			want := proto.CloneOf(saved)
 			roots := tc.saved.rootSet()
 			if len(tc.report.rootSet()) > 0 {
-				roots = tc.report.rootSet()
-				want.FirstCommit = tc.report.firstCommit()
+				roots = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(roots), tc.report.rootSet()...))))
+				want.FirstCommit = new(roots[0])
 			}
 			if tc.report.remote != nil && (saved.Remote == nil || normalizedForTest(*saved.Remote) != normalizedForTest(*tc.report.remote)) {
 				want.Remote, want.RemoteOmitted = tc.report.remote, false

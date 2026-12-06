@@ -302,8 +302,8 @@ func testSprintFiveAttachmentEvidence(t *testing.T) {
 		projection = added.GetRepository()
 	}
 	// The saved path is added again with its own first commit, and the folder that had no commit when
-	// it was attached takes the first commit of the later report (issue 2033). The repository keeps
-	// its roots, because the later root shares none with them.
+	// it was attached takes the first commit of the later report (issue 2033). The repository's set
+	// is the union of its folders' sets, so it gains the later root (review 2 of issue 2033).
 	for _, again := range []struct {
 		folder *webv1.RepositoryFolder
 		first  *string
@@ -311,13 +311,19 @@ func testSprintFiveAttachmentEvidence(t *testing.T) {
 		folder := again.folder
 		_, reused := applyRepositoryAdd(t, f, f.machine, streamID, &mark, target, folder.GetResolvedPath(),
 			repositoryOrigin{remote: origin.remote, first: again.first})
-		if !proto.Equal(reused.GetFolder(), folder) || !proto.Equal(reused.GetRepository(), projection) {
-			t.Fatal("Attaching the saved path again changed its folder identity or repository projection.")
+		if !proto.Equal(reused.GetFolder(), folder) || reused.GetRepository().GetId() != projection.GetId() {
+			t.Fatal("Attaching the saved path again changed its folder identity or repository.")
 		}
+		projection = reused.GetRepository()
+	}
+	union := slices.Sorted(slices.Values([]string{rootOf("first-observation"), rootOf("later-observation")}))
+	if got := repositoryObserve[[]string](t, f, "SELECT root_commits FROM repositories WHERE id = $1", *target); !slices.Equal(got, union) ||
+		projection.GetFirstCommit() != union[0] {
+		t.Fatalf("The repository holds the roots %v and shows the first commit %q, want %v.", got, projection.GetFirstCommit(), union)
 	}
 	requireRepositoryProjection(t, f, projection, folders...)
 	baseline := proto.CloneOf(first.GetRepository())
-	baseline.Folders = nil
+	baseline.Folders, baseline.FirstCommit = nil, new(union[0])
 	requireRepositoryMetadata(t, projection, baseline)
 
 	requireSprintFiveColumns(t, f.observer, "repository_folders", "first_commit")

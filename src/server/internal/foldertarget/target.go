@@ -11,8 +11,9 @@
 //     compared only when both are known and not empty, and they must share at least one root;
 //     otherwise the folder holds another repository (SharesRoot).
 //  3. When the saved set is empty or unknown and the folder now has roots, the folder is accepted and
-//     the saved set becomes the folder's set, in the folder's and the repository's rows together.
-//     When both are known and share a root, the saved set becomes the folder's set (RecordRoots).
+//     the saved set becomes the folder's set. When both are known and share a root, the saved set
+//     becomes the folder's set. The repository's set is the union of its attachments' sets, derived
+//     in the same transaction (RecordRoots).
 //  4. A shallow folder's roots are unknown, not empty: it is accepted, and its roots are recorded
 //     after it was deepened.
 //  5. The remote is not compared. It is stored and shown, and refreshed from the folder.
@@ -101,29 +102,72 @@ func ReportedRoots(facts *linkv1.FolderFacts) ([]string, bool) {
 	return slices.Clone(roots), true
 }
 
-// RecordRoots applies rule 3 to the folder's row and its repository's row together: each takes
-// roots when it holds no roots or shares one with them. Nothing changes for empty roots, or for a
-// row whose roots share none, which the caller has refused already. The first commit of each row
-// becomes the least root. A changed repository is recorded on its topic.
+// ErrDisjoint says that the folder's saved roots, read under its lock, share none with the roots
+// that a report observed: the folder holds another repository than the one that was compared.
+var ErrDisjoint = store.NewDomainError(OtherRepositorySentence)
+
+// RecordRoots applies rule 3 to the folder's row and derives its repository's comparison set from
+// the sets of all the repository's attachments, in the same transaction. Nothing changes for empty
+// roots or for a folder that is gone. The first commit of each row becomes the least root, and a
+// changed repository is recorded on its topic.
+//
+// The locks follow the order of every other write: the folder's machine, its repository, then the
+// folder (review 2 of issue 2033). The folder is compared again after the locks, and a folder whose
+// roots share none with roots is refused with ErrDisjoint before anything changes. A union larger
+// than MaxRoots cannot be carried, so the repository's set becomes unknown.
 func RecordRoots(ctx context.Context, tx *store.Tx, folderID string, roots []string) error {
 	if len(roots) == 0 {
 		return nil
 	}
-	var repositoryID string
-	err := tx.QueryRow(ctx, `
-UPDATE repository_folders SET root_commits = $2, first_commit = $3
-WHERE id = $1 AND (cardinality(root_commits) = 0 OR root_commits && $2)
-RETURNING repository_id`, folderID, roots, roots[0]).Scan(&repositoryID)
+	var machineID, repositoryID string
+	err := tx.QueryRow(ctx, `SELECT machine_id, repository_id FROM repository_folders WHERE id = $1`, folderID).
+		Scan(&machineID, &repositoryID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `SELECT FROM machines WHERE id = $1 FOR NO KEY UPDATE`, machineID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT FROM repositories WHERE id = $1 FOR NO KEY UPDATE`, repositoryID); err != nil {
+		return err
+	}
+	var stored []string
+	err = tx.QueryRow(ctx, `
+SELECT root_commits FROM repository_folders WHERE id = $1 AND repository_id = $2 FOR NO KEY UPDATE`,
+		folderID, repositoryID).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !SharesRoot(stored, roots) {
+		return ErrDisjoint
+	}
+	if _, err := tx.Exec(ctx, `UPDATE repository_folders SET root_commits = $2, first_commit = $3 WHERE id = $1`,
+		folderID, roots, roots[0]); err != nil {
+		return err
+	}
+	var union []string
+	if err := tx.QueryRow(ctx, `
+SELECT coalesce(array_agg(DISTINCT root), '{}')
+FROM repository_folders, unnest(root_commits) AS root WHERE repository_id = $1`, repositoryID).Scan(&union); err != nil {
+		return err
+	}
+	slices.Sort(union)
+	var first *string
+	if len(union) > MaxRoots {
+		union = []string{}
+	}
+	if len(union) > 0 {
+		first = &union[0]
+	}
 	updated, err := tx.Exec(ctx, `
-UPDATE repositories SET root_commits = $2, first_commit = $3
-WHERE id = $1 AND (cardinality(root_commits) = 0 OR root_commits && $2)
-  AND root_commits IS DISTINCT FROM $2`, repositoryID, roots, roots[0])
+UPDATE repositories SET root_commits = $2, first_commit = $3 WHERE id = $1 AND root_commits IS DISTINCT FROM $2`,
+		repositoryID, union, first)
 	if err != nil || updated.RowsAffected() == 0 {
 		return err
 	}
