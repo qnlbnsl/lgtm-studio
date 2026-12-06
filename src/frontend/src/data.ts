@@ -84,6 +84,18 @@ export function permissionModesOf(levels: readonly number[] | undefined): string
   return levels?.length ? PERMISSION_MODES.filter((_, index) => levels.includes(index + 1)) : PERMISSION_MODES;
 }
 
+/**
+ * The level that a start form selects for a harness: the chosen level when the harness offers it, and otherwise the form's
+ * default level, or the next lower level that the harness offers, so that no change of harness or machine keeps a level that
+ * the picker does not show and no level is above the one asked for (second review m1). Without known levels the chosen level
+ * stays.
+ */
+export function offeredLevel<Level extends number>(levels: readonly number[] | undefined, chosen: Level, fallback: Level): Level {
+  if (!levels?.length || levels.includes(chosen)) return chosen;
+  for (let level = fallback; level >= 1; level--) if (levels.includes(level)) return level as Level;
+  return levels[0] as Level;
+}
+
 // ---- seed ------------------------------------------------------------------
 function agent(id: Id, project: Id, team: Id | null, role: string, name: string, o: Partial<Agent> = {}): Agent {
   return {

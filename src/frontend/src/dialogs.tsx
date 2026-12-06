@@ -6,7 +6,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon, cx, followed, go, store, update, useKey } from './lib';
 import {
   usableSubscription, projectOf, repoOf, agentOf, teamOf, teamName, machineOf, subOf, byId, HARNESSES, openRequests, agentStatus, projectStatus, routeForAgent,
-  HARNESS_ORDER, PERMISSION_MODES, permissionModesOf, stageWord,
+  HARNESS_ORDER, PERMISSION_MODES, permissionModesOf, offeredLevel, stageWord,
 } from './data';
 import { homeTab } from './define';
 import * as act from './actions';
@@ -355,7 +355,7 @@ function RealNewProject({ s, d }: DialogProps) {
         (modelId !== undefined || effortId !== undefined)) return undefined;
     const choice = resolveRealLeadChoice(scope, f.clientId, {
       harness, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
-      permissionLevel: permissionLevel ?? defaultLeadLevel(scope),
+      permissionLevel: permissionLevel ?? defaultLeadLevel(scope), defaultLevel: defaultLeadLevel(scope),
     });
     const support = available.find((option) => option.harness === harness)?.interactiveSupport;
     return choice && { ...choice, runMode: runModeFor(harness, support, f.runMode) };
@@ -547,7 +547,8 @@ function RealNewProject({ s, d }: DialogProps) {
   // A model and an effort belong to their harness, so a new harness clears them, and a new model keeps the harness.
   const pickLead = (next: LeadPick) => edit({ lead: { ...next, ...(lead.permissionLevel !== undefined && { permissionLevel: lead.permissionLevel }) } });
   // PERMISSION_MODES lists the levels in the order of the contract's values, which start at 1.
-  const level = PERMISSION_MODES[(lead.permissionLevel ?? defaultLeadLevel(scope)) - 1]!;
+  // A level that the harness does not offer gives way to the saved default, or the next lower offered level (second review m1).
+  const level = PERMISSION_MODES[offeredLevel(description?.levels, lead.permissionLevel ?? defaultLeadLevel(scope), defaultLeadLevel(scope)) - 1]!;
   const sameHarness: LeadPick = { ...(lead.harness !== undefined && { harness: lead.harness }), ...(lead.signInId !== undefined && { signInId: lead.signInId }) };
   const shown = (list: readonly { id: string; label: string }[], id: string | undefined, saved: string | undefined, empty: string) => {
     const option = id === undefined ? undefined : list.find((o) => o.id === id);
