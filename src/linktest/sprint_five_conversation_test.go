@@ -115,7 +115,18 @@ func (p pairedConversation) working(t *testing.T, turn uint64) {
 	})
 }
 
-func (p pairedConversation) threadWatch(t *testing.T) *connect.ServerStreamForClient[webv1.WatchThreadResponse] {
+// pairedThreadWatch is an open thread watch that tracks the receipt of the lead's opening goal.
+// Since the merge of wt/x6 on 2026-12-05, the opening goal of the Agent Client Protocol mode reads
+// as begun on the machine's receipt, which follows the start's report (requireOrderedStart).
+type pairedThreadWatch struct {
+	*connect.ServerStreamForClient[webv1.WatchThreadResponse]
+	initial []*webv1.ThreadItem
+	// goalSettled says that the watch has seen the goal's delivery settled, in its snapshot or in
+	// the one save of the goal that the receipt causes.
+	goalSettled bool
+}
+
+func (p pairedConversation) threadWatch(t *testing.T) *pairedThreadWatch {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*pairedConversationWait)
 	watch, err := p.agents.WatchThread(ctx, connect.NewRequest(&webv1.WatchThreadRequest{AgentId: p.agent}))
@@ -130,7 +141,41 @@ func (p pairedConversation) threadWatch(t *testing.T) *connect.ServerStreamForCl
 	if !watch.Receive() || watch.Msg().GetAll() == nil {
 		t.Fatal("The thread watch did not begin with a snapshot.")
 	}
-	return watch
+	w := &pairedThreadWatch{ServerStreamForClient: watch, initial: watch.Msg().GetAll().GetItems()}
+	for _, item := range w.initial {
+		if item.GetNumber() == 1 {
+			delivery := item.GetDelivery()
+			w.goalSettled = delivery != webv1.MessageDelivery_MESSAGE_DELIVERY_UNSPECIFIED && delivery != webv1.MessageDelivery_MESSAGE_DELIVERY_SENT
+		}
+	}
+	return w
+}
+
+func (w *pairedThreadWatch) receive(t *testing.T, what string) *webv1.ThreadItem {
+	t.Helper()
+	if !w.Receive() {
+		t.Fatalf("The open thread watch did not deliver %s.", what)
+	}
+	return w.Msg().GetSaved()
+}
+
+// next returns the next saved item of the watch. While the snapshot showed the goal as sent, the
+// first save must be that goal in turn 1, begun by its receipt. Any later save of the goal fails.
+func (w *pairedThreadWatch) next(t *testing.T, what string) *webv1.ThreadItem {
+	t.Helper()
+	if !w.goalSettled {
+		goal := w.receive(t, "the opening goal's receipt before "+what)
+		if goal.GetNumber() != 1 || goal.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER || goal.GetTurn() != 1 ||
+			goal.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
+			t.Fatalf("The watch did not save the opening goal as begun before %s.", what)
+		}
+		w.goalSettled = true
+	}
+	item := w.receive(t, what)
+	if item.GetNumber() == 1 {
+		t.Fatalf("The watch saved the opening goal again before %s.", what)
+	}
+	return item
 }
 
 // requirePairedOpening checks a project lead's opening item, whose text is the goal and then the
@@ -150,27 +195,9 @@ func requirePairedThreadText(t *testing.T, item *webv1.ThreadItem, kind webv1.Th
 	}
 }
 
-// receivePairedSaved returns the next saved item of an open thread watch. Since the merge of
-// wt/x6 on 2026-12-05, the opening goal of the Agent Client Protocol mode reads as begun on the
-// machine's receipt, which follows the start's report (requireOrderedStart). That one change of the
-// goal can reach the watch before the item that the check waits for, so it is passed over once.
-func receivePairedSaved(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchThreadResponse], what string) *webv1.ThreadItem {
+func nextPairedAnswer(t *testing.T, watch *pairedThreadWatch, turn uint64, text string) *webv1.ThreadItem {
 	t.Helper()
-	for skipped := false; ; skipped = true {
-		if !watch.Receive() {
-			t.Fatalf("The open thread watch did not deliver %s.", what)
-		}
-		item := watch.Msg().GetSaved()
-		if skipped || item.GetNumber() != 1 || item.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER ||
-			item.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
-			return item
-		}
-	}
-}
-
-func nextPairedAnswer(t *testing.T, watch *connect.ServerStreamForClient[webv1.WatchThreadResponse], turn uint64, text string) *webv1.ThreadItem {
-	t.Helper()
-	item := receivePairedSaved(t, watch, "the next answer update")
+	item := watch.next(t, "the next answer update")
 	requirePairedThreadText(t, item, webv1.ThreadItemKind_THREAD_ITEM_KIND_AGENT, turn, text)
 	return item
 }
@@ -324,7 +351,7 @@ func testPairedGrowingAnswer(t *testing.T) {
 		t.Fatal("The watched project did not match the revision 4 route, selected checkout and lead.")
 	}
 	watch := p.threadWatch(t)
-	initial := watch.Msg().GetAll().GetItems()
+	initial := watch.initial
 	if len(initial) != 1 {
 		t.Fatal("The opening thread did not contain one goal before either answer release.")
 	}
@@ -340,7 +367,7 @@ func testPairedGrowingAnswer(t *testing.T) {
 	// writes on or the turn ends. The connection token and the machine key are registered secrets whose first
 	// character is random, so the first update holds a non-empty beginning of "first" (issue 1837). The held end
 	// arrives with the second text, which the check of the whole answer below covers.
-	first := receivePairedSaved(t, watch, "the next answer update")
+	first := watch.next(t, "the next answer update")
 	if shown := first.GetText(); shown == "" || !strings.HasPrefix("first", shown) {
 		t.Fatal("The first answer update did not hold a beginning of the first text.")
 	}
@@ -807,7 +834,7 @@ func testPairedPermission(t *testing.T, level *webv1.PermissionLevel, mode strin
 	watch := p.threadWatch(t)
 	p.release(t, "permission-release")
 	p.mark(t, "permission-reply-matched")
-	note := receivePairedSaved(t, watch, "the permission refusal note")
+	note := watch.next(t, "the permission refusal note")
 	if note.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_NOTE || note.GetTurn() != 1 || note.GetNumber() <= 1 ||
 		note.GetNote().GetKind() != webv1.ThreadNoteKind_THREAD_NOTE_KIND_PERMISSION_REFUSED || note.GetNote().GetSubject() != subject {
 		t.Fatal("The permission note did not contain the fixed kind, turn and masked subject after the goal.")
