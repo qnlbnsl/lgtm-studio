@@ -25545,6 +25545,18 @@ It does not block the move.
 
 State: closed on 2026-12-04 as fixed with the ruling of 2026-11-25. A message that a resume after a restart sends again starts with the line "LGTM Studio sent this message before the restart, and it may be a repeat." The message is still sent, because a lost message is worse than a repeat. Only a message whose Prompt or Steer was queued gets the line. A message that waited for Send now without being sent is carried as it was written, and a message held for its account's reset stays held. The line and the whole message are one input, with one delivery and one settlement. The size limit applies to the message, and the server's line has an allowance of 128 bytes on top in the server, the link and the runner. A message that is sent again after a second restart carries the line once. Issues 1916 and 1917 record the open cases. The unit tests `TestCarriedMessagesMarkPossibleRepeats`, `TestAutomaticResumeResendsLargeMessages` and `TestRepeatLineStaysWithItsMessage` and the paired check `TestSurvivalMachineRestart/Resumed` prove the line.
 
+## 272. Codex has no mode that asks before every change
+
+Found on 2026-11-03 in a live check of the old engine. State: waits for the owner.
+The Go client maps both "Read only" and "Ask before every change" to Codex's mode `read-only`.
+The pinned Codex adapter 2.12.1 gives that mode the approval policy `on-request`, so Codex asks only when its model chooses to, and a write can be refused without a question.
+Codex 0.172.0 refuses `approval_policy = "untrusted"`, so no supported setting makes Codex ask before every change.
+What must hold: the owner chooses to keep the level for Codex with the meaning "asks when the model requests it", to leave the level out for Codex, or to map it to another mode, and one live check with the pinned adapter proves the choice.
+Where: `src/client/internal/runner/harness_profile.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 by the owner's decision of 2026-12-05, in the commits `a62cfd3b`, `d0463eb5`, `f8cd9f24`, `68a3e60f`, `91a9365c` and `065abf41`, which the merge commit `b5a44f7b` brought into the trial branch. Codex does not offer "Ask before every change", because no setting of Codex asks before every change. The client's harness profile is the one source of the permission levels that a harness offers. The Codex row of `harnessProfiles` in `src/client/internal/runner/profiles.go` names no mode for that level, so the client refuses a start or a change of level to it. Every harness description carries the offered levels, in the field `levels` of `HarnessDescription` in the link contract and in the web contract. The server reads them through `OfferedLevels` in `src/server/internal/teams/selection/levels.go`, and it refuses a start, a resume, a repository set-up and a change of level at a level that the harness does not offer, with "This harness does not offer that permission level." A refused automatic resume stores the failure reason `level_not_offered`. A start is refused rather than moved to another level, so no rule gives more permission than was asked. A lowering of a lead takes each worker to the highest level that its own harness offers at or below its lead's new level, also on another machine, and a lead's lowering is settled only after its workers' lower levels are applied (migration `0034_level_waits_for_workers.sql`). The website's level menus and start forms offer only the described levels, through `permissionModesOf` and `offeredLevel` in `src/frontend/src/data.ts`. No live check with the pinned adapter was needed, because the level is no longer offered. `TestCodexOffersNoLevelThatAsksBeforeEveryChange`, `TestCodexIsNeverAtAskBeforeEveryChange`, `TestCreateProjectRefusesALevelThatTheHarnessDoesNotOffer`, `TestEachLeadsLevelBoundsItsOwnWorkers`, `TestLoweringReachesWorkersOnAnotherMachine`, `TestALeadSettlesItsLoweringAfterItsWorkers`, `TestResumeChecksTheLevelThatTheHarnessOffers`, `TestAutomaticResumeRefusedForItsLevel`, `TestSetUpRepositoryChecksTheLevelBeforeTheClone` and the browser case "G4 leaves Ask before every change out of the level menu of a Codex agent" failed before the change and pass after it. Issues 2029 and 2031 hold the generic sentences that remain when a description from before the field of levels is in use.
+
 ## 1537. A repository with a checkout cannot be removed
 
 Found on 2026-11-20 in review round 1 of unit s32-workspacesetting. State: open.
@@ -25556,6 +25568,17 @@ Where: `UntrackRepository` in `src/server/internal/projects/track.go`.
 It does not block the move.
 
 State: closed on 2026-12-04 as fixed. `UntrackRepository` removes a tracked repository whose only projects are archived or deleted. The removal stops the agents of the repository's own project and archives that project in the same write. A preview, a terminal, an action run or a test run that has not ended refuses the removal with a statement that names it. The server deletes only its records of the folders, so every checkout stays on its machine's disk.
+
+## 1545. The build loop draws mockups before the end result is agreed
+
+Found on 2026-11-20 when the owner asked where screen design is set up. State: waits for the owner.
+The owner decided on 2026-11-20 that the end result is agreed first and the mockups are drawn after.
+The shipped build loop still makes mockups inside 1 Define, before the end-result page, and the design of 2026-12-01 keeps that order.
+What must hold: the owner confirms which order holds, and the shipped workflow follows it.
+Where: `src/server/internal/workflow/build-loop.json`; `docs/specs/2026-12-01-teams-tasks-build-loop-design.md`.
+It does not block the move.
+
+State: closed on 2026-12-06 as fixed, in the commits `b02d86c9`, `39694498`, `7f8cc8c5` and `a8731c4c`, which the merge commit `b5a44f7b` brought into the trial branch, after the owner confirmed on 2026-12-05 the decision of 2026-11-20. In the shipped build loop `src/server/internal/workflow/build-loop.json`, 1 Define writes the end-result page and the owner reads it, without mockups. The agreement of the end result moves the project into 2 Design and teams, which first asks whether screens change. When they do, the mockups are made from the agreed page and the owner opens them before the tests and the teams. When they do not, the step goes on to the tests without mockups. The website's sample chart in `src/frontend/assets/build-loop.json` draws the same order, the sample overview places the mockups, the design agents and the Design output in Design and teams, and `docs/specs/2026-12-01-teams-tasks-build-loop-design.md` states the order. `TestShippedBuildLoop` checks both branches of the decision in the shipped and in the sample workflow by their labels, and it failed on the old files. Issue 2030 holds the gate that would keep sprint planning from starting before the owner saw the mockups.
 
 ## 1546. The mock's Harnesses and Machines pages tie each account to one machine
 
@@ -25772,6 +25795,19 @@ Where: `src/frontend/src/screens/service.tsx`; `deploy/install-client.sh`.
 It does not block the move.
 
 State: closed on 2026-12-05 as fixed, in commits `78eb2aa8`, `5922b5e4` and `61264ffe`. The server's image carries the client for linux/amd64, linux/arm64 and darwin/arm64 and the pinned Actions runner, and the server hands them out under `/install/` without a sign-in, with `deploy/install-client.sh` as the installer. The server writes the SHA-256 digest of each file into the installer that it hands out, and the installer refuses a download that does not match. Step 1 of "Add machine" shows one command that fetches the installer from the server's address into a temporary file and runs it only after a complete download with status 200. The command is shown only for an address on Hypertext Transfer Protocol Secure (HTTPS) or on loopback. The installer downloads the program for its platform, installs the user service or the launch agent, and leaves the join to step 2. The service starts with `run --wait-for-join` and takes no lock of the state folder before the join. A server without the client, such as a development run, still shows the build from a checkout, and so does a server that skipped a required file at its start. The checks are `src/server/internal/clientinstall/clientinstall_test.go`, `src/client/internal/app/wait_join_test.go`, `deploy/test/installer-served.sh` and `src/frontend/e2e/client-installer.spec.ts`. Two checks have not run: the whole image build check `deploy/test/server-image.sh`, and an install from a served line on another machine. Issue 1950 holds both. Issues 1945 to 1949 hold what the two reviews left.
+
+## 1667. A replaced stream can end with `unavailable` instead of `aborted`
+
+Found on 2026-11-27 in the fifth review of the built server stream. State: waits for the owner.
+The link contract says that an older stream ends with `aborted` when a newer stream of the same machine is admitted.
+When the reply to the newer stream's commit is lost and a removal commits at the same moment, the older stream ends with `unavailable`.
+The client retries after both, so no machine ends in a wrong state, and by the build loop's rule a statement that drew a major finding in three rounds goes to the owner.
+Two minor findings wait with it: an approval's reply can show Offline for a machine whose first stream is still live, and no test covers a frame of a displaced stream while the replacement's publication is held.
+What must hold: the owner keeps, changes or drops the statement.
+Where: `src/contracts/proto/lgtm/link/v1/link.proto`; `src/server/internal/link/stream.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 by the owner's decision of 2026-12-05, in the commit `aa6fe7b3`, which the merge commit `b5a44f7b` brought into the trial branch. The link contract changed its statement: an older stream ends with `aborted` or `unavailable` when a newer stream of the same machine is admitted. It ends with `unavailable` when the reply to the newer stream's commit is lost while a removal of the machine commits, and the machine dials again after either code. The comment of the current stream and the row `Open aborted` of the table of codes in `src/contracts/proto/lgtm/link/v1/link.proto` say so, and the SHA-256 values of the last revision in `src/contracts/testdata/link-frozen.json` are renewed. The code of `src/server/internal/link/stream.go` and its tests stay, because every test that expects `aborted` replaces a stream where `unavailable` cannot occur. The two minor findings of the fifth review that waited with this entry are not recorded as issues of their own.
 
 ## 1663. The launcher has three faults when a caller overrides Docker Compose
 
@@ -26252,6 +26288,20 @@ Where: `samePrompt` and `nativeInput` in `src/client/internal/runner/interactive
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
 State: closed on 2026-12-05 as fixed, in the commits `692b7fc1` and `41d75469` of part A of issue 1913, which the merge commit `43bf8e58` brought into the trial branch. `samePrompt` is gone. `newNativePrompt` in `src/client/internal/runner/interactive.go` decides by the program's own rule whether a typed text becomes a pasted block: more than two line breaks or more than 800 characters, and fewer line breaks on a screen of fewer than 12 rows. `reportedAs` recognises the keeper's prompt in the wrapped form, with any identifier of four hexadecimal digits, and with the backslash that the program writes into a tag named `pasted_content`. Both stand-ins report a paste as the pinned program does. `TestInteractiveKeeperOwnsItsOpeningPaste` types a goal, a blank line and steps into the stand-in program and requires that the goal's turn ends as the keeper's turn and that no turn of the owner opens. The paired check `TestInteractiveLeadReportsBothTerminalTurns` requires the same against the Go server: the opening input stays the message of turn 1, and no later turn holds the wrapped text. The real-program check `keeper_forms` typed such an opening input into Claude Code 2.1.331 on the merged tree, and the hook and the transcript named it in the form that the keeper expects. Issue 1999 holds the texts whose form the keeper still cannot tell.
+
+## 1982. The first adoption of an older attachment can accept a clone with the same history
+
+Found on 2026-12-05 by the second review of issue 1718. State: open, waits for the owner.
+A folder that was attached before the mark existed has no stored mark.
+Its first command, inspection or Add writes a mark into the folder that is at the path and offers it with `AdoptAttachmentMark`, and the server stores it once for the row.
+If that folder was already replaced by a clone with the same first commit, the clone is adopted.
+The server logs one line for each adoption, with the identifiers of the folder and of the machine.
+Nothing on the website shows an adoption.
+What must hold: the owner decides whether an attachment without a mark must be confirmed, for example by removing the repository and adding it again, before its first command uses it.
+Where: `AdoptAttachmentMark` in `src/server/internal/projects/reports.go`; `Attached` in `src/server/internal/foldertarget/target.go`; `checkMark` in `src/client/internal/folders/attachment_mark.go`.
+It does not block the move.
+
+State: closed on 2026-12-06 by the owner's decision of 2026-12-05, in the commit `85919a35`, which the merge commit `b5a44f7b` brought into the trial branch. Nothing was attached before the mark existed, so no folder takes a mark after it was attached. The link call `AdoptAttachmentMark` and the target kind `FOLDER_TARGET_KIND_ATTACHED_WITHOUT_MARK` are removed from the link contract, whose value 2 and its name are reserved, and the client's and the server's code for both is removed. The server names a folder that it holds without a mark as an attached folder without a mark, in `Attached` in `src/server/internal/foldertarget/target.go`. The client refuses every command for such a folder with "The folder at this path is not the folder that was attached.", as it refuses a folder with another mark, in `targetShape` in `src/client/internal/folders/attachment_mark.go`, so a start reports `FOLDER_CHANGED` and no mark is written. A clone with the same history therefore can no longer be adopted. The column `repository_folders.attachment_mark` stays nullable, because the removal of folders without a mark is not a plain cascade: projects name their folder without a foreign key. A folder without a mark is attached again by removing its repository and adding it. `TestAFolderHeldWithoutAMarkIsRefusedLikeAnotherMark`, `TestStartInAFolderHeldWithoutAMarkFails`, `TestCommandRefusesAFolderHeldWithoutAMark` and `TestRepositoryAttachmentKeepsTheMarkOfTheFolder` failed before the change and pass after it. Issue 2033 holds the owner's decision of 2026-12-06 that the mark is removed.
 
 ## 1991. The Home page says "Failed" for an agent that errored
 

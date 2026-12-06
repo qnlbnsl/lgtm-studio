@@ -900,24 +900,17 @@ What must hold: the mark is read through the checked Git association, and every 
 Where: `readAttachmentMark` and `checkMark` in `src/client/internal/folders/attachment_mark.go`; `OpenAttached` in `src/client/internal/folders/reserved.go`; `openAttachedWorktree` in `src/client/internal/runner/worktree.go`; `packCheckout` in `src/client/internal/link/folder_command.go`; `src/client/internal/folders/merge.go`; `src/client/internal/link/commands.go`; `src/client/internal/actions/run.go`; `src/client/internal/labels/labels.go`; `src/client/internal/previews/run.go`; `terminalFolder` in `src/client/internal/serve/dispatch.go`.
 It does not block the move.
 
-## 1977. A look at a saved folder through another spelling of its path skips the comparison of the mark
+## 1977. A look at a folder is refused while the server cannot answer the call `FindAttachedFolder`
 
-Found on 2026-12-05 by the second review of issue 1718. State: open.
-The server names the stored mark in `LookAtFolder` only when the typed path equals the saved resolved path, character for character.
-The client expands a tilde, follows links and walks up to the root of the checkout.
-An inspection of a replaced folder through another spelling carries no target, and the server does not compare its facts with the saved attachment, so the inspection succeeds.
-An Add through another spelling writes a mark into the folder that is there, before the server refuses the report as a changed folder.
-An Add through another spelling of a folder that the server holds without a mark is refused as a changed folder, although the folder was never replaced.
-What must hold: the client resolves the path before it writes a mark, and the server compares the facts of every inspection and Add with the saved attachment at the resolved path, also when the facts carry no mark.
-Where: `startFolderOperation` in `src/server/internal/projects/operations.go`; `ApplyFolderSeen` and `attachRepository` in `src/server/internal/projects/reports.go`; `Inspect` in `src/client/internal/folders/inspect.go`; `src/client/internal/folders/checkout.go`.
-It does not block the move.
-Partly answered on 2026-12-05 by the review of issue 1718 (finding M1).
-A look or an Add whose command names no saved folder now asks the server with the link call `FindAttachedFolder` for the folder at the root that the client resolved, before it returns facts or writes a mark.
+Found on 2026-12-05 by the second review of issue 1718. State: open, narrowed on 2026-12-06 at the merge of the owner's decisions of 2026-12-05.
+A look or an Add whose command names no saved folder asks the server with the link call `FindAttachedFolder` for the attached folder at the root that the client resolved, before it returns facts or writes a mark.
 A saved folder found there is compared with its stored mark, and an Add writes no mark into it.
-An unanswered call refuses the look as not readable, so no mark is written without the answer.
-The server also compares the facts of every inspection with the saved attachment at the resolved path, as it already did for an Add.
-What is left: an Add through any spelling of a folder that the server holds without a mark is still refused as a changed folder, because the owner decided on 2026-12-05 that no folder takes a mark after it was attached.
-What is left: a look needs the server to answer the call, so a look is refused while the call cannot be answered, although the command arrived on the stream.
+The server compares the facts of every inspection and every Add with the saved attachment at the resolved path.
+An unanswered call refuses the look as not readable, although the command arrived on the stream.
+An Add through any spelling of a folder that the server holds without a mark is refused as a changed folder, which follows the owner's decision of 2026-12-05 that no folder takes a mark after it was attached.
+What must hold: a look whose call cannot be answered is not refused as an unreadable folder, or the call goes away with the mark under issue 2033.
+Where: `FindAttachedFolder` in `src/client/internal/link/calls.go` and in `src/server/internal/link/unary.go`; `Inspect` in `src/client/internal/folders/inspect.go`; `startFolderOperation` in `src/server/internal/projects/operations.go`.
+It does not block the move.
 
 ## 1978. A refused preview first shows a generic failure, and keeps it when the detailed report is lost
 
@@ -966,18 +959,6 @@ Through the website, the owner can therefore read and change a folder that repla
 The agent's tool `RunTests` snapshots the checkout of its start by its path, with no second check.
 What must hold: every call of the checkout service names the attachment's target at the shared checkout boundary, and the client checks it before it reads or writes; a branch log and a test snapshot do the same, or are shown to need no check.
 Where: `src/server/internal/checkouts/service.go`; `src/contracts/proto/lgtm/link/v1/serve.proto`; `src/client/internal/serve/dispatch.go`; `ReadBranchLog` in `src/client/internal/folders/branch_log.go`; `packTestSource` in `src/client/internal/runner/tools_socket.go`.
-It does not block the move.
-
-## 1982. The first adoption of an older attachment can accept a clone with the same history
-
-Found on 2026-12-05 by the second review of issue 1718. State: open, waits for the owner.
-A folder that was attached before the mark existed has no stored mark.
-Its first command, inspection or Add writes a mark into the folder that is at the path and offers it with `AdoptAttachmentMark`, and the server stores it once for the row.
-If that folder was already replaced by a clone with the same first commit, the clone is adopted.
-The server logs one line for each adoption, with the identifiers of the folder and of the machine.
-Nothing on the website shows an adoption.
-What must hold: the owner decides whether an attachment without a mark must be confirmed, for example by removing the repository and adding it again, before its first command uses it.
-Where: `AdoptAttachmentMark` in `src/server/internal/projects/reports.go`; `Attached` in `src/server/internal/foldertarget/target.go`; `checkMark` in `src/client/internal/folders/attachment_mark.go`.
 It does not block the move.
 
 ## 1983. The hook socket of an interactive agent can exceed the length limit of a socket path
@@ -1432,17 +1413,50 @@ What must hold: the penetration test tries to widen an agent's permissions throu
 Where: the writable `HarnessFolder` in `NewPlan` of `src/client/internal/sandbox/plan.go`; `UserSettings` in `src/client/internal/runner/acp.go`; `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`.
 It does not block the move.
 
-## Waits for the owner
+## 2029. A Codex start from an older description loses the sentence about the permission level
 
-## 272. Codex has no mode that asks before every change
-
-Found on 2026-11-03 in a live check of the old engine. State: waits for the owner.
-The Go client maps both "Read only" and "Ask before every change" to Codex's mode `read-only`.
-The pinned Codex adapter 2.12.1 gives that mode the approval policy `on-request`, so Codex asks only when its model chooses to, and a write can be refused without a question.
-Codex 0.172.0 refuses `approval_policy = "untrusted"`, so no supported setting makes Codex ask before every change.
-What must hold: the owner chooses to keep the level for Codex with the meaning "asks when the model requests it", to leave the level out for Codex, or to map it to another mode, and one live check with the pinned adapter proves the choice.
-Where: `src/client/internal/runner/harness_profile.go`.
+Found on 2026-12-05 by the second review of the owner's four decisions of 2026-12-05 (finding M2). State: open.
+A saved signed-in Codex description from before the field of levels offers all five permission levels on the website.
+The server lets such a start through, because a description without levels sets no limit.
+The client then finds no Codex mode for "Ask before every change" and refuses the start as a generic choice result.
+The thread shows "The harness refused the selected agent choice.", so the owner cannot tell whether the model, the effort or the level is wrong.
+What must hold: a missing mode of the harness profile has its own reason in the link's start report, the thread shows the catalog's sentence about the permission level for it, and a resume uses the same reason.
+Where: `configure` in `src/client/internal/runner/acp.go`; `startFailureReason` in `src/server/internal/agents/reports.go`; the start reason in `src/frontend/src/screens/chat.tsx`.
 It does not block the move.
+
+## 2031. The set-up of a repository loses the reason about the permission level when a newer description arrives during the clone
+
+Found on 2026-12-05 by the second review of the owner's four decisions of 2026-12-05 (finding m2). State: open.
+A set-up at "Ask before every change" can be sent while an older signed-in Codex description has no levels.
+If the current description arrives before the clone report, the later check refuses the start and keeps the clone.
+The repository screen then shows only "The clone on {machine} is stored, but the repository agent could not start on it."
+The refusal before the clone already returns the catalog's sentence about the permission level.
+What must hold: the report of the clone keeps the specific reason of the set-up, and the repository screen shows the catalog's sentence about the permission level.
+Where: `startSetupAgent` in `src/server/internal/projects/setup.go`; `ApplyRepositoryCloned` in `src/server/internal/projects/repository_reports.go`; the set-up reason in `src/frontend/src/screens/service.tsx`.
+It does not block the move.
+
+## 2032. The Tests view hides why the source of a run was refused
+
+Found on 2026-12-05 by the second review of the owner's four decisions of 2026-12-05 (finding m4). State: open.
+When the checkout of a run's source fails the check of the folder's identity, the server stores the reason of a changed folder in `TestRun.failure`.
+The agent that reads the run receives the reason.
+The owner's detail of the run shows only "Errored" and "No suites".
+What must hold: the detail of the run shows the stored reason through the text catalog, and the reason stays when the check of identity uses Git information.
+Where: `testSourcePacked` in `src/server/internal/testruns/owner_runs.go`; `RunDetail` in `src/frontend/src/screens/tests.tsx`.
+It does not block the move.
+
+## 2033. The attachment mark is removed
+
+Found on 2026-12-06 when the owner decided how an attached folder is identified. State: decided by the owner on 2026-12-06, to be built.
+Today the client writes a hidden mark file into the Git folder of each attached checkout, and the server stores the mark with the attachment.
+A start, a look, an Add, the pack of a test run's source, a preview, the labels of files and the other commands for an attached folder check that mark.
+The owner decided on 2026-12-06 that a folder is identified by its Git information instead: its path, its first commit and its remote.
+What must hold: the hidden mark file and every check of it go away, and every command for an attached folder compares the folder's path, first commit and remote with the saved attachment.
+Where: `src/client/internal/folders/attachment_mark.go`; `src/server/internal/foldertarget/target.go`; `FolderTarget` in `src/contracts/proto/lgtm/link/v1/serve.proto`; the link call `FindAttachedFolder`; the column `attachment_mark` of `src/server/internal/projects/migrations/0016_attachment_mark.sql`.
+Issues 1977 and 1980 are about the mark and change or end with this work.
+It does not block the move.
+
+## Waits for the owner
 
 ## 984. No recording holds a real tool call, permission request or question
 
@@ -1452,15 +1466,6 @@ The Go tests drive tool calls and permission requests through a stand-in whose m
 No test checks what the pinned adapters really send for an edit in several fragments, a diff-first write, a command, a permission request or a question.
 What must hold: a recorded session of each harness, with an edit in several fragments, a permission request and a question, backs the tests, and the owner records it with a real account.
 Where: `src/linktest/testdata/stand-in/`; `packages/testing/fixtures/`.
-It does not block the move.
-
-## 1545. The build loop draws mockups before the end result is agreed
-
-Found on 2026-11-20 when the owner asked where screen design is set up. State: waits for the owner.
-The owner decided on 2026-11-20 that the end result is agreed first and the mockups are drawn after.
-The shipped build loop still makes mockups inside 1 Define, before the end-result page, and the design of 2026-12-01 keeps that order.
-What must hold: the owner confirms which order holds, and the shipped workflow follows it.
-Where: `src/server/internal/workflow/build-loop.json`; `docs/specs/2026-12-01-teams-tasks-build-loop-design.md`.
 It does not block the move.
 
 ## 1635. No document says what a point of work is worth
@@ -1481,17 +1486,6 @@ During a graceful stop nothing probes the lock while the drain runs, for up to f
 The other findings of that review are closed.
 What must hold: the owner decides whether the two windows matter.
 Where: `src/server/internal/app/start.go`.
-It does not block the move.
-
-## 1667. A replaced stream can end with `unavailable` instead of `aborted`
-
-Found on 2026-11-27 in the fifth review of the built server stream. State: waits for the owner.
-The link contract says that an older stream ends with `aborted` when a newer stream of the same machine is admitted.
-When the reply to the newer stream's commit is lost and a removal commits at the same moment, the older stream ends with `unavailable`.
-The client retries after both, so no machine ends in a wrong state, and by the build loop's rule a statement that drew a major finding in three rounds goes to the owner.
-Two minor findings wait with it: an approval's reply can show Offline for a machine whose first stream is still live, and no test covers a frame of a displaced stream while the replacement's publication is held.
-What must hold: the owner keeps, changes or drops the statement.
-Where: `src/contracts/proto/lgtm/link/v1/link.proto`; `src/server/internal/link/stream.go`.
 It does not block the move.
 
 ## 1684. A checkout that borrows objects from another repository is refused
@@ -1676,4 +1670,15 @@ Only the switch "Standing rules answer requests" undoes a mistaken rule, and it 
 The permissions design lists a list of rules with a withdrawal of each rule as an addition for the owner's yes, outside its work items.
 What must hold: the owner says yes or no to the addition, and with a yes, Project Settings lists a project's rules and removes one rule.
 Where: "Additions for the owner's yes" in `docs/specs/2026-12-01-permissions-design.md`; `src/server/internal/requests/rules.go`; `src/server/internal/requests/settings.go`.
+It does not block the move.
+
+## 2030. Sprint planning can start before the owner sees the mockups of a change to screens
+
+Found on 2026-12-05 by the second review of the owner's four decisions of 2026-12-05 (finding M3). State: waits for the owner, a design choice.
+After the owner approves an end result that changes a screen, the project enters 2 Design and teams, and the lead receives both branches of the decision whether screens change as steps.
+The lead can take the no branch, or it can call the tool of sprint planning directly.
+The check of sprint planning allows the tool as soon as the project leaves 1 Define.
+It reads neither a decision that screens stay the same nor a sign that the owner opened the mockups.
+What must hold: the owner chooses whether a gate is built, and with a gate, the shipped workflow allows sprint planning only after the owner records that no screen changes, or after the owner acknowledges the mockups.
+Where: `PlanSprint` in `src/server/internal/board/sprints.go`; the decision in `src/server/internal/workflow/build-loop.json`; the end result in `src/server/internal/board/end_result.go`.
 It does not block the move.
