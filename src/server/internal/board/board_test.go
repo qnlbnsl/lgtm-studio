@@ -43,6 +43,12 @@ type fixture struct {
 // and Agents parts, with the columns that the Board reads. Project p1 belongs to repository r1,
 // and project p2 to repository r2, which has its own workflow file.
 func newFixture(t *testing.T) *fixture {
+	return newFixtureAt(t, workflow.Migrations(), Migrations())
+}
+
+// newFixtureAt is newFixture with the schema at the given migrations of the Workflow and Board parts,
+// such as those of a database before an upgrade.
+func newFixtureAt(t *testing.T, migrations ...store.Migrations) *fixture {
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "board"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")
@@ -67,7 +73,7 @@ INSERT INTO agents VALUES
     ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle')`)
 		return err
 	})
-	if err := db.Migrate(t.Context(), workflow.Migrations(), Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), migrations...); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 

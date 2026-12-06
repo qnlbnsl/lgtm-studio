@@ -38,23 +38,7 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id t
 		t.Fatal(err)
 	}
 
-	current := Migrations()
-	entries, err := fs.ReadDir(current.Files, ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := fstest.MapFS{}
-	for _, entry := range entries {
-		if strings.Compare(entry.Name(), "0011_") >= 0 {
-			break
-		}
-		data, err := fs.ReadFile(current.Files, entry.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		before[entry.Name()] = &fstest.MapFile{Data: data}
-	}
-	if err := db.Migrate(t.Context(), workflow.Migrations(), store.Migrations{Part: current.Part, Files: before}); err != nil {
+	if err := db.Migrate(t.Context(), workflow.Migrations(), migrationsBefore(t, Migrations(), "0011_")); err != nil {
 		t.Fatalf("The schema could not migrate to version 10: %v", err)
 	}
 	if err := exec("old tasks", `
@@ -102,4 +86,25 @@ VALUES ('t3', 'p1', 's1', 3, $2, 'Build it.', 1, '{}', '{}', '', $1, 'queued', f
 	if err := insert(1, "Low"); err != nil {
 		t.Errorf("A low task was refused: %v", err)
 	}
+}
+
+// migrationsBefore returns the migrations of a part whose files sort before the name from.
+func migrationsBefore(t *testing.T, part store.Migrations, from string) store.Migrations {
+	t.Helper()
+	entries, err := fs.ReadDir(part.Files, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := fstest.MapFS{}
+	for _, entry := range entries {
+		if strings.Compare(entry.Name(), from) >= 0 {
+			break
+		}
+		data, err := fs.ReadFile(part.Files, entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	return store.Migrations{Part: part.Part, Files: before}
 }
