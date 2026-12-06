@@ -44,7 +44,7 @@ func queueBehindTheOwner(t *testing.T, f *transcriptReviewFixture, deliveries ..
 	for _, d := range deliveries {
 		s.queued = d
 		d.displaced = true
-		keeperReturned(d)
+		keeperReturned(t, d)
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(d)+`,"prompt_id":"p1"`)
 		if !d.submitted || !d.fromQueue || s.queued != nil {
 			t.Fatalf("The program did not queue the keeper's delivery %d.", d.t.number)
@@ -52,24 +52,26 @@ func queueBehindTheOwner(t *testing.T, f *transcriptReviewFixture, deliveries ..
 	}
 }
 
-// TestNativeReceiptOwnersDelayedSameTextIsTheOwners checks issue 1993: a prompt hook of the owner
-// with the same text as the keeper's delivery, which arrives after the keeper wrote its Return, is
-// the owner's, and the keeper's own hook later is the keeper's.
-func TestNativeReceiptOwnersDelayedSameTextIsTheOwners(t *testing.T) {
+// TestNativeReceiptSameTextDuringTheHoldIsTheReceipt checks the receipt without a marker (decision
+// of 2026-12-06), in the case that issue 1993 had decided by the marker. The owner cannot type while
+// the keeper's hold lasts, so a prompt hook with the delivery's text after the keeper's Return is
+// the receipt. A second hook with the same text is the owner's. The message is counted once, and
+// no prompt is lost: the second becomes a prompt of the owner that the program queued.
+func TestNativeReceiptSameTextDuringTheHoldIsTheReceipt(t *testing.T) {
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	f.l.startAbort = make(chan struct{})
 	keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build.", typing: true}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	s.turn = keeper
-	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Fix the build.","prompt_id":"owner"`)
-	_, prompts, _ := reviewOutcomes(f)
-	if keeper.submitted || s.turn == keeper || len(prompts) != 1 || prompts[0] != "Fix the build." {
-		t.Fatalf("The owner's delayed prompt with the same text was taken as the keeper's: submitted %t, prompts %q.", keeper.submitted, prompts)
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Fix the build.","prompt_id":"p1"`)
+	if !keeper.submitted || s.turn != keeper || keeper.fromQueue {
+		t.Fatal("The hook with the delivery's text during the hold was not its receipt.")
 	}
-	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper)+`,"prompt_id":"owner"`)
-	if !keeper.submitted || !keeper.fromQueue {
-		t.Fatal("The keeper's own prompt hook was not taken as its own.")
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Fix the build.","prompt_id":"p1"`)
+	_, prompts, deliveries := reviewOutcomes(f)
+	if len(s.pending) != 1 || !s.pending[0].owned() || len(deliveries) != 1 || len(prompts) != 0 {
+		t.Fatalf("The second hook was not a queued prompt of the owner: %d queued, %d reports.", len(s.pending), len(deliveries))
 	}
 }
 
@@ -170,7 +172,7 @@ func TestNativeReceiptTwoQueuedDeliveries(t *testing.T) {
 
 // TestNativeReceiptDirectPromptBeganItsTurn checks Delivery receipt rule 5 for a Prompt that the
 // server sent to an idle agent with no dispatch order, so that no waiting row expects a report. The
-// prompt hook that names the delivery's marker is its receipt, and the keeper reports once that the
+// prompt hook that names the delivery's text during its hold is its receipt, and the keeper reports once that the
 // delivery began its turn. The owner's prompt hook with the same text before it reports nothing.
 func TestNativeReceiptDirectPromptBeganItsTurn(t *testing.T) {
 	f := newTranscriptReviewFixture(t)
@@ -178,7 +180,7 @@ func TestNativeReceiptDirectPromptBeganItsTurn(t *testing.T) {
 	f.l.startAbort = make(chan struct{})
 	keeper := &nativeTurn{t: newRunnerTurn(7), text: "Read the notes.", typing: true}
 	s.turn = keeper
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	if began := beganItems(f); len(began) != 0 {
 		t.Fatalf("The keeper reported %v before any prompt hook.", began)
 	}
@@ -186,5 +188,41 @@ func TestNativeReceiptDirectPromptBeganItsTurn(t *testing.T) {
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper)+`,"prompt_id":"p7"`)
 	if began := beganItems(f); !keeper.submitted || len(began) != 1 || began[7] != 1 {
 		t.Fatalf("The receipt of the direct prompt reported %v (submitted %t), want item 7 as begun once.", began, keeper.submitted)
+	}
+}
+
+// TestNativeReceiptSameTextQueuedInOrder checks the receipt without a marker (decision of
+// 2026-12-06) for a delivery that the program queues. The keeper's delivery is queued behind a
+// turn of the owner, and after its receipt the owner submits the same text, which the program
+// queues too. The program's records of the two queued prompts carry the same text, and the keeper
+// names them in the order of the program's queue: the delivery binds the first record's identifier
+// and begins the turn once, and the owner's prompt is the second. Nothing is counted twice or lost.
+func TestNativeReceiptSameTextQueuedInOrder(t *testing.T) {
+	f := newTranscriptReviewFixture(t)
+	s := f.nativeSession
+	keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build.", typing: true}
+	queueBehindTheOwner(t, f, keeper)
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Fix the build.","prompt_id":"p1"`)
+	if len(s.pending) != 2 || s.pending[0] != keeper || !s.pending[1].owned() {
+		t.Fatalf("The program's queue holds %d prompts, want the delivery and then the owner's.", len(s.pending))
+	}
+	owner := s.pending[1]
+	f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"The owner's answer.","prompt_id":"p1"`)
+	f.flushTranscriptEnd(true)
+	f.append(t, `{"type":"user","uuid":"q1","promptId":"p2","promptSource":"queued","message":{"content":"Fix the build."}}
+{"type":"user","uuid":"q2","promptId":"p3","promptSource":"queued","message":{"content":"Fix the build."}}
+{"type":"assistant","uuid":"a3","message":{"content":[{"type":"text","text":"Built."}]}}`)
+	f.pollTranscript()
+	if keeper.promptID != "p2" || owner.promptID != "p3" {
+		t.Fatalf("The delivery bound %q and the owner's prompt %q, want p2 and p3.", keeper.promptID, owner.promptID)
+	}
+	f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"Built.","prompt_id":"p3"`)
+	f.flushTranscriptEnd(true)
+	ends, _, deliveries := reviewOutcomes(f)
+	if got := beganItems(f); got[4] != 1 || len(deliveries) != 1 {
+		t.Fatalf("The delivery was reported %v, with %d reports in all.", got, len(deliveries))
+	}
+	if s.turn != nil || len(ends) != 2 || ends[1].GetTurn() != 4 || ends[1].GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+		t.Fatalf("The program's one turn ended as %v.", ends)
 	}
 }

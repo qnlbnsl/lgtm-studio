@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -9,13 +10,13 @@ import (
 
 // TestNativePromptOfTheKeeperInTheProgramsForms checks contradiction 1 of issue 1913 with the
 // receipt of issue 1992: the keeper's long prompt, which the pinned program names wrapped in
-// <pasted_content>, begins and ends its turn as a short prompt does, because the marker line stays
-// byte for byte inside the wrapper.
+// <pasted_content>, begins and ends its turn as a short prompt does, because the text inside the
+// wrapper is the typed text.
 func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	keeper := &nativeTurn{t: newRunnerTurn(4), text: "line 1\nline 2\nline 3\nline 4"}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	s.turn = keeper
 	wrapped := "\n\n<pasted_content id=\"c701\">\n" + keeper.prompt.text + "\n</pasted_content id=\"c701\">\n"
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+hookText(wrapped))
@@ -31,27 +32,32 @@ func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
 
 // TestNativeInputNeverTypesACommand checks contradiction 7 of issue 1913: the keeper types no
 // message in a form that the program runs as a shell command or as a command of its own. The pinned
-// program runs a text that begins with ! or / also after a leading space or line break, and also
-// when it is pasted. The marker line of the delivery comes first, so the program reads every
-// message as an ordinary prompt. A command that the keeper sends on purpose is typed as it is.
+// program switches to its shell mode on a first character !, and a leading space prevents that. It
+// runs a text whose first character after white space is / as a command, and a backslash before the
+// / prevents that (the check first_characters of scripts/real-program-check). A trailing space
+// keeps a literal focus-report suffix in the prompt. The keeper types its own commands as they are.
 func TestNativeInputNeverTypesACommand(t *testing.T) {
 	for text, want := range map[string]string{
-		"!rm -rf build":           "!rm -rf build",
-		"/cost":                   "/cost",
-		"  /model opus":           "  /model opus",
-		"\t!echo":                 "    !echo",
-		"\n/exit":                 "/exit",
-		"!a\nb\nc\nd":             "!a\nb\nc\nd",
-		"Fix the build.":          "Fix the build.",
-		"col1\tcol2":              "col1    col2",
-		"first\nsecond\n\n":       "first\nsecond",
-		"bell\x07 and escape\x1b": "bell and escape",
+		"!rm -rf build":                         " !rm -rf build",
+		"/cost":                                 "\\/cost",
+		"  /model opus":                         "  \\/model opus",
+		"\t!echo":                               "    !echo",
+		"\n/exit":                               "\\/exit",
+		"!a\nb\nc\nd":                           " !a\nb\nc\nd",
+		"/cost " + strings.Repeat("word ", 200): "\\/cost " + strings.Repeat("word ", 200),
+		"#note, ?help and &job":                 "#note, ?help and &job",
+		"Use the value arr[I":                   "Use the value arr[I ",
+		"Use the value arr[O":                   "Use the value arr[O ",
+		"Fix the build.":                        "Fix the build.",
+		"col1\tcol2":                            "col1    col2",
+		"first\nsecond\n\n":                     "first\nsecond",
+		"bell\x07 and escape\x1b":               "bell and escape",
 	} {
-		if got := string(newNativePrompt(text, "0123abcd").input()); got != "\x1b[200~[lgtm 0123abcd]\n"+want+"\x1b[201~" {
-			t.Errorf("The keeper types %q as %q, want the marker line and %q.", text, got, want)
+		if got := string(newNativePrompt(text).input()); got != "\x1b[200~"+want+"\x1b[201~" {
+			t.Errorf("The keeper types %q as %q, want %q.", text, got, want)
 		}
 	}
-	if got := newNativePrompt(" \x1b\n", "0123abcd").input(); got != nil {
+	if got := newNativePrompt(" \x1b\n").input(); got != nil {
 		t.Errorf("The keeper types an empty message as %q.", got)
 	}
 	if got := string(nativeCommand("/exit")); got != "/exit" {
@@ -78,7 +84,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 	start := func(t *testing.T) (*transcriptReviewFixture, *nativeTurn) {
 		f := newTranscriptReviewFixture(t)
 		keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
-		keeperReturned(keeper)
+		keeperReturned(t, keeper)
 		f.nativeSession.turn = keeper
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Typed by the owner during the turn."`)
@@ -130,7 +136,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 		if s.queued != waiting || !waiting.displaced {
 			t.Fatalf("The keeper's prompt does not wait behind the owner's turn: %+v.", s.queued)
 		}
-		keeperReturned(waiting)
+		keeperReturned(t, waiting)
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(waiting))
 		if ends, _ := outcomes(f); len(ends) != 0 || !waiting.submitted || s.turn == waiting {
 			t.Fatalf("The keeper's queued prompt ended the owner's turn: %v.", ends)
@@ -196,4 +202,31 @@ func TestInteractiveKeeperTypesMessagesInTheProgramsForms(t *testing.T) {
 		}
 	}
 	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+}
+
+func TestNativeReceiptPreservesTheProgramsPromptText(t *testing.T) {
+	wrap := func(text string) string {
+		return "\n\n<pasted_content id=\"c701\">\n" + text + "\n</pasted_content id=\"c701\">\n"
+	}
+	for _, tc := range []struct {
+		name, typed, reported string
+		want                  bool
+	}{
+		{"ordinary backslash", `Read src\notes.`, `Read src\notes.`, true},
+		{"missing backslash", `Read src\notes.`, `Read srcnotes.`, false},
+		{"ordinary angle bracket", `Read <\notes>.`, `Read <notes>.`, false},
+		{"leading space", " !echo example", "!echo example", false},
+		{"short trailing space", " !echo example \u00a0", " !echo example", true},
+		{"literal wrapper tags", `Keep <pasted_content> and </PASTED-CONTENT>.`, `Keep <\pasted_content> and <\/PASTED-CONTENT>.`, true},
+		{"literal tag already escaped", `Keep <\pasted_content>.`, `Keep <\pasted_content>.`, true},
+		{"missing tag escape", `Keep <pasted_content>.`, `Keep <pasted_content>.`, false},
+		{"wrapped text", "one\ntwo\nthree\n <pasted_content> ", wrap("one\ntwo\nthree\n <\\pasted_content> "), true},
+		{"wrapper keeps the body's space", "one\ntwo\nthree\nfour ", wrap("one\ntwo\nthree\nfour"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := nativeSamePrompt(tc.reported, tc.typed); got != tc.want {
+				t.Fatalf("Matching %q to %q gave %t, want %t.", tc.reported, tc.typed, got, tc.want)
+			}
+		})
+	}
 }

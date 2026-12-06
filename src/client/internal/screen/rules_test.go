@@ -91,7 +91,6 @@ func TestClaudeReadsTheRestoredPrompt(t *testing.T) {
 func TestClaudeReadsNoPromptUnlessTheCursorEndsIt(t *testing.T) {
 	for name, tc := range map[string]struct{ recording, after string }{
 		"cursor inside the text":        {"cancelled", "\x1b[38;8H"},
-		"space before the cursor":       {"cancelled", " "},
 		"cursor on an earlier row":      {"restored-multiline", "\x1b[37;10H"},
 		"text in a continuation margin": {"restored-multiline", "\x1b[38;1Hx\x1b[38;24H"},
 	} {
@@ -110,5 +109,15 @@ func TestClaudeReadsNoPromptUnlessTheCursorEndsIt(t *testing.T) {
 				t.Fatalf("observation = %+v, want an occupied editor without a verified text", got)
 			}
 		})
+	}
+}
+
+func TestClaudeReadsWrittenSpacesBeforeANewline(t *testing.T) {
+	s := New(80, 24)
+	border := strings.Repeat("─", 28)
+	s.Feed([]byte("\x1b[2J\x1b[H" + border + "\r\n❯ first  \r\n  second \r\n" +
+		border + "\r\n⏵⏵ auto mode on\x1b[3;10H"))
+	if got := ForHarness("claude").Read(s).EditorText; got != "first  \nsecond " {
+		t.Fatalf("The editor drew %q, want the written spaces and no terminal padding.", got)
 	}
 }

@@ -67,6 +67,13 @@ type agentTerminal struct {
 	// an attachment that reached the program (agent_input.go).
 	refused   atomic.Bool
 	lastInput atomic.Int64
+	// holdMu guards hold and heldKeys: while the keeper delivers a prompt, the input of every
+	// attachment waits in heldKeys, in order, and reaches the program when the hold ends
+	// (agent_input.go).
+	holdMu    sync.Mutex
+	hold      *InputHold
+	heldKeys  [][]byte
+	heldBytes int
 
 	// The keeper's mutex guards the screen and the editor acknowledgement.
 	screen         *screen.Screen
@@ -75,6 +82,9 @@ type agentTerminal struct {
 	ownerPending   bool
 	ownerSubmitted bool
 	ownerBlank     bool
+	ownerPaste     bool
+	pastePrefix    int
+	pasteEscapeAt  time.Time
 }
 
 // ServeAgent registers the terminal of an agent's native program and serves it until End. An
@@ -152,11 +162,34 @@ func (k *keeper) input(data []byte) {
 		_, _ = k.master.Write(data)
 		return
 	}
-	k.agent.inputMu.Lock()
-	defer k.agent.inputMu.Unlock()
-	if k.agent.refused.Load() {
+	a := k.agent
+	if a.refused.Load() {
 		return
 	}
+	if queued, _ := k.holdKeys(data, true); queued {
+		return
+	}
+	for {
+		a.inputMu.Lock()
+		if a.refused.Load() {
+			a.inputMu.Unlock()
+			return
+		}
+		queued, wait := k.holdKeys(data, false)
+		if !queued && wait == nil {
+			k.flushHeldKeys()
+			k.writeOwnerKeys(data)
+		}
+		a.inputMu.Unlock()
+		if wait == nil {
+			return
+		}
+		<-wait
+	}
+}
+
+// writeOwnerKeys writes keys of an attachment to the program. The input lock is held.
+func (k *keeper) writeOwnerKeys(data []byte) {
 	k.mu.Lock()
 	k.agent.noteOwnerInput(data)
 	k.mu.Unlock()

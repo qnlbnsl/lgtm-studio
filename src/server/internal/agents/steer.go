@@ -269,7 +269,8 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 	if err == nil && !found && delivery == "began_turn" {
 		// A Prompt to an idle agent has no waiting row. The machine's report of the delivery that
 		// began its turn is the receipt: the ACP runner's written prompt, or the program's prompt
-		// hook that names the keeper's marker (Delivery receipt, rule 5).
+		// hook that names the keeper's text while the keeper holds the owner's keys (Delivery
+		// receipt, rule 5).
 		return settleOwnTurnMessage(ctx, tx, report.AgentId, report.StartId, item, delivery)
 	}
 	if err != nil || !found {

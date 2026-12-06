@@ -13,12 +13,15 @@ package main
 //     record of the type attachment and the kind queued_command. Otherwise every prompt that waits
 //     runs in one turn after the Stop, with a transcript record of each under its own identifier and
 //     the source "queued", one Stop with the last identifier, and no second prompt hook.
-//   - The prompt hook and the transcript name the keeper's marker line byte for byte. The stand-in's
-//     own record of the prompts, and the fixture's script, leave it out (nativeMessage).
-//   - A text whose first character after white space is ! or / runs as a command of the program,
-//     with no prompt hook. The stand-in writes such a text, other than /exit and /clear, into
-//     native-commands-<session>.jsonl beside itself. It runs a text that begins with ! as the
-//     owner's shell command, and it ends with status 3 on any other one, so the check fails.
+//   - A text whose first character is ! runs as a shell command, and a text whose first character
+//     after white space is / runs as a command of the program, unless the program draws it as a
+//     pasted block; neither has a prompt hook (the check first_characters of
+//     scripts/real-program-check). A leading space before ! and a backslash before / make such a
+//     text an ordinary prompt, which the program reports with that space or that backslash. The
+//     stand-in keeps white space at the start of a prompt and drops it at the end. It writes a
+//     command, other than /exit and /clear, into native-commands-<session>.jsonl beside itself. It
+//     runs a text that begins with ! as the owner's shell command, and it ends with status 3 on any
+//     other one, so the check fails.
 
 import (
 	"encoding/json"
@@ -95,16 +98,16 @@ func readNativePrompts(d *nativeScreen, next func() (string, bool, error), submi
 				}
 				continue
 			}
-			text := strings.TrimSpace(raw)
+			text := strings.TrimRightFunc(raw, unicode.IsSpace)
 			p.mu.Lock()
 			busy := p.busy
-			if busy && err == nil && text == "/exit" {
+			if busy && err == nil && strings.TrimSpace(text) == "/exit" {
 				// The pinned program ends on /exit also while a turn runs.
 				p.mu.Unlock()
 				exit()
 				return
 			}
-			if busy && err == nil && text != "" && text != "/exit" && !nativeCommandText(text) {
+			if busy && err == nil && strings.TrimSpace(text) != "" && !nativeCommandText(text) {
 				p.queued = append(p.queued, text)
 				p.mu.Unlock()
 				// The program shows a queued prompt above an empty editor.
@@ -167,23 +170,15 @@ func nativeReported(text string) string {
 	return text
 }
 
-// nativeMessage is a prompt without the keeper's marker line of its delivery, "[lgtm " with eight
-// hexadecimal digits and "]", on its first line.
-func nativeMessage(text string) string {
-	first, rest, ok := strings.Cut(text, "\n")
-	digits, marked := strings.CutPrefix(first, "[lgtm ")
-	digits, closed := strings.CutSuffix(digits, "]")
-	if !ok || !marked || !closed || len(digits) != 8 || strings.Trim(digits, "0123456789abcdef") != "" {
-		return text
-	}
-	return rest
-}
-
 // nativeCommandText says whether the program runs a text as a shell command or as a command of
-// its own.
+// its own: a first character !, or a first character / after white space in a text that the
+// program does not draw as a pasted block.
 func nativeCommandText(text string) bool {
+	if strings.HasPrefix(text, "!") {
+		return true
+	}
 	first := strings.TrimLeftFunc(text, unicode.IsSpace)
-	return strings.HasPrefix(first, "!") || strings.HasPrefix(first, "/")
+	return strings.HasPrefix(first, "/") && strings.Count(text, "\n") <= 2 && len([]rune(text)) <= 800
 }
 
 // nativeToolCalls says whether a prompt makes a tool call, which delivers the prompts that wait.

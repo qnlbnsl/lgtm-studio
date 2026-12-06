@@ -260,10 +260,10 @@ func TestInteractiveWholeMode(t *testing.T) {
 	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, []string{message}) {
 		t.Fatalf("The resumed program read %q, want the message once.", prompts)
 	}
-	// The receipt is the program's prompt hook that names the keeper's marker with the message, and
-	// the machine reported it before any output of the message's turn.
-	if receipts := interactiveReceipts(t, f.scripts, message); len(receipts) != 1 {
-		t.Fatalf("The program's prompt hooks name the message %d times with a marker of the keeper, want once.", len(receipts))
+	// The receipt is the program's prompt hook that names the message as the keeper typed it, with
+	// nothing added, and the machine reported it before any output of the message's turn.
+	if receipts := interactiveReceipts(t, f.scripts, message); receipts != 1 {
+		t.Fatalf("The program's prompt hooks name the message %d times, want once.", receipts)
 	}
 	if got := delivery(); got != "began_turn" {
 		t.Fatalf("After its receipt, the message reads %q, want began_turn.", got)
@@ -466,12 +466,12 @@ func interactiveRequireDraft(t *testing.T, scripts, draft string) int {
 	return len(entries)
 }
 
-// interactiveReceipts returns the markers of the program's prompt hooks that name the text as a
-// delivery of the keeper: the marker line and the text, from the trace hooks-<session>.json.
-func interactiveReceipts(t *testing.T, scripts, text string) []string {
+// interactiveReceipts counts the program's prompt hooks that name the text exactly as the keeper
+// typed it, from the trace hooks-<session>.json.
+func interactiveReceipts(t *testing.T, scripts, text string) int {
 	t.Helper()
 	found, _ := filepath.Glob(filepath.Join(scripts, "hooks-*.json"))
-	var markers []string
+	count := 0
 	for _, path := range found {
 		var trace []struct {
 			Event  string `json:"event"`
@@ -481,15 +481,12 @@ func interactiveReceipts(t *testing.T, scripts, text string) []string {
 			t.Fatal("Could not read the program's trace of its hooks.")
 		}
 		for _, hook := range trace {
-			marker, rest, ok := strings.Cut(hook.Prompt, "\n")
-			digits, marked := strings.CutPrefix(marker, "[lgtm ")
-			digits, closed := strings.CutSuffix(digits, "]")
-			if hook.Event == "UserPromptSubmit" && ok && marked && closed && len(digits) == 8 && rest == text {
-				markers = append(markers, marker)
+			if hook.Event == "UserPromptSubmit" && hook.Prompt == text {
+				count++
 			}
 		}
 	}
-	return markers
+	return count
 }
 
 // wholeModeStreaming is the server's client without a time limit, for a page's attachment.

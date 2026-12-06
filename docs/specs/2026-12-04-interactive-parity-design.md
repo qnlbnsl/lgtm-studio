@@ -136,46 +136,74 @@ The orchestrating session made the five choices below, and the owner confirmed t
 ## Delivery receipt
 
 This section was added on 2026-12-05 for issues 1992 to 1995 and 1999, and changed the same day for the review of that work.
-The runs behind it are in `docs/research/2026-12-05-real-claude-code-findings.md`, in the section on the delivery receipt.
+The owner decided on 2026-12-06 that the marker line goes away, and this section was rewritten for that decision on the same day.
+The marker line existed from 2026-12-05 until that change.
+The runs behind this section are in `docs/research/2026-12-05-real-claude-code-findings.md`, in the section on the delivery receipt and in the section added on 2026-12-06.
 
-**Why a receipt is needed.** The keeper types a message of the server into the program's editor and writes the Return. The owner can type the same text at the same time. The program's identifier of a prompt cannot tell the two apart. At idle the program chooses the identifier. A queued prompt's hook carries the identifier of the running turn.
+**Why a receipt is needed.** The keeper types a message of the server into the program's editor and writes the Return. The owner can type into the same editor. The program's identifier of a prompt cannot tell the keeper's prompt from the owner's. At idle the program chooses the identifier. A queued prompt's hook carries the identifier of the running turn.
 
-**The marker.**
+**The keeper takes turns with the owner.**
 
-- The keeper makes a new marker for each typing of a message.
-- A marker is eight hexadecimal digits from the operating system's random source.
-- The keeper types the marker as the first line of the message, in the form `[lgtm 7f3a9c2e]`.
-- The message's text follows on the next line, and the whole is one bracketed paste.
-- A prompt hook cannot remove a line from a prompt, so the model sees the marker line.
-- The marker line also makes a text that begins with `!` or `/` an ordinary prompt.
+- By rule 9, every key of the owner's page passes through the keeper.
+- From the moment the keeper decides to paste a message, it holds the owner's keys.
+- The hold lasts until the program's prompt hook names the message, or until the keeper gives the delivery up.
+- The held keys wait in order, and they reach the program right after the hold, unchanged.
+- A resize and the other control frames are not held.
+- The delivery's deadline of rule 6 bounds the hold.
+- A hold usually lasts about 0.54 seconds: the keeper's pause of half a second before its Return, and the program's hook a few hundredths of a second after it. Eight deliveries to the pinned program on 2026-12-06 held from 0.53 to 0.69 seconds.
+- A change to the ACP mode refuses new owner keys by rule 4. The keeper keeps the active receipt eligible and drains accepted keys after the hold ends.
+- A full input queue makes the next input frame wait for the hold to end.
+- If the keeper abandons a paste before Return, it clears its reserved draft and waits for an empty redraw. The held keys go through in order even if erasure remains unconfirmed at the deadline. The keeper reports an unconfirmed delivery as withheld and the terminal keeps accepting input.
+
+**What the keeper types.**
+
+- The keeper types the message as one bracketed paste into an empty input box (rules 12 and 16).
+- Two first characters are special to the pinned program's editor, and the keeper changes the smallest part of such a text.
+- A text whose first character is `!` switches the editor to its shell mode, also in a pasted block. The keeper types one space before the `!`, and the model reads that space.
+- A text whose first character after white space is `/` runs as a command of the program, unless the program draws it as a pasted block. The keeper types one backslash before the `/`, and the model reads that backslash.
+- A text ending in `[I` or `[O` gets a trailing space so the paste handler preserves that suffix. The editor trims that space on a short prompt.
+- Every other first character reaches the model as it is. The runs tried `#`, `?`, `&`, `@`, `%`, `$`, `>`, `:`, `*`, `-`, `~`, `+`, `=`, `|`, a backslash and a period.
 
 **What counts as a receipt.**
 The review of 2026-12-05 decided that what the agent can write is never a receipt by itself.
 The agent can write into its harness folder, so a transcript record is only corroboration.
 
 - The receipt is the program's prompt hook, which reaches the keeper over the keeper's own hook socket.
-- The marker counts only as the first line of the prompt, alone. A long paste counts inside the program's one wrapper `<pasted_content id="…">`, whose first line must be the marker.
-- At idle, the prompt hook that names the marker is the receipt. The keeper binds the program's identifier from that hook.
+- The hook must arrive during the hold, after the keeper wrote the Return, and its prompt must be the pasted text.
+- A long paste counts inside the program's one wrapper `<pasted_content id="…">`.
+- The comparison preserves leading white space. It trims trailing white space from the expected short prompt and preserves white space inside a wrapped paste.
+- The comparison expects the program's backslash after the opening bracket of a literal wrapper tag with an underscore or a hyphen in its name. It preserves other backslashes.
+- Every prompt hook outside a hold is the owner's.
+- At idle, the receipt also gives the program's identifier of the turn, and the keeper binds it.
 - A queued delivery's prompt hook says that the program queued it, and names the running turn's identifier.
-- The pinned program runs no second hook when it takes a queued prompt into a turn. The runs show this. The program-side evidence is then the queued hook together with the transcript's `user` record of the prompt.
-- That record must have the source `queued`, an identifier of its own that is not the one the hook named, and the marker on its first line.
-- When a tool result takes a queued delivery into the running turn, the evidence is the queued hook, a `PostToolUse` hook that arrived after the keeper's Return, and the transcript's `queued_command` record with the marker on its first line.
+- The pinned program runs no second hook when it takes a queued prompt into a turn. The program-side evidence is then the queued hook together with the transcript's `user` record of the prompt.
+- That record must have the source `queued`, an identifier of its own that is not the one the hook named, and the delivery's text.
+- When a tool result takes a queued delivery into the running turn, the evidence is the queued hook, a `PostToolUse` hook that arrived after the keeper's Return, and the transcript's `queued_command` record with the delivery's text.
 - A `queued_command` record whose hooks have not arrived yet waits, eight at most, until a hook completes its evidence.
-- No two deliveries of a session hold the same marker.
+- Two queued prompts with the same text, one of the keeper and one of the owner, are named in the order of the program's queue, because the program takes its queue in order.
+
+**What the hold does not decide.**
+A prompt of the owner that reached the program before the hold began can name the same text as the delivery.
+Its hook can then arrive during the hold, after the keeper's Return.
+The keeper takes that hook as the receipt, and it takes the delivery's own hook, which follows, as a prompt of the owner that the program queued.
+The message is then counted once, and no prompt is lost.
+Only the thread's order of the two equal texts is swapped.
+The keeper does not type into an editor that does not read idle and empty for 0.1 seconds, and the program draws its turn at once after an Enter, so this case needs the program's hook to come late by more than half a second.
+No marker decides this case, because it changes nothing that the server counts.
 
 **The hook socket's token.**
 The hook socket is protected by a token, and the token is in the agent's environment (issue 1928).
-The agent's own shell could therefore send a hook that names a marker.
+The agent's own shell could therefore send a hook that names a delivery's text during a hold.
 That case is left to the penetration test.
 
 **The rules.**
 
-1. A prompt is the keeper's exactly when its evidence names a delivery whose Return the keeper wrote. Every other prompt is the owner's, also one with the same text.
-2. The write of the Return and the handling of a hook happen in one order. A hook that names the marker of a delivery whose Return is being written waits for the write's result.
-3. The Return is decided under the same lock as a cancellation. A cancellation, the end of the attempt or the end of the command's validity before the Return abandons the delivery, and the keeper erases its paste from the editor.
+1. A prompt is the keeper's exactly when its evidence names a delivery whose Return the keeper wrote, during that delivery's hold. Every other prompt is the owner's, also one with the same text.
+2. The write of the Return and the handling of a hook happen in one order. A hook that names the text of a delivery whose Return is being written waits for the write's result.
+3. The Return is decided under the same lock as a cancellation. A cancellation, the end of the attempt or the end of the command's validity before the Return abandons the delivery, and the keeper erases its paste from the editor before the held keys follow.
 4. A delivery is reported only on its evidence. A tool result, a Stop of the owner or a turn's end reports no delivery by itself.
 5. One turn of the program is one turn of the server. The delivery that opens the turn is reported as having begun it, and that turn holds the answer and ends once. Every other delivery that the program takes into a running turn is reported as steered into it. A turn of the owner keeps its end, its requests and its notice.
-6. A delivery whose Return the keeper wrote and that no hook named within ten seconds is reported as withheld. A start's goal, also a resumed goal, has the same deadline; when it passes, the start ends as errored with the reason of a start that did not finish in time. Nothing waits for ever.
+6. A delivery whose Return the keeper wrote and that no hook named within ten seconds is reported as withheld, and its hold ends. A start's goal, also a resumed goal, has the same deadline; when it passes, the start ends as errored with the reason of a start that did not finish in time. Nothing waits for ever.
 7. A Stop names the last prompt of its turn. A Stop whose identifier belongs to a turn that ended, or to none of the running turn's prompts, ends nothing.
 8. A clear of the conversation ends the running turn as cancelled. The deliveries that the old session queued and did not use are withheld, and none opens a turn. A late hook of the old session changes nothing.
 9. A withheld delivery waits at the server, which sends it again with the line of a possible repeat. When the withheld prompt opened the message's own turn, that turn ends with no answer before the message goes out again. A prompt to an idle agent has no waiting row until the keeper withholds it, and the row then counts that first send. The keeper admits a newer dispatch of the same item once the earlier attempt left the session.

@@ -184,14 +184,15 @@ def reported(text, pasted):
         return '\n\n<pasted_content id="f1d2">\n' + text + '\n</pasted_content id="f1d2">\n'
     return text.rstrip()
 def command(text):
-    # The pinned program runs such a text as a shell command or a command of its own, with no hook.
-    return text.lstrip()[:1] in ('!', '/')
-def without_marker(text):
-    # The keeper's marker line of a delivery, which the answer leaves out.
-    return re.sub(r'^\[lgtm [0-9a-f]{8}\]\n', '', text)
+    # The pinned program switches to its shell mode on a first character !, and runs a text whose
+    # first character after white space is / as a command of its own, with no hook, unless it draws
+    # the text as a pasted block (the check first_characters of scripts/real-program-check).
+    if text.startswith('!'):
+        return True
+    return text.lstrip()[:1] == '/' and not (text.count('\n') > 2 or len(text) > 800)
 def finish(text):
     global message, working
-    message, working = ('answer to ' + without_marker(text).replace('\n', ' ')).encode(), False
+    message, working = ('answer to ' + text.replace('\n', ' ')).encode(), False
     draw(line, message)
     if 'FAIL' in text:
         hook('StopFailure')
@@ -225,7 +226,7 @@ def run_queue():
         transcript('user', queued_prompt, promptId=str(turn), promptSource='queued')
     draw(line, b'working', True)
     time.sleep(0.2)
-    finish(' '.join(without_marker(text) for text, _ in taken))
+    finish(' '.join(text for text, _ in taken))
 while True:
     if hold_until is not None:
         left = hold_until - time.time()

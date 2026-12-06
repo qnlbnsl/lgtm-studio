@@ -156,9 +156,6 @@ func editorText(s *Screen, first, end int) string {
 	if b.cursor.row != end-1 || col <= 2 || b.cursor.wrap || lineText(row[col:]) != "" {
 		return ""
 	}
-	if row[col-1].text == " " || row[col-1].text == "" && !row[col-1].continuation {
-		return ""
-	}
 	var text strings.Builder
 	for i, line := range b.lines[first:end] {
 		if i != 0 {
@@ -169,8 +166,13 @@ func editorText(s *Screen, first, end int) string {
 		}
 		if first+i == end-1 {
 			line = line[:col]
+		} else {
+			// Skip undrawn terminal padding and retain spaces the program actually wrote.
+			for len(line) > 2 && line[len(line)-1] == (cell{}) {
+				line = line[:len(line)-1]
+			}
 		}
-		text.WriteString(lineText(line[2:]))
+		text.WriteString(cellsText(line[2:]))
 	}
 	return text.String()
 }

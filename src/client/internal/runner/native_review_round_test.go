@@ -12,14 +12,15 @@ import (
 // The tests below check the findings of the cross-vendor review of issue 1913, part A, by the
 // findings' numbers in that review.
 
-// keeperReturned says that the keeper typed a turn's text, with a new marker, and wrote its Return.
-func keeperReturned(turn *nativeTurn) {
+// keeperReturned says that the keeper typed a turn's text and wrote its Return.
+func keeperReturned(t *testing.T, turn *nativeTurn) {
 	turn.typing, turn.returned = true, true
-	turn.prompt = newNativePrompt(turn.text, newNativeMarker())
+	turn.prompt = newNativePrompt(turn.text)
+	turn.hold = heldDelivery(t, turn.text)
 }
 
-// keeperPrompt is the keeper's prompt of a turn, with its marker line, as the program's hook and
-// transcript name it, quoted as a JSON string.
+// keeperPrompt is the keeper's prompt of a turn, as the program's hook and transcript name it,
+// quoted as a JSON string.
 func keeperPrompt(turn *nativeTurn) string {
 	return hookText(turn.prompt.text)
 }
@@ -53,8 +54,8 @@ func turnAnswer(f *transcriptReviewFixture, turn uint64) string {
 }
 
 // TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn checks finding 1. A prompt hook is the keeper's
-// only after the keeper wrote its Return, and only when it names the delivery's marker line. An
-// owner's prompt keeps the text that the program named, wrapper-shaped text included.
+// only after the keeper wrote its Return, and only when it names the delivery's text. An owner's
+// prompt keeps the text that the program named, wrapper-shaped text included.
 func TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn(t *testing.T) {
 	t.Run("the owner's same text before the keeper's Return", func(t *testing.T) {
 		f := newTranscriptReviewFixture(t)
@@ -66,7 +67,7 @@ func TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn(t *testing.T) {
 		if keeper.submitted || s.turn == keeper || len(prompts) != 1 || prompts[0] != "Fix the build." {
 			t.Fatalf("The owner's prompt was taken as the keeper's: submitted %t, prompts %q.", keeper.submitted, prompts)
 		}
-		keeperReturned(keeper)
+		keeperReturned(t, keeper)
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
 		if !keeper.submitted || !keeper.fromQueue {
 			t.Fatal("The keeper's own prompt after its Return was not taken as its own.")
@@ -77,16 +78,16 @@ func TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn(t *testing.T) {
 		name     string
 		reported func(keeper *nativeTurn) string
 	}{
-		{"the keeper's text without its marker", func(k *nativeTurn) string { return k.text }},
-		{"the marker of another delivery", func(k *nativeTurn) string { return nativeMarkerLine(newNativeMarker()) + "\n" + k.text }},
-		{"the marker inside a line", func(k *nativeTurn) string { return "x " + k.prompt.text }},
-		{"a marker of another length", func(k *nativeTurn) string { return "[lgtm " + k.prompt.marker + "0]\n" + k.text }},
+		{"another text", func(k *nativeTurn) string { return "Say goodbye" }},
+		{"the text after a word", func(k *nativeTurn) string { return "x " + k.prompt.text }},
+		{"the text after a line", func(k *nativeTurn) string { return "Note:\n" + k.prompt.text }},
+		{"the text inside another wrapper", func(k *nativeTurn) string { return "<other>\n" + k.prompt.text + "\n</other>" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTranscriptReviewFixture(t)
 			s := f.nativeSession
 			keeper := &nativeTurn{t: newRunnerTurn(4), text: "Say hello"}
-			keeperReturned(keeper)
+			keeperReturned(t, keeper)
 			s.turn = keeper
 			f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+hookText(tc.reported(keeper)))
 			if keeper.submitted || s.turn == keeper {
@@ -97,9 +98,9 @@ func TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn(t *testing.T) {
 
 	for _, typed := range []string{"line 1\nline 2\nline 3\nline 4", strings.Repeat("word ", 180), "/cost"} {
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: typed}
-		keeperReturned(keeper)
+		keeperReturned(t, keeper)
 		for _, form := range programForms(keeper.prompt.text) {
-			if !keeper.receipt(form) {
+			if !keeper.namesPrompt(form) {
 				t.Errorf("The keeper did not take %q as the receipt of %q.", form, typed)
 			}
 		}
@@ -116,7 +117,7 @@ func TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn(t *testing.T) {
 // programForms are the forms in which the pinned program names a prompt that the keeper typed: as
 // typed, and wrapped as a pasted block (the receipt probe of issue 1992).
 func programForms(typed string) []string {
-	return []string{typed, "\n\n<pasted_content id=\"c701\">\n" + typed + "\n</pasted_content id=\"c701\">\n"}
+	return []string{strings.TrimRightFunc(typed, nativePromptSpace), "\n\n<pasted_content id=\"c701\">\n" + typed + "\n</pasted_content id=\"c701\">\n"}
 }
 
 // TestNativeTranscriptMatchesAPromptByItsIdentifier checks finding 1: the transcript's record of a
@@ -140,7 +141,7 @@ func TestNativeQueuedPromptRecordWaitsForItsTurn(t *testing.T) {
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	s.turn = keeper
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Queued by the owner."`)
@@ -193,7 +194,7 @@ func TestNativeQueuedTurnOpensAtItsFirstHook(t *testing.T) {
 	s := f.nativeSession
 	h := reviewHookState(f)
 	keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	s.turn = keeper
 	reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
 	reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":"Queued by the owner."`)
@@ -247,7 +248,7 @@ func TestNativeQueuedPromptKeepsTheRunningTurnsMessage(t *testing.T) {
 	s := f.nativeSession
 	h := reviewHookState(f)
 	keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	s.turn = keeper
 	reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
 	m := &nativeMessage{item: 9, epoch: h.turnIdentity(), open: nativeGateTurn{number: 7}, text: "Steered into the turn.", placed: make(chan struct{})}

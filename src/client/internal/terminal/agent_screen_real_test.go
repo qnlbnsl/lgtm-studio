@@ -100,7 +100,7 @@ func TestAgentTypesExitIntoAWorkingProgram(t *testing.T) {
 	}
 	allowed := func() bool { return true }
 	none := func() error { return nil }
-	if typed, _ := h.SubmitIfEmpty(func(int) []byte { return []byte("A message.") }, allowed, none); typed {
+	if typed, _, _ := h.SubmitIfEmpty(func(int) []byte { return []byte("A message.") }, allowed, none, 0); typed {
 		t.Fatal("a message was typed into a working turn")
 	}
 	if typed, err := h.SubmitCommandIfEmpty([]byte("/exit"), allowed, none); !typed || err != nil {
@@ -205,7 +205,7 @@ func TestAgentResizeWaitsForTheKeepersTyping(t *testing.T) {
 	quietEditor(a)
 	before := a.screen.Rows()
 	resized := make(chan error, 1)
-	typed, err := h.SubmitIfEmpty(func(rows int) []byte {
+	typed, _, err := h.SubmitIfEmpty(func(rows int) []byte {
 		if rows != before {
 			t.Errorf("the form was chosen for %d rows, want %d", rows, before)
 		}
@@ -218,7 +218,7 @@ func TestAgentResizeWaitsForTheKeepersTyping(t *testing.T) {
 		case <-time.After(100 * time.Millisecond):
 		}
 		return nil
-	})
+	}, 0)
 	if !typed || err != nil {
 		t.Fatalf("the prompt was typed %t: %v", typed, err)
 	}

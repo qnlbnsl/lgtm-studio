@@ -244,8 +244,8 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 - A prompt with `@name` of a file is reported unchanged.
 - The program's own code of version 2.1.331 makes a paste a pasted block when it holds more than two line breaks or more than 800 characters. On a screen of fewer than 12 rows, fewer line breaks make a block, and on a screen of 10 rows or fewer, every line break does. This was read in the program and decided on 2026-12-05 as the keeper's rule.
 - The wrapper's identifier is four hexadecimal digits that the program chooses.
-- The editor drops invisible characters, such as a byte order mark or a zero-width space, before it reads a leading `!` or `/`. The keeper drops the same characters before its command guard, so a message that begins with one of them still gets the keeper's first line (finding 1 of the second review, 2026-12-05).
-- The program writes a backslash after the opening bracket of a tag named `pasted_content`, in typed text and inside a wrapped paste, and it reports the escaped text in the hook and in the transcript. It leaves the word alone when no bracket begins a tag with it. The keeper models this exactly for Basic Latin text and for the scripts that hold none of the program's lookalike characters. Near another character, such a delivery stays unconfirmed (finding 9 of the second review, 2026-12-05).
+- The editor drops invisible characters, such as a byte order mark or a zero-width space, before it reads a leading `!` or `/`. The keeper removes those characters before it decides whether to prefix a space to a leading `!` or a backslash to a leading `/`.
+- The program writes a backslash after the opening bracket of a tag named `pasted_content`, in typed text and inside a wrapped paste, and it reports the escaped text in the hook and in the transcript. It leaves the word alone when no bracket begins a tag with it. The keeper matches the escape for literal tag names with an underscore or a hyphen and keeps all other backslashes. The program's other tag spellings can still leave a delivery unconfirmed.
 - The program also wraps a short paste that names `ultraplan`. The keeper does not model this case, so such a delivery stays unconfirmed.
 
 **Answer for texts that are not prompts.**
@@ -267,7 +267,9 @@ In the transcript the feedback is a `user` record with `isMeta: true`, together 
 
 **Evidence.** `<out>/runs/prompt_submit/result.json`, `<out>/runs/prompt_edge/result.json`, and `hooks.jsonl` in both folders.
 
-**What this means for LGTM Studio's code.** `samePrompt` and `nativeInput` in `runner/interactive.go` are contradicted for long prompts, pastes and tabs (contradiction 1). `nativeInput` is contradicted for a leading `!` or `/` (contradiction 7). `claudeNativeSignal` in `runner/interactive.go` is confirmed for the event names and for `source`. `observe` is confirmed where it accepts hooks of a new identifier after `/clear`; `useHookPath` and `drainTranscript` then read nothing (contradiction 11). `prompt()` in `runner/native_transcript.go` does not skip the records `<bash-input>` and `<bash-stdout>` of a `!command`, so it reads them as prompts.
+**What the first runs found in the code.** `samePrompt` and `nativeInput` in `runner/interactive.go` disagreed with the program for long prompts, pastes and tabs (contradiction 1). `nativeInput` also disagreed for a leading `!` or `/` (contradiction 7). `claudeNativeSignal` in `runner/interactive.go` matched the event names and `source`. `observe` accepted hooks of a new identifier after `/clear`, but `useHookPath` and `drainTranscript` read nothing (contradiction 11). `prompt()` in `runner/native_transcript.go` read the `<bash-input>` and `<bash-stdout>` records of a `!command` as prompts.
+
+**What the keeper compares now.** The keeper compares the prompt hook with the typed text after the program's literal wrapper-tag escapes. It preserves leading white space and the white space inside a wrapped paste. It trims trailing white space from the expected text of a short prompt. All other backslashes must match exactly.
 
 ## Question 9: How long is it from Enter to `UserPromptSubmit`, and does the hook run before the request?
 
@@ -445,7 +447,7 @@ The check `receipt_probe` answered four questions about the receipt of a deliver
 The check `keeper_receipt` then proved the receipt in the keeper's own form.
 Both checks ran on the pinned program 2.1.331 in the same network namespace as the other checks.
 The probe used marker lines of the form `[r 7f3a9c2e]`.
-The keeper uses the form `[lgtm 7f3a9c2e]`.
+The keeper used the form `[lgtm 7f3a9c2e]` until 2026-12-06.
 
 ### When the program assigns a prompt's identifier, and where the keeper reads it first
 
@@ -506,14 +508,51 @@ The keeper uses the form `[lgtm 7f3a9c2e]`.
 - That held for a marker on a line of its own, at the start of a typed line, and inside the `<pasted_content>` wrapper of a five-line paste.
 - The `last-prompt` record joins the lines with a space, so the keeper does not read it.
 
-### The keeper's form, proven
+### The keeper's form with the marker, proven on 2026-12-05
 
+This subsection records the keeper's form until 2026-12-06. The check `keeper_receipt` now proves the form of the next section.
 The check `keeper_receipt` typed two kinds of delivery in the keeper's form, each as one bracketed paste with a new marker.
 
 - **At idle**, the prompt hook named the marker line once. Its identifier was the identifier of the `user` record and of the turn's Stop.
 - **Two deliveries queued behind a running turn** each had a prompt hook with the running turn's identifier. Each then had a `user` record with `promptSource: "queued"` and an identifier of its own. The last Stop named the identifier of the second delivery.
 
-The check `keeper_forms` typed each message of question 17 in the keeper's new form, with the marker line first. Each reached the model as an ordinary prompt, with one prompt hook, and none ran as a command. The marker line therefore replaces the earlier first line `Message:`.
+The check `keeper_forms` typed each message of question 17 in the keeper's new form, with the marker line first. Each reached the model as an ordinary prompt, with one prompt hook, and none ran as a command. The marker line replaced the earlier first line `Message:`.
+
+## Added on 2026-12-06: a delivery without a marker, and the first characters of a text
+
+The owner decided on 2026-12-06 that the marker line goes away, and that the keeper holds the owner's keys while it delivers.
+The checks `first_characters`, `keeper_forms`, `keeper_receipt` and `restored_long_prompt` ran on the pinned program 2.1.331 on 2026-12-06, in the same network namespace as the other checks.
+
+### Which first characters the editor treats as a command or a mode
+
+The check `first_characters` pasted 18 first characters, each as one line and as a paste of four lines, and 11 forms of a text that begins with `!` or `/`.
+
+- A first character `!` switches the editor to its shell mode, also in a paste of four lines. The text ran as a shell command, and no prompt hook fired.
+- A first character `/` runs the text as a command of the program, in one line and in two lines. An unknown command after `/` fired no hook and sent no request either.
+- A first `/` in a paste of four lines, or in a line of more than 800 characters, was an ordinary prompt, because the editor draws such a paste as a placeholder.
+- A text that begins with a path, `/etc/hostname`, was an ordinary prompt.
+- A space, or a no-break space, before the `/` did not help, in one line or in two lines.
+- A space before the `!` made an ordinary prompt, in one line and in two lines. The second review's runs of 2026-12-05 showed the same for four lines and for a long line.
+- A backslash before the `/` or before the `!` made an ordinary prompt. A second `/` made an ordinary prompt too.
+- The first characters `#`, `?`, `&`, `@`, `%`, `$`, `>`, `:`, `*`, `-`, `~`, `+`, `=`, `|`, a backslash and a period were ordinary prompts, in one line and in four lines.
+- The program reported each ordinary prompt as it was pasted, with the leading space or the backslash, and the model received the same text.
+
+**The keeper's choice.** The keeper types one space before a first `!`, and one backslash before a first `/` after white space. A text that ends in `[I` or `[O` gets one trailing space to prevent the paste handler from removing that suffix as a focus report. The editor trims the added space from a short prompt before the hook.
+
+### The keeper's form, proven
+
+The check `keeper_forms` typed the 14 messages of question 17 in the new form. Each reached the model as an ordinary prompt with nothing added, with one prompt hook whose text was the typed text, and none ran as a command.
+
+The check `keeper_receipt` played the keeper: it pasted the text, waited half a second, wrote the Return, and held the owner's keys until the prompt hook named the text.
+
+- **At idle**, for a short text, a paste of four lines and a line of about 900 characters, the prompt hook named the text with nothing added, inside the wrapper for the two long ones. Its identifier was the identifier of the `user` record and of the turn's Stop.
+- **Owner's keys during the hold** were written right after the receipt. They reached the program after the delivery, in order, and stayed a draft in the box during the turn.
+- **Two deliveries queued behind a running turn** each had a prompt hook with the running turn's identifier and the delivery's text. Each then had a `user` record with `promptSource: "queued"`, an identifier of its own and the text. The last Stop named the identifier of the second delivery.
+- **A delivery queued beside a tool result** had a prompt hook with its text, a `PostToolUse` hook after the Return, and one `queued_command` record with the text. One Stop fired.
+- **A turn that began between the keeper's look and its Return**, from an owner's prompt submitted just before the paste, gave the owner's hook with the owner's text, and then the delivery's hook with the running turn's identifier. The delivery then had a queued `user` record with an identifier of its own.
+- **The hold** lasted from 0.53 to 0.69 seconds in eight deliveries, and 0.54 seconds in the middle. The prompt hook came 0.015 to 0.17 seconds after the Return.
+
+The check `restored_long_prompt` now types a text of four lines, which the editor shows as `[Pasted text #2 +3 lines]` after an early interrupt.
 
 ## Needs a real sign-in
 

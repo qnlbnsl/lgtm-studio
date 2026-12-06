@@ -65,8 +65,8 @@ func (r *Runner) admitNativeClose(l *lead, request *linkv1.CloseWhenIdle, canSta
 	live := s != nil && l.agent == request.GetAgentId() && !l.preparing && l.endReason == 0 && !l.interrupted
 	r.mu.Unlock()
 	if live {
-		// The keys stop before the command runs. The gate waits for a key that is being written, so
-		// the last key that reached the program is known from here on.
+		// New keys stop before the command runs. An active delivery keeps its admitted keys
+		// until the hook or the hold's deadline.
 		s.host.RefuseInput(true)
 	}
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
@@ -131,11 +131,12 @@ func (s *nativeSession) reserveIdleClose(ctx context.Context, limit time.Duratio
 	defer timer.Stop()
 	for {
 		s.r.mu.Lock()
-		// The keys are refused, so the last one is fixed; the time is read under the lock with the
-		// state, so a hook that the key caused is in the state once the settle time passed.
+		// New keys are refused. Wait for previously admitted keys to drain, then let their
+		// hooks and screen updates settle before reserving the close.
 		drawn := s.host.Screen()
 		reserved := s.closableLocked() && s.screenState.hook != nativeWorking &&
-			drawn.State == screen.Idle && !drawn.Overlay && time.Since(s.host.LastInput()) >= nativeInputSettle
+			drawn.State == screen.Idle && !drawn.Overlay && !s.host.InputHeld() &&
+			time.Since(s.host.LastInput()) >= nativeInputSettle
 		if reserved {
 			s.closing, s.stopping = true, true
 		}
