@@ -186,6 +186,28 @@ func TestInspectReportsTheRootsOfTheHistory(t *testing.T) {
 	}
 }
 
+// Look and every folder command compute the roots from the same local evidence: the root commits that
+// all local references and HEAD reach, whatever branch is checked out or counts as the main one
+// (review 2 of issue 2033).
+func TestEveryReaderTakesTheRootsOfAllLocalReferences(t *testing.T) {
+	f := newCheckoutFixture(t)
+	source := f.repo(t, "source", "main")
+	first := f.commit(t, source, "first")
+	f.gitCommand(t, source, "checkout", "--quiet", "--orphan", "other")
+	other := f.commit(t, source, "another first")
+	f.gitCommand(t, source, "checkout", "--quiet", "main")
+	want := []string{first, other}
+	slices.Sort(want)
+
+	facts, refusal := Inspect(t.Context(), source, f.home)
+	if refusal != folderOK || !slices.Equal(facts.GetRootCommits(), want) {
+		t.Fatalf("the inspection gave %s with roots %v, want %v", refusal, facts.GetRootCommits(), want)
+	}
+	if held := requireAccepted(t, "the folder", source, []string{other}); !slices.Equal(held, want) {
+		t.Fatalf("the opened folder holds roots %v, want %v", held, want)
+	}
+}
+
 func TestCheckTargetRefusesAMissingOrWrongTarget(t *testing.T) {
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "main")

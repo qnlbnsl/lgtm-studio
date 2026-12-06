@@ -37,7 +37,9 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 		requireReservedBranch(t, requireReservedCheckout(t, root, &first), "", false)
 	})
 
-	t.Run("uses the first commit selected by folder inspection", func(t *testing.T) {
+	// The folder's roots are those of all its local references, so a saved root of any branch
+	// matches it (review 2 of issue 2033).
+	t.Run("takes the roots of all local references", func(t *testing.T) {
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		first := f.commit(t, root, "default branch root")
@@ -48,7 +50,9 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 
 		held := requireReservedCheckout(t, root, &first)
 		requireReservedBranch(t, held, "topic", false)
-		requireReservedRefusal(t, root, &topicFirst, changed)
+		requireReservedCheckout(t, root, &topicFirst)
+		other := strings.Repeat("0", 40)
+		requireReservedRefusal(t, root, &other, changed)
 	})
 
 	t.Run("unborn branch", func(t *testing.T) {
@@ -179,6 +183,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 		first := f.commit(t, root, "original root")
 		f.gitCommand(t, root, "checkout", "--quiet", "--orphan", "other")
 		f.commit(t, root, "different root")
+		f.gitCommand(t, root, "branch", "--quiet", "-D", "main")
 		requireReservedRefusal(t, root, &first, changed)
 	})
 

@@ -308,7 +308,7 @@ type reservedCheckoutBeforeVerifyKey struct{}
 // verification resolves the Git association from the held directory again and requires the same
 // .git entry, the same Git folder and the same common folder, so that facts read from metadata
 // that the checkout no longer uses are refused. It also returns that association, and the root
-// commits of the history that the main branch reaches.
+// commits that all local references and HEAD reach.
 func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*linkv1.FolderFacts, bool, checkoutAssociation, []string) {
 	if err := unix.Faccessat(int(dir.Fd()), ".", unix.R_OK|unix.X_OK, unix.AT_EACCESS); err != nil {
 		return nil, false, checkoutAssociation{}, nil
