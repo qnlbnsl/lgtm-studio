@@ -230,7 +230,7 @@ func TestProjectMoves(t *testing.T) {
 		t.Fatalf("The owner's move after the agreement failed: %v", err)
 	}
 	if told := f.lastTold(); !strings.Contains(told, "The owner moved the project from 1 Define to 2 Design and teams.") ||
-		!strings.Contains(told, "Change approved -> Tests on?") {
+		!strings.Contains(told, "Change approved -> Screens change?") {
 		t.Errorf("The lead was told on the owner's move:\n%s", told)
 	}
 	if _, err := moveProject(lead, "plan", ""); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOVE_UNKNOWN) {
