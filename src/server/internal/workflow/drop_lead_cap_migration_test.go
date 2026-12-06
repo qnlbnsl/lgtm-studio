@@ -19,10 +19,11 @@ import (
 
 // TestMigrationDropsTheLeadCapFromStoredBodies upgrades a Workflow database at version 3 that holds
 // a sprint's and a project's kept copy of the shipped workflow with "lead_cap_points": 0, a
-// repository's override with leadCapPoints, and a copy that is not JSON. Migration 4 removes the key
-// from every body (the owner's decision of 2026-12-06, issue 1635): the sprint and the project keep
-// the rewritten copy under its new SHA-256 and workflow.Kept loads it, the override parses, and the
-// copy that is not JSON stays as it was.
+// repository's override with leadCapPoints, a copy and an override that were valid at exactly the
+// limit of a body, and a copy that is not JSON. Migration 4 removes the key from every body (the
+// owner's decision of 2026-12-06, issue 1635): the sprint and the project keep the rewritten copy
+// under its new SHA-256 and workflow.Kept loads it, the bodies at the limit are rewritten within it,
+// the overrides parse, and the copy that is not JSON stays as it was.
 func TestMigrationDropsTheLeadCapFromStoredBodies(t *testing.T) {
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "workflow_drop_cap"), store.ConnectionPolicy{})
 	if err != nil {
@@ -54,11 +55,16 @@ CREATE TABLE project_stages (project_id text PRIMARY KEY, workflow_sha256 bytea 
 	notJSONSum := sha256.Sum256(notJSON)
 	exec("The old copies could not be stored", "INSERT INTO workflow_copies (sha256, body) VALUES ($1, $2), ($3, $4)",
 		oldSum[:], old, notJSONSum[:], notJSON)
-	exec("The sprints could not be stored", "INSERT INTO sprints VALUES ('s1', $1), ('s2', $2)", oldSum[:], notJSONSum[:])
+	full := atTheLimit(t, "lead_cap_points")
+	fullSum := sha256.Sum256(full)
+	exec("The copy at the limit could not be stored", "INSERT INTO workflow_copies (sha256, body) VALUES ($1, $2)", fullSum[:], full)
+	exec("The sprints could not be stored", "INSERT INTO sprints VALUES ('s1', $1), ('s2', $2), ('s3', $3)",
+		oldSum[:], notJSONSum[:], fullSum[:])
 	exec("The project's stage could not be stored", "INSERT INTO project_stages VALUES ('p1', $1)", oldSum[:])
 	exec("The override could not be stored", `
 INSERT INTO workflow_overrides (scope, repository_id, version, body, saved_at, save_id)
-VALUES ('repository', 'r1', 1, $1, now(), 'save-1')`, withKey("leadCapPoints", 12))
+VALUES ('repository', 'r1', 1, $1, now(), 'save-1'), ('repository', 'r2', 1, $2, now(), 'save-2')`,
+		withKey("leadCapPoints", 12), atTheLimit(t, "leadCapPoints"))
 	read := func(run func(context.Context, *store.ReadTx) error) {
 		t.Helper()
 		if err := db.Read(t.Context(), run); err != nil {
@@ -75,7 +81,7 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1')`, withKey("leadCapPoints", 1
 	if err := db.Migrate(t.Context(), workflow.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
-	var sprintSum, otherSum, stageSum, override, kept []byte
+	var sprintSum, otherSum, stageSum, fullAfter, override, fullOverride, kept []byte
 	read(func(ctx context.Context, tx *store.ReadTx) error {
 		if err := tx.QueryRow(ctx, "SELECT workflow_sha256 FROM sprints WHERE id = 's1'").Scan(&sprintSum); err != nil {
 			return err
@@ -91,6 +97,15 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1')`, withKey("leadCapPoints", 1
 		}
 		if err := tx.QueryRow(ctx, "SELECT body FROM workflow_overrides WHERE repository_id = 'r1'").Scan(&override); err != nil {
 			return err
+		}
+		if err := tx.QueryRow(ctx, "SELECT body FROM workflow_overrides WHERE repository_id = 'r2'").Scan(&fullOverride); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, "SELECT workflow_sha256 FROM sprints WHERE id = 's3'").Scan(&fullAfter); err != nil {
+			return err
+		}
+		if _, err := workflow.Kept(ctx, tx, fullAfter); err != nil || bytes.Equal(fullAfter, fullSum[:]) {
+			t.Errorf("The sprint's copy at the limit was not rewritten into one that loads: %v", err)
 		}
 		loaded, err := workflow.Kept(ctx, tx, sprintSum)
 		if err != nil {
@@ -111,6 +126,9 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1')`, withKey("leadCapPoints", 1
 	}
 	if _, err := workflow.Parse(override); err != nil {
 		t.Errorf("The rewritten override does not parse: %v", err)
+	}
+	if _, err := workflow.Parse(fullOverride); err != nil {
+		t.Errorf("The rewritten override at the limit does not parse: %v", err)
 	}
 }
 
@@ -151,6 +169,43 @@ func withSetting(t *testing.T, w *webv1.Workflow, key string, value int) []byte 
 	file["settings"].(map[string]any)[key] = value
 	if body, err = json.MarshalIndent(file, "", "  "); err != nil {
 		t.Fatal(err)
+	}
+	return body
+}
+
+// atTheLimit returns a workflow file of exactly workflow.MaxFileBytes in compact JSON that was valid
+// while the setting key existed: the shipped workflow with the setting, and the steps of its phases
+// filled up within the limit of a phase's steps.
+func atTheLimit(t *testing.T, key string) []byte {
+	t.Helper()
+	w := named("At the limit")
+	encode := func() []byte {
+		body, err := workflow.Marshal(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var file map[string]any
+		if err := json.Unmarshal(body, &file); err != nil {
+			t.Fatal(err)
+		}
+		file["settings"].(map[string]any)[key] = 0
+		var out bytes.Buffer
+		encoder := json.NewEncoder(&out)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(file); err != nil {
+			t.Fatal(err)
+		}
+		return bytes.TrimSuffix(out.Bytes(), []byte("\n"))
+	}
+	missing := workflow.MaxFileBytes - len(encode())
+	for _, phase := range w.GetPhases() {
+		room := min(workflow.MaxStepsBytes-len(phase.GetSteps()), missing)
+		phase.Steps += strings.Repeat("x", room)
+		missing -= room
+	}
+	body := encode()
+	if missing != 0 || len(body) != workflow.MaxFileBytes {
+		t.Fatalf("The file at the limit has %d bytes, want %d.", len(body), workflow.MaxFileBytes)
 	}
 	return body
 }
