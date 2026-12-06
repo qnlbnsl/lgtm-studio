@@ -54,6 +54,28 @@ func TestSteerJoinsRunningTurn(t *testing.T) {
 	f.requireAgent(t, lead, "idle", 0)
 }
 
+// TestSteerIdlePromptBeganOnItsReceipt checks Delivery receipt rule 5 for a message that the server
+// sends to an idle lead as the Prompt of its own turn, with no waiting row. It reads as sent until
+// the machine reports that it began its turn, and then as begun. A late report that names a steered
+// message changes nothing, and neither report changes the running turn.
+func TestSteerIdlePromptBeganOnItsReceipt(t *testing.T) {
+	f := newSteerFixture(t)
+	lead := f.idleLead(t, f.connected)
+	f.send(t, lead, "Start the work.", 2, 2)
+	f.requireMessage(t, lead, 2, 2, "owner", "sent")
+	f.requireWaiting(t, lead)
+
+	f.delivered(t, lead, 2, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
+	f.requireMessage(t, lead, 2, 2, "owner", "began_turn")
+	f.requireAgent(t, lead, "working", 2)
+
+	f.send(t, lead, "Also update the notes.", 2, 3)
+	f.delivered(t, lead, 3, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED)
+	f.delivered(t, lead, 3, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
+	f.requireMessage(t, lead, 3, 2, "owner", "steered")
+	f.requireAgent(t, lead, "working", 2)
+}
+
 // TestSteerWaitingMessagesBeginTurns checks that messages left when a turn ends, also a cancelled
 // one, begin the next turns in the order of their items, and that the lead is never idle meanwhile.
 func TestSteerWaitingMessagesBeginTurns(t *testing.T) {

@@ -167,3 +167,24 @@ func TestNativeReceiptTwoQueuedDeliveries(t *testing.T) {
 		}
 	}
 }
+
+// TestNativeReceiptDirectPromptBeganItsTurn checks Delivery receipt rule 5 for a Prompt that the
+// server sent to an idle agent with no dispatch order, so that no waiting row expects a report. The
+// prompt hook that names the delivery's marker is its receipt, and the keeper reports once that the
+// delivery began its turn. The owner's prompt hook with the same text before it reports nothing.
+func TestNativeReceiptDirectPromptBeganItsTurn(t *testing.T) {
+	f := newTranscriptReviewFixture(t)
+	s := f.nativeSession
+	f.l.startAbort = make(chan struct{})
+	keeper := &nativeTurn{t: newRunnerTurn(7), text: "Read the notes.", typing: true}
+	s.turn = keeper
+	keeperReturned(keeper)
+	if began := beganItems(f); len(began) != 0 {
+		t.Fatalf("The keeper reported %v before any prompt hook.", began)
+	}
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper)+`,"prompt_id":"p7"`)
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper)+`,"prompt_id":"p7"`)
+	if began := beganItems(f); !keeper.submitted || len(began) != 1 || began[7] != 1 {
+		t.Fatalf("The receipt of the direct prompt reported %v (submitted %t), want item 7 as begun once.", began, keeper.submitted)
+	}
+}

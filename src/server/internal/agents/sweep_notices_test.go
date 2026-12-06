@@ -54,11 +54,26 @@ SELECT count(*) FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND 
 	if notices() != 1 {
 		t.Fatalf("The stalled worker gave its lead %d notices, want 1.", notices())
 	}
-	if !storetest.Scalar[bool](t, f.observer, `
-SELECT EXISTS (SELECT FROM thread_items i JOIN agents a ON a.id = i.agent_id
+	noticeItem := storetest.Scalar[int64](t, f.observer, `
+SELECT coalesce((SELECT i.number FROM thread_items i JOIN agents a ON a.id = i.agent_id
     WHERE i.agent_id = $1 AND i.origin = 'notice' AND i.text = 'notice: stalled'
-        AND i.turn = i.number AND i.delivery = 'began_turn' AND a.active_turn = i.number AND a.state = 'working')`, lead.agent) {
+        AND i.turn = i.number AND a.active_turn = i.number AND a.state = 'working'), 0)`, lead.agent)
+	if noticeItem == 0 {
 		t.Fatal("The notice to the idle lead did not begin a turn of its own.")
+	}
+	// The notice reads as begun only on the machine's receipt (Delivery receipt, rule 5).
+	noticeDelivery := func() string {
+		return storetest.Scalar[string](t, f.observer, "SELECT coalesce(delivery, 'sent') FROM thread_items WHERE agent_id = $1 AND number = $2", lead.agent, noticeItem)
+	}
+	if got := noticeDelivery(); got != "sent" {
+		t.Fatalf("The notice reads %q before the lead's machine received it, want sent.", got)
+	}
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyMessageDelivered(ctx, tx, lead.machine, &linkv1.MessageDelivered{AgentId: lead.agent, StartId: lead.start,
+			RunId: lead.run, Item: uint64(noticeItem), Outcome: linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN})
+	})
+	if got := noticeDelivery(); got != "began_turn" {
+		t.Fatalf("The notice reads %q after its receipt, want began_turn.", got)
 	}
 	if err := f.service.Sweep(t.Context(), now.Add(3*workerStallAfter)); err != nil {
 		t.Fatal(err)

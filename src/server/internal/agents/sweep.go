@@ -312,14 +312,8 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 	if err := markMessageItem(ctx, tx, notice.LeadID, delivered.Item, nil, notice.PostID); err != nil {
 		return false, err
 	}
-	// A notice to an idle lead began a turn of its own, which the server knows at once.
-	if delivered.Turn == delivered.Item {
-		if _, err := tx.Exec(ctx, `
-UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number = $2`,
-			notice.LeadID, int64(delivered.Item)); err != nil {
-			return false, err
-		}
-	}
+	// A notice to an idle lead begins a turn of its own. It reads as begun once the machine's receipt
+	// says that the lead took it (markBeganTurn).
 	return true, nil
 }
 

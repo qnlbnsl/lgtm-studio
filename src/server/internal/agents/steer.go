@@ -266,6 +266,12 @@ func (s *Service) ApplyMessageDelivered(ctx context.Context, tx *store.Tx, machi
 		// keeps its answer and its end (finding 2 of the review of x8).
 		turn, found, err = settleSteeredPrompt(ctx, tx, report.AgentId, report.StartId, item, lead.activeTurn)
 	}
+	if err == nil && !found && delivery == "began_turn" {
+		// A Prompt to an idle agent has no waiting row. The machine's report of the delivery that
+		// began its turn is the receipt: the ACP runner's written prompt, or the program's prompt
+		// hook that names the keeper's marker (Delivery receipt, rule 5).
+		return markBeganTurn(ctx, tx, report.AgentId, item)
+	}
 	if err != nil || !found {
 		return err
 	}
@@ -412,6 +418,31 @@ RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
 		return 0, false, err
 	}
 	return turn, true, recordThreadItemChange(ctx, tx, agentID, item, revision)
+}
+
+// markBeganTurn records that a message which the server sent as the Prompt of its own turn began
+// that turn. It changes only a message that still reads as sent, so a later report never turns a
+// steered or undelivered message into a begun one.
+func markBeganTurn(ctx context.Context, tx *store.Tx, agentID string, item int64) error {
+	var revision int64
+	err := tx.QueryRow(ctx, `
+WITH next AS (
+    UPDATE agents SET thread_revision = thread_revision + 1
+    WHERE id = $1 AND EXISTS (
+        SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND turn = number
+            AND coalesce(delivery, 'sent') = 'sent')
+    RETURNING thread_revision
+)
+UPDATE thread_items SET delivery = 'began_turn', revision = next.thread_revision
+FROM next WHERE agent_id = $1 AND number = $2
+RETURNING revision`, agentID, item).Scan(&revision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return recordThreadItemChange(ctx, tx, agentID, item, revision)
 }
 
 // settleSteeredPrompt settles a message whose prompt the server sent to an interactive agent and

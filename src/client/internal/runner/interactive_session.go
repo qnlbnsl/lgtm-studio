@@ -374,22 +374,26 @@ type nativeUse struct {
 	outcome linkv1.MessageDeliveryOutcome
 }
 
-// useLocked marks a delivery of the keeper as used, and returns its report when the server waits for
-// one: the server sent it with a dispatch order, or holds it as a message that waits because a turn
-// of the owner ran first. The delivery that opens the program's turn began that turn. Any other
-// delivery was steered into the turn that runs, which keeps its answer and its end. Runner.mu is
-// held.
+// useLocked marks a delivery of the keeper as used, and returns its report. The delivery that opens
+// the program's turn began that turn, and the keeper reports it on its receipt, also for a Prompt
+// that has no waiting row at the server (Delivery receipt, rule 5). Any other delivery was steered
+// into the turn that runs, which keeps its answer and its end; the keeper reports it only when the
+// server waits for that report: the server sent it with a dispatch order, or holds it as a message
+// that waits because a turn of the owner ran first. Runner.mu is held.
 func (s *nativeSession) useLocked(t *nativeTurn) *nativeUse {
 	if t.owned() || t.used {
 		return nil
 	}
 	t.used = true
-	if !t.dispatched && !t.displaced || t.began || t.steered {
+	if t.began || t.steered {
 		return nil
 	}
 	if s.turn == t {
 		t.began = true
 		return &nativeUse{turn: t, outcome: linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN}
+	}
+	if !t.dispatched && !t.displaced {
+		return nil
 	}
 	t.steered = true
 	return &nativeUse{turn: t, outcome: linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_STEERED}
@@ -1066,8 +1070,8 @@ func (s *nativeSession) holds(t *runnerTurn) bool {
 	return false
 }
 
-// deliverNative types an admitted prompt. A prompt with a dispatch order reports that it began its
-// turn on its receipt (observe, acceptPrompt).
+// deliverNative types an admitted prompt. A prompt that opens the program's turn reports that it
+// began its turn on its receipt (observe, acceptPrompt, useLocked).
 func (r *Runner) deliverNative(ctx context.Context, l *lead, s *nativeSession, typed *nativeTurn, dispatchOrder uint64, canStart func() bool) (linkv1.CommandOutcome, error) {
 	release := func() {
 		r.mu.Lock()

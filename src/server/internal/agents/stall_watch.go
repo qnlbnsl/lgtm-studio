@@ -595,7 +595,7 @@ ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
 				return err
 			}
 		} else {
-			delivered, err := s.deliverProbe(ctx, tx, machine.ID, agent.ID,
+			_, err := s.deliverProbe(ctx, tx, machine.ID, agent.ID,
 				MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, usageTryMessage)
 			if noticeWaits(err) {
 				continue
@@ -603,12 +603,8 @@ ORDER BY a.id`, machine.ID, checkedAt, rules.usageWait.Microseconds())
 			if err != nil {
 				return err
 			}
-			if delivered.Turn == delivered.Item {
-				if _, err := tx.Exec(ctx, `
-UPDATE thread_items SET delivery = 'began_turn' WHERE agent_id = $1 AND number = $2`, agent.ID, int64(delivered.Item)); err != nil {
-					return err
-				}
-			}
+			// A try that begins a turn reads as begun once the machine's receipt says that the agent
+			// took it (markBeganTurn).
 			agent.Tries++
 		}
 		if _, err := tx.Exec(ctx, `
