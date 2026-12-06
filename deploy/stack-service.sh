@@ -377,6 +377,12 @@ take_backup() {
     printf 'backed up the stack %s to %s\n' "$name" "$target"
 }
 
+# local_binding prints a published binding as this computer reaches it: a port published on every
+# address (LGTM_WEB_ADDRESS=0.0.0.0) answers on 127.0.0.1, which the installer and up.sh use too.
+local_binding() {
+    printf '%s' "${1/#0.0.0.0:/127.0.0.1:}"
+}
+
 # The client installer finds this stack through the same project name.
 client_installer() {
     env -u COMPOSE_FILE COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
@@ -398,7 +404,7 @@ update_client() {
     client_state=$(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$client_unit" | tail -n 1)
     joined=$(jq -r 'select(type == "object") | .address // empty' "$client_state/identity.json" 2>/dev/null) ||
         joined=''
-    address=http://$(stack_compose port web 8080 2>/dev/null) || address=''
+    address=$(stack_compose port web 8080 2>/dev/null) && address=http://$(local_binding "$address") || address=''
     if [[ -z $joined || ${joined%/} != "$address" ]]; then
         printf 'the client of this computer has not joined %s at %s; the update left the client out\n' \
             "$name" "${address:-its address}"
