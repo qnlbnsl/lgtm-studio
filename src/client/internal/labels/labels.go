@@ -129,14 +129,35 @@ func (s *Store) ApplyCommand(ctx context.Context, cmd *linkv1.FileLabels) error 
 	return s.apply(ctx, cmd.GetCheckoutPath(), roots, cmd)
 }
 
+// rebinds says whether an accepted observation of roots may become the record's binding. A saved
+// binding is never replaced by a history that shares no root with it, also when the same revision
+// is sent again after a reconnect with an empty target: that observation is refused. A record
+// without roots is bound by the label's own application, a revision that the store did not hold,
+// or by an observation that matches roots the server knows (review of the scratch sweep, issue
+// 2033). An observation without roots binds nothing and keeps the saved binding.
+func rebinds(saved, observed, serverRoots []string, ownApplication bool) (bool, error) {
+	switch {
+	case len(observed) == 0:
+		return false, nil
+	case len(saved) > 0:
+		for _, root := range observed {
+			if slices.Contains(saved, root) {
+				return true, nil
+			}
+		}
+		return false, folders.ErrOtherRepository
+	}
+	return ownApplication || len(serverRoots) > 0, nil
+}
+
 // apply keeps the labels of cmd for the main checkout at checkout, and writes the scratch paths into
 // info/exclude of the repository. An older revision than the stored one keeps its paths. Done means
 // that the revision is stored and info/exclude is written.
 //
-// The record's roots are the roots observed in the accepted folder, written under the store's lock.
-// An observation without roots, of a folder without a commit or of a shallow history, keeps the
-// roots of the same checkout and leaves a record of another checkout unbound, so that the sweep
-// moves and deletes nothing until an accepted observation binds it.
+// The record's roots are the roots observed in the accepted folder, written under the store's lock
+// under the rule of rebinds. A refused observation changes nothing: the record, info/exclude and the
+// archive stay as they are, and the sweep moves and deletes nothing until an accepted observation
+// binds the record.
 func (s *Store) apply(ctx context.Context, checkout string, roots []string, cmd *linkv1.FileLabels) error {
 	entries, err := validCommand(cmd)
 	if err != nil {
@@ -160,7 +181,12 @@ func (s *Store) apply(ctx context.Context, checkout string, roots []string, cmd 
 	if err != nil {
 		return err
 	}
-	if len(roots) > 0 || resolved != record.Checkout || git != record.GitFolder {
+	own := !found || cmd.GetRevision() > stored.Revision
+	bind, err := rebinds(record.Roots, roots, cmd.GetFolderTarget().GetRootCommits(), own)
+	if err != nil {
+		return err
+	}
+	if bind {
 		record.Roots = slices.Clone(roots)
 	}
 	record.Checkout, record.GitFolder = resolved, git

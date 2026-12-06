@@ -2,12 +2,15 @@ package labels_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -173,5 +176,97 @@ func TestRestoreRefusesAReplacedCheckout(t *testing.T) {
 	}
 	if !exists(filepath.Join(labels.ArchiveFolder(state, folderID), "notes", "a.txt")) {
 		t.Fatal("the refused restore lost the archived file")
+	}
+}
+
+// emptyTarget names the attached folder while the server knows no roots for it.
+func emptyTarget() *linkv1.FolderTarget {
+	return &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FolderId: folderID}
+}
+
+// TestAReplayedLabelNeverRebindsToAnotherHistory is the reconnect scenario of the narrow look at the
+// scratch sweep (issue 2033). The first commit of an attached folder is made while the server knows
+// no roots, a Scratch label binds the record to the roots observed there, and a file is archived.
+// Another repository then takes the path, and the client reconnects, so the same revision arrives
+// again with an empty target. The replay is refused, the binding stays, and neither the archived file
+// nor the other repository's file is moved or deleted. A restore with the empty target is refused.
+func TestAReplayedLabelNeverRebindsToAnotherHistory(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	main, _ := repository(t)
+	state := t.TempDir()
+	store := labels.Open(state)
+	label := func() *linkv1.FileLabels {
+		cmd := command(1, scratch("notes"))
+		cmd.CheckoutPath, cmd.FolderTarget = main, emptyTarget()
+		return cmd
+	}
+	if err := store.ApplyCommand(ctx, label()); err != nil {
+		t.Fatal(err)
+	}
+	bound, _, _ := store.Record(folderID)
+	if len(bound.Roots) == 0 {
+		t.Fatal("the label's own application did not bind the record")
+	}
+	draft := filepath.Join(main, "notes", "draft.txt")
+	writeFile(t, draft, "the original\n")
+	age(t, draft, now, 9)
+	if err := store.Sweep(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	archived := filepath.Join(labels.ArchiveFolder(state, folderID), "notes", "draft.txt")
+	if !exists(archived) {
+		t.Fatal("the bound sweep did not archive the old file")
+	}
+
+	if err := os.Rename(main, main+"-aside"); err != nil {
+		t.Fatal(err)
+	}
+	only := replaceWithAnotherRepository(t, main, "notes/kept.txt", now)
+	if err := store.ApplyCommand(ctx, label()); !errors.Is(err, folders.ErrOtherRepository) {
+		t.Fatalf("the replayed label for another history gave %v, want ErrOtherRepository", err)
+	}
+	if record, _, _ := store.Record(folderID); !slices.Equal(record.Roots, bound.Roots) {
+		t.Fatalf("the replay rebound the record to %v, want %v", record.Roots, bound.Roots)
+	}
+	sweepTwice(ctx, t, store, now)
+	if !exists(only) || !exists(archived) {
+		t.Fatalf("the sweep after the replay moved the other repository's file (%v) or expired the archive (%v)",
+			!exists(only), !exists(archived))
+	}
+	if err := store.RestoreArchived(ctx, main, "notes/draft.txt", emptyTarget()); !isKind(err, linkv1.CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED) {
+		t.Fatalf("a restore into the other repository gave %v, want FOLDER_CHANGED", err)
+	}
+}
+
+// TestAReplayedLabelDoesNotBindAnUnboundRecord: a label applied before the folder had a commit keeps
+// an unbound record, and the same revision sent again after a reconnect, with the server still
+// knowing no roots, does not bind it to whatever the path holds now.
+func TestAReplayedLabelDoesNotBindAnUnboundRecord(t *testing.T) {
+	ctx := context.Background()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := filepath.Join(base, "repo")
+	if err := os.MkdirAll(main, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, main, "init", "-q", "-b", "main")
+	store := labels.Open(t.TempDir())
+	label := func() *linkv1.FileLabels {
+		cmd := command(1, scratch("notes"))
+		cmd.CheckoutPath, cmd.FolderTarget = main, emptyTarget()
+		return cmd
+	}
+	if err := store.ApplyCommand(ctx, label()); err != nil {
+		t.Fatal(err)
+	}
+	replaceWithAnotherRepository(t, main, "notes/kept.txt", time.Now())
+	if err := store.ApplyCommand(ctx, label()); err != nil {
+		t.Fatalf("the replay gave %v", err)
+	}
+	if record, _, _ := store.Record(folderID); len(record.Roots) != 0 {
+		t.Fatalf("the replay bound an unbound record to %v", record.Roots)
 	}
 }
