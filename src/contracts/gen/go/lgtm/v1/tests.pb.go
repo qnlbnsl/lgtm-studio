@@ -24,6 +24,54 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// TestRunFailure is the fixed reason of an errored run.
+type TestRunFailure int32
+
+const (
+	TestRunFailure_TEST_RUN_FAILURE_UNSPECIFIED TestRunFailure = 0
+	// The folder of the source is not the folder that was attached (issue 1718).
+	TestRunFailure_TEST_RUN_FAILURE_FOLDER_CHANGED TestRunFailure = 1
+)
+
+// Enum value maps for TestRunFailure.
+var (
+	TestRunFailure_name = map[int32]string{
+		0: "TEST_RUN_FAILURE_UNSPECIFIED",
+		1: "TEST_RUN_FAILURE_FOLDER_CHANGED",
+	}
+	TestRunFailure_value = map[string]int32{
+		"TEST_RUN_FAILURE_UNSPECIFIED":    0,
+		"TEST_RUN_FAILURE_FOLDER_CHANGED": 1,
+	}
+)
+
+func (x TestRunFailure) Enum() *TestRunFailure {
+	p := new(TestRunFailure)
+	*p = x
+	return p
+}
+
+func (x TestRunFailure) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TestRunFailure) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_tests_proto_enumTypes[0].Descriptor()
+}
+
+func (TestRunFailure) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_tests_proto_enumTypes[0]
+}
+
+func (x TestRunFailure) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TestRunFailure.Descriptor instead.
+func (TestRunFailure) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{0}
+}
+
 // TestScope is which tests a run runs. It mirrors the link's values.
 type TestScope int32
 
@@ -60,11 +108,11 @@ func (x TestScope) String() string {
 }
 
 func (TestScope) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_tests_proto_enumTypes[0].Descriptor()
+	return file_lgtm_v1_tests_proto_enumTypes[1].Descriptor()
 }
 
 func (TestScope) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_tests_proto_enumTypes[0]
+	return &file_lgtm_v1_tests_proto_enumTypes[1]
 }
 
 func (x TestScope) Number() protoreflect.EnumNumber {
@@ -73,7 +121,7 @@ func (x TestScope) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TestScope.Descriptor instead.
 func (TestScope) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{0}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{1}
 }
 
 // TestRunState is the state of a run.
@@ -136,11 +184,11 @@ func (x TestRunState) String() string {
 }
 
 func (TestRunState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_tests_proto_enumTypes[1].Descriptor()
+	return file_lgtm_v1_tests_proto_enumTypes[2].Descriptor()
 }
 
 func (TestRunState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_tests_proto_enumTypes[1]
+	return &file_lgtm_v1_tests_proto_enumTypes[2]
 }
 
 func (x TestRunState) Number() protoreflect.EnumNumber {
@@ -149,7 +197,7 @@ func (x TestRunState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TestRunState.Descriptor instead.
 func (TestRunState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{2}
 }
 
 // TestLegState is the state of a leg.
@@ -220,11 +268,11 @@ func (x TestLegState) String() string {
 }
 
 func (TestLegState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_tests_proto_enumTypes[2].Descriptor()
+	return file_lgtm_v1_tests_proto_enumTypes[3].Descriptor()
 }
 
 func (TestLegState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_tests_proto_enumTypes[2]
+	return &file_lgtm_v1_tests_proto_enumTypes[3]
 }
 
 func (x TestLegState) Number() protoreflect.EnumNumber {
@@ -233,7 +281,7 @@ func (x TestLegState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TestLegState.Descriptor instead.
 func (TestLegState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{3}
 }
 
 // TestNeedKind is the kind of a need of a leg.
@@ -288,11 +336,11 @@ func (x TestNeedKind) String() string {
 }
 
 func (TestNeedKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_tests_proto_enumTypes[3].Descriptor()
+	return file_lgtm_v1_tests_proto_enumTypes[4].Descriptor()
 }
 
 func (TestNeedKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_tests_proto_enumTypes[3]
+	return &file_lgtm_v1_tests_proto_enumTypes[4]
 }
 
 func (x TestNeedKind) Number() protoreflect.EnumNumber {
@@ -301,7 +349,7 @@ func (x TestNeedKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TestNeedKind.Descriptor instead.
 func (TestNeedKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{4}
 }
 
 // TestPartState is the state of a part.
@@ -356,11 +404,11 @@ func (x TestPartState) String() string {
 }
 
 func (TestPartState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_tests_proto_enumTypes[4].Descriptor()
+	return file_lgtm_v1_tests_proto_enumTypes[5].Descriptor()
 }
 
 func (TestPartState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_tests_proto_enumTypes[4]
+	return &file_lgtm_v1_tests_proto_enumTypes[5]
 }
 
 func (x TestPartState) Number() protoreflect.EnumNumber {
@@ -369,7 +417,7 @@ func (x TestPartState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TestPartState.Descriptor instead.
 func (TestPartState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{5}
 }
 
 // TestResultOutcome is how one item ended. It mirrors the link's TestItemOutcome.
@@ -428,11 +476,11 @@ func (x TestResultOutcome) String() string {
 }
 
 func (TestResultOutcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_tests_proto_enumTypes[5].Descriptor()
+	return file_lgtm_v1_tests_proto_enumTypes[6].Descriptor()
 }
 
 func (TestResultOutcome) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_tests_proto_enumTypes[5]
+	return &file_lgtm_v1_tests_proto_enumTypes[6]
 }
 
 func (x TestResultOutcome) Number() protoreflect.EnumNumber {
@@ -441,7 +489,7 @@ func (x TestResultOutcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TestResultOutcome.Descriptor instead.
 func (TestResultOutcome) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{6}
 }
 
 // TestDefinitionSource is where a test definition came from.
@@ -480,11 +528,11 @@ func (x TestDefinitionSource) String() string {
 }
 
 func (TestDefinitionSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_tests_proto_enumTypes[6].Descriptor()
+	return file_lgtm_v1_tests_proto_enumTypes[7].Descriptor()
 }
 
 func (TestDefinitionSource) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_tests_proto_enumTypes[6]
+	return &file_lgtm_v1_tests_proto_enumTypes[7]
 }
 
 func (x TestDefinitionSource) Number() protoreflect.EnumNumber {
@@ -493,7 +541,7 @@ func (x TestDefinitionSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TestDefinitionSource.Descriptor instead.
 func (TestDefinitionSource) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{7}
 }
 
 // WatchTestRunsRequest names a repository and, optionally, a project.
@@ -751,8 +799,10 @@ type TestRun struct {
 	DefinitionSha256 string `protobuf:"bytes,18,opt,name=definition_sha256,json=definitionSha256,proto3" json:"definition_sha256,omitempty"`
 	// True when the run's definition differs from the repository's approved one.
 	DefinitionDiffers bool `protobuf:"varint,19,opt,name=definition_differs,json=definitionDiffers,proto3" json:"definition_differs,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Why an errored run errored, when a fixed reason is known.
+	Failure       TestRunFailure `protobuf:"varint,20,opt,name=failure,proto3,enum=lgtm.v1.TestRunFailure" json:"failure,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TestRun) Reset() {
@@ -916,6 +966,13 @@ func (x *TestRun) GetDefinitionDiffers() bool {
 		return x.DefinitionDiffers
 	}
 	return false
+}
+
+func (x *TestRun) GetFailure() TestRunFailure {
+	if x != nil {
+		return x.Failure
+	}
+	return TestRunFailure_TEST_RUN_FAILURE_UNSPECIFIED
 }
 
 // TestLeg is one suite of a run on one operating system.
@@ -2774,7 +2831,7 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\vTestRunList\x12$\n" +
-	"\x04runs\x18\x01 \x03(\v2\x10.lgtm.v1.TestRunR\x04runs\"\x85\x06\n" +
+	"\x04runs\x18\x01 \x03(\v2\x10.lgtm.v1.TestRunR\x04runs\"\xb8\x06\n" +
 	"\aTestRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\"\n" +
@@ -2799,7 +2856,8 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\x11wall_milliseconds\x18\x10 \x01(\x04R\x10wallMilliseconds\x12$\n" +
 	"\x04legs\x18\x11 \x03(\v2\x10.lgtm.v1.TestLegR\x04legs\x12+\n" +
 	"\x11definition_sha256\x18\x12 \x01(\tR\x10definitionSha256\x12-\n" +
-	"\x12definition_differs\x18\x13 \x01(\bR\x11definitionDiffersB\r\n" +
+	"\x12definition_differs\x18\x13 \x01(\bR\x11definitionDiffers\x121\n" +
+	"\afailure\x18\x14 \x01(\x0e2\x17.lgtm.v1.TestRunFailureR\afailureB\r\n" +
 	"\v_project_idB\v\n" +
 	"\t_agent_idB\t\n" +
 	"\a_commit\"\xfa\x02\n" +
@@ -2938,7 +2996,10 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"finishedAt\x12+\n" +
 	"\x11test_milliseconds\x18\x03 \x01(\x04R\x10testMilliseconds\x12+\n" +
 	"\x11wall_milliseconds\x18\x04 \x01(\x04R\x10wallMilliseconds\x12+\n" +
-	"\x05state\x18\x05 \x01(\x0e2\x15.lgtm.v1.TestLegStateR\x05state*S\n" +
+	"\x05state\x18\x05 \x01(\x0e2\x15.lgtm.v1.TestLegStateR\x05state*W\n" +
+	"\x0eTestRunFailure\x12 \n" +
+	"\x1cTEST_RUN_FAILURE_UNSPECIFIED\x10\x00\x12#\n" +
+	"\x1fTEST_RUN_FAILURE_FOLDER_CHANGED\x10\x01*S\n" +
 	"\tTestScope\x12\x1a\n" +
 	"\x16TEST_SCOPE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12TEST_SCOPE_CHANGED\x10\x01\x12\x12\n" +
@@ -3020,113 +3081,115 @@ func file_lgtm_v1_tests_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_tests_proto_rawDescData
 }
 
-var file_lgtm_v1_tests_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_lgtm_v1_tests_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
 var file_lgtm_v1_tests_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_lgtm_v1_tests_proto_goTypes = []any{
-	(TestScope)(0),                     // 0: lgtm.v1.TestScope
-	(TestRunState)(0),                  // 1: lgtm.v1.TestRunState
-	(TestLegState)(0),                  // 2: lgtm.v1.TestLegState
-	(TestNeedKind)(0),                  // 3: lgtm.v1.TestNeedKind
-	(TestPartState)(0),                 // 4: lgtm.v1.TestPartState
-	(TestResultOutcome)(0),             // 5: lgtm.v1.TestResultOutcome
-	(TestDefinitionSource)(0),          // 6: lgtm.v1.TestDefinitionSource
-	(*WatchTestRunsRequest)(nil),       // 7: lgtm.v1.WatchTestRunsRequest
-	(*WatchTestRunsResponse)(nil),      // 8: lgtm.v1.WatchTestRunsResponse
-	(*TestRunList)(nil),                // 9: lgtm.v1.TestRunList
-	(*TestRun)(nil),                    // 10: lgtm.v1.TestRun
-	(*TestLeg)(nil),                    // 11: lgtm.v1.TestLeg
-	(*TestNeed)(nil),                   // 12: lgtm.v1.TestNeed
-	(*TestPart)(nil),                   // 13: lgtm.v1.TestPart
-	(*GetTestRunRequest)(nil),          // 14: lgtm.v1.GetTestRunRequest
-	(*GetTestRunResponse)(nil),         // 15: lgtm.v1.GetTestRunResponse
-	(*TestResult)(nil),                 // 16: lgtm.v1.TestResult
-	(*ListTestResultsRequest)(nil),     // 17: lgtm.v1.ListTestResultsRequest
-	(*ListTestResultsResponse)(nil),    // 18: lgtm.v1.ListTestResultsResponse
-	(*WatchTestBellRequest)(nil),       // 19: lgtm.v1.WatchTestBellRequest
-	(*WatchTestBellResponse)(nil),      // 20: lgtm.v1.WatchTestBellResponse
-	(*TestBellEntryList)(nil),          // 21: lgtm.v1.TestBellEntryList
-	(*TestBellEntry)(nil),              // 22: lgtm.v1.TestBellEntry
-	(*StartTestRunRequest)(nil),        // 23: lgtm.v1.StartTestRunRequest
-	(*StartTestRunResponse)(nil),       // 24: lgtm.v1.StartTestRunResponse
-	(*StopTestRunRequest)(nil),         // 25: lgtm.v1.StopTestRunRequest
-	(*StopTestRunResponse)(nil),        // 26: lgtm.v1.StopTestRunResponse
-	(*GetTestSettingsRequest)(nil),     // 27: lgtm.v1.GetTestSettingsRequest
-	(*GetTestSettingsResponse)(nil),    // 28: lgtm.v1.GetTestSettingsResponse
-	(*TestProposal)(nil),               // 29: lgtm.v1.TestProposal
-	(*TestBudget)(nil),                 // 30: lgtm.v1.TestBudget
-	(*TestBudgetItem)(nil),             // 31: lgtm.v1.TestBudgetItem
-	(*DecideTestProposalRequest)(nil),  // 32: lgtm.v1.DecideTestProposalRequest
-	(*DecideTestProposalResponse)(nil), // 33: lgtm.v1.DecideTestProposalResponse
-	(*SetTestBudgetsRequest)(nil),      // 34: lgtm.v1.SetTestBudgetsRequest
-	(*SetTestBudgetsResponse)(nil),     // 35: lgtm.v1.SetTestBudgetsResponse
-	(*GetTestTrendRequest)(nil),        // 36: lgtm.v1.GetTestTrendRequest
-	(*GetTestTrendResponse)(nil),       // 37: lgtm.v1.GetTestTrendResponse
-	(*TestTrendPoint)(nil),             // 38: lgtm.v1.TestTrendPoint
-	(*FeedPosition)(nil),               // 39: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),      // 40: google.protobuf.Timestamp
+	(TestRunFailure)(0),                // 0: lgtm.v1.TestRunFailure
+	(TestScope)(0),                     // 1: lgtm.v1.TestScope
+	(TestRunState)(0),                  // 2: lgtm.v1.TestRunState
+	(TestLegState)(0),                  // 3: lgtm.v1.TestLegState
+	(TestNeedKind)(0),                  // 4: lgtm.v1.TestNeedKind
+	(TestPartState)(0),                 // 5: lgtm.v1.TestPartState
+	(TestResultOutcome)(0),             // 6: lgtm.v1.TestResultOutcome
+	(TestDefinitionSource)(0),          // 7: lgtm.v1.TestDefinitionSource
+	(*WatchTestRunsRequest)(nil),       // 8: lgtm.v1.WatchTestRunsRequest
+	(*WatchTestRunsResponse)(nil),      // 9: lgtm.v1.WatchTestRunsResponse
+	(*TestRunList)(nil),                // 10: lgtm.v1.TestRunList
+	(*TestRun)(nil),                    // 11: lgtm.v1.TestRun
+	(*TestLeg)(nil),                    // 12: lgtm.v1.TestLeg
+	(*TestNeed)(nil),                   // 13: lgtm.v1.TestNeed
+	(*TestPart)(nil),                   // 14: lgtm.v1.TestPart
+	(*GetTestRunRequest)(nil),          // 15: lgtm.v1.GetTestRunRequest
+	(*GetTestRunResponse)(nil),         // 16: lgtm.v1.GetTestRunResponse
+	(*TestResult)(nil),                 // 17: lgtm.v1.TestResult
+	(*ListTestResultsRequest)(nil),     // 18: lgtm.v1.ListTestResultsRequest
+	(*ListTestResultsResponse)(nil),    // 19: lgtm.v1.ListTestResultsResponse
+	(*WatchTestBellRequest)(nil),       // 20: lgtm.v1.WatchTestBellRequest
+	(*WatchTestBellResponse)(nil),      // 21: lgtm.v1.WatchTestBellResponse
+	(*TestBellEntryList)(nil),          // 22: lgtm.v1.TestBellEntryList
+	(*TestBellEntry)(nil),              // 23: lgtm.v1.TestBellEntry
+	(*StartTestRunRequest)(nil),        // 24: lgtm.v1.StartTestRunRequest
+	(*StartTestRunResponse)(nil),       // 25: lgtm.v1.StartTestRunResponse
+	(*StopTestRunRequest)(nil),         // 26: lgtm.v1.StopTestRunRequest
+	(*StopTestRunResponse)(nil),        // 27: lgtm.v1.StopTestRunResponse
+	(*GetTestSettingsRequest)(nil),     // 28: lgtm.v1.GetTestSettingsRequest
+	(*GetTestSettingsResponse)(nil),    // 29: lgtm.v1.GetTestSettingsResponse
+	(*TestProposal)(nil),               // 30: lgtm.v1.TestProposal
+	(*TestBudget)(nil),                 // 31: lgtm.v1.TestBudget
+	(*TestBudgetItem)(nil),             // 32: lgtm.v1.TestBudgetItem
+	(*DecideTestProposalRequest)(nil),  // 33: lgtm.v1.DecideTestProposalRequest
+	(*DecideTestProposalResponse)(nil), // 34: lgtm.v1.DecideTestProposalResponse
+	(*SetTestBudgetsRequest)(nil),      // 35: lgtm.v1.SetTestBudgetsRequest
+	(*SetTestBudgetsResponse)(nil),     // 36: lgtm.v1.SetTestBudgetsResponse
+	(*GetTestTrendRequest)(nil),        // 37: lgtm.v1.GetTestTrendRequest
+	(*GetTestTrendResponse)(nil),       // 38: lgtm.v1.GetTestTrendResponse
+	(*TestTrendPoint)(nil),             // 39: lgtm.v1.TestTrendPoint
+	(*FeedPosition)(nil),               // 40: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),      // 41: google.protobuf.Timestamp
 }
 var file_lgtm_v1_tests_proto_depIdxs = []int32{
-	9,  // 0: lgtm.v1.WatchTestRunsResponse.all:type_name -> lgtm.v1.TestRunList
-	10, // 1: lgtm.v1.WatchTestRunsResponse.saved:type_name -> lgtm.v1.TestRun
-	39, // 2: lgtm.v1.WatchTestRunsResponse.position:type_name -> lgtm.v1.FeedPosition
-	10, // 3: lgtm.v1.TestRunList.runs:type_name -> lgtm.v1.TestRun
-	0,  // 4: lgtm.v1.TestRun.scope:type_name -> lgtm.v1.TestScope
-	1,  // 5: lgtm.v1.TestRun.state:type_name -> lgtm.v1.TestRunState
-	40, // 6: lgtm.v1.TestRun.created_at:type_name -> google.protobuf.Timestamp
-	40, // 7: lgtm.v1.TestRun.finished_at:type_name -> google.protobuf.Timestamp
-	11, // 8: lgtm.v1.TestRun.legs:type_name -> lgtm.v1.TestLeg
-	2,  // 9: lgtm.v1.TestLeg.state:type_name -> lgtm.v1.TestLegState
-	12, // 10: lgtm.v1.TestLeg.unmet:type_name -> lgtm.v1.TestNeed
-	13, // 11: lgtm.v1.TestLeg.parts:type_name -> lgtm.v1.TestPart
-	3,  // 12: lgtm.v1.TestNeed.kind:type_name -> lgtm.v1.TestNeedKind
-	4,  // 13: lgtm.v1.TestPart.state:type_name -> lgtm.v1.TestPartState
-	10, // 14: lgtm.v1.GetTestRunResponse.run:type_name -> lgtm.v1.TestRun
-	16, // 15: lgtm.v1.GetTestRunResponse.failed:type_name -> lgtm.v1.TestResult
-	16, // 16: lgtm.v1.GetTestRunResponse.over_budget:type_name -> lgtm.v1.TestResult
-	16, // 17: lgtm.v1.GetTestRunResponse.slowest:type_name -> lgtm.v1.TestResult
-	5,  // 18: lgtm.v1.TestResult.outcome:type_name -> lgtm.v1.TestResultOutcome
-	16, // 19: lgtm.v1.ListTestResultsResponse.results:type_name -> lgtm.v1.TestResult
-	21, // 20: lgtm.v1.WatchTestBellResponse.all:type_name -> lgtm.v1.TestBellEntryList
-	22, // 21: lgtm.v1.WatchTestBellResponse.saved:type_name -> lgtm.v1.TestBellEntry
-	39, // 22: lgtm.v1.WatchTestBellResponse.position:type_name -> lgtm.v1.FeedPosition
-	22, // 23: lgtm.v1.TestBellEntryList.entries:type_name -> lgtm.v1.TestBellEntry
-	29, // 24: lgtm.v1.TestBellEntry.proposal:type_name -> lgtm.v1.TestProposal
-	10, // 25: lgtm.v1.TestBellEntry.failed_run:type_name -> lgtm.v1.TestRun
-	10, // 26: lgtm.v1.StartTestRunResponse.run:type_name -> lgtm.v1.TestRun
-	6,  // 27: lgtm.v1.GetTestSettingsResponse.source:type_name -> lgtm.v1.TestDefinitionSource
-	29, // 28: lgtm.v1.GetTestSettingsResponse.proposals:type_name -> lgtm.v1.TestProposal
-	30, // 29: lgtm.v1.GetTestSettingsResponse.budgets:type_name -> lgtm.v1.TestBudget
-	40, // 30: lgtm.v1.TestProposal.seen_at:type_name -> google.protobuf.Timestamp
-	31, // 31: lgtm.v1.TestBudget.exceptions:type_name -> lgtm.v1.TestBudgetItem
-	30, // 32: lgtm.v1.SetTestBudgetsRequest.budget:type_name -> lgtm.v1.TestBudget
-	38, // 33: lgtm.v1.GetTestTrendResponse.points:type_name -> lgtm.v1.TestTrendPoint
-	40, // 34: lgtm.v1.TestTrendPoint.finished_at:type_name -> google.protobuf.Timestamp
-	2,  // 35: lgtm.v1.TestTrendPoint.state:type_name -> lgtm.v1.TestLegState
-	7,  // 36: lgtm.v1.TestService.WatchTestRuns:input_type -> lgtm.v1.WatchTestRunsRequest
-	14, // 37: lgtm.v1.TestService.GetTestRun:input_type -> lgtm.v1.GetTestRunRequest
-	17, // 38: lgtm.v1.TestService.ListTestResults:input_type -> lgtm.v1.ListTestResultsRequest
-	19, // 39: lgtm.v1.TestService.WatchTestBell:input_type -> lgtm.v1.WatchTestBellRequest
-	23, // 40: lgtm.v1.TestService.StartTestRun:input_type -> lgtm.v1.StartTestRunRequest
-	25, // 41: lgtm.v1.TestService.StopTestRun:input_type -> lgtm.v1.StopTestRunRequest
-	27, // 42: lgtm.v1.TestService.GetTestSettings:input_type -> lgtm.v1.GetTestSettingsRequest
-	32, // 43: lgtm.v1.TestService.DecideTestProposal:input_type -> lgtm.v1.DecideTestProposalRequest
-	34, // 44: lgtm.v1.TestService.SetTestBudgets:input_type -> lgtm.v1.SetTestBudgetsRequest
-	36, // 45: lgtm.v1.TestService.GetTestTrend:input_type -> lgtm.v1.GetTestTrendRequest
-	8,  // 46: lgtm.v1.TestService.WatchTestRuns:output_type -> lgtm.v1.WatchTestRunsResponse
-	15, // 47: lgtm.v1.TestService.GetTestRun:output_type -> lgtm.v1.GetTestRunResponse
-	18, // 48: lgtm.v1.TestService.ListTestResults:output_type -> lgtm.v1.ListTestResultsResponse
-	20, // 49: lgtm.v1.TestService.WatchTestBell:output_type -> lgtm.v1.WatchTestBellResponse
-	24, // 50: lgtm.v1.TestService.StartTestRun:output_type -> lgtm.v1.StartTestRunResponse
-	26, // 51: lgtm.v1.TestService.StopTestRun:output_type -> lgtm.v1.StopTestRunResponse
-	28, // 52: lgtm.v1.TestService.GetTestSettings:output_type -> lgtm.v1.GetTestSettingsResponse
-	33, // 53: lgtm.v1.TestService.DecideTestProposal:output_type -> lgtm.v1.DecideTestProposalResponse
-	35, // 54: lgtm.v1.TestService.SetTestBudgets:output_type -> lgtm.v1.SetTestBudgetsResponse
-	37, // 55: lgtm.v1.TestService.GetTestTrend:output_type -> lgtm.v1.GetTestTrendResponse
-	46, // [46:56] is the sub-list for method output_type
-	36, // [36:46] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	10, // 0: lgtm.v1.WatchTestRunsResponse.all:type_name -> lgtm.v1.TestRunList
+	11, // 1: lgtm.v1.WatchTestRunsResponse.saved:type_name -> lgtm.v1.TestRun
+	40, // 2: lgtm.v1.WatchTestRunsResponse.position:type_name -> lgtm.v1.FeedPosition
+	11, // 3: lgtm.v1.TestRunList.runs:type_name -> lgtm.v1.TestRun
+	1,  // 4: lgtm.v1.TestRun.scope:type_name -> lgtm.v1.TestScope
+	2,  // 5: lgtm.v1.TestRun.state:type_name -> lgtm.v1.TestRunState
+	41, // 6: lgtm.v1.TestRun.created_at:type_name -> google.protobuf.Timestamp
+	41, // 7: lgtm.v1.TestRun.finished_at:type_name -> google.protobuf.Timestamp
+	12, // 8: lgtm.v1.TestRun.legs:type_name -> lgtm.v1.TestLeg
+	0,  // 9: lgtm.v1.TestRun.failure:type_name -> lgtm.v1.TestRunFailure
+	3,  // 10: lgtm.v1.TestLeg.state:type_name -> lgtm.v1.TestLegState
+	13, // 11: lgtm.v1.TestLeg.unmet:type_name -> lgtm.v1.TestNeed
+	14, // 12: lgtm.v1.TestLeg.parts:type_name -> lgtm.v1.TestPart
+	4,  // 13: lgtm.v1.TestNeed.kind:type_name -> lgtm.v1.TestNeedKind
+	5,  // 14: lgtm.v1.TestPart.state:type_name -> lgtm.v1.TestPartState
+	11, // 15: lgtm.v1.GetTestRunResponse.run:type_name -> lgtm.v1.TestRun
+	17, // 16: lgtm.v1.GetTestRunResponse.failed:type_name -> lgtm.v1.TestResult
+	17, // 17: lgtm.v1.GetTestRunResponse.over_budget:type_name -> lgtm.v1.TestResult
+	17, // 18: lgtm.v1.GetTestRunResponse.slowest:type_name -> lgtm.v1.TestResult
+	6,  // 19: lgtm.v1.TestResult.outcome:type_name -> lgtm.v1.TestResultOutcome
+	17, // 20: lgtm.v1.ListTestResultsResponse.results:type_name -> lgtm.v1.TestResult
+	22, // 21: lgtm.v1.WatchTestBellResponse.all:type_name -> lgtm.v1.TestBellEntryList
+	23, // 22: lgtm.v1.WatchTestBellResponse.saved:type_name -> lgtm.v1.TestBellEntry
+	40, // 23: lgtm.v1.WatchTestBellResponse.position:type_name -> lgtm.v1.FeedPosition
+	23, // 24: lgtm.v1.TestBellEntryList.entries:type_name -> lgtm.v1.TestBellEntry
+	30, // 25: lgtm.v1.TestBellEntry.proposal:type_name -> lgtm.v1.TestProposal
+	11, // 26: lgtm.v1.TestBellEntry.failed_run:type_name -> lgtm.v1.TestRun
+	11, // 27: lgtm.v1.StartTestRunResponse.run:type_name -> lgtm.v1.TestRun
+	7,  // 28: lgtm.v1.GetTestSettingsResponse.source:type_name -> lgtm.v1.TestDefinitionSource
+	30, // 29: lgtm.v1.GetTestSettingsResponse.proposals:type_name -> lgtm.v1.TestProposal
+	31, // 30: lgtm.v1.GetTestSettingsResponse.budgets:type_name -> lgtm.v1.TestBudget
+	41, // 31: lgtm.v1.TestProposal.seen_at:type_name -> google.protobuf.Timestamp
+	32, // 32: lgtm.v1.TestBudget.exceptions:type_name -> lgtm.v1.TestBudgetItem
+	31, // 33: lgtm.v1.SetTestBudgetsRequest.budget:type_name -> lgtm.v1.TestBudget
+	39, // 34: lgtm.v1.GetTestTrendResponse.points:type_name -> lgtm.v1.TestTrendPoint
+	41, // 35: lgtm.v1.TestTrendPoint.finished_at:type_name -> google.protobuf.Timestamp
+	3,  // 36: lgtm.v1.TestTrendPoint.state:type_name -> lgtm.v1.TestLegState
+	8,  // 37: lgtm.v1.TestService.WatchTestRuns:input_type -> lgtm.v1.WatchTestRunsRequest
+	15, // 38: lgtm.v1.TestService.GetTestRun:input_type -> lgtm.v1.GetTestRunRequest
+	18, // 39: lgtm.v1.TestService.ListTestResults:input_type -> lgtm.v1.ListTestResultsRequest
+	20, // 40: lgtm.v1.TestService.WatchTestBell:input_type -> lgtm.v1.WatchTestBellRequest
+	24, // 41: lgtm.v1.TestService.StartTestRun:input_type -> lgtm.v1.StartTestRunRequest
+	26, // 42: lgtm.v1.TestService.StopTestRun:input_type -> lgtm.v1.StopTestRunRequest
+	28, // 43: lgtm.v1.TestService.GetTestSettings:input_type -> lgtm.v1.GetTestSettingsRequest
+	33, // 44: lgtm.v1.TestService.DecideTestProposal:input_type -> lgtm.v1.DecideTestProposalRequest
+	35, // 45: lgtm.v1.TestService.SetTestBudgets:input_type -> lgtm.v1.SetTestBudgetsRequest
+	37, // 46: lgtm.v1.TestService.GetTestTrend:input_type -> lgtm.v1.GetTestTrendRequest
+	9,  // 47: lgtm.v1.TestService.WatchTestRuns:output_type -> lgtm.v1.WatchTestRunsResponse
+	16, // 48: lgtm.v1.TestService.GetTestRun:output_type -> lgtm.v1.GetTestRunResponse
+	19, // 49: lgtm.v1.TestService.ListTestResults:output_type -> lgtm.v1.ListTestResultsResponse
+	21, // 50: lgtm.v1.TestService.WatchTestBell:output_type -> lgtm.v1.WatchTestBellResponse
+	25, // 51: lgtm.v1.TestService.StartTestRun:output_type -> lgtm.v1.StartTestRunResponse
+	27, // 52: lgtm.v1.TestService.StopTestRun:output_type -> lgtm.v1.StopTestRunResponse
+	29, // 53: lgtm.v1.TestService.GetTestSettings:output_type -> lgtm.v1.GetTestSettingsResponse
+	34, // 54: lgtm.v1.TestService.DecideTestProposal:output_type -> lgtm.v1.DecideTestProposalResponse
+	36, // 55: lgtm.v1.TestService.SetTestBudgets:output_type -> lgtm.v1.SetTestBudgetsResponse
+	38, // 56: lgtm.v1.TestService.GetTestTrend:output_type -> lgtm.v1.GetTestTrendResponse
+	47, // [47:57] is the sub-list for method output_type
+	37, // [37:47] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_tests_proto_init() }
@@ -3162,7 +3225,7 @@ func file_lgtm_v1_tests_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_tests_proto_rawDesc), len(file_lgtm_v1_tests_proto_rawDesc)),
-			NumEnums:      7,
+			NumEnums:      8,
 			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,

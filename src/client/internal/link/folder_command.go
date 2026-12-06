@@ -488,8 +488,14 @@ func packCheckout(ctx context.Context, request *linkv1.PackTestSource, sender te
 		return packed
 	}
 	// The source comes only from the attached folder (issue 1718).
-	main, _, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()))
+	main, reason, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), request.FirstCommit, folders.OnlyAttached(request.GetFolderTarget()))
 	if main == nil {
+		// A folder that fails its target is reported as changed, so the run keeps the sentence of
+		// a changed folder (review m1).
+		if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED {
+			packed.Result = &linkv1.TestSourcePacked_Fault{Fault: linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED}
+			return packed
+		}
 		return fault(testsource.ErrNotRepository)
 	}
 	defer main.Dir.Close()
@@ -573,7 +579,7 @@ func validTestSourcePacked(packed *linkv1.TestSourcePacked) bool {
 		return size <= changedPathsSize
 	case *linkv1.TestSourcePacked_Fault:
 		return result != nil && result.Fault >= linkv1.TestJobFault_TEST_JOB_FAULT_PREPARE_FAILED &&
-			result.Fault <= linkv1.TestJobFault_TEST_JOB_FAULT_OTHER && packed.GetSizeBytes() == 0 && len(packed.GetSha256()) == 0
+			result.Fault <= linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED && packed.GetSizeBytes() == 0 && len(packed.GetSha256()) == 0
 	default:
 		return false
 	}

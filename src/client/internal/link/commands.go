@@ -100,7 +100,10 @@ type commandHandler struct {
 	// warnFolderBusy writes the diagnostic of a folder command that found both read permits held
 	// by earlier reads, such as a stalled read of the sign-in file (issue 1703).
 	warnFolderBusy func()
-	filter         *OutgoingFilter
+	// warnLabelsRefused keeps why a FileLabels command failed, such as the sentence of a folder
+	// that is not the folder that was attached (review m1 of issue 1718).
+	warnLabelsRefused func(error)
+	filter            *OutgoingFilter
 
 	current   *session
 	state     *linkv1.MachineState
@@ -153,6 +156,7 @@ func newCommandHandler(store *Store, scan func(context.Context, bool) (bool, err
 		store: store, scan: scan, send: send, elapsed: elapsed,
 		warnStateConflict: func() { logger.Warn(conflictingStateMessage) },
 		warnFolderBusy:    func() { logger.Warn("folder_command_refused", "code", "folder_reads_busy") },
+		warnLabelsRefused: func(err error) { logger.Warn("file_labels_refused", "reason", err.Error()) },
 		completed:         make(chan scanCompletion, 1),
 		folderReads:       make(chan struct{}, 2),
 		folderCompleted:   make(chan folderInspection, 1),

@@ -1094,6 +1094,13 @@ export enum TestJobFault {
    * @generated from enum value: TEST_JOB_FAULT_OTHER = 7;
    */
   OTHER = 7,
+
+  /**
+   * The folder is not the folder that was attached, so no source is packed from it (issue 1718).
+   *
+   * @generated from enum value: TEST_JOB_FAULT_FOLDER_CHANGED = 8;
+   */
+  FOLDER_CHANGED = 8,
 }
 
 /**

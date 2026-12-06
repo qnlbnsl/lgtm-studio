@@ -179,6 +179,8 @@ const (
 	TestJobFault_TEST_JOB_FAULT_INTERRUPTED TestJobFault = 6
 	// No more specific fault applies.
 	TestJobFault_TEST_JOB_FAULT_OTHER TestJobFault = 7
+	// The folder is not the folder that was attached, so no source is packed from it (issue 1718).
+	TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED TestJobFault = 8
 )
 
 // Enum value maps for TestJobFault.
@@ -192,6 +194,7 @@ var (
 		5: "TEST_JOB_FAULT_STOPPED",
 		6: "TEST_JOB_FAULT_INTERRUPTED",
 		7: "TEST_JOB_FAULT_OTHER",
+		8: "TEST_JOB_FAULT_FOLDER_CHANGED",
 	}
 	TestJobFault_value = map[string]int32{
 		"TEST_JOB_FAULT_UNSPECIFIED":        0,
@@ -202,6 +205,7 @@ var (
 		"TEST_JOB_FAULT_STOPPED":            5,
 		"TEST_JOB_FAULT_INTERRUPTED":        6,
 		"TEST_JOB_FAULT_OTHER":              7,
+		"TEST_JOB_FAULT_FOLDER_CHANGED":     8,
 	}
 )
 
@@ -2061,7 +2065,7 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\"TEST_ITEM_OUTCOME_STOPPED_AT_LIMIT\x10\x04\x12\x1d\n" +
 	"\x19TEST_ITEM_OUTCOME_MISSING\x10\x05\x12)\n" +
 	"%TEST_ITEM_OUTCOME_FAILS_BESIDE_OTHERS\x10\x06\x12 \n" +
-	"\x1cTEST_ITEM_OUTCOME_MEMORY_CAP\x10\a*\x96\x02\n" +
+	"\x1cTEST_ITEM_OUTCOME_MEMORY_CAP\x10\a*\xb9\x02\n" +
 	"\fTestJobFault\x12\x1e\n" +
 	"\x1aTEST_JOB_FAULT_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dTEST_JOB_FAULT_PREPARE_FAILED\x10\x01\x12%\n" +
@@ -2070,7 +2074,8 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"!TEST_JOB_FAULT_DEFINITION_INVALID\x10\x04\x12\x1a\n" +
 	"\x16TEST_JOB_FAULT_STOPPED\x10\x05\x12\x1e\n" +
 	"\x1aTEST_JOB_FAULT_INTERRUPTED\x10\x06\x12\x18\n" +
-	"\x14TEST_JOB_FAULT_OTHER\x10\aBIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
+	"\x14TEST_JOB_FAULT_OTHER\x10\a\x12!\n" +
+	"\x1dTEST_JOB_FAULT_FOLDER_CHANGED\x10\bBIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
 
 var (
 	file_lgtm_link_v1_tests_proto_rawDescOnce sync.Once

@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -91,6 +93,9 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 		fmt.Fprintf(&b, " Wall time %d ms.", run.GetWallMilliseconds())
 	}
 	b.WriteByte('\n')
+	if run.GetFailure() == lgtmv1.TestRunFailure_TEST_RUN_FAILURE_FOLDER_CHANGED {
+		b.WriteString("The folder at this path is not the folder that was attached.\n")
+	}
 	if run.GetDefinitionDiffers() {
 		b.WriteString("The test definition in the checkout differs from the approved one, so the run used the approved one, and the owner sees the file as a proposal.\n")
 	}

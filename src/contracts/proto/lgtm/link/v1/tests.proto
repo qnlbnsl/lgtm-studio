@@ -338,4 +338,6 @@ enum TestJobFault {
   TEST_JOB_FAULT_INTERRUPTED = 6;
   // No more specific fault applies.
   TEST_JOB_FAULT_OTHER = 7;
+  // The folder is not the folder that was attached, so no source is packed from it (issue 1718).
+  TEST_JOB_FAULT_FOLDER_CHANGED = 8;
 }

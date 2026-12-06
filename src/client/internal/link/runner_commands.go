@@ -668,7 +668,8 @@ func (h *commandHandler) fileLabelsOutcome(ctx context.Context, labels *linkv1.F
 	}
 	ctx, cancel := context.WithTimeout(ctx, fileLabelsBudget)
 	defer cancel()
-	if h.runner.labels.ApplyCommand(ctx, labels) != nil {
+	if err := h.runner.labels.ApplyCommand(ctx, labels); err != nil {
+		h.warnLabelsRefused(err)
 		return outcomeFailed
 	}
 	return outcomeDone

@@ -303,6 +303,25 @@ SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id 
 		}
 	})
 
+	t.Run("FolderChangedFault", func(t *testing.T) {
+		// Review m1 of issue 1718: a source not packed from a changed folder keeps its reason.
+		runID := startRun(t)
+		applyPacked(t, &linkv1.TestSourcePacked{
+			RunId: runID, Result: &linkv1.TestSourcePacked_Fault{Fault: linkv1.TestJobFault_TEST_JOB_FAULT_FOLDER_CHANGED},
+		})
+		run := f.run(t, runID)
+		if run.GetState() != webv1.TestRunState_TEST_RUN_STATE_ERRORED || run.GetFailure() != webv1.TestRunFailure_TEST_RUN_FAILURE_FOLDER_CHANGED {
+			t.Fatalf("The run is %v with the failure %v. Want errored with a changed folder.", run.GetState(), run.GetFailure())
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			account, err := runAccount(ctx, tx, runID, true)
+			if err != nil || !strings.Contains(account, "The folder at this path is not the folder that was attached.") {
+				t.Errorf("The run's account lacks the sentence of a changed folder (%v):\n%s", err, account)
+			}
+			return nil
+		})
+	})
+
 	for _, tc := range []struct {
 		name, tree, data string
 		cached           bool

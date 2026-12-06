@@ -110,6 +110,15 @@ message TestRun {
   string definition_sha256 = 18;
   // True when the run's definition differs from the repository's approved one.
   bool definition_differs = 19;
+  // Why an errored run errored, when a fixed reason is known.
+  TestRunFailure failure = 20;
+}
+
+// TestRunFailure is the fixed reason of an errored run.
+enum TestRunFailure {
+  TEST_RUN_FAILURE_UNSPECIFIED = 0;
+  // The folder of the source is not the folder that was attached (issue 1718).
+  TEST_RUN_FAILURE_FOLDER_CHANGED = 1;
 }
 
 // TestScope is which tests a run runs. It mirrors the link's values.
