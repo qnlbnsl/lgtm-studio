@@ -283,7 +283,8 @@ func testSprintSixResumeSessionMissing(t *testing.T) {
 	})
 	f.idle(t, lead)
 	// Issue 1894, review round 1: the fresh session's one input is the goal, the steps of the phase
-	// that the project is in now, and the owner's message, and the opening item holds the same text.
+	// that the project is in now, and the owner's message. The opening item holds the goal and the
+	// owner's message, and the steps of 1 Define apart from them (issue 1967).
 	journal := f.requireOpened(t, third, "session/new", "")
 	prompts := sprintSixCalls(journal, "session/prompt")
 	want := goal + currentPhaseHeading + "1 Define." + steps + "\n\n" + message
@@ -292,8 +293,9 @@ func testSprintSixResumeSessionMissing(t *testing.T) {
 	}
 	if item := sprintSixItem(f.thread(t, lead), func(item *webv1.ThreadItem) bool {
 		return item.GetKind() == webv1.ThreadItemKind_THREAD_ITEM_KIND_USER && item.GetTurn() == reply.GetTurn()
-	}); item.GetText() != want {
-		t.Fatalf("The opening item of the new session holds %q, want the input that the lead received.", item.GetText())
+	}); item.GetText() != goal+"\n\n"+message || item.GetPhaseSteps().GetPhaseName() != "1 Define" ||
+		item.GetPhaseSteps().GetText() != strings.TrimPrefix(currentPhaseHeading, "\n\n")+"1 Define."+steps {
+		t.Fatalf("The opening item of the new session holds %q and the steps %v, want the goal and the message, and the steps of 1 Define apart.", item.GetText(), item.GetPhaseSteps())
 	}
 	if f.startedSession(third) != sprintSixFresh {
 		t.Fatal("The start after the missing session did not report its new session.")

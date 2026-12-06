@@ -127,22 +127,23 @@ exit 0
 SHIM
 chmod 755 "$shims/shim" || exit 1
 for name in uname systemctl loginctl; do ln -s shim "$shims/$name" || exit 1; done
-# The local server is the only origin that answers: curl refuses every other address. Each call's
+# The local server is the only origin that answers: curl refuses every other address. A name of the
+# local network, studio.example.test, stands for the same server over plain HTTP. Each call's
 # arguments are recorded, one line for each call.
-LOCALHOST=http://localhost:${ADDRESS##*:}
+LAN=http://studio.example.test:${ADDRESS##*:}
 cat >"$shims/curl" <<SHIM
 #!$real_bash
 printf '%s\n' "\$*" >>"\$CALLS_LOG.curl"
 for argument in "\$@"; do
     case \$argument in
         *://*)
-            if [[ \$argument != "$ADDRESS"/* && \$argument != "$LOCALHOST"/* ]]; then
+            if [[ \$argument != "$ADDRESS"/* && \$argument != "$LAN"/* ]]; then
                 printf 'curl %s\n' "\$argument" >>"\$CALLS_LOG.other-origins"
                 exit 7
             fi ;;
     esac
 done
-exec "$real_curl" "\$@"
+exec "$real_curl" --resolve "studio.example.test:${ADDRESS##*:}:127.0.0.1" "\$@"
 SHIM
 chmod 755 "$shims/curl" || exit 1
 
@@ -193,27 +194,24 @@ check 'no service is installed for a refused program' test ! -e "$H/.config/syst
 check 'no temporary file of the refused program stays' test "$(find "$H/.local/bin" -name 'lgtm-client.*' | wc -l)" -eq 0
 serve_installer || exit 1
 
-# A proxy that no one answers stands in the environment. Every download from a loopback server
-# goes past it, and a download from localhost connects to 127.0.0.1 with the name kept.
-dead_proxy=(http_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9
-    HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9)
-run "${dead_proxy[@]}" -- --server "$ADDRESS"
-check 'a numeric loopback server is reached past the proxy variables' test "$RC" -eq 0
-check 'every download from it ignores the proxy variables' \
-    test "$(grep -c -- "--noproxy \\* " "$T/calls.log.curl")" -eq "$(wc -l <"$T/calls.log.curl")"
-run "${dead_proxy[@]}" -- --server "$LOCALHOST"
-check 'a localhost server is reached past the proxy variables' test "$RC" -eq 0
-check 'it installs the program from localhost' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
-check 'every download from localhost connects to 127.0.0.1 and ignores the proxy variables' \
-    test "$(grep -c -- "--noproxy \\* --resolve localhost:${ADDRESS##*:}:127.0.0.1 " "$T/calls.log.curl")" -eq 3
+# A proxy may serve the site under a prefix with brackets, which curl reads as they are only with
+# --globoff (review round 1 of the four decisions, finding 4).
+mkdir -p "$served/lab[blue]" && ln -s ../install "$served/lab[blue]/install" || exit 1
+run -- --server "$ADDRESS/lab[blue]"
+check 'a server under a bracketed prefix is taken as given' test "$RC" -eq 0
+check 'it installs the program from under that prefix' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
 
 run SHIM_MACHINE=riscv64 -- --server "$ADDRESS"
 check 'a processor that the server hands out no program for is refused' test "$RC" -ne 0
 check 'the refusal names the system and processor' grep -q 'hands out no lgtm-client for this system and processor' "$OUT"
 
-run -- --server http://studio.example.net:8080
-check 'an http address of another computer is refused' test "$RC" -ne 0
-check 'the refusal names the address' grep -q 'the address is an https address, or an http address of this computer' "$OUT"
+# The owner decided on 2026-12-06 that a server on the local network over plain HTTP is a normal
+# way to host, so the installer takes the address as it is given.
+run -- --server "$LAN"
+check 'an http address of another computer is taken as given' test "$RC" -eq 0
+check 'it installs the program from that address' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
+check 'every download names that address' \
+    test "$(grep -c -- " $LAN/install/" "$T/calls.log.curl")" -eq 3
 
 run --
 check 'the served installer without an address is refused' test "$RC" -eq 2

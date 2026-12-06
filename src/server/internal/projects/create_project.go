@@ -65,7 +65,7 @@ var ErrLeadInteractiveUnavailable = store.NewDomainError("Interactive is not ava
 // AgentLifecycle writes the lead and its initial thread item in the caller's transaction.
 type AgentLifecycle interface {
 	CountHeldLeads(ctx context.Context, tx *store.Tx, machineID string) (uint32, error)
-	CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string) error
+	CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps) error
 	BindLeadStart(ctx context.Context, tx *store.Tx, agentID, startID string) error
 	// StopProjectAgents stops every living agent of the project as the owner's Stop does. It
 	// locks the machines of the agents, so the caller holds no repository lock yet.
@@ -94,9 +94,9 @@ func (s *Service) SetAgentLifecycle(lifecycle AgentLifecycle) {
 // project, which holds the lock of the project's machine.
 type ProjectStages interface {
 	// EnterFirstPhase puts the project into the first project phase of its workflow, after the
-	// project's row and before its lead, and returns the message with that phase's steps. It is
-	// empty when the workflow has no phase of the project.
-	EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID string) (string, error)
+	// project's row and before its lead, and returns the message with that phase's steps and the phase's
+	// name. It is nil when the workflow has no phase of the project.
+	EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID string) (*webv1.PhaseSteps, error)
 	// FirstStartQueued records the change of the project's stage and the phase of the start's
 	// opening turn, after the lead's start passed every step that can refuse it.
 	FirstStartQueued(ctx context.Context, tx *store.Tx, projectID, agentID, startID string, turn int64) error
@@ -467,18 +467,20 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	// project hears that phase's steps after its goal in its first input. The repository agent's
 	// project keeps its stage, and the agent hears its own goal alone, which for a set-up is the
 	// inspection of the new checkout. Nothing is cut: a goal that leaves no room for the steps is
-	// refused.
+	// refused. The lead's first thread item keeps the goal and the steps apart (issue 1967).
 	prompt := msg.Goal
+	var leadSteps *webv1.PhaseSteps
 	if s.stages != nil {
 		steps, err := s.stages.EnterFirstPhase(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
-		if steps != "" && kind == projectKindWork {
+		if steps != nil && kind == projectKindWork {
 			var fits bool
-			if prompt, fits = workflow.FirstPrompt(msg.Goal, steps); !fits {
+			if prompt, fits = workflow.FirstPrompt(msg.Goal, steps.GetText()); !fits {
 				return nil, ErrProjectPromptTooLong
 			}
+			leadSteps = steps
 		}
 	}
 	// The server stores the repository agent with the role of a lead. The public interface shows
@@ -490,7 +492,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId, RunMode: msg.GetRunMode(),
 	}
 	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
-	if err := s.agents.CreateLead(ctx, tx, lead, prompt); err != nil {
+	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal, leadSteps); err != nil {
 		if errors.Is(err, ErrLeadChoiceUnavailable) {
 			return nil, ErrLeadChoiceUnavailable
 		}

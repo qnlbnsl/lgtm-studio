@@ -133,13 +133,14 @@ func (p pairedConversation) threadWatch(t *testing.T) *connect.ServerStreamForCl
 	return watch
 }
 
-// requirePairedOpening checks a project lead's opening item, whose text is the goal and then the
-// steps of the project's first phase (issue 1894).
+// requirePairedOpening checks a project lead's opening item, whose text is the goal, and which
+// keeps the steps of the project's first phase apart (issues 1894 and 1967).
 func requirePairedOpening(t *testing.T, item *webv1.ThreadItem, goal string) {
 	t.Helper()
 	if item.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER || item.GetTurn() != 1 || item.GetNumber() != 1 ||
-		goalPart(item.GetText()) != goal || !strings.HasPrefix(item.GetText(), goal+firstPhaseHeading) {
-		t.Fatal("The lead's opening item did not hold its goal and then the steps of the first phase.")
+		item.GetText() != goal || !strings.HasPrefix(item.GetPhaseSteps().GetText(), strings.TrimPrefix(firstPhaseHeading, "\n\n")) ||
+		item.GetPhaseSteps().GetPhaseName() == "" {
+		t.Fatal("The lead's opening item did not hold its goal, and the steps of the first phase apart.")
 	}
 }
 

@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { clientInstallCommand, installCommand, installerAddressAllowed, joinCommand, shellArgument } from '../src/server/client-installer';
+import { clientInstallCommand, installCommand, joinCommand, shellArgument } from '../src/server/client-installer';
 
 // The line that step 1 of "Add machine" shows runs under a real sh, with stand-ins for curl and
 // bash that record what they receive (review round 1 of issue 1661).
@@ -21,17 +21,16 @@ function scratch() {
     symlinkSync(real, join(bin, tool));
   }
   const sh = execFileSync('/bin/sh', ['-c', 'command -v sh']).toString().trim();
-  // curl writes a body, prints the status code that STUB_CODE names, and exits with STUB_EXIT.
+  // curl writes an installer to its output, or exits with STUB_EXIT and curl's message.
   writeFileSync(join(bin, 'curl'), `#!${sh}
 for a in "$@"; do printf '%s\\n' "$a" >>"$LOG/curl"; done
-while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
 if [ "\${STUB_EXIT:-0}" != 0 ]; then echo "curl: (22) The requested URL returned error: 404" >&2; exit "$STUB_EXIT"; fi
-printf '#!/bin/sh\\n' >"$out"
-printf '%s' "\${STUB_CODE:-200}"
+printf '#!/bin/sh\\n'
 `);
+  // bash records its arguments and each line of the script it reads from its input.
   writeFileSync(join(bin, 'bash'), `#!${sh}
 for a in "$@"; do printf '%s\\n' "$a" >>"$LOG/bash"; done
-[ -f "$1" ] && printf 'present\\n' >>"$LOG/bash"
+while IFS= read -r line; do printf 'script %s\\n' "$line" >>"$LOG/bash"; done
 exit 0
 `);
   chmodSync(join(bin, 'curl'), 0o755);
@@ -56,115 +55,94 @@ test('a value reaches the shell as one argument', () => {
   }
 });
 
-test('the line passes the address as data and runs the installer only after an answer of 200', () => {
+test('the line pipes the installer into bash and passes the address as data', () => {
   const box = scratch();
   try {
     const result = box.run(installCommand(hostile));
     expect(result.status, result.stderr).toBe(0);
     expect(existsSync(join(box.folder, 'pwned'))).toBe(false);
-    const curl = box.lines('curl');
-    expect(curl[0]).toBe('-q');
-    expect(curl).toEqual(expect.arrayContaining(['-fsSg', '--proto', '=https', '--max-time', '60']));
-    expect(curl).not.toContain('-L');
-    expect(curl.at(-1)).toBe(hostile + '/install/lgtm-client.sh');
-    const bash = box.lines('bash');
-    expect(bash.slice(1)).toEqual(['--server', hostile, 'present']);
-    expect(existsSync(bash[0]!), 'the temporary file stays').toBe(false);
+    expect(installCommand('http://studio.example.net:8080'))
+      .toBe("curl -fsSL --globoff 'http://studio.example.net:8080/install/lgtm-client.sh' | bash -s -- --server 'http://studio.example.net:8080'");
+    expect(box.lines('curl')).toEqual(['-fsSL', '--globoff', hostile + '/install/lgtm-client.sh']);
+    // Bash reads the installer from the pipe and gets the address as its one argument.
+    expect(box.lines('bash')).toEqual(['-s', '--', '--server', hostile, 'script #!/bin/sh']);
   } finally {
     box.done();
   }
 });
 
-test('a failed fetch fails the line with curl\'s message and runs nothing', () => {
+test('a bracketed prefix reaches the real curl as it is, not as a pattern', () => {
+  // A proxy may serve the site under a prefix such as /lab[blue], which curl reads as a pattern
+  // without --globoff (review round 1, finding 4). The real curl fetches a file address here.
   const box = scratch();
   try {
-    const failed = box.run(installCommand('https://studio.example.net'), { STUB_EXIT: '22' });
-    expect(failed.status).toBe(22);
-    expect(failed.stderr).toContain('curl: (22)');
-    expect(box.lines('bash')).toEqual([]);
-    const moved = box.run(installCommand('https://studio.example.net'), { STUB_CODE: '302' });
-    expect(moved.status).not.toBe(0);
-    expect(moved.stderr).toContain('answered HTTP 302');
-    expect(box.lines('bash')).toEqual([]);
+    const curl = spawnSync('/bin/sh', ['-c', 'command -v curl'], { encoding: 'utf8' }).stdout.trim();
+    const prefix = join(box.folder, 'lab[blue]');
+    execFileSync('mkdir', ['-p', join(prefix, 'install')]);
+    writeFileSync(join(prefix, 'install/lgtm-client.sh'), '#!/bin/sh\n');
+    rmSync(join(box.folder, 'bin/curl'));
+    symlinkSync(curl, join(box.folder, 'bin/curl'));
+    const result = box.run(installCommand('file://' + prefix));
+    expect(result.stderr).not.toContain('curl:');
+    expect(box.lines('bash')).toEqual(['-s', '--', '--server', 'file://' + prefix, 'script #!/bin/sh']);
   } finally {
     box.done();
   }
 });
 
-test('a loopback address goes past the proxies, and a bracketed address is not a pattern', () => {
+test('a failed fetch shows curl\'s message and gives bash no script to run', () => {
+  // The line's exit status is the one that a pipe gives, which is bash's: bash reads an empty
+  // script and exits with 0 (review round 1 of the four decisions, finding 8).
   const box = scratch();
   try {
-    const result = box.run(installCommand('http://[::1]:8443'));
-    expect(result.status, result.stderr).toBe(0);
-    const curl = box.lines('curl');
-    expect(curl).toEqual(expect.arrayContaining(['-fsSg', '--proto', '=http', '--noproxy', '*']));
-    expect(curl.at(-1)).toBe('http://[::1]:8443/install/lgtm-client.sh');
-    expect(box.lines('bash').slice(1, 3)).toEqual(['--server', 'http://[::1]:8443']);
+    const failed = box.run(installCommand('http://studio.example.net'), { STUB_EXIT: '22' });
+    expect(failed.stderr, 'curl\'s message is shown').toContain('curl: (22)');
+    expect(box.lines('bash').filter((line) => line.startsWith('script ')), 'bash ran no script text').toEqual([]);
   } finally {
     box.done();
   }
 });
 
-test('only an https address or a loopback http address gets the line', async () => {
-  for (const url of ['https://studio.example.net', 'https://studio.example.net/lgtm', 'http://127.0.0.1:4180', 'http://localhost:4180', 'http://[::1]:4180']) {
-    expect(installerAddressAllowed(url), url).toBe(true);
-  }
-  for (const url of ['http://studio.example.net', 'http://studio.example.net:8080', 'sample', 'ftp://studio.example.net']) {
-    expect(installerAddressAllowed(url), url).toBe(false);
-  }
+test('every address and scheme gets the line when the server serves the installer', async () => {
+  const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-client-linux-amd64=" + 'a'.repeat(64) + "'\n";
   const fetched: string[] = [];
   const real = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL) => { fetched.push(String(input)); throw new Error('no network'); }) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => { fetched.push(String(input)); return new Response(filled); }) as typeof fetch;
   try {
-    expect(await clientInstallCommand('http://studio.example.net')).toBeNull();
-    expect(fetched).toEqual([]);
+    for (const url of ['http://studio.example.net', 'http://192.0.2.10:8080', 'https://studio.example.net/lgtm', 'http://127.0.0.1:4180']) {
+      expect(await clientInstallCommand(url), url).toBe(installCommand(url));
+    }
+    expect(fetched).toContain('http://studio.example.net/install/lgtm-client.sh');
+    expect(await clientInstallCommand('sample')).toBeNull();
   } finally {
     globalThis.fetch = real;
   }
 });
 
-test('the probe refuses a redirect, even to a filled-in installer', async () => {
+test('a redirect on the same origin to a filled-in installer gets the served line, and one to another origin does not', async () => {
+  // A proxy may redirect the installer to a canonical path of the same origin, which curl -L of the
+  // shown line follows (review round 2 of the four decisions, finding 3).
   const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-client-linux-amd64=" + 'a'.repeat(64) + "'\n";
+  const other = createServer((_request, response) => response.writeHead(200, { 'Content-Type': 'text/plain' }).end(filled));
+  await new Promise<void>((done) => other.listen(0, '127.0.0.1', done));
+  const elsewhere = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
   const server = createServer((request, response) => {
-    if (request.url === '/install/lgtm-client.sh') response.writeHead(302, { Location: '/elsewhere/lgtm-client.sh' }).end();
+    if (request.url === '/install/lgtm-client.sh') response.writeHead(302, { Location: '/canonical/lgtm-client.sh' }).end();
+    else if (request.url === '/away/install/lgtm-client.sh') response.writeHead(302, { Location: elsewhere + '/lgtm-client.sh' }).end();
+    else if (request.url === '/empty/install/lgtm-client.sh') response.writeHead(302, { Location: '/blank.sh' }).end();
+    else if (request.url === '/blank.sh') response.writeHead(200, { 'Content-Type': 'text/plain' }).end('#!/usr/bin/env bash\nserved_sha256=\'\'\n');
     else response.writeHead(200, { 'Content-Type': 'text/plain' }).end(filled);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
-    expect(await clientInstallCommand(origin)).toBeNull();
-    // The same server without the redirect gets the line, so the refusal is the redirect's.
-    expect(await clientInstallCommand(origin + '/elsewhere')).toBe(installCommand(origin + '/elsewhere'));
+    expect(await clientInstallCommand(origin)).toBe(installCommand(origin));
+    expect(await clientInstallCommand(origin + '/away')).toBeNull();
+    // The final script is checked as a direct answer is, so an installer without checksums gets none.
+    expect(await clientInstallCommand(origin + '/empty')).toBeNull();
   } finally {
     await new Promise<void>((done) => server.close(() => done()));
-  }
-});
-
-test('every loopback address goes past the proxies, and localhost connects to 127.0.0.1', () => {
-  const box = scratch();
-  try {
-    const cases: [string, string[], string[]][] = [
-      ['http://localhost:4180', ['--proto', '=http', '--noproxy', '*', '--resolve', 'localhost:4180:127.0.0.1'], []],
-      ['https://localhost', ['--proto', '=https', '--noproxy', '*', '--resolve', 'localhost:443:127.0.0.1'], []],
-      ['http://localhost', ['--resolve', 'localhost:80:127.0.0.1'], []],
-      ['https://127.0.0.1:8443', ['--proto', '=https', '--noproxy', '*'], ['--resolve']],
-      ['https://studio.example.net', ['--proto', '=https'], ['--noproxy', '--resolve']],
-    ];
-    for (const [url, present, absent] of cases) {
-      rmSync(join(box.folder, 'curl'), { force: true });
-      const result = box.run(installCommand(url));
-      expect(result.status, `${url}: ${result.stderr}`).toBe(0);
-      const curl = box.lines('curl');
-      for (let i = 0; i < present.length; i += 2) {
-        const at = curl.indexOf(present[i]!);
-        expect(at, `${url}: ${present[i]}`).toBeGreaterThanOrEqual(0);
-        expect(curl[at + 1], `${url}: the value of ${present[i]}`).toBe(present[i + 1]);
-      }
-      for (const flag of absent) expect(curl, `${url}: ${flag}`).not.toContain(flag);
-      expect(curl.at(-1)).toBe(url + '/install/lgtm-client.sh');
-    }
-  } finally {
-    box.done();
+    await new Promise<void>((done) => other.close(() => done()));
   }
 });
 

@@ -103,7 +103,7 @@ INSERT INTO agents VALUES
 	for _, project := range []string{"p1", "p2"} {
 		f.write("The project could not enter its first phase", func(ctx context.Context, tx *store.Tx) error {
 			steps, err := f.board.EnterFirstPhase(ctx, tx, project)
-			f.steps[project] = steps
+			f.steps[project] = steps.GetText()
 			return err
 		})
 	}

@@ -18,7 +18,7 @@ import (
 const detailedThreadItemColumns = threadItemColumns + `,
     tool_kind, tool_preview, tool_output_bytes, tool_output_cut,
     coalesce(origin, 'owner'), coalesce(delivery, 'sent'), origin_agent_id, request_id,
-    message_references, post_id`
+    message_references, post_id, steps_phase, steps`
 
 // detailedThreadItemRow extends the common thread scan with tool and message details.
 type detailedThreadItemRow struct {
@@ -36,11 +36,14 @@ type detailedThreadItemRow struct {
 	references []string
 	// postID names the post that a delivered message carries.
 	postID *string
+	// stepsPhase and steps hold the steps of a phase that an opening item carries (issue 1967).
+	stepsPhase, steps *string
 }
 
 func (r *detailedThreadItemRow) Scan(dest ...any) error {
 	return r.row.Scan(append(dest, &r.kind, &r.preview, &r.outputBytes, &r.outputCut,
-		&r.origin, &r.delivery, &r.originAgentID, &r.requestID, &r.references, &r.postID)...)
+		&r.origin, &r.delivery, &r.originAgentID, &r.requestID, &r.references, &r.postID,
+		&r.stepsPhase, &r.steps)...)
 }
 
 func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
@@ -62,6 +65,9 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 		item.References = threadMessageReferences(details.references)
 		item.Attachments = threadMessageAttachments(details.references)
 		item.PostId = details.postID
+		if details.stepsPhase != nil && details.steps != nil {
+			item.PhaseSteps = &webv1.PhaseSteps{PhaseName: *details.stepsPhase, Text: *details.steps}
+		}
 	}
 	// The card of a request has no content of its own. The Requests part's watch carries it.
 	if details.requestID != nil {
@@ -187,7 +193,8 @@ FROM thread_items WHERE agent_id = $1 AND number <= $2 ORDER BY number DESC LIMI
 			return nil, false, err
 		}
 		tool := item.GetTool()
-		size := len(item.GetText()) + len(tool.GetTitle()) + len(tool.GetPreview()) + len(item.GetNote().GetSubject())
+		size := len(item.GetText()) + len(item.GetPhaseSteps().GetText()) + len(tool.GetTitle()) + len(tool.GetPreview()) +
+			len(item.GetNote().GetSubject())
 		if len(items) == itemLimit || size > byteLimit {
 			hasOlder = true
 			break
@@ -203,11 +210,13 @@ FROM thread_items WHERE agent_id = $1 AND number <= $2 ORDER BY number DESC LIMI
 	return items, hasOlder, nil
 }
 
-// insertUserItem opens the turn at the number and revision allocated by the caller.
-func insertUserItem(ctx context.Context, tx *store.Tx, agentID string, number, revision int64, text string) error {
+// insertUserItem opens the turn at the number and revision allocated by the caller. The steps of
+// a phase that the agent heard after the text are kept apart, when there are any (issue 1967).
+func insertUserItem(ctx context.Context, tx *store.Tx, agentID string, number, revision int64, text string, steps *webv1.PhaseSteps) error {
+	stepsPhase, stepsText := itemSteps(steps)
 	_, err := tx.Exec(ctx, `
-INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text)
-VALUES ($1, $2, $2, transaction_timestamp(), $3, 'user', $4)`, agentID, number, revision, text)
+INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text, steps_phase, steps)
+VALUES ($1, $2, $2, transaction_timestamp(), $3, 'user', $4, $5, $6)`, agentID, number, revision, text, stepsPhase, stepsText)
 	if err != nil {
 		return err
 	}
@@ -217,4 +226,30 @@ VALUES ($1, $2, $2, transaction_timestamp(), $3, 'user', $4)`, agentID, number, 
 		Key:    strconv.FormatInt(number, 10) + "/" + strconv.FormatInt(revision, 10),
 		Change: store.Saved,
 	})
+}
+
+// itemSteps returns the columns of the steps that an opening item keeps, or none.
+func itemSteps(steps *webv1.PhaseSteps) (phase, text *string) {
+	if steps == nil {
+		return nil, nil
+	}
+	return &steps.PhaseName, &steps.Text
+}
+
+// saveItemSteps keeps the steps of a phase beside a stored opening item, in the write that stored
+// it (issue 1967).
+func saveItemSteps(ctx context.Context, tx *store.Tx, agentID string, number int64, steps *webv1.PhaseSteps) error {
+	if steps == nil {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `
+UPDATE thread_items SET steps_phase = $3, steps = $4 WHERE agent_id = $1 AND number = $2 AND kind = 'user'`,
+		agentID, number, steps.GetPhaseName(), steps.GetText())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return errActionInternal
+	}
+	return nil
 }

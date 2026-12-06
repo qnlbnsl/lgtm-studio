@@ -127,7 +127,7 @@ SELECT EXISTS (SELECT FROM agents WHERE id = $1 AND started_at BETWEEN $2 AND $3
 		lead := f.lead(t, f.machine(t), "working", true)
 		other := f.machine(t)
 		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-			if err := insertUserItem(ctx, tx, lead.agent, 2, 2, "The next scripted message."); err != nil {
+			if err := insertUserItem(ctx, tx, lead.agent, 2, 2, "The next scripted message.", nil); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `
@@ -315,7 +315,7 @@ func testLeadStopOnLaterTurn(t *testing.T) {
 			lead := f.lead(t, f.machine(t), "working", true)
 			f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-				if err := insertUserItem(ctx, tx, lead.agent, 2, 2, "The next scripted message."); err != nil {
+				if err := insertUserItem(ctx, tx, lead.agent, 2, 2, "The next scripted message.", nil); err != nil {
 					return err
 				}
 				_, err := tx.Exec(ctx, `

@@ -199,3 +199,20 @@ textTest('1789: the sidebar shows the lead in the state of its column', async ({
   await expect(region(page).getByText(started + ' It ended.', exact)).toBeVisible();
   await expect(row.locator('.dot')).toHaveClass(/idle/);
 });
+
+textTest('1967: the opening message shows the goal, and the steps of its phase open on demand', async ({ page, rig }) => {
+  const steps = 'The project entered 1 Define.\n\nThe steps of 1 Define:\nAgree on the end result with the owner.';
+  const opening: Item = { ...goal, phaseSteps: { phaseName: '1 Define', text: steps } };
+  await openLead(page, rig, idle(2n), [opening, answer(2n, 'Agreed.', 2n)], 2n);
+
+  const mine = region(page).locator('.mc-msg.mine');
+  await expect(mine).toContainText(project.goal);
+  await expect(mine, 'The steps stay folded.').not.toContainText('Agree on the end result');
+  const fold = mine.getByRole('button', { name: 'Steps of 1 Define', ...exact });
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(mine).toContainText('Agree on the end result with the owner.');
+  await fold.click();
+  await expect(mine).not.toContainText('Agree on the end result');
+});

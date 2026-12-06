@@ -25,6 +25,7 @@ import { Avatar, OwnerAvatar, Rich, Menu, Empty, StateWord, ListResizer, type Me
 import type { ComponentChildren, VNode } from 'preact';
 import type { Agent, Channel, Id, Post as BoardPost, Project, Request, Route, State } from '../types';
 import { t as tx } from '../texts';
+import { LABEL_IN_TEXT } from '../labels';
 
 // ---- vocabulary -------------------------------------------------------------------
 const POST_KINDS: Record<string, { label: string; icon: string }> = {
@@ -158,7 +159,7 @@ const unreadOf = (s: State, ch: Channel): number => fromServer(s) ? work.wireCha
 const waitingIn = (s: State, ch: Channel, now: number): BoardPost[] => s.posts.filter((p) => p.channel === ch.id && replyState(s, p, now)?.answered === false);
 // Task and sprint labels in a post become links.
 function linkify(s: State, pid: Id, text: string): string {
-  return text.replace(/\b([A-Z]{2,3}-[A-Z]\d{2}-\d+)\b/g, (m) => {
+  return text.replace(LABEL_IN_TEXT, (m) => {
     const t = taskByLabel(s, pid, m); if (t) return `[[task:${t.id}|${m}]]`;
     const sp = s.sprints.find((x) => x.project === pid && x.label === m);
     return sp ? `[[sprint:${sp.id}|${m}]]` : m;

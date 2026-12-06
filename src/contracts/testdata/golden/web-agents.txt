@@ -129,6 +129,10 @@ message lgtm.v1.ThreadItem
   13 references lgtm.v1.MessageReference repeated
   14 post_id string optional
   15 attachments lgtm.v1.Attachment repeated
+  16 phase_steps lgtm.v1.PhaseSteps
+message lgtm.v1.PhaseSteps
+  1 phase_name string
+  2 text string
 message lgtm.v1.ThreadTool
   1 title string
   2 status lgtm.v1.ToolStatus
