@@ -22,6 +22,7 @@ func TestNativeModeCalls(t *testing.T) {
 		{`call start_worker {"task":"run {x}; then y"}`, []call{{"start_worker", map[string]any{"task": "run {x}; then y"}}}},
 		{`call list_workers {} `, []call{{"list_workers", map[string]any{}}}},
 		{`call list_workers {"a":1} and more`, []call{{"list_workers", nil}}},
+		{`call start_worker {"task":"call list_workers now"} and more`, []call{{"start_worker", nil}}},
 		{`no call here`, nil},
 	} {
 		var got []call

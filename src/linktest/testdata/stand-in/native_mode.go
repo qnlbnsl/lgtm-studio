@@ -65,7 +65,8 @@ type nativeModeAnswer struct {
 // nativeModeCalls returns the tool calls of a prompt in order, each with its JSON arguments. Each
 // call names its tool, and one JSON object follows, which a decoder reads whole, so that a
 // semicolon or a brace inside a string of the arguments does not end it. A semicolon or the end of
-// the prompt follows the object. A call whose arguments are not one such object has no arguments.
+// the prompt follows the object. A call whose arguments are not one such object has no arguments,
+// and a decoded object is consumed also when the delimiter after it is wrong.
 func nativeModeCalls(text string) []nativeModeRequest {
 	var calls []nativeModeRequest
 	for rest := text; ; {
@@ -78,11 +79,13 @@ func nativeModeCalls(text string) []nativeModeRequest {
 		decoder := json.NewDecoder(strings.NewReader(rest))
 		var arguments map[string]any
 		if err := decoder.Decode(&arguments); err == nil && arguments != nil {
+			// The decoded object is consumed also when no delimiter follows it, so that a text
+			// inside its strings is never read as a call of its own.
 			after := strings.TrimLeft(rest[decoder.InputOffset():], " \t\r\n")
 			if after == "" || strings.HasPrefix(after, ";") {
 				call.arguments = arguments
-				rest = after
 			}
+			rest = after
 		}
 		calls = append(calls, call)
 	}

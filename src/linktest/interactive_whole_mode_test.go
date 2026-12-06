@@ -237,7 +237,22 @@ func TestInteractiveWholeMode(t *testing.T) {
 	requireIgnored("after the change back to the interactive mode")
 
 	// Step 6: a message reaches the resumed program with its receipt and is answered in its own turn.
+	// The relay holds the lead's next report of a delivery, which is the message's receipt: the
+	// message reads as sent while the receipt is held, and as begun once the server has it (rule 5
+	// of "Delivery receipt").
+	receipt := f.holds.hold(t, lead, "message_delivered")
 	item := sendDelivery(t, f, lead, message)
+	held := receipt.wait(t)
+	if report, ok := lifecycleReceived(f.allLegs(), held); !ok || report.turn != uint64(item) {
+		t.Fatalf("The relay held the report %+v, want the receipt of the message %d.", report, item)
+	}
+	delivery := func() string {
+		return scalar[string](t, f.db, "SELECT coalesce(delivery, '') FROM thread_items WHERE agent_id = $1 AND number = $2", lead, item)
+	}
+	if got := delivery(); got != "sent" {
+		t.Fatalf("While its receipt is held, the message reads %q, want sent.", got)
+	}
+	receipt.open()
 	waitFor(t, runModeChangeWait, "the message to be answered in its own turn", func() bool {
 		return turnAnswer(t, f, lead, item) == "answer to "+message
 	})
@@ -245,14 +260,30 @@ func TestInteractiveWholeMode(t *testing.T) {
 	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, []string{message}) {
 		t.Fatalf("The resumed program read %q, want the message once.", prompts)
 	}
-	// The receipt of the message is the program's prompt hook that names the keeper's marker with
-	// the message, and it set the message's delivery to began_turn (rule 5 of "Delivery receipt").
+	// The receipt is the program's prompt hook that names the keeper's marker with the message, and
+	// the machine reported it before any output of the message's turn.
 	if receipts := interactiveReceipts(t, f.scripts, message); len(receipts) != 1 {
 		t.Fatalf("The program's prompt hooks name the message %d times with a marker of the keeper, want once.", len(receipts))
 	}
-	waitFor(t, runModeChangeWait, "the message's receipt to reach the server", func() bool {
-		return scalar[string](t, f.db, "SELECT coalesce(delivery, '') FROM thread_items WHERE agent_id = $1 AND number = $2", lead, item) == "began_turn"
-	})
+	if got := delivery(); got != "began_turn" {
+		t.Fatalf("After its receipt, the message reads %q, want began_turn.", got)
+	}
+	for _, leg := range f.allLegs() {
+		for _, report := range leg.observeSprintFive().reports {
+			if report.stage == "received" && report.kind == "thread_output" && report.agentID == lead && report.turn == uint64(item) && report.number < held {
+				t.Fatalf("The output %d of the message's turn came before its receipt %d.", report.number, held)
+			}
+		}
+	}
+	// Each builder's task is the goal of its start in the ACP mode, which began the builder's first
+	// turn with its receipt (finding 1 of the second review of x6).
+	for _, builder := range []string{builderA, builderB} {
+		if got := scalar[string](t, f.db, `
+SELECT coalesce(string_agg(coalesce(delivery, '') || ' ' || text, ', ' ORDER BY number), '') FROM thread_items
+WHERE agent_id = $1 AND kind = 'user'`, builder); got != "began_turn "+map[string]string{builderA: taskA, builderB: taskB}[builder] {
+			t.Fatalf("The builder %s's messages are %q, want its task as its goal, begun.", builder, got)
+		}
+	}
 	// The builders receive no prompt: each one's task is the goal of its start. Each prompt to the
 	// lead went out once, in one attempt, and ended as done, because the keeper had its receipt
 	// within the deadline; a prompt without a receipt is withheld and sent again (rule 6 of
