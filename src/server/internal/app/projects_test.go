@@ -1451,7 +1451,8 @@ func prepareAppLead(t *testing.T, f *projectApp, kind webv1.ProjectKind) (*machi
 // requireAppLeadStart checks the first start of a new project's lead against the committed records.
 // A repository project's lead reserves the project's folder and starts in it. A work project's lead
 // reserves no folder: its start opens the project's folder and names the project's branch and the
-// repository's main branch for its worktree.
+// repository's main branch for its worktree. The lead's first thread item holds the goal, and a
+// work project's lead keeps the steps of its first phase beside it (issue 1967).
 func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *webv1.CreateProjectResponse, goal string) string {
 	t.Helper()
 	command := peer.receive(t).GetCommand()
@@ -1473,11 +1474,13 @@ func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *
 		JOIN thread_items i ON i.agent_id=a.id
 		JOIN link_commands c ON c.id=a.start_id AND c.machine_id=a.machine_id
 		WHERE p.id=$1 AND a.id=$2 AND c.id=$3 AND c.action='start_agent'
-		  AND a.holds_folder AND i.number=1 AND i.turn=1 AND i.kind='user' AND i.text=$9 AND p.goal=$4
+		  AND a.holds_folder AND i.number=1 AND i.turn=1 AND i.kind='user' AND i.text=$4 AND p.goal=$4
 		  AND f.resolved_path=$5
 		  AND CASE p.kind
 		      WHEN 'repository' THEN f.held_by_agent_id=a.id AND p.branch IS NULL AND NOT $6
+		          AND i.steps IS NULL AND $9=$4
 		      WHEN 'work' THEN f.held_by_agent_id IS NULL
+		          AND i.steps_phase IS NOT NULL AND $9=$4 || E'\n\n' || i.steps
 		          AND NOT EXISTS (SELECT FROM folder_holds WHERE folder_id=f.id)
 		          AND $6 AND p.branch=$7 AND p.merge_target=r.main_branch AND p.merge_target=$8
 		      ELSE false END
@@ -1501,7 +1504,8 @@ CREATE SEQUENCE fixture_project_start_bind_witness;
 CREATE FUNCTION fixture_project_start_bind() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF EXISTS (SELECT FROM thread_items WHERE agent_id=NEW.id AND number=1 AND turn=1 AND kind='user'
-               AND text LIKE 'Keep this exact goal across the failed bind and retry.' || E'\n\nThe project entered %')
+               AND text = 'Keep this exact goal across the failed bind and retry.'
+               AND steps LIKE 'The project entered %')
        AND EXISTS (SELECT FROM link_commands WHERE id=NEW.start_id AND machine_id=NEW.machine_id
                    AND action='start_agent' AND outcome IS NULL) THEN
         IF nextval('fixture_project_start_bind_witness') = 1 THEN
