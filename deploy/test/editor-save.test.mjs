@@ -37,6 +37,21 @@ test('a save retries the same bytes and key, then uses the acknowledged tag for 
   }
 })
 
+test('a frame over plain HTTP saves to the checkout without crypto.randomUUID', async (t) => {
+  const plain = 'http://studio.example.test:8830'
+  const plainFile = new URL('/files/design.fig?lgtm_frame=frame-key', plain)
+  t.mock.property(Object.getPrototypeOf(globalThis.crypto), 'randomUUID', undefined)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204, headers: { ETag: tag('b') } }))
+  const binding = frameDesignFile(plainFile, read, plain)
+  assert.ok(binding)
+  assert.equal(await binding.save(1, () => Uint8Array.of(1)), true)
+  const [url, request] = fetch.mock.calls[0].arguments
+  assert.equal(String(url), plainFile.href)
+  assert.match(request.headers['Lgtm-Request-Key'], /^[0-9a-f]{32}$/)
+  assert.equal(frameDesignFile(plainFile, read, 'https://studio.example.test:8830'), null)
+  assert.equal(frameDesignFile(new URL('ftp://studio.example.test/files/design.fig?lgtm_frame=frame-key'), read, 'ftp://studio.example.test'), null)
+})
+
 test('an unrelated remote document receives no checkout binding', () => {
   assert.equal(frameDesignFile(file, read, 'https://localhost:8790'), null)
   assert.equal(frameDesignFile(new URL('/files/design.fig', origin), read, origin), null)

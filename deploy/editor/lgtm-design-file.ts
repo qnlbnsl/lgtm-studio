@@ -7,9 +7,16 @@ interface DesignFile {
 const etagPattern = /^"[0-9a-f]{64}"$/
 export const designFiles = new WeakMap<object, DesignFile>()
 
-// The frame key authenticates both requests without sending the browser's cookies.
+// requestKey names one save. A page over plain HTTP on the network has no crypto.randomUUID.
+function requestKey(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+// The frame key authenticates both requests without sending the browser's cookies. The frame is
+// served over HTTPS, or over plain HTTP when the website's page is plain.
 export function frameDesignFile(url: URL, response: Response, origin: string): DesignFile | null {
-  if (url.protocol !== 'https:' || url.origin !== origin ||
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin ||
       !/^\/files\/[^/]+\.(fig|pen)$/i.test(url.pathname) ||
       !url.searchParams.get('lgtm_frame') || response.headers.get('Lgtm-Design-File') !== '1') {
     return null
@@ -56,7 +63,7 @@ export function frameDesignFile(url: URL, response: Response, origin: string): D
           await send(pending)
           if (previous === revision) return true
         }
-        pending = { revision, key: crypto.randomUUID(), body: new Uint8Array(await build()) }
+        pending = { revision, key: requestKey(), body: new Uint8Array(await build()) }
         await send(pending)
         return true
       } finally {
