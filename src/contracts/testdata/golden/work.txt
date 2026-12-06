@@ -298,6 +298,7 @@ message lgtm.v1.WorkflowSettings
   9 stuck_rounds uint32
   10 full_rounds uint32
   11 approval_from_round uint32
+  12 mockup_approval_before_planning bool
   reserved 6-6
   reserved lead_cap_points
 message lgtm.v1.WatchTeamsRequest

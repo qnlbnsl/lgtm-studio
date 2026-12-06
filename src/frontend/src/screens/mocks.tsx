@@ -390,7 +390,7 @@ function Screens({ s, p, m, server, frameVersion }: MocksViewProps) {
       <td class="mk-td-thumb">
         {server ? thumbnail === sc.id
           ? <div class="mk-mini"><ScaledFrame viewport={sc.kind} fit="both" max={.12} show>
-            <ServerDesignFrame key={`${sc.rev}:${frameVersion}`} place={server} page={{ screenId: sc.id, rev: sc.rev }} title={t('mocks.screen_view.name_preview', { name: sc.name })} />
+            <ServerDesignFrame key={`${m.revisionId}:${frameVersion}`} place={server} page={{ screenId: sc.id }} title={t('mocks.screen_view.name_preview', { name: sc.name })} />
           </ScaledFrame></div>
           : <button type="button" class="icon-btn sm" aria-label={t('mocks.screen_view.name_preview', { name: sc.name })} onClick={(e) => {
             e.stopPropagation(); setThumbnail(sc.id);
@@ -467,7 +467,7 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
         </a>
       </div>
       {server ? <Stage key={vp} stage={stage} kind={sc.kind} vp={vp}>
-        <ServerDesignFrame key={JSON.stringify([sc.id, sc.rev, state, frameVersion])} place={server} page={{ screenId: sc.id, rev: sc.rev, ...(state ? { state } : {}) }} title={frameTitle} width={VIEWPORTS[vp]![0]} height={VIEWPORTS[vp]![1]} />
+        <ServerDesignFrame key={JSON.stringify([sc.id, m.revisionId, state, frameVersion])} place={server} page={{ screenId: sc.id, ...(state ? { state } : {}) }} title={frameTitle} width={VIEWPORTS[vp]![0]} height={VIEWPORTS[vp]![1]} />
       </Stage> : live.on ? <mocks.Display key={sc.id + sc.rev} selection={sc.selection} viewport={vp} title={frameTitle} /> : <Stage key={vp + sc.id + sc.rev} stage={stage} kind={sc.kind} vp={vp} />}
     </div>
     {/* A screen of the main checkout is changed in a project, so it has no approval and no comments here. */}
@@ -796,7 +796,7 @@ function ServerMockPages({ s, p, m, server, view, revision, frameVersion, design
         <Icon name="message-square" size={13} />
         {t('mocks.design_tab.request_changes')}
       </button>
-      {!m.approvedAt && <button type="button" class="btn sm primary" disabled={!m.screens.length} onClick={() => act.openDialog({
+      {!m.approvedAt && <button type="button" class="btn sm primary" disabled={!revision} onClick={() => act.openDialog({
         type: 'server-approve-design', projectId: p.id, rev: revision, name: p.name, count: m.screens.length,
       })}>
         <Icon name="check" size={13} />

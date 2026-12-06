@@ -251,6 +251,9 @@ func settingsWords(s *webv1.WorkflowSettings) string {
 	if s.GetTestsFirst() {
 		words = append(words, "Tests are written first.")
 	}
+	if s.GetMockupApprovalBeforePlanning() {
+		words = append(words, "Sprint planning requires a screen decision and the owner's approval when screens change.")
+	}
 	words = append(words,
 		fmt.Sprintf("A statement is stuck at %d points and %d%% of a round, or after a major or a blocker in %d rounds.",
 			s.GetStuckPoints(), s.GetStuckSharePercent(), s.GetStuckRounds()),

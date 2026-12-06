@@ -40,6 +40,7 @@ func TestPartThreeBEndResult(t *testing.T) {
 				sevenWait(partThreeAAgreed),
 				sevenCall(sprintSevenCall{Tool: "write_end_result", Result: "after-agree", Arguments: map[string]any{
 					"statements": []any{map[string]any{"text": "The parser reports errors."}}}}),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Parser", "goal": "Parse the language.", "statements": []any{1, 2}}}),
 				sevenWait("reopened"),
@@ -51,7 +52,10 @@ func TestPartThreeBEndResult(t *testing.T) {
 		return config
 	}
 	lead, leadStart, project := f.createLead(t, "part three b end result goal")
-	isWrite := func(request *linkv1.CallToolRequest) bool { return request.GetWriteEndResult() != nil }
+	isWrite := func(request *linkv1.CallToolRequest) bool {
+		write := request.GetWriteEndResult()
+		return write != nil && write.ScreensChange == nil
+	}
 
 	// LB3. plan_sprint is refused while the project is in 1 Define.
 	f.refusedWith(t, leadStart, lead, "define-plan", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE,

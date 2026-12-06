@@ -181,6 +181,7 @@ func TestStageTwoRestEQuietHours(t *testing.T) {
 		}
 		return [][]sprintSevenAction{{
 			sevenWait(partThreeAAgreed),
+			partThreeANoScreenChanges(),
 			sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "planned", Arguments: map[string]any{
 				"name": sprintName, "goal": "The glossary is ready.",
 			}}),

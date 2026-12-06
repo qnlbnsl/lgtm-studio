@@ -92,14 +92,14 @@ func (b *Board) PlanSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if err != nil {
 		return nil, err
 	}
-	if err := b.checkPlanning(ctx, tx, p); err != nil {
+	effective, err := b.workflows.ForProject(ctx, tx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.checkPlanning(ctx, tx, p, effective.Workflow.GetSettings().GetMockupApprovalBeforePlanning()); err != nil {
 		return nil, err
 	}
 	if err := checkSprintStatements(ctx, tx, p.ID, req.GetStatements()); err != nil {
-		return nil, err
-	}
-	effective, err := b.workflows.ForProject(ctx, tx, p.ID)
-	if err != nil {
 		return nil, err
 	}
 	first := workflow.FirstPhase(effective.Workflow, webv1.PhaseScope_PHASE_SCOPE_SPRINT)

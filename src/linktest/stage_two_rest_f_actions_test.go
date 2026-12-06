@@ -450,6 +450,7 @@ func TestStageTwoRestF5MergeEvidence(t *testing.T) {
 		case openingGoal(start) == leadGoal:
 			config.Turns = [][]sprintSevenAction{{
 				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Feature", "goal": "Build the feature."}}),
 				call("move_sprint", "built"), call("move_sprint", "verified"), call("move_sprint", "reviewed"),

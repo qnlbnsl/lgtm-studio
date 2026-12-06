@@ -106,6 +106,19 @@ func TestShippedBuildLoop(t *testing.T) {
 	}
 	requireScreensBranches(t, "the shipped workflow", steps, "Change approved", "Screens change?", "Tests on?", "Mockups read",
 		func(node string) bool { return strings.Contains(node, "Mockup") })
+	gateEdges := []struct {
+		from, to, sampleFrom, sampleTo, label string
+	}{
+		{"Screens change?", "Mockups made", "phase-2-screens", "phase-2-mockups", "yes: record screens_change true with write_end_result, then make mockups from the agreed page"},
+		{"Mockups made", "Mockups read", "phase-2-mockups", "phase-2-mockups-read", "Open and approve the design [OWNER]"},
+		{"Screens change?", "Tests on?", "phase-2-screens", "phase-2-state-2", "no: record screens_change false with write_end_result"},
+	}
+	for _, edge := range gateEdges {
+		line := edge.from + " -> " + edge.to + ": " + edge.label
+		if !slices.Contains(design, line) {
+			t.Errorf("The steps of 2 Design and teams lack the line %q.", line)
+		}
+	}
 	if !slices.Contains(design, "Tests on? -> User-flow tests written: yes: write from page, and from mockups when they exist") {
 		t.Errorf("The user-flow tests of the shipped workflow do not use mockups only when they exist:\n%v", design)
 	}
@@ -135,6 +148,11 @@ func TestShippedBuildLoop(t *testing.T) {
 	}
 	requireScreensBranches(t, "the sample workflow", graph, "phase-2-state-1", "phase-2-screens", "phase-2-state-2", "phase-2-mockups-read",
 		func(node string) bool { return strings.Contains(names[node], "Mockup") })
+	for _, edge := range gateEdges {
+		if !slices.Contains(graph[edge.sampleFrom], labeledEdge{edge.sampleTo, edge.label}) {
+			t.Errorf("The sample workflow lacks the move from %q to %q labeled %q.", edge.from, edge.to, edge.label)
+		}
+	}
 	if !userFlows {
 		t.Error("The user-flow tests of the sample workflow do not use mockups only when they exist.")
 	}
@@ -172,6 +190,7 @@ func TestShippedBuildLoop(t *testing.T) {
 		TestsFirst:   true,
 		StuckPoints:  12, StuckSharePercent: 30, StuckRounds: 3,
 		FullRounds: 3, ApprovalFromRound: 5,
+		MockupApprovalBeforePlanning: true,
 	}
 	if !proto.Equal(w.GetSettings(), wantSettings) {
 		t.Fatalf("The shipped settings are %v, want %v.", w.GetSettings(), wantSettings)

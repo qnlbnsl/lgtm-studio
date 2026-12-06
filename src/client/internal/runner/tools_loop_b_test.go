@@ -27,6 +27,9 @@ func TestSprintBToolRequests(t *testing.T) {
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WriteEndResult{WriteEndResult: &linkv1.WriteEndResultRequest{
 				Statements:    []*linkv1.StatementSpec{{Text: "A user signs in."}, {Number: number(2), Text: "No admin page.", Exclusion: true}},
 				RemoveNumbers: []uint32{3}, NextSteps: proto.String("Plan the sign-in.")}}}},
+		{"write_end_result", `{"screens_change":false}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WriteEndResult{WriteEndResult: &linkv1.WriteEndResultRequest{
+				ScreensChange: proto.Bool(false)}}}},
 		{"move_project", `{"to_phase_id":"design","output":"The end result is agreed.","output_url":"https://example.com/end"}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_MoveProject{MoveProject: &linkv1.MoveProjectRequest{
 				ToPhaseId: "design", Output: "The end result is agreed.", OutputUrl: proto.String("https://example.com/end")}}}},
@@ -95,7 +98,7 @@ func TestSprintBToolRequests(t *testing.T) {
 // contract's names, and that start_worker no longer requires a harness.
 func TestSprintBToolSchemas(t *testing.T) {
 	offered := map[string][]string{
-		"write_end_result": {"statements", "remove_numbers", "next_steps"},
+		"write_end_result": {"statements", "remove_numbers", "next_steps", "screens_change"},
 		"move_project":     {"to_phase_id", "output", "output_url"},
 		"start_worker":     {"sprint_id"},
 		"plan_sprint":      {"statements", "fix", "fix_reason"},

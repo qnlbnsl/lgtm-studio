@@ -35,6 +35,7 @@ func TestPartThreeCRounds(t *testing.T) {
 						map[string]any{"text": "The parser reads every statement."},
 					}}}),
 				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Parser", "goal": "Parse the language."}}),
 			}

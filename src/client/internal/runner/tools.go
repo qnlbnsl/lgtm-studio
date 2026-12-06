@@ -1266,7 +1266,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 		})},
 		{"write_end_result", object("Write your project's end result while it is a draft: numbered statements of what is "+
 			"true when the project is done, exclusions, and next steps. A new statement gets the next number, and a statement "+
-			"keeps its number when its text changes. After the owner agreed the end result, it is refused. Returns the "+
+			"keeps its number when its text changes. After the owner agrees, answer Screens change? by sending screens_change alone. Returns the "+
 			"revision and every statement's number.", map[string]any{
 			"statements": list(128, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
 				"properties": map[string]any{
@@ -1276,6 +1276,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 				}}, "The statements to add or change."),
 			"remove_numbers": list(128, statementNumber, "The numbers of the statements to remove."),
 			"next_steps":     text(4096, "The next steps. Absent leaves them unchanged."),
+			"screens_change": flag("True when the agreed end result changes screens, false when it does not."),
 		})},
 		{"move_project", object("Move your project to another of its phases, by a move of its workflow that is yours to "+
 			"make. A move whose gate is not met is refused. Returns the phase.", map[string]any{

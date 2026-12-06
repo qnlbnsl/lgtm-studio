@@ -170,7 +170,7 @@ export function useMockAction() {
   return { busy, error, run };
 }
 
-export type MockPage = { screenId: string; rev: number; state?: string } | { componentId: string };
+export type MockPage = { screenId: string; rev?: number; state?: string } | { componentId: string };
 
 async function openFrame(scope: SessionScope, call: (options: CallOptions) => Promise<{ frame?: MapFrame }>) {
   let frame: MapFrame | undefined;

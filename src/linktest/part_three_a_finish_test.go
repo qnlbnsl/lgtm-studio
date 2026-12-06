@@ -26,6 +26,7 @@ func TestPartThreeAFinish(t *testing.T) {
 		case 0:
 			config.Turns = [][]sprintSevenAction{{
 				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Parser", "goal": "Parse the language."}}),
 				sevenCall(sprintSevenCall{Tool: "add_tasks", Result: "added", ArgumentsFile: "tasks"}),

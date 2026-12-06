@@ -24,11 +24,25 @@ func (f *fixture) leaveDefine(callerID string) {
 			return err
 		}
 		stage, found, err := readStage(ctx, tx, projectID)
-		if err != nil || found && stage.Agreed {
+		if err != nil {
 			return err
 		}
-		return f.board.AgreeEndResult(ctx, tx, projectID, 0)
+		if !found || !stage.Agreed {
+			if err := f.board.AgreeEndResult(ctx, tx, projectID, 0); err != nil {
+				return err
+			}
+		}
+		return f.recordNoScreenChanges(ctx, tx, projectID)
 	})
+}
+
+func (f *fixture) recordNoScreenChanges(ctx context.Context, tx *store.Tx, projectID string) error {
+	var leadID string
+	if err := tx.QueryRow(ctx, "SELECT lead_agent_id FROM projects WHERE id = $1", projectID).Scan(&leadID); err != nil {
+		return err
+	}
+	_, err := f.board.WriteEndResult(ctx, tx, leadID, &linkv1.WriteEndResultRequest{ScreensChange: new(bool)})
+	return err
 }
 
 func (f *fixture) writeEndResult(callerID string, req *linkv1.WriteEndResultRequest) (*linkv1.WriteEndResultResult, error) {
@@ -148,6 +162,9 @@ func TestEndResult(t *testing.T) {
 	}
 
 	// A sprint names the statements that it delivers, which must be statements of the end result.
+	f.write("Record that the approved end result changes no screens", func(ctx context.Context, tx *store.Tx) error {
+		return f.recordNoScreenChanges(ctx, tx, "p1")
+	})
 	refused(f, "A sprint that names statement 7", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 		func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {
 			return f.board.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{Name: "Board", Goal: "The Board.", Statements: []uint32{1, 7}})

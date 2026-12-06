@@ -26,9 +26,9 @@ import (
 // repository's override with leadCapPoints, a copy and an override that were valid at exactly the
 // limit of a body, and a copy that is not JSON. Migration 4 removes the key from every body (the
 // owner's decision of 2026-12-06, issue 1635): the sprint and the project keep the rewritten copy
-// under its new SHA-256 and workflow.Kept loads it as the workflow that this change ships, the edited
-// copy keeps its own design steps and gets the shipped build steps, the bodies at the limit are rewritten within it,
-// the overrides parse, and the copy that is not JSON stays as it was.
+// under its new SHA-256 and workflow.Kept loads it as the shipped workflow before the mockup gate.
+// The edited copy keeps its own design steps and gets the shipped build steps. The bodies at the
+// limit are rewritten within it, the overrides parse, and the copy that is not JSON stays as it was.
 func TestMigrationDropsTheLeadCapFromStoredBodies(t *testing.T) {
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "workflow_drop_cap"), store.ConnectionPolicy{})
 	if err != nil {
@@ -109,6 +109,16 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1'), ('repository', 'r2', 1, $2,
 	if err := db.Migrate(t.Context(), workflow.Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
+	// Migration 4 shipped the sizing changes. Its kept copies predate the mockup approval gate.
+	sizingWorkflow := proto.CloneOf(workflow.Shipped().Workflow)
+	sizingWorkflow.Settings.MockupApprovalBeforePlanning = false
+	design := workflow.Phase(sizingWorkflow, "design")
+	design.Steps = strings.NewReplacer(
+		"yes: record screens_change true with write_end_result, then make mockups from the agreed page", "yes: make mockups from the agreed page",
+		"Open and approve the design [OWNER]", "Open mockups [OWNER]",
+		"no: record screens_change false with write_end_result", "no",
+	).Replace(design.GetSteps())
+
 	var sprintSum, otherSum, stageSum, fullAfter, override, fullOverride, kept []byte
 	read(func(ctx context.Context, tx *store.ReadTx) error {
 		if err := tx.QueryRow(ctx, "SELECT workflow_sha256 FROM sprints WHERE id = 's1'").Scan(&sprintSum); err != nil {
@@ -138,8 +148,8 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1'), ('repository', 'r2', 1, $2,
 		loaded, err := workflow.Kept(ctx, tx, sprintSum)
 		if err != nil {
 			t.Errorf("The sprint's rewritten copy did not load: %v", err)
-		} else if !proto.Equal(loaded, workflow.Shipped().Workflow) {
-			t.Errorf("The sprint's rewritten copy is not the workflow that this change ships: its design steps are %q.",
+		} else if !proto.Equal(loaded, sizingWorkflow) {
+			t.Errorf("The sprint's rewritten copy differs from the workflow shipped with migration 4: its design steps are %q.",
 				workflow.Phase(loaded, "design").GetSteps())
 		}
 		var editedAfter []byte
@@ -150,7 +160,7 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1'), ('repository', 'r2', 1, $2,
 		if err != nil {
 			t.Errorf("The edited copy did not load: %v", err)
 		} else if workflow.Phase(own, "design").GetSteps() != ownSteps ||
-			workflow.Phase(own, "build").GetSteps() != workflow.Phase(workflow.Shipped().Workflow, "build").GetSteps() {
+			workflow.Phase(own, "build").GetSteps() != workflow.Phase(sizingWorkflow, "build").GetSteps() {
 			t.Errorf("The edited copy has the design steps %q and other build steps than the shipped ones; want its own design steps and the shipped build steps.",
 				workflow.Phase(own, "design").GetSteps())
 		}

@@ -60,6 +60,9 @@ INSERT INTO agents VALUES
 		if err := work.AgreeEndResult(ctx, tx, "p1", 0); err != nil {
 			return err
 		}
+		if _, err := work.WriteEndResult(ctx, tx, "lead-1", &linkv1.WriteEndResultRequest{ScreensChange: new(bool)}); err != nil {
+			return err
+		}
 		sprint, err := work.PlanSprint(ctx, tx, "lead-1", &linkv1.PlanSprintRequest{Name: "Parser", Goal: "Parse."})
 		if err != nil {
 			return err

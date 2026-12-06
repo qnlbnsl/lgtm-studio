@@ -217,7 +217,6 @@ VALUES ($1, $2, $3, $4, $5, $6) RETURNING recorded_at`,
 	if err != nil {
 		return nil, err
 	}
-	unchanged := len(lastScreens) == len(req.Screens)
 	for _, screen := range req.Screens {
 		old := lastScreens[screen.Id]
 		fingerprint := screenFingerprint(screen, objects)
@@ -235,11 +234,7 @@ WHERE scope = $1 AND screen_id = $2 ORDER BY revision DESC LIMIT 1`, key, screen
 		changed := old != nil && !bytes.Equal(old.fingerprint, fingerprint)
 		rev, status := nextScreen(old, changed)
 		agent, updated := c.agent, at
-		switch {
-		case old == nil:
-			unchanged = false
-		case changed:
-			unchanged = false
+		if changed {
 			result.ChangedScreens = append(result.ChangedScreens, screen.Id)
 			id, err := store.NewID()
 			if err != nil {
@@ -250,7 +245,7 @@ INSERT INTO mockup_changes (scope, id, screen_id, from_rev, to_rev, agent_id)
 VALUES ($1, $2, $3, $4, $5, $6)`, key, id, screen.Id, old.rev, rev, c.agent); err != nil {
 				return nil, err
 			}
-		default:
+		} else if old != nil {
 			agent, updated = old.agent, old.updated
 		}
 		if _, err := tx.Exec(ctx, `
@@ -259,13 +254,28 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, key, result.Revision, screen.Id, rev, 
 			return nil, err
 		}
 	}
-	if unchanged && last.approved != nil {
-		if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET approved_at = $3 WHERE scope = $1 AND revision = $2",
-			key, result.Revision, last.approved); err != nil {
+	if last.approved != nil && proto.Equal(last.record, req) {
+		if err := keepMockupApproval(ctx, tx, t, last, result.Revision); err != nil {
 			return nil, err
 		}
 	}
 	return result, publishMocks(tx, t)
+}
+
+// keepMockupApproval carries whole-design approval across identical records of the same change.
+func keepMockupApproval(ctx context.Context, tx *store.Tx, t target, last mockRevision, revision uint32) error {
+	if t.projectID != "" {
+		var olderChange bool
+		if err := tx.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT FROM project_stages WHERE project_id = $1 AND screen_change_after_mockup_revision >= $2
+)`, t.projectID, last.number).Scan(&olderChange); err != nil || olderChange {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "UPDATE mockup_revisions SET approved_at = $3 WHERE scope = $1 AND revision = $2",
+		t.key(), revision, last.approved)
+	return err
 }
 
 // approveScreen approves the newest revision of a screen when it is the revision that the owner saw.

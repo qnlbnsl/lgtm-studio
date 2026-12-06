@@ -811,6 +811,8 @@ message WorkflowSettings {
   uint32 full_rounds = 10;
   // The round from which each round waits for the owner's approval.
   uint32 approval_from_round = 11;
+  // True when planning needs a screen decision and the owner's approval of any mockups.
+  bool mockup_approval_before_planning = 12;
 }
 
 // PhaseScope is whether a phase belongs to the project or to a sprint.

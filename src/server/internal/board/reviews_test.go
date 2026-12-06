@@ -232,21 +232,6 @@ func TestReviews(t *testing.T) {
 // second task, the lead assigns the third, and a complete task is done without a review.
 func TestNoCapAndNoReview(t *testing.T) {
 	f := newReviewFixtureAt(t, migrationsBefore(t, workflow.Migrations(), "0004_"), migrationsBefore(t, Migrations(), "0011_"))
-	f.write("The third worker of the team could not be added", func(ctx context.Context, tx *store.Tx) error {
-		// Before the upgrade a task had points. The column's default stands in for them while the
-		// code of this change adds the tasks, and the update below gives each its 3 points.
-		_, err := tx.Exec(ctx, `
-INSERT INTO agents VALUES ('builder-5', 'p2', 'm1', 'Builder 3', 'builder', 'lead-2', 'claude', 'opus', 'high', 'idle', NULL);
-ALTER TABLE tasks ALTER COLUMN points SET DEFAULT 0`)
-		return err
-	})
-	sprint := f.plan("lead-2", "Capped")
-	refs := must(f, "add_tasks", func(ctx context.Context, tx *store.Tx) (*linkv1.AddTasksResult, error) {
-		return f.board.AddTasks(ctx, tx, "lead-2", &linkv1.AddTasksRequest{SprintId: sprint.GetSprintId(), Tasks: []*linkv1.TaskSpec{
-			build("x", []string{"x.go"}), build("y", []string{"y.go"}), build("z", []string{"z.go"}),
-		}})
-	}).GetTasks()
-
 	old, err := os.ReadFile("../workflow/testdata/build-loop-04a905fa.json")
 	if err != nil {
 		t.Fatal(err)
@@ -262,39 +247,47 @@ ALTER TABLE tasks ALTER COLUMN points SET DEFAULT 0`)
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(capped)
-	f.write("The sprint could not keep the capped workflow", func(ctx context.Context, tx *store.Tx) error {
+	// The current sprint planner reads screen decisions, which arrived after this fixture's schema.
+	f.write("The sprint with a cap of points could not be stored", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "INSERT INTO workflow_copies (sha256, body) VALUES ($1, $2)", sum[:], capped); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE sprints SET workflow_sha256 = $2 WHERE id = $1", sprint.GetSprintId(), sum[:]); err != nil {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO sprints (id, project_id, repository_id, number, name, goal, priority, phase_id, lane, rank, depends_on, plan, workflow_sha256, last_task_number)
+VALUES ('capped', 'p2', 'r2', 1, 'Capped', 'Build the change.', 2, 'build', 2, 1, '{}', '', $1, 3)`, sum[:]); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "UPDATE tasks SET points = 3 WHERE sprint_id = $1", sprint.GetSprintId())
+		_, err := tx.Exec(ctx, `
+INSERT INTO agents VALUES ('builder-5', 'p2', 'm1', 'Builder 3', 'builder', 'lead-2', 'claude', 'opus', 'high', 'idle', NULL);
+INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, points, complexity, state, added_by_owner)
+VALUES ('task-x', 'p2', 'capped', 1, 'x', 'Build x.', 1, '{x.go}', '{}', '', 3, 2, 'queued', false),
+       ('task-y', 'p2', 'capped', 2, 'y', 'Build y.', 1, '{y.go}', '{}', '', 3, 2, 'queued', false),
+       ('task-z', 'p2', 'capped', 3, 'z', 'Build z.', 1, '{z.go}', '{}', '', 3, 2, 'queued', false)`)
 		return err
 	})
 	if err := f.db.Migrate(t.Context(), workflow.Migrations(), Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 
-	if _, err := f.claim("builder-3", proto.String(refs[0].GetTaskId())); err != nil {
+	if _, err := f.claim("builder-3", proto.String("task-x")); err != nil {
 		t.Fatalf("The first claim of the team was refused: %v", err)
 	}
-	if _, err := f.claim("builder-4", proto.String(refs[1].GetTaskId())); err != nil {
+	if _, err := f.claim("builder-4", proto.String("task-y")); err != nil {
 		t.Fatalf("The second claim of the team, above the old cap, was refused: %v", err)
 	}
 	must(f, "The assignment of a third task to the same team", func(ctx context.Context, tx *store.Tx) (Assigned, error) {
-		return f.board.AssignTask(ctx, tx, "lead-2", &linkv1.AssignTaskRequest{TaskId: refs[2].GetTaskId(), WorkerId: "builder-5"})
+		return f.board.AssignTask(ctx, tx, "lead-2", &linkv1.AssignTaskRequest{TaskId: "task-z", WorkerId: "builder-5"})
 	})
-	for i, holder := range []string{"builder-3", "builder-4", "builder-5"} {
-		if got := f.task(refs[i].GetTaskId()); got.GetState() != webv1.TaskState_TASK_STATE_CLAIMED || got.GetHolderAgentId() != holder {
-			t.Fatalf("Task %d is %v held by %q, want claimed by %s.", i+1, got.GetState(), got.GetHolderAgentId(), holder)
+	for id, holder := range map[string]string{"task-x": "builder-3", "task-y": "builder-4", "task-z": "builder-5"} {
+		if got := f.task(id); got.GetState() != webv1.TaskState_TASK_STATE_CLAIMED || got.GetHolderAgentId() != holder {
+			t.Fatalf("Task %s is %v held by %q, want claimed by %s.", id, got.GetState(), got.GetHolderAgentId(), holder)
 		}
 	}
-	if got := f.finish("builder-3", &linkv1.FinishTaskRequest{TaskId: refs[0].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
+	if got := f.finish("builder-3", &linkv1.FinishTaskRequest{TaskId: "task-x", Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
 		Summary: "Done."}); got.GetState() != linkv1.TaskState_TASK_STATE_DONE {
 		t.Fatalf("Without agent review a complete task is %v, want done.", got.GetState())
 	}
-	if got := f.task(refs[0].GetTaskId()); len(got.GetReviewTaskIds()) != 0 {
+	if got := f.task("task-x"); len(got.GetReviewTaskIds()) != 0 {
 		t.Fatalf("Without agent review the task has the reviews %v.", got.GetReviewTaskIds())
 	}
 }

@@ -64,7 +64,8 @@ You have the tools of a lead, from the MCP server `lgtm`.
 
 - A new project starts in 1 Define. Write the end result with `write_end_result`, and discuss it with the owner. The owner reads it on the End result view.
 - The owner agrees the end result on the website, and the project enters 2 Design and teams. You plan sprints only after the owner agreed the end result: `plan_sprint` is refused while the project is in 1 Define.
-- After the owner agreed it, `write_end_result` is refused. Ask the owner to reopen the end result when a statement must change.
+- When the workflow requires a screen decision, call `write_end_result` with only `screens_change` after the owner agrees. If screens change, record the mockups and wait for the owner to approve the design before planning a sprint.
+- Ask the owner to reopen the end result to correct the screen decision or edit a statement.
 - A sprint names the statements of the end result that it delivers.
 - Each time a sprint or the project enters a phase, you receive the steps of that phase from the project's workflow, with the moves out of it and their conditions. Carry out the steps.
 - A move whose condition is not met is refused with the reason. A sprint leaves 4 Build only when its tasks are done or dropped, and leaves 6 Review only when no task is in review. Only the owner approves 7 Hand over, except a fix sprint whose change no person using the product would notice.

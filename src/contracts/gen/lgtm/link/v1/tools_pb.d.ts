@@ -2867,8 +2867,8 @@ export declare type PostView = Message<"lgtm.link.v1.PostView"> & {
 export declare const PostViewSchema: GenMessage<PostView>;
 
 /**
- * WriteEndResultRequest writes the project's end result while it is a draft. A new statement gets
- * the next number, and a statement keeps its number when its text changes.
+ * WriteEndResultRequest edits a draft end result or records the screen decision of an agreed one.
+ * A new statement gets the next number, and a statement keeps its number when its text changes.
  *
  * @generated from message lgtm.link.v1.WriteEndResultRequest
  */
@@ -2893,6 +2893,13 @@ export declare type WriteEndResultRequest = Message<"lgtm.link.v1.WriteEndResult
    * @generated from field: optional string next_steps = 3;
    */
   nextSteps?: string | undefined;
+
+  /**
+   * The answer to "Screens change?" for the agreed end result. Send this field alone.
+   *
+   * @generated from field: optional bool screens_change = 4;
+   */
+  screensChange?: boolean | undefined;
 };
 
 /**
@@ -2936,7 +2943,7 @@ export declare type StatementSpec = Message<"lgtm.link.v1.StatementSpec"> & {
 export declare const StatementSpecSchema: GenMessage<StatementSpec>;
 
 /**
- * WriteEndResultResult names the new revision and every statement's number.
+ * WriteEndResultResult names the current revision and every statement's number.
  *
  * @generated from message lgtm.link.v1.WriteEndResultResult
  */

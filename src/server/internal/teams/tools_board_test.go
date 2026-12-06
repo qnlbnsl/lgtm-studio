@@ -71,7 +71,11 @@ INSERT INTO agents VALUES ($2, 'p1', $1, 'Project lead', 'lead', NULL, 'claude',
 		if _, err := work.EnterFirstPhase(ctx, tx, "p1"); err != nil {
 			return err
 		}
-		return work.AgreeEndResult(ctx, tx, "p1", 0)
+		if err := work.AgreeEndResult(ctx, tx, "p1", 0); err != nil {
+			return err
+		}
+		_, err := work.WriteEndResult(ctx, tx, testLead, &linkv1.WriteEndResultRequest{ScreensChange: new(bool)})
+		return err
 	}); err != nil {
 		t.Fatalf("The end result could not be agreed: %v", err)
 	}

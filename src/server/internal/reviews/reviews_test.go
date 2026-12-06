@@ -127,6 +127,9 @@ func refused[T any](f *fixture, what string, kind linkv1.ToolRefusalKind, run fu
 func (f *fixture) plan() string {
 	f.t.Helper()
 	planned := must(f, "plan_sprint", func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {
+		if _, err := f.work.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{ScreensChange: new(bool)}); err != nil {
+			return nil, err
+		}
 		return f.work.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{
 			Name: "Reviews", Goal: "Review the work.", Plan: "Build the reviews.\nShow the stuck card.",
 		})

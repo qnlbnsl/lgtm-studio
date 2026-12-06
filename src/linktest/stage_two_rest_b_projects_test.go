@@ -160,6 +160,7 @@ func TestStageTwoRestBProjectWorkflow(t *testing.T) {
 		case goal:
 			return [][]sprintNineAction{{
 				nineWait("agreed"),
+				nine(partThreeANoScreenChanges()),
 				nineCall(sprintSevenCall{Tool: "plan_sprint", Result: "earlier", Arguments: map[string]any{
 					"name": "Earlier sprint", "goal": "Prepare the index."}}),
 				nineWait("settings-saved"),

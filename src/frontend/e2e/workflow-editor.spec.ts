@@ -40,7 +40,7 @@ const shipped = {
     { fromPhaseId: 'build', toPhaseId: 'done', by: MoveActor.LEAD, gate: 'tasks_done', label: 'All teams merged' },
   ],
   settings: { tests: true, agentReview: true, planReview: true, reviewVendor: ReviewVendorRule.OTHER_PREFERRED, testsFirst: true,
-    stuckPoints: 12, stuckSharePercent: 30, stuckRounds: 3, fullRounds: 3, approvalFromRound: 5 },
+    stuckPoints: 12, stuckSharePercent: 30, stuckRounds: 3, fullRounds: 3, approvalFromRound: 5, mockupApprovalBeforePlanning: true },
 };
 // The mock's values of the stall watch.
 const stall = { on: true, workerMinutes: 10, leadMinutes: 20, assignedMinutes: 5, wakeOnce: true, replaceAfter: 3, usageWaitMinutes: 5, usageTries: 12, crashRestarts: 1, teamIdleMinutes: 60 };
@@ -354,6 +354,9 @@ workflowTest('The Workflows page clones, edits, checks, saves, restores and dele
   await page.getByRole('combobox', { name: 'Moved by', ...exact }).selectOption({ label: 'The owner' });
   await page.getByRole('button', { name: 'Add move', ...exact }).click();
   await page.getByRole('checkbox', { name: 'Agent review', ...exact }).uncheck();
+  const mockupApproval = page.getByRole('checkbox', { name: 'Approve mockups before planning', ...exact });
+  await expect(mockupApproval).toBeChecked();
+  await mockupApproval.uncheck();
   await expect(status(page)).toHaveText('Unsaved changes');
 
   await page.getByRole('button', { name: 'Save as version 2', ...exact }).click();
@@ -369,6 +372,8 @@ workflowTest('The Workflows page clones, edits, checks, saves, restores and dele
   expect(saved.moves.at(-1)).toMatchObject({ fromPhaseId: 'build', fromBlockId: '', toPhaseId: check.id, toBlockId: check.blocks[0]!.id,
     label: 'Built', gate: 'tasks_done', by: MoveActor.OWNER });
   expect(saved.settings?.agentReview).toBe(false);
+  expect(saved.settings?.mockupApprovalBeforePlanning).toBe(false);
+  await expect(mockupApproval).not.toBeChecked();
 
   // Another page saves version 3. A save on version 2 is refused with the server's sentence.
   site.server.saveElsewhere(repository.id, (w) => { w.name = 'Changed elsewhere'; });
