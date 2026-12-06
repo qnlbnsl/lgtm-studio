@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
 // fixtureGitEnv is the environment of every Git process that a fixture of the paired tests starts.
@@ -13,14 +15,7 @@ import (
 // override of the caller cannot turn a fixture into a write to a real repository (issue 1720). It also
 // ignores the system and the user's Git configuration.
 func fixtureGitEnv() []string {
-	inherited := os.Environ()
-	env := make([]string, 0, len(inherited)+2)
-	for _, entry := range inherited {
-		if !strings.HasPrefix(entry, "GIT_") {
-			env = append(env, entry)
-		}
-	}
-	return append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	return testgit.Env()
 }
 
 // TestFixtureGitIgnoresInheritedGitSettings runs each Git fixture of the paired tests with the Git

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
 type shellReport struct {
@@ -46,7 +48,7 @@ func TestOwnerShellContextComesFromTheShellAndReplays(t *testing.T) {
 				t.Helper()
 				cmd := exec.Command("git", args...)
 				cmd.Dir = repo
-				cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+				cmd.Env = testgit.Env()
 				out, err := cmd.CombinedOutput()
 				if err != nil {
 					t.Fatalf("git %v: %v: %s", args, err, out)

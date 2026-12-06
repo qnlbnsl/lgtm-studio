@@ -15,6 +15,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
 // fakeStream is the server's end of a service stream in memory.
@@ -93,7 +94,7 @@ func start(t *testing.T) (*fakeStream, string) {
 	git := func(dir string, args ...string) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+base)
+		cmd.Env = append(testgit.Env(), "HOME="+base)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
@@ -237,7 +238,7 @@ func TestTextIsScreenedAndPicturesAreNot(t *testing.T) {
 	for _, args := range [][]string{{"init", "-q", "-b", "main", main}, {"-C", main, "-c", "user.name=O", "-c", "user.email=o@example.com", "commit", "-q", "--allow-empty", "-m", "first"},
 		{"-C", main, "worktree", "add", "-q", "-b", "lead", worktree}} {
 		git := exec.Command("git", args...)
-		git.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		git.Env = testgit.Env()
 		if out, err := git.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}

@@ -592,7 +592,7 @@ func TestStageTwoRestC1RealShell(t *testing.T) {
 	page.wait(t, "c1-"+restCMarker+"typed:xterm-256color/truecolor", "printf in the shell")
 	page.typeLine(t, "cd subfolder && printf 'c1-pwd:%s\\n' \"$(pwd -P)\"\r")
 	page.wait(t, "c1-pwd:"+filepath.Join(worktree, "subfolder"), "cd into the lead's worktree")
-	page.typeLine(t, "git status --branch --porcelain=v1 && printf 'c1-%s\\n' git-done\r")
+	page.typeLine(t, "GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git status --branch --porcelain=v1 && printf 'c1-%s\\n' git-done\r")
 	page.wait(t, "c1-git-done", "git status")
 	if !strings.Contains(page.output(), "## ") {
 		t.Error("git status printed no branch line.")

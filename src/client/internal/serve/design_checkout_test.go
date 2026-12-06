@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
 func TestStatFileUsesTheRequestedCommit(t *testing.T) {
@@ -23,7 +24,7 @@ func TestStatFileUsesTheRequestedCommit(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command("git", args...)
 		cmd.Dir = worktree
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+worktree)
+		cmd.Env = append(testgit.Env(), "HOME="+worktree)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("Git %v: %v\n%s", args, err, out)

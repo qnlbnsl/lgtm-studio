@@ -180,7 +180,8 @@ func restBPush(t *testing.T, f *botPaired, folderID, workerID string, bot bool) 
 		t.Fatal(err)
 	}
 	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"}, Root: "/",
-		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
+		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1",
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}}
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, token, ok := r.BasicAuth()
 		if !ok || user != login || token != msg.GetToken() {

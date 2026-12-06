@@ -58,7 +58,8 @@ func testCheckoutPushReconciliation(t *testing.T, signed bool) {
 		t.Fatal(err)
 	}
 	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"}, Root: "/",
-		Env: []string{"GIT_PROJECT_ROOT=" + remoteRoot, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=owner"}}
+		Env: []string{"GIT_PROJECT_ROOT=" + remoteRoot, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=owner",
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}}
 	var writes atomic.Int32
 	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Basic "+BasicSecret("test-token") {

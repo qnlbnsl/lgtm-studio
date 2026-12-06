@@ -51,15 +51,17 @@ $(printf '%s\n' "$out" | tail -n 8)"; fi
 # scratch_copy: copies the files of the repository (tracked and untracked, not ignored)
 # into a new folder from mktemp and makes it a git repository with one commit, so the
 # probes never touch the builder's checkout. It prints the folder.
-scratch_copy() {
-  local dir
+scratch_copy() (
+  local dir name
+  for name in "${!GIT_@}"; do unset "$name"; done
+  export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
   dir="$(mktemp -d)"
   (cd "$ROOT" && git ls-files --cached --others --exclude-standard -z | while IFS= read -r -d '' f; do
      [ -e "$f" ] && printf '%s\0' "$f"
    done | tar --null -T - -cf -) | tar -xf - -C "$dir"
   (cd "$dir" && git init -q . && git add -A && git -c user.name=probe -c user.email=probe@localhost commit -q -m probe)
   echo "$dir"
-}
+)
 
 finish() {
   echo "$PASSES passed, $FAILS failed"

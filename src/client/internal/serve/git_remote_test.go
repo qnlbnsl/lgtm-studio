@@ -10,6 +10,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
 func TestGitRemoteServiceReplaysSettledFetch(t *testing.T) {
@@ -23,6 +24,7 @@ func TestGitRemoteServiceReplaysSettledFetch(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir
+		cmd.Env = testgit.Env()
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("Git %v: %v\n%s", args, err, out)
