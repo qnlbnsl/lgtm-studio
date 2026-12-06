@@ -822,6 +822,7 @@ folderTest.describe('add refusal and expiry preserve or clear the form', () => {
     ['inspect', 'deadline_exceeded', 'The machine did not take the folder command.', 504],
     ['inspect', 'deadline_exceeded', 'The outcome of the folder request is unknown.', 504],
     ['add', 'already_exists', 'The folder is already saved for another repository.', 409],
+    ['add', 'failed_precondition', 'The folder at this path holds another repository.', 400],
   ] as const;
 
   for (const [procedure, code, message, status] of refusals) {

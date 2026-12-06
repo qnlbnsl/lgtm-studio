@@ -127,16 +127,23 @@ func TestMergeBranch(t *testing.T) {
 		workspace := f.base
 		missing := mergeCommand(filepath.Join(f.base, "absent"), first, "dev", "work")
 		other := "0000000000000000000000000000000000000000"
-		changed := mergeCommand(root, other, "dev", "work")
+		plain := filepath.Join(f.base, "plain")
+		makeCheckoutDir(t, plain)
+		untargeted := mergeCommand(root, first, "dev", "work")
+		untargeted.FolderTarget = nil
+		// The refusal says which of the three faults of the rule of identity the folder has
+		// (issue 2033).
 		for name, check := range map[string]struct {
 			command *linkv1.MergeBranch
 			want    linkv1.MergeRefusal
 		}{
-			"folder missing":   {missing, linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING},
-			"folder changed":   {changed, linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED},
-			"target missing":   {mergeCommand(root, first, "absent", "work"), linkv1.MergeRefusal_MERGE_REFUSAL_TARGET_MISSING},
-			"branch missing":   {mergeCommand(root, first, "dev", "absent"), linkv1.MergeRefusal_MERGE_REFUSAL_BRANCH_MISSING},
-			"option as a name": {mergeCommand(root, first, "dev", "--help"), linkv1.MergeRefusal_MERGE_REFUSAL_BRANCH_MISSING},
+			"folder missing":     {missing, linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING},
+			"not a repository":   {mergeCommand(plain, first, "dev", "work"), linkv1.MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY},
+			"another repository": {mergeCommand(root, other, "dev", "work"), linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY},
+			"no target":          {untargeted, linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED},
+			"target missing":     {mergeCommand(root, first, "absent", "work"), linkv1.MergeRefusal_MERGE_REFUSAL_TARGET_MISSING},
+			"branch missing":     {mergeCommand(root, first, "dev", "absent"), linkv1.MergeRefusal_MERGE_REFUSAL_BRANCH_MISSING},
+			"option as a name":   {mergeCommand(root, first, "dev", "--help"), linkv1.MergeRefusal_MERGE_REFUSAL_BRANCH_MISSING},
 		} {
 			if got := runMerge(t, workspace, check.command); got.Done != nil || got.Refusal != check.want {
 				t.Errorf("%s: result = %+v, want %s", name, got, check.want)
@@ -518,5 +525,16 @@ func TestReadBranchLog(t *testing.T) {
 	command.ResolvedPath = filepath.Join(f.base, "gone")
 	if _, refusal := ReadBranchLog(t.Context(), command, BranchLogOptions{Display: mask}); refusal != folderNotDirectory {
 		t.Fatalf("gone checkout refusal = %s, want NOT_A_FOLDER", refusal)
+	}
+	// The refusal says which fault of the rule of identity the folder has (issue 2033).
+	command.ResolvedPath = filepath.Join(f.base, "plain")
+	makeCheckoutDir(t, command.ResolvedPath)
+	if _, refusal := ReadBranchLog(t.Context(), command, BranchLogOptions{Display: mask}); refusal != folderNotRepository {
+		t.Fatalf("plain folder refusal = %s, want NOT_A_GIT_REPOSITORY", refusal)
+	}
+	other := strings.Repeat("0", 40)
+	command.ResolvedPath, command.FirstCommit = root, &other
+	if _, refusal := ReadBranchLog(t.Context(), command, BranchLogOptions{Display: mask}); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY {
+		t.Fatalf("another repository's refusal = %s, want OTHER_REPOSITORY", refusal)
 	}
 }

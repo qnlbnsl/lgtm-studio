@@ -2674,6 +2674,7 @@
   "server.api.open_server.what_answers_there_is_not_an": "What answers there is not an LGTM Studio server.",
   "server.folders.already_exists.that_request_key_was_already_used": "That request key was already used for a different request.",
   "server.folders.already_exists.the_folder_is_already_saved_for": "The folder is already saved for another repository.",
+  "server.folders.failed_precondition.the_folder_at_this_path_holds": "The folder at this path holds another repository.",
   "server.folders.failed_precondition.the_folder_cannot_be_read": "The folder cannot be read.",
   "server.folders.failed_precondition.the_folder_does_not_belong_to": "The folder does not belong to the selected repository.",
   "server.folders.failed_precondition.the_folder_is_not_a_git": "The folder is not a Git repository.",

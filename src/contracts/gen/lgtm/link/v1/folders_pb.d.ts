@@ -1057,6 +1057,14 @@ export enum FolderRefusal {
    * @generated from enum value: FOLDER_REFUSAL_PATH_NOT_USABLE = 4;
    */
   PATH_NOT_USABLE = 4,
+
+  /**
+   * The attached folder holds another repository than the saved one. Only the log of a branch
+   * reports it (issue 2033).
+   *
+   * @generated from enum value: FOLDER_REFUSAL_OTHER_REPOSITORY = 7;
+   */
+  OTHER_REPOSITORY = 7,
 }
 
 /**
@@ -1240,6 +1248,20 @@ export enum MergeRefusal {
    * @generated from enum value: MERGE_REFUSAL_FAILED = 9;
    */
   FAILED = 9,
+
+  /**
+   * The main checkout is not a Git repository (issue 2033).
+   *
+   * @generated from enum value: MERGE_REFUSAL_NOT_A_GIT_REPOSITORY = 10;
+   */
+  NOT_A_GIT_REPOSITORY = 10,
+
+  /**
+   * The main checkout holds another repository than the saved one (issue 2033).
+   *
+   * @generated from enum value: MERGE_REFUSAL_OTHER_REPOSITORY = 11;
+   */
+  OTHER_REPOSITORY = 11,
 }
 
 /**

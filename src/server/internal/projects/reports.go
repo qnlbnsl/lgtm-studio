@@ -138,6 +138,8 @@ func folderReportFailure(refusal linkv1.FolderRefusal) string {
 		return "not_readable"
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE:
 		return "path_not_usable"
+	case linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY:
+		return string(otherRepository)
 	default:
 		return ""
 	}

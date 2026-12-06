@@ -213,6 +213,16 @@ func TestRepositoryReportShapes(t *testing.T) {
 		"a refused log": logged(func(l *linkv1.BranchLogSeen) {
 			l.Result = &linkv1.BranchLogSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY}
 		}),
+		// The faults of the rule of identity of issue 2033.
+		"a log of another repository": logged(func(l *linkv1.BranchLogSeen) {
+			l.Result = &linkv1.BranchLogSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY}
+		}),
+		"a merge into another repository": merged(func(m *linkv1.BranchMerged) {
+			m.Result = &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY}
+		}),
+		"a merge into a folder that is not a repository": merged(func(m *linkv1.BranchMerged) {
+			m.Result = &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY}
+		}),
 	}
 	for name, event := range whole {
 		if ordinaryReportKind(event) == "" {
@@ -248,7 +258,10 @@ func TestRepositoryReportShapes(t *testing.T) {
 		"a conflict with 51 paths":      merged(conflict(51, true)),
 		"a conflict with an empty path": merged(func(m *linkv1.BranchMerged) { conflict(1, false)(m); m.ConflictedPaths[0] = "" }),
 		"an unknown merge refusal": merged(func(m *linkv1.BranchMerged) {
-			m.Result = &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FAILED + 1}
+			m.Result = &linkv1.BranchMerged_Refusal{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY + 1}
+		}),
+		"a log refused with a reserved value": logged(func(l *linkv1.BranchLogSeen) {
+			l.Result = &linkv1.BranchLogSeen_Refusal{Refusal: linkv1.FolderRefusal(5)}
 		}),
 		"a log of 51 commits": logged(func(l *linkv1.BranchLogSeen) {
 			l.GetLog().Commits = make([]*linkv1.BranchCommit, 51)

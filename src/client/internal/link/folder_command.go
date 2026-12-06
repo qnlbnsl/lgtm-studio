@@ -382,9 +382,9 @@ func (h *commandHandler) mergeOrSync(ctx context.Context, id string, request *li
 	ctx, cancel := context.WithTimeout(ctx, folders.MergeLimit)
 	defer cancel()
 	// The sync asks for credentials only for the attached folder (issue 1718).
-	checkout, _, _ := folders.OpenAttached(ctx, request.GetResolvedPath(), folders.OnlyAttached(request.GetFolderTarget()))
+	checkout, _, err := folders.OpenAttached(ctx, request.GetResolvedPath(), folders.OnlyAttached(request.GetFolderTarget()))
 	if checkout == nil {
-		return folders.MergeResult{Refusal: linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_CHANGED}, nil
+		return folders.MergeResult{Refusal: folders.MergeFolderRefusal(err)}, nil
 	}
 	defer checkout.Dir.Close()
 	credentials, err := calls.getPushToken(ctx, &linkv1.GetPushTokenRequest{FolderId: sync.GetFolderId(), MergeCommandId: id})
@@ -709,7 +709,7 @@ func validBranchMerged(merged *linkv1.BranchMerged) bool {
 	case *linkv1.BranchMerged_Refusal:
 		conflict := result != nil && result.Refusal == linkv1.MergeRefusal_MERGE_REFUSAL_CONFLICT
 		return result != nil && result.Refusal >= linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING &&
-			result.Refusal <= linkv1.MergeRefusal_MERGE_REFUSAL_FAILED &&
+			result.Refusal <= linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY &&
 			(!merged.GetSigningNeedsUnlock() || result.Refusal == linkv1.MergeRefusal_MERGE_REFUSAL_FAILED) &&
 			(conflict || len(paths) == 0 && !merged.GetConflictedPathsCut())
 	default:
@@ -735,8 +735,9 @@ func validBranchLogSeen(seen *linkv1.BranchLogSeen) bool {
 		}
 		return true
 	case *linkv1.BranchLogSeen_Refusal:
-		return result != nil && result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
-			result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE
+		return result != nil && (result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
+			result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE ||
+			result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY)
 	default:
 		return false
 	}

@@ -124,6 +124,9 @@ enum FolderRefusal {
   // 2026-12-06 (issue 2033).
   reserved 5, 6;
   reserved "FOLDER_REFUSAL_FOLDER_CHANGED", "FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE";
+  // The attached folder holds another repository than the saved one. Only the log of a branch
+  // reports it (issue 2033).
+  FOLDER_REFUSAL_OTHER_REPOSITORY = 7;
 }
 
 // MakeRepository creates one empty repository directly under the configured repository root.
@@ -356,6 +359,10 @@ enum MergeRefusal {
   MERGE_REFUSAL_TIMED_OUT = 8;
   // Git could not merge for another reason.
   MERGE_REFUSAL_FAILED = 9;
+  // The main checkout is not a Git repository (issue 2033).
+  MERGE_REFUSAL_NOT_A_GIT_REPOSITORY = 10;
+  // The main checkout holds another repository than the saved one (issue 2033).
+  MERGE_REFUSAL_OTHER_REPOSITORY = 11;
 }
 
 // ReadBranchLog reads the latest commits of one branch of the main checkout's repository. Stage 1.

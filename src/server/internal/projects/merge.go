@@ -537,12 +537,12 @@ func (s *Service) ApplyBranchMerged(ctx context.Context, tx *store.Tx, machineID
 		}
 		done = result.Merged
 	case *linkv1.BranchMerged_Refusal:
-		if result == nil || result.Refusal <= linkv1.MergeRefusal_MERGE_REFUSAL_UNSPECIFIED ||
-			result.Refusal > linkv1.MergeRefusal_MERGE_REFUSAL_FAILED {
+		if result == nil {
 			return nil
 		}
-		// The reasons of the client keep their numbers in the public enum.
-		reason = webv1.MergeRefusalReason(result.Refusal)
+		if reason = mergeRefusalReason(result.Refusal); reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_UNSPECIFIED {
+			return nil
+		}
 	default:
 		return nil
 	}
@@ -594,6 +594,22 @@ WHERE project_id = $1`, id, commit, localMerged); err != nil {
 		return err
 	}
 	return s.noticeMerge(ctx, tx, id, MergeMerged)
+}
+
+// mergeRefusalReason translates the client's refusal of a merge into the public reason, or returns
+// UNSPECIFIED for a refusal that the client does not send. The reasons 1 to 9 keep their numbers,
+// and the faults of the rule of identity of issue 2033 follow the server's own reasons.
+func mergeRefusalReason(refusal linkv1.MergeRefusal) webv1.MergeRefusalReason {
+	switch {
+	case refusal == linkv1.MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY:
+		return webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY
+	case refusal == linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY:
+		return webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_OTHER_REPOSITORY
+	case refusal >= linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING && refusal <= linkv1.MergeRefusal_MERGE_REFUSAL_FAILED:
+		return webv1.MergeRefusalReason(refusal)
+	default:
+		return webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_UNSPECIFIED
+	}
 }
 
 // settleMerge refuses a running merge whose command ended without a report.

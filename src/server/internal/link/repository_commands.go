@@ -159,7 +159,7 @@ func validBranchMerged(report *linkv1.BranchMerged) bool {
 		}
 	case *linkv1.BranchMerged_Refusal:
 		if result == nil || result.Refusal < linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING ||
-			result.Refusal > linkv1.MergeRefusal_MERGE_REFUSAL_FAILED ||
+			result.Refusal > linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY ||
 			report.GetSigningNeedsUnlock() && result.Refusal != linkv1.MergeRefusal_MERGE_REFUSAL_FAILED {
 			return false
 		}
@@ -200,8 +200,9 @@ func validBranchLogSeen(report *linkv1.BranchLogSeen) bool {
 		}
 		return true
 	case *linkv1.BranchLogSeen_Refusal:
-		return result != nil && result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
-			result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE
+		return result != nil && (result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
+			result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE ||
+			result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY)
 	default:
 		return false
 	}

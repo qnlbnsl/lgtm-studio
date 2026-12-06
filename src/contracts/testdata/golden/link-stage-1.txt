@@ -78,6 +78,8 @@ enum lgtm.link.v1.MergeRefusal
   7 MERGE_REFUSAL_CONFLICT
   8 MERGE_REFUSAL_TIMED_OUT
   9 MERGE_REFUSAL_FAILED
+  10 MERGE_REFUSAL_NOT_A_GIT_REPOSITORY
+  11 MERGE_REFUSAL_OTHER_REPOSITORY
 message lgtm.link.v1.RequestAsked
   1 agent_id string
   2 start_id string

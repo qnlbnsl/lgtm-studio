@@ -44,6 +44,9 @@ const (
 	FolderRefusal_FOLDER_REFUSAL_NOT_READABLE FolderRefusal = 3
 	// The path or resulting facts cannot be used or reported.
 	FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE FolderRefusal = 4
+	// The attached folder holds another repository than the saved one. Only the log of a branch
+	// reports it (issue 2033).
+	FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY FolderRefusal = 7
 )
 
 // Enum value maps for FolderRefusal.
@@ -54,6 +57,7 @@ var (
 		2: "FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY",
 		3: "FOLDER_REFUSAL_NOT_READABLE",
 		4: "FOLDER_REFUSAL_PATH_NOT_USABLE",
+		7: "FOLDER_REFUSAL_OTHER_REPOSITORY",
 	}
 	FolderRefusal_value = map[string]int32{
 		"FOLDER_REFUSAL_UNSPECIFIED":          0,
@@ -61,6 +65,7 @@ var (
 		"FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY": 2,
 		"FOLDER_REFUSAL_NOT_READABLE":         3,
 		"FOLDER_REFUSAL_PATH_NOT_USABLE":      4,
+		"FOLDER_REFUSAL_OTHER_REPOSITORY":     7,
 	}
 )
 
@@ -241,33 +246,41 @@ const (
 	MergeRefusal_MERGE_REFUSAL_TIMED_OUT MergeRefusal = 8
 	// Git could not merge for another reason.
 	MergeRefusal_MERGE_REFUSAL_FAILED MergeRefusal = 9
+	// The main checkout is not a Git repository (issue 2033).
+	MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY MergeRefusal = 10
+	// The main checkout holds another repository than the saved one (issue 2033).
+	MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY MergeRefusal = 11
 )
 
 // Enum value maps for MergeRefusal.
 var (
 	MergeRefusal_name = map[int32]string{
-		0: "MERGE_REFUSAL_UNSPECIFIED",
-		1: "MERGE_REFUSAL_FOLDER_MISSING",
-		2: "MERGE_REFUSAL_FOLDER_CHANGED",
-		3: "MERGE_REFUSAL_TARGET_MISSING",
-		4: "MERGE_REFUSAL_BRANCH_MISSING",
-		5: "MERGE_REFUSAL_TARGET_BUSY",
-		6: "MERGE_REFUSAL_NOT_CLEAN",
-		7: "MERGE_REFUSAL_CONFLICT",
-		8: "MERGE_REFUSAL_TIMED_OUT",
-		9: "MERGE_REFUSAL_FAILED",
+		0:  "MERGE_REFUSAL_UNSPECIFIED",
+		1:  "MERGE_REFUSAL_FOLDER_MISSING",
+		2:  "MERGE_REFUSAL_FOLDER_CHANGED",
+		3:  "MERGE_REFUSAL_TARGET_MISSING",
+		4:  "MERGE_REFUSAL_BRANCH_MISSING",
+		5:  "MERGE_REFUSAL_TARGET_BUSY",
+		6:  "MERGE_REFUSAL_NOT_CLEAN",
+		7:  "MERGE_REFUSAL_CONFLICT",
+		8:  "MERGE_REFUSAL_TIMED_OUT",
+		9:  "MERGE_REFUSAL_FAILED",
+		10: "MERGE_REFUSAL_NOT_A_GIT_REPOSITORY",
+		11: "MERGE_REFUSAL_OTHER_REPOSITORY",
 	}
 	MergeRefusal_value = map[string]int32{
-		"MERGE_REFUSAL_UNSPECIFIED":    0,
-		"MERGE_REFUSAL_FOLDER_MISSING": 1,
-		"MERGE_REFUSAL_FOLDER_CHANGED": 2,
-		"MERGE_REFUSAL_TARGET_MISSING": 3,
-		"MERGE_REFUSAL_BRANCH_MISSING": 4,
-		"MERGE_REFUSAL_TARGET_BUSY":    5,
-		"MERGE_REFUSAL_NOT_CLEAN":      6,
-		"MERGE_REFUSAL_CONFLICT":       7,
-		"MERGE_REFUSAL_TIMED_OUT":      8,
-		"MERGE_REFUSAL_FAILED":         9,
+		"MERGE_REFUSAL_UNSPECIFIED":          0,
+		"MERGE_REFUSAL_FOLDER_MISSING":       1,
+		"MERGE_REFUSAL_FOLDER_CHANGED":       2,
+		"MERGE_REFUSAL_TARGET_MISSING":       3,
+		"MERGE_REFUSAL_BRANCH_MISSING":       4,
+		"MERGE_REFUSAL_TARGET_BUSY":          5,
+		"MERGE_REFUSAL_NOT_CLEAN":            6,
+		"MERGE_REFUSAL_CONFLICT":             7,
+		"MERGE_REFUSAL_TIMED_OUT":            8,
+		"MERGE_REFUSAL_FAILED":               9,
+		"MERGE_REFUSAL_NOT_A_GIT_REPOSITORY": 10,
+		"MERGE_REFUSAL_OTHER_REPOSITORY":     11,
 	}
 )
 
@@ -2213,13 +2226,14 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x0efailure_reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.PushFailureReasonR\rfailureReason\x12!\n" +
 	"\flocal_commit\x18\x05 \x01(\tR\vlocalCommit\x12<\n" +
 	"\n" +
-	"git_remote\x18\x06 \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultR\tgitRemote*\x8e\x02\n" +
+	"git_remote\x18\x06 \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultR\tgitRemote*\xb3\x02\n" +
 	"\rFolderRefusal\x12\x1e\n" +
 	"\x1aFOLDER_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_A_FOLDER\x10\x01\x12'\n" +
 	"#FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY\x10\x02\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_READABLE\x10\x03\x12\"\n" +
-	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04\"\x04\b\x05\x10\x05\"\x04\b\x06\x10\x06*\x1dFOLDER_REFUSAL_FOLDER_CHANGED*#FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE*\xd6\x01\n" +
+	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04\x12#\n" +
+	"\x1fFOLDER_REFUSAL_OTHER_REPOSITORY\x10\a\"\x04\b\x05\x10\x05\"\x04\b\x06\x10\x06*\x1dFOLDER_REFUSAL_FOLDER_CHANGED*#FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE*\xd6\x01\n" +
 	"\x11RepositoryRefusal\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_NAME_EXISTS\x10\x01\x12&\n" +
@@ -2232,7 +2246,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x1dCLONE_REFUSAL_PATH_NOT_USABLE\x10\x02\x12\x1e\n" +
 	"\x1aCLONE_REFUSAL_NOT_READABLE\x10\x03\x12\x1e\n" +
 	"\x1aCLONE_REFUSAL_CLONE_FAILED\x10\x04\x12\x1b\n" +
-	"\x17CLONE_REFUSAL_TIMED_OUT\x10\x05*\xc4\x02\n" +
+	"\x17CLONE_REFUSAL_TIMED_OUT\x10\x05*\x90\x03\n" +
 	"\fMergeRefusal\x12\x1d\n" +
 	"\x19MERGE_REFUSAL_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cMERGE_REFUSAL_FOLDER_MISSING\x10\x01\x12 \n" +
@@ -2243,7 +2257,10 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x17MERGE_REFUSAL_NOT_CLEAN\x10\x06\x12\x1a\n" +
 	"\x16MERGE_REFUSAL_CONFLICT\x10\a\x12\x1b\n" +
 	"\x17MERGE_REFUSAL_TIMED_OUT\x10\b\x12\x18\n" +
-	"\x14MERGE_REFUSAL_FAILED\x10\t*\x92\x01\n" +
+	"\x14MERGE_REFUSAL_FAILED\x10\t\x12&\n" +
+	"\"MERGE_REFUSAL_NOT_A_GIT_REPOSITORY\x10\n" +
+	"\x12\"\n" +
+	"\x1eMERGE_REFUSAL_OTHER_REPOSITORY\x10\v*\x92\x01\n" +
 	"\x11PushFailureReason\x12#\n" +
 	"\x1fPUSH_FAILURE_REASON_UNSPECIFIED\x10\x00\x12*\n" +
 	"&PUSH_FAILURE_REASON_GITHUB_APP_REFUSED\x10\x01\x12,\n" +
