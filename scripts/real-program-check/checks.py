@@ -1361,11 +1361,15 @@ def keeper_unwrapped(reported):
 
 
 def keeper_receipt_in(reported, typed):
-    """Whether a prompt that the program named is the typed text, as nativeSamePrompt decides it:
-    inside the program's wrapper, without white space at the ends and without any backslash."""
-    def plain(text):
-        return text.strip().replace("\\", "")
-    return bool(typed) and plain(keeper_unwrapped(reported or "")) == plain(typed)
+    """Compare the literal prompt forms that the keeper sends and the pinned program reports."""
+    if not typed or reported is None:
+        return False
+    escaped = re.sub(r'<(?!\\)(?=[^A-Za-z0-9_<>-]*(?i:pasted[_-]content)(?![A-Za-z0-9_-]))', r'<\\', typed)
+    unwrapped = keeper_unwrapped(reported)
+    if unwrapped != reported:
+        return unwrapped == escaped
+    return reported == escaped.rstrip(" \t\n\v\f\r\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+                                      "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
 
 
 def empty_box(p):
@@ -1405,6 +1409,10 @@ def keeper_forms(c):
         # first prompt (finding 9 of the second review).
         ("goal-and-steps", 'Import the records. Keep the word pasted_content, and the text <pasted_content id="ab12">, as they are.\n\n'
          "Steps:\n1. Read the plan.\n2. Write the code.\n3. Run the tests.", "Run the tests.", None),
+        ("literal-prompt", r"  Keep src\notes and <pasted_content> and </pasted_content>." + "  ",
+         r"src\notes", None),
+        ("wrapped-literal-prompt", "first\nsecond\nthird\n" + r"Keep src\notes and <pasted_content>." + "  ",
+         r"src\notes", None),
         ("four-lines", "line 1\nline 2\nline 3\nline 4", "line 4", None),
         ("long-line", "long " + "word " * 180 + "END-LONG", "END-LONG", None),
         ("pasted-tabs", "first line\n\tsecond line begins with a tab\nthird\tline", "second line begins", None),

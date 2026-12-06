@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -496,42 +497,71 @@ type nativePrompt struct {
 	text string
 }
 
-// nativeSamePrompt says whether a prompt that a hook or a transcript record names is the typed
-// text. The pinned program names a long paste inside one wrapper of its own, and the text inside
-// it counts then. The program drops white space at the ends of a prompt that it does not wrap, and
-// it writes a backslash after a bracket that begins a tag named like its wrapper's; the comparison
-// leaves out white space at the ends and every backslash, so it needs no model of the program's
-// escaping. Two texts that differ only there are taken as one; the hold of the owner's keys keeps
-// the owner from typing such a text while the keeper waits for its receipt.
+// nativeSamePrompt compares the hook or record with the program's form of the typed text.
+// The editor trims the end of a short prompt before submitting it. A wrapped paste keeps its
+// body's whitespace. Both forms escape literal tags named like the wrapper.
 func nativeSamePrompt(reported, typed string) bool {
 	if typed == "" {
 		return false
 	}
-	plain := func(text string) string {
-		return strings.ReplaceAll(strings.TrimSpace(text), "\\", "")
+	escaped := nativeEscapePasteTags(typed)
+	if body, wrapped := nativeUnwrapped(reported); wrapped {
+		return body == escaped
 	}
-	return plain(nativeUnwrapped(reported)) == plain(typed)
+	return reported == strings.TrimRightFunc(escaped, nativePromptSpace)
+}
+
+// nativePromptSpace is the pinned program's JavaScript whitespace for trimming.
+func nativePromptSpace(r rune) bool {
+	return unicode.IsSpace(r) && r != '\u0085' || r == '\ufeff'
+}
+
+var nativePasteTag = regexp.MustCompile(`<[^A-Za-z0-9_<>-]*(?i:pasted[_-]content)`)
+
+// nativeEscapePasteTags inserts one backslash after the bracket of a literal wrapper tag.
+// An existing escape, a longer tag name and backslashes elsewhere are part of the text.
+func nativeEscapePasteTags(text string) string {
+	var escaped strings.Builder
+	last := 0
+	for _, match := range nativePasteTag.FindAllStringIndex(text, -1) {
+		bracket, end := match[0], match[1]
+		if text[bracket+1] == '\\' || end < len(text) && nativeTagWordByte(text[end]) {
+			continue
+		}
+		escaped.WriteString(text[last : bracket+1])
+		escaped.WriteByte('\\')
+		last = bracket + 1
+	}
+	if last == 0 {
+		return text
+	}
+	escaped.WriteString(text[last:])
+	return escaped.String()
+}
+
+func nativeTagWordByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-'
 }
 
 // nativeUnwrapped returns the text of a prompt that the pinned program names inside its one
 // wrapper of a pasted block, or the prompt as it is. The wrapper is "\n\n<pasted_content id=\"…\">\n",
 // the text, and the closing tag with the same identifier and a line feed. The wrapper's identifier
 // is four lowercase hexadecimal digits.
-func nativeUnwrapped(reported string) string {
+func nativeUnwrapped(reported string) (string, bool) {
 	rest, ok := strings.CutPrefix(reported, "\n\n<pasted_content id=\"")
 	if !ok || len(rest) < 6 || strings.Trim(rest[:4], "0123456789abcdef") != "" || rest[4:6] != "\">" {
-		return reported
+		return reported, false
 	}
 	id, body := rest[:4], rest[6:]
 	body, ok = strings.CutPrefix(body, "\n")
 	if !ok {
-		return reported
+		return reported, false
 	}
 	inner, ok := strings.CutSuffix(body, "\n</pasted_content id=\""+id+"\">\n")
 	if !ok {
-		return reported
+		return reported, false
 	}
-	return inner
+	return inner, true
 }
 
 // newNativePrompt returns what the keeper types for a text, or a prompt with no text when the text

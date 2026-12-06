@@ -32,21 +32,21 @@ func TestNativeAdmitsANewerDispatchOfAWithheldItem(t *testing.T) {
 }
 
 // TestNativeReceiptNeedsTheProgramsEvidence checks finding 3. Only the program's prompt hook is a
-// receipt by itself, with the marker alone on the prompt's first line. A transcript record, which the
-// agent can write, only corroborates a hook: the record of a queued delivery must come from the
+// receipt by itself, when it names the delivery during the hold. A transcript record can corroborate
+// a hook: the record of a queued delivery must come from the
 // program's queue under an identifier of its own, and a record of a delivery beside a tool result
 // needs a PostToolUse hook after the keeper's Return.
 func TestNativeReceiptNeedsTheProgramsEvidence(t *testing.T) {
-	t.Run("a marker below the first line", func(t *testing.T) {
+	t.Run("a prompt with different text", func(t *testing.T) {
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		f.l.startAbort = make(chan struct{})
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build."}
-		keeperReturned(keeper)
+		keeperReturned(t, keeper)
 		s.turn = keeper
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+hookText("Read this.\n"+keeper.prompt.text)+`,"prompt_id":"p1"`)
 		if keeper.submitted || s.turn == keeper {
-			t.Fatal("A prompt with the marker below its first line was taken as the keeper's delivery.")
+			t.Fatal("A different prompt was taken as the keeper's delivery.")
 		}
 	})
 
@@ -95,7 +95,7 @@ func TestNativeReceiptExpiresWithoutAHook(t *testing.T) {
 	s := f.nativeSession
 	f.l.startAbort = make(chan struct{})
 	keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build.", dispatched: true}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	s.turn = keeper
 	s.expireReceipt(keeper)
 	s.expireReceipt(keeper)
@@ -104,7 +104,7 @@ func TestNativeReceiptExpiresWithoutAHook(t *testing.T) {
 	}
 
 	named := &nativeTurn{t: newRunnerTurn(5), text: "Fix the tests.", dispatched: true}
-	keeperReturned(named)
+	keeperReturned(t, named)
 	s.turn = named
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(named)+`,"prompt_id":"p5"`)
 	s.expireReceipt(named)

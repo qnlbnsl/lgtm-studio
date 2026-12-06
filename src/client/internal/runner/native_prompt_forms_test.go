@@ -16,7 +16,7 @@ func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	keeper := &nativeTurn{t: newRunnerTurn(4), text: "line 1\nline 2\nline 3\nline 4"}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	s.turn = keeper
 	wrapped := "\n\n<pasted_content id=\"c701\">\n" + keeper.prompt.text + "\n</pasted_content id=\"c701\">\n"
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+hookText(wrapped))
@@ -82,7 +82,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 	start := func(t *testing.T) (*transcriptReviewFixture, *nativeTurn) {
 		f := newTranscriptReviewFixture(t)
 		keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
-		keeperReturned(keeper)
+		keeperReturned(t, keeper)
 		f.nativeSession.turn = keeper
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Typed by the owner during the turn."`)
@@ -134,7 +134,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 		if s.queued != waiting || !waiting.displaced {
 			t.Fatalf("The keeper's prompt does not wait behind the owner's turn: %+v.", s.queued)
 		}
-		keeperReturned(waiting)
+		keeperReturned(t, waiting)
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(waiting))
 		if ends, _ := outcomes(f); len(ends) != 0 || !waiting.submitted || s.turn == waiting {
 			t.Fatalf("The keeper's queued prompt ended the owner's turn: %v.", ends)
@@ -200,4 +200,31 @@ func TestInteractiveKeeperTypesMessagesInTheProgramsForms(t *testing.T) {
 		}
 	}
 	f.stop(t, runnerAgent, runnerStart).require(t, runnerDone)
+}
+
+func TestNativeReceiptPreservesTheProgramsPromptText(t *testing.T) {
+	wrap := func(text string) string {
+		return "\n\n<pasted_content id=\"c701\">\n" + text + "\n</pasted_content id=\"c701\">\n"
+	}
+	for _, tc := range []struct {
+		name, typed, reported string
+		want                  bool
+	}{
+		{"ordinary backslash", `Read src\notes.`, `Read src\notes.`, true},
+		{"missing backslash", `Read src\notes.`, `Read srcnotes.`, false},
+		{"ordinary angle bracket", `Read <\notes>.`, `Read <notes>.`, false},
+		{"leading space", " !echo example", "!echo example", false},
+		{"short trailing space", " !echo example \u00a0", " !echo example", true},
+		{"literal wrapper tags", `Keep <pasted_content> and </PASTED-CONTENT>.`, `Keep <\pasted_content> and <\/PASTED-CONTENT>.`, true},
+		{"literal tag already escaped", `Keep <\pasted_content>.`, `Keep <\pasted_content>.`, true},
+		{"missing tag escape", `Keep <pasted_content>.`, `Keep <pasted_content>.`, false},
+		{"wrapped text", "one\ntwo\nthree\n <pasted_content> ", wrap("one\ntwo\nthree\n <\\pasted_content> "), true},
+		{"wrapper keeps the body's space", "one\ntwo\nthree\nfour ", wrap("one\ntwo\nthree\nfour"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := nativeSamePrompt(tc.reported, tc.typed); got != tc.want {
+				t.Fatalf("Matching %q to %q gave %t, want %t.", tc.reported, tc.typed, got, tc.want)
+			}
+		})
+	}
 }

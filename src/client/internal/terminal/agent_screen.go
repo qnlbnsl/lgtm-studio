@@ -15,7 +15,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 )
 
-const ownerEditorQuiet = time.Second
+const (
+	ownerEditorQuiet = time.Second
+	pasteStart       = "\x1b[200~"
+	pasteEnd         = "\x1b[201~"
+)
 
 var editorBackKeys = []string{"\x01", "\x02", "\x1bb", "\x1b[D", "\x1b[1;3D", "\x1b[1;5D", "\x1bOD", "\x1b[H", "\x1bOH", "\x1b[1~", "\x1b[7~"}
 
@@ -49,6 +53,7 @@ func (a *agentTerminal) noteOwnerInput(data []byte) {
 	if len(data) == 0 {
 		return
 	}
+	a.trackOwnerPaste(data)
 	input := a.screen.EditorInput()
 	if !onlyReports(data) {
 		input.Revision++
@@ -97,6 +102,29 @@ func (a *agentTerminal) noteOwnerInput(data []byte) {
 	}
 	if (a.ownerPending || a.ownerBlank) && bytes.ContainsAny(data, "\r\n") {
 		a.ownerSubmitted = true
+	}
+}
+
+// trackOwnerPaste reads the delimiters across attachment frames. An opening delimiter inside
+// a paste is text until the matching closing delimiter arrives.
+func (a *agentTerminal) trackOwnerPaste(data []byte) {
+	for _, b := range data {
+		delimiter := pasteStart
+		if a.ownerPaste {
+			delimiter = pasteEnd
+		}
+		switch {
+		case b == delimiter[a.pastePrefix]:
+			a.pastePrefix++
+			if a.pastePrefix == len(delimiter) {
+				a.ownerPaste = !a.ownerPaste
+				a.pastePrefix = 0
+			}
+		case b == delimiter[0]:
+			a.pastePrefix = 1
+		default:
+			a.pastePrefix = 0
+		}
 	}
 }
 
@@ -167,7 +195,8 @@ func (h *AgentHost) EmptyInput() bool {
 // least screen.Settle apart. The editor is idle, or also working when working is true. The
 // keeper's mutex is held.
 func (a *agentTerminal) emptyEditor(working bool) bool {
-	if a.drawn.Input != screen.Empty || a.drawn.State != screen.Idle && (!working || a.drawn.State != screen.Working) {
+	// A bare Escape is also an editor key. A longer delimiter prefix remains pending.
+	if a.ownerPaste || a.pastePrefix > 1 || a.drawn.Input != screen.Empty || a.drawn.State != screen.Idle && (!working || a.drawn.State != screen.Working) {
 		return false
 	}
 	input := a.screen.EditorInput()
@@ -193,9 +222,13 @@ func (a *agentTerminal) settle(input *screen.EditorInput) {
 // ClearRestoredInput erases a verified keeper prompt with the cursor at its end.
 // Owner input and the next screen are checked while holding the same lock used to submit text.
 func (h *AgentHost) ClearRestoredInput(expected string, revision uint64) bool {
-	k, a := h.k, h.k.agent
-	a.inputMu.Lock()
-	defer a.inputMu.Unlock()
+	h.k.agent.inputMu.Lock()
+	defer h.k.agent.inputMu.Unlock()
+	return h.k.clearRestoredInput(expected, revision)
+}
+
+func (k *keeper) clearRestoredInput(expected string, revision uint64) bool {
+	a := k.agent
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if a.drawn.State != screen.Idle || a.screen.EditorInput().Revision != revision || !matchesRestoredInput(a.drawn.EditorText, expected) {
@@ -219,7 +252,7 @@ func (h *AgentHost) ClearRestoredInput(expected string, revision uint64) bool {
 func (a *agentTerminal) forget() {
 	input := a.screen.EditorInput()
 	input.Revision++
-	input.ReadSince = time.Time{}
+	input.ReadSince, input.EmptySince = time.Time{}, time.Time{}
 	a.drawn = screen.Observation{}
 }
 
@@ -302,9 +335,8 @@ func matchesRestoredInput(drawn, expected string) bool {
 // Return follows only when the owner's input did not change since the typing began.
 //
 // The keeper takes turns with the owner: from the moment it decides to type, the owner's keys wait
-// (InputHold) until the caller releases the returned hold, or until holdLimit passes. The hold is
-// returned whenever the typing was attempted, also with an error, so that the caller ends it after
-// it has erased an abandoned paste. A delivery waits while an earlier hold lasts.
+// (InputHold) until the caller releases the hold or the receipt deadline passes after Return.
+// An abandoned paste is erased and checked here, before the held keys can reach the program.
 func (h *AgentHost) SubmitIfEmpty(data func(rows int) []byte, allowed func() bool, beforeReturn func() error, holdLimit time.Duration) (bool, *InputHold, error) {
 	return h.submit(data, false, allowed, beforeReturn, holdLimit)
 }
@@ -324,28 +356,85 @@ func (h *AgentHost) submit(data func(rows int) []byte, working bool, allowed fun
 	}
 	var hold *InputHold
 	if holdLimit > 0 {
-		if hold = k.beginHold(holdLimit); hold == nil {
+		if a.draftUnconfirmed {
+			return false, nil, nil
+		}
+		if hold = k.beginHold(); hold == nil {
 			return false, nil, nil
 		}
 	}
-	if err := k.writeAgentInput(data(rows)); err != nil {
-		return true, hold, err
-	}
-	// The same text typed again is not the restored prompt of an earlier cancelled turn.
+	paste := data(rows)
 	k.mu.Lock()
-	a.screen.EditorInput().Revision++
+	if hold != nil {
+		a.forget()
+	} else {
+		a.screen.EditorInput().Revision++
+	}
 	typed := a.screen.EditorInput().Revision
 	k.mu.Unlock()
-	if err := beforeReturn(); err != nil {
+
+	abort := func(err error) (bool, *InputHold, error) {
+		if hold != nil {
+			// An unconfirmed draft can still be submitted by a held Return. Sacrifice those
+			// keys and refuse later attachment input rather than send anything into that draft.
+			a.draftUnconfirmed = !k.eraseAbandonedPaste(paste, typed)
+			hold.finish(a.draftUnconfirmed)
+		}
 		return true, hold, err
+	}
+	if err := k.writeAgentInput(paste); err != nil {
+		return abort(err)
+	}
+	if err := beforeReturn(); err != nil {
+		return abort(err)
 	}
 	k.mu.Lock()
 	changed := a.screen.EditorInput().Revision != typed
 	k.mu.Unlock()
 	if changed {
-		return true, hold, ErrOwnerTyped
+		return abort(ErrOwnerTyped)
 	}
-	return true, hold, k.writeAgentInput([]byte("\r"))
+	if err := k.writeAgentInput([]byte("\r")); err != nil {
+		return abort(err)
+	}
+	if hold != nil {
+		hold.awaitReceipt(holdLimit)
+	}
+	return true, hold, nil
+}
+
+// eraseAbandonedPaste checks both the draft and the editor's redraw after erasure. The input
+// lock keeps other writers out, so the next owner key cannot race the confirmation.
+func (k *keeper) eraseAbandonedPaste(paste []byte, revision uint64) bool {
+	text, start := bytes.CutPrefix(paste, []byte(pasteStart))
+	text, end := bytes.CutSuffix(text, []byte(pasteEnd))
+	if !start || !end {
+		return false
+	}
+	expected := string(text)
+	if !waitForEditor(func() bool { return k.clearRestoredInput(expected, revision) }) {
+		return false
+	}
+	return waitForEditor(func() bool {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		return k.agent.emptyEditor(false)
+	})
+}
+
+func waitForEditor(check func() bool) bool {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.NewTimer(5 * screen.Settle)
+	defer deadline.Stop()
+	for !check() {
+		select {
+		case <-deadline.C:
+			return false
+		case <-ticker.C:
+		}
+	}
+	return true
 }
 
 // resizeAgent sets the size of the program's terminal. It waits for a prompt that the keeper is

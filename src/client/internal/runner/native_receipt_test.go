@@ -44,7 +44,7 @@ func queueBehindTheOwner(t *testing.T, f *transcriptReviewFixture, deliveries ..
 	for _, d := range deliveries {
 		s.queued = d
 		d.displaced = true
-		keeperReturned(d)
+		keeperReturned(t, d)
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(d)+`,"prompt_id":"p1"`)
 		if !d.submitted || !d.fromQueue || s.queued != nil {
 			t.Fatalf("The program did not queue the keeper's delivery %d.", d.t.number)
@@ -62,7 +62,7 @@ func TestNativeReceiptSameTextDuringTheHoldIsTheReceipt(t *testing.T) {
 	s := f.nativeSession
 	f.l.startAbort = make(chan struct{})
 	keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build.", typing: true}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	s.turn = keeper
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Fix the build.","prompt_id":"p1"`)
 	if !keeper.submitted || s.turn != keeper || keeper.fromQueue {
@@ -180,7 +180,7 @@ func TestNativeReceiptDirectPromptBeganItsTurn(t *testing.T) {
 	f.l.startAbort = make(chan struct{})
 	keeper := &nativeTurn{t: newRunnerTurn(7), text: "Read the notes.", typing: true}
 	s.turn = keeper
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	if began := beganItems(f); len(began) != 0 {
 		t.Fatalf("The keeper reported %v before any prompt hook.", began)
 	}

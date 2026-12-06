@@ -49,17 +49,16 @@ Steps:
 3. Run the tests.`
 
 // TestNativeOpeningPasteIsTheKeepers checks finding 9: the keeper takes its opening paste as its
-// own in the form in which the pinned program names it, wrapped and with the tag escaped: the
-// comparison of the texts leaves out the backslash of the program's escaping. Another text in the
-// same wrapper is not its receipt.
+// own in the form in which the pinned program names it, wrapped and with the tag escaped.
+// The unescaped tag and a different body fail the comparison.
 func TestNativeOpeningPasteIsTheKeepers(t *testing.T) {
 	keeper := &nativeTurn{t: newRunnerTurn(1), text: nativeOpening}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	escaped := strings.Replace(keeper.prompt.text, `<pasted_content id="ab12">`, `<\pasted_content id="ab12">`, 1)
 	wrap := func(body string) string {
 		return "\n\n" + `<pasted_content id="c3d4">` + "\n" + body + "\n" + `</pasted_content id="c3d4">` + "\n"
 	}
-	if !keeper.receipt(wrap(escaped)) || !keeper.receipt(wrap(nativeOpening)) || keeper.receipt(wrap(nativeOpening+"\n4. Ship it.")) {
+	if !keeper.namesPrompt(wrap(escaped)) || keeper.namesPrompt(wrap(nativeOpening)) || keeper.namesPrompt(wrap(nativeOpening+"\n4. Ship it.")) {
 		t.Fatalf("The keeper's opening paste %+v is not recognised in the program's form.", keeper.prompt)
 	}
 }
@@ -106,7 +105,7 @@ func TestNativeSteerDuringAHeldStopStaysWithTheServer(t *testing.T) {
 	f.l.id, f.l.agent, f.l.native = runnerStart, runnerAgent, s
 	f.r.hooks.byStart = map[string]*nativeHookState{f.l.id: h}
 	keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
-	keeperReturned(keeper)
+	keeperReturned(t, keeper)
 	s.turn = keeper
 	reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper))
 	reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":"Queued by the owner."`)

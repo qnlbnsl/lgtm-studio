@@ -156,9 +156,6 @@ func editorText(s *Screen, first, end int) string {
 	if b.cursor.row != end-1 || col <= 2 || b.cursor.wrap || lineText(row[col:]) != "" {
 		return ""
 	}
-	if row[col-1].text == " " || row[col-1].text == "" && !row[col-1].continuation {
-		return ""
-	}
 	var text strings.Builder
 	for i, line := range b.lines[first:end] {
 		if i != 0 {
@@ -168,9 +165,10 @@ func editorText(s *Screen, first, end int) string {
 			text.WriteByte('\n')
 		}
 		if first+i == end-1 {
-			line = line[:col]
+			text.WriteString(cellsText(line[2:col]))
+		} else {
+			text.WriteString(lineText(line[2:]))
 		}
-		text.WriteString(lineText(line[2:]))
 	}
 	return text.String()
 }

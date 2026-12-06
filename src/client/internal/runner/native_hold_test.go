@@ -8,6 +8,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // heldDelivery types a delivery into a terminal whose program draws an idle, empty editor, and
@@ -48,6 +49,7 @@ func heldDelivery(t *testing.T, text string) *terminal.InputHold {
 			if err != nil || hold == nil {
 				t.Fatalf("The delivery was typed with a hold %v: %v.", hold != nil, err)
 			}
+			t.Cleanup(func() { hold.Release() })
 			return hold
 		}
 		if time.Now().After(deadline) {
@@ -65,8 +67,7 @@ func TestNativeHoldEndsAtTheReceipt(t *testing.T) {
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build."}
-		keeperReturned(keeper)
-		keeper.hold = heldDelivery(t, keeper.text)
+		keeperReturned(t, keeper)
 		s.turn = keeper
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper)+`,"prompt_id":"p1"`)
 		if !keeper.submitted || keeper.hold.Holding() {
@@ -77,8 +78,7 @@ func TestNativeHoldEndsAtTheReceipt(t *testing.T) {
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build."}
-		keeperReturned(keeper)
-		keeper.hold = heldDelivery(t, keeper.text)
+		keeperReturned(t, keeper)
 		s.turn = keeper
 		f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"The owner's earlier prompt.","prompt_id":"p1"`)
 		if keeper.submitted || !keeper.hold.Holding() || s.queued != keeper {
@@ -93,12 +93,43 @@ func TestNativeHoldEndsAtTheReceipt(t *testing.T) {
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build."}
-		keeperReturned(keeper)
-		keeper.hold = heldDelivery(t, keeper.text)
+		keeperReturned(t, keeper)
 		s.turn = keeper
 		s.expireReceipt(keeper)
 		if s.turn != nil || keeper.hold.Holding() {
 			t.Fatalf("The delivery was given up %t, and the hold lasts %t.", s.turn == nil, keeper.hold.Holding())
 		}
 	})
+}
+
+func TestNativeShellTranscriptOpensOnlyAnOwnerTurn(t *testing.T) {
+	f := newTranscriptReviewFixture(t)
+	// Give the attempted delivery the exact shell text to exercise the receipt source
+	// independently of the program's rules for a leading exclamation mark.
+	keeper := &nativeTurn{t: newRunnerTurn(4), text: "!printf example", returned: true, dispatched: true}
+	keeper.prompt = nativePrompt{text: keeper.text}
+	keeper.hold = heldDelivery(t, keeper.text)
+	f.turn = keeper
+	f.append(t, `{"type":"user","promptId":"shell","rowSource":"local","message":{"content":"<bash-input>printf example</bash-input>"}}
+{"type":"user","promptId":"shell","rowSource":"local","message":{"content":"<bash-stdout>example</bash-stdout>"}}`)
+	f.pollTranscript()
+	turn := f.currentTranscriptTurn()
+	if keeper.submitted || turn == nil || !turn.owned() || turn.text != keeper.text || !keeper.hold.Holding() {
+		t.Fatalf("The shell transcript submitted the delivery or failed to open its owner turn: %+v.", turn)
+	}
+}
+
+func TestNativeMatchingHookAfterHoldEndsIsTheOwners(t *testing.T) {
+	f := newTranscriptReviewFixture(t)
+	keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build.", dispatched: true}
+	keeperReturned(t, keeper)
+	f.turn = keeper
+	keeper.hold.Release()
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(keeper)+`,"prompt_id":"p1"`)
+	f.expireReceipt(keeper)
+	turn := f.currentTranscriptTurn()
+	got := deliveredItems(f, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
+	if keeper.submitted || turn == nil || !turn.owned() || got[4] != 1 {
+		t.Fatalf("The late hook submitted the delivery or failed to leave it withheld once: %+v, %v.", turn, got)
+	}
 }

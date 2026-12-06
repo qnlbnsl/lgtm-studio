@@ -317,11 +317,19 @@ func (s *nativeSession) openShellTurn() *nativeTurn {
 	if hooks := s.r.hookStateOf(s.l.id); hooks != nil {
 		hooks.turnChanged(true)
 	}
-	s.observe(nativeSignal{kind: nativeSignalPrompt, session: cmp.Or(t.session, s.id), prompt: prompt})
-	turn := s.currentTranscriptTurn()
+	var revision uint64
+	if s.host != nil {
+		revision, _ = s.host.OwnerInput()
+	}
+	s.r.mu.Lock()
+	turn := s.ownerPromptLocked(prompt, "", revision)
+	s.screenState.hook = nativeWorking
+	s.r.mu.Unlock()
 	if turn != nil {
 		turn.transcript.promptSeen = true
+		s.openTranscriptTurn(turn)
 	}
+	s.observeScreen()
 	return turn
 }
 

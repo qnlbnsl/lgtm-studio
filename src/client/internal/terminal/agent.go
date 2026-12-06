@@ -63,6 +63,9 @@ type agentTerminal struct {
 	id      string
 	observe func([]byte)
 	inputMu sync.Mutex
+	// draftUnconfirmed blocks attachment input after an abandoned paste that could not be erased.
+	// The input lock guards it. The keeper can still close the program.
+	draftUnconfirmed bool
 	// refused drops the input of every attachment, and lastInput is the time of the last input of
 	// an attachment that reached the program (agent_input.go).
 	refused   atomic.Bool
@@ -82,6 +85,8 @@ type agentTerminal struct {
 	ownerPending   bool
 	ownerSubmitted bool
 	ownerBlank     bool
+	ownerPaste     bool
+	pastePrefix    int
 }
 
 // ServeAgent registers the terminal of an agent's native program and serves it until End. An
@@ -160,12 +165,15 @@ func (k *keeper) input(data []byte) {
 		return
 	}
 	a := k.agent
-	a.inputMu.Lock()
-	defer a.inputMu.Unlock()
-	if a.refused.Load() {
+	if a.refused.Load() || k.holdKeys(data, true) {
 		return
 	}
-	if k.holdKeys(data) {
+	a.inputMu.Lock()
+	defer a.inputMu.Unlock()
+	if a.refused.Load() || a.draftUnconfirmed {
+		return
+	}
+	if k.holdKeys(data, false) {
 		return
 	}
 	k.flushHeldKeys(false)

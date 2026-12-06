@@ -197,3 +197,20 @@ func reviewEmptyEditor() []byte {
 	border := strings.Repeat("─", 28)
 	return []byte("\x1b[2J\x1b[H" + border + "\r\n❯ \r\n" + border + "\r\n⏵⏵ auto mode on\x1b[2;3H")
 }
+
+func TestAgentDoesNotDeliverInsideAnOwnerPaste(t *testing.T) {
+	a := reviewAgentTerminal()
+	h := &AgentHost{k: &keeper{agent: a}}
+	for _, frame := range []string{"\x1b[20", "0~first chunk\n", "next chunk\x1b[2", "01"} {
+		a.noteOwnerInput([]byte(frame))
+		quietEditor(a)
+		if h.EmptyInput() {
+			t.Errorf("The editor accepted a delivery before the owner's paste closed, after %q.", frame)
+		}
+	}
+	a.noteOwnerInput([]byte("~"))
+	quietEditor(a)
+	if !h.EmptyInput() {
+		t.Fatal("The completed paste kept an empty editor ineligible.")
+	}
+}

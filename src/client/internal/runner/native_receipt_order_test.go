@@ -15,7 +15,7 @@ func TestNativeReceiptWaitsForTheReturn(t *testing.T) {
 		s := f.nativeSession
 		s.exited = make(chan struct{})
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build.", typing: true,
-			prompt: newNativePrompt("Fix the build."), returning: make(chan struct{})}
+			prompt: newNativePrompt("Fix the build."), returning: make(chan struct{}), hold: heldDelivery(t, "Fix the build.")}
 		s.turn = keeper
 		done := make(chan struct{})
 		go func() {

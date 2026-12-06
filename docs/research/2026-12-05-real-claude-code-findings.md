@@ -445,7 +445,7 @@ The check `receipt_probe` answered four questions about the receipt of a deliver
 The check `keeper_receipt` then proved the receipt in the keeper's own form.
 Both checks ran on the pinned program 2.1.331 in the same network namespace as the other checks.
 The probe used marker lines of the form `[r 7f3a9c2e]`.
-The keeper uses the form `[lgtm 7f3a9c2e]`.
+The keeper used the form `[lgtm 7f3a9c2e]` until 2026-12-06.
 
 ### When the program assigns a prompt's identifier, and where the keeper reads it first
 
@@ -514,7 +514,7 @@ The check `keeper_receipt` typed two kinds of delivery in the keeper's form, eac
 - **At idle**, the prompt hook named the marker line once. Its identifier was the identifier of the `user` record and of the turn's Stop.
 - **Two deliveries queued behind a running turn** each had a prompt hook with the running turn's identifier. Each then had a `user` record with `promptSource: "queued"` and an identifier of its own. The last Stop named the identifier of the second delivery.
 
-The check `keeper_forms` typed each message of question 17 in the keeper's new form, with the marker line first. Each reached the model as an ordinary prompt, with one prompt hook, and none ran as a command. The marker line therefore replaces the earlier first line `Message:`.
+The check `keeper_forms` typed each message of question 17 in the keeper's new form, with the marker line first. Each reached the model as an ordinary prompt, with one prompt hook, and none ran as a command. The marker line replaced the earlier first line `Message:`.
 
 ## Added on 2026-12-06: a delivery without a marker, and the first characters of a text
 

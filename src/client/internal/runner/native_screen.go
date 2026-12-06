@@ -32,7 +32,7 @@ var (
 	errNativeGoalEditor    = errors.New("The program's input box did not become empty before the goal expired.")
 	// errNativeReturnAbandoned says that the keeper pasted a delivery but did not write its Return,
 	// because a cancellation, the end of the attempt or the end of the command's validity came
-	// during the pause before it. The paste is erased from the editor (clearNativeRestore).
+	// during the pause before it. The terminal clears the paste before releasing the held keys.
 	errNativeReturnAbandoned = errors.New("the delivery was abandoned before its Return")
 )
 
@@ -270,7 +270,10 @@ func (s *nativeSession) typeInitialGoal(ctx context.Context, text string, goal *
 	defer stop()
 	err := s.typeNativePrompt(ctx, wait, text, goal, nil)
 	if err == nil {
-		time.AfterFunc(nativeReturnReceiptLimit, func() { s.expireGoal(goal) })
+		go func() {
+			<-goal.hold.Done()
+			s.expireGoal(goal)
+		}()
 		return nil
 	}
 	if !errors.Is(err, errNativeGoalEditor) {
@@ -369,11 +372,10 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 			revision, _ := s.host.OwnerInput()
 			s.r.mu.Lock()
 			defer s.r.mu.Unlock()
-			s.screenState.typed = nativeEditorPrompt{turn: turn, revision: revision}
 			if !valid || turn.cancelled || turn.t.finished || s.turn != turn && s.queued != turn || s.closing || s.l.endReason != 0 {
-				s.screenState.restore = s.screenState.typed
 				return errNativeReturnAbandoned
 			}
+			s.screenState.typed = nativeEditorPrompt{turn: turn, revision: revision}
 			turn.submitRevision, turn.returning = revision, make(chan struct{})
 		}
 		return nil
@@ -428,7 +430,7 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		}
 		holdLimit := time.Duration(0)
 		if turn != nil {
-			holdLimit = nativeSubmitPause + nativeReturnReceiptLimit
+			holdLimit = nativeReturnReceiptLimit
 		}
 		if attempted, hold, err := s.host.SubmitIfEmpty(data, allowedOnce, submit, holdLimit); attempted {
 			if turn != nil {
@@ -437,13 +439,6 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 				s.r.mu.Unlock()
 			}
 			returnWritten(err)
-			if errors.Is(err, errNativeReturnAbandoned) {
-				s.clearNativeRestore()
-			}
-			if err != nil {
-				// The owner's keys follow the erasure of an abandoned paste.
-				hold.Release()
-			}
 			return err
 		}
 		if !asked && turn != nil && !waitedForEditor {

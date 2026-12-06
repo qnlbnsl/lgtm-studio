@@ -91,7 +91,6 @@ func TestClaudeReadsTheRestoredPrompt(t *testing.T) {
 func TestClaudeReadsNoPromptUnlessTheCursorEndsIt(t *testing.T) {
 	for name, tc := range map[string]struct{ recording, after string }{
 		"cursor inside the text":        {"cancelled", "\x1b[38;8H"},
-		"space before the cursor":       {"cancelled", " "},
 		"cursor on an earlier row":      {"restored-multiline", "\x1b[37;10H"},
 		"text in a continuation margin": {"restored-multiline", "\x1b[38;1Hx\x1b[38;24H"},
 	} {

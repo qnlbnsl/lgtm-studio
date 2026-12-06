@@ -75,6 +75,10 @@ func (s *Screen) Title() string { return s.title }
 func (s *Screen) Rows() int { return s.rows }
 
 func lineText(line []cell) string {
+	return strings.TrimRight(cellsText(line), " ")
+}
+
+func cellsText(line []cell) string {
 	var out strings.Builder
 	for _, c := range line {
 		switch {
@@ -85,7 +89,7 @@ func lineText(line []cell) string {
 			out.WriteString(c.text)
 		}
 	}
-	return strings.TrimRight(out.String(), " ")
+	return out.String()
 }
 
 // Lines returns up to count displayed lines ending at the bottom of the terminal.
