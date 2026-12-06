@@ -6,13 +6,14 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 func TestStoredMockupRevisionsAndRepositoryUses(t *testing.T) {
-	db := migrated.NewStore(t, "mockup_check", projects.Migrations(), Migrations())
+	db := migrated.NewStore(t, "mockup_check", projects.Migrations(), board.Migrations(), Migrations())
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repo', 'Repo', 'main', true)"); err != nil {
 			return err
@@ -76,4 +77,43 @@ func TestStoredMockupRevisionsAndRepositoryUses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// A new change needs its own design approval, even when its first record repeats an earlier design.
+	approve := func(revision int, newChange bool) {
+		t.Helper()
+		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, `
+UPDATE mockup_revisions SET approved_at = transaction_timestamp() WHERE scope = $1 AND revision = $2`, project.key(), revision); err != nil {
+				return err
+			}
+			if !newChange {
+				return nil
+			}
+			_, err := tx.Exec(ctx, `
+INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256, end_result_agreed,
+    screens_change, screen_change_after_mockup_revision)
+VALUES ('project', 'repo', 'design', $1, true, true, $2)`, make([]byte, 32), revision)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkApproval := func(want bool) {
+		t.Helper()
+		if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			latest, err := selectMock(ctx, tx, project.key(), "", 0)
+			if err == nil && (latest.approved != nil) != want {
+				t.Errorf("The approval of revision %d is %v, want approved %t.", latest.number, latest.approved, want)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	approve(2, true)
+	save(project, "second")
+	checkApproval(false)
+	approve(3, false)
+	save(project, "second")
+	checkApproval(true)
 }

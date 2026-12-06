@@ -32,6 +32,9 @@ type stageRow struct {
 	Workflow  []byte
 	// Agreed is true while the owner's agreement of the end result holds.
 	Agreed bool
+	// A nil screen decision means the lead has yet to answer.
+	ScreensChange                   *bool
+	ScreenChangeAfterMockupRevision *int64
 }
 
 func (s stageRow) facts() workflow.Facts { return workflow.Facts{EndResultAgreed: s.Agreed} }
@@ -39,8 +42,9 @@ func (s stageRow) facts() workflow.Facts { return workflow.Facts{EndResultAgreed
 func readStage(ctx context.Context, q querier, projectID string) (stageRow, bool, error) {
 	s := stageRow{ProjectID: projectID}
 	err := q.QueryRow(ctx, `
-SELECT phase_id, workflow_sha256, end_result_agreed FROM project_stages WHERE project_id = $1`, projectID).
-		Scan(&s.PhaseID, &s.Workflow, &s.Agreed)
+SELECT phase_id, workflow_sha256, end_result_agreed, screens_change, screen_change_after_mockup_revision
+FROM project_stages WHERE project_id = $1`, projectID).
+		Scan(&s.PhaseID, &s.Workflow, &s.Agreed, &s.ScreensChange, &s.ScreenChangeAfterMockupRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, false, nil
 	}

@@ -208,6 +208,7 @@ func TestStageTwoRestA5MergesAndConflicts(t *testing.T) {
 		case 0:
 			config.Turns = [][]sprintSevenAction{{
 				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Team integration", "goal": "Make a change for integration.",
 				}}),

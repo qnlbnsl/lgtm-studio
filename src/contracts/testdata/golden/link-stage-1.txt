@@ -342,6 +342,7 @@ message lgtm.link.v1.WriteEndResultRequest
   1 statements lgtm.link.v1.StatementSpec repeated
   2 remove_numbers uint32 repeated
   3 next_steps string optional
+  4 screens_change bool optional
 message lgtm.link.v1.StatementSpec
   1 number uint32 optional
   2 text string

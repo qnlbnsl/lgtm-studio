@@ -7028,8 +7028,8 @@ func (x *PostView) GetSentAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// WriteEndResultRequest writes the project's end result while it is a draft. A new statement gets
-// the next number, and a statement keeps its number when its text changes.
+// WriteEndResultRequest edits a draft end result or records the screen decision of an agreed one.
+// A new statement gets the next number, and a statement keeps its number when its text changes.
 type WriteEndResultRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The statements to add or change, at most 128.
@@ -7037,7 +7037,9 @@ type WriteEndResultRequest struct {
 	// The numbers of the statements to remove.
 	RemoveNumbers []uint32 `protobuf:"varint,2,rep,packed,name=remove_numbers,json=removeNumbers,proto3" json:"remove_numbers,omitempty"`
 	// The next steps, at most 4,096 bytes. Absent leaves them unchanged.
-	NextSteps     *string `protobuf:"bytes,3,opt,name=next_steps,json=nextSteps,proto3,oneof" json:"next_steps,omitempty"`
+	NextSteps *string `protobuf:"bytes,3,opt,name=next_steps,json=nextSteps,proto3,oneof" json:"next_steps,omitempty"`
+	// The answer to "Screens change?" for the agreed end result. Send this field alone.
+	ScreensChange *bool `protobuf:"varint,4,opt,name=screens_change,json=screensChange,proto3,oneof" json:"screens_change,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7091,6 +7093,13 @@ func (x *WriteEndResultRequest) GetNextSteps() string {
 		return *x.NextSteps
 	}
 	return ""
+}
+
+func (x *WriteEndResultRequest) GetScreensChange() bool {
+	if x != nil && x.ScreensChange != nil {
+		return *x.ScreensChange
+	}
+	return false
 }
 
 // StatementSpec is one statement to add or change.
@@ -7157,7 +7166,7 @@ func (x *StatementSpec) GetExclusion() bool {
 	return false
 }
 
-// WriteEndResultResult names the new revision and every statement's number.
+// WriteEndResultResult names the current revision and every statement's number.
 type WriteEndResultResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The revision of the end result after the write.
@@ -11852,15 +11861,17 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x10_author_agent_idB\x13\n" +
 	"\x11_reply_to_post_idB\n" +
 	"\n" +
-	"\b_task_id\"\xae\x01\n" +
+	"\b_task_id\"\xed\x01\n" +
 	"\x15WriteEndResultRequest\x12;\n" +
 	"\n" +
 	"statements\x18\x01 \x03(\v2\x1b.lgtm.link.v1.StatementSpecR\n" +
 	"statements\x12%\n" +
 	"\x0eremove_numbers\x18\x02 \x03(\rR\rremoveNumbers\x12\"\n" +
 	"\n" +
-	"next_steps\x18\x03 \x01(\tH\x00R\tnextSteps\x88\x01\x01B\r\n" +
-	"\v_next_steps\"i\n" +
+	"next_steps\x18\x03 \x01(\tH\x00R\tnextSteps\x88\x01\x01\x12*\n" +
+	"\x0escreens_change\x18\x04 \x01(\bH\x01R\rscreensChange\x88\x01\x01B\r\n" +
+	"\v_next_stepsB\x11\n" +
+	"\x0f_screens_change\"i\n" +
 	"\rStatementSpec\x12\x1b\n" +
 	"\x06number\x18\x01 \x01(\rH\x00R\x06number\x88\x01\x01\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1c\n" +

@@ -5075,8 +5075,10 @@ type WorkflowSettings struct {
 	FullRounds uint32 `protobuf:"varint,10,opt,name=full_rounds,json=fullRounds,proto3" json:"full_rounds,omitempty"`
 	// The round from which each round waits for the owner's approval.
 	ApprovalFromRound uint32 `protobuf:"varint,11,opt,name=approval_from_round,json=approvalFromRound,proto3" json:"approval_from_round,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// True when planning needs a screen decision and the owner's approval of any mockups.
+	MockupApprovalBeforePlanning bool `protobuf:"varint,12,opt,name=mockup_approval_before_planning,json=mockupApprovalBeforePlanning,proto3" json:"mockup_approval_before_planning,omitempty"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
 }
 
 func (x *WorkflowSettings) Reset() {
@@ -5184,6 +5186,13 @@ func (x *WorkflowSettings) GetApprovalFromRound() uint32 {
 		return x.ApprovalFromRound
 	}
 	return 0
+}
+
+func (x *WorkflowSettings) GetMockupApprovalBeforePlanning() bool {
+	if x != nil {
+		return x.MockupApprovalBeforePlanning
+	}
+	return false
 }
 
 // WatchTeamsRequest selects the teams of a project.
@@ -7877,7 +7886,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x04gate\x18\x04 \x01(\tR\x04gate\x12\x14\n" +
 	"\x05label\x18\x05 \x01(\tR\x05label\x12\"\n" +
 	"\rfrom_block_id\x18\x06 \x01(\tR\vfromBlockId\x12\x1e\n" +
-	"\vto_block_id\x18\a \x01(\tR\ttoBlockId\"\xbc\x03\n" +
+	"\vto_block_id\x18\a \x01(\tR\ttoBlockId\"\x83\x04\n" +
 	"\x10WorkflowSettings\x12\x14\n" +
 	"\x05tests\x18\x01 \x01(\bR\x05tests\x12!\n" +
 	"\fagent_review\x18\x02 \x01(\bR\vagentReview\x12\x1f\n" +
@@ -7893,7 +7902,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\vfull_rounds\x18\n" +
 	" \x01(\rR\n" +
 	"fullRounds\x12.\n" +
-	"\x13approval_from_round\x18\v \x01(\rR\x11approvalFromRound\"2\n" +
+	"\x13approval_from_round\x18\v \x01(\rR\x11approvalFromRound\x12E\n" +
+	"\x1fmockup_approval_before_planning\x18\f \x01(\bR\x1cmockupApprovalBeforePlanning\"2\n" +
 	"\x11WatchTeamsRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"\xc0\x01\n" +

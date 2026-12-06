@@ -72,6 +72,11 @@ func partThreeAList(result string) sprintSevenAction {
 	return sevenCall(sprintSevenCall{Tool: "tools/list", Result: result})
 }
 
+func partThreeANoScreenChanges() sprintSevenAction {
+	return sevenCall(sprintSevenCall{Tool: "write_end_result", Result: "no-screen-changes",
+		Arguments: map[string]any{"screens_change": false}})
+}
+
 // partThreeAListRecord is what a listing of the stand-in found.
 type partThreeAListRecord struct {
 	Given  bool            `json:"given"`

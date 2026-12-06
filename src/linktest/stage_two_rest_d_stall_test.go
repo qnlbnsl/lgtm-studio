@@ -254,6 +254,7 @@ func TestStageTwoRestDStallIdleTeam(t *testing.T) {
 		case 0:
 			config.Turns = [][]sprintSevenAction{{
 				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Idle team sprint", "goal": "Keep the team branch after shutdown."}}),
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "team", ArgumentsFile: "team-arguments"}),
@@ -305,6 +306,7 @@ func (f *restDStallFixture) startTaskWorker(t *testing.T, holdLead bool) (lead, 
 		if n == 0 {
 			turn := []sprintSevenAction{
 				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Watch sprint", "goal": "Work on one task."}}),
 				sevenCall(sprintSevenCall{Tool: "add_tasks", Result: "tasks", ArgumentsFile: "task-arguments"}),

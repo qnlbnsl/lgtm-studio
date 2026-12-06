@@ -2253,6 +2253,13 @@ export declare type WorkflowSettings = Message<"lgtm.v1.WorkflowSettings"> & {
    * @generated from field: uint32 approval_from_round = 11;
    */
   approvalFromRound: number;
+
+  /**
+   * True when planning needs a screen decision and the owner's approval of any mockups.
+   *
+   * @generated from field: bool mockup_approval_before_planning = 12;
+   */
+  mockupApprovalBeforePlanning: boolean;
 };
 
 /**

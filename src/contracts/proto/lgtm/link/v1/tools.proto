@@ -1074,8 +1074,8 @@ message PostView {
   google.protobuf.Timestamp sent_at = 11;
 }
 
-// WriteEndResultRequest writes the project's end result while it is a draft. A new statement gets
-// the next number, and a statement keeps its number when its text changes.
+// WriteEndResultRequest edits a draft end result or records the screen decision of an agreed one.
+// A new statement gets the next number, and a statement keeps its number when its text changes.
 message WriteEndResultRequest {
   // The statements to add or change, at most 128.
   repeated StatementSpec statements = 1;
@@ -1083,6 +1083,8 @@ message WriteEndResultRequest {
   repeated uint32 remove_numbers = 2;
   // The next steps, at most 4,096 bytes. Absent leaves them unchanged.
   optional string next_steps = 3;
+  // The answer to "Screens change?" for the agreed end result. Send this field alone.
+  optional bool screens_change = 4;
 }
 
 // StatementSpec is one statement to add or change.
@@ -1095,7 +1097,7 @@ message StatementSpec {
   bool exclusion = 3;
 }
 
-// WriteEndResultResult names the new revision and every statement's number.
+// WriteEndResultResult names the current revision and every statement's number.
 message WriteEndResultResult {
   // The revision of the end result after the write.
   uint32 revision = 1;

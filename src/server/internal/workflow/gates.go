@@ -251,6 +251,9 @@ func settingsWords(s *webv1.WorkflowSettings) string {
 	if s.GetTestsFirst() {
 		words = append(words, "Tests are written first.")
 	}
+	if s.GetMockupApprovalBeforePlanning() {
+		words = append(words, "Sprint planning requires a screen decision and the owner's approval when screens change.")
+	}
 	if s.GetLeadCapPoints() == 0 {
 		words = append(words, "There is no cap of points.")
 	} else {

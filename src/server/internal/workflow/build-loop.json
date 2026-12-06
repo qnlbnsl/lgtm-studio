@@ -15,7 +15,7 @@
       "name": "2 Design and teams",
       "scope": "PHASE_SCOPE_PROJECT",
       "lane": "SPRINT_LANE_PLANNED",
-      "steps": "Change approved -> Screens change?\nScreens change? -> Mockups made: yes: make mockups from the agreed page\nMockups made -> Mockups read: Open mockups [OWNER]\nMockups read -> Tests on?\nScreens change? -> Tests on?: no\nTests on? -> Valid checkpoint?: yes: LGTM Studio looks for full-run report\nValid checkpoint? -> Code read: yes: read page and code\nValid checkpoint? -> Full run passes?: no: full run\nFull run passes? -> Fix sprint added: no: add a fix sprint\nCode read -> Findings reconciled: Orchestrator reconciles\nFindings reconciled -> Split by domain: Split into database, server, mobile\nSplit by domain -> Sized in points: Size; split what's over a lead's cap\nSized in points -> Teams decided: Decide sprints, how many teams [OWNER IF NEEDED]\nTeams decided -> Tests on?\nTests on? -> User-flow tests written: yes: write from page, and from mockups when they exist\nUser-flow tests written -> Teams started: List teams in LGTM Studio, send each its plan\nTeams started -> 3 Plan\nTests on? -> Code read: no\nFix sprint added -> Code read: it runs first\nFull run passes? -> Code read: yes\nTests on? -> Teams started: no\n"
+      "steps": "Change approved -> Screens change?\nScreens change? -> Mockups made: yes: record screens_change true with write_end_result, then make mockups from the agreed page\nMockups made -> Mockups read: Open and approve the design [OWNER]\nMockups read -> Tests on?\nScreens change? -> Tests on?: no: record screens_change false with write_end_result\nTests on? -> Valid checkpoint?: yes: LGTM Studio looks for full-run report\nValid checkpoint? -> Code read: yes: read page and code\nValid checkpoint? -> Full run passes?: no: full run\nFull run passes? -> Fix sprint added: no: add a fix sprint\nCode read -> Findings reconciled: Orchestrator reconciles\nFindings reconciled -> Split by domain: Split into database, server, mobile\nSplit by domain -> Sized in points: Size; split what's over a lead's cap\nSized in points -> Teams decided: Decide sprints, how many teams [OWNER IF NEEDED]\nTeams decided -> Tests on?\nTests on? -> User-flow tests written: yes: write from page, and from mockups when they exist\nUser-flow tests written -> Teams started: List teams in LGTM Studio, send each its plan\nTeams started -> 3 Plan\nTests on? -> Code read: no\nFix sprint added -> Code read: it runs first\nFull run passes? -> Code read: yes\nTests on? -> Teams started: no\n"
     },
     {
       "id": "running",
@@ -174,6 +174,7 @@
     "tests": true,
     "agent_review": true,
     "plan_review": true,
+    "mockup_approval_before_planning": true,
     "review_vendor": "REVIEW_VENDOR_RULE_OTHER_PREFERRED",
     "tests_first": true,
     "lead_cap_points": 0,

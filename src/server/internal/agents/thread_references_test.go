@@ -39,6 +39,9 @@ func TestThreadItemReferences(t *testing.T) {
 		if err := work.AgreeEndResult(ctx, tx, lead.project, written.GetRevision()); err != nil {
 			return err
 		}
+		if _, err := work.WriteEndResult(ctx, tx, lead.agent, &linkv1.WriteEndResultRequest{ScreensChange: new(bool)}); err != nil {
+			return err
+		}
 		sprint, err := work.PlanSprint(ctx, tx, lead.agent, &linkv1.PlanSprintRequest{Name: "Parser", Goal: "Parse the files."})
 		if err != nil {
 			return err

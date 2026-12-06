@@ -70,6 +70,9 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 		if err := work.AgreeEndResult(ctx, tx, "p1", 0); err != nil {
 			return err
 		}
+		if _, err := work.WriteEndResult(ctx, tx, "lead-1", &linkv1.WriteEndResultRequest{ScreensChange: new(bool)}); err != nil {
+			return err
+		}
 		sprint, err := work.PlanSprint(ctx, tx, "lead-1", &linkv1.PlanSprintRequest{Name: "Many", Goal: "Many small tasks."})
 		if err != nil {
 			return err

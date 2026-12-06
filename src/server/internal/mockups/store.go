@@ -260,12 +260,27 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, key, result.Revision, screen.Id, rev, 
 		}
 	}
 	if unchanged && last.approved != nil {
-		if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET approved_at = $3 WHERE scope = $1 AND revision = $2",
-			key, result.Revision, last.approved); err != nil {
+		if err := keepMockupApproval(ctx, tx, t, last, result.Revision); err != nil {
 			return nil, err
 		}
 	}
 	return result, publishMocks(tx, t)
+}
+
+// keepMockupApproval carries whole-design approval across identical records of the same change.
+func keepMockupApproval(ctx context.Context, tx *store.Tx, t target, last mockRevision, revision uint32) error {
+	if t.projectID != "" {
+		var olderChange bool
+		if err := tx.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT FROM project_stages WHERE project_id = $1 AND screen_change_after_mockup_revision >= $2
+)`, t.projectID, last.number).Scan(&olderChange); err != nil || olderChange {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "UPDATE mockup_revisions SET approved_at = $3 WHERE scope = $1 AND revision = $2",
+		t.key(), revision, last.approved)
+	return err
 }
 
 // approveScreen approves the newest revision of a screen when it is the revision that the owner saw.

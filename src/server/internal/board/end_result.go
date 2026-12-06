@@ -57,7 +57,8 @@ SELECT number, text, exclusion, removed, revision FROM end_result_statements WHE
 // the lead adds statements, changes or removes them by their numbers, and sets the next steps. A
 // new statement gets the next number, which no other statement of the project ever had. A
 // statement keeps its number when its text changes, and its earlier text stays with the revision
-// that it belonged to. Each write makes a new revision.
+// that it belonged to. Each draft write makes a new revision. A write of the screen decision
+// belongs to the current agreement and leaves its revision intact.
 func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.WriteEndResultRequest) (*linkv1.WriteEndResultResult, error) {
 	caller, p, err := b.callerLead(ctx, tx, callerID)
 	if err != nil {
@@ -75,6 +76,9 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 	}
 	if !found {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The project's workflow has no phases of the project.")
+	}
+	if req.ScreensChange != nil {
+		return b.recordScreensChange(ctx, tx, p, stage, req.GetScreensChange())
 	}
 	if stage.Agreed {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_END_RESULT_AGREED,
@@ -130,8 +134,12 @@ INSERT INTO end_result_statements (project_id, number, text, exclusion, revision
 	if err := recordStage(tx, p.ID); err != nil {
 		return nil, err
 	}
+	return endResultWriteResult(ctx, tx, p.ID, revision)
+}
+
+func endResultWriteResult(ctx context.Context, tx *store.Tx, projectID string, revision int) (*linkv1.WriteEndResultResult, error) {
 	rows, err := tx.Query(ctx, `
-SELECT number FROM end_result_statements WHERE project_id = $1 AND NOT removed ORDER BY number`, p.ID)
+SELECT number FROM end_result_statements WHERE project_id = $1 AND NOT removed ORDER BY number`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -146,9 +154,55 @@ SELECT number FROM end_result_statements WHERE project_id = $1 AND NOT removed O
 	return result, nil
 }
 
+func (b *Board) recordScreensChange(ctx context.Context, tx *store.Tx, p project, stage stageRow, changes bool) (*linkv1.WriteEndResultResult, error) {
+	if !stage.Agreed {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET,
+			"Record the answer to Screens change? after the owner agrees the end result.")
+	}
+	if stage.ScreensChange != nil && *stage.ScreensChange != changes {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET,
+			"Ask the owner to reopen the end result before changing the screen decision.")
+	}
+	var revision int
+	if stage.ScreensChange != nil {
+		if err := tx.QueryRow(ctx, "SELECT end_result_revision FROM project_stages WHERE project_id = $1", p.ID).Scan(&revision); err != nil {
+			return nil, err
+		}
+		return endResultWriteResult(ctx, tx, p.ID, revision)
+	}
+
+	note := "No screen changes."
+	var after *int64
+	if changes {
+		note = "Screens change: mockups follow."
+		// Recording mockups takes the same project row lock.
+		if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id = $1 FOR UPDATE", p.ID); err != nil {
+			return nil, err
+		}
+		var latest int64
+		if err := tx.QueryRow(ctx, `
+SELECT coalesce(max(revision), 0) FROM mockup_revisions WHERE scope = 'project:' || $1`, p.ID).Scan(&latest); err != nil {
+			return nil, err
+		}
+		after = &latest
+	}
+	if err := tx.QueryRow(ctx, `
+UPDATE project_stages SET screens_change = $2, screen_change_after_mockup_revision = $3
+WHERE project_id = $1 RETURNING end_result_revision`, p.ID, changes, after).Scan(&revision); err != nil {
+		return nil, err
+	}
+	if err := b.tellProjectLead(ctx, tx, p, note); err != nil {
+		return nil, err
+	}
+	return endResultWriteResult(ctx, tx, p.ID, revision)
+}
+
 // checkEndResultWrite returns a refusal when a write of the end result breaks a rule of its
 // fields. A number is named at most once in a write.
 func checkEndResultWrite(req *linkv1.WriteEndResultRequest) error {
+	if req.ScreensChange != nil && (len(req.GetStatements()) > 0 || len(req.GetRemoveNumbers()) > 0 || req.NextSteps != nil) {
+		return invalid("Send screens_change on its own.")
+	}
 	if len(req.GetStatements()) > maxStatementsPerWrite {
 		return invalid("A write of the end result holds at most 128 statements.")
 	}
@@ -238,7 +292,8 @@ func (b *Board) DecideStatement(ctx context.Context, tx *store.Tx, projectID str
 	var revision int
 	if err := tx.QueryRow(ctx, `
 UPDATE project_stages SET end_result_revision = end_result_revision + 1,
-    agreed_revision = CASE WHEN end_result_agreed THEN end_result_revision + 1 ELSE agreed_revision END
+    agreed_revision = CASE WHEN end_result_agreed THEN end_result_revision + 1 ELSE agreed_revision END,
+    screens_change = NULL, screen_change_after_mockup_revision = NULL
 WHERE project_id = $1 RETURNING end_result_revision`, projectID).Scan(&revision); err != nil {
 		return err
 	}
@@ -304,7 +359,8 @@ func (b *Board) reopenEndResult(ctx context.Context, tx *store.Tx, projectID str
 		return ownerError{code: codeFailedPrecondition, sentence: "The end result is a draft already."}
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE project_stages SET end_result_agreed = false, agreed_revision = NULL, agreed_at = NULL WHERE project_id = $1`,
+UPDATE project_stages SET end_result_agreed = false, agreed_revision = NULL, agreed_at = NULL,
+    screens_change = NULL, screen_change_after_mockup_revision = NULL WHERE project_id = $1`,
 		p.ID); err != nil {
 		return err
 	}
@@ -334,24 +390,53 @@ func (b *Board) ownerStage(ctx context.Context, tx *store.Tx, projectID string) 
 	return p, stage, err
 }
 
-// checkPlanning returns the refusal "project in define" while the project is in the first phase of
-// the project in its workflow: in the build loop, 1 Define. The lead plans sprints after the owner
-// agreed the end result.
-func (b *Board) checkPlanning(ctx context.Context, tx *store.Tx, p project) error {
+// checkPlanning checks the project's first phase and the effective workflow's mockup gate.
+func (b *Board) checkPlanning(ctx context.Context, tx *store.Tx, p project, mockupGate bool) error {
 	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
-	if err != nil || !found {
-		return err
-	}
-	w, err := workflow.Kept(ctx, tx, stage.Workflow)
 	if err != nil {
 		return err
 	}
-	first := workflow.FirstPhase(w, webv1.PhaseScope_PHASE_SCOPE_PROJECT)
-	if first == nil || first.GetId() != stage.PhaseID {
+	if found {
+		w, err := workflow.Kept(ctx, tx, stage.Workflow)
+		if err != nil {
+			return err
+		}
+		first := workflow.FirstPhase(w, webv1.PhaseScope_PHASE_SCOPE_PROJECT)
+		if first != nil && first.GetId() == stage.PhaseID {
+			return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE,
+				"The project is in "+first.GetName()+", and the lead plans sprints after the owner agreed the end result.")
+		}
+	}
+	if !mockupGate {
 		return nil
 	}
-	return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE,
-		"The project is in "+first.GetName()+", and the lead plans sprints after the owner agreed the end result.")
+	switch {
+	case !stage.Agreed:
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET,
+			"Sprint planning waits for the owner's agreement of the end result.")
+	case stage.ScreensChange == nil:
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET,
+			"Record the answer to Screens change? before planning a sprint.")
+	case !*stage.ScreensChange:
+		return nil
+	}
+	// Keep the latest mockup revision stable until the planning write commits.
+	if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id = $1 FOR UPDATE", p.ID); err != nil {
+		return err
+	}
+	var approved bool
+	if err := tx.QueryRow(ctx, `
+SELECT coalesce((
+    SELECT revision > $2 AND approved_at IS NOT NULL FROM mockup_revisions
+    WHERE scope = 'project:' || $1 ORDER BY revision DESC LIMIT 1
+), false)`, p.ID, stage.ScreenChangeAfterMockupRevision).Scan(&approved); err != nil {
+		return err
+	}
+	if !approved {
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET,
+			"Sprint planning waits for the owner's approval of the mockups.")
+	}
+	return nil
 }
 
 // checkSprintStatements returns a refusal unless every number names a statement of the project's

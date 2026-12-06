@@ -28,6 +28,7 @@ func TestFinalGapsMessageFileReferences(t *testing.T) {
 					"statements": []any{map[string]any{"text": statement}},
 				}}),
 				sevenWait("references-agreed"),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "planned", Arguments: map[string]any{
 					"name": "Notes", "goal": "Maintain the notes.", "statements": []any{1},
 				}}),

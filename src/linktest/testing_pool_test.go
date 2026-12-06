@@ -228,6 +228,7 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 	}
 	f.plans["Build the gated task"] = [][]sprintNineAction{append(testingPropose(),
 		nineWait(partThreeAAgreed),
+		nine(partThreeANoScreenChanges()),
 		nineCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{"name": "Gate", "goal": "Check the submitted tree."}}),
 		call("add_tasks", "tasks"), call("start_worker", "builder"), call("start_worker", "reviewer"))}
 	builderTurns := [][]sprintNineAction{{

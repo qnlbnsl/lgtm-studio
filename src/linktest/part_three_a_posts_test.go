@@ -36,6 +36,7 @@ func TestPartThreeAPosts(t *testing.T) {
 			// later reads the team's note twice.
 			config.Turns = [][]sprintSevenAction{{
 				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Parser", "goal": "Parse the language."}}),
 				sevenCall(sprintSevenCall{Tool: "add_tasks", Result: "added", ArgumentsFile: "tasks"}),

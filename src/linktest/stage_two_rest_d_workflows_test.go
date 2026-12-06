@@ -44,6 +44,7 @@ func TestStageTwoRestDWorkflowOverrides(t *testing.T) {
 		config := f.config(id)
 		config.Turns = [][]sprintSevenAction{{
 			sevenWait(partThreeAAgreed),
+			partThreeANoScreenChanges(),
 			sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "before", Arguments: map[string]any{
 				"name": "Before the edit", "goal": "Keep the original workflow."}}),
 			sevenWait("workflow-saved"),

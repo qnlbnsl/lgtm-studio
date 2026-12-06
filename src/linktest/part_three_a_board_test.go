@@ -27,6 +27,7 @@ func TestPartThreeABoard(t *testing.T) {
 			config.Turns = [][]sprintSevenAction{{
 				partThreeAList("lead-tools"),
 				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Parser", "goal": "Parse the language.", "priority": "high"}}),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan-2", Arguments: map[string]any{

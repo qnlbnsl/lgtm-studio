@@ -696,6 +696,7 @@ func TestCursorPairedReviewerVendor(t *testing.T) {
 		switch start.GetToolSet() {
 		case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
 			return [][]sprintSevenAction{{
+				tool("write_end_result", "no-screen-changes", "screens"),
 				tool("plan_sprint", "sprint", "plan-sprint"),
 				tool("add_tasks", "tasks", "add-task"),
 				tool("start_worker", "builder", "start-builder"),
@@ -739,6 +740,7 @@ func TestCursorPairedReviewerVendor(t *testing.T) {
 		return result
 	}
 
+	writeArguments(leadStart, "screens", map[string]any{"screens_change": false})
 	writeArguments(leadStart, "plan-sprint", map[string]any{"name": "Vendor check", "goal": "Review the parser."})
 	sprintID := partThreeAText(readResult(leadStart, "sprint"), "sprint_id")
 	board.keepChangedCopy(t, sprintID, func(workflow map[string]any) {

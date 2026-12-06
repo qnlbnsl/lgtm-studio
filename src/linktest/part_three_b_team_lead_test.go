@@ -29,6 +29,7 @@ func TestPartThreeBTeamLead(t *testing.T) {
 		case 0:
 			config.Turns = [][]sprintSevenAction{{
 				sevenWait(partThreeAAgreed),
+				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Parser", "goal": "Parse the language."}}),
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "team-started", ArgumentsFile: "start-team"}),
