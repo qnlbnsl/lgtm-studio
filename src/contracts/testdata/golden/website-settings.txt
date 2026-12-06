@@ -1,0 +1,7 @@
+message lgtm.v1.ServiceSettingsView
+  1 settings lgtm.v1.ServiceSettings
+  2 effective_public_address string
+  3 effective_site_enabled bool
+  4 effective_site_port uint32
+  5 site_apply_state lgtm.v1.SiteApplyState
+  6 effective_site_address string

@@ -4,8 +4,15 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { PreviewSchema, PreviewState, type Preview } from '@lgtm/api/preview';
 import { ClientSchema, ClientState, FailedClientRequestKind, type Client } from '@lgtm/api/clients';
 import { RepositorySchema, type Repository } from '@lgtm/api/projects';
+import { ServiceSettingsViewSchema, SiteApplyState } from '@lgtm/api/settings';
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+
+export const sampleWebsiteSettings = create(ServiceSettingsViewSchema, {
+  settings: { revision: 1n, firstRunDone: true },
+  effectiveSiteAddress: '127.0.0.1', effectiveSitePort: 8787, effectiveSiteEnabled: true,
+  effectivePublicAddress: 'http://127.0.0.1:8787', siteApplyState: SiteApplyState.APPLIED,
+});
 
 type RepositoryActivity = 'preview' | 'terminal' | 'action' | 'test' | 'none';
 

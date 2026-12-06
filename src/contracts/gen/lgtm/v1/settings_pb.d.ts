@@ -116,7 +116,7 @@ export declare type ServiceSettings = Message<"lgtm.v1.ServiceSettings"> & {
   siteEnabled?: boolean | undefined;
 
   /**
-   * The requested loopback port for the website, from 1024 to 65535.
+   * The requested port for the website, from 1024 to 65535.
    *
    * @generated from field: optional uint32 site_port = 15;
    */
@@ -293,6 +293,13 @@ export declare type ServiceSettingsView = Message<"lgtm.v1.ServiceSettingsView">
    * @generated from field: lgtm.v1.SiteApplyState site_apply_state = 5;
    */
   siteApplyState: SiteApplyState;
+
+  /**
+   * The host address on which the deployment publishes the website, without the port.
+   *
+   * @generated from field: string effective_site_address = 6;
+   */
+  effectiveSiteAddress: string;
 };
 
 /**

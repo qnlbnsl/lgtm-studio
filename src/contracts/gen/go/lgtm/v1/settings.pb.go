@@ -227,7 +227,7 @@ type ServiceSettings struct {
 	GithubMode GithubMode `protobuf:"varint,13,opt,name=github_mode,json=githubMode,proto3,enum=lgtm.v1.GithubMode" json:"github_mode,omitempty"`
 	// The requested website availability. Absent keeps the deployment default or the saved value.
 	SiteEnabled *bool `protobuf:"varint,14,opt,name=site_enabled,json=siteEnabled,proto3,oneof" json:"site_enabled,omitempty"`
-	// The requested loopback port for the website, from 1024 to 65535.
+	// The requested port for the website, from 1024 to 65535.
 	SitePort *uint32 `protobuf:"varint,15,opt,name=site_port,json=sitePort,proto3,oneof" json:"site_port,omitempty"`
 	// The interval between browser checks while its watches are quiet, from 5 to 120 seconds.
 	SiteCheckIntervalSeconds *uint32 `protobuf:"varint,16,opt,name=site_check_interval_seconds,json=siteCheckIntervalSeconds,proto3,oneof" json:"site_check_interval_seconds,omitempty"`
@@ -574,8 +574,10 @@ type ServiceSettingsView struct {
 	EffectiveSitePort uint32 `protobuf:"varint,4,opt,name=effective_site_port,json=effectiveSitePort,proto3" json:"effective_site_port,omitempty"`
 	// The progress of applying requested availability and port on the deployment host.
 	SiteApplyState SiteApplyState `protobuf:"varint,5,opt,name=site_apply_state,json=siteApplyState,proto3,enum=lgtm.v1.SiteApplyState" json:"site_apply_state,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The host address on which the deployment publishes the website, without the port.
+	EffectiveSiteAddress string `protobuf:"bytes,6,opt,name=effective_site_address,json=effectiveSiteAddress,proto3" json:"effective_site_address,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ServiceSettingsView) Reset() {
@@ -641,6 +643,13 @@ func (x *ServiceSettingsView) GetSiteApplyState() SiteApplyState {
 		return x.SiteApplyState
 	}
 	return SiteApplyState_SITE_APPLY_STATE_UNSPECIFIED
+}
+
+func (x *ServiceSettingsView) GetEffectiveSiteAddress() string {
+	if x != nil {
+		return x.EffectiveSiteAddress
+	}
+	return ""
 }
 
 // WatchServiceSettingsRequest asks for the settings and their changes.
@@ -1309,13 +1318,14 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"usageTries\x12%\n" +
 	"\x0ecrash_restarts\x18\t \x01(\rR\rcrashRestarts\x12*\n" +
 	"\x11team_idle_minutes\x18\n" +
-	" \x01(\rR\x0fteamIdleMinutes\"\xae\x02\n" +
+	" \x01(\rR\x0fteamIdleMinutes\"\xe4\x02\n" +
 	"\x13ServiceSettingsView\x124\n" +
 	"\bsettings\x18\x01 \x01(\v2\x18.lgtm.v1.ServiceSettingsR\bsettings\x128\n" +
 	"\x18effective_public_address\x18\x02 \x01(\tR\x16effectivePublicAddress\x124\n" +
 	"\x16effective_site_enabled\x18\x03 \x01(\bR\x14effectiveSiteEnabled\x12.\n" +
 	"\x13effective_site_port\x18\x04 \x01(\rR\x11effectiveSitePort\x12A\n" +
-	"\x10site_apply_state\x18\x05 \x01(\x0e2\x17.lgtm.v1.SiteApplyStateR\x0esiteApplyState\"\x1d\n" +
+	"\x10site_apply_state\x18\x05 \x01(\x0e2\x17.lgtm.v1.SiteApplyStateR\x0esiteApplyState\x124\n" +
+	"\x16effective_site_address\x18\x06 \x01(\tR\x14effectiveSiteAddress\"\x1d\n" +
 	"\x1bWatchServiceSettingsRequest\"\xe8\x01\n" +
 	"\x1cWatchServiceSettingsResponse\x124\n" +
 	"\x03all\x18\x01 \x01(\v2 .lgtm.v1.ServiceSettingsViewListH\x00R\x03all\x124\n" +

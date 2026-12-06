@@ -3,7 +3,7 @@ import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService, type ProjectSettings } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
-import { SettingsService, type ServiceSettings } from '@lgtm/api/settings';
+import { SettingsService, SiteApplyState, type ServiceSettings } from '@lgtm/api/settings';
 import { SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { WorkflowScope, WorkflowService } from '@lgtm/api/workflows';
 import { expect } from '@playwright/test';
@@ -39,6 +39,7 @@ async function peer(pageOrigin: string) {
   let settings: ServiceSettings | undefined;
   let projectSettings: ProjectSettings | undefined;
   let signInId = 'main';
+  let websiteAddress: string | undefined;
   const folderChanges: unknown[] = [];
   const choiceChanges: unknown[] = [];
   const server = await serveAgentServer({
@@ -85,7 +86,10 @@ async function peer(pageOrigin: string) {
         await open(signal);
       });
       router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { views: [{ settings: { ...settings, revision } }] } } };
+        yield { change: { case: 'all', value: { views: [{ settings: { ...settings, revision }, ...(websiteAddress && {
+          effectiveSiteAddress: websiteAddress, effectiveSitePort: 18787, effectiveSiteEnabled: true,
+          effectivePublicAddress: 'https://studio.example.test', siteApplyState: SiteApplyState.APPLIED,
+        }) }] } } };
         await open(signal);
       });
       router.rpc(SettingsService.method.setServiceSettings, (req) => {
@@ -112,7 +116,8 @@ async function peer(pageOrigin: string) {
       });
     },
   });
-  return { ...server, folderChanges, choiceChanges, settings: () => settings, projectSettings: () => projectSettings };
+  return { ...server, folderChanges, choiceChanges, settings: () => settings, projectSettings: () => projectSettings,
+    setWebsiteAddress: (address: string) => { websiteAddress = address; } };
 }
 
 const settingsTest = test.extend<{ site: Awaited<ReturnType<typeof peer>> & { website: string } }>({
@@ -134,6 +139,16 @@ const settingsTest = test.extend<{ site: Awaited<ReturnType<typeof peer>> & { we
   },
 });
 settingsTest.use({ ignoreHTTPSErrors: true });
+
+settingsTest('Remote access reports the website listener and the address in links', async ({ page, site }) => {
+  for (const [binding, text] of [['127.0.0.1', 'This computer only'], ['0.0.0.0', 'Every address of this network']] as const) {
+    site.setWebsiteAddress(binding);
+    await page.goto(`${site.website}/#/settings?section=remote`);
+    await page.reload();
+    await expect(page.getByText(`${text} (port 18787).`, exact)).toBeVisible();
+    await expect(page.getByText('https://studio.example.test', exact)).toBeVisible();
+  }
+});
 
 settingsTest('project and service settings store the machine and workspace for new work', async ({ page, site }) => {
   await page.goto(`${site.website}/#/p/${project.id}/settings`);

@@ -108,21 +108,30 @@ set -euo pipefail
 umask 077
 
 usage() {
-    printf '%s\n' 'usage: deploy/up.sh [--until vault] [--no-build]' >&2
+    printf '%s\n' 'usage: deploy/up.sh [--until vault] [--no-build] [--lan|--loopback]' \
+        'The stack listens on loopback by default. Use --lan or LGTM_WEB_ADDRESS=0.0.0.0 to listen on the local network.' \
+        'The flag saves the address in the stack settings. Use --loopback to restore loopback.' >&2
     exit 2
 }
 
 until_vault=0
 no_build=0
+binding=''
 while (($#)); do
     case $1 in
         --until) [[ $# -ge 2 && $2 == vault ]] || usage; until_vault=1; shift 2 ;;
         --no-build) no_build=1; shift ;;
+        --lan|--loopback) [[ -z $binding ]] || usage; binding=$1; shift ;;
         *) usage ;;
     esac
 done
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+source "$here/web-address.sh"
+case $binding in
+    --lan) export LGTM_WEB_ADDRESS=0.0.0.0 ;;
+    --loopback) export LGTM_WEB_ADDRESS=127.0.0.1 ;;
+esac
 reject_override() {
     printf 'The launcher does not support this %s override.\n' "$1" >&2
     exit 2
@@ -141,7 +150,13 @@ if [[ -n $settings_source ]]; then
 else
     case ${COMPOSE_DISABLE_ENV_FILE:-} in
         1|t|T|true|TRUE|True) ;;
-        *) if [[ -e $here/.env || -L $here/.env ]]; then settings_source=$here/.env; fi ;;
+        *)
+            if [[ -e $here/.env || -L $here/.env ]]; then
+                settings_source=$here/.env
+            elif [[ -e $here/stack.env ]]; then
+                settings_source=$here/stack.env
+            fi
+            ;;
     esac
 fi
 
@@ -247,6 +262,10 @@ waiting_for_lock=1
 flock --exclusive "$state_lock" &
 wait "$!"
 waiting_for_lock=0
+if [[ -n ${LGTM_WEB_ADDRESS:-} ]] && ! set_web_address "${settings_source:-$here/stack.env}" "$LGTM_WEB_ADDRESS"; then
+    printf '%s\n' 'The website address could not be stored.' >&2
+    exit 1
+fi
 if ((!until_vault)) && ! prepare_website_start; then
     printf '%s\n' 'The local website deployment credential could not be prepared.' >&2
     exit 1
@@ -355,13 +374,13 @@ copy_web_root() {
 }
 
 find_address() {
-    address=$(local_binding "$(compose port web 8080)") &&
-        https_address=$(local_binding "$(compose port web 8443)") &&
+    address=$(compose port web 8080) &&
+        https_address=$(compose port web 8443) &&
         [[ -n $address && -n $https_address ]] || return 1
     if [[ -n $website_published_port ]]; then
         local relay
         relay=$(compose --profile website-port port website-port 8080 2>/dev/null) &&
-            [[ -n $relay ]] && address=$(local_binding "$relay")
+            [[ -n $relay ]] && address=$relay
     fi
     [[ -n $address && -n $https_address ]]
 }
@@ -394,6 +413,4 @@ phase server start_server
 phase web start_web
 phase ready find_address
 printf '%s\n' 'postgres and openbao are healthy'
-printf 'the website over HTTPS is at https://%s/\n' "$https_address"
-printf 'the website root certificate is at %s/web-root.crt\n' "$LGTM_STACK_STATE_DIR"
-printf 'the website is at http://%s/\n' "$address"
+print_web_addresses "$address" "$https_address" "$LGTM_STACK_STATE_DIR"

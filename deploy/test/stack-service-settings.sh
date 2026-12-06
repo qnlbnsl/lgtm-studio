@@ -29,6 +29,7 @@ name=lgtm
 settings=$work/stack.env
 write_settings || exit 1
 mkdir -m 0700 -- "$work/state"
+unset LGTM_WEB_ADDRESS
 
 # The publishing address is in the file once, with its default and one comment line of its own.
 settings_name_the_publishing_address() {
@@ -72,8 +73,68 @@ the_network_option_keeps_each_port_once() {
     [[ -z $ports ]] && grep -qx "0.0.0.0:$default_port" <<<"$bindings"
 }
 
+# Run the public commands with stand-ins for systemd and the stack. No container is started.
+service_flags_persist_through_later_updates() (
+    export LGTM_STACK_HOME=$work/service XDG_CONFIG_HOME=$work/config LGTM_STACK_NAME=lgtm-settings-check
+    mkdir -p "$work/bin"
+    cat >"$work/bin/docker" <<'SH'
+#!/usr/bin/env bash
+case " $* " in
+    *' port web 8080 '*) printf '127.0.0.1:18787\n' ;;
+    *' port web 8443 '*) printf '127.0.0.1:18788\n' ;;
+esac
+SH
+    cat >"$work/bin/systemctl" <<'SH'
+#!/usr/bin/env bash
+[[ $2 != is-active ]]
+SH
+    printf '#!/bin/sh\nprintf "yes\\n"\n' >"$work/bin/loginctl"
+    chmod +x "$work/bin/docker" "$work/bin/systemctl" "$work/bin/loginctl"
+    export PATH=$work/bin:$PATH
+    local service=$root/deploy/stack-service.sh file=$LGTM_STACK_HOME/stack.env
+    ! bash "$service" install --lan >"$work/service-output" 2>&1 &&
+        grep -q 'Set LGTM_WEB_PASSWORD' "$work/service-output" &&
+        grep -qx 'LGTM_WEB_ADDRESS=0.0.0.0' "$file" &&
+        sed -i 's/^LGTM_WEB_PASSWORD=$/LGTM_WEB_PASSWORD=fixture/' "$file" &&
+        bash "$service" install >/dev/null &&
+        LGTM_WEB_ADDRESS=0.0.0.0 bash "$service" update --loopback --no-backup --no-client >/dev/null &&
+        grep -qx 'LGTM_WEB_ADDRESS=127.0.0.1' "$file" &&
+        bash "$service" update --lan --no-backup --no-client >/dev/null &&
+        bash "$service" update --no-backup --no-client >/dev/null &&
+        grep -qx 'LGTM_WEB_ADDRESS=0.0.0.0' "$file" &&
+        LGTM_WEB_ADDRESS=127.0.0.1 bash "$service" update --no-backup --no-client >/dev/null &&
+        grep -qx 'LGTM_WEB_ADDRESS=127.0.0.1' "$file" &&
+        [[ $(grep -c '^LGTM_WEB_ADDRESS=' "$file") == 1 ]]
+)
+
+launcher_flags_write_the_selected_settings_file() (
+    export LGTM_STACK_STATE_DIR=$work/launcher-state COMPOSE_ENV_FILES=$work/launcher.env
+    export PATH=$work/launcher-bin:$PATH
+    mkdir -p "$work/launcher-bin"
+    cat >"$work/launcher-bin/docker" <<'SH'
+#!/usr/bin/env bash
+case " $* " in
+    *' config --quiet '*) exit 0 ;;
+    *' config --format json '*) printf '{}\n' ;;
+    *) exit 1 ;;
+esac
+SH
+    chmod +x "$work/launcher-bin/docker"
+    printf 'LGTM_WEB_PASSWORD=fixture\n' >"$COMPOSE_ENV_FILES"
+    ! bash "$root/deploy/up.sh" --lan >"$work/launcher-output" 2>&1 &&
+        grep -qx 'phase database start' "$work/launcher-output" &&
+        grep -qx 'LGTM_WEB_ADDRESS=0.0.0.0' "$COMPOSE_ENV_FILES" &&
+        ! bash "$root/deploy/up.sh" --loopback >"$work/launcher-output" 2>&1 &&
+        grep -qx 'LGTM_WEB_ADDRESS=127.0.0.1' "$COMPOSE_ENV_FILES" &&
+        grep -qx 'LGTM_WEB_PASSWORD=fixture' "$COMPOSE_ENV_FILES" &&
+        ! LGTM_WEB_ADDRESS=0.0.0.0 bash "$root/deploy/up.sh" >"$work/launcher-output" 2>&1 &&
+        grep -qx 'LGTM_WEB_ADDRESS=0.0.0.0' "$COMPOSE_ENV_FILES"
+)
+
 check settings_name_the_publishing_address
 check the_everyday_stack_publishes_each_port_once
 check the_network_option_keeps_each_port_once
+check service_flags_persist_through_later_updates
+check launcher_flags_write_the_selected_settings_file
 printf '%d passed, %d failed\n' "$passed" "$failed"
 ((failed == 0))

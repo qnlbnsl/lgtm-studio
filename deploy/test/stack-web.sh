@@ -1,12 +1,26 @@
 #!/usr/bin/env bash
-# The default run checks the Compose model. --remote-access checks the built gateway and machine link.
+# The default run checks the Compose model and the server's network. --model checks only the
+# Compose model. --remote-access checks the built gateway and machine link.
 set -u -o pipefail
 export LC_ALL=C
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/web-testlib.sh" || exit 1
 web_passed=0 web_failed=0
-web_fixture_create || exit 1
-trap web_fixture_cleanup EXIT
+model_only=0
+if [[ ${1:-} == --model ]]; then
+    model_only=1
+    web_folder=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "$web_folder"' EXIT
+    web_project=lgtm-web-model
+    web_password=fixture-password
+    export COMPOSE_PROJECT_NAME=$web_project LGTM_IMAGE_TAG=$web_project COMPOSE_FILE=$web_root/deploy/compose.yaml
+    export LGTM_STACK_STATE_DIR=$web_folder/state COMPOSE_ENV_FILES=$web_folder/settings.env
+    : >"$COMPOSE_ENV_FILES"
+else
+    web_fixture_create || exit 1
+    trap web_fixture_cleanup EXIT
+fi
+unset LGTM_WEB_ADDRESS
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -189,14 +203,23 @@ web_publishes_on_loopback_only() {
 # and the moved website listener on every address of the network, and keeps the HTTPS display
 # ports on loopback.
 web_address_publishes_on_the_network() {
-    printf 'LGTM_WEB_ADDRESS=0.0.0.0\n' >"$COMPOSE_ENV_FILES"
-    config | jq -e '
+    local source
+    for source in file environment; do
+        if [[ $source == file ]]; then
+            printf 'LGTM_WEB_ADDRESS=0.0.0.0\n' >"$COMPOSE_ENV_FILES"
+        else
+            printf 'LGTM_WEB_ADDRESS=127.0.0.1\n' >"$COMPOSE_ENV_FILES"
+            export LGTM_WEB_ADDRESS=0.0.0.0
+        fi
+        config | jq -e '
         def published($from; $to): [.ports[] | select(.target >= $from and .target <= $to) | .host_ip] | unique;
         (.services.web | published(8080; 8080) == ["0.0.0.0"] and published(8443; 8443) == ["0.0.0.0"]
             and published(8830; 8849) == ["0.0.0.0"] and published(8790; 8809) == ["127.0.0.1"]
             and ([.ports[] | select(.target >= 8830 and .target <= 8849)] | length) == 20)
         and (.services["website-port"].ports | map(.host_ip) == ["0.0.0.0"])
-    ' >/dev/null
+        and .services.server.environment.LGTM_WEB_ADDRESS == "0.0.0.0"
+        ' >/dev/null || return 1
+    done
 }
 
 server_has_no_route_out() {
@@ -210,6 +233,7 @@ server_has_no_route_out() {
         and (.networks.display | .internal != true and (.driver // "bridge") == "bridge"
             and .driver_opts == {"com.docker.network.bridge.enable_ip_masquerade": "false"})
     ' >/dev/null || return 1
+    ((model_only == 0)) || return 0
 
     cat >"$web_folder/network.yaml" <<EOF_NETWORK
 services:
@@ -246,7 +270,7 @@ server_settings_are_named() {
     config | WEB_TEST_PASSWORD=$web_password jq -e '
         .services.server.environment == {
             LGTM_WEB_PASSWORD:env.WEB_TEST_PASSWORD, LGTM_LISTEN_ADDR:":8080",
-            LGTM_PUBLIC_URL:"http://127.0.0.1:18787",
+            LGTM_PUBLIC_URL:"http://127.0.0.1:18787", LGTM_WEB_ADDRESS:"127.0.0.1",
             LGTM_WEBSITE_ADMIN_DIGEST:"", LGTM_WEBSITE_HTTPS_PORT:"18788",
             LGTM_ALLOWED_ORIGINS:"https://127.0.0.1:18788,https://localhost:18788",
             LGTM_DISPLAY_PORTS:"8790-8809", LGTM_DISPLAY_HTTPS:"true", LGTM_DISPLAY_PLAIN_PORTS:"8830-8849",

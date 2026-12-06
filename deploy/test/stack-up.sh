@@ -408,7 +408,7 @@ file_only_project_and_port() {
             tar -c --ignore-failed-read --no-recursion --null -T - |
             tar -xf - -C "$checkout"
     ) || return 1
-    cp -- "$web_root"/deploy/{server.Dockerfile,server.Dockerfile.dockerignore,website.Dockerfile,website.Dockerfile.dockerignore,compose.yaml,up.sh,Caddyfile,web-start.sh,editor.Dockerfile} \
+    cp -- "$web_root"/deploy/{server.Dockerfile,server.Dockerfile.dockerignore,website.Dockerfile,website.Dockerfile.dockerignore,compose.yaml,up.sh,web-address.sh,Caddyfile,web-start.sh,editor.Dockerfile} \
         "$checkout/deploy/" &&
         cp -R -- "$web_root/deploy/editor" "$web_root/deploy/openpencil-tools" "$checkout/deploy/" || return 1
     # Generate a different project and ports for the decoy settings file.
@@ -666,7 +666,7 @@ up_keeps_the_password_out_of_its_output() {
     done
     : >"$WEB_TEST_COMPOSE_CALLS"
     run_up --remove-password && ((rc == 2)) &&
-        grep -Fxq 'usage: deploy/up.sh [--until vault] [--no-build]' "$output" &&
+        grep -Fxq 'usage: deploy/up.sh [--until vault] [--no-build] [--lan|--loopback]' "$output" &&
         ! grep -q '^phase ' "$output" && [[ $(<"$output") != *"$marker"* && ! -s $WEB_TEST_COMPOSE_CALLS ]]
 }
 

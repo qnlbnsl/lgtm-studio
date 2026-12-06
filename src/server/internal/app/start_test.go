@@ -164,6 +164,27 @@ func requireHealthy(t *testing.T, client *http.Client, cfg config.Config) {
 	}
 }
 
+func TestSettingsWatchReportsWebsitePublishingAddress(t *testing.T) {
+	cfg, _ := appConfig(t)
+	cfg.WebsiteAddress = "0.0.0.0"
+	started(t, launchApp(t, cfg, testBudgets(), io.Discard))
+	client := appClient(t)
+	signIn(t, client, cfg)
+	settingsClient := lgtmv1connect.NewSettingsServiceClient(client, cfg.PublicURL)
+	watch, err := settingsClient.WatchServiceSettings(t.Context(), connect.NewRequest(&webv1.WatchServiceSettingsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	if !watch.Receive() {
+		t.Fatalf("The settings watch returned no snapshot: %v", watch.Err())
+	}
+	views := watch.Msg().GetAll().GetViews()
+	if len(views) != 1 || views[0].GetEffectiveSiteAddress() != cfg.WebsiteAddress || views[0].GetEffectivePublicAddress() != cfg.PublicURL {
+		t.Fatalf("The settings watch returned %v, want the website binding %q and public address %q", views, cfg.WebsiteAddress, cfg.PublicURL)
+	}
+}
+
 func requireClosed(t *testing.T, address string) {
 	t.Helper()
 	c, err := net.DialTimeout("tcp", address, time.Second)

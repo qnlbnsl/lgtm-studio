@@ -23,6 +23,7 @@ type Config struct {
 	PublicURL             string
 	AllowedOrigins        []string
 	WebsiteAdminDigest    string
+	WebsiteAddress        string
 	WebsiteHTTPSPort      uint32
 	Password              string
 	Postgres              *pgxpool.Config
@@ -77,6 +78,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		ListenAddr:            withDefault("LGTM_LISTEN_ADDR", "127.0.0.1:8080"),
 		PublicURL:             value("LGTM_PUBLIC_URL"),
 		WebsiteAdminDigest:    value("LGTM_WEBSITE_ADMIN_DIGEST"),
+		WebsiteAddress:        value("LGTM_WEB_ADDRESS"),
 		Password:              value("LGTM_WEB_PASSWORD"),
 		OpenBaoAddr:           value("LGTM_OPENBAO_ADDR"),
 		OpenBaoCredentialFile: value("LGTM_OPENBAO_CREDENTIAL_FILE"),
@@ -84,6 +86,14 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		ReleaseURL:            value("LGTM_RELEASE_URL"),
 		DataFolder:            value("LGTM_DATA_FOLDER"),
 		ClientDownloads:       value("LGTM_CLIENT_DOWNLOADS"),
+	}
+	if cfg.WebsiteAddress == "" {
+		if host, _, err := net.SplitHostPort(cfg.ListenAddr); err == nil {
+			cfg.WebsiteAddress = host
+			if host == "" {
+				cfg.WebsiteAddress = "0.0.0.0"
+			}
+		}
 	}
 	ports, err := displayPorts("LGTM_DISPLAY_PORTS", withDefault("LGTM_DISPLAY_PORTS", defaultDisplayPorts))
 	if err != nil {

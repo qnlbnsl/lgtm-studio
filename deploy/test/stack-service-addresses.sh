@@ -22,6 +22,7 @@ check() {
 }
 
 # The script's functions under test, without running the script.
+source "$root/deploy/web-address.sh"
 for function in local_binding update_client print_addresses; do
     eval "$(sed -n "/^$function() {\$/,/^}\$/p" "$root/deploy/stack-service.sh")"
 done
@@ -39,6 +40,13 @@ stack_compose() {
     esac
 }
 client_installer() { : >"$work/installed"; }
+ip() {
+    [[ $* == '-o -4 address show' ]] || return 1
+    printf '%s\n' '1: lo inet 127.0.0.1/8 scope host lo' \
+        '2: eth0 inet 192.0.2.4/24 scope global eth0' \
+        '3: eth1 inet 198.51.100.5/24 scope global eth1' \
+        '4: eth2 inet 192.0.2.4/24 scope global eth2'
+}
 
 # A client of this computer, joined at the stack's loopback address as the installer joins it.
 export XDG_CONFIG_HOME=$work/config
@@ -60,19 +68,20 @@ another_port_leaves_the_client_out() { ! updated 0.0.0.0:8795 && ! updated 127.0
 no_binding_leaves_the_client_out() { ! updated ''; }
 
 # The printed links of the website open in a browser on this computer.
-the_printed_links_use_loopback_for_the_network_binding() {
+the_printed_links_name_each_network_address() {
     local out
     published=0.0.0.0:8790 state=$work/state
-    out=$(print_addresses 2>&1)
-    grep -qx 'the website is at http://127.0.0.1:8790/' <<<"$out" &&
-        grep -qx 'the website over HTTPS is at https://127.0.0.1:8791/' <<<"$out" &&
-        ! grep -q '0\.0\.0\.0' <<<"$out"
+    out=$(print_addresses 2>&1) || return 1
+    [[ $(grep -c '^the website is at ' <<<"$out") == 3 ]] &&
+        grep -qx 'the website is at http://127.0.0.1:8790/ and https://127.0.0.1:8791/' <<<"$out" &&
+        grep -qx 'the website is at http://192.0.2.4:8790/' <<<"$out" &&
+        grep -qx 'the website is at http://198.51.100.5:8790/' <<<"$out"
 }
 
 check the_loopback_binding_updates_the_client
 check the_network_binding_updates_the_client
 check another_port_leaves_the_client_out
 check no_binding_leaves_the_client_out
-check the_printed_links_use_loopback_for_the_network_binding
+check the_printed_links_name_each_network_address
 printf '%d passed, %d failed\n' "$passed" "$failed"
 ((failed == 0))

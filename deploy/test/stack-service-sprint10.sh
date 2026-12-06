@@ -276,7 +276,7 @@ installer_refuses_more_than_32_pairs() {
 setup() {
     write_fakes || return 1
     # The stack's copy runs the fake installer beside it.
-    cp -- "$root/deploy/stack-service.sh" "$root/deploy/lgtm-stack.service" "$work/repo/deploy/" &&
+    cp -- "$root/deploy/stack-service.sh" "$root/deploy/web-address.sh" "$root/deploy/lgtm-stack.service" "$work/repo/deploy/" &&
         mv -- "$work/repo/deploy/install-client.sh.fake" "$work/repo/deploy/install-client.sh" || return 1
     mkdir -p -- "$work/installer/deploy" &&
         cp -- "$root/deploy/install-client.sh" "$root/deploy/lgtm-client.service" "$root/deploy/act.sha256" \

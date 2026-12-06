@@ -801,6 +801,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	st.restarter = settings.NewRestarter(func() { st.cancel(errRestart) }, os.Exit)
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
 		FallbackAddress:  cfg.PublicURL,
+		WebsiteAddress:   cfg.WebsiteAddress,
 		WebsiteHTTPSPort: cfg.WebsiteHTTPSPort,
 		DisplayPorts:     cfg.DisplayPorts,
 		ReleaseURL:       cfg.ReleaseURL,

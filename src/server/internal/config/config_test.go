@@ -68,6 +68,9 @@ func TestReadServerSettings(t *testing.T) {
 		if cfg.ListenAddr != "127.0.0.1:8080" {
 			t.Errorf("ListenAddr = %q, want 127.0.0.1:8080", cfg.ListenAddr)
 		}
+		if cfg.WebsiteAddress != "127.0.0.1" {
+			t.Errorf("WebsiteAddress = %q, want 127.0.0.1", cfg.WebsiteAddress)
+		}
 		if cfg.PublicURL != "http://127.0.0.1:8080" {
 			t.Errorf("PublicURL = %q, want a plaintext origin from the loopback listener", cfg.PublicURL)
 		}
@@ -96,6 +99,16 @@ func TestReadServerSettings(t *testing.T) {
 		}
 		if cfg.Postgres.MaxConns != 8 {
 			t.Errorf("MaxConns = %d, want 8", cfg.Postgres.MaxConns)
+		}
+	})
+
+	t.Run("website publishing address differs from server listener", func(t *testing.T) {
+		cfg := mustLoad(t, map[string]string{
+			"LGTM_POSTGRES_PASSWORD_FILE": secret,
+			"LGTM_WEB_ADDRESS":            "0.0.0.0",
+		})
+		if cfg.WebsiteAddress != "0.0.0.0" || cfg.ListenAddr != "127.0.0.1:8080" {
+			t.Errorf("WebsiteAddress = %q and ListenAddr = %q, want 0.0.0.0 and 127.0.0.1:8080", cfg.WebsiteAddress, cfg.ListenAddr)
 		}
 	})
 

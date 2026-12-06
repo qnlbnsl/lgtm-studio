@@ -163,6 +163,7 @@ services:
     # A mapping, so that an override can remove one key with !reset.
     environment:
       LGTM_WEB_PASSWORD: ${LGTM_WEB_PASSWORD:-}
+      LGTM_WEB_ADDRESS: ${LGTM_WEB_ADDRESS:-127.0.0.1}
       LGTM_LISTEN_ADDR: ":8080"
       LGTM_PUBLIC_URL: http://127.0.0.1:${LGTM_WEB_PORT:-8787}
       LGTM_WEBSITE_ADMIN_DIGEST: ${LGTM_WEBSITE_ADMIN_DIGEST:-}

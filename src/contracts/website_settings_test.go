@@ -9,6 +9,7 @@ import (
 )
 
 func TestWebsiteSettingsKeepRequestAndEffectiveStateSeparate(t *testing.T) {
+	matchDescription(t, "testdata/golden/website-settings.txt")
 	settings := (&lgtmv1.ServiceSettings{}).ProtoReflect().Descriptor().Fields()
 	for _, name := range []protoreflect.Name{"site_enabled", "site_port", "site_check_interval_seconds"} {
 		if field := settings.ByName(name); field == nil || !field.HasOptionalKeyword() {
@@ -16,7 +17,7 @@ func TestWebsiteSettingsKeepRequestAndEffectiveStateSeparate(t *testing.T) {
 		}
 	}
 	view := (&lgtmv1.ServiceSettingsView{}).ProtoReflect().Descriptor().Fields()
-	for _, name := range []protoreflect.Name{"effective_site_enabled", "effective_site_port", "site_apply_state"} {
+	for _, name := range []protoreflect.Name{"effective_site_enabled", "effective_site_port", "site_apply_state", "effective_site_address"} {
 		if view.ByName(name) == nil || settings.ByName(name) != nil {
 			t.Errorf("%s must be read-only on the settings watch", name)
 		}

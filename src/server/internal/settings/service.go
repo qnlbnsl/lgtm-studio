@@ -26,6 +26,7 @@ var errWatchStopping = errors.New("The server is stopping.")
 type Options struct {
 	// FallbackAddress is LGTM_PUBLIC_URL, which an empty public address leaves in use.
 	FallbackAddress  string
+	WebsiteAddress   string
 	WebsiteHTTPSPort uint32
 	DisplayPorts     []int
 	// ReleaseURL is LGTM_RELEASE_URL, the JSON document of the newest release. Empty for none.
@@ -79,7 +80,7 @@ func (s *Service) view(settings *lgtmv1.ServiceSettings, access WebsiteAccess) *
 	}
 	return &lgtmv1.ServiceSettingsView{
 		Settings: settings, EffectivePublicAddress: effective, EffectiveSiteEnabled: access.EffectiveEnabled,
-		EffectiveSitePort: access.EffectivePort, SiteApplyState: access.State,
+		EffectiveSitePort: access.EffectivePort, SiteApplyState: access.State, EffectiveSiteAddress: s.options.WebsiteAddress,
 	}
 }
 

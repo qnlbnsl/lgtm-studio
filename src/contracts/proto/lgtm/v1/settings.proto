@@ -59,7 +59,7 @@ message ServiceSettings {
   GithubMode github_mode = 13;
   // The requested website availability. Absent keeps the deployment default or the saved value.
   optional bool site_enabled = 14;
-  // The requested loopback port for the website, from 1024 to 65535.
+  // The requested port for the website, from 1024 to 65535.
   optional uint32 site_port = 15;
   // The interval between browser checks while its watches are quiet, from 5 to 120 seconds.
   optional uint32 site_check_interval_seconds = 16;
@@ -111,6 +111,8 @@ message ServiceSettingsView {
   uint32 effective_site_port = 4;
   // The progress of applying requested availability and port on the deployment host.
   SiteApplyState site_apply_state = 5;
+  // The host address on which the deployment publishes the website, without the port.
+  string effective_site_address = 6;
 }
 
 // SiteApplyState reports the deployment host's progress for the requested website settings.
