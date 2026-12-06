@@ -167,7 +167,7 @@ func TestPartThreeBPhases(t *testing.T) {
 	// LB1. The owner's move of sprint 3 past its unmet gate is refused without override_gate, and
 	// allowed with it. The sprint's output records the override, and the lead hears of it.
 	add := &webv1.AddTaskRequest{SprintId: printer, Task: &webv1.TaskSpec{Title: "Layout", Brief: "Lay the output out.",
-		Kind: webv1.TaskKind_TASK_KIND_OTHER}}
+		Kind: webv1.TaskKind_TASK_KIND_OTHER, Complexity: webv1.WorkerComplexity_WORKER_COMPLEXITY_LOW}}
 	if _, err := f.work.AddTask(t.Context(), partThreeBKeyed(add)); err != nil {
 		t.Fatalf("The owner could not add a task to sprint 3 (%s).", connect.CodeOf(err))
 	}
