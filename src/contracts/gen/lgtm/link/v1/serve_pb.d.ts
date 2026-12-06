@@ -3450,6 +3450,45 @@ export declare type FolderTarget = Message<"lgtm.link.v1.FolderTarget"> & {
 export declare const FolderTargetSchema: GenMessage<FolderTarget>;
 
 /**
+ * FindAttachedFolderRequest names a resolved path on the calling machine: absolute, clean, with
+ * no link in it, at most 4096 bytes.
+ *
+ * @generated from message lgtm.link.v1.FindAttachedFolderRequest
+ */
+export declare type FindAttachedFolderRequest = Message<"lgtm.link.v1.FindAttachedFolderRequest"> & {
+  /**
+   * @generated from field: string resolved_path = 1;
+   */
+  resolvedPath: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FindAttachedFolderRequest.
+ * Use `create(FindAttachedFolderRequestSchema)` to create a new message.
+ */
+export declare const FindAttachedFolderRequestSchema: GenMessage<FindAttachedFolderRequest>;
+
+/**
+ * FindAttachedFolderResponse names the attached folder that the server holds at the path. It is
+ * absent when the server holds none there. A folder held without a mark is named without one, and
+ * the client refuses it as a changed folder.
+ *
+ * @generated from message lgtm.link.v1.FindAttachedFolderResponse
+ */
+export declare type FindAttachedFolderResponse = Message<"lgtm.link.v1.FindAttachedFolderResponse"> & {
+  /**
+   * @generated from field: lgtm.link.v1.FolderTarget attached = 1;
+   */
+  attached?: FolderTarget | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FindAttachedFolderResponse.
+ * Use `create(FindAttachedFolderResponseSchema)` to create a new message.
+ */
+export declare const FindAttachedFolderResponseSchema: GenMessage<FindAttachedFolderResponse>;
+
+/**
  * CallErrorKind is the fixed kind of a failed call.
  *
  * @generated from enum lgtm.link.v1.CallErrorKind

@@ -187,6 +187,8 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 		r.commands.pushTokens = opts.Calls
 		r.commands.remoteLocator = opts.GitRemoteLocator
 		r.commands.remoteTokens = opts.Calls.GetRemotePushToken
+		// A look or an Add asks for the saved folder at the root that it resolved (issue 1977).
+		r.commands.findAttached = opts.Calls.FindAttachedFolder
 	}
 	if opts.NewRunner != nil {
 		if err := r.startRunner(); err != nil {

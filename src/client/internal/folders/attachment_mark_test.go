@@ -429,3 +429,71 @@ func TestMergeBranchUsesOnlyTheAttachedFolder(t *testing.T) {
 		t.Errorf("a merge of the attached folder gave %v, want a merge", result)
 	}
 }
+
+// TestInspectAsksForTheSavedFolderAtTheResolvedRoot holds issue 1977 and review M1: a look or an
+// Add through a subdirectory or a link of a saved folder asks for the folder at the root that the
+// client resolved, compares it with the stored mark and never writes a mark into it. An
+// unanswered question refuses the inspection and writes no mark.
+func TestInspectAsksForTheSavedFolderAtTheResolvedRoot(t *testing.T) {
+	f := newCheckoutFixture(t)
+	source := f.repo(t, "source", "main")
+	f.commit(t, source, "first")
+	root := filepath.Join(f.base, "checkout")
+	f.gitCommand(t, f.base, "clone", "--quiet", source, root)
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	spelling := filepath.Join(f.base, "spelling")
+	if err := os.Symlink(root, spelling); err != nil {
+		t.Fatal(err)
+	}
+	gitDir := filepath.Join(root, ".git")
+	var saved *linkv1.FolderTarget
+	var asked []string
+	lookup := func(_ context.Context, path string) (*linkv1.FolderTarget, error) {
+		asked = append(asked, path)
+		if path != root {
+			return nil, nil
+		}
+		return saved, nil
+	}
+
+	// The server holds the folder with a mark that this folder does not hold.
+	saved = attachedTarget(strings.Repeat("a", 32))
+	for _, path := range []string{sub, spelling} {
+		for _, attach := range []bool{true, false} {
+			asked = nil
+			if _, refusal := Inspect(t.Context(), path, f.home, Look{Attach: attach, Lookup: lookup}); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED {
+				t.Errorf("a look (Add %v) through %s gave %s, want FOLDER_CHANGED", attach, path, refusal)
+			}
+			if len(asked) != 1 || asked[0] != root {
+				t.Errorf("a look through %s asked for %v, want the resolved root", path, asked)
+			}
+		}
+	}
+	requireNoMarkFile(t, gitDir, "an Add through another spelling of a saved folder")
+	saved = unmarkedTarget
+	if _, refusal := Inspect(t.Context(), sub, f.home, Look{Attach: true, Lookup: lookup}); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_FOLDER_CHANGED {
+		t.Errorf("an Add through a subdirectory of a folder held without a mark gave %s, want FOLDER_CHANGED", refusal)
+	}
+	requireNoMarkFile(t, gitDir, "an Add through a subdirectory of a folder held without a mark")
+
+	// An unanswered question refuses the inspection before a mark is written.
+	failing := func(context.Context, string) (*linkv1.FolderTarget, error) { return nil, errors.New("no answer") }
+	if _, refusal := Inspect(t.Context(), sub, f.home, Look{Attach: true, Lookup: failing}); refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE {
+		t.Errorf("an Add whose question was not answered gave %s, want NOT_READABLE", refusal)
+	}
+	requireNoMarkFile(t, gitDir, "an Add whose question was not answered")
+
+	// The folder holds the stored mark: a look through either spelling reports it and writes none.
+	saved = nil
+	mark := attachedCheckout(t, f, root)
+	saved = attachedTarget(mark)
+	for _, path := range []string{sub, spelling} {
+		facts, refusal := Inspect(t.Context(), path, f.home, Look{Attach: true, Lookup: lookup})
+		if refusal != folderOK || facts.GetAttachmentMark() != mark || facts.GetResolvedPath() != root {
+			t.Errorf("a look through %s gave %s with the mark %q at %q", path, refusal, facts.GetAttachmentMark(), facts.GetResolvedPath())
+		}
+	}
+}

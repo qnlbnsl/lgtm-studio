@@ -92,14 +92,15 @@ func TestRevisionFourLinkSchema(t *testing.T) {
 		methods := d.(protoreflect.ServiceDescriptor).Methods()
 		// Stage 2 added ten calls: GetSignIn, PutSignIn, ReadAttachment, Serve, GetPushToken, GetStartFiles,
 		// GetStartSecrets, HasTestSource, PutTestSource and GetTestSource. The call
-		// AdoptAttachmentMark of issue 1718 was removed on 2026-12-05.
-		if methods.Len() != 14 {
-			t.Errorf("LinkService must declare Join, Open, the two calls beside the stream and the ten of stage 2, found %d", methods.Len())
+		// AdoptAttachmentMark of issue 1718 was removed on 2026-12-05, and issue 1977 added
+		// FindAttachedFolder.
+		if methods.Len() != 15 {
+			t.Errorf("LinkService must declare Join, Open, the two calls beside the stream, the ten of stage 2 and FindAttachedFolder, found %d", methods.Len())
 		}
 		if methods.ByName("AdoptAttachmentMark") != nil {
 			t.Error("LinkService must not declare AdoptAttachmentMark: no folder takes a mark after it was attached")
 		}
-		for _, name := range []protoreflect.Name{"GetStartInstructions", "CallTool"} {
+		for _, name := range []protoreflect.Name{"GetStartInstructions", "CallTool", "FindAttachedFolder"} {
 			m := methods.ByName(name)
 			if m == nil || m.IsStreamingClient() || m.IsStreamingServer() {
 				t.Errorf("LinkService.%s must be a unary call", name)

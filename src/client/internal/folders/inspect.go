@@ -15,6 +15,11 @@ type Look struct {
 	// Attached is the attached folder that the server holds at the path (LookAtFolder.attached).
 	// The folder must pass its check, and the inspection writes no mark.
 	Attached *linkv1.FolderTarget
+	// Lookup names the attached folder that the server holds at the resolved root of the
+	// checkout, when Attached is nil (issue 1977). A found folder is compared as Attached is, and
+	// an Add writes no mark into it. An error refuses the inspection as not readable, so no mark is
+	// written without the question answered.
+	Lookup func(ctx context.Context, root string) (*linkv1.FolderTarget, error)
 }
 
 // Inspect reports local checkout facts after establishing the working tree's status, with the
@@ -30,6 +35,15 @@ func Inspect(ctx context.Context, path, home string, look Look) (*linkv1.FolderF
 		return nil, folderNotReadable
 	}
 	facts.Clean = clean
+	if look.Attached == nil && look.Lookup != nil {
+		saved, err := look.Lookup(ctx, checkout.root)
+		if err != nil {
+			return nil, folderNotReadable
+		}
+		if saved != nil {
+			look.Attached, look.Attach = saved, false
+		}
+	}
 	switch {
 	case look.Attached != nil:
 		if look.Attached.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED {

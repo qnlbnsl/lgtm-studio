@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -381,6 +382,29 @@ func (c *Calls) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSign
 func (c *Calls) GetPushToken(ctx context.Context, folderID string) (*linkv1.GetPushTokenResponse, error) {
 	return c.getPushToken(ctx, &linkv1.GetPushTokenRequest{FolderId: folderID})
 }
+
+// FindAttachedFolder asks for the attached folder that the server holds for this machine at the
+// resolved path, and returns nil when it holds none there (issue 1977). It waits at most
+// findAttachedWait, so that a look whose call is not answered is refused instead of holding the
+// folder reads.
+func (c *Calls) FindAttachedFolder(ctx context.Context, path string) (*linkv1.FolderTarget, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return nil, fmt.Errorf("%w: the path is not a clean absolute path", ErrCallRefused)
+	}
+	ctx, cancel := context.WithTimeout(ctx, findAttachedWait)
+	defer cancel()
+	response, err := call(ctx, c, &linkv1.FindAttachedFolderRequest{ResolvedPath: path},
+		func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.FindAttachedFolderRequest]) (*connect.Response[linkv1.FindAttachedFolderResponse], error) {
+			return client.FindAttachedFolder(ctx, request)
+		})
+	if err != nil {
+		return nil, err
+	}
+	return response.GetAttached(), nil
+}
+
+// findAttachedWait bounds the question for the attached folder at a resolved path.
+const findAttachedWait = 5 * time.Second
 
 // GetRemotePushToken binds a credential delivery to the accepted Git remote operation.
 func (c *Calls) GetRemotePushToken(ctx context.Context, folderID, operationID string) (*linkv1.GetPushTokenResponse, error) {

@@ -125,3 +125,48 @@ func TestRepositoryAttachmentKeepsTheMarkOfTheFolder(t *testing.T) {
 		requireStored(nil, "a report for a folder held without a mark")
 	}
 }
+
+// TestInspectThroughAnotherSpellingComparesTheSavedFolder holds issue 1977 and review M1: an
+// inspection typed with another spelling of a saved folder's path carries no target, and the
+// server compares its facts with the saved attachment at the resolved path. Another mark or no
+// mark is a changed folder, and the stored mark passes.
+func TestInspectThroughAnotherSpellingComparesTheSavedFolder(t *testing.T) {
+	f := newReportFixture(t, reportControls{})
+	const checkout = "/workspace/checkout"
+	apply := func(seen *linkv1.FolderSeen) {
+		t.Helper()
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			if _, err := f.registry.Lock(ctx, tx, f.machine); err != nil {
+				return err
+			}
+			return f.service.ApplyFolderSeen(ctx, tx, f.machine, seen)
+		}); err != nil {
+			t.Fatalf("the report did not apply: %v", err)
+		}
+	}
+	op, caller := startRepositoryAdd(t, f, f.machine, nil, checkout)
+	apply(repositoryOrigin{}.report(op, checkout))
+	requireRepositoryAdd(t, f, op, caller.Wait(t))
+
+	other := "22222222222222222222222222222222"
+	stored := reportAttachmentMark
+	for _, tc := range []struct {
+		name, state, failure string
+		mark                 *string
+	}{
+		{"another mark", "failed", "folder_changed", &other},
+		{"no mark", "failed", "folder_changed", nil},
+		{"the stored mark", "succeeded", "", &stored},
+	} {
+		inspect := f.admit(t, "inspect with "+tc.name, false)
+		seen := inspect.facts()
+		if seen.GetFacts().GetResolvedPath() != checkout {
+			t.Fatalf("the fixture's facts name %s, want the saved folder", seen.GetFacts().GetResolvedPath())
+		}
+		seen.GetFacts().AttachmentMark = tc.mark
+		apply(seen)
+		if row := f.row(t, inspect); row.state != tc.state || row.failure != tc.failure {
+			t.Errorf("an inspection with %s ended %s with %q, want %s with %q", tc.name, row.state, row.failure, tc.state, tc.failure)
+		}
+	}
+}

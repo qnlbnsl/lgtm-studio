@@ -123,6 +123,9 @@ type commandHandler struct {
 	}
 	remoteLocator *checkout.Locator
 	remoteTokens  func(context.Context, string, string) (*linkv1.GetPushTokenResponse, error)
+	// findAttached names the attached folder that the server holds at a resolved path (issue
+	// 1977). Nil leaves a look to the target that its command names.
+	findAttached func(context.Context, string) (*linkv1.FolderTarget, error)
 
 	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
 	// one slot each bounds description and creation.

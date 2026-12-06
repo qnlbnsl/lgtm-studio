@@ -11,6 +11,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -73,6 +74,16 @@ FOR UPDATE`, seen.GetOperationId(), seen.GetCommandId(), machineID).Scan(&id, &k
 	var response proto.Message
 	switch kind {
 	case "inspect":
+		// An inspection that reached a saved folder through another spelling of its path is
+		// compared with the mark that the server stored there (issue 1977).
+		saved, err := foldertarget.AttachedAt(ctx, tx, machineID, facts.GetResolvedPath())
+		if err != nil {
+			return err
+		}
+		if saved != nil && (saved.AttachmentMark == nil || saved.GetAttachmentMark() != mark) {
+			_, err := tx.Exec(ctx, `UPDATE folder_operations SET state = 'failed', reply = NULL, failure = 'folder_changed' WHERE id = $1`, id)
+			return err
+		}
 		response = &webv1.InspectFolderResponse{Facts: facts}
 	case "add":
 		if mark == "" {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -60,3 +61,48 @@ func TestFileLabelsRefusalKeepsItsSentence(t *testing.T) {
 type refusingLabels struct{ err error }
 
 func (r refusingLabels) ApplyCommand(context.Context, *linkv1.FileLabels) error { return r.err }
+
+// TestALookAsksForTheSavedFolderOnlyWithoutATarget holds issue 1977 and review M1: a look or an
+// Add whose command names no saved folder asks the server for the folder at the root that it
+// resolves, and a command that names one is compared with that folder only.
+func TestALookAsksForTheSavedFolderOnlyWithoutATarget(t *testing.T) {
+	original := inspectFolder
+	t.Cleanup(func() { inspectFolder = original })
+	looks := make(chan folders.Look, 1)
+	inspectFolder = func(_ context.Context, _, _ string, look folders.Look) (*linkv1.FolderFacts, linkv1.FolderRefusal) {
+		looks <- look
+		return &linkv1.FolderFacts{}, linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED
+	}
+	mark := strings.Repeat("a", 32)
+	saved := &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, AttachmentMark: &mark}
+	var asked []string
+	h := newCommandHandler(nil, nil, nil, nil, nil)
+	h.findAttached = func(_ context.Context, path string) (*linkv1.FolderTarget, error) {
+		asked = append(asked, path)
+		return saved, nil
+	}
+	base := time.Date(2026, time.December, 5, 12, 0, 0, 0, time.UTC)
+	clock := serverClock{serverTime: base, proofOK: true, elapsed: func() (time.Duration, error) { return time.Second, nil }}
+	for _, tc := range []struct {
+		name   string
+		action *linkv1.LookAtFolder
+		asks   bool
+	}{
+		{"an Add without a target", &linkv1.LookAtFolder{Path: "/work/repo/sub", OperationId: "add", SaveCheckout: true}, true},
+		{"a look without a target", &linkv1.LookAtFolder{Path: "/work/repo/sub", OperationId: "look"}, true},
+		{"an Add with a target", &linkv1.LookAtFolder{Path: "/work/repo", OperationId: "held", SaveCheckout: true, Attached: saved}, false},
+	} {
+		h.startFolder(t.Context(), commandAttempt{id: tc.name}, tc.action, clock, base, base.Add(time.Minute))
+		look := <-looks
+		<-h.folderCompleted
+		h.folder.cancel()
+		if look.Lookup != nil != tc.asks {
+			t.Errorf("%s: the look asks the server %v, want %v", tc.name, look.Lookup != nil, tc.asks)
+		}
+		if look.Lookup != nil {
+			if target, err := look.Lookup(t.Context(), "/work/repo"); err != nil || target != saved || asked[len(asked)-1] != "/work/repo" {
+				t.Errorf("%s: the look's question gave %v, %v", tc.name, target, err)
+			}
+		}
+	}
+}

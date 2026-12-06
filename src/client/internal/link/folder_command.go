@@ -53,6 +53,11 @@ func (h *commandHandler) startFolder(ctx context.Context, attempt commandAttempt
 	// An Add of a folder that the server does not hold attaches it, and a held folder is compared
 	// with its mark (issue 1718).
 	look := folders.Look{Attach: action.GetSaveCheckout() && action.Attached == nil, Attached: action.Attached}
+	if action.Attached == nil && h.findAttached != nil {
+		// The server named no folder at the typed path, so the look asks for the one at the root
+		// that it resolves before it returns facts or writes a mark (issue 1977).
+		look.Lookup = h.findAttached
+	}
 	reads, completed, inspect := h.folderReads, h.folderCompleted, inspectFolder
 	canStart := func() bool { return clock.canStart(admission, expiry) }
 	warnBusy := h.warnFolderBusy

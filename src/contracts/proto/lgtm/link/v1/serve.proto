@@ -1160,3 +1160,16 @@ enum FolderTargetKind {
   // checks that the folder resolves to its configured workspace.
   FOLDER_TARGET_KIND_WORKSPACE = 4;
 }
+
+// FindAttachedFolderRequest names a resolved path on the calling machine: absolute, clean, with
+// no link in it, at most 4096 bytes.
+message FindAttachedFolderRequest {
+  string resolved_path = 1;
+}
+
+// FindAttachedFolderResponse names the attached folder that the server holds at the path. It is
+// absent when the server holds none there. A folder held without a mark is named without one, and
+// the client refuses it as a changed folder.
+message FindAttachedFolderResponse {
+  FolderTarget attached = 1;
+}

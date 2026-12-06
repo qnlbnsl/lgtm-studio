@@ -317,6 +317,12 @@ service LinkService {
   // GetTestSource returns the packed source of a job, header first, a call beside the stream from
   // stage 2 under the rules of GetStartInstructions.
   rpc GetTestSource(GetTestSourceRequest) returns (stream GetTestSourceResponse);
+
+  // FindAttachedFolder names the folder that the server holds attached for this machine at a
+  // resolved path, under the rules of GetSignIn (issue 1977). A look or an Add calls it with the
+  // root of the checkout that it resolved, before it returns facts or writes a mark, so a saved
+  // folder reached through a subdirectory or another spelling is compared with its stored mark.
+  rpc FindAttachedFolder(FindAttachedFolderRequest) returns (FindAttachedFolderResponse);
 }
 
 // GetStartInstructionsRequest names the start whose role instructions the runner needs.

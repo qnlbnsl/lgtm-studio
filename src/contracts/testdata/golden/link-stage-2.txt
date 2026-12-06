@@ -106,6 +106,7 @@ rpc lgtm.link.v1.LinkService.GetStartSecrets lgtm.link.v1.GetStartSecretsRequest
 rpc lgtm.link.v1.LinkService.HasTestSource lgtm.link.v1.HasTestSourceRequest lgtm.link.v1.HasTestSourceResponse
 rpc lgtm.link.v1.LinkService.PutTestSource stream lgtm.link.v1.PutTestSourceRequest lgtm.link.v1.PutTestSourceResponse
 rpc lgtm.link.v1.LinkService.GetTestSource lgtm.link.v1.GetTestSourceRequest stream lgtm.link.v1.GetTestSourceResponse
+rpc lgtm.link.v1.LinkService.FindAttachedFolder lgtm.link.v1.FindAttachedFolderRequest lgtm.link.v1.FindAttachedFolderResponse
 message lgtm.link.v1.RecordMocksRequest
   1 commit string
   2 screens lgtm.link.v1.MockScreenRecord repeated
@@ -597,6 +598,10 @@ enum lgtm.link.v1.FolderTargetKind
   1 FOLDER_TARGET_KIND_ATTACHED
   3 FOLDER_TARGET_KIND_WORKTREE
   4 FOLDER_TARGET_KIND_WORKSPACE
+message lgtm.link.v1.FindAttachedFolderRequest
+  1 resolved_path string
+message lgtm.link.v1.FindAttachedFolderResponse
+  1 attached lgtm.link.v1.FolderTarget
 message lgtm.link.v1.AttachTerminal
   1 terminal_id string
   2 offset uint64
