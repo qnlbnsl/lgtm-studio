@@ -55,7 +55,7 @@ const (
 	signInReaderWait = 2 * time.Second
 	// The size of the pseudo-terminal. The width keeps the token on one line.
 	signInTerminalRows    = 40
-	signInTerminalColumns = 400
+	signInTerminalColumns = 2000
 
 	claudeSignInProgram   = "claude"
 	claudeSetupToken      = "setup-token"

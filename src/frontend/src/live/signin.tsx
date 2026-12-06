@@ -40,7 +40,10 @@ function terminal(): (text: string) => string {
         if (escape === '\x1b[' || escape === '\x1b]') continue;
         if (escape.startsWith('\x1b[')) {
           if (/[\x40-\x7e]/.test(ch)) {
-            if (ch === 'K') { const n = escape.slice(2, -1); lines[lines.length - 1] = n === '2' ? '' : n === '1' ? ' '.repeat(column) + lines.at(-1)!.slice(column) : lines.at(-1)!.slice(0, column); }
+            // The program spaces its words with cursor moves, not with space characters.
+            if (ch === 'C') column += Math.max(1, parseInt(escape.slice(2, -1), 10) || 1);
+            else if (ch === 'G') column = Math.max(0, (parseInt(escape.slice(2, -1), 10) || 1) - 1);
+            else if (ch === 'K') { const n = escape.slice(2, -1); lines[lines.length - 1] = n === '2' ? '' : n === '1' ? ' '.repeat(column) + lines.at(-1)!.slice(column) : lines.at(-1)!.slice(0, column); }
             escape = '';
           }
         } else if (escape.startsWith('\x1b]')) { if (ch === '\x07' || escape.endsWith('\x1b\\') || escape.length > 8192) escape = ''; }
