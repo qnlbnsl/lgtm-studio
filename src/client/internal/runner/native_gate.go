@@ -1012,10 +1012,10 @@ var nativePathKeys = map[string][]string{
 //
 // A folder rule answers a request for an absolute path, which is resolved with its links followed
 // in the order that the file system follows them. A relative path is resolved against the working
-// folder that the hook reports with the request, and it names a file only when the cleaned result
-// lies inside the agent's folder, which is folder (the owner's decision of 2026-12-06). A relative
-// path without a reported working folder, a relative path that leaves the agent's folder and an
-// input that names more than one target leave the request's files unresolved, so that no folder
+// folder that the hook reports with the request, with its links followed in the same order, and it
+// names a file only when the result lies inside the agent's folder, which is folder, with its links
+// resolved (the owner's decision of 2026-12-06). A relative path without a reported working folder,
+// a relative path that leaves the agent's folder or whose resolution is uncertain, and an input that names more than one target leave the request's files unresolved, so that no folder
 // rule answers it and the owner or the lead is asked.
 func nativePermission(hook nativePermissionInput, folder string) (*acpPermission, bool) {
 	name := hook.Tool
@@ -1104,38 +1104,33 @@ func nativeAgentFolder(dir *os.File) string {
 	return dir.Name()
 }
 
-// nativeRequestPath returns the absolute path of a request's target. A relative path is joined to
-// the reported working folder and cleaned, and it is kept only when the result lies inside the
-// agent's folder. The result then passes nativeAbsolutePath as an absolute path does.
+// nativeRequestPath returns the absolute path of a request's target. A relative path is put after
+// the reported working folder with every component kept, and passes nativeAbsolutePath, which
+// follows a parent component after a link as the file system does. It is kept only when the result
+// lies inside the agent's folder with its links resolved. A path whose resolution is uncertain, such
+// as a parent component that does not resolve or an agent's folder that cannot be resolved, is not
+// kept, so the request stays a card.
 func nativeRequestPath(path, cwd, folder string) (string, bool) {
-	if !filepath.IsAbs(path) {
-		if !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) {
-			return "", false
-		}
-		path = filepath.Join(cwd, path)
-		if !nativeInsideFolder(path, folder) {
-			return "", false
-		}
+	if filepath.IsAbs(path) {
+		return nativeAbsolutePath(path)
 	}
-	return nativeAbsolutePath(path)
-}
-
-// nativeInsideFolder reports whether a clean absolute path is the agent's folder or lies inside
-// it. The program reports its working folder with its links resolved, so the folder counts as
-// named and as resolved.
-func nativeInsideFolder(path, folder string) bool {
-	if !filepath.IsAbs(folder) {
-		return false
+	if !filepath.IsAbs(cwd) || strings.ContainsRune(cwd, 0) || !filepath.IsAbs(folder) {
+		return "", false
 	}
-	inside := func(root string) bool {
-		rel, err := filepath.Rel(root, path)
-		return err == nil && filepath.IsLocal(rel)
+	resolved, ok := nativeAbsolutePath(strings.TrimRight(cwd, string(filepath.Separator)) + string(filepath.Separator) + path)
+	if !ok {
+		return "", false
 	}
-	if inside(filepath.Clean(folder)) {
-		return true
+	root, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return "", false
 	}
-	resolved, err := filepath.EvalSymlinks(folder)
-	return err == nil && inside(resolved)
+	// A path without a parent component has no link that a cleaning could skip.
+	rel, err := filepath.Rel(root, filepath.Clean(resolved))
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	return resolved, true
 }
 
 // nativeAbsolutePath returns an absolute path for the shared resolver of request paths, which

@@ -12,12 +12,28 @@ import (
 
 // TestNativePermissionResolvesRelativePaths covers the owner's decision of 2026-12-06: a folder rule
 // answers a relative path too. The path is resolved against the working folder that the permission
-// hook reports and cleaned, and the request names it only when the result lies inside the agent's
-// folder. A request without a reported working folder, a working folder outside the agent's folder
-// and a path that leaves the agent's folder keep the files unresolved, so the request stays a card.
+// hook reports, with its links followed in the order that the file system follows them, and the
+// request names it only when the result lies inside the agent's folder. A request without a reported
+// working folder, a working folder outside the agent's folder, a path that leaves the agent's folder,
+// a link followed by a parent component that leads out of it, and a parent component that does not
+// resolve keep the files unresolved, so the request stays a card (review round 1, finding 1).
 func TestNativePermissionResolvesRelativePaths(t *testing.T) {
 	checkout, outside := t.TempDir(), t.TempDir()
 	if err := os.MkdirAll(filepath.Join(checkout, "src", "deep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// checkout/link leads to outside/deep, so checkout/link/../x is outside/x for the file system,
+	// and checkout/x for a path that is cleaned first.
+	if err := os.MkdirAll(filepath.Join(outside, "deep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{filepath.Join(checkout, "x"), filepath.Join(outside, "x"),
+		filepath.Join(checkout, "src", "main.go"), filepath.Join(checkout, "README.md")} {
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(outside, "deep"), filepath.Join(checkout, "link")); err != nil {
 		t.Fatal(err)
 	}
 	dir, err := os.Open(checkout)
@@ -58,6 +74,9 @@ func TestNativePermissionResolvesRelativePaths(t *testing.T) {
 		`{"tool_name":"Edit","tool_input":{"file_path":"../escape.md"},"cwd":"` + checkout + `"}`,
 		`{"tool_name":"Read","tool_input":{"file_path":"../../x"},"cwd":"` + sub + `"}`,
 		`{"tool_name":"Read","tool_input":{"file_path":"x"},"cwd":"` + outside + `"}`,
+		`{"tool_name":"Edit","tool_input":{"file_path":"link/../x"},"cwd":"` + checkout + `"}`,
+		`{"tool_name":"Edit","tool_input":{"file_path":"../x"},"cwd":"` + filepath.Join(checkout, "link") + `"}`,
+		`{"tool_name":"Write","tool_input":{"file_path":"missing/../new.md"},"cwd":"` + checkout + `"}`,
 	} {
 		got := files(input)
 		if !got.GetUnresolved() || len(got.GetPaths()) != 0 {
