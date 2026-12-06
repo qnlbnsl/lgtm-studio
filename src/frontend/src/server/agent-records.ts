@@ -141,7 +141,7 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
   };
 }
 
-/** Replaces related display records together so a visible agent always has its project, lead and repository. */
+/** Replaces the display records of active and archived projects and their agents together. */
 export function projectAgentRecords(s: State): void {
   const records = currentRecords();
   if (!records) return;
@@ -167,13 +167,14 @@ export function projectAgentRecords(s: State): void {
   for (const project of records.projects.values()) {
     const repo = repos.get(project.repositoryId);
     const lead = records.agents.get(project.leadAgentId);
-    if (!repo || !lead || lead.projectId !== project.id) continue;
+    const { removedRepositoryName } = project;
+    if ((!repo && !removedRepositoryName) || !lead || lead.projectId !== project.id) continue;
     // The repository agent is the lead of the repository's own project. That project is no project of the
     // tree or of All projects: the agent shows under its repository, and its workers beside it.
-    if (project.kind === ProjectKind.REPOSITORY) {
+    if (project.kind === ProjectKind.REPOSITORY && !removedRepositoryName) {
       // A machine's removal archives its repository project, and a set-up on another machine makes a new one. The
       // archived project's agent cannot be resumed, so the repository shows the agent of its project that is not archived.
-      if (project.archived) continue;
+      if (!repo || project.archived) continue;
       if (lead.role !== AgentRole.REPOSITORY_AGENT && lead.role !== AgentRole.PROJECT_LEAD) continue;
       if (repositoryAgents.has(repo.id)) continue;
       repositoryAgents.set(repo.id, lead.id);
@@ -183,13 +184,14 @@ export function projectAgentRecords(s: State): void {
       }
       continue;
     }
-    if (lead.role !== AgentRole.PROJECT_LEAD) continue;
-    const folder = repo.folderRecords?.find((f) => f.id === project.folderId && f.clientId === project.clientId);
+    if (lead.role !== AgentRole.PROJECT_LEAD && !(removedRepositoryName && lead.role === AgentRole.REPOSITORY_AGENT)) continue;
+    const folder = repo?.folderRecords?.find((f) => f.id === project.folderId && f.clientId === project.clientId);
     projects.push({
-      id: project.id, repo: repo.id, lead: lead.id, machine: project.clientId, name: project.name,
+      id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.clientId, name: project.name,
       goal: project.goal, branch: project.branch ?? '', stage: 'Define', assignment: { state: '', rows: {} },
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),
+      ...(removedRepositoryName && { removedRepositoryName }),
     });
     agents.push(displayAgent(lead, 'project-lead'));
     // A project has two levels below its lead: the project lead's workers and team leads, and each team lead's

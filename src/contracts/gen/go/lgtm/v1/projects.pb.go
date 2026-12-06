@@ -1653,7 +1653,7 @@ type Project struct {
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The repository that the lead works on.
 	RepositoryId string `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	// The selected repository folder, even if the folder has since been removed.
+	// The selected repository folder, even after machine removal. Local repository removal clears it.
 	//
 	// The server releases the reservation only on matching AgentStartFailed or AgentEnded,
 	// or on machine removal. The client sends the report after process-group exit and
@@ -1697,9 +1697,11 @@ type Project struct {
 	// The machine's display name at removal. Absent while the machine is registered.
 	RemovedMachineName *string `protobuf:"bytes,17,opt,name=removed_machine_name,json=removedMachineName,proto3,oneof" json:"removed_machine_name,omitempty"`
 	// The permanent code assigned by the server, unique within the repository.
-	Code          string `protobuf:"bytes,18,opt,name=code,proto3" json:"code,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Code string `protobuf:"bytes,18,opt,name=code,proto3" json:"code,omitempty"`
+	// The local repository's display name after removal. Its archived projects still show the name.
+	RemovedRepositoryName *string `protobuf:"bytes,19,opt,name=removed_repository_name,json=removedRepositoryName,proto3,oneof" json:"removed_repository_name,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
@@ -1854,6 +1856,13 @@ func (x *Project) GetRemovedMachineName() string {
 func (x *Project) GetCode() string {
 	if x != nil {
 		return x.Code
+	}
+	return ""
+}
+
+func (x *Project) GetRemovedRepositoryName() string {
+	if x != nil && x.RemovedRepositoryName != nil {
+		return *x.RemovedRepositoryName
 	}
 	return ""
 }
@@ -2451,7 +2460,7 @@ func (x *TrackRepositoryResponse) GetRepository() *Repository {
 	return nil
 }
 
-// UntrackRepositoryRequest names a tracked repository to remove.
+// UntrackRepositoryRequest names a repository to remove.
 type UntrackRepositoryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the repository.
@@ -4161,7 +4170,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xdb\x05\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xb4\x06\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -4182,12 +4191,14 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bsettings\x18\x0f \x01(\v2\x18.lgtm.v1.ProjectSettingsR\bsettings\x12*\n" +
 	"\x11read_only_folders\x18\x10 \x03(\tR\x0freadOnlyFolders\x125\n" +
 	"\x14removed_machine_name\x18\x11 \x01(\tH\x04R\x12removedMachineName\x88\x01\x01\x12\x12\n" +
-	"\x04code\x18\x12 \x01(\tR\x04codeB\t\n" +
+	"\x04code\x18\x12 \x01(\tR\x04code\x12;\n" +
+	"\x17removed_repository_name\x18\x13 \x01(\tH\x05R\x15removedRepositoryName\x88\x01\x01B\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +
 	"\r_plan_goal_idB\x17\n" +
-	"\x15_removed_machine_name\"\x8f\b\n" +
+	"\x15_removed_machine_nameB\x1a\n" +
+	"\x18_removed_repository_name\"\x8f\b\n" +
 	"\fProjectMerge\x120\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1a.lgtm.v1.ProjectMergeStateR\x05state\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\tR\x06target\x12\x1a\n" +

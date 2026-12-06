@@ -176,11 +176,9 @@ VALUES ($1, $2, '', $3, false, true, $4)`, id, link.name, link.origin, link.clon
 	return repository, nil
 }
 
-// UntrackRepository removes a tracked repository in one keyed write. The server forgets the
-// repository and its folders, and no file on a machine is deleted. The removal stops the agents of
-// the repository's own project as the owner's Stop does, and archives that project, so that its
-// agent is never resumed. A project that is neither archived nor deleted, a running set-up, and a
-// preview, a terminal, an action run or a test run that has not ended each refuse the removal.
+// UntrackRepository removes a repository and detaches its folders in one keyed write. A tracked
+// repository's own agents are stopped by removal. The agents of a local repository must have
+// stopped before removal. The files stay on their machines in either case.
 func (s *Service) UntrackRepository(ctx context.Context, req *connect.Request[webv1.UntrackRepositoryRequest]) (*connect.Response[webv1.UntrackRepositoryResponse], error) {
 	id := req.Msg.GetRepositoryId()
 	if !projectID.MatchString(id) {
@@ -212,6 +210,26 @@ SELECT id FROM projects WHERE repository_id = $1 AND kind = 'repository' AND NOT
 }
 
 func (s *Service) untrackRepository(ctx context.Context, tx *store.Tx, id string) error {
+	var tracked, attached bool
+	err := tx.QueryRow(ctx, `
+SELECT tracked, EXISTS (SELECT FROM repository_folders WHERE repository_id = $1)
+FROM repositories WHERE id = $1 AND NOT removed`, id).Scan(&tracked, &attached)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errTrackRepositoryMissing
+	}
+	if err != nil {
+		return err
+	}
+	if !tracked {
+		if !attached {
+			return errTrackNotTracked
+		}
+		return s.removeLocalRepository(ctx, tx, id)
+	}
+	return s.removeTrackedRepository(ctx, tx, id)
+}
+
+func (s *Service) removeTrackedRepository(ctx context.Context, tx *store.Tx, id string) error {
 	// The stop locks the machines of the agents. A machine is locked before a repository, as in
 	// machine removal and in a set-up, so the agents stop before the repository is locked. A
 	// refusal below undoes the stop with the write.
@@ -277,10 +295,16 @@ SELECT EXISTS (SELECT FROM projects WHERE repository_id = $1
 	if _, err := tx.Exec(ctx, "DELETE FROM repository_folders WHERE repository_id = $1", id); err != nil {
 		return err
 	}
+	return forgetRepository(ctx, tx, id)
+}
+
+// forgetRepository hides the repository or deletes it when it has no projects to keep.
+func forgetRepository(ctx context.Context, tx *store.Tx, id string) error {
 	var named bool
 	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM projects WHERE repository_id = $1)", id).Scan(&named); err != nil {
 		return err
 	}
+	var err error
 	if named {
 		// Archived and deleted projects still name the repository, so its row stays, out of every
 		// list, and those projects stay readable. A failed set-up has no repository to show it.
@@ -324,6 +348,7 @@ func trackError(err error) error {
 	case errors.Is(err, errTrackNotTracked), errors.Is(err, errTrackHasProject), errors.Is(err, errTrackSettingUp),
 		errors.Is(err, errTrackAgentChanged), errors.Is(err, errTrackPreviewRuns), errors.Is(err, errTrackTerminalOpen),
 		errors.Is(err, errTrackActionRunOpen), errors.Is(err, errTrackTestRunOpen),
+		errors.Is(err, errLocalRepositoryAgentRunning), errors.Is(err, errLocalRepositoryChanged),
 		errors.Is(err, errRepositoryRootUnusable), errors.Is(err, errProjectHarnessUnsupported),
 		errors.Is(err, errRepositoryNameReserved), errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)

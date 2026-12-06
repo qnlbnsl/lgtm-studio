@@ -522,7 +522,13 @@ export function emptyState(): Omit<State, SeededSlices> {
 export const byId = <T extends { id: Id }>(list: readonly T[], id: Id | null | undefined): T | undefined => list.find((x) => x.id === id);
 // The reads below return the record, or undefined when no record has the id, as find() does.
 // The sample always has the record a screen asks for, so they are typed as found.
-export const repoOf = (s: State, p: Project): Repo => byId(s.repos, p.repo)!;
+export function repoOf(s: State, p: Project): Repo {
+  const repo = byId(s.repos, p.repo);
+  if (!repo && p.removedRepositoryName) {
+    return { id: p.repo, name: p.removedRepositoryName, main: '', prefix: '', folders: {} };
+  }
+  return repo!;
+}
 // ---- the main checkout of a repository ----------------------------------------------
 // A repository has a main checkout on its base branch, and a repository agent that works there.
 // Files, Git, the Browser page and the map read a project. The main checkout is given to them as

@@ -39,8 +39,8 @@ type actionLead struct {
 	activeTurn *int64
 }
 
-// SendMessage stores the owner's message and its command in one keyed write. Send now cancels
-// a working agent's turn and keeps its message for the next turn.
+// SendMessage stores the owner's message and its command in one keyed write. Send now gives a
+// waiting message priority and cancels the active turn when the message does not wait for usage.
 func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.SendMessageRequest]) (*connect.Response[webv1.SendMessageResponse], error) {
 	agentID, body := req.Msg.GetAgentId(), req.Msg.GetText()
 	if err := validateActionAgent(ctx, agentID); err != nil {
@@ -83,7 +83,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 				return err
 			}
 			stored := append(refs, attachmentReferences(files.Thread)...)
-			if sendNow && lead.activeTurn != nil {
+			if sendNow && delivered.waiting {
 				stored = append(stored, sendNowReference)
 			}
 			return markMessageItem(ctx, tx, agentID, delivered.Item, stored, "")

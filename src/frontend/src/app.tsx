@@ -501,10 +501,11 @@ function Live({ s }: { s: State }) {
     ]} />;
 }
 function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project: Project | null; onMenu: () => void }) {
-  const crumbs: { to: string; label: ComponentChildren; cls?: string }[] = [];
+  const crumbs: { to?: string; label: ComponentChildren; cls?: string }[] = [];
   if (project) {
     const r = repoOf(s, project);
-    crumbs.push({ to: '/r/' + r.id, label: r.name, cls: 'repo' }, { to: `/p/${project.id}/${homeTab(s, project)}`, label: project.name });
+    crumbs.push({ ...(project.removedRepositoryName ? {} : { to: '/r/' + r.id }), label: r.name, cls: 'repo' },
+      { to: `/p/${project.id}/${homeTab(s, project)}`, label: project.name });
     if (route.parts[2] === 'team') { const t = teamOf(s, route.parts[3]!); if (t) crumbs.push({ to: route.path, label: teamName(t) }); }
     if (route.parts[2] === 'conversation' && route.parts[3]) { const a = agentOf(s, route.parts[3]); if (a) { const t = a.team ? byId(s.teams, a.team) : undefined; if (t) crumbs.push({ to: `/p/${project.id}/team/${t.id}`, label: teamName(t) }); crumbs.push({ to: route.path, label: <><Avatar agent={a} s={s} size="sm" status={false} />{a.name}</>, cls: 'agent' }); } }
     if (route.parts[2] === 'sprint') { const sp = byId(s.sprints, route.parts[3]); const k = route.parts[5] ? byId(s.tasks, route.parts[5]) : undefined;
@@ -518,7 +519,8 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
     <nav class="crumbs" aria-label={tx('app.top_bar.where_you_are')}>
       {crumbs.map((c, i) => <>
         {i > 0 && <Icon name="chevron-right" size={12} class="sep" />}
-        {i === crumbs.length - 1 ? <span class={cx('here', c.cls)} aria-current="page">{c.label}</span> : <a class={c.cls} href={href(c.to)}>{c.label}</a>}
+        {i === crumbs.length - 1 ? <span class={cx('here', c.cls)} aria-current="page">{c.label}</span>
+          : c.to ? <a class={c.cls} href={href(c.to)}>{c.label}</a> : <span class={c.cls}>{c.label}</span>}
       </>)}
     </nav>
     <Bell s={s} />

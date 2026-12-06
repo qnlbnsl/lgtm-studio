@@ -139,7 +139,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
         <div class="row">
           <span class="grow" />
           <button type="button" class="btn danger"
-            onClick={() => act.openDialog({ type: 'remove-repository', repositoryId: r.id, name: r.name })}>
+            onClick={() => act.openDialog({ type: 'remove-repository', repositoryId: r.id, name: r.name, tracked: repoTracking(r).tracked })}>
             <Icon name="trash-2" size={13} />{t('repo.remove.action')}
           </button>
         </div>
@@ -250,7 +250,7 @@ registerDialog('remove-repository', ({ d }) => {
       {pending ? t('ui.confirm_dialog.working') : t('repo.remove.action')}
     </button>
   </>}>
-    <p style="line-height:1.55">{t('repo.remove.body')}</p>
+    <p style="line-height:1.55">{d.tracked ? t('repo.remove.body') : t('repo.remove.local_body')}</p>
     {feedback && <p class="error-text" role="alert">{feedback}</p>}
   </Dialog>;
 });

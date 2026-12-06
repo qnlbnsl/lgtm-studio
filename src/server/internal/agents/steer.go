@@ -42,7 +42,8 @@ type DeliveredMessage struct {
 	// Turn is the active turn that the message joined, or the message's own item when it began a turn.
 	Turn uint64
 	// Item is the number of the stored user item.
-	Item uint64
+	Item    uint64
+	waiting bool
 }
 
 // DeliverMessage stores a message to an agent and the command that sends it.
@@ -121,7 +122,7 @@ func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineI
 	if lead.startID == nil {
 		return DeliveredMessage{}, errActionInternal
 	}
-	// Issue 134: the queue of an account's reset keeps the order of arrival.
+	// An account's reset holds the queue, including a message sent with Send now.
 	if behind, err := s.usageQueue(ctx, tx, lead); err != nil {
 		return DeliveredMessage{}, err
 	} else if behind {
@@ -200,7 +201,7 @@ WHERE id = $1 RETURNING last_item_number, thread_revision`, lead.agentID).Scan(&
 		lead.agentID, item, *lead.startID); err != nil {
 		return DeliveredMessage{}, err
 	}
-	delivered := DeliveredMessage{Turn: uint64(turn), Item: uint64(item)}
+	delivered := DeliveredMessage{Turn: uint64(turn), Item: uint64(item), waiting: true}
 	if sendNow {
 		return delivered, s.cancelReply(ctx, tx, machineID, lead, delivered.Turn)
 	}
