@@ -600,7 +600,7 @@ whose origin names the host that the request was sent to, and it sends the
 session cookie without the secure attribute. "Add a machine" on that page
 gives a join token for that address, and the machine connects there over
 plain HTTP. The previews, the codebase map and the mockups open in frames on
-the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8810 to 8829 by default,
+the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8830 to 8849 by default,
 at the host of the page. The stack publishes them on the same address as the
 website, so another computer reaches them too. A page over HTTPS keeps its
 frames on the HTTPS display ports, which stay on the loopback address.

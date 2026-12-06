@@ -69,7 +69,7 @@ rnd() { od -An -N4 -tx1 /dev/urandom | tr -d ' \n'; }
 # ---------------------------------------------------------------------------
 
 # Each stack has display ports and plain display ports of its own, so that it never publishes the
-# everyday stack's 8790 to 8829 or another test stack's range.
+# everyday stack's 8790 to 8849 or another test stack's range.
 stack_new() {
     P=lgtm-s1v-$(rnd)
     STATE=$(mktemp -d)

@@ -85,7 +85,10 @@ write_settings() {
 # The password of the website's sign-in. The server refuses to start while it is empty.
 LGTM_WEB_PASSWORD=
 
-# The loopback ports of the website over HTTP and over HTTPS.
+# The address of the website's ports: 127.0.0.1 for this computer, 0.0.0.0 for every address of the network.
+LGTM_WEB_ADDRESS=127.0.0.1
+
+# The ports of the website over HTTP and over HTTPS, and the display ports.
 LGTM_WEB_PORT=$default_port
 LGTM_WEB_HTTPS_PORT=$default_https_port
 LGTM_DISPLAY_PORTS=$default_display_ports

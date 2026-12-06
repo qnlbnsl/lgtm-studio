@@ -176,7 +176,7 @@ web_publishes_on_loopback_only() {
             # The display range and the plain display range, at the same numbers inside, so that each
             # frame has its own origin.
             and (.services.web.ports | map(select(.target != 8080 and .target != 8443)) | sort_by(.target)) ==
-                [range(8790; 8830) | {mode:"ingress", host_ip:"127.0.0.1", published:tostring, target:., protocol:"tcp"}]
+                [(range(8790; 8810), range(8830; 8850)) | {mode:"ingress", host_ip:"127.0.0.1", published:tostring, target:., protocol:"tcp"}]
             and (.services["website-port"] |
                 .profiles == ["website-port"] and
                 .ports == [{mode:"ingress", host_ip:"127.0.0.1", published:"8787", target:8080, protocol:"tcp"}])
@@ -193,8 +193,8 @@ web_address_publishes_on_the_network() {
     config | jq -e '
         def published($from; $to): [.ports[] | select(.target >= $from and .target <= $to) | .host_ip] | unique;
         (.services.web | published(8080; 8080) == ["0.0.0.0"] and published(8443; 8443) == ["0.0.0.0"]
-            and published(8810; 8829) == ["0.0.0.0"] and published(8790; 8809) == ["127.0.0.1"]
-            and ([.ports[] | select(.target >= 8810 and .target <= 8829)] | length) == 20)
+            and published(8830; 8849) == ["0.0.0.0"] and published(8790; 8809) == ["127.0.0.1"]
+            and ([.ports[] | select(.target >= 8830 and .target <= 8849)] | length) == 20)
         and (.services["website-port"].ports | map(.host_ip) == ["0.0.0.0"])
     ' >/dev/null
 }
@@ -249,7 +249,7 @@ server_settings_are_named() {
             LGTM_PUBLIC_URL:"http://127.0.0.1:18787",
             LGTM_WEBSITE_ADMIN_DIGEST:"", LGTM_WEBSITE_HTTPS_PORT:"18788",
             LGTM_ALLOWED_ORIGINS:"https://127.0.0.1:18788,https://localhost:18788",
-            LGTM_DISPLAY_PORTS:"8790-8809", LGTM_DISPLAY_HTTPS:"true", LGTM_DISPLAY_PLAIN_PORTS:"8810-8829",
+            LGTM_DISPLAY_PORTS:"8790-8809", LGTM_DISPLAY_HTTPS:"true", LGTM_DISPLAY_PLAIN_PORTS:"8830-8849",
             LGTM_POSTGRES_HOST:"postgres",
             LGTM_POSTGRES_PORT:"5432", LGTM_POSTGRES_DATABASE:"lgtm_app", LGTM_POSTGRES_USER:"lgtm_app",
             LGTM_POSTGRES_PASSWORD_FILE:"/run/lgtm/postgres.password", LGTM_ALLOW_PRIVATE_STACK:"true",
@@ -324,7 +324,7 @@ web_keeps_its_authority_in_the_state() {
             bind:{create_host_path:false}}]
         and .services.web.environment ==
             {XDG_DATA_HOME:"/data", LGTM_WEB_PUBLIC_ORIGIN:"", LGTM_DISPLAY_PORTS:"8790-8809",
-                LGTM_DISPLAY_PLAIN_PORTS:"8810-8829"}
+                LGTM_DISPLAY_PLAIN_PORTS:"8830-8849"}
         and .services.web.read_only == true
     ' >/dev/null
 }
@@ -384,7 +384,7 @@ example_settings_list_every_setting() {
         {
             if (comment == "" || ($0 != "LGTM_WEB_PASSWORD=" && $0 != "LGTM_WEB_ADDRESS=127.0.0.1" &&
                 $0 != "LGTM_WEB_PORT=8787" && $0 != "LGTM_WEB_HTTPS_PORT=8788" &&
-                $0 != "LGTM_DISPLAY_PORTS=8790-8809" && $0 != "LGTM_DISPLAY_PLAIN_PORTS=8810-8829" &&
+                $0 != "LGTM_DISPLAY_PORTS=8790-8809" && $0 != "LGTM_DISPLAY_PLAIN_PORTS=8830-8849" &&
                 $0 != "LGTM_WEB_PUBLIC_ORIGIN=")) bad = 1
             count[$0]++
             above[$0] = comment
@@ -394,7 +394,7 @@ example_settings_list_every_setting() {
             exit (bad || count["LGTM_WEB_PASSWORD="] != 1 || count["LGTM_WEB_ADDRESS=127.0.0.1"] != 1 ||
                 count["LGTM_WEB_PORT=8787"] != 1 ||
                 count["LGTM_WEB_HTTPS_PORT=8788"] != 1 || count["LGTM_DISPLAY_PORTS=8790-8809"] != 1 ||
-                count["LGTM_DISPLAY_PLAIN_PORTS=8810-8829"] != 1 || count["LGTM_WEB_PUBLIC_ORIGIN="] != 1 ||
+                count["LGTM_DISPLAY_PLAIN_PORTS=8830-8849"] != 1 || count["LGTM_WEB_PUBLIC_ORIGIN="] != 1 ||
                 above["LGTM_WEB_ADDRESS=127.0.0.1"] !~ /127\.0\.0\.1/ || above["LGTM_WEB_ADDRESS=127.0.0.1"] !~ /0\.0\.0\.0/ ||
                 tolower(above["LGTM_WEB_PORT=8787"]) !~ /(^|[^a-z])plain([^a-z]|$)/ ||
                 above["LGTM_WEB_HTTPS_PORT=8788"] !~ /HTTPS/)

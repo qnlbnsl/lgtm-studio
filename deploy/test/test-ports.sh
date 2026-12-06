@@ -38,10 +38,10 @@ PY
 }
 
 # test_display_ports prints a range of display ports, such as 41230-41233, for a private test
-# stack's LGTM_DISPLAY_PORTS or LGTM_DISPLAY_PLAIN_PORTS. The everyday stack publishes 8790 to 8829,
+# stack's LGTM_DISPLAY_PORTS or LGTM_DISPLAY_PLAIN_PORTS. The everyday stack publishes 8790 to 8849,
 # and a test stack that kept those defaults would collide with it and with every other test stack.
 # The range lies in the private range of test_fixture_port_range, so it never holds 8787, 8788,
-# 8443 or 8790 to 8829.
+# 8443 or 8790 to 8849.
 # Each of its ports can be bound now, and a gate run claims each one. The optional argument is the
 # number of ports, 4 by default and at most 20; a test stack opens few frames.
 test_display_ports() {
@@ -54,7 +54,7 @@ test_display_ports() {
         free=1
         for ((port = first; port < first + count; port++)); do
             case $port in
-                8443 | 8787 | 8788 | 879[0-9] | 88[0-2][0-9]) free=0 ;;
+                8443 | 8787 | 8788 | 879[0-9] | 88[0-4][0-9]) free=0 ;;
             esac
             ((free)) && test_port_free "$port" || { free=0; break; }
         done

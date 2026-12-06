@@ -427,7 +427,7 @@ sprint4_fixture_open() {
         { s4_fail 'A private loopback port could not be selected.'; return 1; }
     s4_port=$port s4_https_port=$https_port
     # The stack publishes display ports and plain display ports of its own, never the everyday
-    # stack's 8790 to 8829.
+    # stack's 8790 to 8849.
     s4_display=$(test_display_ports) && s4_plain_display=$(test_display_ports) ||
         { s4_fail 'Private display ports could not be selected.'; return 1; }
     if ! (

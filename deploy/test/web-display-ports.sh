@@ -94,8 +94,13 @@ plain_ports_answer_every_host_name() {
         plain_request 8810 lgtm.test && [[ $(cat "$work/body") == 'display 8790 host=lgtm.test' ]]
 }
 
-a_short_plain_range_is_refused() {
-    start_web "$project-short" 8810-8810 || return 1
+a_short_or_overlapping_plain_range_is_refused() {
+    refused 8810-8810 && refused 8791-8792
+}
+
+refused() {
+    docker rm -fv "$project-short" >/dev/null 2>&1
+    start_web "$project-short" "$1" || return 1
     local deadline=$((SECONDS + 15)) state
     until state=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$project-short") &&
         [[ $state == exited* ]]; do
@@ -112,6 +117,6 @@ if ! setup; then
 fi
 check plain_ports_reach_their_display_ports_in_order
 check plain_ports_answer_every_host_name
-check a_short_plain_range_is_refused
+check a_short_or_overlapping_plain_range_is_refused
 printf '%d passed, %d failed\n' "$passed" "$failed"
 ((failed == 0))

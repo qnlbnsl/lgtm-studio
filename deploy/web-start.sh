@@ -53,7 +53,8 @@ if [ -n "${LGTM_DISPLAY_PORTS:-}" ]; then
         done
         if [ "$plain_first" -lt 1 ] || [ "$plain_last" -gt 65535 ] ||
             [ "$((plain_last - plain_first))" -lt "$((last - first))" ] ||
-            [ "$((plain_last - plain_first))" -ge 20 ]; then
+            [ "$((plain_last - plain_first))" -ge 20 ] ||
+            { [ "$plain_first" -le "$last" ] && [ "$first" -le "$plain_last" ]; }; then
             echo 'Invalid plain display port range.' >&2
             exit 1
         fi
