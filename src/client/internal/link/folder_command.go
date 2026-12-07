@@ -9,6 +9,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/publish"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -344,10 +345,14 @@ func (h *commandHandler) runMerge(ctx context.Context, id string, request *linkv
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if canStart() {
 		filter := h.filter
-		result, err := h.mergeOrSync(ctx, id, request, folders.MergeOptions{
+		opts := folders.MergeOptions{
 			Workspace: h.runner.repositoryRoot,
 			SafeKey:   func(value string) bool { return !filter.ContainsSecret(value) },
-		})
+		}
+		if request.GetIdentity().GetSign() {
+			opts.SigningKey = signing.ReadyKey(h.clientStateDir())
+		}
+		result, err := h.mergeOrSync(ctx, id, request, opts)
 		switch {
 		case ctx.Err() != nil:
 			// The started receipt stays, and the next run answers it as interrupted.

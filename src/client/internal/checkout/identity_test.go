@@ -2,10 +2,12 @@ package checkout
 
 import (
 	"context"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -43,5 +45,30 @@ func TestCommitAndUpdateCarryTheIdentity(t *testing.T) {
 	_, err = c.Commit(ctx, &linkv1.GitCommit{Message: "x", Identity: &linkv1.GitIdentity{Name: "A<b>", Email: "a@example.com"}})
 	if refusal := AsCallError(err); refusal.GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER || !strings.Contains(refusal.GetDetail(), "identity") {
 		t.Fatalf("a commit with an invalid identity: %v", refusal)
+	}
+}
+
+// TestCommitSignsWithTheMachinesKey checks the decision of 2026-12-07: an identity that asks for
+// signing signs the owner's commit with the machine's key in the state folder.
+func TestCommitSignsWithTheMachinesKey(t *testing.T) {
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("ssh-keygen is not installed.")
+	}
+	f := newFixture(t)
+	f.locator.StateDir = t.TempDir()
+	public, refusal := signing.MakeKey(t.Context(), f.locator.StateDir)
+	if refusal != linkv1.SigningKeyRefusal_SIGNING_KEY_REFUSAL_UNSPECIFIED {
+		t.Fatal(refusal)
+	}
+	c := f.open(t, f.worktree)
+	write(t, filepath.Join(f.worktree, "README.md"), "signed\n")
+	identity := &linkv1.GitIdentity{Name: "Maya Okafor", Email: "maya@example.com", Sign: true}
+	if _, err := c.Commit(t.Context(), &linkv1.GitCommit{Message: "signed change", OnlyPaths: []string{"README.md"}, Identity: identity}); err != nil {
+		t.Fatal(err)
+	}
+	allowed := filepath.Join(t.TempDir(), "allowed_signers")
+	write(t, allowed, "maya@example.com "+public+"\n")
+	if got := run(t, f.worktree, "-c", "gpg.ssh.allowedSignersFile="+allowed, "log", "-1", "--format=%G?"); got != "G" {
+		t.Fatalf("the commit's signature is %q, want a good one", got)
 	}
 }

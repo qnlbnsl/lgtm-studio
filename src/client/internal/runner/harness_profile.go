@@ -5,10 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -254,38 +257,40 @@ func withoutClaudeCredits(settings any) map[string]any {
 	return merged
 }
 
-// gitIdentityNames are the variables through which an agent's commits carry the identity of the
-// account that pushes (stage 2, part 9).
-var gitIdentityNames = []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"}
-
 // withGitIdentity returns the runner's environment of a start with the identity of the account that
-// pushes, which the guard passes to the adapter because the declaration names it. A start without an
-// identity keeps the environment as it is, and the checkout's own Git identity stays. An environment
-// that the runner does not choose is the client's own, without a declaration of its own.
-func withGitIdentity(env []string, identity *linkv1.GitIdentity) []string {
+// pushes, which the guard passes to the adapter because the declaration names it. When the identity
+// asks for signing and keyPath names the machine's signing key, the environment also signs commits
+// and tags with that key through GIT_CONFIG_COUNT, after any settings that the owner's pairs hold;
+// the owner decided on 2026-12-07 that Studio's commits are signed this way, not through the
+// repository's settings. A start without an identity keeps the environment as it is, and the
+// checkout's own Git identity stays. An environment that the runner does not choose is the
+// client's own, without a declaration of its own.
+func withGitIdentity(env []string, identity *linkv1.GitIdentity, keyPath string) []string {
 	if identity == nil || !folders.ValidIdentity(identity) {
 		return env
 	}
 	if env == nil {
 		env = withoutAgentEnvironmentDeclaration(os.Environ())
 	}
-	values := []string{identity.GetName(), identity.GetEmail(), identity.GetName(), identity.GetEmail()}
 	declared := ""
-	result := make([]string, 0, len(env)+len(gitIdentityNames)+1)
-	for _, entry := range env {
-		name, value, _ := strings.Cut(entry, "=")
-		switch {
-		case name == AgentEnvironmentVariable:
-			declared = value
-			continue
-		case slices.Contains(gitIdentityNames, name):
-			continue
-		}
-		result = append(result, entry)
+	if value, ok := gitenv.Lookup(env, AgentEnvironmentVariable); ok {
+		declared = value
 	}
+	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
+		return strings.HasPrefix(entry, AgentEnvironmentVariable+"=")
+	})
+	result := signing.IdentityEnvironment(env, identity, keyPath)
 	names := strings.Fields(declared)
-	for i, name := range gitIdentityNames {
-		result = append(result, name+"="+values[i])
+	added := slices.Clone(signing.IdentityNames)
+	if count, ok := gitenv.Lookup(result, "GIT_CONFIG_COUNT"); ok && identity.GetSign() && keyPath != "" {
+		// The guard passes only declared names, so every setting is declared with its count.
+		added = append(added, "GIT_CONFIG_COUNT")
+		n, _ := strconv.Atoi(count)
+		for i := range n {
+			added = append(added, "GIT_CONFIG_KEY_"+strconv.Itoa(i), "GIT_CONFIG_VALUE_"+strconv.Itoa(i))
+		}
+	}
+	for _, name := range added {
 		if !slices.Contains(names, name) {
 			names = append(names, name)
 		}

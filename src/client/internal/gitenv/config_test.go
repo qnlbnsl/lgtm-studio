@@ -45,3 +45,16 @@ func TestAppendConfigDropsABrokenCount(t *testing.T) {
 		t.Fatalf("An empty append kept %q.", got)
 	}
 }
+
+func TestSettingsAndWithoutConfig(t *testing.T) {
+	env := AppendConfig([]string{"A=b"}, Setting{"x.y", "1"}, Setting{"x.z", "two=2"})
+	if got := Settings(env); !slices.Equal(got, []Setting{{"x.y", "1"}, {"x.z", "two=2"}}) {
+		t.Fatalf("Settings = %q", got)
+	}
+	if got := WithoutConfig(env); !slices.Equal(got, []string{"A=b"}) {
+		t.Fatalf("WithoutConfig = %q", got)
+	}
+	if got := Settings([]string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=a.b", "GIT_CONFIG_VALUE_0=c"}); got != nil {
+		t.Fatalf("A broken count gave %q.", got)
+	}
+}

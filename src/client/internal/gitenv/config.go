@@ -109,3 +109,33 @@ func lookup(env []string, name string) (string, bool) {
 
 // Lookup returns the last value of name in env, and whether env holds it.
 func Lookup(env []string, name string) (string, bool) { return lookup(env, name) }
+
+// Settings returns the settings that env gives Git through GIT_CONFIG_COUNT, in their order. A
+// broken count gives none, as Git would refuse to run with it.
+func Settings(env []string) []Setting {
+	count, ok := configCount(env)
+	if !ok || count == 0 {
+		return nil
+	}
+	settings := make([]Setting, 0, count)
+	for i := range count {
+		n := strconv.Itoa(i)
+		key, _ := lookup(env, "GIT_CONFIG_KEY_"+n)
+		value, _ := lookup(env, "GIT_CONFIG_VALUE_"+n)
+		settings = append(settings, Setting{Key: key, Value: value})
+	}
+	return settings
+}
+
+// WithoutConfig returns a copy of env without GIT_CONFIG_COUNT and every numbered key and value.
+func WithoutConfig(env []string) []string {
+	result := make([]string, 0, len(env))
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if name == "GIT_CONFIG_COUNT" || numberedSetting(name, 0, false) {
+			continue
+		}
+		result = append(result, entry)
+	}
+	return result
+}
