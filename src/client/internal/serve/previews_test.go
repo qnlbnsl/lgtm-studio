@@ -12,6 +12,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
 // fakePreviews answers an exchange with a fixed response and keeps the request it received.
@@ -43,7 +44,7 @@ func startPreviews(t *testing.T, previews Previews) (*fakeStream, string) {
 	git := func(dir string, args ...string) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+base)
+		cmd.Env = append(testgit.Env(), "HOME="+base)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}

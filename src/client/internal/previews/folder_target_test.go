@@ -7,6 +7,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
 // inWorktree names the fixture's folder as a worktree that the client made.
@@ -25,7 +26,9 @@ func TestPreviewRunsOnlyInTheFolderThatItNames(t *testing.T) {
 	// (issue 2033).
 	for _, args := range [][]string{{"init", "--quiet", checkout},
 		{"-C", checkout, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "first"}} {
-		if output, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput(); err != nil {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Env = testgit.Env()
+		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("could not make the checkout: %v. %s", err, output)
 		}
 	}

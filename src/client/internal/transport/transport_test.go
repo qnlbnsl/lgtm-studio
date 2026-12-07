@@ -45,6 +45,11 @@ func startPlain(t *testing.T, network, address string, h http.Handler) string {
 	if err != nil {
 		t.Skipf("cannot listen on %s %s: %v", network, address, err)
 	}
+	return servePlain(t, l, h)
+}
+
+func servePlain(t *testing.T, l net.Listener, h http.Handler) string {
+	t.Helper()
 	srv := httptest.NewUnstartedServer(h)
 	_ = srv.Listener.Close()
 	srv.Listener = l

@@ -200,6 +200,7 @@ runs:
 	}
 	proxy := filepath.Join(bin, "git")
 	if err := os.WriteFile(proxy, []byte(`#!/bin/sh
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 case " $* " in
   *" fetch "*" https://github.com/cache-fixture/remote-action "*)
     for last do :; done

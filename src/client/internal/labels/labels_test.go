@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
 const folderID = "0b6f8a52-5d1e-4a51-9a39-3c3b0a3e9f10"
@@ -22,7 +23,7 @@ const folderID = "0b6f8a52-5d1e-4a51-9a39-3c3b0a3e9f10"
 func gitRun(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+	cmd.Env = append(testgit.Env(),
 		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
 		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com")
 	out, err := cmd.CombinedOutput()

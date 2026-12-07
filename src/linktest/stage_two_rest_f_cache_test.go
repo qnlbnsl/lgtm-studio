@@ -37,6 +37,7 @@ runs:
 		t.Fatal(err)
 	}
 	proxy := `#!/bin/sh
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 case " $* " in
   *" fetch "*" https://github.com/cache-fixture/remote-action "*)
     echo fetch >> "$CACHE_FIXTURE_FETCH_LOG"

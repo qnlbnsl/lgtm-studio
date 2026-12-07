@@ -11,6 +11,7 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -59,6 +60,7 @@ func testPushCommand(t *testing.T, status int, signing bool, outcome linkv1.Comm
 		t.Helper()
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir
+		cmd.Env = testgit.Env()
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("Git %v failed: %v\n%s", args, err, out)

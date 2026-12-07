@@ -82,7 +82,7 @@ git commit -m 'The worker committed its file.'
 	}
 	run := exec.CommandContext(t.Context(), command.Path, command.Args[1:]...)
 	run.Dir = plan.Dir
-	run.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + home}, plan.Env...)
+	run.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + home, "GIT_CONFIG_NOSYSTEM=1"}, plan.Env...)
 	run.ExtraFiles = command.ExtraFiles
 	if out, err := run.CombinedOutput(); err != nil {
 		t.Fatalf("The sandbox checks failed: %v\n%s", err, out)

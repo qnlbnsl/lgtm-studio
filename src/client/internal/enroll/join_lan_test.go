@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testnet"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
 
@@ -16,33 +17,30 @@ import (
 // product. A token for a plain HTTP address of the network, here under the path prefix of a proxy,
 // joins there, and the saved enrollment keeps the whole base address for the next start.
 func TestJoinAtANetworkAddressUnderAPathPrefix(t *testing.T) {
+	joinUnderAPathPrefix(t, testnet.ListenLAN(t))
+}
+
+func TestJoinUnderAPathPrefixOnLoopback(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joinUnderAPathPrefix(t, listener)
+}
+
+func joinUnderAPathPrefix(t *testing.T, listener net.Listener) {
+	t.Helper()
 	useFakeClock(t)
-	var host string
-	if addresses, err := net.InterfaceAddrs(); err == nil {
-		for _, address := range addresses {
-			if ip, ok := address.(*net.IPNet); ok && ip.IP.To4() != nil && !ip.IP.IsLoopback() && !ip.IP.IsLinkLocalUnicast() {
-				host = ip.IP.String()
-				break
-			}
-		}
-	}
-	if host == "" {
-		t.Skip("this machine has no IPv4 address outside loopback")
-	}
 	link := &fakeLink{join: answerGood}
 	mux := http.NewServeMux()
 	mux.Handle(linkv1connect.NewLinkServiceHandler(link))
 	var path string
-	l, err := net.Listen("tcp4", net.JoinHostPort(host, "0"))
-	if err != nil {
-		t.Skipf("cannot listen on %s: %v", host, err)
-	}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path = r.URL.Path
 		http.StripPrefix("/lgtm", mux).ServeHTTP(w, r)
 	}))
 	_ = srv.Listener.Close()
-	srv.Listener = l
+	srv.Listener = listener
 	srv.Config.Protocols = new(http.Protocols)
 	srv.Config.Protocols.SetUnencryptedHTTP2(true)
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)

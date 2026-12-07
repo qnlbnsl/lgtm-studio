@@ -13,6 +13,7 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -20,6 +21,13 @@ func fixtureGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Env = testgit.Env()
+	if date, ok := os.LookupEnv("GIT_AUTHOR_DATE"); ok {
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+date)
+	}
+	if date, ok := os.LookupEnv("GIT_COMMITTER_DATE"); ok {
+		cmd.Env = append(cmd.Env, "GIT_COMMITTER_DATE="+date)
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -141,7 +149,7 @@ func TestGitHubRawChangesKeepModesAndDeletion(t *testing.T) {
 	fixtureGit(t, checkout, "add", "symlink")
 	fixtureGit(t, checkout, "commit", "-m", "after")
 	after := fixtureGit(t, checkout, "rev-parse", "HEAD")
-	repo := repository{dir: checkout, git: fixtureGitPath(t)}
+	repo := repository{dir: checkout, git: fixtureGitPath(t), env: testgit.Env()}
 	entries, err := repo.changes(t.Context(), after, before)
 	if err != nil || len(entries) != 2 || entries[0].Path != "remove" || entries[0].SHA != nil ||
 		entries[1].Path != "symlink" || entries[1].Mode != "120000" || entries[1].Type != "blob" || entries[1].SHA == nil {
@@ -267,7 +275,7 @@ func TestGitHubPublishesTheTreeAndMappedParents(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			repo := repository{dir: checkout, git: fixtureGitPath(t)}
+			repo := repository{dir: checkout, git: fixtureGitPath(t), env: testgit.Env()}
 			got, err := repo.publishCommit(t.Context(), api, copies{known: map[string]string{parent: publishedParent}}, tip)
 			if test.failure == "" {
 				if err != nil || got != publishedTip {

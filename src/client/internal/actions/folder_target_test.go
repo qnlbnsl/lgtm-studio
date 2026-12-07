@@ -31,7 +31,8 @@ func TestRunUsesOnlyTheFolderThatItNames(t *testing.T) {
 	// The runner's Git notes the folder of each of its commands before it runs.
 	gitLog := filepath.Join(t.TempDir(), "git.log")
 	wrapper := filepath.Join(t.TempDir(), "git")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$PWD\" >> '" + gitLog + "'\nexec '" + realGit + "' \"$@\"\n"
+	script := "#!/bin/sh\nexport GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null\n" +
+		"printf '%s\\n' \"$PWD\" >> '" + gitLog + "'\nexec '" + realGit + "' \"$@\"\n"
 	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
