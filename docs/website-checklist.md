@@ -123,7 +123,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] See central processing unit load, memory use, hardware, workspace, and client version.
       Where: Settings → Machines → This machine. When: real today.
 - [x] See scanned harness availability and versions.
-      Where: Settings → Machines → Harnesses. When: real today.
+      Where: Settings → Machines → Harnesses. When: real today. Since 2026-12-06, Harnesses and machine details identify a missing program. The website marks its sign-in as “Not checked” and omits the sign-in check for that machine.
 - [x] See how many sample accounts are signed in on a machine.
       Where: Settings → Machines → Harnesses. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). The machine shows the number of working sign-ins for each harness.
 - [x] See sample repository checkouts, project worktrees, and running agents for a machine.
@@ -137,7 +137,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Cancel pairing and revoke its unused code.
       Where: Add a machine. When: real today.
 - [x] Copy the command that installs the client from this server on a machine without a checkout.
-      Where: Add a machine → step 1. When: issue 1661, real since 2026-12-05. The server checks in `src/server/internal/clientinstall/clientinstall_test.go` and the shell check `deploy/test/installer-served.sh` prove that the server hands out the installer and that it installs. The step shows the build from a checkout when the server carries no client. An install from the served line on a second Linux machine reached joined, approved and online on 2026-12-06. Issue 1950 holds the whole image check and an install from the served line on macOS.
+      Where: Add a machine → step 1. When: issue 1661, real since 2026-12-05. The server checks in `src/server/internal/clientinstall/clientinstall_test.go` and the shell check `deploy/test/installer-served.sh` prove that the server hands out the installer and that it installs. The step shows the build from a checkout when the server carries no client. On 2026-12-06, one install from the served line on Linux and one on macOS each ended with a joined, approved and online client. The macOS install followed the `chmod` repair in `2f9a84be`. Issue 1950 holds the remaining whole image check on the host.
 - [x] Approve a machine that the installer joined under a name, or remove it while it waits.
       Where: Settings → Machines → Waiting for approval. When: sprint 10, real since 2026-12-01 (commit e7a05624).
 - [x] Rename a registered machine.

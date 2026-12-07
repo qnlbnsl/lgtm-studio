@@ -25821,6 +25821,8 @@ It does not block the move.
 State: closed on 2026-12-05 as fixed, in commits `78eb2aa8`, `5922b5e4` and `61264ffe`. The server's image carries the client for linux/amd64, linux/arm64 and darwin/arm64 and the pinned Actions runner, and the server hands them out under `/install/` without a sign-in, with `deploy/install-client.sh` as the installer. The server writes the SHA-256 digest of each file into the installer that it hands out, and the installer refuses a download that does not match. Step 1 of "Add machine" shows one command that fetches the installer from the server's address into a temporary file and runs it only after a complete download with status 200. The command is shown only for an address on Hypertext Transfer Protocol Secure (HTTPS) or on loopback. The installer downloads the program for its platform, installs the user service or the launch agent, and leaves the join to step 2. The service starts with `run --wait-for-join` and takes no lock of the state folder before the join. A server without the client, such as a development run, still shows the build from a checkout, and so does a server that skipped a required file at its start. The checks are `src/server/internal/clientinstall/clientinstall_test.go`, `src/client/internal/app/wait_join_test.go`, `deploy/test/installer-served.sh` and `src/frontend/e2e/client-installer.spec.ts`. Two checks have not run: the whole image build check `deploy/test/server-image.sh`, and an install from a served line on another machine. Issue 1950 holds both. Issues 1945 to 1949 hold what the two reviews left.
 Added on 2026-12-06: the owner decided on that day that a server on the local network over plain HTTP is a normal way to host. Step 1 of "Add a machine" now shows the served installer on every address and scheme, as the usual pipe into the shell: `curl -fsSL --globoff` of the installer piped into `bash -s -- --server` with the server's address, both addresses quoted for the shell. The installer takes the address as it is given and has no allow-list of addresses. It keeps its checks of the downloaded files. The website's probe follows a redirect on the server's own origin, as the line's curl does. This was done in the commits `5baca82a`, `a5eeaf4c` and `ece945b5`, which the merge commit `7f73feea` brought into the trial branch. Issue 1950 still holds the run on a second machine and the whole image check.
 
+Later on 2026-12-06, one install from the served line on Linux and one on macOS each ended with a joined, approved and online client. Issue 1950 now holds the whole image check on the host.
+
 ## 1667. A replaced stream can end with `unavailable` instead of `aborted`
 
 Found on 2026-11-27 in the fifth review of the built server stream. State: waits for the owner.
@@ -26764,3 +26766,20 @@ State: closed on 2026-12-06 in commits `2883b823` and `05855dee`.
 The interactive terminal pauses before the final Return of a text batch, including when an edit key follows the text.
 A bare Return and Returns inside bracketed paste keep their own handling.
 Where: `batchedReturn` in `src/client/internal/terminal/agent.go`.
+
+## 2084. The Linux installer exits with an error when linger is refused
+
+Found on 2026-12-06 during the served install on a second Linux machine. State: closed on 2026-12-06 in commit `86b4f92b`.
+The installer installed and started the user service before trying to enable linger for the current user.
+When `loginctl enable-linger` was refused, the installer warned about startup at login and exited with status 1.
+After a direct refusal, the installer now retries with `sudo` when it is available and can prompt on a terminal. If linger still cannot be enabled, the installer prints the command to run and explains that the client stops at logout. An otherwise successful install exits successfully.
+The checks in `deploy/test/installer.sh` cover retry order, a successful and a refused retry, and the fallback without a terminal or without `sudo`. The worker's run passed 418 assertions across 41 scenarios.
+The retry is in `enable_linger` in `deploy/install-client.sh`.
+
+## 2085. The served client version omits the build revision
+
+Found on 2026-12-06 during the served install on a second Linux machine. State: closed on 2026-12-06 in commit `86b4f92b`.
+The installed client reported `0.0.0-image`.
+The image build used that default version for the client and disabled version-control stamping.
+The stack build now passes the first 12 characters of the source revision through Compose. `deploy/server.Dockerfile` stamps all three served clients as `0.0.0-<revision>`.
+The worker's run of `deploy/test/server-image.sh` passed all eight checks, including the version reported by the native Linux client in the image.
