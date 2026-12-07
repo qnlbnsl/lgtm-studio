@@ -33,6 +33,7 @@ The next pass on 2026-12-03 reviewed the 29 open lines through commits e3178820 
 On 2026-12-03, twelve lines of part 9 were ticked for the bot identity, the GitHub delivery of a merge review, saved settings and live views, through commit a93b0603. Two lines were ticked as sample mode by design. Fifteen lines remain open.
 On 2026-12-05 three lines were added and ticked: the installer command of "Add a machine", the removal of a repository with a folder, and the purge of a post. The table below was not taken again (issue 1952).
 On 2026-12-05 a fourth line was added and ticked: the dialog of an interactive agent’s program (issue 1931). The table below was not taken again (issue 1952).
+On 2026-12-06, two lines were added and ticked for website updates over plain Hypertext Transfer Protocol (HTTP) on the local network and guided harness sign-in. The counts below are the historical snapshot.
 No line is marked "Not assigned yet".
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
@@ -83,6 +84,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Navigation. When: real today.
 - [x] See the connected server and the connection state as the machine watch runs or retries.
       Where: Navigation, Connection. When: real today.
+- [x] Receive live machine updates on a signed-in page opened over plain HTTP at the stack’s local-network address.
+      Where: Navigation, Connection, and Settings → Machines. When: real since 2026-12-06. The shared stream preserves the host of the request that started each watch. The paired check in `src/linktest/lan_http_test.go` covers the initial machine list and its online and offline updates at that address.
 - [x] Mark the connection as restored from the connection menu.
       Where: Connection. When: Real since 2026-12-04. Reconnect now restores the connection after fresh authenticated snapshots arrive.
 
@@ -134,7 +137,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Cancel pairing and revoke its unused code.
       Where: Add a machine. When: real today.
 - [x] Copy the command that installs the client from this server on a machine without a checkout.
-      Where: Add a machine → step 1. When: issue 1661, real since 2026-12-05. The server checks in `src/server/internal/clientinstall/clientinstall_test.go` and the shell check `deploy/test/installer-served.sh` prove that the server hands out the installer and that it installs. The step shows the build from a checkout when the server carries no client. No install on another machine has run (issue 1950).
+      Where: Add a machine → step 1. When: issue 1661, real since 2026-12-05. The server checks in `src/server/internal/clientinstall/clientinstall_test.go` and the shell check `deploy/test/installer-served.sh` prove that the server hands out the installer and that it installs. The step shows the build from a checkout when the server carries no client. An install from the served line on a second Linux machine reached joined, approved and online on 2026-12-06. Issue 1950 holds the whole image check and an install from the served line on macOS.
 - [x] Approve a machine that the installer joined under a name, or remove it while it waits.
       Where: Settings → Machines → Waiting for approval. When: sprint 10, real since 2026-12-01 (commit e7a05624).
 - [x] Rename a registered machine.
@@ -171,7 +174,9 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Add an account with a name and login folder and see installation and sign-in instructions.
       Where: Add account. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Open the account sign-in terminal, see its output, and send input.
-      Where: Add account, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). Claude Code opens a terminal, and Codex gives a device code.
+      Where: Add account, Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md). Since 2026-12-06, Claude Code and Antigravity keep the program terminal under Show terminal, and Cursor opens its terminal by default. The browser draws the program’s screen and sends the displayed size to the client. Codex gives a device code (issue 2083).
+- [x] Open or copy the vendor’s sign-in address and finish with a code in a masked field.
+      Where: Settings → Harnesses → Accounts → Sign in, for Claude Code and Antigravity. When: real since 2026-12-06. The client reports the complete authorization address separately from the program’s terminal output.
 - [x] Open the vendor’s device sign-in page with its code or cancel a pending attempt.
       Where: Settings → Harnesses → Codex → Sign in. When: Stage 2, part 6, [The server holds every sign-in of a harness](specs/2026-12-02-server-holds-every-sign-in-design.md).
 - [x] Add a sign-in with a vendor key or choose a cloud platform and provide its credentials.
@@ -314,9 +319,9 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Open the standalone Chat view and see the agent’s task, configuration, or peers.
       Where: Chat. When: the [final gaps design](specs/2026-12-04-final-gaps-design.md) retired the separate view. An old Chat address opens the agent's conversation, which shows its task, configuration and team. Real since 2026-12-04, checked by the real-server browser check of the roster (G2).
 - [x] Compact an agent’s conversation context.
-      Where: Project lead, Agent thread → Agent actions. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). The action is in the live agent menu when the agent is idle and its harness offers compaction.
+      Where: Project lead, Agent thread → Agent actions. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). The action is in the live agent menu when the agent is idle and its harness offers compaction. Since 2026-12-06, the interactive Claude Code keeper runs the program’s own compaction and reads its result from the transcript (issue 2070).
 - [x] See a compaction notice when the harness compacts the conversation on its own.
-      Where: Agent thread. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md).
+      Where: Agent thread. When: Stage 2, part 8, [Extras of a conversation](specs/2026-12-02-conversation-extras-design.md). Since 2026-12-06, running `/compact` in the interactive Claude Code terminal produces its own notice (issue 2071).
 
 ## Questions and requests
 
@@ -577,7 +582,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Reconnect to an owner-opened shell, or take over its input from another page.
       Where: Terminal. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint C. The owner-shell browser spec checks the claim and reconnection.
 - [x] Type into an agent’s terminal as soon as it attaches and see a refusal on its error line.
-      Where: Terminal, on an agent’s session. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks direct input and the refusal.
+      Where: Terminal, on an agent’s session. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks direct input and the refusal. Since 2026-12-06, the interactive terminal pauses before the final Return of a batch of text or text followed by edit keys, so the line submits (issue 2072).
 - [x] Change an agent’s run mode and see the progress or the cause of an error.
       Where: Terminal → Agent sessions, or the bar of the agent’s terminal. When: [The interactive parity design](specs/2026-12-04-interactive-parity-design.md), item X5. The browser spec checks both confirmations, the changing state, and the retry after an error.
 
@@ -647,7 +652,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Set default test-first work, agent review, and review rounds.
       Where: Settings → Workflow. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint D.
 - [x] Connect or remove GitHub accounts and see their access and repositories.
-      Where: Settings → Connections, Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3).
+      Where: Settings → Connections, Add a repository. When: After the move: repositories in full. Real since 2026-12-02 (item s1-repo-W3). Since 2026-12-06, the GitHub App callback uses the incoming request’s host to accept a continuation from the same plain HTTP website address.
 - [x] Choose whose identity appears on pushes and pull requests, with a project override.
       Where: Settings → Connections, Project Settings → General. When: Stage 2, part 9, [The bot identity](specs/2026-12-03-bot-identity-design.md), sprint B. Real since commit e3178820 and a93b0603, checked by the paired checks and the real-server browser checks on 2026-12-03.
 - [x] Choose the model for Git messages and see examples and title constraints.
