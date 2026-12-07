@@ -61,7 +61,7 @@ func writeSettings(t *testing.T, text string) string {
 func TestLoadSettings(t *testing.T) {
 	const home = "/home/u"
 
-	def := Settings{RepositoriesFolder: "/home/u/lgtm/repositories", AgentLimit: 4}
+	def := Settings{RepositoriesFolder: "/home/u/projects", AgentLimit: 4}
 	got, err := LoadSettings(filepath.Join(t.TempDir(), "missing.json"), home)
 	if err != nil || !reflect.DeepEqual(got, def) {
 		t.Fatalf("missing file: got %+v, %v; want the defaults %+v", got, err, def)
@@ -102,5 +102,33 @@ func TestLoadSettings(t *testing.T) {
 		if !errors.Is(err, ErrSettingsInvalid) {
 			t.Errorf("%s: got %+v, %v; want ErrSettingsInvalid", name, got, err)
 		}
+	}
+}
+
+// TestRepositoriesFolderDefault checks the default of 2026-12-07: a new install uses ~/projects,
+// an install whose ~/lgtm/repositories exists keeps that folder, and a saved setting always wins.
+func TestRepositoriesFolderDefault(t *testing.T) {
+	home := t.TempDir()
+	missing := filepath.Join(t.TempDir(), "missing.json")
+	got, err := LoadSettings(missing, home)
+	if err != nil || got.RepositoriesFolder != filepath.Join(home, "projects") {
+		t.Fatalf("a new install: got %+v, %v; want ~/projects", got, err)
+	}
+	legacy := filepath.Join(home, "lgtm", "repositories")
+	if err := os.MkdirAll(legacy, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{"no file": missing, "no field": writeSettings(t, `{"version":1}`)} {
+		got, err := LoadSettings(path, home)
+		if err != nil || got.RepositoriesFolder != legacy {
+			t.Fatalf("%s with the earlier default: got %+v, %v; want %s", name, got, err, legacy)
+		}
+	}
+	got, err = LoadSettings(writeSettings(t, `{"version":1,"repositories_folder":"~/elsewhere"}`), home)
+	if err != nil || got.RepositoriesFolder != filepath.Join(home, "elsewhere") {
+		t.Fatalf("a saved setting: got %+v, %v; want ~/elsewhere", got, err)
+	}
+	if DefaultSettings(home).RepositoriesFolder != filepath.Join(home, "projects") || LegacyRepositoriesFolder("relative") != "" {
+		t.Fatal("The defaults of a new install changed.")
 	}
 }

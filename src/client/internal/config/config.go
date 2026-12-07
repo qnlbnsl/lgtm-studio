@@ -109,18 +109,42 @@ func StateDir(getenv func(string) string) (string, error) {
 	return filepath.Join(home, ".local", "state", "lgtm-client"), nil
 }
 
-// DefaultSettings returns the choices used when the owner omits them.
+// DefaultSettings returns the choices of a new install when the owner omits them. The owner
+// decided on 2026-12-07 that the default repositories folder is ~/projects.
 func DefaultSettings(home string) Settings {
 	settings := Settings{AgentLimit: 4}
 	if filepath.IsAbs(home) {
-		settings.RepositoriesFolder = filepath.Join(home, "lgtm", "repositories")
+		settings.RepositoriesFolder = filepath.Join(home, "projects")
 	}
 	return settings
 }
 
-// LoadSettings reads the versioned settings file and fills in omitted choices.
+// LegacyRepositoriesFolder returns the default repositories folder of installs before 2026-12-07,
+// ~/lgtm/repositories, or an empty string without an absolute home.
+func LegacyRepositoriesFolder(home string) string {
+	if !filepath.IsAbs(home) {
+		return ""
+	}
+	return filepath.Join(home, "lgtm", "repositories")
+}
+
+// defaultRepositoriesFolder returns the repositories folder of a client whose settings name none.
+// An existing install that used the earlier default keeps it: when ~/lgtm/repositories is a
+// folder, it stays the repositories folder. Every other client uses ~/projects.
+func defaultRepositoriesFolder(home string) string {
+	if legacy := LegacyRepositoriesFolder(home); legacy != "" {
+		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+			return legacy
+		}
+	}
+	return DefaultSettings(home).RepositoriesFolder
+}
+
+// LoadSettings reads the versioned settings file and fills in omitted choices. Without
+// repositories_folder, the folder is the one that defaultRepositoriesFolder chooses.
 func LoadSettings(path, home string) (Settings, error) {
 	settings := DefaultSettings(home)
+	settings.RepositoriesFolder = defaultRepositoriesFolder(home)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return settings, nil

@@ -325,8 +325,9 @@ The program is installed at `$HOME/.local/bin/lgtm-client`. The state folder
 defaults to `$HOME/.local/state/lgtm-client`. To use another folder, set
 `LGTM_CLIENT_STATE_DIR` to an absolute path on the first install.
 A later install uses the folder recorded in the installed service.
-Working checkouts default to `~/lgtm/repositories`, outside the default
-state folder. To use another location, pass `--repositories-folder PATH`
+Working checkouts default to `~/projects`, outside the default state
+folder, as the owner decided on 2026-12-07. An earlier install whose
+`~/lgtm/repositories` folder exists keeps that folder. To use another location, pass `--repositories-folder PATH`
 with an absolute path or a path that starts with `~/`. Create the custom
 folder before installing. Later installs keep the saved location unless
 you pass a new one.

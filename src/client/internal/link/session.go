@@ -297,10 +297,12 @@ func (r *clientRun) startRunner() error {
 	r.holdNumbering()
 	r.runnerFault = make(chan error, 1)
 	var err error
-	defaultRoot := config.DefaultSettings(r.opts.ScanOptions.Home).RepositoriesFolder
+	home := r.opts.ScanOptions.Home
+	defaultRoot := config.DefaultSettings(home).RepositoriesFolder
 	configured := filepath.Clean(r.opts.Settings.RepositoriesFolder)
 	root := r.opts.Settings.RepositoriesFolder
-	if configured == defaultRoot || configured == r.opts.Folder.Paths().Repositories {
+	if configured == defaultRoot || configured == config.LegacyRepositoriesFolder(home) ||
+		configured == r.opts.Folder.Paths().Repositories {
 		root = prepareRepositoryRoot(configured)
 	}
 	runtime := runner.Runtime{
