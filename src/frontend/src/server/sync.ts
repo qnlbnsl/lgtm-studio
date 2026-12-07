@@ -281,10 +281,19 @@ function applyClientChange(s: State, frame: WatchClientsResponse): void {
     s.joining = change.value.clients.filter(waits).map(toJoining);
   } else if (change.case === 'saved') {
     const c = change.value;
-    s.machines = s.machines.filter((m) => m.id !== c.id);
-    s.joining = s.joining.filter((j) => j.id !== c.id);
-    if (waits(c)) s.joining.push(toJoining(c));
-    else s.machines.push(toMachine(c, s.server.repositoryMode));
+    // A saved machine keeps its place in its list. Each machine reports every few seconds, and a
+    // list that put the reporting machine last changed its order with every report.
+    const machineAt = s.machines.findIndex((m) => m.id === c.id);
+    const joiningAt = s.joining.findIndex((j) => j.id === c.id);
+    if (waits(c)) {
+      if (machineAt >= 0) s.machines.splice(machineAt, 1);
+      if (joiningAt >= 0) s.joining[joiningAt] = toJoining(c);
+      else s.joining.push(toJoining(c));
+    } else {
+      if (joiningAt >= 0) s.joining.splice(joiningAt, 1);
+      if (machineAt >= 0) s.machines[machineAt] = toMachine(c, s.server.repositoryMode);
+      else s.machines.push(toMachine(c, s.server.repositoryMode));
+    }
   } else if (change.case === 'removedId') {
     s.machines = s.machines.filter((m) => m.id !== change.value);
     s.joining = s.joining.filter((j) => j.id !== change.value);
