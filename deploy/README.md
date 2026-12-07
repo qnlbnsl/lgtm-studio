@@ -1,5 +1,41 @@
 # Run the LGTM Studio stack
 
+## Run this repository's checks by hand
+
+Open **Actions** in LGTM Studio, select a workflow and a machine, and start
+the run. Each workflow uses `workflow_dispatch` as its sole trigger on LGTM
+Studio and GitHub. LGTM Studio runs the committed workflow on the selected
+machine, so commit the workflow files before testing them there.
+
+| Workflow | What it checks |
+| --- | --- |
+| [Go formatting and vet](../.github/workflows/go-quality.yml) | It checks Go formatting and vet diagnostics across the module. It also vets the client for macOS from the same machine. |
+| [Client tests](../.github/workflows/client-tests.yml) | It runs the Go client test pool with the race detector. The `packages` input can select one package pattern. |
+| [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
+| [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
+| [Website checks and build](../.github/workflows/website.yml) | It checks the website and mock server types, verifies the text catalog, and uploads the built website. |
+| [Website browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
+| [Paired server and client checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the client-server link. |
+| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, workflow folder, startup, test ports and recovery policy with disposable fixtures. |
+| [Private details check](../.github/workflows/private-details.yml) | It checks tracked files for private details. |
+
+Use a Linux machine for the full set. Put Go 1.26.11, Node.js 26.13.0 and pnpm
+12.16.1 on the client's search path. The test pools use GNU command-line
+tools and a C compiler for the race detector. The server and paired checks
+use Docker to run the disposable database. The deployment script checks use
+the Docker Compose command and `jq`.
+
+Browser checks need Chromium's system libraries, a writable browser cache,
+`ip` and permission to create a network namespace. The paired checks need
+a private runtime or cache directory for their test clients. Each parent of
+that directory must be writable only by its owner. The full paired run also
+uses Bubblewrap for the agent isolation tests.
+
+GitHub restores its dependency caches in the relevant jobs. LGTM Studio
+reuses its cache of published actions and the package stores on the machine.
+The local runner can receive uploads during the run and records browser test
+counts from the reports. GitHub keeps the uploads on the run page.
+
 ## Running it every day
 
 On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service

@@ -1,0 +1,93 @@
+# This workflow starts only by hand through workflow_dispatch.
+name: Paired server and client checks
+on:
+  workflow_dispatch:
+    inputs:
+      checks:
+        description: Run the full suite, or only the Actions checks across the client-server link.
+        type: choice
+        options: [full, link]
+        default: full
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: go1.26.11
+
+jobs:
+  paired:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        if: ${{ !env.ACT }}
+        with:
+          go-version: '1.26.11'
+      - name: Install the pinned Actions runner on GitHub
+        if: ${{ !env.ACT }}
+        shell: bash
+        run: |
+          release=v0.2.82
+          asset=act_Linux_x86_64.tar.gz
+          archive="$RUNNER_TEMP/$asset"
+          checksum="$(awk -v asset="$release/$asset" '$2 == asset {print $1}' deploy/act.sha256)"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/nektos/act/releases/download/$release/$asset"
+          printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check --status
+          mkdir -p "$RUNNER_TEMP/lgtm-act"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/lgtm-act" act
+          printf '%s\n' "$RUNNER_TEMP/lgtm-act" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: ${{ !env.ACT }}
+        with:
+          node-version: '26.13.0'
+      - name: Install pnpm on GitHub
+        if: ${{ !env.ACT && inputs.checks == 'full' }}
+        shell: bash
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/lgtm-pnpm" pnpm@12.16.1
+          printf '%s\n' "$RUNNER_TEMP/lgtm-pnpm/bin" >> "$GITHUB_PATH"
+      - name: Install website and browser-test dependencies
+        if: ${{ inputs.checks == 'full' }}
+        shell: bash
+        run: |
+          test "$(node --version)" = v26.13.0
+          test "$(pnpm --version)" = 12.16.1
+          pnpm --filter lgtm-studio --filter @lgtm/frontend... install --frozen-lockfile
+      - name: Install paired test system dependencies on GitHub
+        if: ${{ !env.ACT && inputs.checks == 'full' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium on the local runner
+        if: ${{ env.ACT && inputs.checks == 'full' }}
+        run: pnpm exec playwright install chromium
+      - name: Build the website for paired browser tests
+        if: ${{ inputs.checks == 'full' }}
+        env:
+          VITE_LGTM_SERVER: /
+        run: pnpm --filter @lgtm/frontend build
+      - name: Run paired tests with disposable PostgreSQL
+        shell: bash
+        env:
+          CHECKS: ${{ inputs.checks }}
+        run: |
+          export LGTM_TEST_POOL_SITE="$PWD/src/frontend/dist"
+          case "$CHECKS" in
+            full)
+              bash deploy/test/with-postgres.sh -- bash scripts/go-test-pool.sh -p 4 -race ./src/linktest/... -- -test.timeout=30m
+              ;;
+            link)
+              bash deploy/test/with-postgres.sh -- go test -race -count=1 -timeout=10m \
+                -run '^(TestWorkflowCompatibilityAcrossTheLink|TestActionDispatchDescriptionCrossesTheClientLink|TestStageTwoRestF[1-5].*)$' ./src/linktest
+              ;;
+            *)
+              printf 'Choose full or link for the paired checks.\n' >&2
+              exit 2
+              ;;
+          esac
