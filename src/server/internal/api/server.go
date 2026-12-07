@@ -240,6 +240,9 @@ var webProcedures = map[string]bool{
 	// The restore and the deletion of a project, stage 2, part 9, sprint B.
 	lgtmv1connect.ProjectServiceRestoreProjectProcedure: true,
 	lgtmv1connect.ProjectServiceDeleteProjectProcedure:  true,
+	// The folder scan and the folder tree of the guided first run of 2026-12-07.
+	lgtmv1connect.ProjectServiceScanFoldersProcedure: true,
+	lgtmv1connect.ProjectServiceListFoldersProcedure: true,
 
 	// The service's settings, stage 2, part 9, sprint B.
 	lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure: true,
@@ -336,6 +339,10 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure: true,
 	lgtmv1connect.ConnectionServiceStartGitHubAppProcedure:           true,
 	lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure:       true,
+	// The device sign-in of the guided first run of 2026-12-07.
+	lgtmv1connect.ConnectionServiceStartGitHubSignInProcedure:  true,
+	lgtmv1connect.ConnectionServiceGetGitHubSignInProcedure:    true,
+	lgtmv1connect.ConnectionServiceCancelGitHubSignInProcedure: true,
 
 	lgtmv1connect.UsageServiceWatchAccountUsageProcedure:            true,
 	lgtmv1connect.UsageServiceClearAccountUsageRestrictionProcedure: true,
@@ -576,7 +583,9 @@ func NewHandler(options Options) http.Handler {
 		switch spec.Procedure {
 		case lgtmv1connect.ProjectServiceWatchRepositoriesProcedure,
 			lgtmv1connect.ProjectServiceInspectFolderProcedure,
-			lgtmv1connect.ProjectServiceAddRepositoryProcedure:
+			lgtmv1connect.ProjectServiceAddRepositoryProcedure,
+			lgtmv1connect.ProjectServiceScanFoldersProcedure,
+			lgtmv1connect.ProjectServiceListFoldersProcedure:
 			return []connect.HandlerOption{redactMalformedJSON(messageMalformed)}
 		default:
 			return []connect.HandlerOption{redactMalformedWebBody()}
@@ -607,7 +616,10 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ProjectServiceSetProjectSettingsProcedure,
 			// Stage 2, part 9, sprint B: the restore and the deletion of a project.
 			lgtmv1connect.ProjectServiceRestoreProjectProcedure,
-			lgtmv1connect.ProjectServiceDeleteProjectProcedure)
+			lgtmv1connect.ProjectServiceDeleteProjectProcedure,
+			// The guided first run of 2026-12-07: the folder scan and the folder tree.
+			lgtmv1connect.ProjectServiceScanFoldersProcedure,
+			lgtmv1connect.ProjectServiceListFoldersProcedure)
 	}
 	if options.Agents != nil {
 		_, handler := lgtmv1connect.NewAgentServiceHandler(redactingAgentService{options.Agents},
@@ -637,7 +649,11 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure,
 			lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure,
 			lgtmv1connect.ConnectionServiceStartGitHubAppProcedure,
-			lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure)
+			lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure,
+			// The device sign-in of the guided first run of 2026-12-07.
+			lgtmv1connect.ConnectionServiceStartGitHubSignInProcedure,
+			lgtmv1connect.ConnectionServiceGetGitHubSignInProcedure,
+			lgtmv1connect.ConnectionServiceCancelGitHubSignInProcedure)
 	}
 	if options.Usage != nil {
 		_, handler := lgtmv1connect.NewUsageServiceHandler(redactingUsageService{options.Usage},

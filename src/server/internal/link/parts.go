@@ -51,6 +51,11 @@ const (
 	// The two commands of action runs. Stage 2, part 9, sprint F.
 	CommandRunAction       CommandKind = "run_action"
 	CommandCancelActionRun CommandKind = "cancel_action_run"
+	// The commands of the guided first run of 2026-12-07: a scan of a named folder, a list of a
+	// folder's child folders, and the machine's SSH signing key.
+	CommandScanFolder     CommandKind = "scan_folder"
+	CommandListChildren   CommandKind = "list_children"
+	CommandMakeSigningKey CommandKind = "make_signing_key"
 )
 
 type ReportKind string
@@ -101,6 +106,11 @@ const (
 	ReportActionRunStarted  ReportKind = "action_run_started"
 	ReportActionStepChanged ReportKind = "action_step_changed"
 	ReportActionRunEnded    ReportKind = "action_run_ended"
+	// The paged reports of ScanFolder and ListChildren, and the report of MakeSigningKey. The
+	// guided first run of 2026-12-07.
+	ReportFolderScanned  ReportKind = "folder_scanned"
+	ReportChildrenListed ReportKind = "children_listed"
+	ReportSigningKeyMade ReportKind = "signing_key_made"
 )
 
 type SettlementOutcome string
