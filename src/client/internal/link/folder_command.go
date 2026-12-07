@@ -166,6 +166,7 @@ const (
 // Field limits of the folder operations of stage 1, from the contract.
 const (
 	cloneLinkLimit    = 2048
+	parentFolderLimit = 4096
 	mergeMessageLimit = 4096
 	logLimitMax       = folders.MaxBranchLogCommits
 	conflictPathLimit = 4096
@@ -192,7 +193,7 @@ func folderOperationKind(msg *linkv1.Command) (runnerKind, error) {
 		clone := action.CloneRepository
 		if action == nil || clone == nil || !validLinkCommandID(clone.GetOperationId()) ||
 			!commandString(clone.GetCloneLink(), cloneLinkLimit) || !commandString(clone.GetName(), repositoryNameMax) ||
-			!commandString(clone.GetExpectedRoot(), resolvedPathLimit) {
+			!commandString(clone.GetExpectedRoot(), resolvedPathLimit) || !optionalCommandString(clone.ParentFolder, parentFolderLimit) {
 			return 0, ErrInvalidCommand
 		}
 		return folderClone, nil
@@ -300,11 +301,18 @@ func (h *commandHandler) runClone(ctx context.Context, id string, request *linkv
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if canStart() {
 		filter := h.filter
-		facts, refusal, err := cloneRepository(ctx, h.runner.repositoryRoot, request, folders.CloneOptions{
+		opts := folders.CloneOptions{
 			SafeKey:  func(value string) bool { return !filter.ContainsSecret(value) },
 			Home:     h.folderHome,
 			StateDir: h.clientStateDir(),
-		})
+		}
+		if tokens := h.cloneTokens; tokens != nil {
+			// A clone of a link on GitHub asks GetPushToken with its operation (2026-12-07).
+			opts.Credentials = func(ctx context.Context) (*linkv1.GetPushTokenResponse, error) {
+				return tokens(ctx, request.GetOperationId())
+			}
+		}
+		facts, refusal, err := cloneRepository(ctx, h.runner.repositoryRoot, request, opts)
 		switch {
 		case ctx.Err() != nil:
 			// The started receipt stays, and the next run answers it as interrupted.
@@ -678,7 +686,7 @@ func validRepositoryCloned(cloned *linkv1.RepositoryCloned) bool {
 		return result != nil && validFolderFacts(result.Facts)
 	case *linkv1.RepositoryCloned_Refusal:
 		return result != nil && result.Refusal >= linkv1.CloneRefusal_CLONE_REFUSAL_NAME_EXISTS &&
-			result.Refusal <= linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT
+			result.Refusal <= linkv1.CloneRefusal_CLONE_REFUSAL_PARENT_NOT_WRITABLE
 	default:
 		return false
 	}

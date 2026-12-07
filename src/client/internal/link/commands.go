@@ -123,6 +123,9 @@ type commandHandler struct {
 	}
 	remoteLocator *checkout.Locator
 	remoteTokens  func(context.Context, string, string) (*linkv1.GetPushTokenResponse, error)
+	// cloneTokens asks GetPushToken for the credentials of a running CloneRepository, by its
+	// operation. Without it a clone uses the machine's own keys.
+	cloneTokens func(context.Context, string) (*linkv1.GetPushTokenResponse, error)
 
 	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
 	// one slot each bounds description and creation.

@@ -187,6 +187,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 		r.commands.pushTokens = opts.Calls
 		r.commands.remoteLocator = opts.GitRemoteLocator
 		r.commands.remoteTokens = opts.Calls.GetRemotePushToken
+		r.commands.cloneTokens = opts.Calls.GetClonePushToken
 	}
 	if opts.NewRunner != nil {
 		if err := r.startRunner(); err != nil {

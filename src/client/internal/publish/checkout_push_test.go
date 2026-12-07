@@ -63,6 +63,8 @@ func testCheckoutPushReconciliation(t *testing.T, signed bool) {
 	var writes atomic.Int32
 	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Basic "+BasicSecret("test-token") {
+			// GitHub asks for a credential in this way, and Git then asks its credential helper.
+			w.Header().Set("WWW-Authenticate", `Basic realm="GitHub"`)
 			http.Error(w, "missing credential", http.StatusUnauthorized)
 			return
 		}
