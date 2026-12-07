@@ -53,7 +53,9 @@ LGTM Studio's own stylesheet sets the stroke width to 1.6 instead of Lucide's 2.
 | `kanban` | The project board. |
 | `message-square` | Requests in a thread. |
 | `folder` | Repositories and folders. |
-| `folder-plus` | Add repository, in a machine's row menu, added on 2026-11-08. |
+| `folder-plus` | Add repository, in a machine's row menu, added on 2026-11-08, and "Add folder" in the first run's repository step, added to the website on 2026-12-07. |
+| `folder-open` | The chosen folder of a clone, and "Choose…", in the first run's Git link tab, added on 2026-12-07. |
+| `folder-git-2` | A Git repository in a folder list or tree. |
 | `list-filter` | Home's Filter button, added on 2026-11-08. |
 | `copy` | Copying a large thread item, added on 2026-11-08. |
 | `maximize-2` | Opening a large thread item in full, added on 2026-11-08. Its `polyline` and `line` elements were written as equivalent `path` elements. |

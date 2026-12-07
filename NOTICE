@@ -125,3 +125,12 @@ portions copyright Cole Bemis 2013–2022, MIT).
   design/mock/vendor/workflow-contracts.js and as
   src/frontend/assets/workflow-contracts.js.
   Licence text for those two files: third_party/effect/LICENSE.
+
+- Simple Icons (https://github.com/simple-icons/simple-icons)
+  Simple Icons contributors. Creative Commons Zero 1.0 Universal.
+  Pinned source: cd796c98565fc466923fc1128b962e133fa3c612.
+  Here: the unchanged icons/github.svg in third_party/simple-icons/. Its path
+  is copied into src/frontend/src/brands.ts, where the website draws the
+  GitHub mark on the first run's GitHub tab.
+  Source path and checksum: third_party/simple-icons/README.md.
+  Licence text: third_party/simple-icons/LICENSE.md.
