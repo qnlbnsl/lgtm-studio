@@ -13,7 +13,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { FolderTarget, GitCredential, GitIdentity, GitRemoteResult, GitRemoteSpec } from "./serve_pb.js";
+import type { FolderTarget, GitIdentity, GitRemoteResult, GitRemoteSpec } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/folders.proto.
@@ -358,8 +358,10 @@ export declare const RepositoryMadeSchema: GenMessage<RepositoryMade>;
  *
  * The client clones into a temporary folder beside the target and renames it into place when the
  * clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
- * at its next start when a clone was cut off. It clones with its own Git settings and keys, or with
- * git_credential when the command carries one, and Git never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
+ * at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
+ * never asks a question. For a link on GitHub, the client first calls GetPushToken with this
+ * operation as clone_operation_id, and clones with the token that it returns, or with the machine's
+ * own keys when the reply sets machine_credentials. A clone that takes longer than 30 minutes is stopped and refused. Git's
  * standard error output stays on the machine. The outcomes without a report are those of
  * MakeRepository.
  *
@@ -411,14 +413,6 @@ export declare type CloneRepository = Message<"lgtm.link.v1.CloneRepository"> & 
    * @generated from field: optional string parent_folder = 6;
    */
   parentFolder?: string | undefined;
-
-  /**
-   * The token for the clone, when the person's GitHub sign-in reaches the repository. Absent for
-   * the machine's own Git keys.
-   *
-   * @generated from field: lgtm.link.v1.GitCredential git_credential = 7;
-   */
-  gitCredential?: GitCredential | undefined;
 };
 
 /**
@@ -566,15 +560,6 @@ export declare type MergeBranch = Message<"lgtm.link.v1.MergeBranch"> & {
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 10;
    */
   folderTarget?: FolderTarget | undefined;
-
-  /**
-   * The token for the fetch of github_sync, when the person's GitHub sign-in reaches the
-   * repository. When present, the client fetches with it and does not call GetPushToken for this
-   * merge. Absent otherwise.
-   *
-   * @generated from field: lgtm.link.v1.GitCredential git_credential = 11;
-   */
-  gitCredential?: GitCredential | undefined;
 };
 
 /**
@@ -941,15 +926,6 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 6;
    */
   folderTarget?: FolderTarget | undefined;
-
-  /**
-   * The token for the push, when the person's GitHub sign-in reaches the repository. When present,
-   * the client pushes with Git and this token and does not call GetPushToken for this push. Absent
-   * otherwise.
-   *
-   * @generated from field: lgtm.link.v1.GitCredential git_credential = 7;
-   */
-  gitCredential?: GitCredential | undefined;
 };
 
 /**
@@ -992,15 +968,6 @@ export declare type PushCheckout = Message<"lgtm.link.v1.PushCheckout"> & {
    * @generated from field: string operation_id = 4;
    */
   operationId: string;
-
-  /**
-   * The token for the push, when the person's GitHub sign-in reaches the repository. When present,
-   * the client pushes with Git and this token and does not call GetPushToken for this push. Absent
-   * otherwise.
-   *
-   * @generated from field: lgtm.link.v1.GitCredential git_credential = 5;
-   */
-  gitCredential?: GitCredential | undefined;
 };
 
 /**

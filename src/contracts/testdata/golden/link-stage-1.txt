@@ -10,7 +10,6 @@ message lgtm.link.v1.CloneRepository
   4 expected_root string
   5 use_workspace bool
   6 parent_folder string optional
-  7 git_credential lgtm.link.v1.GitCredential
 message lgtm.link.v1.RepositoryCloned
   1 operation_id string
   2 command_id string
@@ -27,7 +26,6 @@ message lgtm.link.v1.MergeBranch
   8 identity lgtm.link.v1.GitIdentity optional
   9 github_sync lgtm.link.v1.GitHubMergeSync
   10 folder_target lgtm.link.v1.FolderTarget
-  11 git_credential lgtm.link.v1.GitCredential
 message lgtm.link.v1.GitHubMergeSync
   1 folder_id string
   2 commit string

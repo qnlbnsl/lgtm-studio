@@ -1415,15 +1415,6 @@ export declare type GitRemote = Message<"lgtm.link.v1.GitRemote"> & {
    * @generated from field: bool reconcile_only = 5;
    */
   reconcileOnly: boolean;
-
-  /**
-   * The token for the fetch, pull or push, when the person's GitHub sign-in reaches the
-   * repository. When present, the client uses it and does not call GetPushToken for this
-   * operation. Absent otherwise.
-   *
-   * @generated from field: lgtm.link.v1.GitCredential git_credential = 6;
-   */
-  gitCredential?: GitCredential | undefined;
 };
 
 /**
@@ -1910,50 +1901,6 @@ export declare type GitIdentity = Message<"lgtm.link.v1.GitIdentity"> & {
  * Use `create(GitIdentitySchema)` to create a new message.
  */
 export declare const GitIdentitySchema: GenMessage<GitIdentity>;
-
-/**
- * GitCredential is a short-lived token that lets Git reach a repository on GitHub for one
- * command. It comes from the person's GitHub sign-in, as the owner decided on 2026-12-07, and it
- * replaces, for such a sign-in only, the rule that no GitHub token reaches a client.
- *
- * The token is a secret. The server stores a command without it and adds a fresh credential to
- * each attempt that it sends, and it budgets the command with a credential of the widest size. The
- * client gives the token to Git through a credential helper that reads standard input, for that one
- * Git command only. Neither side writes it to disk, to the repository's settings, to the remote's
- * address or to a log. A token past expires_at is not used, and the command then fails as Git
- * would without the credential.
- *
- * @generated from message lgtm.link.v1.GitCredential
- */
-export declare type GitCredential = Message<"lgtm.link.v1.GitCredential"> & {
-  /**
-   * The host that the token is for, such as "github.com", at most 253 bytes. The client gives the
-   * token to Git only for an HTTPS address at this host.
-   *
-   * @generated from field: string host = 1;
-   */
-  host: string;
-
-  /**
-   * The token, 1 to 8,192 bytes of printable ASCII without spaces.
-   *
-   * @generated from field: string token = 2;
-   */
-  token: string;
-
-  /**
-   * The time after which the token no longer works.
-   *
-   * @generated from field: google.protobuf.Timestamp expires_at = 3;
-   */
-  expiresAt?: Timestamp | undefined;
-};
-
-/**
- * Describes the message lgtm.link.v1.GitCredential.
- * Use `create(GitCredentialSchema)` to create a new message.
- */
-export declare const GitCredentialSchema: GenMessage<GitCredential>;
 
 /**
  * GitCommit commits the staged changes.

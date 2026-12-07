@@ -208,8 +208,10 @@ enum RepositoryRefusal {
 //
 // The client clones into a temporary folder beside the target and renames it into place when the
 // clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
-// at its next start when a clone was cut off. It clones with its own Git settings and keys, or with
-// git_credential when the command carries one, and Git never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
+// at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
+// never asks a question. For a link on GitHub, the client first calls GetPushToken with this
+// operation as clone_operation_id, and clones with the token that it returns, or with the machine's
+// own keys when the reply sets machine_credentials. A clone that takes longer than 30 minutes is stopped and refused. Git's
 // standard error output stays on the machine. The outcomes without a report are those of
 // MakeRepository.
 message CloneRepository {
@@ -229,9 +231,6 @@ message CloneRepository {
   // write to, and not already hold the name. Absent for the repository folder, as before. The owner
   // decided on 2026-12-07 that a clone may go outside the repository folder.
   optional string parent_folder = 6;
-  // The token for the clone, when the person's GitHub sign-in reaches the repository. Absent for
-  // the machine's own Git keys.
-  GitCredential git_credential = 7;
 }
 
 // RepositoryCloned reports the result of one clone command. The server checks the machine,
@@ -305,10 +304,6 @@ message MergeBranch {
   // The attached folder at resolved_path. The client checks it before the merge and before a
   // GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
   FolderTarget folder_target = 10;
-  // The token for the fetch of github_sync, when the person's GitHub sign-in reaches the
-  // repository. When present, the client fetches with it and does not call GetPushToken for this
-  // merge. Absent otherwise.
-  GitCredential git_credential = 11;
 }
 
 // GitHubMergeSync names the exact remote commit that the local target may fast-forward to.
@@ -452,10 +447,6 @@ message PushBranch {
   // The attached folder at resolved_path. The client checks it before it asks for credentials, and
   // fails the push otherwise. Issue 1718.
   FolderTarget folder_target = 6;
-  // The token for the push, when the person's GitHub sign-in reaches the repository. When present,
-  // the client pushes with Git and this token and does not call GetPushToken for this push. Absent
-  // otherwise.
-  GitCredential git_credential = 7;
 }
 
 // PushCheckout publishes a worktree to its existing upstream through the queued publisher.
@@ -469,10 +460,6 @@ message PushCheckout {
   GitRemoteSpec spec = 3;
   // The server's operation identifier for credential requests and reconciliation.
   string operation_id = 4;
-  // The token for the push, when the person's GitHub sign-in reaches the repository. When present,
-  // the client pushes with Git and this token and does not call GetPushToken for this push. Absent
-  // otherwise.
-  GitCredential git_credential = 5;
 }
 
 // PushBranchResult describes a completed push.

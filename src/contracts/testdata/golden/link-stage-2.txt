@@ -65,6 +65,7 @@ message lgtm.link.v1.GetPushTokenRequest
   1 folder_id string
   2 merge_command_id string
   3 git_remote_operation_id string
+  4 clone_operation_id string
 message lgtm.link.v1.GetPushTokenResponse
   1 token string
   2 expires_at google.protobuf.Timestamp
@@ -459,7 +460,6 @@ message lgtm.link.v1.GitRemote
   3 folder_id string
   4 operation_id string
   5 reconcile_only bool
-  6 git_credential lgtm.link.v1.GitCredential
 enum lgtm.link.v1.GitRemoteOperation
   0 GIT_REMOTE_OPERATION_UNSPECIFIED
   1 GIT_REMOTE_OPERATION_FETCH

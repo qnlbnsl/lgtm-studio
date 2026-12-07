@@ -57,7 +57,6 @@ message lgtm.link.v1.PushBranch
   4 resolved_path string
   5 first_commit string optional
   6 folder_target lgtm.link.v1.FolderTarget
-  7 git_credential lgtm.link.v1.GitCredential
 message lgtm.link.v1.PushBranchResult
   1 remote_commit string
   2 published uint32
@@ -70,7 +69,6 @@ message lgtm.link.v1.PushCheckout
   2 resolved_path string
   3 spec lgtm.link.v1.GitRemoteSpec
   4 operation_id string
-  5 git_credential lgtm.link.v1.GitCredential
 enum lgtm.link.v1.PushFailureReason
   0 PUSH_FAILURE_REASON_UNSPECIFIED
   1 PUSH_FAILURE_REASON_GITHUB_APP_REFUSED
@@ -118,7 +116,3 @@ enum lgtm.link.v1.SigningKeyRefusal
   1 SIGNING_KEY_REFUSAL_NOT_WRITABLE
   2 SIGNING_KEY_REFUSAL_NOT_READABLE
   3 SIGNING_KEY_REFUSAL_FAILED
-message lgtm.link.v1.GitCredential
-  1 host string
-  2 token string
-  3 expires_at google.protobuf.Timestamp

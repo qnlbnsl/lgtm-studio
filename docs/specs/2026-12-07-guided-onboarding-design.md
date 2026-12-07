@@ -86,7 +86,7 @@ Its secondary button opens Home.
   `ListFolders` takes a machine and a folder and returns its child folders, marking which are repositories. The Git link tree uses it.
 - **`SetUpRepositoryRequest` gains a folder name and a parent folder.** Both are optional. Without them the clone keeps today's behaviour.
 - **The link to the client gains `ScanFolder` and `ListChildren`.** `CloneRepository` gains the parent folder.
-- **Git commands that reach GitHub carry a short-lived token** when the person's GitHub sign-in covers the repository. The field is marked secret so that no log prints it.
+- **Git operations that reach GitHub use a short-lived token** when the person's GitHub sign-in covers the repository. No command carries the token. The client asks the existing call `GetPushToken` for each operation, and a clone asks it too.
 - **The link gains `MakeSigningKey`.** The client answers with the public key, and the server registers it on GitHub.
 
 ### Server
@@ -155,8 +155,7 @@ The link stays at revision 4 and is amended in place with the same base, as the 
 
 - `ScanFolder` and `ListChildren` follow the pattern of `LookAtFolder`.
 - `CloneRepository` gains `parent_folder`.
-- `GitCredential` holds `host`, `token` and `expires_at`. Its token is never logged.
-  `CloneRepository` gains it, and so does each command that fetches from or pushes to a remote.
+- `GetPushTokenRequest` gains `clone_operation_id`, so that a clone asks `GetPushToken` for its token as fetches and pushes already do. No command carries a token.
 - `MakeSigningKey` asks the client for the machine's SSH signing key. The client makes the key once and answers with its public half.
 - `GitIdentity` holds the author's name, email and whether to sign. The commands that start an agent carry it.
 
@@ -171,8 +170,7 @@ The link stays at revision 4 and is amended in place with the same base, as the 
 - **A clone into a chosen parent can fail in two new ways.** `CloneRefusal` in the link gained `CLONE_REFUSAL_PARENT_MISSING` and `CLONE_REFUSAL_PARENT_NOT_WRITABLE`, and `CloneFailureReason` on the website gained `CLONE_FAILURE_REASON_PARENT_MISSING` and `CLONE_FAILURE_REASON_PARENT_NOT_WRITABLE`.
 - **`ScanFolder` and `ListChildren` are commands, like `LookAtFolder`.** Their reports are `FolderScanned` and `ChildrenListed`, which come in pages so that each event fits the link's budget of 49,152 bytes. `Command` carries the commands as fields 63 and 64, and `Event` carries the reports as fields 62 and 63. A scan reaches a depth of three, reports at most 500 repositories and stops after 10 seconds.
 - **`MakeSigningKey` is a command with no fields.** Its report is `SigningKeyMade`, which holds the public key in the OpenSSH form or a `SigningKeyRefusal`. `Command` carries it as field 65, and `Event` carries the report as field 64. The key is an Ed25519 key.
-- **`GitCredential` lives in `serve.proto`, beside `GitIdentity`.** Its `token` field is marked `debug_redact`. The server stores a command without the credential and adds a fresh one to each attempt it sends.
-- **The commands that carry `git_credential` are `CloneRepository`, `MergeBranch`, `PushBranch`, `PushCheckout` and the service call `GitRemote`.** For the last four, a present credential replaces the call `GetPushToken` for that operation. `LookAtFolder` keeps its short lookup of the default branch with the machine's own keys, and `RunAction` keeps asking `GetPushToken`.
+- **There is no `GitCredential` message.** The coordinator decided on 2026-12-07 that tokens never travel in commands, because the server stores commands and sends them again for up to 23 hours. The client asks `GetPushToken` for each Git operation that reaches GitHub instead: `MergeBranch`, `PushBranch`, `PushCheckout`, `GitRemote` and `RunAction` already do, and `CloneRepository` now does through the new field `GetPushTokenRequest.clone_operation_id`. The server answers with a fresh token from the person's GitHub sign-in when it covers the repository, or with `machine_credentials` set otherwise. `LookAtFolder` keeps its short lookup of the default branch with the machine's own keys.
 - **`GitIdentity` already existed,** with `name` and `email`, and `StartAgent` already carried it as `git_identity`. It gained `sign`.
 
 ## Tests
@@ -202,10 +200,10 @@ Each part reaches `dev` through a pull request from the `onboarding-guided` bran
 The owner decided that when the person's GitHub sign-in reaches a repository, Studio uses it for that repository's Git work.
 The owner also decided that Studio's commits are signed.
 
-- **Git credentials.** For a GitHub repository, the server sends a short-lived token with each command that needs GitHub: clone, fetch and push.
+- **Git credentials.** For a GitHub repository, the client asks the server for a short-lived token with the call `GetPushToken` before each Git operation that needs GitHub: clone, fetch and push. Tokens never travel in commands.
   The client gives the token to Git through a credential helper that reads standard input, for that one command only.
   The token is never written to disk, to the repository's settings, to the remote's address or to a log.
-  This replaces, for GitHub sign-ins only, the rule that no token reaches a client.
+  `GetPushToken` already hands a client a token for a connected App or a personal access token, and a GitHub sign-in uses the same call.
   A repository with no GitHub sign-in keeps using the machine's own Git keys.
 - **Signing.** Each machine gets its own SSH signing key, made by the client and kept in the client's state folder.
   The server registers the public key on the person's GitHub account with `POST /user/ssh_signing_keys`.

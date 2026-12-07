@@ -984,8 +984,10 @@ func (*RepositoryMade_Refusal) isRepositoryMade_Result() {}
 //
 // The client clones into a temporary folder beside the target and renames it into place when the
 // clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
-// at its next start when a clone was cut off. It clones with its own Git settings and keys, or with
-// git_credential when the command carries one, and Git never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
+// at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
+// never asks a question. For a link on GitHub, the client first calls GetPushToken with this
+// operation as clone_operation_id, and clones with the token that it returns, or with the machine's
+// own keys when the reply sets machine_credentials. A clone that takes longer than 30 minutes is stopped and refused. Git's
 // standard error output stays on the machine. The outcomes without a report are those of
 // MakeRepository.
 type CloneRepository struct {
@@ -1005,10 +1007,7 @@ type CloneRepository struct {
 	// expected_root and use_workspace. The parent must exist, be a folder that the client's user can
 	// write to, and not already hold the name. Absent for the repository folder, as before. The owner
 	// decided on 2026-12-07 that a clone may go outside the repository folder.
-	ParentFolder *string `protobuf:"bytes,6,opt,name=parent_folder,json=parentFolder,proto3,oneof" json:"parent_folder,omitempty"`
-	// The token for the clone, when the person's GitHub sign-in reaches the repository. Absent for
-	// the machine's own Git keys.
-	GitCredential *GitCredential `protobuf:"bytes,7,opt,name=git_credential,json=gitCredential,proto3" json:"git_credential,omitempty"`
+	ParentFolder  *string `protobuf:"bytes,6,opt,name=parent_folder,json=parentFolder,proto3,oneof" json:"parent_folder,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1083,13 +1082,6 @@ func (x *CloneRepository) GetParentFolder() string {
 		return *x.ParentFolder
 	}
 	return ""
-}
-
-func (x *CloneRepository) GetGitCredential() *GitCredential {
-	if x != nil {
-		return x.GitCredential
-	}
-	return nil
 }
 
 // RepositoryCloned reports the result of one clone command. The server checks the machine,
@@ -1233,11 +1225,7 @@ type MergeBranch struct {
 	GithubSync *GitHubMergeSync `protobuf:"bytes,9,opt,name=github_sync,json=githubSync,proto3" json:"github_sync,omitempty"`
 	// The attached folder at resolved_path. The client checks it before the merge and before a
 	// GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
-	FolderTarget *FolderTarget `protobuf:"bytes,10,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
-	// The token for the fetch of github_sync, when the person's GitHub sign-in reaches the
-	// repository. When present, the client fetches with it and does not call GetPushToken for this
-	// merge. Absent otherwise.
-	GitCredential *GitCredential `protobuf:"bytes,11,opt,name=git_credential,json=gitCredential,proto3" json:"git_credential,omitempty"`
+	FolderTarget  *FolderTarget `protobuf:"bytes,10,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1338,13 +1326,6 @@ func (x *MergeBranch) GetGithubSync() *GitHubMergeSync {
 func (x *MergeBranch) GetFolderTarget() *FolderTarget {
 	if x != nil {
 		return x.FolderTarget
-	}
-	return nil
-}
-
-func (x *MergeBranch) GetGitCredential() *GitCredential {
-	if x != nil {
-		return x.GitCredential
 	}
 	return nil
 }
@@ -1944,11 +1925,7 @@ type PushBranch struct {
 	FirstCommit *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// The attached folder at resolved_path. The client checks it before it asks for credentials, and
 	// fails the push otherwise. Issue 1718.
-	FolderTarget *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
-	// The token for the push, when the person's GitHub sign-in reaches the repository. When present,
-	// the client pushes with Git and this token and does not call GetPushToken for this push. Absent
-	// otherwise.
-	GitCredential *GitCredential `protobuf:"bytes,7,opt,name=git_credential,json=gitCredential,proto3" json:"git_credential,omitempty"`
+	FolderTarget  *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2025,13 +2002,6 @@ func (x *PushBranch) GetFolderTarget() *FolderTarget {
 	return nil
 }
 
-func (x *PushBranch) GetGitCredential() *GitCredential {
-	if x != nil {
-		return x.GitCredential
-	}
-	return nil
-}
-
 // PushCheckout publishes a worktree to its existing upstream through the queued publisher.
 // The machine verifies the path, branch, clean idle state, head and upstream before publication.
 type PushCheckout struct {
@@ -2043,11 +2013,7 @@ type PushCheckout struct {
 	// The accepted source and configured upstream.
 	Spec *GitRemoteSpec `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
 	// The server's operation identifier for credential requests and reconciliation.
-	OperationId string `protobuf:"bytes,4,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	// The token for the push, when the person's GitHub sign-in reaches the repository. When present,
-	// the client pushes with Git and this token and does not call GetPushToken for this push. Absent
-	// otherwise.
-	GitCredential *GitCredential `protobuf:"bytes,5,opt,name=git_credential,json=gitCredential,proto3" json:"git_credential,omitempty"`
+	OperationId   string `protobuf:"bytes,4,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2108,13 +2074,6 @@ func (x *PushCheckout) GetOperationId() string {
 		return x.OperationId
 	}
 	return ""
-}
-
-func (x *PushCheckout) GetGitCredential() *GitCredential {
-	if x != nil {
-		return x.GitCredential
-	}
-	return nil
 }
 
 // PushBranchResult describes a completed push.
@@ -2882,7 +2841,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x12;\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.RepositoryRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xb1\x02\n" +
+	"\x06result\"\xed\x01\n" +
 	"\x0fCloneRepository\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +
@@ -2890,8 +2849,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12#\n" +
 	"\rexpected_root\x18\x04 \x01(\tR\fexpectedRoot\x12#\n" +
 	"\ruse_workspace\x18\x05 \x01(\bR\fuseWorkspace\x12(\n" +
-	"\rparent_folder\x18\x06 \x01(\tH\x00R\fparentFolder\x88\x01\x01\x12B\n" +
-	"\x0egit_credential\x18\a \x01(\v2\x1b.lgtm.link.v1.GitCredentialR\rgitCredentialB\x10\n" +
+	"\rparent_folder\x18\x06 \x01(\tH\x00R\fparentFolder\x88\x01\x01B\x10\n" +
 	"\x0e_parent_folder\"\xc9\x01\n" +
 	"\x10RepositoryCloned\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
@@ -2899,7 +2857,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x126\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1a.lgtm.link.v1.CloneRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\x8d\x04\n" +
+	"\x06result\"\xc9\x03\n" +
 	"\vMergeBranch\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
@@ -2912,8 +2870,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\vgithub_sync\x18\t \x01(\v2\x1d.lgtm.link.v1.GitHubMergeSyncR\n" +
 	"githubSync\x12?\n" +
 	"\rfolder_target\x18\n" +
-	" \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12B\n" +
-	"\x0egit_credential\x18\v \x01(\v2\x1b.lgtm.link.v1.GitCredentialR\rgitCredentialB\x0f\n" +
+	" \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_identity\"f\n" +
 	"\x0fGitHubMergeSync\x12\x1b\n" +
@@ -2957,7 +2914,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x16\n" +
 	"\x06author\x18\x03 \x01(\tR\x06author\x12%\n" +
-	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix\"\xc9\x02\n" +
+	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix\"\x85\x02\n" +
 	"\n" +
 	"PushBranch\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x16\n" +
@@ -2965,15 +2922,13 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\rremote_branch\x18\x03 \x01(\tR\fremoteBranch\x12#\n" +
 	"\rresolved_path\x18\x04 \x01(\tR\fresolvedPath\x12&\n" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12?\n" +
-	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12B\n" +
-	"\x0egit_credential\x18\a \x01(\v2\x1b.lgtm.link.v1.GitCredentialR\rgitCredentialB\x0f\n" +
-	"\r_first_commit\"\xe8\x01\n" +
+	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
+	"\r_first_commit\"\xa4\x01\n" +
 	"\fPushCheckout\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12/\n" +
 	"\x04spec\x18\x03 \x01(\v2\x1b.lgtm.link.v1.GitRemoteSpecR\x04spec\x12!\n" +
-	"\foperation_id\x18\x04 \x01(\tR\voperationId\x12B\n" +
-	"\x0egit_credential\x18\x05 \x01(\v2\x1b.lgtm.link.v1.GitCredentialR\rgitCredential\"\x98\x02\n" +
+	"\foperation_id\x18\x04 \x01(\tR\voperationId\"\x98\x02\n" +
 	"\x10PushBranchResult\x12#\n" +
 	"\rremote_commit\x18\x01 \x01(\tR\fremoteCommit\x12\x1c\n" +
 	"\tpublished\x18\x02 \x01(\rR\tpublished\x12\x18\n" +
@@ -3121,46 +3076,41 @@ var file_lgtm_link_v1_folders_proto_goTypes = []any{
 	(*ChildFolder)(nil),       // 29: lgtm.link.v1.ChildFolder
 	(*MakeSigningKey)(nil),    // 30: lgtm.link.v1.MakeSigningKey
 	(*SigningKeyMade)(nil),    // 31: lgtm.link.v1.SigningKeyMade
-	(*GitCredential)(nil),     // 32: lgtm.link.v1.GitCredential
-	(*GitIdentity)(nil),       // 33: lgtm.link.v1.GitIdentity
-	(*FolderTarget)(nil),      // 34: lgtm.link.v1.FolderTarget
-	(*GitRemoteSpec)(nil),     // 35: lgtm.link.v1.GitRemoteSpec
-	(*GitRemoteResult)(nil),   // 36: lgtm.link.v1.GitRemoteResult
+	(*GitIdentity)(nil),       // 32: lgtm.link.v1.GitIdentity
+	(*FolderTarget)(nil),      // 33: lgtm.link.v1.FolderTarget
+	(*GitRemoteSpec)(nil),     // 34: lgtm.link.v1.GitRemoteSpec
+	(*GitRemoteResult)(nil),   // 35: lgtm.link.v1.GitRemoteResult
 }
 var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
 	8,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
 	0,  // 1: lgtm.link.v1.FolderSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
 	8,  // 2: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
 	1,  // 3: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
-	32, // 4: lgtm.link.v1.CloneRepository.git_credential:type_name -> lgtm.link.v1.GitCredential
-	8,  // 5: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
-	2,  // 6: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
-	33, // 7: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
-	14, // 8: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
-	34, // 9: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	32, // 10: lgtm.link.v1.MergeBranch.git_credential:type_name -> lgtm.link.v1.GitCredential
-	16, // 11: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
-	3,  // 12: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
-	34, // 13: lgtm.link.v1.ReadBranchLog.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	19, // 14: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
-	0,  // 15: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	20, // 16: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
-	34, // 17: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	32, // 18: lgtm.link.v1.PushBranch.git_credential:type_name -> lgtm.link.v1.GitCredential
-	35, // 19: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
-	32, // 20: lgtm.link.v1.PushCheckout.git_credential:type_name -> lgtm.link.v1.GitCredential
-	4,  // 21: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
-	36, // 22: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
-	0,  // 23: lgtm.link.v1.FolderScanned.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	26, // 24: lgtm.link.v1.FolderScanned.repositories:type_name -> lgtm.link.v1.ScannedRepository
-	0,  // 25: lgtm.link.v1.ChildrenListed.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	29, // 26: lgtm.link.v1.ChildrenListed.folders:type_name -> lgtm.link.v1.ChildFolder
-	5,  // 27: lgtm.link.v1.SigningKeyMade.refusal:type_name -> lgtm.link.v1.SigningKeyRefusal
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	8,  // 4: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
+	2,  // 5: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
+	32, // 6: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
+	14, // 7: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
+	33, // 8: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	16, // 9: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
+	3,  // 10: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
+	33, // 11: lgtm.link.v1.ReadBranchLog.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	19, // 12: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
+	0,  // 13: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	20, // 14: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
+	33, // 15: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	34, // 16: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
+	4,  // 17: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
+	35, // 18: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
+	0,  // 19: lgtm.link.v1.FolderScanned.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	26, // 20: lgtm.link.v1.FolderScanned.repositories:type_name -> lgtm.link.v1.ScannedRepository
+	0,  // 21: lgtm.link.v1.ChildrenListed.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	29, // 22: lgtm.link.v1.ChildrenListed.folders:type_name -> lgtm.link.v1.ChildFolder
+	5,  // 23: lgtm.link.v1.SigningKeyMade.refusal:type_name -> lgtm.link.v1.SigningKeyRefusal
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_folders_proto_init() }

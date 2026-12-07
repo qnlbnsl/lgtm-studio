@@ -293,6 +293,11 @@ type LinkServiceClient interface {
 	Serve(context.Context) *connect.BidiStreamForClient[v1.ServeRequest, v1.ServeResponse]
 	// GetPushToken returns the credentials and push method for a repository under the rules of
 	// GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
+	// The token comes from a connected GitHub App, a personal access token, or, from 2026-12-07, the
+	// person's sign-in through the device flow of the shared LGTM Studio GitHub App, whose user token
+	// the server holds. The client asks for each Git operation that reaches GitHub, including the
+	// clone of a new repository, and gives the token to Git through a credential helper that reads
+	// standard input, for that one Git command only. No command carries a token.
 	GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error)
 	// GetStartFiles returns a page of the agent files of one start, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
@@ -689,6 +694,11 @@ type LinkServiceHandler interface {
 	Serve(context.Context, *connect.BidiStream[v1.ServeRequest, v1.ServeResponse]) error
 	// GetPushToken returns the credentials and push method for a repository under the rules of
 	// GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
+	// The token comes from a connected GitHub App, a personal access token, or, from 2026-12-07, the
+	// person's sign-in through the device flow of the shared LGTM Studio GitHub App, whose user token
+	// the server holds. The client asks for each Git operation that reaches GitHub, including the
+	// clone of a new repository, and gives the token to Git through a credential helper that reads
+	// standard input, for that one Git command only. No command carries a token.
 	GetPushToken(context.Context, *connect.Request[v1.GetPushTokenRequest]) (*connect.Response[v1.GetPushTokenResponse], error)
 	// GetStartFiles returns a page of the agent files of one start, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions. Its reply may be 262,144 bytes.
