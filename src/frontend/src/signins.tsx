@@ -926,13 +926,13 @@ export function RefusedStartNote({ s, signInId, clientId }: { s: State; signInId
 
 // ---- the first run ---------------------------------------------------------------------------------------
 /** The first run's step "Harnesses" on a server that holds the sign-ins: each harness with its sign-in, or "Sign in". */
-export function FirstRunSignIns({ s, waitingMachines }: { s: State; waitingMachines?: ComponentChildren }) {
+export function FirstRunSignIns({ s, waitingMachines, heading = true }: { s: State; waitingMachines?: ComponentChildren; heading?: boolean }) {
   const [scope] = useState(captureSession);
   const { rows } = useSignIns(scope);
   const harnesses = SIGN_IN_HARNESSES.filter((h) => machinesWith(s, h).length > 0);
   const empty = emptyHarnessesText(harnesses.length, !!waitingMachines);
   return <>
-    <h2>{t('auth.first_run.harnesses')}</h2>
+    {heading && <h2>{t('auth.first_run.harnesses')}</h2>}
     {waitingMachines}
     {(harnesses.length > 0 || empty) && <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>
       {harnesses.map((h) => {

@@ -247,6 +247,8 @@ export interface Notification {
 export interface UiState {
   panelAgent?: Id | null; panelReq?: Id | null; panelDrawer?: boolean; declined?: Record<Id, boolean>; saved?: Ms | null; serviceReady?: boolean;
   boardBusy?: Record<string, boolean>; chatBusy?: Record<string, boolean>; setupCreated?: Id;
+  /** The welcome of the first run was passed in this tab. */
+  welcomePassed?: boolean;
   /** Live only: the Git and service actions in flight, by key. */
   gitPending?: Record<string, boolean>;
   /** Focus hides the shell around the board. panelAuto opens the lead panel on a narrow screen. */

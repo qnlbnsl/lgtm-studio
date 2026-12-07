@@ -3,6 +3,7 @@ import { ClientSchema, ClientState, type Client, type WatchClientsResponseSchema
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect } from '@playwright/test';
 import { controlledWatch, observeWebsite, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 const exact = { exact: true };
 const diagnosis = "This machine's saved history is older than the server's.";
@@ -32,6 +33,7 @@ test('machines show their ordinary state without a history warning', async ({ pa
     try {
       const trace = await observeWebsite(page, [web.origin, server.origin]);
       await page.goto(web.origin + '/?data=worst#/home');
+      await passWelcome(page);
       await page.getByLabel('Server address', exact).fill(server.origin);
       await page.getByRole('button', { name: 'Connect', ...exact }).click();
       await page.getByLabel('Password', exact).fill('browser fixture input');

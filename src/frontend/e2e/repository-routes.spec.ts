@@ -7,6 +7,7 @@ import {
   controlledWatch, observeRepositoryWatch, observeWebsite, procedure, serveRepositoryDiscovery, serveRepositorySession, serveWebsite,
   sessionProcedure, sessionRegistry, startStandaloneMock, test,
 } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
@@ -64,7 +65,8 @@ const routeTest = test.extend<{ rig: Rig }>({
 });
 
 const busy = (page: Page) => page.locator('main[aria-busy="true"]');
-const setupSteps = (page: Page) => page.locator('[aria-label="Setup steps"]');
+// The guided first run: its step rail at a desk, and its step line on a phone.
+const setupSteps = (page: Page) => page.getByRole('list', { name: 'Setup steps', exact: true }).or(page.getByText(/^Step \d of 3/)).first();
 const signInButton = (page: Page) => page.getByRole('button', { name: 'Sign in', ...exact });
 const settings = (page: Page) => page.getByRole('navigation', { name: 'Settings', ...exact });
 
@@ -79,6 +81,7 @@ async function navigate(page: Page, address: string) {
 }
 
 async function selectServer(page: Page, address: string) {
+  await passWelcome(page);
   await page.getByLabel('Server address', exact).fill(address);
   await page.getByRole('button', { name: 'Connect', ...exact }).click();
 }
@@ -92,6 +95,7 @@ async function start(page: Page, rig: Rig, address: string) {
   const trace = await observeRepositoryWatch(page, [rig.web, rig.server.origin]);
   await page.clock.resume();
   await page.goto(rig.web + '/?data=worst#' + address);
+  await passWelcome(page);
   await expect(page.getByText('Connect to a server', exact)).toBeVisible();
   await selectServer(page, rig.server.origin);
   await expect(page.getByText('Sign in to the server', exact)).toBeVisible();
@@ -476,7 +480,7 @@ routeTest('machines-only routes have no sample data on direct setup and after ex
               await expect.poll(() => control.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
               await navigate(control, '/setup');
               await expect(setupSteps(control)).toBeVisible();
-              await expect(control.getByRole('heading', { name: 'Harnesses', ...exact })).toBeVisible();
+              await expect(control.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
               for (const status of ['out', 'expired']) {
                 // The sample controls set these states without restarting the compatibility workspace.
                 await control.evaluate((next) => window.lgtm.act.setSession(next), status);

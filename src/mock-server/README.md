@@ -21,6 +21,7 @@ Its data lives in memory, so a restart brings the sample back.
 
 - `src/engine.ts` holds the data and answers the calls. It uses no file, no network and no Node API.
 - `src/sample.ts` holds the sample records.
+- `src/onboarding.ts` answers the calls of the guided first run: folder scans, the folder tree of a clone, and the GitHub sign-in.
 - `src/serve.ts` puts the engine behind a network port.
 
 The website can also run the engine inside its own page. The address `sample` does that.
@@ -31,6 +32,8 @@ The website can also run the engine inside its own page. The address `sample` do
 - An approved machine is online about three seconds after that.
 - A machine that is asked to reconnect is online after a moment.
 - The project `console` has a codebase map from the start. Another project gets one about five seconds after "Draw the architecture".
+- A scan of `~/projects` finds three repositories, and `lgtm-studio` is already in Studio. A scan of `~/code` finds three more. `~/Documents` holds no repository, and any other folder is not on the machine.
+- A GitHub sign-in shows the code `WDJB-MJHT` and is signed in as `mayaokafor` after two polls of one second. The person then reaches the accounts `mayaokafor` and `acme`.
 - Every project has two previews: "Website", which runs, and "Phone app", which is stopped. A stopped preview runs about three seconds after "Run". No command runs: every preview shows one small sample page. A preview that is added or changed is kept until the server stops.
 
 ## The sample map

@@ -11,6 +11,7 @@ import type { Plugin } from 'vite';
 import { serveAgentProbe, serveAgentServer } from './support/agent-server';
 import { controlledWatch, procedure } from './support/repository-server';
 import type {} from './support/agent-records.probe';
+import { passWelcome } from './support/welcome';
 
 const entry = fileURLToPath(new URL('./support/agent-records.probe.ts', import.meta.url));
 const exact = { exact: true };
@@ -189,6 +190,7 @@ function summary(page: Page) {
 }
 
 async function connectAndSignIn(page: Page, origin: string) {
+  await passWelcome(page);
   await page.getByLabel('Server address', exact).fill(origin);
   await page.getByRole('button', { name: 'Connect', ...exact }).click();
   await page.getByLabel('Password', exact).fill('browser fixture input');

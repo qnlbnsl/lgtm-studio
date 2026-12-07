@@ -19,6 +19,7 @@ import { registerBoard } from './board.ts';
 import { sampleProjects, sampleRepositories as identifierRepositories } from './identifiers.ts';
 import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews, sampleRepositories, sampleWebsiteSettings } from './sample.ts';
 import { interactiveSample, interactiveServices, registerInteractiveSample } from './interactive.ts';
+import { listFolders, registerFolderCalls, registerGitHubSignIn, scanFolders } from './onboarding.ts';
 
 export interface EngineOptions {
   /** The password SignIn accepts. With none, it accepts any password except "wrong". */
@@ -231,6 +232,8 @@ export function createEngine(options: EngineOptions = {}) {
     });
 
     if (options.repositoryMode) router.service(ProjectService, {
+      scanFolders(req, ctx) { needSession(ctx); return scanFolders(req); },
+      listFolders(req, ctx) { needSession(ctx); return listFolders(req); },
       async *watchRepositories(_req, ctx) {
         needSession(ctx);
         const queue: RepositoryChange[] = [{
@@ -275,6 +278,9 @@ export function createEngine(options: EngineOptions = {}) {
       needSession(ctx);
       yield { change: { case: 'all', value: { projects: Object.values(sampleProjects) } } };
     });
+    if (!options.repositoryMode && !interactive) registerFolderCalls(router, needSession);
+    // The guided first run signs in to GitHub. The sample answers without naming ConnectionService in GetServer.
+    if (!interactive) registerGitHubSignIn(router, needSession);
     if (interactive) registerInteractiveSample(router, interactive);
     if (!options.repositoryMode && !interactive) router.rpc(SettingsService.method.watchServiceSettings, async function* (_req, ctx) {
       needSession(ctx);

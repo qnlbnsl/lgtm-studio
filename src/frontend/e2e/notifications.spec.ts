@@ -16,6 +16,7 @@ import { WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
+import { startSetup } from './support/welcome';
 
 const exact = { exact: true };
 const machine = { id: 'nt-machine', name: 'Studio host', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
@@ -165,6 +166,12 @@ function fixture({ fresh = false } = {}) {
       record('inspectFolder', context, { clientId: request.clientId, path: request.path });
       if (request.path !== '/work/app') throw new ConnectError('The folder is not a Git repository.', Code.FailedPrecondition);
       return { facts: { resolvedPath: '/work/app', name: 'app', mainBranch: 'main', checkedOutBranch: 'main', remote: 'github.com/example/app', clean: true } };
+    });
+    router.rpc(ProjectService.method.scanFolders, (request, context) => {
+      record('scanFolders', context, { clientId: request.clientId, folders: request.folders });
+      return { folders: request.folders.map((path) => ({ path, resolvedPath: '/work', repositories: [
+        { path: '/work/app', name: 'app', branch: 'main', remote: 'github.com/example/app', clean: true },
+      ] })) };
     });
     router.rpc(ProjectService.method.addRepository, (request, context) => {
       record('addRepository', context, { clientId: request.clientId, path: request.path });
@@ -338,21 +345,19 @@ notificationsTest.describe('a fresh server', () => {
   notificationsTest('opens the first run, adds the repository, starts the first project and does not open again', async ({ page, site }) => {
     await page.goto(`${site.origin}/#/home`);
     await expect(page).toHaveURL(/#\/setup$/);
+    await startSetup(page);
     await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
 
-    // The step Repository: the folder's branch and remote come from InspectFolder, and Continue adds it.
-    const path = page.getByRole('textbox', { name: 'Repository folder on Studio host', ...exact });
-    await path.fill('/work/nothing');
-    await expect(page.locator('.auth-check')).toContainText('The folder is not a Git repository.');
-    await path.fill('/work/app');
-    await expect(page.locator('.auth-check')).toContainText('Git repository found.');
-    await expect(page.locator('.auth-check')).toContainText('Branch main, remote github.com/example/app.');
-    expect(site.server.callsOf('inspectFolder').at(-1)!.body).toEqual({ clientId: machine.id, path: '/work/app' });
-    await page.getByRole('button', { name: 'Continue', ...exact }).click();
-    await expect(page.getByRole('heading', { name: 'Start the first project', ...exact })).toBeVisible();
+    // The step Repositories: ScanFolders lists the repositories of the Studio folder, and the add sends AddRepository.
+    await expect(page.getByRole('checkbox', { name: /^app/ })).toHaveAttribute('aria-checked', 'true');
+    expect(site.server.callsOf('scanFolders').at(-1)!.body).toEqual({ clientId: machine.id, folders: ['~/projects'] });
+    await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
+    await expect(page.getByRole('heading', { name: 'app is ready', ...exact })).toBeVisible();
     const added = site.server.callsOf('addRepository');
     expect(added.map((c) => c.body)).toEqual([{ clientId: machine.id, path: '/work/app' }]);
     expect(added[0]!.key).toMatch(/^[0-9a-f]{32}$/);
+    await page.getByRole('button', { name: 'Start your first project', ...exact }).click();
+    await expect(page.getByRole('heading', { name: 'Start the first project', ...exact })).toBeVisible();
 
     // The step First project: the goal and the model for Git messages.
     await page.getByRole('button', { name: 'Create project', ...exact }).click();
@@ -376,6 +381,7 @@ notificationsTest.describe('a fresh server', () => {
   notificationsTest('Skip setup marks the first run done and opens Home', async ({ page, site }) => {
     await page.goto(`${site.origin}/#/home`);
     await expect(page).toHaveURL(/#\/setup$/);
+    await startSetup(page);
     await page.getByRole('button', { name: 'Skip setup', ...exact }).click();
     await expect(page).toHaveURL(/#\/home$/);
     expect(serviceSaved(site.server).at(-1)).toMatchObject({ firstRunDone: true });

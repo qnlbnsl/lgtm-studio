@@ -10,6 +10,7 @@ import { AgentFilesService } from '@lgtm/api/agent_files';
 import { AgentService } from '@lgtm/api/agents';
 import { FileService, GitService } from '@lgtm/api/checkouts';
 import { ClientService } from '@lgtm/api/clients';
+import { ConnectionService } from '@lgtm/api/connections';
 import { HarnessSettingsService } from '@lgtm/api/harness_settings';
 import { MapService } from '@lgtm/api/map';
 import { MockupService } from '@lgtm/api/mockups';
@@ -53,6 +54,7 @@ export interface Api {
   workflows: Client<typeof WorkflowService>;
   terminals: Client<typeof TerminalService>;
   actions: Client<typeof ActionService>;
+  connections: Client<typeof ConnectionService>;
 }
 export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse; reopenWatches?: () => void }
 let current: ServerCandidate | null = null;
@@ -126,6 +128,7 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     workflows: createClient(WorkflowService, transport),
     terminals: createClient(TerminalService, transport),
     actions: createClient(ActionService, transport),
+    connections: createClient(ConnectionService, transport),
   };
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));
