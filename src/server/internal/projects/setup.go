@@ -3,7 +3,9 @@ package projects
 import (
 	"context"
 	"errors"
+	"path"
 	"strconv"
+	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -32,6 +34,32 @@ const setupMessage = "This repository was just cloned for you. Read the reposito
 
 var errSetupFolderOnMachine = store.NewDomainError("The repository already has a folder on this machine.")
 
+// errSetupParentUnusable refuses a parent folder whose child of the chosen name would be too long.
+var errSetupParentUnusable = store.NewDomainError("The parent folder is invalid.")
+
+// cleanParentFolder returns the clean spelling of a parent folder under the rules of
+// InspectFolderRequest.path: an absolute folder, or a folder that starts at the client user's home
+// with "~/". A path that climbs above the home is refused.
+func cleanParentFolder(typed string) (string, bool) {
+	if !validTypedFolderPath(typed) {
+		return "", false
+	}
+	if typed == "~" {
+		return typed, true
+	}
+	if rest, home := strings.CutPrefix(typed, "~/"); home {
+		rest = path.Clean(rest)
+		switch {
+		case rest == ".":
+			return "~", true
+		case rest == ".." || strings.HasPrefix(rest, "../") || path.IsAbs(rest):
+			return "", false
+		}
+		return "~/" + rest, true
+	}
+	return path.Clean(typed), true
+}
+
 // cloneFailureReasons translates a stored failure of a set-up into its public reason.
 var cloneFailureReasons = map[string]webv1.CloneFailureReason{
 	"name_exists":     webv1.CloneFailureReason_CLONE_FAILURE_REASON_NAME_EXISTS,
@@ -43,11 +71,17 @@ var cloneFailureReasons = map[string]webv1.CloneFailureReason{
 	"not_taken":       webv1.CloneFailureReason_CLONE_FAILURE_REASON_NOT_TAKEN,
 	"machine_removed": webv1.CloneFailureReason_CLONE_FAILURE_REASON_MACHINE_REMOVED,
 	"agent_refused":   webv1.CloneFailureReason_CLONE_FAILURE_REASON_AGENT_REFUSED,
+	// The refusals of a clone into a parent folder that the person chose. The guided first run of
+	// 2026-12-07.
+	"parent_missing":      webv1.CloneFailureReason_CLONE_FAILURE_REASON_PARENT_MISSING,
+	"parent_not_writable": webv1.CloneFailureReason_CLONE_FAILURE_REASON_PARENT_NOT_WRITABLE,
 }
 
 // SetUpRepository stores a set-up of a tracked repository and the command CloneRepository under
 // the machine lock, in one keyed write, and returns at once. The clone's report starts the
-// repository's agent.
+// repository's agent. The person may choose the new folder's name and the parent folder of the
+// clone, as the owner decided on 2026-12-07. Without them the clone keeps the repository's name and
+// goes into the machine's repository folder.
 func (s *Service) SetUpRepository(ctx context.Context, req *connect.Request[webv1.SetUpRepositoryRequest]) (*connect.Response[webv1.SetUpRepositoryResponse], error) {
 	msg := req.Msg
 	if msg == nil || !projectID.MatchString(msg.RepositoryId) || !projectID.MatchString(msg.ClientId) ||
@@ -57,13 +91,31 @@ func (s *Service) SetUpRepository(ctx context.Context, req *connect.Request[webv
 		(msg.PermissionLevel != nil && !validProjectPermission(msg.GetPermissionLevel())) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
+	if msg.Name != nil && !validRepositoryCreationName(msg.GetName()) {
+		return nil, projectError(connect.CodeInvalidArgument, "The folder name is invalid.")
+	}
+	if msg.ParentFolder != nil {
+		parent, ok := cleanParentFolder(msg.GetParentFolder())
+		if !ok {
+			return nil, projectError(connect.CodeInvalidArgument, "The parent folder is invalid.")
+		}
+		msg = proto.CloneOf(msg)
+		msg.ParentFolder = &parent
+	}
 	// An empty field encodes absence. Validation excludes empty supplied choices and permission zero.
 	permission := ""
 	if msg.PermissionLevel != nil {
 		permission = strconv.FormatInt(int64(msg.GetPermissionLevel()), 10)
 	}
-	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceSetUpRepositoryProcedure,
-		msg.RepositoryId, msg.ClientId, msg.Harness, msg.GetModelId(), msg.GetEffortId(), permission)
+	fields := []string{msg.RepositoryId, msg.ClientId, msg.Harness, msg.GetModelId(), msg.GetEffortId(), permission}
+	// A request without a name or a parent folder keeps the fingerprint of the earlier contract.
+	if msg.Name != nil {
+		fields = append(fields, "name="+msg.GetName())
+	}
+	if msg.ParentFolder != nil {
+		fields = append(fields, "parent="+msg.GetParentFolder())
+	}
+	receipt, err := projectSettingsReceipt(req.Header(), lgtmv1connect.ProjectServiceSetUpRepositoryProcedure, fields...)
 	if err != nil {
 		return nil, err
 	}
@@ -73,6 +125,9 @@ func (s *Service) SetUpRepository(ctx context.Context, req *connect.Request[webv
 	if err != nil {
 		if errors.Is(err, errMachineRunsNoAgents) {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errMachineRunsNoAgents)
+		}
+		if errors.Is(err, errSetupParentUnusable) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errSetupParentUnusable)
 		}
 		return nil, trackError(err)
 	}
@@ -146,20 +201,35 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 	if !ok {
 		return nil, errRepositoryRootUnusable
 	}
-	if reservedRepositoryName(parsed.name) {
-		return nil, errRepositoryNameReserved
+	name := parsed.name
+	if msg.Name != nil {
+		name = msg.GetName()
 	}
-	root, workspace, err := s.repositoryCreationRoot(ctx, tx, machine.ID, parsed.name)
-	if err != nil {
-		return nil, err
+	if reservedRepositoryName(name) {
+		return nil, errRepositoryNameReserved
 	}
 	operationID, err := store.NewID()
 	if err != nil {
 		return nil, err
 	}
-	command := &linkv1.Command{Action: &linkv1.Command_CloneRepository{CloneRepository: &linkv1.CloneRepository{
-		OperationId: operationID, CloneLink: parsed.clone, Name: parsed.name, ExpectedRoot: root, UseWorkspace: workspace,
-	}}}
+	clone := &linkv1.CloneRepository{OperationId: operationID, CloneLink: parsed.clone, Name: name}
+	// The stored root of a clone into a chosen parent is that parent, which the clone's report is
+	// compared with.
+	root := msg.GetParentFolder()
+	if msg.ParentFolder != nil {
+		if !link.ValidCloneParent(root, name) {
+			return nil, errSetupParentUnusable
+		}
+		clone.ParentFolder = &root
+	} else {
+		var workspace bool
+		root, workspace, err = s.repositoryCreationRoot(ctx, tx, machine.ID, name)
+		if err != nil {
+			return nil, err
+		}
+		clone.ExpectedRoot, clone.UseWorkspace = root, workspace
+	}
+	command := &linkv1.Command{Action: &linkv1.Command_CloneRepository{CloneRepository: clone}}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, machine.ID, command, folderCommandTTL)
 	if err != nil {
 		return nil, err
@@ -172,7 +242,7 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 INSERT INTO repository_setups (repository_id, operation_id, command_id, machine_id, requested_name, expected_root,
     state, started_at, harness, model_id, effort_id, permission_level)
 VALUES ($1, $2, $3, $4, $5, $6, 'cloning', transaction_timestamp(), $7, $8, $9, $10)`,
-		msg.RepositoryId, operationID, commandID, machine.ID, parsed.name, root,
+		msg.RepositoryId, operationID, commandID, machine.ID, name, root,
 		msg.Harness, msg.ModelId, msg.EffortId, int32(permission)); err != nil {
 		return nil, err
 	}

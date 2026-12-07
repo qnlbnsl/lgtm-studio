@@ -273,6 +273,10 @@ func cloneReportFailure(refusal linkv1.CloneRefusal) string {
 		return "clone_failed"
 	case linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT:
 		return "timed_out"
+	case linkv1.CloneRefusal_CLONE_REFUSAL_PARENT_MISSING:
+		return "parent_missing"
+	case linkv1.CloneRefusal_CLONE_REFUSAL_PARENT_NOT_WRITABLE:
+		return "parent_not_writable"
 	default:
 		return ""
 	}
