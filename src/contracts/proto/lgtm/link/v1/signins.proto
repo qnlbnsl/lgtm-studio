@@ -65,6 +65,11 @@ message SignInInput {
   uint64 sequence = 2;
   // The bytes the owner typed, at most 4,096 bytes.
   bytes data = 3;
+  // Resize the pseudo-terminal instead of writing keys. Set both dimensions, with empty data.
+  uint32 cols = 4;
+  uint32 rows = 5;
+  // Data holds a complete authorization code and one Return. Mask the code before writing it.
+  bool authorization_code = 6;
 }
 
 // SignInCode reports the address and the code of a device sign-in.
@@ -87,6 +92,8 @@ message SignInOutput {
   uint64 offset = 2;
   // The masked output, at most 16,384 bytes.
   bytes data = 3;
+  // The program's full browser authorization address, when found in the masked output.
+  string authorization_url = 4;
 }
 
 // SignInFinished reports how an attempt ended.

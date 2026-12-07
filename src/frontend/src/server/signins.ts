@@ -11,7 +11,7 @@ import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import {
   SignInAttemptState, SignInKind, SignInMachineState, SignInMethod, SignInService,
   type AddSignInRequestSchema, type HarnessSignInMethods, type PlatformFields,
-  type SignIn, type SignInAttempt, type SignInMachine, type WatchSignInsResponse,
+  type SendSignInInputRequest, type SignIn, type SignInAttempt, type SignInMachine, type WatchSignInsResponse,
 } from '@lgtm/api/signins';
 import { HARNESS_ORDER } from '../data';
 import { offers } from './api';
@@ -335,10 +335,11 @@ export async function cancelMachineSignIn(scope: SessionScope, attemptId: string
  * Follows the masked output of an attempt until it ends or the signal aborts. A reconnect reads the output again from
  * the start, and the offsets drop what this page already showed.
  */
-export async function followOutput(scope: SessionScope, attemptId: string, signal: AbortSignal, onData: (data: Uint8Array) => void): Promise<void> {
+export async function followOutput(scope: SessionScope, attemptId: string, signal: AbortSignal, onData: (data: Uint8Array) => void, onAddress: (address: string) => void): Promise<void> {
   let shown = 0n;
   const both = AbortSignal.any([scope.signal, signal]);
   for await (const piece of scope.clients.signIns.followSignInOutput({ attemptId }, { signal: both })) {
+    if (piece.authorizationUrl) onAddress(piece.authorizationUrl);
     const end = piece.offset + BigInt(piece.data.length);
     if (end <= shown) continue;
     onData(piece.offset >= shown ? piece.data : piece.data.subarray(Number(shown - piece.offset)));
@@ -346,8 +347,8 @@ export async function followOutput(scope: SessionScope, attemptId: string, signa
   }
 }
 
-/** Sends the owner's keys to an attempt's program. The sequence starts at 1 and has no gaps. */
-export async function sendInput(scope: SessionScope, attemptId: string, sequence: number, data: Uint8Array): Promise<void> {
+/** Sends a key, an authorization code or a viewport change in the attempt’s input order. */
+export async function sendInput(scope: SessionScope, attemptId: string, sequence: number, input: Partial<Pick<SendSignInInputRequest, 'data' | 'cols' | 'rows' | 'authorizationCode'>>): Promise<void> {
   await keyed(scope, JSON.stringify(['input', attemptId, sequence]), (options) =>
-    scope.clients.signIns.sendSignInInput({ attemptId, sequence: BigInt(sequence), data }, options));
+    scope.clients.signIns.sendSignInInput({ attemptId, sequence: BigInt(sequence), ...input }, options));
 }

@@ -803,6 +803,13 @@ export declare type FollowSignInOutputResponse = Message<"lgtm.v1.FollowSignInOu
    * @generated from field: bytes data = 2;
    */
   data: Uint8Array;
+
+  /**
+   * The full browser authorization address of this terminal attempt, when found.
+   *
+   * @generated from field: string authorization_url = 3;
+   */
+  authorizationUrl: string;
 };
 
 /**
@@ -837,6 +844,25 @@ export declare type SendSignInInputRequest = Message<"lgtm.v1.SendSignInInputReq
    * @generated from field: bytes data = 3;
    */
   data: Uint8Array;
+
+  /**
+   * The displayed terminal's dimensions. Set both to resize the terminal, with empty data.
+   *
+   * @generated from field: uint32 cols = 4;
+   */
+  cols: number;
+
+  /**
+   * @generated from field: uint32 rows = 5;
+   */
+  rows: number;
+
+  /**
+   * Data holds a complete authorization code and one Return.
+   *
+   * @generated from field: bool authorization_code = 6;
+   */
+  authorizationCode: boolean;
 };
 
 /**

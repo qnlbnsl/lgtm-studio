@@ -1736,14 +1736,14 @@ function AddSubscription({ s, d }: DialogProps) {
       if (run) await terminal.start(added);
       else close();
     } catch (e) { if (current()) setError(errorText(e)); } finally { if (current()) setPending(false); } };
-  return <Dialog title={tx('service.add_subscription.add_account_name', { name: h.name })} size={terminal.session ? 'signin-wide' : ''} onClose={pending ? () => {} : close} onSubmit={step === 'account' ? () => add(false) : () => {}} foot={<>
+  return <Dialog title={tx('service.add_subscription.add_account_name', { name: h.name })} size={terminal.session || terminal.error || terminal.pending ? 'signin-wide' : ''} onClose={pending ? () => {} : close} onSubmit={step === 'account' ? () => add(false) : () => {}} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{account ? tx('service.add_subscription.done') : tx('service.add_subscription.cancel')}</button>
       {step === 'install' ? result?.state === 'installed' ? <button type="button" class="btn primary" onClick={() => setStep('account')}>{tx('service.add_subscription.continue')}</button> : <>
         <button type="button" class="btn" disabled={pending} onClick={check}>{tx('service.add_subscription.check_again')}</button>
         <button type="button" class="btn primary" disabled={pending || !recipe?.automatic} onClick={install}>
           {pending ? tx('service.add_subscription.installing') : tx('service.add_subscription.install')}
         </button>
-      </> : <button type="submit" class="btn primary" disabled={!!why || pending || !!account}>{tx('service.add_subscription.add_account')}</button>}
+      </> : !terminal.session && !terminal.error && <button type="submit" class="btn primary" disabled={!!why || pending || !!account}>{tx('service.add_subscription.add_account')}</button>}
     </>}>
     {step === 'install' ? <>
       {antigravity ? <p>{tx('harness_catalog.install_harness.version')} <span class="num">{SUPPORTED.antigravity!.version}</span></p>
@@ -1760,7 +1760,7 @@ function AddSubscription({ s, d }: DialogProps) {
         </p>
         {result.output && <CodeBox text={result.output} label={tx('service.add_subscription.install_output')} />}
       </>}
-    </> : <>
+    </> : !terminal.session && !terminal.error && !terminal.pending && <>
         <div class="field">
           <label for="as-name">{tx('service.add_subscription.name')}</label>
           <input id="as-name" class="input" disabled={!!account} value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus />
@@ -1791,15 +1791,13 @@ function AddSubscription({ s, d }: DialogProps) {
             <input id="as-home" aria-label={tx('service.add_subscription.absolute_login_folder')} class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
           </details>
         </fieldset>}
-        {!antigravity && <p>{tx('service.add_subscription.sign_in_here_or_run_the')}</p>}
         <CodeBox text={h.signInCommand || h.recipe?.signInCommand || 'Use the harness’s own sign-in command.'} label={tx('service.add_subscription.sign_in_command')} />
         <button type="button" class="btn primary" disabled={!!why || pending || terminal.pending || terminal.running} onClick={() => add(true)}>
           {tx('service.add_subscription.sign_in_here')}
         </button>
         {h.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">{tx('service.add_subscription.official_sign_in_documentation')}</a></p>}
       </>}
-    {terminal.session && <signInUi.TerminalPanel terminal={terminal} showHint={!antigravity} />}
-    {!terminal.session && terminal.error && <p role="alert">{tx('service.add_subscription.error_you_can_use_the_command', { error: terminal.error })}</p>}
+    <signInUi.LocalSignInPanel terminal={terminal} harness={harness} account={account?.name || name.trim()} retry={() => void add(true)} />
     {error && <p role="alert" class="error-text">{error}</p>}
   </Dialog>;
 }
@@ -1810,22 +1808,26 @@ function HarnessSignIn({ s, d }: DialogProps) {
   const antigravity = account?.harness === 'antigravity';
   const [check, setCheck] = useState<SignInCheck | null>(null), [error, setError] = useState(''), [pending, setPending] = useState(false);
   const terminal = signInUi.useSignIn();
+  const inTerminal = !!(terminal.session || terminal.error || terminal.pending);
+  const start = () => { if (account) void terminal.start(account); };
   const close = () => { terminal.stop(); act.closeDialog(); };
   const again = async () => { setPending(true); setError(''); try { setCheck(live.on ? await liveGit.checkAccount(account!.id) : { state: account!.signedIn ? 'local-credential' : 'signed-out', signInCommand: h!.recipe?.signInCommand }); } catch (e) { setError(errorText(e)); } finally { setPending(false); } };
   useEffect(() => { void again(); }, [d.account]);
-  return <Dialog title={tx('service.harness_sign_in.sign_in_name', { name: account?.name || '' })} size={terminal.session ? 'signin-wide' : ''} onClose={close} foot={<>
+  return <Dialog title={tx('service.harness_sign_in.sign_in_name', { name: account?.name || '' })} size={terminal.session || terminal.error || terminal.pending ? 'signin-wide' : ''} onClose={close} foot={<>
     <button type="button" class="btn" onClick={close}>{tx('service.harness_sign_in.done')}</button>
-    <button type="button" class="btn" disabled={pending || terminal.running} onClick={again}>{tx('service.harness_sign_in.check_again')}</button>
+    {!inTerminal && <button type="button" class="btn" disabled={pending || terminal.running} onClick={again}>{tx('service.harness_sign_in.check_again')}</button>}
   </>}>
-    {!antigravity && <p>{tx('service.harness_sign_in.sign_in_here_or_run_this')}</p>}
+    {!inTerminal && <>
     <CodeBox text={check?.signInCommand || h?.signInCommand || h?.recipe?.signInCommand || ''} label={tx('service.harness_sign_in.sign_in_command')} />
     {!antigravity && <p class="hint">{(tx('service.harness_sign_in.login_folder') + " ")}{signInUi.folderLabel(account)}.</p>}
-    <button type="button" class="btn primary" disabled={pending || terminal.pending || terminal.running || !account} onClick={() => terminal.start(account!)}>
+    <button type="button" class="btn primary" disabled={pending || terminal.pending || terminal.running || !account} onClick={start}>
       {tx('service.harness_sign_in.sign_in_here')}
     </button>
     {h?.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">{tx('service.harness_sign_in.official_sign_in_documentation')}</a></p>}
-    {terminal.session ? <signInUi.TerminalPanel terminal={terminal} showHint={!antigravity} /> : check && <p role="status">{signInUi.checkWords(check)}</p>}
-    {(error || terminal.error) && !terminal.session && <p role="alert">{tx('service.harness_sign_in.error_use_the_command_in_your', { error: error || terminal.error })}</p>}
+    {check && <p role="status">{signInUi.checkWords(check)}</p>}
+    </>}
+    {inTerminal && account && <signInUi.LocalSignInPanel terminal={terminal} harness={account.harness} account={account.name} retry={start} />}
+    {error && !inTerminal && <p role="alert" class="error-text">{error}</p>}
   </Dialog>;
 }
 registerDialog('harness-signin', HarnessSignIn);

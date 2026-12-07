@@ -37,9 +37,11 @@ if [ "$1" = --version ]; then
     exit 0
 fi
 [ "$1" = setup-token ] || exit 3
-printf 'Paste code here if prompted > '
+printf '\033]8;id=fixture;https://claude.example/authorize\007Sign-in\033]8;;\007\nPaste code here if prompted > '
 IFS= read -r code
-printf '\ncode=%s\nYour OAuth token (valid for 1 year):\n\n%s\n\nStore this token securely.\n' "$code" "` + pairedSignInToken + `"
+printf '\nsize='
+stty size
+printf 'code=%s\nYour OAuth token (valid for 1 year):\n\n%s\n\nStore this token securely.\n' "$code" "` + pairedSignInToken + `"
 `
 
 // rawLog keeps every line that the client writes to its log, and passes each to the diagnostics.
@@ -145,6 +147,7 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 	// The page follows the output until the attempt ends.
 	var mu sync.Mutex
 	var shown bytes.Buffer
+	var address string
 	followed := make(chan error, 1)
 	go func() {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -158,6 +161,9 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 		for stream.Receive() {
 			piece := stream.Msg()
 			mu.Lock()
+			if piece.GetAuthorizationUrl() != "" {
+				address = piece.GetAuthorizationUrl()
+			}
 			// The page drops what it already showed, as followOutput of the website does.
 			if start, end := uint64(shown.Len()), piece.GetOffset()+uint64(len(piece.GetData())); end > start {
 				skip := uint64(0)
@@ -177,8 +183,19 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 	}
 	waitFor(t, 30*time.Second, "the program's prompt on the page", func() bool { return strings.Contains(output(), "Paste code here") })
 
+	mu.Lock()
+	gotAddress := address
+	mu.Unlock()
+	if gotAddress != "https://claude.example/authorize" {
+		t.Fatalf("The page received the authorization address %q.", gotAddress)
+	}
 	if _, err := signIns.SendSignInInput(t.Context(), keyed(&webv1.SendSignInInputRequest{
-		AttemptId: attemptID, Sequence: 1, Data: []byte("code-1234\r"),
+		AttemptId: attemptID, Sequence: 1, Cols: 43, Rows: 19,
+	})); err != nil {
+		t.Fatalf("Resizing the sign-in terminal errored: %v", err)
+	}
+	if _, err := signIns.SendSignInInput(t.Context(), keyed(&webv1.SendSignInInputRequest{
+		AttemptId: attemptID, Sequence: 2, Data: []byte("code-1234\r"), AuthorizationCode: true,
 	})); err != nil {
 		t.Fatalf("SendSignInInput failed: %v", err)
 	}
@@ -199,13 +216,13 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 		t.Fatalf("FollowSignInOutput ended with %v, want the end of the attempt.", err)
 	}
 	text := output()
-	for _, want := range []string{"code=code-1234", "[redacted]", "Store this token securely."} {
+	for _, want := range []string{"code=[redacted]", "size=19 43", "Store this token securely."} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("The page's output %q does not hold %q.", text, want)
 		}
 	}
-	if strings.Contains(text, "sk-ant-oat01") {
-		t.Fatal("The page's output holds the token.")
+	if strings.Contains(text, "sk-ant-oat01") || strings.Contains(text, "code-1234") {
+		t.Fatal("The page's output holds a secret.")
 	}
 	if len(signIn.GetMachines()) != 1 || signIn.GetMachines()[0].GetState() == webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT {
 		t.Fatalf("The sign-in shows %v, want a token that serves the machine.", signIn.GetMachines())

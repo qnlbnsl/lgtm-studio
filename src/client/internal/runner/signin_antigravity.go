@@ -483,8 +483,8 @@ func readAntigravitySecrets(home string) []string {
 
 var antigravityLoginURL = regexp.MustCompile(`https://[^[:space:]<>"'\x1b]+`)
 
-// Only the browser authorization link needs to leave the terminal. In
-// particular, unknown diagnostics and input echoes are never recorded.
+// antigravityAuthorizationLink recognizes the Google authorization endpoint and excludes
+// callback parameters that carry credentials.
 func antigravityAuthorizationLink(line []byte) string {
 	for _, candidate := range antigravityLoginURL.FindAll(line, -1) {
 		link, err := url.Parse(string(candidate))
@@ -505,32 +505,47 @@ func antigravityAuthorizationLink(line []byte) string {
 
 func (c *signInConversation) runAntigravity(ctx context.Context, home string) {
 	stream := c.runner.opts.Filter.NewText()
-	c.relay.send(ctx, "Open the Google authorization link in your browser. Paste the returned code here and press Enter.\n")
-	var line []byte
-	cut := false
-	sendLink := func() {
-		if !cut {
-			if link := antigravityAuthorizationLink(line); link != "" {
-				c.relay.send(ctx, stream.Push([]byte(link+"\n"))+stream.Flush())
-				stream = c.runner.opts.Filter.NewText()
+	mask := keeperText{filter: &c.code}
+	var addresses antigravitySignInAddress
+	sent := false
+	pieces := c.startIO(ctx)
+	for {
+		var piece []byte
+		var open bool
+		select {
+		case <-ctx.Done():
+			return
+		case piece, open = <-pieces:
+		}
+		secrets := readAntigravitySecrets(home)
+		c.runner.opts.SignInStore.MaskSignIn(secrets...)
+		c.code.add(stringBytes(secrets))
+		text := stream.Push(piece)
+		if !open {
+			text += stream.Flush()
+		}
+		text = mask.Push([]byte(text))
+		if !open {
+			text += mask.Flush()
+		}
+		var address string
+		if !sent {
+			address = addresses.push(text)
+			if address != "" {
+				// Joining terminal wraps can bring the pieces of a masked value together.
+				addressStream := c.runner.opts.Filter.NewText()
+				if addressStream.Push([]byte(address))+addressStream.Flush() != address ||
+					c.code.mask(address, true) != address || strings.Contains(address, keeperRedacted) {
+					address = ""
+				}
+				sent = address != ""
 			}
 		}
-		line, cut = line[:0], false
-	}
-	for piece := range c.startIO(ctx) {
-		c.runner.opts.SignInStore.MaskSignIn(readAntigravitySecrets(home)...)
-		for _, b := range piece {
-			switch {
-			case b == '\r' || b == '\n':
-				sendLink()
-			case len(line) < signInPieceLimit:
-				line = append(line, b)
-			default:
-				cut = true
-			}
+		c.relay.sendOutput(ctx, text, address)
+		if !open {
+			return
 		}
 	}
-	sendLink()
 }
 
 func (r *Runner) importAntigravitySignIn(ctx context.Context, request *linkv1.BeginSignIn) linkv1.SignInOutcome {

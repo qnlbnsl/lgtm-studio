@@ -237,6 +237,9 @@ message lgtm.link.v1.SignInInput
   1 attempt_id string
   2 sequence uint64
   3 data bytes
+  4 cols uint32
+  5 rows uint32
+  6 authorization_code bool
 message lgtm.link.v1.SignInCode
   1 attempt_id string
   2 verification_url string
@@ -246,6 +249,7 @@ message lgtm.link.v1.SignInOutput
   1 attempt_id string
   2 offset uint64
   3 data bytes
+  4 authorization_url string
 message lgtm.link.v1.SignInFinished
   1 attempt_id string
   2 outcome lgtm.link.v1.SignInOutcome

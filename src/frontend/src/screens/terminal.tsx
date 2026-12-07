@@ -11,6 +11,7 @@ import { TerminalLaunch } from '../terminal-launch';
 import type { Id, Ms, Project, Route, State, Team } from '../types';
 import type { SeededSlices } from '../data';
 import { t } from '../texts';
+import { measureXterm, newXterm } from '../live/terminal';
 import type { Terminal as XTerminal } from '@xterm/xterm';
 import * as srv from '../server/terminals';
 import { captureSession } from '../server/sync';
@@ -768,10 +769,6 @@ export function serverTermPlace(s: State, id: string | null | undefined): srv.Pl
   return null;
 }
 
-let xtermLoad: Promise<typeof import('@xterm/xterm')> | undefined;
-// xterm.js and its style load with the first terminal, so a page without one does not carry them.
-const loadXterm = () => (xtermLoad ??= Promise.all([import('@xterm/xterm'), import('@xterm/xterm/css/xterm.css')]).then(([module]) => module));
-
 /** The screen of one terminal: its xterm.js renderer, the output that arrived before it loaded, and where it reached. */
 interface Screen { xterm?: XTerminal; pending: (string | Uint8Array)[]; offset: bigint; ctrl: boolean; size: { cols: number; rows: number } }
 const screens = new Map<string, Screen>();
@@ -855,14 +852,8 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
   useEffect(() => {
     if (screen.xterm) return;
     let gone = false;
-    void loadXterm().then(({ Terminal }) => {
-      if (gone || screen.xterm) return;
-      const style = getComputedStyle(document.documentElement);
-      const xterm = new Terminal({
-        cols: screen.size.cols, rows: screen.size.rows, fontSize: termFont, fontFamily: style.getPropertyValue('--font-mono').trim() || 'monospace', lineHeight: 1.2,
-        scrollback: 5000, cursorBlink: true, logLevel: 'off', allowProposedApi: false,
-        theme: { background: style.getPropertyValue('--color-term-bg').trim() || '#181818', foreground: style.getPropertyValue('--color-term-text').trim() || '#dddddd' },
-      });
+    void newXterm({ cols: screen.size.cols, rows: screen.size.rows, fontSize: termFont, scrollback: 5000 }).then((xterm) => {
+      if (gone || screen.xterm) { xterm.dispose(); return; }
       // Control and the backtick key belong to the page, and so do pasting and copying a selection.
       xterm.attachCustomKeyEventHandler((e) => !(e.ctrlKey && (e.code === 'Backquote' || (e.key.toLowerCase() === 'v' && !e.altKey) || (e.key.toLowerCase() === 'c' && (e.shiftKey || xterm.hasSelection())))));
       const send = (text: string) => {
@@ -882,14 +873,10 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
     if (!el || !xterm || !active) return undefined;
     if (!xterm.element) xterm.open(el); else if (xterm.element.parentElement !== el) el.appendChild(xterm.element);
     const fit = () => {
-      if (!el.clientWidth || !el.clientHeight) return;
       if (xterm.options.fontSize !== termFont) xterm.options.fontSize = termFont;
-      const cell = xterm.element!.querySelector<HTMLElement>('.xterm-screen');
-      const style = getComputedStyle(el);
-      const width = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 14;
-      const height = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      const cw = (cell?.clientWidth ?? 0) / xterm.cols || termFont * 0.6; const ch = (cell?.clientHeight ?? 0) / xterm.rows || termFont * 1.2;
-      const size = srv.fitSize(Math.floor(width / cw), Math.floor(height / ch));
+      const measured = measureXterm(el, xterm, termFont);
+      if (!measured) return;
+      const size = srv.fitSize(measured.cols, measured.rows);
       if (xterm.cols !== size.cols || xterm.rows !== size.rows) { xterm.resize(size.cols, size.rows); screen.size = size; onSize(); }
       att.current?.resize(size.cols, size.rows);
     };

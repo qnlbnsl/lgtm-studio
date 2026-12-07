@@ -119,11 +119,8 @@ type signInRunner interface {
 	CancelSignIn(*linkv1.CancelSignIn) linkv1.CommandOutcome
 }
 
-// Limits of the sign-in commands, from link revision 4 as amended on 2026-12-02.
-const (
-	signInInputLimit = 4096
-	loginFolderLimit = 8192
-)
+// The sign-in folder limit is from link revision 4 as amended on 2026-12-02.
+const loginFolderLimit = 8192
 
 type runnerKind uint8
 
@@ -272,9 +269,7 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 		}
 		return runnerSignIn, nil
 	case *linkv1.Command_SignInInput:
-		input := action.SignInInput
-		if action == nil || input == nil || !validCommandID(input.GetAttemptId()) || input.GetSequence() == 0 ||
-			input.GetSequence() > 1<<63-1 || len(input.GetData()) == 0 || len(input.GetData()) > signInInputLimit {
+		if action == nil || !validCommandID(action.SignInInput.GetAttemptId()) || !runner.ValidSignInInput(action.SignInInput) {
 			return 0, ErrInvalidCommand
 		}
 		return runnerSignInInput, nil

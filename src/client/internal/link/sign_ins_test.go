@@ -329,3 +329,22 @@ func TestPutSignInCarriesItsSecret(t *testing.T) {
 		}
 	})
 }
+
+func TestSignInAuthorizationAddressIsScreened(t *testing.T) {
+	const address = "https://claude.example/authorize?state=example"
+	filter := NewOutgoingFilter()
+	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInOutput{SignInOutput: &linkv1.SignInOutput{
+		AttemptId: signInLinkAttempt, Data: []byte("Authorization prompt."), AuthorizationUrl: address,
+	}}}
+	screened, err := filter.screenRunnerReport(event)
+	if err != nil || screened.GetSignInOutput().GetAuthorizationUrl() != address {
+		t.Fatalf("The authorization address was lost: %v.", err)
+	}
+	filter.AddSecrets("state=example")
+	if _, err := filter.screenRunnerReport(event); !errors.Is(err, errStaleOutputFilter) {
+		t.Fatalf("An address that contains a registered secret was accepted: %v.", err)
+	}
+	if filter.reportTextSafe(screened.ProtoReflect()) {
+		t.Fatal("The address that contains a secret learned later is safe to replay.")
+	}
+}

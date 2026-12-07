@@ -121,7 +121,7 @@ workspaceTest('post-1 1: a delayed Git message leaves the watched workspace empt
   expect(trace.errors).toEqual([]);
 });
 
-workspaceTest('sample setup signs Antigravity in through its terminal', async ({ page, workspace }) => {
+workspaceTest('sample setup signs Antigravity in through its two steps', async ({ page, workspace }) => {
   await observeWebsite(page, [workspace.web, workspace.server.origin]);
   await page.goto(workspace.web + '/#/home');
   await chooseSample(page);
@@ -136,8 +136,9 @@ workspaceTest('sample setup signs Antigravity in through its terminal', async ({
   const dialog = page.getByRole('dialog', { name: 'Add account · Antigravity CLI', exact: true });
   await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Sample Google account');
   await dialog.getByRole('button', { name: 'Sign in here', exact: true }).click();
-  await expect(dialog.getByRole('log')).toContainText('Authorization code:');
-  await dialog.getByRole('textbox', { name: 'Sign-in terminal keys', exact: true }).press('Enter');
+  await expect(dialog.getByRole('link', { name: 'Open the sign-in page of Google', exact: true })).toBeVisible();
+  await dialog.getByLabel('Code from that page', { exact: true }).fill('sample-google-code');
+  await dialog.getByRole('button', { name: 'Finish sign-in', exact: true }).click();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(harness).toContainText('Signed in');
 });

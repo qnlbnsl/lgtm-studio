@@ -445,15 +445,14 @@ func TestCursorPairedKeyAndTerminal(t *testing.T) {
   );
   await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
   expect((await started).ok(), 'The server must accept the Cursor terminal attempt.').toBe(true);
-  const output = dialog.getByRole('log', { name: 'Sign-in output', ...exact });
-  await expect(output, 'The browser must open the Cursor terminal.').toBeVisible();
+  const terminal = dialog.getByRole('region', { name: 'Sign-in terminal', ...exact });
+  await expect(terminal, 'The browser must open the Cursor terminal.').toBeVisible();
   const address = 'http://127.0.0.1/cursor-fixture-login';
-  await expect(output, 'The guarded Cursor login must relay its browser address.').toContainText(address, { timeout: 15000 });
   await expect(dialog.getByRole('link', { name: address, ...exact }), 'The terminal must render the relayed address as a link.').toHaveAttribute('href', address);
-  const keys = dialog.getByLabel('Sign-in terminal keys', exact);
+  const keys = terminal.locator('.xterm-helper-textarea');
   await expect(keys, 'The Cursor terminal must accept the owner’s input.').toBeEnabled();
   await keys.press('Enter');
-  await expect(dialog.getByText('Signed in', exact), 'The server must record the session produced by the Cursor login.').toBeVisible({ timeout: 15000 });
+  await expect(dialog.getByRole('status'), 'The server must record the session produced by the Cursor login.').toContainText('Signed in.', { timeout: 15000 });
   await dialog.getByRole('button', { name: 'Done', ...exact }).click();
 `, "CURSOR_FIXTURE_KEY="+cursorKey)
 

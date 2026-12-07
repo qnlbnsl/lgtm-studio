@@ -52,11 +52,12 @@ func signInCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 	case *linkv1.Command_SignInInput:
 		input := action.SignInInput
 		if input == nil || !runUUID.MatchString(input.GetAttemptId()) || input.GetSequence() == 0 ||
-			len(input.GetData()) == 0 || len(input.GetData()) > SignInInputLimit {
+			!ValidSignInInput(input.GetData(), input.GetCols(), input.GetRows(), input.GetAuthorizationCode()) {
 			return "", nil, false
 		}
 		return string(CommandSignInInput), &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
 			AttemptId: input.AttemptId, Sequence: input.Sequence, Data: bytes.Clone(input.Data),
+			Cols: input.Cols, Rows: input.Rows, AuthorizationCode: input.AuthorizationCode,
 		}}}, true
 	case *linkv1.Command_CancelSignIn:
 		cancel := action.CancelSignIn
@@ -120,11 +121,22 @@ func signInReportKind(event *linkv1.Event) ReportKind {
 	return ""
 }
 
+// ValidSignInInput checks keys or a viewport change on an attempt's ordered input stream.
+func ValidSignInInput(data []byte, cols, rows uint32, code bool) bool {
+	if len(data) == 0 {
+		return !code && cols >= 10 && cols <= 500 && rows >= 5 && rows <= 300
+	}
+	if len(data) > SignInInputLimit || cols != 0 || rows != 0 {
+		return false
+	}
+	return !code || len(data) > 1 && data[len(data)-1] == '\r' && !bytes.ContainsAny(data[:len(data)-1], "\r\n")
+}
+
 // validSignInOutput accepts a piece of 1 to 16,384 bytes that ends within the first 64 KiB.
 func validSignInOutput(report *linkv1.SignInOutput) bool {
 	size := uint64(len(report.GetData()))
 	return report != nil && runUUID.MatchString(report.GetAttemptId()) && size >= 1 && size <= SignInOutputPieceLimit &&
-		report.GetOffset() <= SignInOutputLimit-size
+		report.GetOffset() <= SignInOutputLimit-size && validReportText(report.GetAuthorizationUrl(), 8192)
 }
 
 // validSignInFinished accepts an outcome from the fixed list.

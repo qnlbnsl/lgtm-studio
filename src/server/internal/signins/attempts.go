@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -74,7 +75,7 @@ var (
 	errInvalidAttempt = errors.New("The attempt identifier is invalid.")
 	errInvalidMethod  = errors.New("The sign-in method is invalid.")
 	errInvalidFolder  = errors.New("The login folder must be an absolute clean path of at most 8,192 bytes.")
-	errInvalidInput   = errors.New("The input must be 1 to 4,096 bytes with a sequence from 1.")
+	errInvalidInput   = errors.New("The sign-in input or terminal size is invalid.")
 	errUnauthorized   = errors.New("Sign in to continue.")
 	errFollowStopping = errors.New("The server is stopping.")
 	errMethodLater    = store.NewDomainError("This harness cannot sign in on a machine with that method.")
@@ -435,7 +436,7 @@ func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtm
 	if !lowerUUID.MatchString(attemptID) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidAttempt)
 	}
-	if msg.GetSequence() == 0 || len(msg.GetData()) == 0 || len(msg.GetData()) > link.SignInInputLimit {
+	if msg.GetSequence() == 0 || !link.ValidSignInInput(msg.GetData(), msg.GetCols(), msg.GetRows(), msg.GetAuthorizationCode()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidInput)
 	}
 	if s.commands == nil || s.registry == nil {
@@ -443,7 +444,8 @@ func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtm
 	}
 	digest := sha256.Sum256(msg.GetData())
 	write := receipt(key, lgtmv1connect.SignInServiceSendSignInInputProcedure, attemptID,
-		strconv.FormatUint(msg.GetSequence(), 10), hex.EncodeToString(digest[:]))
+		strconv.FormatUint(msg.GetSequence(), 10), hex.EncodeToString(digest[:]),
+		strconv.FormatUint(uint64(msg.GetCols()), 10), strconv.FormatUint(uint64(msg.GetRows()), 10), strconv.FormatBool(msg.GetAuthorizationCode()))
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		current, err := readAttempt(ctx, tx, attemptID)
 		if err != nil {
@@ -467,6 +469,7 @@ func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtm
 		}
 		command := &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
 			AttemptId: attemptID, Sequence: msg.GetSequence(), Data: bytes.Clone(msg.GetData()),
+			Cols: msg.GetCols(), Rows: msg.GetRows(), AuthorizationCode: msg.GetAuthorizationCode(),
 		}}}
 		if _, err := s.commands.EnqueueCommand(ctx, tx, a.machineID, command, attemptCommandLifetime); err != nil {
 			return nil, err
@@ -528,7 +531,7 @@ func (s *Service) FollowSignInOutput(ctx context.Context, req *connect.Request[l
 				return connect.NewError(connect.CodeUnauthenticated, errUnauthorized)
 			}
 			for _, p := range pieces {
-				response := &lgtmv1.FollowSignInOutputResponse{Offset: p.offset, Data: p.data}
+				response := &lgtmv1.FollowSignInOutputResponse{Offset: p.offset, Data: p.data, AuthorizationUrl: p.authorizationURL}
 				if err := transport.Send(ctx, func() error { return stream.Send(response) }); err != nil {
 					return followError(ctx, err)
 				}
@@ -614,7 +617,7 @@ func (s *Service) ApplySignInOutput(ctx context.Context, tx *store.Tx, machineID
 	if err != nil {
 		return err
 	}
-	s.outputs.put(a.id, output.GetOffset(), output.GetData())
+	s.outputs.put(a.id, output.GetOffset(), output.GetData(), output.GetAuthorizationUrl())
 	return nil
 }
 
@@ -872,8 +875,9 @@ func (s *Service) attemptsOfMachineRemoved(ctx context.Context, tx *store.Tx, ma
 
 // outputPiece is one masked piece of an attempt's output.
 type outputPiece struct {
-	offset uint64
-	data   []byte
+	offset           uint64
+	data             []byte
+	authorizationURL string
 }
 
 // attemptOutput is the output of one attempt in memory.
@@ -929,19 +933,19 @@ func (o *attemptOutputs) open(id string) {
 
 // put keeps a piece. A piece that repeats a kept piece, or that would pass 64 KiB in all, is
 // dropped.
-func (o *attemptOutputs) put(id string, offset uint64, data []byte) {
+func (o *attemptOutputs) put(id string, offset uint64, data []byte, authorizationURL string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	out := o.get(id)
 	for _, p := range out.pieces {
-		if p.offset == offset && bytes.Equal(p.data, data) {
+		if p.offset == offset && bytes.Equal(p.data, data) && p.authorizationURL == authorizationURL {
 			return
 		}
 	}
 	if out.size+len(data) > link.SignInOutputLimit {
 		return
 	}
-	out.pieces = append(out.pieces, outputPiece{offset: offset, data: bytes.Clone(data)})
+	out.pieces = append(out.pieces, outputPiece{offset: offset, data: bytes.Clone(data), authorizationURL: authorizationURL})
 	out.size += len(data)
 	out.changed()
 }
@@ -988,5 +992,8 @@ func (o *attemptOutputs) scrub(id string, secret []byte) {
 	mask := bytes.Repeat([]byte("*"), len(secret))
 	for i := range out.pieces {
 		out.pieces[i].data = bytes.ReplaceAll(out.pieces[i].data, secret, mask)
+		if strings.Contains(out.pieces[i].authorizationURL, string(secret)) {
+			out.pieces[i].authorizationURL = ""
+		}
 	}
 }
