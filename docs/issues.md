@@ -211,14 +211,14 @@ Added on 2026-12-04: two of the three points are fixed in commit `315ebb1b` on t
 Where: `deploy/install-client.sh`.
 It does not block the move.
 
-## 1653. The macOS installer has not run on a Mac
+## 1653. The macOS installer still needs a reinstall check
 
-Found on 2026-11-26 by the review of item 3 of the plan `go-s3-stack-client`. State: open.
-The macOS branch of the installer ran only on Linux with stand-ins, and its tests use only GNU tools.
+Found on 2026-11-26 by the review of item 3 of the plan `go-s3-stack-client`. State: open, narrowed on 2026-12-06.
+On 2026-12-06, an install from the served line joined a Mac, received approval, and came online as a user LaunchAgent.
 The process type `Background` may slow the harnesses that the client starts, and `Standard` is the likely choice.
-The installer does not wait for the old launch agent to stop before it loads the new one, which needs the behaviour of `launchctl bootout` on a Mac.
-What must hold: the installer passes its checks on a real Mac.
-Where: `deploy/install-client.sh`; `deploy/dev.lgtmstudio.client.plist`; `deploy/test/installer.sh`.
+The installer calls `launchctl bootout` and then loads the new launch agent, with no intervening wait for the old one to stop.
+A reinstall on a real Mac must verify that the old launch agent stops before its replacement starts and check whether `Background` slows the harnesses.
+The installer and launch agent are in `deploy/install-client.sh` and `deploy/dev.lgtmstudio.client.plist`. The installer checks are in `deploy/test/installer.sh`.
 It does not block the move.
 
 ## 1670. The output filter does not know a Claude Code sign-in in the macOS keychain
@@ -604,15 +604,15 @@ What must hold: the test sets its own mask, as `deploy/test/installer.sh` does, 
 Where: `deploy/test/stack-service-sprint10.sh`; `check_install_folder` in `deploy/install-client.sh`.
 It does not block the move.
 
-## 1950. The whole server image check and the served installer on macOS still need a run
+## 1950. The whole server image check still needs a run on the host
 
 Found on 2026-12-05 by the builder of the fix of issue 1661. State: open, narrowed on 2026-12-06.
 On 2026-12-06, one install from the line served by the website on a second Linux machine ended with a joined, approved and online client.
+On the same day, one install from the served line on a Mac also ended with a joined, approved and online client running as a user LaunchAgent.
+Commit `2f9a84be` removed the `--` after the mode in the installer's `chmod` calls so they work on macOS.
 Step 1 of Add a machine can offer the line over plain Hypertext Transfer Protocol (HTTP) on the local network.
 `deploy/test/server-image.sh` builds the server image with the three client programs and the three files of the Actions runner and checks the exact list of added files.
-The whole check still needs a run after the image gained the runner layer.
-What must hold: the whole image check passes on the host, and a Mac installed from the served line joins and comes online as a user LaunchAgent. Issue 1653 holds the macOS installer check.
-Where: `deploy/test/server-image.sh`, `deploy/test/installer-live.sh`, `deploy/server.Dockerfile` and `deploy/install-client.sh`.
+The check passed all eight assertions on the worker's change for issue 2085. The host check on the merged image is still due.
 It does not block the move, because the build from a checkout still installs a client.
 
 ## 1951. A repository's set-up errors when the chosen machine has no keeper for the interactive mode
@@ -1712,13 +1712,16 @@ What must hold: the second machine runs the paired checks and the browser suite 
 Where: `src/linktest/`, the browser suite in `src/frontend/` and the planned tree synchronisation script.
 It does not block the move.
 
-## 2067. The macOS client still needs a signed-in agent check
+## 2067. The macOS agent still needs a check with a locked keychain and a confinement check
 
 Found on 2026-12-06 while reviewing the client's platform checks. State: open, narrowed on 2026-12-06.
 All Go client packages passed on macOS after the system firewall allowed incoming connections for the test programs.
 The merge isolates the Git fixtures from machine configuration, supplies the certificate fixture's own trust pool, and checks whether the two local-network test listeners can receive connections.
-What must hold: an agent starts with a server-issued sign-in while the keychain is locked, and a real run verifies confinement by the Seatbelt sandbox. Issue 1653 holds the installer and user LaunchAgent check. Issue 2068 holds the move to server-only sign-ins.
-Where: `src/client/`, `scripts/go-test-pool.sh` and `deploy/install-client.sh`.
+On 2026-12-06, a real Claude Code agent in Agent Client Protocol mode used a server-held sign-in, completed an approved write, and returned to idle.
+The check did not establish whether the keychain was locked in the graphical session in which the client ran.
+Prove that the turn still succeeds with the keychain locked in that session and that Seatbelt refuses a deliberate attempt to write outside the agent's permitted folders.
+Issue 2068 holds the move to server-only sign-ins. Issues 2088 and 2090 hold interactive mode and the startup keychain searches.
+The client and its checks are in `src/client/` and `scripts/go-test-pool.sh`.
 It does not block the move.
 
 ## 2068. The macOS client must get every sign-in from the server
@@ -1837,32 +1840,88 @@ What must hold: the Codex flow presents its verification address and device code
 Where: `TerminalAttempt` in `src/frontend/src/signins.tsx` and `src/frontend/e2e/sign-ins-codex.spec.ts`.
 It does not block the move.
 
-## 2084. The Linux installer exits with an error when linger is refused
-
-Found on 2026-12-06 during the served install on a second Linux machine. State: open.
-The installer installed and started the user service before trying to enable linger for the current user.
-When `loginctl enable-linger` was refused, the installer warned about startup at login and exited with status 1.
-What must hold: after a direct refusal the installer tries `sudo loginctl enable-linger` for that user. If the retry cannot enable linger, it prints the single command to run and exits successfully when the install otherwise succeeded.
-Where: `enable_linger` and `main` in `deploy/install-client.sh`.
-It does not block the move.
-
-## 2085. The served client version omits the build revision
-
-Found on 2026-12-06 during the served install on a second Linux machine. State: open.
-The installed client reported `0.0.0-image`.
-The image build supplies that default version to the client and disables version-control stamping.
-What must hold: the installed client's reported version identifies the source revision of the binary served by the image.
-Where: `deploy/server.Dockerfile` and `src/client/cmd/lgtm-client/main.go`.
-It does not block the move.
-
 ## 2086. Joining a Linux machine does not prove it is ready to run agents
 
 Found on 2026-12-06 during the served install on a second Linux machine. State: open, for the installation check.
 A Linux client can join, be approved and come online before a harness is installed or the isolation probe succeeds.
 The client reports missing isolation if it finds neither an eligible system bubblewrap nor its pinned copy.
 The website shows the isolation probe in machine details and shows harness installation from the inventory.
+Commit `86b4f92b` fixed the missing-program display. The Harnesses page and machine details identify the missing program, show its sign-in as “Not checked”, and offer no sign-in check for it on that machine. The browser check in `src/frontend/e2e/harness-install-output.spec.ts` covers this with a stale account result in the fixture.
 What must hold: the served-install check records enrollment and agent readiness separately. A machine with those prerequisites missing still joins, and the machine and harness views show the reported limits.
 Where: `Join` and `newIsolation` in `src/client/internal/app/client.go`, `src/client/internal/sandbox/probe.go`, `src/client/internal/harness/scan.go` and `src/frontend/src/screens/service.tsx`.
+It does not block the move.
+
+## 2087. An enrolled client needs one shared address for server failover
+
+Found on 2026-12-06 in the check of two servers on two machines. State: open.
+The client stores one server address when it joins and calls that same address when it reconnects.
+The enrolled client stayed disconnected while the standby served on its separate address and reconnected when the original address answered again.
+The deployment needs one shared address in front of both servers. An enrolled client should reconnect through it after the standby takes over without joining again.
+The client saves the address in `src/client/internal/enroll/join.go` and uses it in `src/client/internal/link/session.go`.
+It does not block the move.
+
+## 2088. Claude Code interactive mode is unavailable on macOS
+
+Found on 2026-12-06 in the first signed-in agent check on a Mac. State: in work since 2026-12-06 under `w21-macnative`, as the owner decided that day.
+The native Claude Code runner advertises interactive mode on Linux only. The server declined the Mac's interactive start before it created an agent.
+A Mac with working Seatbelt isolation should advertise interactive mode once a real Claude Code agent can complete an approved write and finish its turn in that mode.
+The platform gate is in `src/client/internal/runner/interactive.go`. The server checks it in `src/server/internal/agents/run_mode.go`.
+It does not block the move.
+
+## 2089. The macOS client starts only after a graphical login
+
+Found on 2026-12-06 in the first signed-in agent check on a Mac. State: open.
+The installer loads the LaunchAgent in the graphical login domain, which already has to exist at install time.
+The check found the service running in that domain and absent from the ordinary user domain.
+After boot, the LaunchAgent stays unloaded until the user logs in graphically. The check did not reboot the Mac.
+The setup instructions should explain this requirement. A Mac expected to take work before login needs a launch configuration that starts and connects after boot without a graphical session.
+The installer chooses the launch domain in `deploy/install-client.sh`. The service is defined in `deploy/dev.lgtmstudio.client.plist`.
+It does not block the move.
+
+## 2090. Claude Code startup searches the macOS keychain with a server token set
+
+Found on 2026-12-06 in the first signed-in agent check on a Mac. State: open.
+The client supplied the server token and a private harness configuration folder to Claude Code.
+The macOS system log showed keychain searches by `security` and keychain initialization by Claude Code during startup.
+The agent completed its approved write with no sign-in prompt. The earlier locked-keychain error did not recur, and the check could not establish the lock state in the graphical session.
+Identify what invokes `security` and verify that an agent using the server token can complete a turn without a keychain lookup. Issue 2068 holds the broader sign-in change.
+The client sets the token and configuration directory in `src/client/internal/runner/harness_profile.go`.
+It does not block the move.
+
+## 2091. Agent Git can inherit a credential helper
+
+Found on 2026-12-06 while reviewing the Mac agent's startup. State: open.
+Agent Git disables prompts and signing but sets no `credential.helper` override. The separate publish path already sets an empty helper.
+The agent environment should set `credential.helper` to an empty value so Git does not call a configured helper, including the macOS keychain helper.
+The startup trace showed no Git credential-helper call. Issue 2090 holds the keychain searches that were observed.
+The agent environment is set in `src/client/internal/sandbox/plan.go`. The publish path sets its override in `src/client/internal/publish/push.go`.
+It does not block the move.
+
+## 2092. Seatbelt refuses several operations during Claude Code startup
+
+Found on 2026-12-06 in the first signed-in agent check on a Mac. State: open.
+The macOS system log recorded refused reads of `.CFUserTextEncoding` by Claude Code, its adapter, `security`, and Git.
+Seatbelt also refused Claude Code reads of the client adapter directory and outbound access to the system log socket. One refusal named a set-user-ID or set-group-ID execution but did not name the executable.
+The approved write still succeeded, and the client log did not attribute any of these refusals to the run.
+Identify which startup operations the agent needs and verify that those operations work within Seatbelt's confinement.
+The macOS sandbox policy is in `src/client/internal/sandbox/seatbelt_darwin.go`.
+It does not block the move.
+
+## 2093. The macOS firewall can interrupt a new server or test listener
+
+Found on 2026-12-06 in the macOS checks. State: open.
+With the macOS application firewall enabled, it asks once for each new listening program whether to allow incoming connections. This applies to a server or a test program that listens on a Mac.
+The macOS client test suite passed after incoming connections were allowed. In the two-server check, the Mac answered through a loopback tunnel, but a direct request timed out and the check did not establish the cause.
+The server setup and test instructions for macOS should explain the prompt and how to check that the listener can receive connections.
+The client test pool runs through `scripts/go-test-pool.sh`. The server opens its listeners in `src/server/internal/app/start.go`.
+It does not block the move.
+
+## 2094. The browser check for following new items in a real lead column can fail under load
+
+Found on 2026-12-06 in a full parallel browser run. State: open.
+The test “thread unit 3 follows new items in a real lead column and offers Latest when away” failed once in the full run and passed when run alone.
+The test should pass in the full parallel run.
+The test is in `src/frontend/e2e/thread-one-component.spec.ts`.
 It does not block the move.
 
 ## Waits for the owner
@@ -1873,8 +1932,12 @@ Found on 2026-11-26 by the review of the server program (finding post-f 4). Stat
 After a silent loss of the instance lock, the old instance answers until the next probe fails, which is at most six seconds.
 During a graceful stop nothing probes the lock while the drain runs, for up to five seconds.
 The other findings of that review are closed.
-What must hold: the owner decides whether the two windows matter.
-Where: `src/server/internal/app/start.go`.
+On 2026-12-06, a Mac server kept answering briefly after PostgreSQL ended its lock session while a Linux server waited for the lock.
+The last successful readiness response came about 48 milliseconds after the recorded upper bound on session termination. The termination request and the first connection reset were about 172 milliseconds apart. Both estimates compare clocks on different machines.
+The probes saw no moment when both servers answered successfully. The rapid probes ran about every 25 milliseconds, so a shorter overlap could have escaped detection.
+The check covered a graceful handoff. It did not measure the window for a lock lost during the drain.
+The recommendation is to close this issue based on the short window observed and the absence of overlap in the probes. It still waits for the owner's decision.
+The server monitors the lock and closes its listeners in `src/server/internal/app/start.go`.
 It does not block the move.
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
