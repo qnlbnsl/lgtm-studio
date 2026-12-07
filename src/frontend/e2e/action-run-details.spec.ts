@@ -11,6 +11,7 @@ import { sampleActionFiles, sampleCheckPath } from '../../mock-server/src/workfl
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { project, registerHandoverWorkspace, repositoryRoot, untilAborted } from './support/final-gaps-pages';
 import { controlledWatch, serveWebsite, test as base } from './support/repository-server';
+import { startSetup } from './support/welcome';
 
 const repositoryId = project.repositoryId;
 const actionsPath = repositoryRoot + '/actions';
@@ -151,13 +152,14 @@ test.describe('First-run setup', () => {
   test.use({ firstRun: true });
   test('Harnesses explains why Continue stays on the step', async ({ page, rig }) => {
     await rig.open('/setup');
+    await startSetup(page);
     const statement = page.getByText('No harness is signed in.', { exact: true });
     await expect(statement).toHaveCount(0);
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(statement).toHaveAttribute('role', 'alert');
-    await expect(page.getByRole('heading', { name: 'Harnesses', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Choose your agents', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Skip for now' }).click();
-    await expect(page.getByRole('heading', { name: 'Add a repository' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Add repositories' })).toBeVisible();
     await expect(statement).toHaveCount(0);
   });
 });

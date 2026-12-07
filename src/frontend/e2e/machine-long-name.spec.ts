@@ -3,6 +3,7 @@ import { ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients'
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Locator } from '@playwright/test';
 import { controlledWatch, observeWebsite, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 // Issue 1713: a machine name of 53 characters made the Machines table as wide as the name, and the detail below the
 // row took the same width, so the watched folders ran past the right edge of a phone.
@@ -33,6 +34,7 @@ test('a long machine name stays inside the screen, and the detail stays readable
     try {
       const trace = await observeWebsite(page, [web.origin, server.origin]);
       await page.goto(web.origin + '/#/home');
+      await passWelcome(page);
       await page.getByLabel('Server address', exact).fill(server.origin);
       await page.getByRole('button', { name: 'Connect', ...exact }).click();
       await page.getByLabel('Password', exact).fill('browser fixture input');

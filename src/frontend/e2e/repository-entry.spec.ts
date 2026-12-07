@@ -9,6 +9,7 @@ import {
   controlledWatch, observeWebsite, procedure, serveRepositoryDiscovery, serveRepositorySession,
   serveWebsite, sessionRegistry, startStandaloneMock, test,
 } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 const exact = { exact: true };
 const inspectPath = '/' + ProjectService.typeName + '/' + ProjectService.method.inspectFolder.name;
@@ -80,6 +81,7 @@ const fact = (form: Locator, label: string) => form.getByText(label, exact).loca
 
 async function signIn(page: Page, origin?: string) {
   if (origin) {
+    await passWelcome(page);
     await page.getByLabel('Server address', exact).fill(origin);
     await page.getByRole('button', { name: 'Connect', ...exact }).click();
   } else {

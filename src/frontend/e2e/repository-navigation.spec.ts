@@ -7,6 +7,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import {
   controlledWatch, observeRepositoryWatch, procedure, serveRepositorySession, serveWebsite, sessionRegistry, test,
 } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
@@ -114,6 +115,7 @@ async function observe(page: Page, rig: Rig) {
 }
 
 async function connect(page: Page, rig: Rig) {
+  await passWelcome(page);
   await page.getByLabel('Server address', exact).fill(rig.server.origin);
   await page.getByRole('button', { name: 'Connect', ...exact }).click();
   await expect(page.getByText('Sign in to the server', exact)).toBeVisible();

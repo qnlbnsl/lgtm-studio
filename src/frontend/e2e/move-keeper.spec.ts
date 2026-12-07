@@ -8,6 +8,7 @@ import { SignInService } from '@lgtm/api/signins';
 import { expect, type Page } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
+import { startSetup } from './support/welcome';
 
 const exact = { exact: true };
 const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, agentLimit: 4, harnessesScanned: true,
@@ -120,6 +121,7 @@ test('a repository agent start failure without an account refusal shows its reas
 test('first-run Harnesses approves the waiting machine in place', async ({ page, website }) => {
   const rig = await open(page, website, '/setup', true);
   try {
+    await startSetup(page);
     const waiting = page.getByRole('region', { name: 'Waiting for approval', ...exact });
     await expect(waiting.getByText('build-box', exact)).toBeVisible();
     await expect(page.getByText('No harness detected', exact)).toHaveCount(0);
@@ -128,7 +130,7 @@ test('first-run Harnesses approves the waiting machine in place', async ({ page,
     await name.press('Enter');
     await expect.poll(() => rig.approvals.map(({ id, name }) => ({ id, name }))).toEqual([{ id: pending.id, name: machine.name }]);
     await expect(waiting).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Harnesses', ...exact })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
     await expect(page.getByText('Claude Code', exact)).toBeVisible();
   } finally {
     await rig.close();

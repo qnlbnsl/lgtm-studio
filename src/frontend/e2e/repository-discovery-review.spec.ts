@@ -6,6 +6,7 @@ import {
   observeWebsite, procedure, serveRepositoryDiscovery, serveWebsite, test,
 } from './support/repository-server';
 import { serveRepositoryRemount } from './support/repository-remount';
+import { passWelcome } from './support/welcome';
 
 const workerId = 'review-worker';
 const watchedVersion = '1.2.3';
@@ -59,6 +60,7 @@ async function leaveServer(page: Page) {
 
 async function beginSwitch(page: Page, server: Awaited<ReturnType<typeof serveRepositoryDiscovery>>) {
   await leaveServer(page);
+  await passWelcome(page);
   await page.getByLabel('Server address', { exact: true }).fill(server.origin);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await server.discoveryRequested;
