@@ -19,46 +19,51 @@ func (s *claudeSignInAddress) push(text string) string {
 	if s.found {
 		return ""
 	}
+	address := takeSignInHyperlink(&s.pending, text, func(address string) bool {
+		parsed, err := url.Parse(address)
+		return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil
+	})
+	s.found = address != ""
+	return address
+}
+
+// takeSignInHyperlink reads an Operating System Command 8 target across terminal reads.
+func takeSignInHyperlink(pending *string, text string, accept func(string) bool) string {
 	const start = "\x1b]8;"
-	s.pending += text
+	buffer := *pending + text
+	*pending = ""
 	for {
-		i := strings.Index(s.pending, start)
+		i := strings.Index(buffer, start)
 		if i < 0 {
-			for n := min(len(start)-1, len(s.pending)); n > 0; n-- {
-				if strings.HasSuffix(s.pending, start[:n]) {
-					s.pending = strings.Clone(s.pending[len(s.pending)-n:])
-					return ""
+			for n := min(len(start)-1, len(buffer)); n > 0; n-- {
+				if strings.HasSuffix(buffer, start[:n]) {
+					*pending = start[:n]
+					break
 				}
 			}
-			s.pending = ""
 			return ""
 		}
-		s.pending = s.pending[i+len(start):]
-		end := strings.IndexAny(s.pending, "\a\x1b")
-		if end < 0 || end == len(s.pending)-1 && s.pending[end] == '\x1b' {
-			if len(s.pending) <= signInAddressLimit+256 {
-				s.pending = start + s.pending
-			} else {
-				s.pending = ""
+		buffer = buffer[i+len(start):]
+		end := strings.IndexAny(buffer, "\a\x1b")
+		if end < 0 || end == len(buffer)-1 && buffer[end] == '\x1b' {
+			if len(buffer) <= signInAddressLimit+256 {
+				*pending = start + buffer
 			}
 			return ""
 		}
-		value := s.pending[:end]
+		value := buffer[:end]
 		switch {
-		case s.pending[end] == '\a':
-			s.pending = s.pending[end+1:]
-		case s.pending[end+1] == '\\':
-			s.pending = s.pending[end+2:]
+		case buffer[end] == '\a':
+			buffer = buffer[end+1:]
+		case buffer[end+1] == '\\':
+			buffer = buffer[end+2:]
 		default:
-			s.pending = s.pending[end:]
+			buffer = buffer[end:]
 			continue
 		}
 		_, address, ok := strings.Cut(value, ";")
-		if ok && len(address) <= signInAddressLimit {
-			if parsed, err := url.Parse(address); err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil {
-				s.pending, s.found = "", true
-				return address
-			}
+		if ok && len(address) <= signInAddressLimit && accept(address) {
+			return address
 		}
 	}
 }

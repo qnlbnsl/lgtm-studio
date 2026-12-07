@@ -168,13 +168,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 // their sequence. An input whose sequence was taken already is done again; one after a gap waits
 // for the gap.
 func (r *Runner) SignInInput(request *linkv1.SignInInput) linkv1.CommandOutcome {
-	cols, rows := request.GetCols(), request.GetRows()
-	data := request.GetData()
-	if request.GetSequence() == 0 || (len(data) == 0 && (cols < 10 || cols > 500 || rows < 5 || rows > 300 || request.GetAuthorizationCode())) ||
-		(len(data) > 0 && (len(data) > signInInputLimit || cols != 0 || rows != 0)) {
-		return actionFailed
-	}
-	if request.GetAuthorizationCode() && (len(data) < 2 || data[len(data)-1] != '\r' || bytes.ContainsAny(data[:len(data)-1], "\r\n")) {
+	if !ValidSignInInput(request) {
 		return actionFailed
 	}
 	attempt := r.signInAttempts.find(request.GetAttemptId())
@@ -182,6 +176,23 @@ func (r *Runner) SignInInput(request *linkv1.SignInInput) linkv1.CommandOutcome 
 		return actionFailed
 	}
 	return actionDone
+}
+
+// ValidSignInInput checks the ordered input shape at both the client link and the runner.
+func ValidSignInInput(request *linkv1.SignInInput) bool {
+	if sequence := request.GetSequence(); sequence == 0 || sequence > 1<<63-1 {
+		return false
+	}
+	cols, rows := request.GetCols(), request.GetRows()
+	data := request.GetData()
+	if len(data) == 0 {
+		return !request.GetAuthorizationCode() && cols >= 10 && cols <= 500 && rows >= 5 && rows <= 300
+	}
+	if len(data) > signInInputLimit || cols != 0 || rows != 0 {
+		return false
+	}
+	return !request.GetAuthorizationCode() ||
+		len(data) > 1 && data[len(data)-1] == '\r' && !bytes.ContainsAny(data[:len(data)-1], "\r\n")
 }
 
 // CancelSignIn ends a running attempt, which then reports itself cancelled. An attempt that does not
