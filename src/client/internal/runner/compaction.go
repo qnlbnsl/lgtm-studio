@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"sync"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -143,4 +144,79 @@ func (r *Runner) admitCompact(request *linkv1.Compact, canStart func() bool) (ac
 	return r.admitTurn(request.GetAgentId(), request.GetStartId(), request.GetTurn(), func(session *acpSession) string {
 		return harnessCompactionCommand(session.harness)
 	}, canStart)
+}
+
+const nativeCompactCommand = "/compact"
+
+func (r *Runner) admitNativeCompact(l *lead, request *linkv1.Compact, canStart func() bool) (action, error) {
+	if !validCompact(request) {
+		return nil, errRunnerCommand
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closing {
+		return nil, errRunnerStopping
+	}
+	s, number := l.native, request.GetTurn()
+	if l.agent != request.GetAgentId() || s == nil || l.preparing || l.endReason != 0 ||
+		l.interrupted || s.closing || s.turn != nil || number <= l.latest {
+		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) { return refusedAction(ctx, canStart) }), nil
+	}
+	turn := &nativeTurn{t: newRunnerTurn(number), compact: true}
+	l.turn, l.latest, s.turn = turn.t, number, turn
+	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
+		wait, cancel := context.WithTimeout(ctx, nativeGoalLimit)
+		defer cancel()
+		err := s.typePrompt(wait, nativeCompactCommand, turn, canStart)
+		turn.endHold()
+		if err != nil {
+			r.mu.Lock()
+			if s.turn == turn {
+				s.turn = nil
+			}
+			if s.queued == turn {
+				s.queued = nil
+			}
+			turn.t.finished = true
+			r.mu.Unlock()
+			return refusedAction(ctx, canStart)
+		}
+		return actionDone, nil
+	}), nil
+}
+
+// takeNativeCompact binds a manual boundary or a command failure to the keeper's
+// own Return. Manual compaction entered in the terminal has no such turn.
+func (s *nativeSession) takeNativeCompact(at time.Time) *nativeTurn {
+	s.awaitReturn(nativeCompactCommand)
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	turn := s.turn
+	if turn == nil || !turn.compact || !turn.returned || turn.cancelled ||
+		!at.IsZero() && at.Before(turn.compactAt) {
+		return nil
+	}
+	s.endTurnLocked(false)
+	return turn
+}
+
+// expireNativeCompact closes a submitted command whose transcript supplied no result.
+// A later hook can force closure when it needs the following turn to settle first.
+// Its caller holds transcriptMu.
+func (s *nativeSession) expireNativeCompact(force bool) {
+	s.r.mu.Lock()
+	turn := s.turn
+	if turn == nil || !turn.compact || !turn.submitted || turn.cancelled || !force && time.Since(turn.compactAt) < nativeGoalLimit {
+		s.r.mu.Unlock()
+		return
+	}
+	s.endTurnLocked(false)
+	s.r.mu.Unlock()
+	s.finishNativeCompact(turn, linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTION_FAILED)
+}
+
+func (s *nativeSession) finishNativeCompact(turn *nativeTurn, note linkv1.OutputNoteKind) {
+	s.transcriptNote(turn, note)
+	s.finishTurn(turn, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	s.flushQueue()
 }

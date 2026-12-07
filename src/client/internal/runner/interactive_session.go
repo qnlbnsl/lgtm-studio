@@ -19,9 +19,6 @@ import (
 
 // The waits of a native session.
 const (
-	// nativeSubmitPause is the pause between a prompt's text and the carriage return that submits
-	// it. The preflight typed the text, waited half a second, and then pressed the return.
-	nativeSubmitPause = 500 * time.Millisecond
 	// nativeHookPoll is how often the keeper reads the program's screen, and how often a waiting
 	// message checks that its turn still runs.
 	nativeHookPoll = 100 * time.Millisecond
@@ -128,6 +125,9 @@ type nativeTurn struct {
 	typing        bool
 	cancelDone    chan struct{}
 	cancelSawWork bool
+	// A local compaction has no prompt or Stop hook. Its transcript supplies the result.
+	compact   bool
+	compactAt time.Time
 	// displaced says that a turn that the owner typed ran before this prompt of the keeper reached
 	// the program, so the server no longer expects its turn. began says that the keeper reported
 	// that the prompt begins its turn.
@@ -277,13 +277,21 @@ func (s *nativeSession) endedLocked(id string) {
 func (s *nativeSession) stopNamesTurn(id string) bool {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
+	t := s.turn
+	if t != nil && t.compact {
+		// Compact has no Stop. The first owner prompt can already be running
+		// while the transcript still owes the result of the local command.
+		if len(s.pending) == 0 {
+			return false
+		}
+		t = s.pending[0]
+	}
 	if id == "" {
 		return true
 	}
 	if slices.Contains(s.endedIDs, id) {
 		return false
 	}
-	t := s.turn
 	if t == nil || !t.submitted {
 		return true
 	}
@@ -780,7 +788,10 @@ func (s *nativeSession) ownerPromptLocked(text, id string, revision uint64) *nat
 	owner := &nativeTurn{t: newRunnerTurn(0), text: text, submitted: true,
 		submitRevision: revision, transcript: nativeTranscriptTurn{terminalID: newOutputItem()}}
 	if s.turn != nil && s.turn.submitted {
-		owner.fromQueue = true
+		owner.fromQueue = !s.turn.compact || len(s.pending) != 0
+		if !owner.fromQueue {
+			owner.promptID = id
+		}
 		s.pending = append(s.pending, owner)
 		return nil
 	}
@@ -940,7 +951,7 @@ func (s *nativeSession) typeExit(ctx context.Context, proceed func() bool) error
 	var discarded time.Time
 	allowed := func() bool { return proceed == nil || proceed() }
 	before := func() error {
-		timer := time.NewTimer(nativeSubmitPause)
+		timer := time.NewTimer(terminal.SubmitPause)
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
@@ -1003,6 +1014,8 @@ func (r *Runner) admitNative(cmd *linkv1.Command, l *lead, canStart func() bool)
 	switch action := cmd.GetAction().(type) {
 	case *linkv1.Command_Prompt:
 		return r.admitNativePrompt(l, action.Prompt, canStart)
+	case *linkv1.Command_Compact:
+		return r.admitNativeCompact(l, action.Compact, canStart)
 	case *linkv1.Command_CancelTurn:
 		return r.admitNativeCancel(l, action.CancelTurn, canStart), nil
 	case *linkv1.Command_Steer:

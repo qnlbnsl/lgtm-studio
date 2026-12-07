@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -353,7 +354,7 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		return true
 	}
 	submit := func() error {
-		timer := time.NewTimer(nativeSubmitPause)
+		timer := time.NewTimer(terminal.SubmitPause)
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
@@ -378,15 +379,25 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 			}
 			s.screenState.typed = nativeEditorPrompt{turn: turn, revision: revision}
 			turn.submitRevision, turn.returning = revision, make(chan struct{})
+			if turn.compact {
+				turn.compactAt = time.Now().Truncate(time.Millisecond)
+			}
 		}
 		return nil
 	}
 	prompt := newNativePrompt(text)
+	command := turn != nil && turn.compact
+	if command {
+		prompt = nativePrompt{text: text}
+	}
 	data := func(int) []byte {
 		if turn != nil {
 			s.r.mu.Lock()
 			turn.prompt = prompt
 			s.r.mu.Unlock()
+		}
+		if command {
+			return nativeCommand(text)
 		}
 		return prompt.input()
 	}
@@ -402,6 +413,9 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 			return
 		}
 		turn.returned = err == nil
+		if turn.compact && turn.returned {
+			turn.submitted = true
+		}
 		close(turn.returning)
 		turn.returning = nil
 	}

@@ -21,6 +21,7 @@ func TestClaudeRulesOnRecordedScreens(t *testing.T) {
 		dialog     string
 	}{
 		{name: "idle", state: Idle, input: Empty},
+		{name: "startup-hint", state: Idle, input: Empty},
 		{name: "error", state: Idle, input: Empty},
 		{name: "question", state: Waiting, dialog: "Which fixture option should be selected?"},
 		{name: "draft", state: Idle, input: Occupied},
@@ -61,6 +62,20 @@ func TestClaudeRulesOnRecordedScreens(t *testing.T) {
 	s.Feed([]byte("Select model\r\n❯\u00a0\r\n"))
 	if got := rules.Read(s); got != (Observation{}) {
 		t.Fatalf("ordinary output gives %+v", got)
+	}
+}
+
+func TestClaudeDraftAtStartOfEditor(t *testing.T) {
+	for _, draft := range []string{
+		"\x1b[7mC\x1b[27mheck the result",
+		"\x1b[7mC\x1b[27m\x1b[38;5;2mheck the result\x1b[39m",
+		"\x1b[7mC\x1b[27m\x1b[2mheck\x1b[22m the result",
+	} {
+		s := New(80, 12)
+		s.Feed([]byte("────────\r\n❯\u00a0" + draft + "\r\n────────\r\n? for shortcuts\x1b[2;3H"))
+		if got := ForHarness("claude").Read(s); got.State != Idle || got.Input != Occupied {
+			t.Errorf("draft %q gave %+v", draft, got)
+		}
 	}
 }
 

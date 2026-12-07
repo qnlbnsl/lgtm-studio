@@ -41,6 +41,8 @@ type nativeTranscript struct {
 	shellID    string
 	shellText  string
 	shellReady bool
+	// An interrupted local command writes a result without a command name.
+	compactCommand bool
 }
 
 type nativeTranscriptEnd struct {
@@ -124,6 +126,7 @@ func (s *nativeSession) readTranscriptHook(line []byte, signal nativeSignal) {
 		t.tail, t.session = tail, signal.session
 		t.context = contextReading{}
 		t.heldSince, t.lateAnswer = time.Time{}, ""
+		t.compactCommand = false
 		t.clearShell()
 	}
 	if t.sessions[signal.session] {
@@ -136,6 +139,9 @@ func (s *nativeSession) readTranscriptHook(line []byte, signal nativeSignal) {
 	if signal.kind == nativeSignalPrompt {
 		t.nextPrompt = signal.prompt
 		t.clearShell()
+		if turn := s.currentTranscriptTurn(); turn != nil && turn.compact {
+			s.drainTranscript(turn)
+		}
 	}
 	if signal.kind == nativeSignalPrompt || signal.kind == nativeSignalEnding {
 		s.flushTranscriptEnd(true)
@@ -203,6 +209,7 @@ func (s *nativeSession) pollTranscript() {
 		return
 	}
 	s.drainTranscript(s.currentTranscriptTurn())
+	s.expireNativeCompact(false)
 	s.readTranscriptStatus()
 	s.flushTranscriptEnd(false)
 }
@@ -260,9 +267,28 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 		}
 		s.transcriptProgress(turn, model, "", record.Mode, false)
 		if record.Kind == "system" && record.Subtype == "compact_boundary" {
-			s.transcriptNote(turn, linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED)
+			const compacted = linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED
+			if record.CompactMetadata.Trigger == "manual" {
+				t.compactCommand = false
+				if compact := s.takeNativeCompact(record.At); compact != nil {
+					s.finishNativeCompact(compact, compacted)
+					turn = s.currentTranscriptTurn()
+				} else {
+					s.transcriptNote(nil, compacted)
+				}
+			} else if turn != nil && turn.compact {
+				s.transcriptNote(nil, compacted)
+			} else {
+				s.transcriptNote(turn, compacted)
+			}
 		}
-		if turn != nil {
+		if t.compactFailed(record, blocks) {
+			if failed := s.takeNativeCompact(record.At); failed != nil {
+				s.finishNativeCompact(failed, linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTION_FAILED)
+				turn = s.currentTranscriptTurn()
+			}
+		}
+		if turn != nil && !turn.compact {
 			s.transcriptContent(turn, record, blocks)
 			if record.Kind == "user" && !record.Meta && !record.Summary {
 				switch nativeContentText(blocks) {
@@ -288,6 +314,33 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 		}
 	}
 	return held
+}
+
+// compactFailed recognizes the result of a local Compact. The pinned program
+// omits commandRun on an interruption, so its generic result needs the input row.
+func (t *nativeTranscript) compactFailed(record nativeTranscriptRecord, blocks []nativeContent) bool {
+	if record.Kind == "user" {
+		if text := nativeContentText(blocks); strings.HasPrefix(text, "<command-name>") {
+			t.compactCommand = strings.HasPrefix(text, "<command-name>"+nativeCompactCommand+"</command-name>")
+		}
+	}
+	if record.Kind != "system" || record.Subtype != "local_command" {
+		return false
+	}
+	compact := t.compactCommand
+	t.compactCommand = false
+	if command := record.CommandRun.Command; command != "" {
+		return command == "compact"
+	}
+	var content string
+	_ = json.Unmarshal(record.Content, &content)
+	switch content {
+	case "<local-command-stdout>Compaction canceled.</local-command-stdout>":
+		return true
+	case "<local-command-stdout>Interrupted</local-command-stdout>":
+		return compact
+	}
+	return false
 }
 
 // The program writes a local input record and a local output record before starting the model.
@@ -409,6 +462,19 @@ func (s *nativeSession) flushTranscriptEnd(force bool) {
 		return
 	}
 	end, turn := t.end, s.currentTranscriptTurn()
+	if turn != nil && turn.compact {
+		// The Stop belongs to the prompt behind Compact. Keep it until that
+		// prompt can open. A new turn boundary needs the saved Stop applied now.
+		if !force {
+			return
+		}
+		s.drainTranscript(turn)
+		s.expireNativeCompact(true)
+		turn = s.currentTranscriptTurn()
+		if turn != nil && turn.compact {
+			return
+		}
+	}
 	if turn != nil && s.drainTranscript(turn) && !force {
 		return
 	}

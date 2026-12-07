@@ -10,6 +10,62 @@ import (
 	"github.com/creack/pty"
 )
 
+func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
+	master, program, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer program.Close()
+	raw := exec.Command("stty", "raw", "-echo")
+	raw.Stdin = program
+	if err := raw.Run(); err != nil {
+		t.Fatal(err)
+	}
+	k := &keeper{agent: reviewAgentTerminal(), master: master}
+
+	data := make([]byte, 64)
+	for _, test := range []struct{ name, keys string }{
+		{"plain text", "Check the result\r"},
+		{"after Backspace", "Check the resultt\x7f\r"},
+		{"after a cursor move", "Check the result\x1b[D\r"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			start := time.Now()
+			done := make(chan struct{})
+			go func() {
+				k.input([]byte(test.keys))
+				close(done)
+			}()
+			defer func() { <-done }()
+			_ = program.SetReadDeadline(time.Now().Add(3 * time.Second))
+			var got string
+			for got != test.keys {
+				n, err := program.Read(data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got += string(data[:n])
+				if strings.Contains(got, "\r") && time.Since(start) < 400*time.Millisecond {
+					t.Fatalf("Return arrived with the paste: %q.", got)
+				}
+				if !strings.HasPrefix(test.keys, got) {
+					t.Fatalf("The program read unexpected input %q.", got)
+				}
+			}
+		})
+	}
+
+	start := time.Now()
+	k.input([]byte("\r"))
+	if n, err := program.Read(data); err != nil || string(data[:n]) != "\r" {
+		t.Fatalf("The program read %q for a single Return: %v.", data[:n], err)
+	}
+	if time.Since(start) >= 400*time.Millisecond {
+		t.Fatal("A single Return waited for the paste pause.")
+	}
+}
+
 // TestAgentTerminalRefusesKeys checks the gate of rule 4 of the interactive parity design: while
 // the keeper waits to close the program, a page's keys do not reach it, the keeper's own keys do,
 // and the page's keys reach it again once the gate opens.

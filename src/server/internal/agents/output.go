@@ -71,14 +71,15 @@ func (s *Service) ApplyThreadOutput(ctx context.Context, tx *store.Tx, machineID
 	}
 	toolPiece := report.GetToolOutput()
 	agentID, startID, runID, turn := report.GetAgentId(), report.GetStartId(), report.GetRunId(), int64(report.GetTurn())
-	if report.TerminalTurnId != nil || turn == 0 && report.GetNote().GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED {
+	standalone := turn == 0 && report.TerminalTurnId == nil && report.GetNote().GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED
+	if report.TerminalTurnId != nil {
 		var err error
 		turn, err = terminalThreadTurn(ctx, tx, machineID, agentID, startID, runID, report.TerminalTurnId)
 		if err != nil || turn == 0 {
 			return err
 		}
 	}
-	if turn == 0 {
+	if turn == 0 && !standalone {
 		return nil
 	}
 	var lastNumber int64
@@ -87,8 +88,8 @@ func (s *Service) ApplyThreadOutput(ctx context.Context, tx *store.Tx, machineID
 SELECT a.last_item_number, a.last_output_at
 FROM agents AS a
 WHERE a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND a.run_id = $4
-    AND EXISTS (SELECT FROM thread_items WHERE agent_id = a.id AND user_turn = $5)
-FOR UPDATE OF a`, agentID, machineID, startID, runID, turn).Scan(&lastNumber, &lastOutputAt)
+    AND (($5 = 0 AND a.start_mode = $6) OR EXISTS (SELECT FROM thread_items WHERE agent_id = a.id AND user_turn = $5))
+FOR UPDATE OF a`, agentID, machineID, startID, runID, turn, modeInteractive).Scan(&lastNumber, &lastOutputAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -119,6 +120,9 @@ WHERE b.agent_id = $1 AND b.item_id = $2`, agentID, report.GetItemId()).Scan(
 			return err
 		}
 		item.number = lastNumber
+		if standalone {
+			turn = item.number
+		}
 		err = tx.QueryRow(ctx, `
 INSERT INTO thread_output_items (agent_id, item_id, start_id, run_id, turn, kind, item_number, began_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp())
@@ -128,6 +132,9 @@ RETURNING began_at`, agentID, report.GetItemId(), startID, runID, turn, kind, it
 		}
 	case err != nil:
 		return err
+	case standalone:
+		// A standalone note has a stable item identifier and no revisions.
+		return nil
 	case boundStart != startID || boundRun != runID || boundTurn != turn || boundKind != kind:
 		return nil
 	}
@@ -423,12 +430,11 @@ ON CONFLICT (agent_id, item) DO UPDATE SET dispatched = true, sends = greatest(a
 	return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agent)
 }
 
-// terminalThreadTurn resolves a terminal prompt to its server turn number. An idle compaction
-// belongs to the last turn in the conversation.
+// terminalThreadTurn resolves a terminal prompt to its server turn number.
 func terminalThreadTurn(ctx context.Context, tx *store.Tx, machine, agent, start, run string, terminal *string) (int64, error) {
 	var turn int64
 	err := tx.QueryRow(ctx, `
-SELECT CASE WHEN $6::text IS NULL THEN a.last_turn ELSE coalesce(i.number, 0) END
+SELECT coalesce(i.number, 0)
 FROM agents a
 LEFT JOIN thread_items i ON i.agent_id = a.id AND i.start_id = a.start_id AND i.terminal_turn_id = $6
 WHERE a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND a.run_id = $4 AND a.start_mode = $5`,
