@@ -195,6 +195,10 @@ export async function setMainBranch(scope: SessionScope, repositoryId: string, m
 /** What the owner chose for the set-up of a tracked repository. */
 export interface RepositorySetUp {
   repositoryId: string; clientId: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel;
+  /** The new folder's name, when it is not the repository's own name. */
+  name?: string;
+  /** The folder that holds the new folder, when it is not the machine's repository folder. */
+  parentFolder?: string;
 }
 
 /** Clones a tracked repository on a machine, and the server starts its repository agent there. */

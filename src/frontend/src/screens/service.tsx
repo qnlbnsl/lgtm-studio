@@ -1336,6 +1336,8 @@ export function cloneFailure(reason: CloneFailureReason, name: string, machine: 
     case CloneFailureReason.NOT_TAKEN: return tx('repositories.tracking.clone_not_taken', { machine });
     case CloneFailureReason.MACHINE_REMOVED: return tx('repositories.tracking.clone_machine_removed');
     case CloneFailureReason.AGENT_REFUSED: return tx('repositories.tracking.clone_agent_refused', { machine });
+    case CloneFailureReason.PARENT_MISSING: return tx('repositories.tracking.clone_parent_missing', { machine });
+    case CloneFailureReason.PARENT_NOT_WRITABLE: return tx('repositories.tracking.clone_parent_not_writable', { machine });
     default: return tx('repositories.tracking.clone_unspecified', { machine });
   }
 }

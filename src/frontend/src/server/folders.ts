@@ -1,5 +1,5 @@
 import { Code, ConnectError, type CallOptions, type Client } from '@connectrpc/connect';
-import type { AddRepositoryResponse, InspectFolderResponse, ProjectService } from '@lgtm/api/projects';
+import { FolderScanRefusal, type AddRepositoryResponse, type InspectFolderResponse, type ListFoldersResponse, type ProjectService, type ScanFoldersResponse } from '@lgtm/api/projects';
 import type { DialogState, Machine } from '../types';
 import { t } from '../texts';
 
@@ -99,4 +99,26 @@ export function addRepository(intent: FolderIntent, attempt: FolderAttempt): Pro
   const { clientId, path, repositoryId } = intent;
   const target = repositoryId === undefined ? {} : { repositoryId };
   return callFolder(intent, attempt, (options) => attempt.client.addRepository({ clientId, path, ...target }, options));
+}
+
+// ---- scanning folders and listing a folder's children, for the first run ----------------------------
+type FolderReader = { client: Pick<Client<typeof ProjectService>, 'scanFolders' | 'listFolders'>; signal: AbortSignal };
+
+/** Looks for Git repositories in named folders of one machine. The call is read-only and needs no request key. */
+export function scanFolders(clientId: string, folders: string[], { client, signal }: FolderReader): Promise<ScanFoldersResponse> {
+  return client.scanFolders({ clientId, folders }, { signal, timeoutMs: folderAttemptTimeout });
+}
+
+/** Lists the child folders of one folder of a machine. */
+export function listFolders(clientId: string, path: string, { client, signal }: FolderReader): Promise<ListFoldersResponse> {
+  return client.listFolders({ clientId, path }, { signal, timeoutMs: folderAttemptTimeout });
+}
+
+/** The sentence of a folder that could not be scanned or listed. */
+export function folderScanRefusal(refusal: FolderScanRefusal, path: string, machine: string): string {
+  switch (refusal) {
+    case FolderScanRefusal.NOT_A_FOLDER: return t('server.folders.scan.not_a_folder', { path, machine });
+    case FolderScanRefusal.NOT_READABLE: return t('server.folders.scan.not_readable', { path, machine });
+    default: return t('server.folders.scan.path_not_usable', { path });
+  }
 }

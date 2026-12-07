@@ -24,6 +24,7 @@ import { stopWorkRecords } from './work-records';
 import { rolesOf, testsOffered } from './tests';
 import { serviceSettings } from './settings';
 import { t } from '../texts';
+import { passWelcome } from '../welcome';
 
 const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
   id: c.id, name: c.name, role: c.hostsServer ? 'master' : 'worker',
@@ -505,6 +506,8 @@ export function stop(): void {
 
 /** Forgets the server, and asks for an address again. */
 export function changeServer(): void {
+  // A person who changes the server has chosen "Studio server", so the connection screen opens without the welcome.
+  passWelcome();
   forgetSelection();
   rememberAddress(null);
   update((s) => {

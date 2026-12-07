@@ -48,6 +48,8 @@ import { mapsOffered } from './screens/map';
 import { mockupsOffered } from './server/mockups';
 import { Login, FirstRun, seedAuth, serverFirstRunOpens, serverFirstRunPending } from './screens/auth';
 import { Connect } from './screens/connect';
+import { Welcome } from './screens/setup';
+import { welcomePassed } from './welcome';
 import * as server from './server/sync';
 import { lostAgents, projectAwaitingJoin, projectWorkers, workerStateWord } from './server/agent-records';
 import { RealHarnesses, agentRunsLine } from './harnesses';
@@ -1024,7 +1026,8 @@ function App() {
   useWorkspaceTeams(s);
   // A signed-in page reads the server's records before it shows a screen that needs them.
   useEffect(() => { if (!live.on && s.server.status === 'ready' && s.session.status === 'in' && !s.server.synced) server.ensureReading(); }, [s.server.status, s.session.status, s.server.synced]);
-  // The website has no server until one answers at an address.
+  // The website has no server until one answers at an address. Before the first address, the welcome asks how Studio runs.
+  if (!live.on && s.server.status === 'ask' && !welcomePassed()) return <><Welcome s={s} /><Toasts s={s} /></>;
   if (!live.on && s.server.status !== 'ready') return <><Connect s={s} /><Toasts s={s} /></>;
   if (!live.on && s.session.status === 'in' && !s.server.synced) return <main class="auth" aria-busy={!s.conn.watchError}>
     {s.conn.watchError && <div class="auth-card" role="status">
