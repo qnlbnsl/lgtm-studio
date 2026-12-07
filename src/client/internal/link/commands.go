@@ -234,6 +234,10 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 	if err != nil || operationKind != 0 && h.folderOperationKeysUnsafe(msg) {
 		return false, ErrInvalidCommand
 	}
+	onboardingKind, err := onboardingCommandKind(msg)
+	if err != nil || onboardingKind != 0 && h.onboardingKeysUnsafe(msg) {
+		return false, ErrInvalidCommand
+	}
 	testCommand, err := testCommandShape(msg)
 	if err != nil || testCommand && h.testKeysUnsafe(msg) {
 		return false, ErrInvalidCommand
@@ -341,7 +345,7 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			return false, nil
 		}
 		if agents, _, _ := h.machineRoles(); !agents &&
-			(isFolder || pushing || operationKind != 0 || kind != 0 && kind != runnerDeleteSignInCredentials) {
+			(isFolder || pushing || operationKind != 0 || onboardingKind != 0 || kind != 0 && kind != runnerDeleteSignInCredentials) {
 			// A machine without the role Agents answers every agent and folder command, and
 			// DescribeHarness, as unsupported (stage 2, part 11, rule 5).
 			unlock()
@@ -376,6 +380,11 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			// A folder operation of stage 1 runs with neither the filter nor the store locked.
 			unlock()
 			return false, h.startFolderOperation(ctx, attempt, msg, operationKind, clock, admission, cmd.ExpiresAt)
+		}
+		if onboardingKind != 0 {
+			// The commands of the guided first run (2026-12-07) run in the same way.
+			unlock()
+			return false, h.startOnboardingCommand(ctx, attempt, msg, onboardingKind, clock, admission, cmd.ExpiresAt)
 		}
 		if kind != 0 {
 			// Admission runs with neither the filter nor the store locked.
