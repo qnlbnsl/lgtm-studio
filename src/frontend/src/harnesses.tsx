@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, cx, parseRoute, store } from './lib';
 import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
-import { currentChoices, currentMachine } from './server/agent-records';
+import { currentChoices, currentMachine, harnessMissing } from './server/agent-records';
 import { agentFilesOffered, saveDocument, staleSave } from './server/agent-files';
 import { followHarnessInstall, harnessSettingsOffered, installHarness, readOwnSettings, useHarnessSettings } from './server/harness-settings';
 import { interactiveSupportText } from './server/interactive';
@@ -36,7 +36,8 @@ function choiceOf(list: readonly HarnessChoice[], clientId: string, harness: str
 }
 
 /** The state of one harness on one machine, as a word and a tone. */
-export function signInState(choice: HarnessChoice | undefined): { word: string; tone: 'success' | 'warn' | 'error' | null } {
+export function signInState(choice: HarnessChoice | undefined, missing: boolean): { word: string; tone: 'success' | 'warn' | 'error' | null } {
+  if (missing) return { word: t('signins.state.not_checked'), tone: null };
   const result = choice?.result;
   if (result?.case === 'description') {
     return result.value.signedIn ? { word: t('harnesses.state.signed_in'), tone: 'success' } : { word: t('harnesses.state.signed_out'), tone: 'warn' };
@@ -53,12 +54,11 @@ export function signInState(choice: HarnessChoice | undefined): { word: string; 
 export function machineHarnessLine(machine: Machine, harness: string): { text: string; icon: string; tone: string } {
   const version = machine.harnesses?.[harness];
   const choice = choiceOf(choices(), machine.id, harness);
-  if (!choice && machine.harnesses && !Object.hasOwn(machine.harnesses, harness)) {
-    return { text: t('service.machine_detail.not_installed'), icon: 'circle-alert', tone: 'faint' };
-  }
-  const state = signInState(choice);
+  const missing = harnessMissing(machine, harness, !!choice);
+  const state = signInState(choice, missing);
   return {
-    text: [version, state.word].filter(Boolean).join(' · '),
+    text: missing ? state.word + ' · ' + t('service.machine_detail.not_installed')
+      : [version, state.word].filter(Boolean).join(' · '),
     icon: state.tone === 'success' ? 'circle-check' : 'circle-alert',
     tone: state.tone ? state.tone + '-text' : 'faint',
   };
@@ -181,20 +181,22 @@ export async function rescanHarnesses(machine: Machine): Promise<void> {
 const joined = (list: readonly HarnessOption[]) => list.map((o) => o.label || o.id).join(', ');
 
 function MachineHarness({ machine, harness, choice, install }: { machine: Machine; harness: string; choice: HarnessChoice | undefined; install: boolean }) {
-  const state = signInState(choice);
+  const missing = harnessMissing(machine, harness, !!choice);
+  const state = signInState(choice, missing);
   const scope = server.captureSession();
   const program = scope && currentMachine(scope, machine.id)?.harnesses.find((item) => item.harness === harness);
   const version = program?.version ?? machine.harnesses?.[harness];
-  const description = choice?.result.case === 'description' ? choice.result.value : undefined;
+  const description = !missing && choice?.result.case === 'description' ? choice.result.value : undefined;
   return <div class="svc-seg" role="group" aria-label={machine.name}>
     <h3 class="svc-seg-title">{machine.name}</h3>
     <dl class="dl">
       <dt>{t('harnesses.machine.sign_in')}</dt>
       <dd class={cx(state.tone === 'success' && 'success-text', state.tone === 'warn' && 'warn-text', state.tone === 'error' && 'error-text')}>
-        {state.word}{choice?.adapterRefusal && <> · {choice.adapterRefusal}</>}
+        {state.word}{!missing && choice?.adapterRefusal && <> · {choice.adapterRefusal}</>}
       </dd>
       <dt>{t('harnesses.machine.version')}</dt>
-      <dd>{version ? <span class="mono">{version}</span> : <span class="muted">{t(program ? 'harnesses.machine.not_reported' : 'harnesses.machine.not_found')}</span>}</dd>
+      <dd>{missing ? <span class="muted">{t('service.add_subscription.name_is_not_installed_on_this', { name: harnessName(harness) })}</span>
+        : version ? <span class="mono">{version}</span> : <span class="muted">{t(program ? 'harnesses.machine.not_reported' : 'harnesses.machine.not_found')}</span>}</dd>
       {harnessSettingsOffered() && choice && <>
         <dt>{t('service.harnesses.interactive')}</dt>
         <dd>{interactiveSupportText(choice.interactiveSupport)}</dd>
@@ -264,7 +266,10 @@ export function RealHarnesses({ s }: { s: State }) {
         {ids.map((harness) => {
           const installable = offered ? s.machines.filter((m) => canInstall(m, harness)) : [];
           const machines = s.machines.filter((m) => reportedHarnesses(m).includes(harness) || installable.includes(m));
-          const signedIn = machines.filter((m) => signInState(choiceOf(list, m.id, harness)).tone === 'success').length;
+          const signedIn = machines.filter((m) => {
+            const choice = choiceOf(list, m.id, harness);
+            return signInState(choice, harnessMissing(m, harness, !!choice)).tone === 'success';
+          }).length;
           return <section key={harness} id={'harness-' + harness} class="svc-harness svc-card" aria-label={harnessName(harness)}>
             <div class="section-head svc-card-head">
               <h2>{harnessName(harness)}</h2>
@@ -290,7 +295,7 @@ export function RealHarnesses({ s }: { s: State }) {
 
 function canInstall(machine: Machine, harness: string): boolean {
   return LEAD_HARNESSES.includes(harness) && machine.status === 'online' &&
-    machine.harnesses != null && !Object.hasOwn(machine.harnesses, harness);
+    harnessMissing(machine, harness, false);
 }
 
 function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
@@ -306,7 +311,7 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const readController = useRef<AbortController | null>(null);
   const machine = byId(s.machines, machineId);
   const record = scope && machine && currentMachine(scope, machine.id);
-  const installed = !!record && record.harnesses.some((item) => item.harness === harness);
+  const installed = !!record && record.harnesses.some((item) => item.harness === harness && !!item.version);
   const current = () => scope?.isCurrent() && store.state.dialog === d;
   useEffect(() => () => readController.current?.abort(), []);
   useEffect(() => {

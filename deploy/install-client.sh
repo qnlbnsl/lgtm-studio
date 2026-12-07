@@ -432,10 +432,14 @@ enable_linger() {
     if [[ $(loginctl show-user "$user" --property=Linger --value 2>/dev/null) == yes ]]; then
         return 0
     fi
-    if ! loginctl enable-linger "$user" >/dev/null 2>&1; then
-        printf 'loginctl enable-linger %s failed, so the client starts only after this user logs in.\n' "$user" >&2
-        return 1
+    if loginctl enable-linger "$user" >/dev/null 2>&1; then
+        return 0
     fi
+    # The served installer can be piped into Bash while sudo still has a terminal for its prompt.
+    if command -v sudo >/dev/null 2>&1 && ( : </dev/tty ) 2>/dev/null && sudo loginctl enable-linger "$user"; then
+        return 0
+    fi
+    printf 'The client stops at logout until you run the following command.\n  sudo loginctl enable-linger %q\n' "$user" >&2
 }
 
 wait_for_service() {
@@ -694,15 +698,14 @@ main() {
     fi
 
     install_systemd_unit
-    local status=0
-    enable_linger || status=1
+    enable_linger
     if (( ! joined )) && [[ -n $server ]]; then
         printf '%s\n' 'lgtm-client is installed as the user service lgtm-client.service and waits for lgtm-client join.'
-        exit "$status"
+        exit 0
     fi
     wait_for_service
     printf '%s\n' 'lgtm-client runs as the user service lgtm-client.service; the Machines page shows whether it connects.'
-    exit "$status"
+    exit 0
 }
 
 main "$@"

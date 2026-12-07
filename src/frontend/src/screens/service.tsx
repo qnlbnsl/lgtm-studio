@@ -329,7 +329,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
           <Icon name={line.icon} size={14} class={line.tone} />
           <b>{harnessName(h)}</b>
           <span class="muted">{line.text}</span>
-          <MachineSignInCount harness={h} clientId={m.id} />
+          <MachineSignInCount harness={h} machine={m} />
         </li>; }) : repositoryMode ? reportedInstallations(m).map(([h, version]) => <li key={h}>
         <Icon name="circle-check" size={14} class="success-text" />
         <b>{HARNESSES[h]?.name || h}</b>
@@ -4060,7 +4060,9 @@ function ProjectStandingRules({ scope, projectId }: { scope: server.SessionScope
       if (change.case === 'all') setRules(change.value.rules);
       else if (change.case === 'saved') {
         const saved = change.value;
-        setRules((current) => [...(current ?? []).filter((rule) => rule.id !== saved.id), saved]);
+        setRules((current = []) => current.some((rule) => rule.id === saved.id)
+          ? current.map((rule) => rule.id === saved.id ? saved : rule)
+          : [...current, saved]);
       } else if (change.case === 'removedId') {
         const removed = change.value;
         setRules((current) => current?.filter((rule) => rule.id !== removed));

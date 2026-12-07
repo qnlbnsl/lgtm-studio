@@ -5,7 +5,7 @@ import { ProjectKind, type Project } from '@lgtm/api/projects';
 import { PERMISSION_MODES } from '../data';
 import { store } from '../lib';
 import { t } from '../texts';
-import type { Agent as DisplayAgent, Project as DisplayProject, State } from '../types';
+import type { Agent as DisplayAgent, Machine, Project as DisplayProject, State } from '../types';
 import { captureSession, followWatch, machineWatchReady, workspaceWatchReady, type SessionScope, type WatchFeed } from './sync';
 
 export type WatchDelivery = <T>(apply: (frame: T) => boolean, frame: T) => void;
@@ -380,6 +380,12 @@ export function currentMachine(scope: SessionScope, clientId: string): Client | 
 export function currentChoices(scope: SessionScope): readonly HarnessChoice[] | undefined {
   const records = currentRecords(scope);
   if (records?.choicesFeed.attempt?.initialized) return [...records.choices.values()];
+}
+
+/** A completed scan reports a missing program with no version. Older inventories may omit the entry. */
+export function harnessMissing(machine: Machine, harness: string, described: boolean): boolean {
+  const version = machine.harnesses?.[harness];
+  return version === null || (machine.harnesses != null && version === undefined && !described);
 }
 
 /** One choice of a menu of the model or the effort. */

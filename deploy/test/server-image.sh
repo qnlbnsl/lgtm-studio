@@ -13,6 +13,8 @@ server_image=$project:runtime
 snapshot=$work/checkout
 dockerfile=deploy/server.Dockerfile
 server_main=src/server/cmd/lgtm-server/main.go
+revision=$(git -C "$web_root" rev-parse HEAD) || exit 1
+revision=${revision:0:12}
 export BUILDX_CONFIG=$work/buildx
 web_passed=0 web_failed=0
 
@@ -63,8 +65,8 @@ build_images() {
         printf '%s\n' "$marker" >>"$work/markers"
         printf '%s\n' "$marker" >"$snapshot/$path"
     done
-    docker build --target build --tag "$build_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/build.log" 2>&1 &&
-        docker build --tag "$server_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/runtime.log" 2>&1
+    docker build --build-arg "LGTM_BUILD_REVISION=$revision" --target build --tag "$build_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/build.log" 2>&1 &&
+        docker build --build-arg "LGTM_BUILD_REVISION=$revision" --tag "$server_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/runtime.log" 2>&1
 }
 
 server_image_leaves_out_state() {
@@ -152,6 +154,21 @@ server_image_runs_unprivileged() {
             and (.Env | index("LGTM_CLIENT_DOWNLOADS=/usr/local/share/lgtm-client") != null)' >/dev/null
 }
 
+server_image_client_names_its_revision() {
+    ((built)) || return 1
+    local arch version
+    case $(uname -m) in
+        x86_64) arch=amd64 ;;
+        aarch64) arch=arm64 ;;
+        *) return 1 ;;
+    esac
+    version=$(docker run --rm --network none --entrypoint "/usr/local/share/lgtm-client/lgtm-client-linux-$arch" "$server_image" version) || return 1
+    if [[ $version != "0.0.0-$revision" ]]; then
+        printf '  The served client reports %s, expected 0.0.0-%s.\n' "$version" "$revision" >&2
+        return 1
+    fi
+}
+
 server_image_has_no_shell() {
     ((built)) || return 1
     local output status=0
@@ -181,6 +198,7 @@ fi
 web_check server_image_leaves_out_state
 web_check server_image_adds_only_the_server_program
 web_check server_image_runs_unprivileged
+web_check server_image_client_names_its_revision
 web_check server_image_has_no_shell
 web_check server_image_refuses_without_password
 web_finish

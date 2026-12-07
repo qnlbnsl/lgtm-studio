@@ -1,9 +1,10 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ClientService, ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
 import { HarnessInstallState, HarnessSettingsService, type FollowHarnessInstallResponseSchema } from '@lgtm/api/harness_settings';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
+import { SignInMachineState, SignInService, type WatchSignInsResponseSchema } from '@lgtm/api/signins';
 import { expect, type Page } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
@@ -31,13 +32,14 @@ const installTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { webs
 installTest.use({ ignoreHTTPSErrors: true });
 
 async function peer(pageOrigin: string) {
-  const inventory = controlledWatch<{ change: { case: 'all'; value: { clients: (typeof machine & { harnesses?: { harness: string; version: string }[] })[] } } }>();
+  const inventory = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
   const install = controlledWatch<MessageInitShape<typeof FollowHarnessInstallResponseSchema>>();
+  const signIns = controlledWatch<MessageInitShape<typeof WatchSignInsResponseSchema>>();
   const watched: string[] = [];
   const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({
       product: 'lgtm-studio', contract: 1, signedIn: true,
-      services: [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName],
+      services: [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName, SignInService.typeName],
     }));
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { repositories: [] } } };
@@ -56,6 +58,7 @@ async function peer(pageOrigin: string) {
       await untilAborted(signal);
     });
     router.rpc(ClientService.method.watchClients, (_, { signal }) => inventory.read(signal));
+    router.rpc(SignInService.method.watchSignIns, (_, { signal }) => signIns.read(signal));
     router.rpc(HarnessSettingsService.method.installHarness, ({ clientId, harness }) => {
       expect([clientId, harness]).toEqual([machine.id, 'codex']);
       return { installId };
@@ -65,7 +68,7 @@ async function peer(pageOrigin: string) {
       return install.read(signal);
     });
   } });
-  return { server, inventory, install, watched };
+  return { server, inventory, install, signIns, watched };
 }
 
 function untilAborted(signal: AbortSignal): Promise<void> {
@@ -86,6 +89,37 @@ async function start(page: Page, rig: Awaited<ReturnType<typeof peer>> & { websi
   await expect.poll(() => rig.watched).toEqual([installId]);
   return dialog;
 }
+
+installTest('a machine without the harness reports that it is not installed and offers no sign-in check', async ({ page, rig }) => {
+  await page.goto(rig.website + '/#/harnesses');
+  await expect.poll(() => rig.inventory.attempts.length).toBeGreaterThan(0);
+  rig.inventory.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [
+    { ...machine, harnesses: [{ harness: 'codex' }] },
+  ] } } });
+  await expect.poll(() => rig.signIns.attempts.length).toBeGreaterThan(0);
+  rig.signIns.attempts.at(-1)!.send({ change: { case: 'all', value: { signIns: [{
+    id: 'fixture-sign-in', name: 'Work account', harness: 'codex', enabled: true,
+    machines: [{ clientId: machine.id, state: SignInMachineState.REFUSED }],
+  }] } } });
+
+  const codex = page.getByRole('region', { name: 'Codex', ...exact });
+  const studio = codex.getByRole('group', { name: machine.name, ...exact });
+  await expect(studio.getByText('Not checked', exact)).toBeVisible();
+  await expect(studio.getByText('Codex is not installed on this machine.', exact)).toBeVisible();
+  await expect(studio.getByRole('button', { name: 'Install on Studio', ...exact })).toBeVisible();
+  const account = codex.getByRole('group', { name: 'Work account', ...exact });
+  await expect(account.getByText('Not checked', exact)).toBeVisible();
+  await expect(account.getByText('Codex is not installed on this machine.', exact)).toBeVisible();
+  await account.getByRole('button', { name: 'Actions for Work account', ...exact }).click();
+  await expect(page.getByRole('menuitem', { name: 'Check sign-in again', ...exact })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Sign in on Studio', ...exact })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => { location.hash = '#/machines'; });
+  await page.getByRole('button', { name: 'Show details for Studio', ...exact }).click();
+  const codexDetail = page.locator('.svc-lines li').filter({ has: page.getByText('Codex', exact) });
+  await expect(codexDetail.getByText('Not checked · Not installed', exact)).toBeVisible();
+});
 
 installTest('Install on shows growing output and keeps it at the final import step', async ({ page, rig }) => {
   const dialog = await start(page, rig);

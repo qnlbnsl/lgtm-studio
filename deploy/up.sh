@@ -323,7 +323,9 @@ start_vault() {
 }
 
 build_images() {
-    compose build server web editor
+    local revision
+    revision=$(git -C "$here/.." rev-parse HEAD 2>/dev/null) || revision=${LGTM_BUILD_REVISION:-dev}
+    LGTM_BUILD_REVISION=${revision:0:12} compose build server web editor
 }
 
 # Without a build, the three local images must already exist on this computer.
