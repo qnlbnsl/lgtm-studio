@@ -26783,3 +26783,12 @@ The installed client reported `0.0.0-image`.
 The image build used that default version for the client and disabled version-control stamping.
 The stack build now passes the first 12 characters of the source revision through Compose. `deploy/server.Dockerfile` stamps all three served clients as `0.0.0-<revision>`.
 The worker's run of `deploy/test/server-image.sh` passed all eight checks, including the version reported by the native Linux client in the image.
+## 2098. `go mod tidy -diff` asks for `golang.org/x/sync` as a direct dependency
+
+Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; `go.mod` lists the module as a direct dependency.
+`src/client/internal/publish/github_api.go` imports `golang.org/x/sync`, and `go.mod` lists the module as indirect.
+`go mod tidy -diff` therefore reports a difference on the base branch already.
+What must hold: `go.mod` lists the module as a direct dependency, so that the check of `scripts/check-go.sh` passes.
+Where: `go.mod`.
+It does not block the move.
+
