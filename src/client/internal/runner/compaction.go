@@ -201,11 +201,12 @@ func (s *nativeSession) takeNativeCompact(at time.Time) *nativeTurn {
 }
 
 // expireNativeCompact closes a submitted command whose transcript supplied no result.
-// Like the transcript reader, its caller holds transcriptMu.
-func (s *nativeSession) expireNativeCompact() {
+// A later hook can force closure when it needs the following turn to settle first.
+// Its caller holds transcriptMu.
+func (s *nativeSession) expireNativeCompact(force bool) {
 	s.r.mu.Lock()
 	turn := s.turn
-	if turn == nil || !turn.compact || !turn.submitted || turn.cancelled || time.Since(turn.compactAt) < nativeGoalLimit {
+	if turn == nil || !turn.compact || !turn.submitted || turn.cancelled || !force && time.Since(turn.compactAt) < nativeGoalLimit {
 		s.r.mu.Unlock()
 		return
 	}

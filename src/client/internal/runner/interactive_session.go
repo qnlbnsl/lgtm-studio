@@ -279,7 +279,12 @@ func (s *nativeSession) stopNamesTurn(id string) bool {
 	defer s.r.mu.Unlock()
 	t := s.turn
 	if t != nil && t.compact {
-		return false
+		// Compact has no Stop. The first owner prompt can already be running
+		// while the transcript still owes the result of the local command.
+		if len(s.pending) == 0 {
+			return false
+		}
+		t = s.pending[0]
 	}
 	if id == "" {
 		return true
@@ -783,7 +788,10 @@ func (s *nativeSession) ownerPromptLocked(text, id string, revision uint64) *nat
 	owner := &nativeTurn{t: newRunnerTurn(0), text: text, submitted: true,
 		submitRevision: revision, transcript: nativeTranscriptTurn{terminalID: newOutputItem()}}
 	if s.turn != nil && s.turn.submitted {
-		owner.fromQueue = true
+		owner.fromQueue = !s.turn.compact || len(s.pending) != 0
+		if !owner.fromQueue {
+			owner.promptID = id
+		}
 		s.pending = append(s.pending, owner)
 		return nil
 	}

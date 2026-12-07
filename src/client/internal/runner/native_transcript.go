@@ -173,6 +173,7 @@ type nativeTranscriptRecord struct {
 	// PromptSource is "queued" for a prompt that the program took from its queue.
 	PromptSource    string          `json:"promptSource"`
 	RowSource       string          `json:"rowSource"`
+	Content         json.RawMessage `json:"content"`
 	At              time.Time       `json:"timestamp"`
 	Mode            string          `json:"permissionMode"`
 	Sidechain       bool            `json:"isSidechain"`

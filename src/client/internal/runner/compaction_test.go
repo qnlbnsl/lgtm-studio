@@ -76,6 +76,84 @@ func TestInteractiveCompactUsesTheTranscriptBoundary(t *testing.T) {
 	}
 }
 
+func TestInteractiveCompactKeepsTheNextOwnerStop(t *testing.T) {
+	f := newTranscriptReviewFixture(t)
+	compact := &nativeTurn{t: newRunnerTurn(2), compact: true, returned: true, submitted: true, compactAt: time.Now()}
+	f.turn = compact
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt_id":"owner","prompt":"Check the result."`)
+	f.append(t, `{"type":"user","uuid":"prompt","promptId":"owner","message":{"content":"Check the result."}}
+{"type":"assistant","uuid":"answer","message":{"content":"The result is ready."}}`)
+	f.hook(t, `"hook_event_name":"Stop","prompt_id":"owner","last_assistant_message":"The result is ready."`)
+	if f.turn != compact {
+		t.Fatal("The owner's Stop closed the compaction before its deadline.")
+	}
+	compact.compactAt = time.Now().Add(-nativeGoalLimit)
+	f.pollTranscript()
+	f.flushTranscriptEnd(true)
+
+	var failed, compactEnd, opened, ownerEnd int
+	var terminalID string
+	for i, event := range f.events {
+		out := event.GetThreadOutput()
+		if out.GetTurn() == 2 && out.GetNote().GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTION_FAILED {
+			failed = i + 1
+		}
+		if out.GetOwnerPrompt() == "Check the result." {
+			opened, terminalID = i+1, out.GetTerminalTurnId()
+		}
+		end := event.GetTurnEnded()
+		if end.GetOutcome() == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+			switch {
+			case end.GetTurn() == 2:
+				compactEnd = i + 1
+			case terminalID != "" && end.GetTerminalTurnId() == terminalID:
+				ownerEnd = i + 1
+			}
+		}
+	}
+	if failed == 0 || compactEnd <= failed || opened <= compactEnd || ownerEnd <= opened || f.turn != nil {
+		t.Fatalf("Expected the compaction failure and end before the owner's opening and end. Got event positions %d, %d, %d, and %d.",
+			failed, compactEnd, opened, ownerEnd)
+	}
+	if answer := f.answer(terminalID); answer != "The result is ready." {
+		t.Fatalf("The terminal turn stored answer %q.", answer)
+	}
+}
+
+func TestInteractiveCompactDoesNotClaimATerminalRetry(t *testing.T) {
+	f := newTranscriptReviewFixture(t)
+	compact := &nativeTurn{t: newRunnerTurn(2), compact: true, returned: true, submitted: true, compactAt: time.Now()}
+	f.turn = compact
+	f.append(t, `{"type":"user","uuid":"other-command","message":{"content":"<command-name>/other</command-name>"}}
+{"type":"system","subtype":"local_command","uuid":"other-result","content":"<local-command-stdout>Interrupted</local-command-stdout>"}`)
+	f.pollTranscript()
+	if f.turn != compact {
+		t.Fatal("An interruption of another command closed the website compaction.")
+	}
+	f.append(t, `{"type":"user","uuid":"website-command","message":{"content":"<command-name>/compact</command-name>\n    <command-message>compact</command-message>\n    <command-args></command-args>"}}`)
+	f.pollTranscript()
+	f.append(t, `{"type":"system","subtype":"local_command","uuid":"interrupted","content":"<local-command-stdout>Interrupted</local-command-stdout>"}
+{"type":"system","subtype":"compact_boundary","uuid":"terminal-retry","compactMetadata":{"trigger":"manual"}}`)
+	f.pollTranscript()
+
+	var failed, compacted []uint64
+	var ended bool
+	for _, event := range f.events {
+		out := event.GetThreadOutput()
+		switch out.GetNote().GetKind() {
+		case linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTION_FAILED:
+			failed = append(failed, out.GetTurn())
+		case linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED:
+			compacted = append(compacted, out.GetTurn())
+		}
+		end := event.GetTurnEnded()
+		ended = ended || end.GetTurn() == 2 && end.GetOutcome() == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
+	}
+	if len(failed) != 1 || failed[0] != 2 || len(compacted) != 1 || compacted[0] != 0 || !ended || f.turn != nil {
+		t.Fatalf("Expected a failure on turn 2 and a standalone completion. Got failures %v and completions %v.", failed, compacted)
+	}
+}
+
 // compactionUpdate is a report of one compaction in the adapters' shape: the kind comes first.
 // A completed update of Claude Code can carry the summary, which the thread never shows.
 func compactionUpdate(id, status, summary string) acpFields {

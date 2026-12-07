@@ -113,11 +113,29 @@ func (s *Service) SettleCompact(ctx context.Context, tx *store.Tx, settlement li
 	switch settlement.Outcome {
 	case link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported:
 		lead, err := readLeadForReport(ctx, tx, settlement.MachineID, target.agentID, target.startID)
-		if err != nil || lead == nil || lead.final() || lead.activeTurn == nil || *lead.activeTurn != target.turn {
+		if err != nil || lead == nil || lead.final() {
 			return err
 		}
+		const failed = webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTION_FAILED
+		if lead.activeTurn == nil || *lead.activeTurn != target.turn {
+			// A terminal prompt can open before the keeper admits Compact. Its turn
+			// continues, and the refused command still settles its own request.
+			if lead.lastTurn <= target.turn {
+				return nil
+			}
+			var terminalFollowed bool
+			err := tx.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT FROM thread_items WHERE agent_id = $1 AND start_id = $2
+        AND number > $3 AND terminal_turn_id IS NOT NULL
+)`, target.agentID, target.startID, target.turn).Scan(&terminalFollowed)
+			if err != nil || !terminalFollowed {
+				return err
+			}
+			return appendSettlementNote(ctx, tx, target.agentID, target.turn, failed)
+		}
 		if err := s.finishLeadState(ctx, tx, target.agentID, "idle", "", false, lead.holdsFolder, target.turn,
-			webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTION_FAILED, ""); err != nil {
+			failed, ""); err != nil {
 			return err
 		}
 		return s.SendHeldChoices(ctx, tx, settlement.MachineID, target.agentID)

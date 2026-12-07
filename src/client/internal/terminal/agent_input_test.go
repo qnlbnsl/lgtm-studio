@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 )
 
 func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
@@ -23,39 +22,42 @@ func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
 	if err := raw.Run(); err != nil {
 		t.Fatal(err)
 	}
-	host, err := ServeAgent(AgentOptions{ID: "1c9e2b4f-6a8d-4e3b-9f70-5d2a1b3c4e6f", Agent: "agent-1",
-		Records: RecordsFolder(t.TempDir()), Master: master, Folder: t.TempDir(), Rules: screen.ForHarness("claude")})
-	if err != nil {
-		t.Fatal(err)
+	k := &keeper{agent: reviewAgentTerminal(), master: master}
+
+	data := make([]byte, 64)
+	for _, test := range []struct{ name, keys string }{
+		{"plain text", "Check the result\r"},
+		{"after Backspace", "Check the resultt\x7f\r"},
+		{"after a cursor move", "Check the result\x1b[D\r"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			start := time.Now()
+			done := make(chan struct{})
+			go func() {
+				k.input([]byte(test.keys))
+				close(done)
+			}()
+			defer func() { <-done }()
+			_ = program.SetReadDeadline(time.Now().Add(3 * time.Second))
+			var got string
+			for got != test.keys {
+				n, err := program.Read(data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got += string(data[:n])
+				if strings.Contains(got, "\r") && time.Since(start) < 400*time.Millisecond {
+					t.Fatalf("Return arrived with the paste: %q.", got)
+				}
+				if !strings.HasPrefix(test.keys, got) {
+					t.Fatalf("The program read unexpected input %q.", got)
+				}
+			}
+		})
 	}
-	defer host.End(0)
 
 	start := time.Now()
-	done := make(chan struct{})
-	go func() {
-		host.k.input([]byte("Check the result\r"))
-		close(done)
-	}()
-	_ = program.SetReadDeadline(time.Now().Add(3 * time.Second))
-	data := make([]byte, 64)
-	var got string
-	for got != "Check the result\r" {
-		n, err := program.Read(data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got += string(data[:n])
-		if strings.Contains(got, "\r") && time.Since(start) < 400*time.Millisecond {
-			t.Fatalf("Return arrived with the paste: %q.", got)
-		}
-		if !strings.HasPrefix("Check the result\r", got) {
-			t.Fatalf("The program read unexpected input %q.", got)
-		}
-	}
-	<-done
-
-	start = time.Now()
-	host.k.input([]byte("\r"))
+	k.input([]byte("\r"))
 	if n, err := program.Read(data); err != nil || string(data[:n]) != "\r" {
 		t.Fatalf("The program read %q for a single Return: %v.", data[:n], err)
 	}

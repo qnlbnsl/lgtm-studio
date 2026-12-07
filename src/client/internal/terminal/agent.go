@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
@@ -213,8 +212,8 @@ func (k *keeper) writeOwnerKeys(data []byte) {
 	a.lastInput.Store(time.Now().UnixNano())
 }
 
-// batchedReturn recognizes text and its final Return. Leave control key sequences
-// and Returns inside bracketed pastes to the program's input decoder.
+// batchedReturn recognizes a final Return after text, including text followed by edit keys.
+// A control sequence at the start of a batch does not count as text.
 func batchedReturn(data []byte) bool {
 	if len(data) < 2 || data[len(data)-1] != '\r' {
 		return false
@@ -223,8 +222,8 @@ func batchedReturn(data []byte) bool {
 	if bytes.HasSuffix(text, []byte(pasteEnd)) {
 		return true
 	}
-	last, _ := utf8.DecodeLastRune(text)
-	return unicode.IsPrint(last) && !bytes.ContainsRune(text, '\x1b')
+	plain, _, _ := bytes.Cut(text, []byte{'\x1b'})
+	return bytes.ContainsFunc(plain, unicode.IsPrint)
 }
 
 // Write types bytes into the program, as the keeper does with a prompt. It is not interleaved with
