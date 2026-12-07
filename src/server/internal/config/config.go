@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -15,6 +16,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// The shapes of a GitHub App's client identifier and slug, as the Connections part checks them.
+var (
+	gitHubClientID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	gitHubSlug     = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$`)
 )
 
 // Config is the server's settings.
@@ -55,6 +62,11 @@ type Config struct {
 	// LGTM_DISPLAY_PLAIN_PORTS names a range that holds at least as many ports as LGTM_DISPLAY_PORTS.
 	// Empty means that a plain frame is reached at its display port itself.
 	PlainDisplayPorts []int
+	// GitHubAppClientID and GitHubAppSlug name the GitHub App of the person's device sign-in, from
+	// LGTM_GITHUB_APP_CLIENT_ID and LGTM_GITHUB_APP_SLUG. Empty means the shared LGTM Studio App, as
+	// the owner decided on 2026-12-07. A self-hosted server that registered its own App sets both.
+	GitHubAppClientID string
+	GitHubAppSlug     string
 	// PrivateStackInvalid records that LGTM_ALLOW_PRIVATE_STACK is neither true nor false, so the
 	// application names that setting and not the PostgreSQL settings.
 	PrivateStackInvalid bool
@@ -86,6 +98,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		ReleaseURL:            value("LGTM_RELEASE_URL"),
 		DataFolder:            value("LGTM_DATA_FOLDER"),
 		ClientDownloads:       value("LGTM_CLIENT_DOWNLOADS"),
+		GitHubAppClientID:     value("LGTM_GITHUB_APP_CLIENT_ID"),
+		GitHubAppSlug:         value("LGTM_GITHUB_APP_SLUG"),
 	}
 	if cfg.WebsiteAddress == "" {
 		if host, _, err := net.SplitHostPort(cfg.ListenAddr); err == nil {
@@ -126,6 +140,12 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if cfg.WorkflowsFolder != "" && (!filepath.IsAbs(cfg.WorkflowsFolder) || strings.ContainsRune(cfg.WorkflowsFolder, 0)) {
 		return cfg, errors.New("LGTM_WORKFLOWS_FOLDER must be an absolute path")
+	}
+	if cfg.GitHubAppClientID != "" && !gitHubClientID.MatchString(cfg.GitHubAppClientID) {
+		return cfg, errors.New("LGTM_GITHUB_APP_CLIENT_ID must be the client identifier of a GitHub App")
+	}
+	if cfg.GitHubAppSlug != "" && !gitHubSlug.MatchString(cfg.GitHubAppSlug) {
+		return cfg, errors.New("LGTM_GITHUB_APP_SLUG must be the slug of a GitHub App")
 	}
 	if cfg.PublicURL == "" {
 		host, port, err := net.SplitHostPort(cfg.ListenAddr)
