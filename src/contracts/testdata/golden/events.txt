@@ -35,6 +35,9 @@ message lgtm.link.v1.Event
   59 test_source_packed lgtm.link.v1.TestSourcePacked oneof=report
   60 agent_terminal lgtm.link.v1.AgentTerminalReport oneof=report
   61 agent_idle_close lgtm.link.v1.AgentIdleClose oneof=report
+  62 folder_scanned lgtm.link.v1.FolderScanned oneof=report
+  63 children_listed lgtm.link.v1.ChildrenListed oneof=report
+  64 signing_key_made lgtm.link.v1.SigningKeyMade oneof=report
 message lgtm.link.v1.EventAck
   1 through uint64
 message lgtm.link.v1.Facts

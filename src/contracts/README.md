@@ -21,13 +21,13 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 | `session.proto` | `SessionService` | What answers at an address, signing in and signing out |
 | `clients.proto` | `ClientService` | The clients of a server, and the tokens that let a client join |
 | `common.proto` | | The shape of a `Watch` reply and its position in the change feed |
-| `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, and adding a repository or attaching a folder |
+| `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, scanning named folders for repositories, listing a folder's child folders, and adding a repository or attaching a folder |
 | `map.proto` | `MapService` | The codebase map of a project, or of a repository's main checkout: its state, a request to build it, and a short-lived address of its page |
 | `preview.proto` | `PreviewService` | The running product of a project, or of a repository's main checkout: its previews, a request to start or stop one, a short-lived address of its page, and a request to add, change or remove a preview |
 | `requests.proto` | `RequestService` | The requests that agents wait on, their answers, standing rules, and the permission settings |
 | `work.proto` | `WorkService` | The board of a project: sprints, tasks, posts, the workflow, teams, the end result and reviews |
 | `usage.proto` | `UsageService` | The limits of each harness account, the recorded tokens with estimated prices, and usage findings |
-| `connections.proto` | `ConnectionService` | Connected GitHub accounts and a search of their repositories |
+| `connections.proto` | `ConnectionService` | Connected GitHub accounts, the person's GitHub sign-in through the device flow, and a search of their repositories |
 | `streams.proto` | `StreamService` | One shared stream that carries several watches of a page, so that a page on HTTP/1.1 keeps connections free for its other calls |
 | `signins.proto` | `SignInService` | The sign-ins of each harness that the server holds, their attempts on a machine, and the methods each harness offers |
 | `attachments.proto` | `AttachmentService` | The pictures and files that the owner attaches to a message |
@@ -59,7 +59,7 @@ sample behavior when `sample` is true. Both sample transports omit the service l
 | `link.proto` | `LinkService` | Joining and opening the stream, including the proof of both ends, and the two calls beside the stream |
 | `commands.proto` | | Commands the server sends, machine standing, and the results the client sends back |
 | `events.proto` | | Ordered reports from the client, their acknowledgements, and heartbeats |
-| `folders.proto` | | Folder inspection and empty repository creation, with facts or fixed refusals |
+| `folders.proto` | | Folder inspection and scanning, child folder listing, empty repository creation, cloning, merging, pushing and the machine's signing key, with facts or fixed refusals |
 | `agents.proto` | | Agent and harness commands, held-start inventory, steering, and ordered output and cleanup reports |
 | `tools.proto` | | The requests, results and refusals of LGTM Studio's tools for an agent, carried by `CallTool` |
 | `requests.proto` | | The requests that an agent waits on, their answers, and a change of an agent's level |
@@ -107,6 +107,8 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-04, issues 118, 1819 and 1660 amended revision 4 in place with the same base. The link carries a screened vendor message on a failed start, turn or sign-in. It distinguishes an adapter's refused start report from an unavailable adapter, and it omits the display workspace outside the home folder.
 - On 2026-12-04, revision 4 was amended in place with the same base. The client includes screened workflow dispatch input descriptions in `DispatchInput.description` when it lists action files.
 - On 2026-12-04, revision 4 gained an adapter refusal diagnostic on `AgentStartFailed` and `HarnessDescribed` with the same base. The website receives the diagnostic on the failed start's thread and in `HarnessChoice`.
+- On 2026-12-07, the guided first run amended revision 4 in place again with the same base. `folders.proto` gained the commands `ScanFolder`, `ListChildren` and `MakeSigningKey`, their reports `FolderScanned`, `ChildrenListed` and `SigningKeyMade`, the messages `ScannedRepository` and `ChildFolder`, and the enum `SigningKeyRefusal`. `Command` and `Event` carry them in new arms. `CloneRepository` gained `parent_folder`, and `CloneRefusal` gained two values for a parent folder that is missing or cannot be written to.
+- On 2026-12-07, the same amendment added `GitCredential` to `serve.proto`, a short-lived GitHub token whose `token` field is marked `debug_redact`. `CloneRepository`, `MergeBranch`, `PushBranch`, `PushCheckout` and `GitRemote` carry it as `git_credential`. `GitIdentity` gained `sign`, and the comments of `GitIdentity` and `StartAgent.git_identity` say that the client sets the author and signing through the environment of the agent's processes.
 - Every message, field and call has a comment that says what it is for.
 
 ## What a server must do beyond the messages

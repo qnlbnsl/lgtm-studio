@@ -78,10 +78,9 @@ Its secondary button opens Home.
 ### Contracts
 
 - **ConnectionService gains a device sign-in.**
-  `StartGitHubSignIn` returns a sign-in identifier, the user code, GitHub's verification address, the expiry and the polling interval.
-  `WatchGitHubSignIn` streams its state: waiting, signed in (with the GitHub login), expired, or denied.
+  `StartGitHubSignIn` returns a sign-in identifier, the user code, GitHub's verification address, the expiry, the polling interval and the App's installation address.
+  `GetGitHubSignIn` returns its state: waiting, signed in (with the GitHub login), expired, denied or failed. The website asks again after each interval.
   `GithubMode` gains a value for this sign-in.
-  `GitHubAppInstallLink` returns the App's installation address.
 - **ProjectService gains folder scanning and browsing.**
   `ScanFolders` takes a machine and folders and returns the Git repositories found, with path, name, branch, whether the work tree is clean, and whether Studio already has it.
   `ListFolders` takes a machine and a folder and returns its child folders, marking which are repositories. The Git link tree uses it.
@@ -130,6 +129,9 @@ Its secondary button opens Home.
 These names are the proposal that the contract change starts from.
 The implementer may adjust them to the contract's conventions and records each change here.
 
+The contract change landed on 2026-12-07.
+The names below are the ones in the contract, and the list "Changes from the proposal" records what differs from the first proposal.
+
 ### The website contract, `lgtm.v1`
 
 - `ConnectionService.StartGitHubSignIn` takes no fields.
@@ -157,6 +159,21 @@ The link stays at revision 4 and is amended in place with the same base, as the 
   `CloneRepository` gains it, and so does each command that fetches from or pushes to a remote.
 - `MakeSigningKey` asks the client for the machine's SSH signing key. The client makes the key once and answers with its public half.
 - `GitIdentity` holds the author's name, email and whether to sign. The commands that start an agent carry it.
+
+### Changes from the proposal
+
+- **The state of a sign-in is the enum `GithubSignInState`.** Its values are waiting, signed in, expired, denied and failed. The enum is spelled `Github`, like `GithubMode`, because the lint rule derives the prefix `GITHUB_` from the name.
+- **A folder refusal on the website is the enum `FolderScanRefusal`.** Its values are not a folder, not readable and path not usable. `ScannedFolder.refusal` and `ListFoldersResponse.refusal` use it, and the website chooses the sentence.
+- **`ScanFolders` takes from 1 through 16 folders.** Its result per folder is `ScannedFolder`, with `path`, `resolved_path`, `refusal`, `repositories` and `cut`.
+- **Each `ScannedRepository` also carries `remote`,** the credential-free origin, so that the GitHub tab can mark a repository that is already on the machine.
+- **`ListFoldersResponse` also carries `cut`.** The list holds at most 1,000 child folders, sorted by name, and includes hidden folders so that a taken name is visible.
+- **`ScanFolders` and `ListFolders` need no request key,** because they are read-only. The server waits for the machine under the clocks of `InspectFolder`.
+- **A clone into a chosen parent can fail in two new ways.** `CloneRefusal` in the link gained `CLONE_REFUSAL_PARENT_MISSING` and `CLONE_REFUSAL_PARENT_NOT_WRITABLE`, and `CloneFailureReason` on the website gained `CLONE_FAILURE_REASON_PARENT_MISSING` and `CLONE_FAILURE_REASON_PARENT_NOT_WRITABLE`.
+- **`ScanFolder` and `ListChildren` are commands, like `LookAtFolder`.** Their reports are `FolderScanned` and `ChildrenListed`, which come in pages so that each event fits the link's budget of 49,152 bytes. `Command` carries the commands as fields 63 and 64, and `Event` carries the reports as fields 62 and 63. A scan reaches a depth of three, reports at most 500 repositories and stops after 10 seconds.
+- **`MakeSigningKey` is a command with no fields.** Its report is `SigningKeyMade`, which holds the public key in the OpenSSH form or a `SigningKeyRefusal`. `Command` carries it as field 65, and `Event` carries the report as field 64. The key is an Ed25519 key.
+- **`GitCredential` lives in `serve.proto`, beside `GitIdentity`.** Its `token` field is marked `debug_redact`. The server stores a command without the credential and adds a fresh one to each attempt it sends.
+- **The commands that carry `git_credential` are `CloneRepository`, `MergeBranch`, `PushBranch`, `PushCheckout` and the service call `GitRemote`.** For the last four, a present credential replaces the call `GetPushToken` for that operation. `LookAtFolder` keeps its short lookup of the default branch with the machine's own keys, and `RunAction` keeps asking `GetPushToken`.
+- **`GitIdentity` already existed,** with `name` and `email`, and `StartAgent` already carried it as `git_identity`. It gained `sign`.
 
 ## Tests
 

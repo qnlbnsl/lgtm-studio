@@ -59,7 +59,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { BranchLogSeen, BranchMerged, FolderSeen, RepositoryCloned, RepositoryMade } from "./folders_pb.js";
+import type { BranchLogSeen, BranchMerged, ChildrenListed, FolderScanned, FolderSeen, RepositoryCloned, RepositoryMade, SigningKeyMade } from "./folders_pb.js";
 import type { AgentEnded, AgentIdleClose, AgentStarted, AgentStartFailed, AgentStarts, AgentTerminalReport, ContextObserved, HarnessDescribed, MessageDelivered, ThreadOutput, TurnEnded } from "./agents_pb.js";
 import type { RequestAsked, RequestClosed } from "./requests_pb.js";
 import type { AccountUsageObserved } from "./usage_pb.js";
@@ -373,6 +373,30 @@ export declare type Event = Message<"lgtm.link.v1.Event"> & {
      */
     value: AgentIdleClose;
     case: "agentIdleClose";
+  } | {
+    /**
+     * A page of the repositories that a folder scan found, or a fixed refusal. The guided first run.
+     *
+     * @generated from field: lgtm.link.v1.FolderScanned folder_scanned = 62;
+     */
+    value: FolderScanned;
+    case: "folderScanned";
+  } | {
+    /**
+     * A page of the child folders of a folder, or a fixed refusal. The guided first run.
+     *
+     * @generated from field: lgtm.link.v1.ChildrenListed children_listed = 63;
+     */
+    value: ChildrenListed;
+    case: "childrenListed";
+  } | {
+    /**
+     * The machine's SSH signing key, or a fixed refusal. The guided first run.
+     *
+     * @generated from field: lgtm.link.v1.SigningKeyMade signing_key_made = 64;
+     */
+    value: SigningKeyMade;
+    case: "signingKeyMade";
   } | { case: undefined; value?: undefined };
 };
 

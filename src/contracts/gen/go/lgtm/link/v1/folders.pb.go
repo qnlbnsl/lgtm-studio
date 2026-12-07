@@ -173,6 +173,10 @@ const (
 	CloneRefusal_CLONE_REFUSAL_CLONE_FAILED CloneRefusal = 4
 	// The clone took longer than 30 minutes and was stopped.
 	CloneRefusal_CLONE_REFUSAL_TIMED_OUT CloneRefusal = 5
+	// The chosen parent folder does not exist or is not a folder.
+	CloneRefusal_CLONE_REFUSAL_PARENT_MISSING CloneRefusal = 6
+	// The client's user cannot write to the chosen parent folder.
+	CloneRefusal_CLONE_REFUSAL_PARENT_NOT_WRITABLE CloneRefusal = 7
 )
 
 // Enum value maps for CloneRefusal.
@@ -184,14 +188,18 @@ var (
 		3: "CLONE_REFUSAL_NOT_READABLE",
 		4: "CLONE_REFUSAL_CLONE_FAILED",
 		5: "CLONE_REFUSAL_TIMED_OUT",
+		6: "CLONE_REFUSAL_PARENT_MISSING",
+		7: "CLONE_REFUSAL_PARENT_NOT_WRITABLE",
 	}
 	CloneRefusal_value = map[string]int32{
-		"CLONE_REFUSAL_UNSPECIFIED":     0,
-		"CLONE_REFUSAL_NAME_EXISTS":     1,
-		"CLONE_REFUSAL_PATH_NOT_USABLE": 2,
-		"CLONE_REFUSAL_NOT_READABLE":    3,
-		"CLONE_REFUSAL_CLONE_FAILED":    4,
-		"CLONE_REFUSAL_TIMED_OUT":       5,
+		"CLONE_REFUSAL_UNSPECIFIED":         0,
+		"CLONE_REFUSAL_NAME_EXISTS":         1,
+		"CLONE_REFUSAL_PATH_NOT_USABLE":     2,
+		"CLONE_REFUSAL_NOT_READABLE":        3,
+		"CLONE_REFUSAL_CLONE_FAILED":        4,
+		"CLONE_REFUSAL_TIMED_OUT":           5,
+		"CLONE_REFUSAL_PARENT_MISSING":      6,
+		"CLONE_REFUSAL_PARENT_NOT_WRITABLE": 7,
 	}
 )
 
@@ -362,6 +370,63 @@ func (x PushFailureReason) Number() protoreflect.EnumNumber {
 // Deprecated: Use PushFailureReason.Descriptor instead.
 func (PushFailureReason) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{4}
+}
+
+// SigningKeyRefusal gives the server a reason to choose a fixed display sentence.
+type SigningKeyRefusal int32
+
+const (
+	// An unspecified reason is invalid.
+	SigningKeyRefusal_SIGNING_KEY_REFUSAL_UNSPECIFIED SigningKeyRefusal = 0
+	// The client could not write the key into its state folder.
+	SigningKeyRefusal_SIGNING_KEY_REFUSAL_NOT_WRITABLE SigningKeyRefusal = 1
+	// The key in the state folder cannot be read or is not a valid key.
+	SigningKeyRefusal_SIGNING_KEY_REFUSAL_NOT_READABLE SigningKeyRefusal = 2
+	// The client could not make the key for another reason.
+	SigningKeyRefusal_SIGNING_KEY_REFUSAL_FAILED SigningKeyRefusal = 3
+)
+
+// Enum value maps for SigningKeyRefusal.
+var (
+	SigningKeyRefusal_name = map[int32]string{
+		0: "SIGNING_KEY_REFUSAL_UNSPECIFIED",
+		1: "SIGNING_KEY_REFUSAL_NOT_WRITABLE",
+		2: "SIGNING_KEY_REFUSAL_NOT_READABLE",
+		3: "SIGNING_KEY_REFUSAL_FAILED",
+	}
+	SigningKeyRefusal_value = map[string]int32{
+		"SIGNING_KEY_REFUSAL_UNSPECIFIED":  0,
+		"SIGNING_KEY_REFUSAL_NOT_WRITABLE": 1,
+		"SIGNING_KEY_REFUSAL_NOT_READABLE": 2,
+		"SIGNING_KEY_REFUSAL_FAILED":       3,
+	}
+)
+
+func (x SigningKeyRefusal) Enum() *SigningKeyRefusal {
+	p := new(SigningKeyRefusal)
+	*p = x
+	return p
+}
+
+func (x SigningKeyRefusal) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SigningKeyRefusal) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_link_v1_folders_proto_enumTypes[5].Descriptor()
+}
+
+func (SigningKeyRefusal) Type() protoreflect.EnumType {
+	return &file_lgtm_link_v1_folders_proto_enumTypes[5]
+}
+
+func (x SigningKeyRefusal) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SigningKeyRefusal.Descriptor instead.
+func (SigningKeyRefusal) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{5}
 }
 
 // LookAtFolder performs read-only inspection of local repository facts without execution of
@@ -913,14 +978,14 @@ func (*RepositoryMade_Facts) isRepositoryMade_Result() {}
 func (*RepositoryMade_Refusal) isRepositoryMade_Result() {}
 
 // CloneRepository clones a tracked repository into a folder named after it in the repository
-// folder, as MakeRepository uses that folder. Stage 1. It follows the clocks of a folder
-// operation, except that the client may run it for 30 minutes after it took it. Done means
-// RepositoryCloned was buffered.
+// folder, as MakeRepository uses that folder, or in the parent folder that the person chose.
+// Stage 1. It follows the clocks of a folder operation, except that the client may run it for 30
+// minutes after it took it. Done means RepositoryCloned was buffered.
 //
 // The client clones into a temporary folder beside the target and renames it into place when the
 // clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
-// at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
-// never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
+// at its next start when a clone was cut off. It clones with its own Git settings and keys, or with
+// git_credential when the command carries one, and Git never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
 // standard error output stays on the machine. The outcomes without a report are those of
 // MakeRepository.
 type CloneRepository struct {
@@ -934,7 +999,16 @@ type CloneRepository struct {
 	// The root that the server saved for this command.
 	ExpectedRoot string `protobuf:"bytes,4,opt,name=expected_root,json=expectedRoot,proto3" json:"expected_root,omitempty"`
 	// Use the owner's workspace as in MakeRepository.use_workspace.
-	UseWorkspace  bool `protobuf:"varint,5,opt,name=use_workspace,json=useWorkspace,proto3" json:"use_workspace,omitempty"`
+	UseWorkspace bool `protobuf:"varint,5,opt,name=use_workspace,json=useWorkspace,proto3" json:"use_workspace,omitempty"`
+	// The folder that the person chose for the clone, at most 4,096 bytes. It is absolute, or starts
+	// at the client user's home with "~/". When present, the client clones into it and ignores
+	// expected_root and use_workspace. The parent must exist, be a folder that the client's user can
+	// write to, and not already hold the name. Absent for the repository folder, as before. The owner
+	// decided on 2026-12-07 that a clone may go outside the repository folder.
+	ParentFolder *string `protobuf:"bytes,6,opt,name=parent_folder,json=parentFolder,proto3,oneof" json:"parent_folder,omitempty"`
+	// The token for the clone, when the person's GitHub sign-in reaches the repository. Absent for
+	// the machine's own Git keys.
+	GitCredential *GitCredential `protobuf:"bytes,7,opt,name=git_credential,json=gitCredential,proto3" json:"git_credential,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1002,6 +1076,20 @@ func (x *CloneRepository) GetUseWorkspace() bool {
 		return x.UseWorkspace
 	}
 	return false
+}
+
+func (x *CloneRepository) GetParentFolder() string {
+	if x != nil && x.ParentFolder != nil {
+		return *x.ParentFolder
+	}
+	return ""
+}
+
+func (x *CloneRepository) GetGitCredential() *GitCredential {
+	if x != nil {
+		return x.GitCredential
+	}
+	return nil
 }
 
 // RepositoryCloned reports the result of one clone command. The server checks the machine,
@@ -1145,7 +1233,11 @@ type MergeBranch struct {
 	GithubSync *GitHubMergeSync `protobuf:"bytes,9,opt,name=github_sync,json=githubSync,proto3" json:"github_sync,omitempty"`
 	// The attached folder at resolved_path. The client checks it before the merge and before a
 	// GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
-	FolderTarget  *FolderTarget `protobuf:"bytes,10,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	FolderTarget *FolderTarget `protobuf:"bytes,10,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	// The token for the fetch of github_sync, when the person's GitHub sign-in reaches the
+	// repository. When present, the client fetches with it and does not call GetPushToken for this
+	// merge. Absent otherwise.
+	GitCredential *GitCredential `protobuf:"bytes,11,opt,name=git_credential,json=gitCredential,proto3" json:"git_credential,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1246,6 +1338,13 @@ func (x *MergeBranch) GetGithubSync() *GitHubMergeSync {
 func (x *MergeBranch) GetFolderTarget() *FolderTarget {
 	if x != nil {
 		return x.FolderTarget
+	}
+	return nil
+}
+
+func (x *MergeBranch) GetGitCredential() *GitCredential {
+	if x != nil {
+		return x.GitCredential
 	}
 	return nil
 }
@@ -1845,7 +1944,11 @@ type PushBranch struct {
 	FirstCommit *string `protobuf:"bytes,5,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// The attached folder at resolved_path. The client checks it before it asks for credentials, and
 	// fails the push otherwise. Issue 1718.
-	FolderTarget  *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	FolderTarget *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	// The token for the push, when the person's GitHub sign-in reaches the repository. When present,
+	// the client pushes with Git and this token and does not call GetPushToken for this push. Absent
+	// otherwise.
+	GitCredential *GitCredential `protobuf:"bytes,7,opt,name=git_credential,json=gitCredential,proto3" json:"git_credential,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1922,6 +2025,13 @@ func (x *PushBranch) GetFolderTarget() *FolderTarget {
 	return nil
 }
 
+func (x *PushBranch) GetGitCredential() *GitCredential {
+	if x != nil {
+		return x.GitCredential
+	}
+	return nil
+}
+
 // PushCheckout publishes a worktree to its existing upstream through the queued publisher.
 // The machine verifies the path, branch, clean idle state, head and upstream before publication.
 type PushCheckout struct {
@@ -1933,7 +2043,11 @@ type PushCheckout struct {
 	// The accepted source and configured upstream.
 	Spec *GitRemoteSpec `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
 	// The server's operation identifier for credential requests and reconciliation.
-	OperationId   string `protobuf:"bytes,4,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	OperationId string `protobuf:"bytes,4,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// The token for the push, when the person's GitHub sign-in reaches the repository. When present,
+	// the client pushes with Git and this token and does not call GetPushToken for this push. Absent
+	// otherwise.
+	GitCredential *GitCredential `protobuf:"bytes,5,opt,name=git_credential,json=gitCredential,proto3" json:"git_credential,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1994,6 +2108,13 @@ func (x *PushCheckout) GetOperationId() string {
 		return x.OperationId
 	}
 	return ""
+}
+
+func (x *PushCheckout) GetGitCredential() *GitCredential {
+	if x != nil {
+		return x.GitCredential
+	}
+	return nil
 }
 
 // PushBranchResult describes a completed push.
@@ -2087,6 +2208,634 @@ func (x *PushBranchResult) GetGitRemote() *GitRemoteResult {
 	return nil
 }
 
+// ScanFolder looks for Git repositories in one folder that the person named, as the owner decided
+// on 2026-12-07. It follows the rules of LookAtFolder: it is read-only, runs no
+// repository-controlled program, writes nothing and expires after 20 seconds. Its only Git access
+// is local. Done means it buffered every page of FolderScanned.
+//
+// The client walks the folder to a depth of three. It stops at each folder that holds a .git entry,
+// and skips hidden folders, whose names start with a dot, and dependency folders such as
+// node_modules. It reports at most 500 repositories and stops after 10 seconds.
+type ScanFolder struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The server's version 7 UUID for the folder operation.
+	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// The folder under the rules of LookAtFolder.path.
+	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScanFolder) Reset() {
+	*x = ScanFolder{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScanFolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScanFolder) ProtoMessage() {}
+
+func (x *ScanFolder) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScanFolder.ProtoReflect.Descriptor instead.
+func (*ScanFolder) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ScanFolder) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *ScanFolder) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+// FolderScanned reports one page of the result of ScanFolder. The server checks the machine,
+// operation and command as for FolderSeen. A refusal is a single page without repositories. Each
+// page fits the event budget, and the client fills pages in the order of the sorted paths.
+type FolderScanned struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The operation identifier from ScanFolder.
+	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// The identifier of the specific Command that asked for this report.
+	CommandId string `protobuf:"bytes,2,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	// The page, from 0.
+	Page uint32 `protobuf:"varint,3,opt,name=page,proto3" json:"page,omitempty"`
+	// The number of pages, at least 1 and the same on every page.
+	Pages uint32 `protobuf:"varint,4,opt,name=pages,proto3" json:"pages,omitempty"`
+	// The absolute folder that the client scanned, after following links, at most 8,192 bytes. The
+	// same on every page, and empty for a refusal.
+	ResolvedPath string `protobuf:"bytes,5,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
+	// The fixed reason that the folder could not be scanned. Unspecified when it was scanned. Only
+	// FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+	// valid.
+	Refusal FolderRefusal `protobuf:"varint,6,opt,name=refusal,proto3,enum=lgtm.link.v1.FolderRefusal" json:"refusal,omitempty"`
+	// The repositories of this page, sorted by path.
+	Repositories []*ScannedRepository `protobuf:"bytes,7,rep,name=repositories,proto3" json:"repositories,omitempty"`
+	// True when the cap of 500 repositories or the time limit stopped the scan. The same on every
+	// page.
+	Cut           bool `protobuf:"varint,8,opt,name=cut,proto3" json:"cut,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FolderScanned) Reset() {
+	*x = FolderScanned{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FolderScanned) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FolderScanned) ProtoMessage() {}
+
+func (x *FolderScanned) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FolderScanned.ProtoReflect.Descriptor instead.
+func (*FolderScanned) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *FolderScanned) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *FolderScanned) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *FolderScanned) GetPage() uint32 {
+	if x != nil {
+		return x.Page
+	}
+	return 0
+}
+
+func (x *FolderScanned) GetPages() uint32 {
+	if x != nil {
+		return x.Pages
+	}
+	return 0
+}
+
+func (x *FolderScanned) GetResolvedPath() string {
+	if x != nil {
+		return x.ResolvedPath
+	}
+	return ""
+}
+
+func (x *FolderScanned) GetRefusal() FolderRefusal {
+	if x != nil {
+		return x.Refusal
+	}
+	return FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED
+}
+
+func (x *FolderScanned) GetRepositories() []*ScannedRepository {
+	if x != nil {
+		return x.Repositories
+	}
+	return nil
+}
+
+func (x *FolderScanned) GetCut() bool {
+	if x != nil {
+		return x.Cut
+	}
+	return false
+}
+
+// ScannedRepository is one Git repository that ScanFolder found. A present optional string is
+// nonempty. A repository whose path, name or branch the filter finds unsafe is left out.
+type ScannedRepository struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The absolute top of the working tree after following links, at most 8,192 bytes.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The last component of the path.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The checked-out branch, absent for a detached checkout.
+	Branch *string `protobuf:"bytes,3,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
+	// True when the working tree has no uncommitted changes.
+	Clean bool `protobuf:"varint,4,opt,name=clean,proto3" json:"clean,omitempty"`
+	// The credential-free origin under the rules of FolderFacts.remote, absent when unconfigured or
+	// withheld. Scanning makes no network call.
+	Remote        *string `protobuf:"bytes,5,opt,name=remote,proto3,oneof" json:"remote,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScannedRepository) Reset() {
+	*x = ScannedRepository{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScannedRepository) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScannedRepository) ProtoMessage() {}
+
+func (x *ScannedRepository) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScannedRepository.ProtoReflect.Descriptor instead.
+func (*ScannedRepository) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ScannedRepository) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ScannedRepository) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ScannedRepository) GetBranch() string {
+	if x != nil && x.Branch != nil {
+		return *x.Branch
+	}
+	return ""
+}
+
+func (x *ScannedRepository) GetClean() bool {
+	if x != nil {
+		return x.Clean
+	}
+	return false
+}
+
+func (x *ScannedRepository) GetRemote() string {
+	if x != nil && x.Remote != nil {
+		return *x.Remote
+	}
+	return ""
+}
+
+// ListChildren lists the child folders of one folder, so that the person can choose where a clone
+// goes. It follows the rules of LookAtFolder: it is read-only, writes nothing and expires after 20
+// seconds. Done means it buffered every page of ChildrenListed.
+type ListChildren struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The server's version 7 UUID for the folder operation.
+	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// The folder under the rules of LookAtFolder.path.
+	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListChildren) Reset() {
+	*x = ListChildren{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListChildren) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListChildren) ProtoMessage() {}
+
+func (x *ListChildren) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListChildren.ProtoReflect.Descriptor instead.
+func (*ListChildren) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ListChildren) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *ListChildren) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+// ChildrenListed reports one page of the result of ListChildren. The server checks the machine,
+// operation and command as for FolderSeen. A refusal is a single page without folders. Each page
+// fits the event budget.
+type ChildrenListed struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The operation identifier from ListChildren.
+	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// The identifier of the specific Command that asked for this report.
+	CommandId string `protobuf:"bytes,2,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	// The page, from 0.
+	Page uint32 `protobuf:"varint,3,opt,name=page,proto3" json:"page,omitempty"`
+	// The number of pages, at least 1 and the same on every page.
+	Pages uint32 `protobuf:"varint,4,opt,name=pages,proto3" json:"pages,omitempty"`
+	// The absolute folder that the client listed, after following links, at most 8,192 bytes. The
+	// same on every page, and empty for a refusal.
+	ResolvedPath string `protobuf:"bytes,5,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
+	// The fixed reason that the folder could not be listed. Unspecified when it was listed. Only
+	// FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+	// valid.
+	Refusal FolderRefusal `protobuf:"varint,6,opt,name=refusal,proto3,enum=lgtm.link.v1.FolderRefusal" json:"refusal,omitempty"`
+	// The child folders of this page, sorted by name in byte order. Hidden folders are included. A
+	// link to a folder counts as a folder.
+	Folders []*ChildFolder `protobuf:"bytes,7,rep,name=folders,proto3" json:"folders,omitempty"`
+	// True when the folder holds more than 1,000 child folders and the list was cut. The same on
+	// every page.
+	Cut           bool `protobuf:"varint,8,opt,name=cut,proto3" json:"cut,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChildrenListed) Reset() {
+	*x = ChildrenListed{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChildrenListed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChildrenListed) ProtoMessage() {}
+
+func (x *ChildrenListed) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChildrenListed.ProtoReflect.Descriptor instead.
+func (*ChildrenListed) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ChildrenListed) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *ChildrenListed) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *ChildrenListed) GetPage() uint32 {
+	if x != nil {
+		return x.Page
+	}
+	return 0
+}
+
+func (x *ChildrenListed) GetPages() uint32 {
+	if x != nil {
+		return x.Pages
+	}
+	return 0
+}
+
+func (x *ChildrenListed) GetResolvedPath() string {
+	if x != nil {
+		return x.ResolvedPath
+	}
+	return ""
+}
+
+func (x *ChildrenListed) GetRefusal() FolderRefusal {
+	if x != nil {
+		return x.Refusal
+	}
+	return FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED
+}
+
+func (x *ChildrenListed) GetFolders() []*ChildFolder {
+	if x != nil {
+		return x.Folders
+	}
+	return nil
+}
+
+func (x *ChildrenListed) GetCut() bool {
+	if x != nil {
+		return x.Cut
+	}
+	return false
+}
+
+// ChildFolder is one child folder of a listed folder.
+type ChildFolder struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The folder's name, at most 255 bytes. A name that the filter finds unsafe is left out.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// True when the folder holds a .git entry.
+	IsRepository  bool `protobuf:"varint,2,opt,name=is_repository,json=isRepository,proto3" json:"is_repository,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChildFolder) Reset() {
+	*x = ChildFolder{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChildFolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChildFolder) ProtoMessage() {}
+
+func (x *ChildFolder) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChildFolder.ProtoReflect.Descriptor instead.
+func (*ChildFolder) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ChildFolder) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ChildFolder) GetIsRepository() bool {
+	if x != nil {
+		return x.IsRepository
+	}
+	return false
+}
+
+// MakeSigningKey asks the client for the machine's SSH signing key, as the owner decided on
+// 2026-12-07 that Studio's commits are signed. The client makes an Ed25519 key once and keeps it in
+// its state folder, readable only by the client's user. Later commands answer with the same key.
+// The private half never leaves the machine. The server registers the public half on the person's
+// GitHub account. The command expires after 20 seconds. Done means SigningKeyMade was buffered.
+type MakeSigningKey struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MakeSigningKey) Reset() {
+	*x = MakeSigningKey{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MakeSigningKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MakeSigningKey) ProtoMessage() {}
+
+func (x *MakeSigningKey) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MakeSigningKey.ProtoReflect.Descriptor instead.
+func (*MakeSigningKey) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{24}
+}
+
+// SigningKeyMade reports the machine's SSH signing key, or a fixed refusal. The server checks that
+// the authenticated machine received the command before it applies the report.
+type SigningKeyMade struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the specific Command that asked for this report.
+	CommandId string `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	// Exactly one arm gives the public key or the fixed refusal.
+	//
+	// Types that are valid to be assigned to Result:
+	//
+	//	*SigningKeyMade_PublicKey
+	//	*SigningKeyMade_Refusal
+	Result        isSigningKeyMade_Result `protobuf_oneof:"result"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SigningKeyMade) Reset() {
+	*x = SigningKeyMade{}
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SigningKeyMade) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SigningKeyMade) ProtoMessage() {}
+
+func (x *SigningKeyMade) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_folders_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SigningKeyMade.ProtoReflect.Descriptor instead.
+func (*SigningKeyMade) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_folders_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *SigningKeyMade) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *SigningKeyMade) GetResult() isSigningKeyMade_Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *SigningKeyMade) GetPublicKey() string {
+	if x != nil {
+		if x, ok := x.Result.(*SigningKeyMade_PublicKey); ok {
+			return x.PublicKey
+		}
+	}
+	return ""
+}
+
+func (x *SigningKeyMade) GetRefusal() SigningKeyRefusal {
+	if x != nil {
+		if x, ok := x.Result.(*SigningKeyMade_Refusal); ok {
+			return x.Refusal
+		}
+	}
+	return SigningKeyRefusal_SIGNING_KEY_REFUSAL_UNSPECIFIED
+}
+
+type isSigningKeyMade_Result interface {
+	isSigningKeyMade_Result()
+}
+
+type SigningKeyMade_PublicKey struct {
+	// The public half in the OpenSSH form "ssh-ed25519 <base64>", without a comment, at most 1,024
+	// bytes.
+	PublicKey string `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3,oneof"`
+}
+
+type SigningKeyMade_Refusal struct {
+	// The fixed reason that the client could not make or read the key.
+	Refusal SigningKeyRefusal `protobuf:"varint,3,opt,name=refusal,proto3,enum=lgtm.link.v1.SigningKeyRefusal,oneof"`
+}
+
+func (*SigningKeyMade_PublicKey) isSigningKeyMade_Result() {}
+
+func (*SigningKeyMade_Refusal) isSigningKeyMade_Result() {}
+
 var File_lgtm_link_v1_folders_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_folders_proto_rawDesc = "" +
@@ -2133,21 +2882,24 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x12;\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.RepositoryRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xb1\x01\n" +
+	"\x06result\"\xb1\x02\n" +
 	"\x0fCloneRepository\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +
 	"clone_link\x18\x02 \x01(\tR\tcloneLink\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12#\n" +
 	"\rexpected_root\x18\x04 \x01(\tR\fexpectedRoot\x12#\n" +
-	"\ruse_workspace\x18\x05 \x01(\bR\fuseWorkspace\"\xc9\x01\n" +
+	"\ruse_workspace\x18\x05 \x01(\bR\fuseWorkspace\x12(\n" +
+	"\rparent_folder\x18\x06 \x01(\tH\x00R\fparentFolder\x88\x01\x01\x12B\n" +
+	"\x0egit_credential\x18\a \x01(\v2\x1b.lgtm.link.v1.GitCredentialR\rgitCredentialB\x10\n" +
+	"\x0e_parent_folder\"\xc9\x01\n" +
 	"\x10RepositoryCloned\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x126\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1a.lgtm.link.v1.CloneRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xc9\x03\n" +
+	"\x06result\"\x8d\x04\n" +
 	"\vMergeBranch\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
@@ -2160,7 +2912,8 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\vgithub_sync\x18\t \x01(\v2\x1d.lgtm.link.v1.GitHubMergeSyncR\n" +
 	"githubSync\x12?\n" +
 	"\rfolder_target\x18\n" +
-	" \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
+	" \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12B\n" +
+	"\x0egit_credential\x18\v \x01(\v2\x1b.lgtm.link.v1.GitCredentialR\rgitCredentialB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_identity\"f\n" +
 	"\x0fGitHubMergeSync\x12\x1b\n" +
@@ -2204,7 +2957,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x16\n" +
 	"\x06author\x18\x03 \x01(\tR\x06author\x12%\n" +
-	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix\"\x85\x02\n" +
+	"\x0ecommitted_unix\x18\x04 \x01(\x03R\rcommittedUnix\"\xc9\x02\n" +
 	"\n" +
 	"PushBranch\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x16\n" +
@@ -2212,13 +2965,15 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\rremote_branch\x18\x03 \x01(\tR\fremoteBranch\x12#\n" +
 	"\rresolved_path\x18\x04 \x01(\tR\fresolvedPath\x12&\n" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12?\n" +
-	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
-	"\r_first_commit\"\xa4\x01\n" +
+	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12B\n" +
+	"\x0egit_credential\x18\a \x01(\v2\x1b.lgtm.link.v1.GitCredentialR\rgitCredentialB\x0f\n" +
+	"\r_first_commit\"\xe8\x01\n" +
 	"\fPushCheckout\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12/\n" +
 	"\x04spec\x18\x03 \x01(\v2\x1b.lgtm.link.v1.GitRemoteSpecR\x04spec\x12!\n" +
-	"\foperation_id\x18\x04 \x01(\tR\voperationId\"\x98\x02\n" +
+	"\foperation_id\x18\x04 \x01(\tR\voperationId\x12B\n" +
+	"\x0egit_credential\x18\x05 \x01(\v2\x1b.lgtm.link.v1.GitCredentialR\rgitCredential\"\x98\x02\n" +
 	"\x10PushBranchResult\x12#\n" +
 	"\rremote_commit\x18\x01 \x01(\tR\fremoteCommit\x12\x1c\n" +
 	"\tpublished\x18\x02 \x01(\rR\tpublished\x12\x18\n" +
@@ -2226,7 +2981,53 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x0efailure_reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.PushFailureReasonR\rfailureReason\x12!\n" +
 	"\flocal_commit\x18\x05 \x01(\tR\vlocalCommit\x12<\n" +
 	"\n" +
-	"git_remote\x18\x06 \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultR\tgitRemote*\xb3\x02\n" +
+	"git_remote\x18\x06 \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultR\tgitRemote\"C\n" +
+	"\n" +
+	"ScanFolder\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\xae\x02\n" +
+	"\rFolderScanned\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x02 \x01(\tR\tcommandId\x12\x12\n" +
+	"\x04page\x18\x03 \x01(\rR\x04page\x12\x14\n" +
+	"\x05pages\x18\x04 \x01(\rR\x05pages\x12#\n" +
+	"\rresolved_path\x18\x05 \x01(\tR\fresolvedPath\x125\n" +
+	"\arefusal\x18\x06 \x01(\x0e2\x1b.lgtm.link.v1.FolderRefusalR\arefusal\x12C\n" +
+	"\frepositories\x18\a \x03(\v2\x1f.lgtm.link.v1.ScannedRepositoryR\frepositories\x12\x10\n" +
+	"\x03cut\x18\b \x01(\bR\x03cut\"\xa1\x01\n" +
+	"\x11ScannedRepository\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
+	"\x06branch\x18\x03 \x01(\tH\x00R\x06branch\x88\x01\x01\x12\x14\n" +
+	"\x05clean\x18\x04 \x01(\bR\x05clean\x12\x1b\n" +
+	"\x06remote\x18\x05 \x01(\tH\x01R\x06remote\x88\x01\x01B\t\n" +
+	"\a_branchB\t\n" +
+	"\a_remote\"E\n" +
+	"\fListChildren\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\x9f\x02\n" +
+	"\x0eChildrenListed\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x02 \x01(\tR\tcommandId\x12\x12\n" +
+	"\x04page\x18\x03 \x01(\rR\x04page\x12\x14\n" +
+	"\x05pages\x18\x04 \x01(\rR\x05pages\x12#\n" +
+	"\rresolved_path\x18\x05 \x01(\tR\fresolvedPath\x125\n" +
+	"\arefusal\x18\x06 \x01(\x0e2\x1b.lgtm.link.v1.FolderRefusalR\arefusal\x123\n" +
+	"\afolders\x18\a \x03(\v2\x19.lgtm.link.v1.ChildFolderR\afolders\x12\x10\n" +
+	"\x03cut\x18\b \x01(\bR\x03cut\"F\n" +
+	"\vChildFolder\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
+	"\ris_repository\x18\x02 \x01(\bR\fisRepository\"\x10\n" +
+	"\x0eMakeSigningKey\"\x97\x01\n" +
+	"\x0eSigningKeyMade\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1f\n" +
+	"\n" +
+	"public_key\x18\x02 \x01(\tH\x00R\tpublicKey\x12;\n" +
+	"\arefusal\x18\x03 \x01(\x0e2\x1f.lgtm.link.v1.SigningKeyRefusalH\x00R\arefusalB\b\n" +
+	"\x06result*\xb3\x02\n" +
 	"\rFolderRefusal\x12\x1e\n" +
 	"\x1aFOLDER_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_A_FOLDER\x10\x01\x12'\n" +
@@ -2239,14 +3040,16 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x1eREPOSITORY_REFUSAL_NAME_EXISTS\x10\x01\x12&\n" +
 	"\"REPOSITORY_REFUSAL_PATH_NOT_USABLE\x10\x02\x12#\n" +
 	"\x1fREPOSITORY_REFUSAL_NOT_READABLE\x10\x03\x12,\n" +
-	"(REPOSITORY_REFUSAL_INITIALIZATION_FAILED\x10\x04*\xcc\x01\n" +
+	"(REPOSITORY_REFUSAL_INITIALIZATION_FAILED\x10\x04*\x95\x02\n" +
 	"\fCloneRefusal\x12\x1d\n" +
 	"\x19CLONE_REFUSAL_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLONE_REFUSAL_NAME_EXISTS\x10\x01\x12!\n" +
 	"\x1dCLONE_REFUSAL_PATH_NOT_USABLE\x10\x02\x12\x1e\n" +
 	"\x1aCLONE_REFUSAL_NOT_READABLE\x10\x03\x12\x1e\n" +
 	"\x1aCLONE_REFUSAL_CLONE_FAILED\x10\x04\x12\x1b\n" +
-	"\x17CLONE_REFUSAL_TIMED_OUT\x10\x05*\x90\x03\n" +
+	"\x17CLONE_REFUSAL_TIMED_OUT\x10\x05\x12 \n" +
+	"\x1cCLONE_REFUSAL_PARENT_MISSING\x10\x06\x12%\n" +
+	"!CLONE_REFUSAL_PARENT_NOT_WRITABLE\x10\a*\x90\x03\n" +
 	"\fMergeRefusal\x12\x1d\n" +
 	"\x19MERGE_REFUSAL_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cMERGE_REFUSAL_FOLDER_MISSING\x10\x01\x12 \n" +
@@ -2264,7 +3067,12 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x11PushFailureReason\x12#\n" +
 	"\x1fPUSH_FAILURE_REASON_UNSPECIFIED\x10\x00\x12*\n" +
 	"&PUSH_FAILURE_REASON_GITHUB_APP_REFUSED\x10\x01\x12,\n" +
-	"(PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK\x10\x02BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
+	"(PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK\x10\x02*\xa4\x01\n" +
+	"\x11SigningKeyRefusal\x12#\n" +
+	"\x1fSIGNING_KEY_REFUSAL_UNSPECIFIED\x10\x00\x12$\n" +
+	" SIGNING_KEY_REFUSAL_NOT_WRITABLE\x10\x01\x12$\n" +
+	" SIGNING_KEY_REFUSAL_NOT_READABLE\x10\x02\x12\x1e\n" +
+	"\x1aSIGNING_KEY_REFUSAL_FAILED\x10\x03BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
 
 var (
 	file_lgtm_link_v1_folders_proto_rawDescOnce sync.Once
@@ -2278,62 +3086,81 @@ func file_lgtm_link_v1_folders_proto_rawDescGZIP() []byte {
 	return file_lgtm_link_v1_folders_proto_rawDescData
 }
 
-var file_lgtm_link_v1_folders_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_lgtm_link_v1_folders_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_lgtm_link_v1_folders_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_lgtm_link_v1_folders_proto_goTypes = []any{
-	(FolderRefusal)(0),       // 0: lgtm.link.v1.FolderRefusal
-	(RepositoryRefusal)(0),   // 1: lgtm.link.v1.RepositoryRefusal
-	(CloneRefusal)(0),        // 2: lgtm.link.v1.CloneRefusal
-	(MergeRefusal)(0),        // 3: lgtm.link.v1.MergeRefusal
-	(PushFailureReason)(0),   // 4: lgtm.link.v1.PushFailureReason
-	(*LookAtFolder)(nil),     // 5: lgtm.link.v1.LookAtFolder
-	(*FolderSeen)(nil),       // 6: lgtm.link.v1.FolderSeen
-	(*FolderFacts)(nil),      // 7: lgtm.link.v1.FolderFacts
-	(*MakeRepository)(nil),   // 8: lgtm.link.v1.MakeRepository
-	(*RepositoryMade)(nil),   // 9: lgtm.link.v1.RepositoryMade
-	(*CloneRepository)(nil),  // 10: lgtm.link.v1.CloneRepository
-	(*RepositoryCloned)(nil), // 11: lgtm.link.v1.RepositoryCloned
-	(*MergeBranch)(nil),      // 12: lgtm.link.v1.MergeBranch
-	(*GitHubMergeSync)(nil),  // 13: lgtm.link.v1.GitHubMergeSync
-	(*BranchMerged)(nil),     // 14: lgtm.link.v1.BranchMerged
-	(*MergeDone)(nil),        // 15: lgtm.link.v1.MergeDone
-	(*ReadBranchLog)(nil),    // 16: lgtm.link.v1.ReadBranchLog
-	(*BranchLogSeen)(nil),    // 17: lgtm.link.v1.BranchLogSeen
-	(*BranchLog)(nil),        // 18: lgtm.link.v1.BranchLog
-	(*BranchCommit)(nil),     // 19: lgtm.link.v1.BranchCommit
-	(*PushBranch)(nil),       // 20: lgtm.link.v1.PushBranch
-	(*PushCheckout)(nil),     // 21: lgtm.link.v1.PushCheckout
-	(*PushBranchResult)(nil), // 22: lgtm.link.v1.PushBranchResult
-	(*GitIdentity)(nil),      // 23: lgtm.link.v1.GitIdentity
-	(*FolderTarget)(nil),     // 24: lgtm.link.v1.FolderTarget
-	(*GitRemoteSpec)(nil),    // 25: lgtm.link.v1.GitRemoteSpec
-	(*GitRemoteResult)(nil),  // 26: lgtm.link.v1.GitRemoteResult
+	(FolderRefusal)(0),        // 0: lgtm.link.v1.FolderRefusal
+	(RepositoryRefusal)(0),    // 1: lgtm.link.v1.RepositoryRefusal
+	(CloneRefusal)(0),         // 2: lgtm.link.v1.CloneRefusal
+	(MergeRefusal)(0),         // 3: lgtm.link.v1.MergeRefusal
+	(PushFailureReason)(0),    // 4: lgtm.link.v1.PushFailureReason
+	(SigningKeyRefusal)(0),    // 5: lgtm.link.v1.SigningKeyRefusal
+	(*LookAtFolder)(nil),      // 6: lgtm.link.v1.LookAtFolder
+	(*FolderSeen)(nil),        // 7: lgtm.link.v1.FolderSeen
+	(*FolderFacts)(nil),       // 8: lgtm.link.v1.FolderFacts
+	(*MakeRepository)(nil),    // 9: lgtm.link.v1.MakeRepository
+	(*RepositoryMade)(nil),    // 10: lgtm.link.v1.RepositoryMade
+	(*CloneRepository)(nil),   // 11: lgtm.link.v1.CloneRepository
+	(*RepositoryCloned)(nil),  // 12: lgtm.link.v1.RepositoryCloned
+	(*MergeBranch)(nil),       // 13: lgtm.link.v1.MergeBranch
+	(*GitHubMergeSync)(nil),   // 14: lgtm.link.v1.GitHubMergeSync
+	(*BranchMerged)(nil),      // 15: lgtm.link.v1.BranchMerged
+	(*MergeDone)(nil),         // 16: lgtm.link.v1.MergeDone
+	(*ReadBranchLog)(nil),     // 17: lgtm.link.v1.ReadBranchLog
+	(*BranchLogSeen)(nil),     // 18: lgtm.link.v1.BranchLogSeen
+	(*BranchLog)(nil),         // 19: lgtm.link.v1.BranchLog
+	(*BranchCommit)(nil),      // 20: lgtm.link.v1.BranchCommit
+	(*PushBranch)(nil),        // 21: lgtm.link.v1.PushBranch
+	(*PushCheckout)(nil),      // 22: lgtm.link.v1.PushCheckout
+	(*PushBranchResult)(nil),  // 23: lgtm.link.v1.PushBranchResult
+	(*ScanFolder)(nil),        // 24: lgtm.link.v1.ScanFolder
+	(*FolderScanned)(nil),     // 25: lgtm.link.v1.FolderScanned
+	(*ScannedRepository)(nil), // 26: lgtm.link.v1.ScannedRepository
+	(*ListChildren)(nil),      // 27: lgtm.link.v1.ListChildren
+	(*ChildrenListed)(nil),    // 28: lgtm.link.v1.ChildrenListed
+	(*ChildFolder)(nil),       // 29: lgtm.link.v1.ChildFolder
+	(*MakeSigningKey)(nil),    // 30: lgtm.link.v1.MakeSigningKey
+	(*SigningKeyMade)(nil),    // 31: lgtm.link.v1.SigningKeyMade
+	(*GitCredential)(nil),     // 32: lgtm.link.v1.GitCredential
+	(*GitIdentity)(nil),       // 33: lgtm.link.v1.GitIdentity
+	(*FolderTarget)(nil),      // 34: lgtm.link.v1.FolderTarget
+	(*GitRemoteSpec)(nil),     // 35: lgtm.link.v1.GitRemoteSpec
+	(*GitRemoteResult)(nil),   // 36: lgtm.link.v1.GitRemoteResult
 }
 var file_lgtm_link_v1_folders_proto_depIdxs = []int32{
-	7,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
+	8,  // 0: lgtm.link.v1.FolderSeen.facts:type_name -> lgtm.link.v1.FolderFacts
 	0,  // 1: lgtm.link.v1.FolderSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	7,  // 2: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
+	8,  // 2: lgtm.link.v1.RepositoryMade.facts:type_name -> lgtm.link.v1.FolderFacts
 	1,  // 3: lgtm.link.v1.RepositoryMade.refusal:type_name -> lgtm.link.v1.RepositoryRefusal
-	7,  // 4: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
-	2,  // 5: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
-	23, // 6: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
-	13, // 7: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
-	24, // 8: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	15, // 9: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
-	3,  // 10: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
-	24, // 11: lgtm.link.v1.ReadBranchLog.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	18, // 12: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
-	0,  // 13: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
-	19, // 14: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
-	24, // 15: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	25, // 16: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
-	4,  // 17: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
-	26, // 18: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	32, // 4: lgtm.link.v1.CloneRepository.git_credential:type_name -> lgtm.link.v1.GitCredential
+	8,  // 5: lgtm.link.v1.RepositoryCloned.facts:type_name -> lgtm.link.v1.FolderFacts
+	2,  // 6: lgtm.link.v1.RepositoryCloned.refusal:type_name -> lgtm.link.v1.CloneRefusal
+	33, // 7: lgtm.link.v1.MergeBranch.identity:type_name -> lgtm.link.v1.GitIdentity
+	14, // 8: lgtm.link.v1.MergeBranch.github_sync:type_name -> lgtm.link.v1.GitHubMergeSync
+	34, // 9: lgtm.link.v1.MergeBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	32, // 10: lgtm.link.v1.MergeBranch.git_credential:type_name -> lgtm.link.v1.GitCredential
+	16, // 11: lgtm.link.v1.BranchMerged.merged:type_name -> lgtm.link.v1.MergeDone
+	3,  // 12: lgtm.link.v1.BranchMerged.refusal:type_name -> lgtm.link.v1.MergeRefusal
+	34, // 13: lgtm.link.v1.ReadBranchLog.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	19, // 14: lgtm.link.v1.BranchLogSeen.log:type_name -> lgtm.link.v1.BranchLog
+	0,  // 15: lgtm.link.v1.BranchLogSeen.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	20, // 16: lgtm.link.v1.BranchLog.commits:type_name -> lgtm.link.v1.BranchCommit
+	34, // 17: lgtm.link.v1.PushBranch.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	32, // 18: lgtm.link.v1.PushBranch.git_credential:type_name -> lgtm.link.v1.GitCredential
+	35, // 19: lgtm.link.v1.PushCheckout.spec:type_name -> lgtm.link.v1.GitRemoteSpec
+	32, // 20: lgtm.link.v1.PushCheckout.git_credential:type_name -> lgtm.link.v1.GitCredential
+	4,  // 21: lgtm.link.v1.PushBranchResult.failure_reason:type_name -> lgtm.link.v1.PushFailureReason
+	36, // 22: lgtm.link.v1.PushBranchResult.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
+	0,  // 23: lgtm.link.v1.FolderScanned.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	26, // 24: lgtm.link.v1.FolderScanned.repositories:type_name -> lgtm.link.v1.ScannedRepository
+	0,  // 25: lgtm.link.v1.ChildrenListed.refusal:type_name -> lgtm.link.v1.FolderRefusal
+	29, // 26: lgtm.link.v1.ChildrenListed.folders:type_name -> lgtm.link.v1.ChildFolder
+	5,  // 27: lgtm.link.v1.SigningKeyMade.refusal:type_name -> lgtm.link.v1.SigningKeyRefusal
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_folders_proto_init() }
@@ -2351,6 +3178,7 @@ func file_lgtm_link_v1_folders_proto_init() {
 		(*RepositoryMade_Facts)(nil),
 		(*RepositoryMade_Refusal)(nil),
 	}
+	file_lgtm_link_v1_folders_proto_msgTypes[5].OneofWrappers = []any{}
 	file_lgtm_link_v1_folders_proto_msgTypes[6].OneofWrappers = []any{
 		(*RepositoryCloned_Facts)(nil),
 		(*RepositoryCloned_Refusal)(nil),
@@ -2365,13 +3193,18 @@ func file_lgtm_link_v1_folders_proto_init() {
 		(*BranchLogSeen_Refusal)(nil),
 	}
 	file_lgtm_link_v1_folders_proto_msgTypes[15].OneofWrappers = []any{}
+	file_lgtm_link_v1_folders_proto_msgTypes[20].OneofWrappers = []any{}
+	file_lgtm_link_v1_folders_proto_msgTypes[25].OneofWrappers = []any{
+		(*SigningKeyMade_PublicKey)(nil),
+		(*SigningKeyMade_Refusal)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_folders_proto_rawDesc), len(file_lgtm_link_v1_folders_proto_rawDesc)),
-			NumEnums:      5,
-			NumMessages:   18,
+			NumEnums:      6,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

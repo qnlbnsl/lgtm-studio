@@ -630,3 +630,21 @@ func receipt(key, procedure, loginKey string) store.Request {
 		FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
 	}
 }
+
+// errSignInMissing answers the device sign-in calls until the server's device flow is built.
+var errSignInMissing = errors.New("The server cannot sign in to GitHub with a device code yet.")
+
+// StartGitHubSignIn is not built yet. The guided first run of 2026-12-07 adds the device flow.
+func (s *Service) StartGitHubSignIn(context.Context, *connect.Request[lgtmv1.StartGitHubSignInRequest]) (*connect.Response[lgtmv1.StartGitHubSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errSignInMissing)
+}
+
+// GetGitHubSignIn is not built yet. The guided first run of 2026-12-07 adds the device flow.
+func (s *Service) GetGitHubSignIn(context.Context, *connect.Request[lgtmv1.GetGitHubSignInRequest]) (*connect.Response[lgtmv1.GetGitHubSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errSignInMissing)
+}
+
+// CancelGitHubSignIn is not built yet. The guided first run of 2026-12-07 adds the device flow.
+func (s *Service) CancelGitHubSignIn(context.Context, *connect.Request[lgtmv1.CancelGitHubSignInRequest]) (*connect.Response[lgtmv1.CancelGitHubSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errSignInMissing)
+}

@@ -1263,6 +1263,23 @@ export declare type SetUpRepositoryRequest = Message<"lgtm.v1.SetUpRepositoryReq
    * @generated from field: optional lgtm.v1.PermissionLevel permission_level = 6;
    */
   permissionLevel?: PermissionLevel | undefined;
+
+  /**
+   * The name of the new folder, under the rules of the link's MakeRepository.name. Absent for the
+   * repository's own name, as before.
+   *
+   * @generated from field: optional string name = 7;
+   */
+  name?: string | undefined;
+
+  /**
+   * The folder in which the clone's folder is made, under the rules of InspectFolderRequest.path.
+   * Absent for the machine's repository folder, as before. The machine checks that it exists, that
+   * the client's user can write to it, and that it does not already hold the name.
+   *
+   * @generated from field: optional string parent_folder = 8;
+   */
+  parentFolder?: string | undefined;
 };
 
 /**
@@ -1270,6 +1287,255 @@ export declare type SetUpRepositoryRequest = Message<"lgtm.v1.SetUpRepositoryReq
  * Use `create(SetUpRepositoryRequestSchema)` to create a new message.
  */
 export declare const SetUpRepositoryRequestSchema: GenMessage<SetUpRepositoryRequest>;
+
+/**
+ * ScanFoldersRequest names a machine and the folders to scan.
+ *
+ * @generated from message lgtm.v1.ScanFoldersRequest
+ */
+export declare type ScanFoldersRequest = Message<"lgtm.v1.ScanFoldersRequest"> & {
+  /**
+   * The Client.id of the machine that scans the folders.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * The folders, from 1 through 16, each under the rules of InspectFolderRequest.path.
+   *
+   * @generated from field: repeated string folders = 2;
+   */
+  folders: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ScanFoldersRequest.
+ * Use `create(ScanFoldersRequestSchema)` to create a new message.
+ */
+export declare const ScanFoldersRequestSchema: GenMessage<ScanFoldersRequest>;
+
+/**
+ * ScanFoldersResponse holds one result for each requested folder, in the order of the request.
+ *
+ * @generated from message lgtm.v1.ScanFoldersResponse
+ */
+export declare type ScanFoldersResponse = Message<"lgtm.v1.ScanFoldersResponse"> & {
+  /**
+   * The results, one for each folder of the request.
+   *
+   * @generated from field: repeated lgtm.v1.ScannedFolder folders = 1;
+   */
+  folders: ScannedFolder[];
+};
+
+/**
+ * Describes the message lgtm.v1.ScanFoldersResponse.
+ * Use `create(ScanFoldersResponseSchema)` to create a new message.
+ */
+export declare const ScanFoldersResponseSchema: GenMessage<ScanFoldersResponse>;
+
+/**
+ * ScannedFolder is the result of the scan of one folder. A refused folder has no repositories.
+ *
+ * @generated from message lgtm.v1.ScannedFolder
+ */
+export declare type ScannedFolder = Message<"lgtm.v1.ScannedFolder"> & {
+  /**
+   * The folder as the request typed it.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The absolute folder that the machine scanned, after following links. Empty for a refusal.
+   *
+   * @generated from field: string resolved_path = 2;
+   */
+  resolvedPath: string;
+
+  /**
+   * The fixed reason that the folder could not be scanned. Unspecified when it was scanned.
+   *
+   * @generated from field: lgtm.v1.FolderScanRefusal refusal = 3;
+   */
+  refusal: FolderScanRefusal;
+
+  /**
+   * The Git repositories found, at most 500, sorted by path. Empty when the folder holds none.
+   *
+   * @generated from field: repeated lgtm.v1.ScannedRepository repositories = 4;
+   */
+  repositories: ScannedRepository[];
+
+  /**
+   * True when the cap of 500 repositories or the machine's time limit stopped the scan, so that the
+   * folder may hold more repositories than the list.
+   *
+   * @generated from field: bool cut = 5;
+   */
+  cut: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ScannedFolder.
+ * Use `create(ScannedFolderSchema)` to create a new message.
+ */
+export declare const ScannedFolderSchema: GenMessage<ScannedFolder>;
+
+/**
+ * ScannedRepository is one Git repository that a scan found.
+ *
+ * @generated from message lgtm.v1.ScannedRepository
+ */
+export declare type ScannedRepository = Message<"lgtm.v1.ScannedRepository"> & {
+  /**
+   * The absolute top of the working tree after following links.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The last component of the path.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The checked-out branch, absent for a detached checkout.
+   *
+   * @generated from field: optional string branch = 3;
+   */
+  branch?: string | undefined;
+
+  /**
+   * True when the working tree has no uncommitted changes.
+   *
+   * @generated from field: bool clean = 4;
+   */
+  clean: boolean;
+
+  /**
+   * The credential-free origin under the rules of FolderFacts.remote, absent when unconfigured or
+   * withheld. The GitHub tab uses it to mark a repository that is already on the machine.
+   *
+   * @generated from field: optional string remote = 5;
+   */
+  remote?: string | undefined;
+
+  /**
+   * The saved repository whose folder on this machine is at path. Absent when Studio does not
+   * have it yet.
+   *
+   * @generated from field: optional string repository_id = 6;
+   */
+  repositoryId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ScannedRepository.
+ * Use `create(ScannedRepositorySchema)` to create a new message.
+ */
+export declare const ScannedRepositorySchema: GenMessage<ScannedRepository>;
+
+/**
+ * ListFoldersRequest names a machine and a folder.
+ *
+ * @generated from message lgtm.v1.ListFoldersRequest
+ */
+export declare type ListFoldersRequest = Message<"lgtm.v1.ListFoldersRequest"> & {
+  /**
+   * The Client.id of the machine that lists the folder.
+   *
+   * @generated from field: string client_id = 1;
+   */
+  clientId: string;
+
+  /**
+   * The folder, under the rules of InspectFolderRequest.path.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ListFoldersRequest.
+ * Use `create(ListFoldersRequestSchema)` to create a new message.
+ */
+export declare const ListFoldersRequestSchema: GenMessage<ListFoldersRequest>;
+
+/**
+ * ListFoldersResponse holds the child folders of one folder, or a fixed refusal.
+ *
+ * @generated from message lgtm.v1.ListFoldersResponse
+ */
+export declare type ListFoldersResponse = Message<"lgtm.v1.ListFoldersResponse"> & {
+  /**
+   * The absolute folder that the machine listed, after following links. Empty for a refusal.
+   *
+   * @generated from field: string resolved_path = 1;
+   */
+  resolvedPath: string;
+
+  /**
+   * The fixed reason that the folder could not be listed. Unspecified when it was listed.
+   *
+   * @generated from field: lgtm.v1.FolderScanRefusal refusal = 2;
+   */
+  refusal: FolderScanRefusal;
+
+  /**
+   * The child folders, at most 1,000, sorted by name. Hidden folders, whose names start with a dot,
+   * are included, so that the website can tell that a name is taken.
+   *
+   * @generated from field: repeated lgtm.v1.ChildFolder folders = 3;
+   */
+  folders: ChildFolder[];
+
+  /**
+   * True when the folder holds more than 1,000 child folders and the list was cut.
+   *
+   * @generated from field: bool cut = 4;
+   */
+  cut: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ListFoldersResponse.
+ * Use `create(ListFoldersResponseSchema)` to create a new message.
+ */
+export declare const ListFoldersResponseSchema: GenMessage<ListFoldersResponse>;
+
+/**
+ * ChildFolder is one child folder of a listed folder.
+ *
+ * @generated from message lgtm.v1.ChildFolder
+ */
+export declare type ChildFolder = Message<"lgtm.v1.ChildFolder"> & {
+  /**
+   * The folder's name.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * True when the folder is the top of a Git working tree.
+   *
+   * @generated from field: bool is_repository = 2;
+   */
+  isRepository: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ChildFolder.
+ * Use `create(ChildFolderSchema)` to create a new message.
+ */
+export declare const ChildFolderSchema: GenMessage<ChildFolder>;
 
 /**
  * SetUpRepositoryResponse names the operation of the clone.
@@ -2004,6 +2270,20 @@ export enum CloneFailureReason {
    * @generated from enum value: CLONE_FAILURE_REASON_AGENT_REFUSED = 9;
    */
   AGENT_REFUSED = 9,
+
+  /**
+   * The chosen parent folder does not exist or is not a folder.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_PARENT_MISSING = 10;
+   */
+  PARENT_MISSING = 10,
+
+  /**
+   * The client's user cannot write to the chosen parent folder.
+   *
+   * @generated from enum value: CLONE_FAILURE_REASON_PARENT_NOT_WRITABLE = 11;
+   */
+  PARENT_NOT_WRITABLE = 11,
 }
 
 /**
@@ -2241,6 +2521,45 @@ export enum MergeRefusalReason {
  * Describes the enum lgtm.v1.MergeRefusalReason.
  */
 export declare const MergeRefusalReasonSchema: GenEnum<MergeRefusalReason>;
+
+/**
+ * FolderScanRefusal is the fixed reason that a folder could not be scanned or listed. The website
+ * chooses the sentence.
+ *
+ * @generated from enum lgtm.v1.FolderScanRefusal
+ */
+export enum FolderScanRefusal {
+  /**
+   * @generated from enum value: FOLDER_SCAN_REFUSAL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The path does not name a folder.
+   *
+   * @generated from enum value: FOLDER_SCAN_REFUSAL_NOT_A_FOLDER = 1;
+   */
+  NOT_A_FOLDER = 1,
+
+  /**
+   * The folder cannot be read.
+   *
+   * @generated from enum value: FOLDER_SCAN_REFUSAL_NOT_READABLE = 2;
+   */
+  NOT_READABLE = 2,
+
+  /**
+   * The path or the result cannot be used or reported.
+   *
+   * @generated from enum value: FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE = 3;
+   */
+  PATH_NOT_USABLE = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.FolderScanRefusal.
+ */
+export declare const FolderScanRefusalSchema: GenEnum<FolderScanRefusal>;
 
 /**
  * LeadGrantSetting is the owner's rule for one kind of a lead's work. Stage 2, part 9, sprint I.
@@ -2615,7 +2934,8 @@ export declare const ProjectService: GenService<{
    * SetUpRepository clones a tracked repository on a machine and starts its agent there. It
    * stores an operation and the command CloneRepository under the machine lock and returns at once.
    * A repository with a folder on the machine, or with an agent, returns `already_exists`. A
-   * machine without a repository folder returns `failed_precondition`.
+   * request without a parent folder, for a machine without a repository folder, returns
+   * `failed_precondition`. An invalid name or parent folder returns `invalid_argument`.
    *
    * @generated from rpc lgtm.v1.ProjectService.SetUpRepository
    */
@@ -2623,6 +2943,36 @@ export declare const ProjectService: GenService<{
     methodKind: "unary";
     input: typeof SetUpRepositoryRequestSchema;
     output: typeof SetUpRepositoryResponseSchema;
+  },
+  /**
+   * ScanFolders looks for Git repositories in the folders that the person names on one machine,
+   * as the owner decided on 2026-12-07. Studio scans no folder that nobody named. The call is
+   * read-only and needs no Lgtm-Request-Key. The server sends the command ScanFolder for each
+   * folder and waits for its reports under the clocks of InspectFolder. A request with no folder or
+   * more than 16 folders, or with an invalid path, returns `invalid_argument`. An unknown machine
+   * returns `not_found`, and a disconnected machine returns `unavailable`. A folder that cannot be
+   * scanned is a refusal in its own result, and the other folders still answer.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.ScanFolders
+   */
+  scanFolders: {
+    methodKind: "unary";
+    input: typeof ScanFoldersRequestSchema;
+    output: typeof ScanFoldersResponseSchema;
+  },
+  /**
+   * ListFolders lists the child folders of one folder on a machine, so that the website can show a
+   * folder tree when the person chooses where a clone goes. The call is read-only and needs no
+   * Lgtm-Request-Key. The server sends the command ListChildren and waits under the clocks of
+   * InspectFolder. An invalid path returns `invalid_argument`. An unknown machine returns
+   * `not_found`, and a disconnected machine returns `unavailable`.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.ListFolders
+   */
+  listFolders: {
+    methodKind: "unary";
+    input: typeof ListFoldersRequestSchema;
+    output: typeof ListFoldersResponseSchema;
   },
   /**
    * UpdateProject changes a project's merge target. An invalid branch name returns

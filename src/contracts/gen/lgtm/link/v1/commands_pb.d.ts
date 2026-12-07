@@ -78,7 +78,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { CloneRepository, LookAtFolder, MakeRepository, MergeBranch, PushBranch, PushBranchResult, PushCheckout, ReadBranchLog } from "./folders_pb.js";
+import type { CloneRepository, ListChildren, LookAtFolder, MakeRepository, MakeSigningKey, MergeBranch, PushBranch, PushBranchResult, PushCheckout, ReadBranchLog, ScanFolder } from "./folders_pb.js";
 import type { CancelTurn, CloseWhenIdle, Compact, DescribeHarness, Prompt, SetChoices, StartAgent, Steer, StopAgent } from "./agents_pb.js";
 import type { AnswerRequest, SetLevel } from "./requests_pb.js";
 import type { BeginSignIn, CancelSignIn, DeleteSignInCredentials, SignInInput } from "./signins_pb.js";
@@ -397,6 +397,30 @@ export declare type Command = Message<"lgtm.link.v1.Command"> & {
      */
     value: CloseWhenIdle;
     case: "closeWhenIdle";
+  } | {
+    /**
+     * Look for Git repositories in a folder that the person named. The guided first run.
+     *
+     * @generated from field: lgtm.link.v1.ScanFolder scan_folder = 63;
+     */
+    value: ScanFolder;
+    case: "scanFolder";
+  } | {
+    /**
+     * List the child folders of a folder. The guided first run.
+     *
+     * @generated from field: lgtm.link.v1.ListChildren list_children = 64;
+     */
+    value: ListChildren;
+    case: "listChildren";
+  } | {
+    /**
+     * Make or read the machine's SSH signing key. The guided first run.
+     *
+     * @generated from field: lgtm.link.v1.MakeSigningKey make_signing_key = 65;
+     */
+    value: MakeSigningKey;
+    case: "makeSigningKey";
   } | { case: undefined; value?: undefined };
 };
 

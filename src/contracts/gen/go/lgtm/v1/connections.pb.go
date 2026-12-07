@@ -33,6 +33,11 @@ const (
 	GithubMode_GITHUB_MODE_APP GithubMode = 1
 	// Use a personal access token.
 	GithubMode_GITHUB_MODE_TOKEN GithubMode = 2
+	// Use the person's sign-in through the device flow of the shared LGTM Studio GitHub App, which
+	// StartGitHubSignIn starts. ListGitHubAccounts and SearchGitHubRepositories answer for this mode
+	// with the App's installations that the person can reach. DisconnectGitHub with this mode signs
+	// the person out and deletes the sign-in's tokens.
+	GithubMode_GITHUB_MODE_SIGN_IN GithubMode = 3
 )
 
 // Enum value maps for GithubMode.
@@ -41,11 +46,13 @@ var (
 		0: "GITHUB_MODE_UNSPECIFIED",
 		1: "GITHUB_MODE_APP",
 		2: "GITHUB_MODE_TOKEN",
+		3: "GITHUB_MODE_SIGN_IN",
 	}
 	GithubMode_value = map[string]int32{
 		"GITHUB_MODE_UNSPECIFIED": 0,
 		"GITHUB_MODE_APP":         1,
 		"GITHUB_MODE_TOKEN":       2,
+		"GITHUB_MODE_SIGN_IN":     3,
 	}
 )
 
@@ -126,6 +133,70 @@ func (x GithubAccountKind) Number() protoreflect.EnumNumber {
 // Deprecated: Use GithubAccountKind.Descriptor instead.
 func (GithubAccountKind) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{1}
+}
+
+// GithubSignInState is the state of a device sign-in.
+type GithubSignInState int32
+
+const (
+	GithubSignInState_GITHUB_SIGN_IN_STATE_UNSPECIFIED GithubSignInState = 0
+	// GitHub waits for the person to type the code and approve.
+	GithubSignInState_GITHUB_SIGN_IN_STATE_WAITING GithubSignInState = 1
+	// The person approved, and the server holds the sign-in's tokens.
+	GithubSignInState_GITHUB_SIGN_IN_STATE_SIGNED_IN GithubSignInState = 2
+	// The code expired before the person approved.
+	GithubSignInState_GITHUB_SIGN_IN_STATE_EXPIRED GithubSignInState = 3
+	// The person denied the sign-in on GitHub.
+	GithubSignInState_GITHUB_SIGN_IN_STATE_DENIED GithubSignInState = 4
+	// The sign-in failed for another reason, or the website canceled it.
+	GithubSignInState_GITHUB_SIGN_IN_STATE_FAILED GithubSignInState = 5
+)
+
+// Enum value maps for GithubSignInState.
+var (
+	GithubSignInState_name = map[int32]string{
+		0: "GITHUB_SIGN_IN_STATE_UNSPECIFIED",
+		1: "GITHUB_SIGN_IN_STATE_WAITING",
+		2: "GITHUB_SIGN_IN_STATE_SIGNED_IN",
+		3: "GITHUB_SIGN_IN_STATE_EXPIRED",
+		4: "GITHUB_SIGN_IN_STATE_DENIED",
+		5: "GITHUB_SIGN_IN_STATE_FAILED",
+	}
+	GithubSignInState_value = map[string]int32{
+		"GITHUB_SIGN_IN_STATE_UNSPECIFIED": 0,
+		"GITHUB_SIGN_IN_STATE_WAITING":     1,
+		"GITHUB_SIGN_IN_STATE_SIGNED_IN":   2,
+		"GITHUB_SIGN_IN_STATE_EXPIRED":     3,
+		"GITHUB_SIGN_IN_STATE_DENIED":      4,
+		"GITHUB_SIGN_IN_STATE_FAILED":      5,
+	}
+)
+
+func (x GithubSignInState) Enum() *GithubSignInState {
+	p := new(GithubSignInState)
+	*p = x
+	return p
+}
+
+func (x GithubSignInState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (GithubSignInState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_connections_proto_enumTypes[2].Descriptor()
+}
+
+func (GithubSignInState) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_connections_proto_enumTypes[2]
+}
+
+func (x GithubSignInState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use GithubSignInState.Descriptor instead.
+func (GithubSignInState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{2}
 }
 
 // ListGitHubAccountsRequest asks for the connected accounts.
@@ -970,6 +1041,319 @@ func (x *GitHubRepository) GetRepositoryId() string {
 	return ""
 }
 
+// StartGitHubSignInRequest asks for a new device sign-in. It carries nothing.
+type StartGitHubSignInRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartGitHubSignInRequest) Reset() {
+	*x = StartGitHubSignInRequest{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartGitHubSignInRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartGitHubSignInRequest) ProtoMessage() {}
+
+func (x *StartGitHubSignInRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartGitHubSignInRequest.ProtoReflect.Descriptor instead.
+func (*StartGitHubSignInRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{14}
+}
+
+// StartGitHubSignInResponse gives the website what the person needs to approve the sign-in on
+// GitHub. It holds no token.
+type StartGitHubSignInResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The server's identifier of this sign-in, a lowercase UUID of 36 bytes.
+	SignInId string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	// The code that the person types on GitHub's device page, such as "WDJB-MJHT".
+	UserCode string `protobuf:"bytes,2,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
+	// The address of GitHub's device page, where the person types the code.
+	VerificationUri string `protobuf:"bytes,3,opt,name=verification_uri,json=verificationUri,proto3" json:"verification_uri,omitempty"`
+	// The server time after which the code no longer works.
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// The number of seconds that the website waits between two calls of GetGitHubSignIn.
+	IntervalSeconds uint32 `protobuf:"varint,5,opt,name=interval_seconds,json=intervalSeconds,proto3" json:"interval_seconds,omitempty"`
+	// The address of the App's installation page on GitHub, where the person picks repositories.
+	InstallLink   string `protobuf:"bytes,6,opt,name=install_link,json=installLink,proto3" json:"install_link,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartGitHubSignInResponse) Reset() {
+	*x = StartGitHubSignInResponse{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartGitHubSignInResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartGitHubSignInResponse) ProtoMessage() {}
+
+func (x *StartGitHubSignInResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartGitHubSignInResponse.ProtoReflect.Descriptor instead.
+func (*StartGitHubSignInResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *StartGitHubSignInResponse) GetSignInId() string {
+	if x != nil {
+		return x.SignInId
+	}
+	return ""
+}
+
+func (x *StartGitHubSignInResponse) GetUserCode() string {
+	if x != nil {
+		return x.UserCode
+	}
+	return ""
+}
+
+func (x *StartGitHubSignInResponse) GetVerificationUri() string {
+	if x != nil {
+		return x.VerificationUri
+	}
+	return ""
+}
+
+func (x *StartGitHubSignInResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *StartGitHubSignInResponse) GetIntervalSeconds() uint32 {
+	if x != nil {
+		return x.IntervalSeconds
+	}
+	return 0
+}
+
+func (x *StartGitHubSignInResponse) GetInstallLink() string {
+	if x != nil {
+		return x.InstallLink
+	}
+	return ""
+}
+
+// GetGitHubSignInRequest names a sign-in.
+type GetGitHubSignInRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier from StartGitHubSignInResponse.
+	SignInId      string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGitHubSignInRequest) Reset() {
+	*x = GetGitHubSignInRequest{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGitHubSignInRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGitHubSignInRequest) ProtoMessage() {}
+
+func (x *GetGitHubSignInRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGitHubSignInRequest.ProtoReflect.Descriptor instead.
+func (*GetGitHubSignInRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *GetGitHubSignInRequest) GetSignInId() string {
+	if x != nil {
+		return x.SignInId
+	}
+	return ""
+}
+
+// GetGitHubSignInResponse holds the state of a sign-in.
+type GetGitHubSignInResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The state of the sign-in.
+	State GithubSignInState `protobuf:"varint,1,opt,name=state,proto3,enum=lgtm.v1.GithubSignInState" json:"state,omitempty"`
+	// The person's GitHub login. Present only when the state is signed in.
+	Login         *string `protobuf:"bytes,2,opt,name=login,proto3,oneof" json:"login,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGitHubSignInResponse) Reset() {
+	*x = GetGitHubSignInResponse{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGitHubSignInResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGitHubSignInResponse) ProtoMessage() {}
+
+func (x *GetGitHubSignInResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGitHubSignInResponse.ProtoReflect.Descriptor instead.
+func (*GetGitHubSignInResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *GetGitHubSignInResponse) GetState() GithubSignInState {
+	if x != nil {
+		return x.State
+	}
+	return GithubSignInState_GITHUB_SIGN_IN_STATE_UNSPECIFIED
+}
+
+func (x *GetGitHubSignInResponse) GetLogin() string {
+	if x != nil && x.Login != nil {
+		return *x.Login
+	}
+	return ""
+}
+
+// CancelGitHubSignInRequest names the sign-in to stop.
+type CancelGitHubSignInRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier from StartGitHubSignInResponse.
+	SignInId      string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelGitHubSignInRequest) Reset() {
+	*x = CancelGitHubSignInRequest{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelGitHubSignInRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelGitHubSignInRequest) ProtoMessage() {}
+
+func (x *CancelGitHubSignInRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelGitHubSignInRequest.ProtoReflect.Descriptor instead.
+func (*CancelGitHubSignInRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *CancelGitHubSignInRequest) GetSignInId() string {
+	if x != nil {
+		return x.SignInId
+	}
+	return ""
+}
+
+// CancelGitHubSignInResponse is the empty receipt of the cancellation.
+type CancelGitHubSignInResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelGitHubSignInResponse) Reset() {
+	*x = CancelGitHubSignInResponse{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelGitHubSignInResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelGitHubSignInResponse) ProtoMessage() {}
+
+func (x *CancelGitHubSignInResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelGitHubSignInResponse.ProtoReflect.Descriptor instead.
+func (*CancelGitHubSignInResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{19}
+}
+
 var File_lgtm_v1_connections_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_connections_proto_rawDesc = "" +
@@ -1032,23 +1416,55 @@ const file_lgtm_v1_connections_proto_rawDesc = "" +
 	"\bssh_link\x18\a \x01(\tR\asshLink\x127\n" +
 	"\tpushed_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\bpushedAt\x12(\n" +
 	"\rrepository_id\x18\t \x01(\tH\x00R\frepositoryId\x88\x01\x01B\x10\n" +
-	"\x0e_repository_id*U\n" +
+	"\x0e_repository_id\"\x1a\n" +
+	"\x18StartGitHubSignInRequest\"\x8a\x02\n" +
+	"\x19StartGitHubSignInResponse\x12\x1c\n" +
+	"\n" +
+	"sign_in_id\x18\x01 \x01(\tR\bsignInId\x12\x1b\n" +
+	"\tuser_code\x18\x02 \x01(\tR\buserCode\x12)\n" +
+	"\x10verification_uri\x18\x03 \x01(\tR\x0fverificationUri\x129\n" +
+	"\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12)\n" +
+	"\x10interval_seconds\x18\x05 \x01(\rR\x0fintervalSeconds\x12!\n" +
+	"\finstall_link\x18\x06 \x01(\tR\vinstallLink\"6\n" +
+	"\x16GetGitHubSignInRequest\x12\x1c\n" +
+	"\n" +
+	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"p\n" +
+	"\x17GetGitHubSignInResponse\x120\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x1a.lgtm.v1.GithubSignInStateR\x05state\x12\x19\n" +
+	"\x05login\x18\x02 \x01(\tH\x00R\x05login\x88\x01\x01B\b\n" +
+	"\x06_login\"9\n" +
+	"\x19CancelGitHubSignInRequest\x12\x1c\n" +
+	"\n" +
+	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\x1c\n" +
+	"\x1aCancelGitHubSignInResponse*n\n" +
 	"\n" +
 	"GithubMode\x12\x1b\n" +
 	"\x17GITHUB_MODE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fGITHUB_MODE_APP\x10\x01\x12\x15\n" +
-	"\x11GITHUB_MODE_TOKEN\x10\x02*\x80\x01\n" +
+	"\x11GITHUB_MODE_TOKEN\x10\x02\x12\x17\n" +
+	"\x13GITHUB_MODE_SIGN_IN\x10\x03*\x80\x01\n" +
 	"\x11GithubAccountKind\x12#\n" +
 	"\x1fGITHUB_ACCOUNT_KIND_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cGITHUB_ACCOUNT_KIND_PERSONAL\x10\x01\x12$\n" +
-	" GITHUB_ACCOUNT_KIND_ORGANIZATION\x10\x022\xbe\x04\n" +
+	" GITHUB_ACCOUNT_KIND_ORGANIZATION\x10\x02*\xe3\x01\n" +
+	"\x11GithubSignInState\x12$\n" +
+	" GITHUB_SIGN_IN_STATE_UNSPECIFIED\x10\x00\x12 \n" +
+	"\x1cGITHUB_SIGN_IN_STATE_WAITING\x10\x01\x12\"\n" +
+	"\x1eGITHUB_SIGN_IN_STATE_SIGNED_IN\x10\x02\x12 \n" +
+	"\x1cGITHUB_SIGN_IN_STATE_EXPIRED\x10\x03\x12\x1f\n" +
+	"\x1bGITHUB_SIGN_IN_STATE_DENIED\x10\x04\x12\x1f\n" +
+	"\x1bGITHUB_SIGN_IN_STATE_FAILED\x10\x052\xcf\x06\n" +
 	"\x11ConnectionService\x12]\n" +
 	"\x12ListGitHubAccounts\x12\".lgtm.v1.ListGitHubAccountsRequest\x1a#.lgtm.v1.ListGitHubAccountsResponse\x12N\n" +
 	"\rConnectGitHub\x12\x1d.lgtm.v1.ConnectGitHubRequest\x1a\x1e.lgtm.v1.ConnectGitHubResponse\x12Q\n" +
 	"\x0eStartGitHubApp\x12\x1e.lgtm.v1.StartGitHubAppRequest\x1a\x1f.lgtm.v1.StartGitHubAppResponse\x12]\n" +
 	"\x12AuthorizeGitHubApp\x12\".lgtm.v1.AuthorizeGitHubAppRequest\x1a#.lgtm.v1.AuthorizeGitHubAppResponse\x12W\n" +
 	"\x10DisconnectGitHub\x12 .lgtm.v1.DisconnectGitHubRequest\x1a!.lgtm.v1.DisconnectGitHubResponse\x12o\n" +
-	"\x18SearchGitHubRepositories\x12(.lgtm.v1.SearchGitHubRepositoriesRequest\x1a).lgtm.v1.SearchGitHubRepositoriesResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
+	"\x18SearchGitHubRepositories\x12(.lgtm.v1.SearchGitHubRepositoriesRequest\x1a).lgtm.v1.SearchGitHubRepositoriesResponse\x12Z\n" +
+	"\x11StartGitHubSignIn\x12!.lgtm.v1.StartGitHubSignInRequest\x1a\".lgtm.v1.StartGitHubSignInResponse\x12T\n" +
+	"\x0fGetGitHubSignIn\x12\x1f.lgtm.v1.GetGitHubSignInRequest\x1a .lgtm.v1.GetGitHubSignInResponse\x12]\n" +
+	"\x12CancelGitHubSignIn\x12\".lgtm.v1.CancelGitHubSignInRequest\x1a#.lgtm.v1.CancelGitHubSignInResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
 	file_lgtm_v1_connections_proto_rawDescOnce sync.Once
@@ -1062,54 +1478,69 @@ func file_lgtm_v1_connections_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_connections_proto_rawDescData
 }
 
-var file_lgtm_v1_connections_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_lgtm_v1_connections_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_lgtm_v1_connections_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_lgtm_v1_connections_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_lgtm_v1_connections_proto_goTypes = []any{
 	(GithubMode)(0),                          // 0: lgtm.v1.GithubMode
 	(GithubAccountKind)(0),                   // 1: lgtm.v1.GithubAccountKind
-	(*ListGitHubAccountsRequest)(nil),        // 2: lgtm.v1.ListGitHubAccountsRequest
-	(*ListGitHubAccountsResponse)(nil),       // 3: lgtm.v1.ListGitHubAccountsResponse
-	(*GitHubAccount)(nil),                    // 4: lgtm.v1.GitHubAccount
-	(*ConnectGitHubRequest)(nil),             // 5: lgtm.v1.ConnectGitHubRequest
-	(*ConnectGitHubResponse)(nil),            // 6: lgtm.v1.ConnectGitHubResponse
-	(*StartGitHubAppRequest)(nil),            // 7: lgtm.v1.StartGitHubAppRequest
-	(*StartGitHubAppResponse)(nil),           // 8: lgtm.v1.StartGitHubAppResponse
-	(*AuthorizeGitHubAppRequest)(nil),        // 9: lgtm.v1.AuthorizeGitHubAppRequest
-	(*AuthorizeGitHubAppResponse)(nil),       // 10: lgtm.v1.AuthorizeGitHubAppResponse
-	(*DisconnectGitHubRequest)(nil),          // 11: lgtm.v1.DisconnectGitHubRequest
-	(*DisconnectGitHubResponse)(nil),         // 12: lgtm.v1.DisconnectGitHubResponse
-	(*SearchGitHubRepositoriesRequest)(nil),  // 13: lgtm.v1.SearchGitHubRepositoriesRequest
-	(*SearchGitHubRepositoriesResponse)(nil), // 14: lgtm.v1.SearchGitHubRepositoriesResponse
-	(*GitHubRepository)(nil),                 // 15: lgtm.v1.GitHubRepository
-	(*timestamppb.Timestamp)(nil),            // 16: google.protobuf.Timestamp
+	(GithubSignInState)(0),                   // 2: lgtm.v1.GithubSignInState
+	(*ListGitHubAccountsRequest)(nil),        // 3: lgtm.v1.ListGitHubAccountsRequest
+	(*ListGitHubAccountsResponse)(nil),       // 4: lgtm.v1.ListGitHubAccountsResponse
+	(*GitHubAccount)(nil),                    // 5: lgtm.v1.GitHubAccount
+	(*ConnectGitHubRequest)(nil),             // 6: lgtm.v1.ConnectGitHubRequest
+	(*ConnectGitHubResponse)(nil),            // 7: lgtm.v1.ConnectGitHubResponse
+	(*StartGitHubAppRequest)(nil),            // 8: lgtm.v1.StartGitHubAppRequest
+	(*StartGitHubAppResponse)(nil),           // 9: lgtm.v1.StartGitHubAppResponse
+	(*AuthorizeGitHubAppRequest)(nil),        // 10: lgtm.v1.AuthorizeGitHubAppRequest
+	(*AuthorizeGitHubAppResponse)(nil),       // 11: lgtm.v1.AuthorizeGitHubAppResponse
+	(*DisconnectGitHubRequest)(nil),          // 12: lgtm.v1.DisconnectGitHubRequest
+	(*DisconnectGitHubResponse)(nil),         // 13: lgtm.v1.DisconnectGitHubResponse
+	(*SearchGitHubRepositoriesRequest)(nil),  // 14: lgtm.v1.SearchGitHubRepositoriesRequest
+	(*SearchGitHubRepositoriesResponse)(nil), // 15: lgtm.v1.SearchGitHubRepositoriesResponse
+	(*GitHubRepository)(nil),                 // 16: lgtm.v1.GitHubRepository
+	(*StartGitHubSignInRequest)(nil),         // 17: lgtm.v1.StartGitHubSignInRequest
+	(*StartGitHubSignInResponse)(nil),        // 18: lgtm.v1.StartGitHubSignInResponse
+	(*GetGitHubSignInRequest)(nil),           // 19: lgtm.v1.GetGitHubSignInRequest
+	(*GetGitHubSignInResponse)(nil),          // 20: lgtm.v1.GetGitHubSignInResponse
+	(*CancelGitHubSignInRequest)(nil),        // 21: lgtm.v1.CancelGitHubSignInRequest
+	(*CancelGitHubSignInResponse)(nil),       // 22: lgtm.v1.CancelGitHubSignInResponse
+	(*timestamppb.Timestamp)(nil),            // 23: google.protobuf.Timestamp
 }
 var file_lgtm_v1_connections_proto_depIdxs = []int32{
-	4,  // 0: lgtm.v1.ListGitHubAccountsResponse.accounts:type_name -> lgtm.v1.GitHubAccount
+	5,  // 0: lgtm.v1.ListGitHubAccountsResponse.accounts:type_name -> lgtm.v1.GitHubAccount
 	0,  // 1: lgtm.v1.ListGitHubAccountsResponse.mode_in_use:type_name -> lgtm.v1.GithubMode
-	16, // 2: lgtm.v1.GitHubAccount.connected_at:type_name -> google.protobuf.Timestamp
+	23, // 2: lgtm.v1.GitHubAccount.connected_at:type_name -> google.protobuf.Timestamp
 	0,  // 3: lgtm.v1.GitHubAccount.connected_by:type_name -> lgtm.v1.GithubMode
 	1,  // 4: lgtm.v1.GitHubAccount.kind:type_name -> lgtm.v1.GithubAccountKind
-	4,  // 5: lgtm.v1.ConnectGitHubResponse.account:type_name -> lgtm.v1.GitHubAccount
+	5,  // 5: lgtm.v1.ConnectGitHubResponse.account:type_name -> lgtm.v1.GitHubAccount
 	0,  // 6: lgtm.v1.DisconnectGitHubRequest.connected_by:type_name -> lgtm.v1.GithubMode
-	15, // 7: lgtm.v1.SearchGitHubRepositoriesResponse.repositories:type_name -> lgtm.v1.GitHubRepository
-	16, // 8: lgtm.v1.GitHubRepository.pushed_at:type_name -> google.protobuf.Timestamp
-	2,  // 9: lgtm.v1.ConnectionService.ListGitHubAccounts:input_type -> lgtm.v1.ListGitHubAccountsRequest
-	5,  // 10: lgtm.v1.ConnectionService.ConnectGitHub:input_type -> lgtm.v1.ConnectGitHubRequest
-	7,  // 11: lgtm.v1.ConnectionService.StartGitHubApp:input_type -> lgtm.v1.StartGitHubAppRequest
-	9,  // 12: lgtm.v1.ConnectionService.AuthorizeGitHubApp:input_type -> lgtm.v1.AuthorizeGitHubAppRequest
-	11, // 13: lgtm.v1.ConnectionService.DisconnectGitHub:input_type -> lgtm.v1.DisconnectGitHubRequest
-	13, // 14: lgtm.v1.ConnectionService.SearchGitHubRepositories:input_type -> lgtm.v1.SearchGitHubRepositoriesRequest
-	3,  // 15: lgtm.v1.ConnectionService.ListGitHubAccounts:output_type -> lgtm.v1.ListGitHubAccountsResponse
-	6,  // 16: lgtm.v1.ConnectionService.ConnectGitHub:output_type -> lgtm.v1.ConnectGitHubResponse
-	8,  // 17: lgtm.v1.ConnectionService.StartGitHubApp:output_type -> lgtm.v1.StartGitHubAppResponse
-	10, // 18: lgtm.v1.ConnectionService.AuthorizeGitHubApp:output_type -> lgtm.v1.AuthorizeGitHubAppResponse
-	12, // 19: lgtm.v1.ConnectionService.DisconnectGitHub:output_type -> lgtm.v1.DisconnectGitHubResponse
-	14, // 20: lgtm.v1.ConnectionService.SearchGitHubRepositories:output_type -> lgtm.v1.SearchGitHubRepositoriesResponse
-	15, // [15:21] is the sub-list for method output_type
-	9,  // [9:15] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	16, // 7: lgtm.v1.SearchGitHubRepositoriesResponse.repositories:type_name -> lgtm.v1.GitHubRepository
+	23, // 8: lgtm.v1.GitHubRepository.pushed_at:type_name -> google.protobuf.Timestamp
+	23, // 9: lgtm.v1.StartGitHubSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	2,  // 10: lgtm.v1.GetGitHubSignInResponse.state:type_name -> lgtm.v1.GithubSignInState
+	3,  // 11: lgtm.v1.ConnectionService.ListGitHubAccounts:input_type -> lgtm.v1.ListGitHubAccountsRequest
+	6,  // 12: lgtm.v1.ConnectionService.ConnectGitHub:input_type -> lgtm.v1.ConnectGitHubRequest
+	8,  // 13: lgtm.v1.ConnectionService.StartGitHubApp:input_type -> lgtm.v1.StartGitHubAppRequest
+	10, // 14: lgtm.v1.ConnectionService.AuthorizeGitHubApp:input_type -> lgtm.v1.AuthorizeGitHubAppRequest
+	12, // 15: lgtm.v1.ConnectionService.DisconnectGitHub:input_type -> lgtm.v1.DisconnectGitHubRequest
+	14, // 16: lgtm.v1.ConnectionService.SearchGitHubRepositories:input_type -> lgtm.v1.SearchGitHubRepositoriesRequest
+	17, // 17: lgtm.v1.ConnectionService.StartGitHubSignIn:input_type -> lgtm.v1.StartGitHubSignInRequest
+	19, // 18: lgtm.v1.ConnectionService.GetGitHubSignIn:input_type -> lgtm.v1.GetGitHubSignInRequest
+	21, // 19: lgtm.v1.ConnectionService.CancelGitHubSignIn:input_type -> lgtm.v1.CancelGitHubSignInRequest
+	4,  // 20: lgtm.v1.ConnectionService.ListGitHubAccounts:output_type -> lgtm.v1.ListGitHubAccountsResponse
+	7,  // 21: lgtm.v1.ConnectionService.ConnectGitHub:output_type -> lgtm.v1.ConnectGitHubResponse
+	9,  // 22: lgtm.v1.ConnectionService.StartGitHubApp:output_type -> lgtm.v1.StartGitHubAppResponse
+	11, // 23: lgtm.v1.ConnectionService.AuthorizeGitHubApp:output_type -> lgtm.v1.AuthorizeGitHubAppResponse
+	13, // 24: lgtm.v1.ConnectionService.DisconnectGitHub:output_type -> lgtm.v1.DisconnectGitHubResponse
+	15, // 25: lgtm.v1.ConnectionService.SearchGitHubRepositories:output_type -> lgtm.v1.SearchGitHubRepositoriesResponse
+	18, // 26: lgtm.v1.ConnectionService.StartGitHubSignIn:output_type -> lgtm.v1.StartGitHubSignInResponse
+	20, // 27: lgtm.v1.ConnectionService.GetGitHubSignIn:output_type -> lgtm.v1.GetGitHubSignInResponse
+	22, // 28: lgtm.v1.ConnectionService.CancelGitHubSignIn:output_type -> lgtm.v1.CancelGitHubSignInResponse
+	20, // [20:29] is the sub-list for method output_type
+	11, // [11:20] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_connections_proto_init() }
@@ -1121,13 +1552,14 @@ func file_lgtm_v1_connections_proto_init() {
 	file_lgtm_v1_connections_proto_msgTypes[11].OneofWrappers = []any{}
 	file_lgtm_v1_connections_proto_msgTypes[12].OneofWrappers = []any{}
 	file_lgtm_v1_connections_proto_msgTypes[13].OneofWrappers = []any{}
+	file_lgtm_v1_connections_proto_msgTypes[17].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_connections_proto_rawDesc), len(file_lgtm_v1_connections_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   14,
+			NumEnums:      3,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

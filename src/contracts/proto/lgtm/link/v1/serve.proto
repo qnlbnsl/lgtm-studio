@@ -486,6 +486,10 @@ message GitRemote {
   string operation_id = 4;
   // Check for the effect of an earlier dispatch. Never start the write on this path.
   bool reconcile_only = 5;
+  // The token for the fetch, pull or push, when the person's GitHub sign-in reaches the
+  // repository. When present, the client uses it and does not call GetPushToken for this
+  // operation. Absent otherwise.
+  GitCredential git_credential = 6;
 }
 
 // GitRemoteState names an observed outcome. UNKNOWN keeps the operation open for reconciliation.
@@ -644,11 +648,41 @@ message GitDiscard {
 message GitDone {}
 
 // GitIdentity is the name and address that Git records for a commit. Sprint B.
+//
+// The client sets the identity through the environment of the Git command, or of the agent's
+// processes for StartAgent, and never in the repository's own settings, so that a folder the person
+// added keeps its configuration. It sets GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and
+// GIT_COMMITTER_EMAIL, and, when sign is true, gpg.format ssh, user.signingkey and commit.gpgsign
+// true through GIT_CONFIG_COUNT.
 message GitIdentity {
   // The name, 1 to 256 bytes.
   string name = 1;
   // The address, 3 to 254 bytes.
   string email = 2;
+  // True when Git signs the commits with the machine's SSH signing key, which MakeSigningKey made.
+  // The owner decided on 2026-12-07 that Studio's commits are signed. False for the checkout's own
+  // signing setting.
+  bool sign = 3;
+}
+
+// GitCredential is a short-lived token that lets Git reach a repository on GitHub for one
+// command. It comes from the person's GitHub sign-in, as the owner decided on 2026-12-07, and it
+// replaces, for such a sign-in only, the rule that no GitHub token reaches a client.
+//
+// The token is a secret. The server stores a command without it and adds a fresh credential to
+// each attempt that it sends, and it budgets the command with a credential of the widest size. The
+// client gives the token to Git through a credential helper that reads standard input, for that one
+// Git command only. Neither side writes it to disk, to the repository's settings, to the remote's
+// address or to a log. A token past expires_at is not used, and the command then fails as Git
+// would without the credential.
+message GitCredential {
+  // The host that the token is for, such as "github.com", at most 253 bytes. The client gives the
+  // token to Git only for an HTTPS address at this host.
+  string host = 1;
+  // The token, 1 to 8,192 bytes of printable ASCII without spaces.
+  string token = 2 [debug_redact = true];
+  // The time after which the token no longer works.
+  google.protobuf.Timestamp expires_at = 3;
 }
 
 // GitCommit commits the staged changes.

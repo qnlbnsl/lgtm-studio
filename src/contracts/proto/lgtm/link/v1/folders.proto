@@ -202,14 +202,14 @@ enum RepositoryRefusal {
 }
 
 // CloneRepository clones a tracked repository into a folder named after it in the repository
-// folder, as MakeRepository uses that folder. Stage 1. It follows the clocks of a folder
-// operation, except that the client may run it for 30 minutes after it took it. Done means
-// RepositoryCloned was buffered.
+// folder, as MakeRepository uses that folder, or in the parent folder that the person chose.
+// Stage 1. It follows the clocks of a folder operation, except that the client may run it for 30
+// minutes after it took it. Done means RepositoryCloned was buffered.
 //
 // The client clones into a temporary folder beside the target and renames it into place when the
 // clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
-// at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
-// never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
+// at its next start when a clone was cut off. It clones with its own Git settings and keys, or with
+// git_credential when the command carries one, and Git never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
 // standard error output stays on the machine. The outcomes without a report are those of
 // MakeRepository.
 message CloneRepository {
@@ -223,6 +223,15 @@ message CloneRepository {
   string expected_root = 4;
   // Use the owner's workspace as in MakeRepository.use_workspace.
   bool use_workspace = 5;
+  // The folder that the person chose for the clone, at most 4,096 bytes. It is absolute, or starts
+  // at the client user's home with "~/". When present, the client clones into it and ignores
+  // expected_root and use_workspace. The parent must exist, be a folder that the client's user can
+  // write to, and not already hold the name. Absent for the repository folder, as before. The owner
+  // decided on 2026-12-07 that a clone may go outside the repository folder.
+  optional string parent_folder = 6;
+  // The token for the clone, when the person's GitHub sign-in reaches the repository. Absent for
+  // the machine's own Git keys.
+  GitCredential git_credential = 7;
 }
 
 // RepositoryCloned reports the result of one clone command. The server checks the machine,
@@ -255,6 +264,10 @@ enum CloneRefusal {
   CLONE_REFUSAL_CLONE_FAILED = 4;
   // The clone took longer than 30 minutes and was stopped.
   CLONE_REFUSAL_TIMED_OUT = 5;
+  // The chosen parent folder does not exist or is not a folder.
+  CLONE_REFUSAL_PARENT_MISSING = 6;
+  // The client's user cannot write to the chosen parent folder.
+  CLONE_REFUSAL_PARENT_NOT_WRITABLE = 7;
 }
 
 // MergeBranch merges a project's branch into its merge target in the repository of the main
@@ -292,6 +305,10 @@ message MergeBranch {
   // The attached folder at resolved_path. The client checks it before the merge and before a
   // GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
   FolderTarget folder_target = 10;
+  // The token for the fetch of github_sync, when the person's GitHub sign-in reaches the
+  // repository. When present, the client fetches with it and does not call GetPushToken for this
+  // merge. Absent otherwise.
+  GitCredential git_credential = 11;
 }
 
 // GitHubMergeSync names the exact remote commit that the local target may fast-forward to.
@@ -435,6 +452,10 @@ message PushBranch {
   // The attached folder at resolved_path. The client checks it before it asks for credentials, and
   // fails the push otherwise. Issue 1718.
   FolderTarget folder_target = 6;
+  // The token for the push, when the person's GitHub sign-in reaches the repository. When present,
+  // the client pushes with Git and this token and does not call GetPushToken for this push. Absent
+  // otherwise.
+  GitCredential git_credential = 7;
 }
 
 // PushCheckout publishes a worktree to its existing upstream through the queued publisher.
@@ -448,6 +469,10 @@ message PushCheckout {
   GitRemoteSpec spec = 3;
   // The server's operation identifier for credential requests and reconciliation.
   string operation_id = 4;
+  // The token for the push, when the person's GitHub sign-in reaches the repository. When present,
+  // the client pushes with Git and this token and does not call GetPushToken for this push. Absent
+  // otherwise.
+  GitCredential git_credential = 5;
 }
 
 // PushBranchResult describes a completed push.
@@ -474,4 +499,140 @@ enum PushFailureReason {
   PUSH_FAILURE_REASON_GITHUB_APP_REFUSED = 1;
   // Git could not sign with the machine's configured key.
   PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK = 2;
+}
+
+// ScanFolder looks for Git repositories in one folder that the person named, as the owner decided
+// on 2026-12-07. It follows the rules of LookAtFolder: it is read-only, runs no
+// repository-controlled program, writes nothing and expires after 20 seconds. Its only Git access
+// is local. Done means it buffered every page of FolderScanned.
+//
+// The client walks the folder to a depth of three. It stops at each folder that holds a .git entry,
+// and skips hidden folders, whose names start with a dot, and dependency folders such as
+// node_modules. It reports at most 500 repositories and stops after 10 seconds.
+message ScanFolder {
+  // The server's version 7 UUID for the folder operation.
+  string operation_id = 1;
+  // The folder under the rules of LookAtFolder.path.
+  string path = 2;
+}
+
+// FolderScanned reports one page of the result of ScanFolder. The server checks the machine,
+// operation and command as for FolderSeen. A refusal is a single page without repositories. Each
+// page fits the event budget, and the client fills pages in the order of the sorted paths.
+message FolderScanned {
+  // The operation identifier from ScanFolder.
+  string operation_id = 1;
+  // The identifier of the specific Command that asked for this report.
+  string command_id = 2;
+  // The page, from 0.
+  uint32 page = 3;
+  // The number of pages, at least 1 and the same on every page.
+  uint32 pages = 4;
+  // The absolute folder that the client scanned, after following links, at most 8,192 bytes. The
+  // same on every page, and empty for a refusal.
+  string resolved_path = 5;
+  // The fixed reason that the folder could not be scanned. Unspecified when it was scanned. Only
+  // FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+  // valid.
+  FolderRefusal refusal = 6;
+  // The repositories of this page, sorted by path.
+  repeated ScannedRepository repositories = 7;
+  // True when the cap of 500 repositories or the time limit stopped the scan. The same on every
+  // page.
+  bool cut = 8;
+}
+
+// ScannedRepository is one Git repository that ScanFolder found. A present optional string is
+// nonempty. A repository whose path, name or branch the filter finds unsafe is left out.
+message ScannedRepository {
+  // The absolute top of the working tree after following links, at most 8,192 bytes.
+  string path = 1;
+  // The last component of the path.
+  string name = 2;
+  // The checked-out branch, absent for a detached checkout.
+  optional string branch = 3;
+  // True when the working tree has no uncommitted changes.
+  bool clean = 4;
+  // The credential-free origin under the rules of FolderFacts.remote, absent when unconfigured or
+  // withheld. Scanning makes no network call.
+  optional string remote = 5;
+}
+
+// ListChildren lists the child folders of one folder, so that the person can choose where a clone
+// goes. It follows the rules of LookAtFolder: it is read-only, writes nothing and expires after 20
+// seconds. Done means it buffered every page of ChildrenListed.
+message ListChildren {
+  // The server's version 7 UUID for the folder operation.
+  string operation_id = 1;
+  // The folder under the rules of LookAtFolder.path.
+  string path = 2;
+}
+
+// ChildrenListed reports one page of the result of ListChildren. The server checks the machine,
+// operation and command as for FolderSeen. A refusal is a single page without folders. Each page
+// fits the event budget.
+message ChildrenListed {
+  // The operation identifier from ListChildren.
+  string operation_id = 1;
+  // The identifier of the specific Command that asked for this report.
+  string command_id = 2;
+  // The page, from 0.
+  uint32 page = 3;
+  // The number of pages, at least 1 and the same on every page.
+  uint32 pages = 4;
+  // The absolute folder that the client listed, after following links, at most 8,192 bytes. The
+  // same on every page, and empty for a refusal.
+  string resolved_path = 5;
+  // The fixed reason that the folder could not be listed. Unspecified when it was listed. Only
+  // FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+  // valid.
+  FolderRefusal refusal = 6;
+  // The child folders of this page, sorted by name in byte order. Hidden folders are included. A
+  // link to a folder counts as a folder.
+  repeated ChildFolder folders = 7;
+  // True when the folder holds more than 1,000 child folders and the list was cut. The same on
+  // every page.
+  bool cut = 8;
+}
+
+// ChildFolder is one child folder of a listed folder.
+message ChildFolder {
+  // The folder's name, at most 255 bytes. A name that the filter finds unsafe is left out.
+  string name = 1;
+  // True when the folder holds a .git entry.
+  bool is_repository = 2;
+}
+
+// MakeSigningKey asks the client for the machine's SSH signing key, as the owner decided on
+// 2026-12-07 that Studio's commits are signed. The client makes an Ed25519 key once and keeps it in
+// its state folder, readable only by the client's user. Later commands answer with the same key.
+// The private half never leaves the machine. The server registers the public half on the person's
+// GitHub account. The command expires after 20 seconds. Done means SigningKeyMade was buffered.
+message MakeSigningKey {}
+
+// SigningKeyMade reports the machine's SSH signing key, or a fixed refusal. The server checks that
+// the authenticated machine received the command before it applies the report.
+message SigningKeyMade {
+  // The identifier of the specific Command that asked for this report.
+  string command_id = 1;
+  // Exactly one arm gives the public key or the fixed refusal.
+  oneof result {
+    // The public half in the OpenSSH form "ssh-ed25519 <base64>", without a comment, at most 1,024
+    // bytes.
+    string public_key = 2;
+    // The fixed reason that the client could not make or read the key.
+    SigningKeyRefusal refusal = 3;
+  }
+}
+
+// SigningKeyRefusal gives the server a reason to choose a fixed display sentence.
+enum SigningKeyRefusal {
+  // An unspecified reason is invalid.
+  SIGNING_KEY_REFUSAL_UNSPECIFIED = 0;
+  // The client could not write the key into its state folder.
+  SIGNING_KEY_REFUSAL_NOT_WRITABLE = 1;
+  // The key in the state folder cannot be read or is not a valid key.
+  SIGNING_KEY_REFUSAL_NOT_READABLE = 2;
+  // The client could not make the key for another reason.
+  SIGNING_KEY_REFUSAL_FAILED = 3;
 }

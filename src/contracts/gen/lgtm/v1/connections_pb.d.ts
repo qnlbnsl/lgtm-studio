@@ -450,6 +450,157 @@ export declare type GitHubRepository = Message<"lgtm.v1.GitHubRepository"> & {
 export declare const GitHubRepositorySchema: GenMessage<GitHubRepository>;
 
 /**
+ * StartGitHubSignInRequest asks for a new device sign-in. It carries nothing.
+ *
+ * @generated from message lgtm.v1.StartGitHubSignInRequest
+ */
+export declare type StartGitHubSignInRequest = Message<"lgtm.v1.StartGitHubSignInRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.StartGitHubSignInRequest.
+ * Use `create(StartGitHubSignInRequestSchema)` to create a new message.
+ */
+export declare const StartGitHubSignInRequestSchema: GenMessage<StartGitHubSignInRequest>;
+
+/**
+ * StartGitHubSignInResponse gives the website what the person needs to approve the sign-in on
+ * GitHub. It holds no token.
+ *
+ * @generated from message lgtm.v1.StartGitHubSignInResponse
+ */
+export declare type StartGitHubSignInResponse = Message<"lgtm.v1.StartGitHubSignInResponse"> & {
+  /**
+   * The server's identifier of this sign-in, a lowercase UUID of 36 bytes.
+   *
+   * @generated from field: string sign_in_id = 1;
+   */
+  signInId: string;
+
+  /**
+   * The code that the person types on GitHub's device page, such as "WDJB-MJHT".
+   *
+   * @generated from field: string user_code = 2;
+   */
+  userCode: string;
+
+  /**
+   * The address of GitHub's device page, where the person types the code.
+   *
+   * @generated from field: string verification_uri = 3;
+   */
+  verificationUri: string;
+
+  /**
+   * The server time after which the code no longer works.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 4;
+   */
+  expiresAt?: Timestamp | undefined;
+
+  /**
+   * The number of seconds that the website waits between two calls of GetGitHubSignIn.
+   *
+   * @generated from field: uint32 interval_seconds = 5;
+   */
+  intervalSeconds: number;
+
+  /**
+   * The address of the App's installation page on GitHub, where the person picks repositories.
+   *
+   * @generated from field: string install_link = 6;
+   */
+  installLink: string;
+};
+
+/**
+ * Describes the message lgtm.v1.StartGitHubSignInResponse.
+ * Use `create(StartGitHubSignInResponseSchema)` to create a new message.
+ */
+export declare const StartGitHubSignInResponseSchema: GenMessage<StartGitHubSignInResponse>;
+
+/**
+ * GetGitHubSignInRequest names a sign-in.
+ *
+ * @generated from message lgtm.v1.GetGitHubSignInRequest
+ */
+export declare type GetGitHubSignInRequest = Message<"lgtm.v1.GetGitHubSignInRequest"> & {
+  /**
+   * The identifier from StartGitHubSignInResponse.
+   *
+   * @generated from field: string sign_in_id = 1;
+   */
+  signInId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.GetGitHubSignInRequest.
+ * Use `create(GetGitHubSignInRequestSchema)` to create a new message.
+ */
+export declare const GetGitHubSignInRequestSchema: GenMessage<GetGitHubSignInRequest>;
+
+/**
+ * GetGitHubSignInResponse holds the state of a sign-in.
+ *
+ * @generated from message lgtm.v1.GetGitHubSignInResponse
+ */
+export declare type GetGitHubSignInResponse = Message<"lgtm.v1.GetGitHubSignInResponse"> & {
+  /**
+   * The state of the sign-in.
+   *
+   * @generated from field: lgtm.v1.GithubSignInState state = 1;
+   */
+  state: GithubSignInState;
+
+  /**
+   * The person's GitHub login. Present only when the state is signed in.
+   *
+   * @generated from field: optional string login = 2;
+   */
+  login?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.GetGitHubSignInResponse.
+ * Use `create(GetGitHubSignInResponseSchema)` to create a new message.
+ */
+export declare const GetGitHubSignInResponseSchema: GenMessage<GetGitHubSignInResponse>;
+
+/**
+ * CancelGitHubSignInRequest names the sign-in to stop.
+ *
+ * @generated from message lgtm.v1.CancelGitHubSignInRequest
+ */
+export declare type CancelGitHubSignInRequest = Message<"lgtm.v1.CancelGitHubSignInRequest"> & {
+  /**
+   * The identifier from StartGitHubSignInResponse.
+   *
+   * @generated from field: string sign_in_id = 1;
+   */
+  signInId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.CancelGitHubSignInRequest.
+ * Use `create(CancelGitHubSignInRequestSchema)` to create a new message.
+ */
+export declare const CancelGitHubSignInRequestSchema: GenMessage<CancelGitHubSignInRequest>;
+
+/**
+ * CancelGitHubSignInResponse is the empty receipt of the cancellation.
+ *
+ * @generated from message lgtm.v1.CancelGitHubSignInResponse
+ */
+export declare type CancelGitHubSignInResponse = Message<"lgtm.v1.CancelGitHubSignInResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.CancelGitHubSignInResponse.
+ * Use `create(CancelGitHubSignInResponseSchema)` to create a new message.
+ */
+export declare const CancelGitHubSignInResponseSchema: GenMessage<CancelGitHubSignInResponse>;
+
+/**
  * GithubMode identifies a way to connect to GitHub.
  *
  * @generated from enum lgtm.v1.GithubMode
@@ -473,6 +624,16 @@ export enum GithubMode {
    * @generated from enum value: GITHUB_MODE_TOKEN = 2;
    */
   TOKEN = 2,
+
+  /**
+   * Use the person's sign-in through the device flow of the shared LGTM Studio GitHub App, which
+   * StartGitHubSignIn starts. ListGitHubAccounts and SearchGitHubRepositories answer for this mode
+   * with the App's installations that the person can reach. DisconnectGitHub with this mode signs
+   * the person out and deletes the sign-in's tokens.
+   *
+   * @generated from enum value: GITHUB_MODE_SIGN_IN = 3;
+   */
+  SIGN_IN = 3,
 }
 
 /**
@@ -512,12 +673,65 @@ export enum GithubAccountKind {
 export declare const GithubAccountKindSchema: GenEnum<GithubAccountKind>;
 
 /**
+ * GithubSignInState is the state of a device sign-in.
+ *
+ * @generated from enum lgtm.v1.GithubSignInState
+ */
+export enum GithubSignInState {
+  /**
+   * @generated from enum value: GITHUB_SIGN_IN_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * GitHub waits for the person to type the code and approve.
+   *
+   * @generated from enum value: GITHUB_SIGN_IN_STATE_WAITING = 1;
+   */
+  WAITING = 1,
+
+  /**
+   * The person approved, and the server holds the sign-in's tokens.
+   *
+   * @generated from enum value: GITHUB_SIGN_IN_STATE_SIGNED_IN = 2;
+   */
+  SIGNED_IN = 2,
+
+  /**
+   * The code expired before the person approved.
+   *
+   * @generated from enum value: GITHUB_SIGN_IN_STATE_EXPIRED = 3;
+   */
+  EXPIRED = 3,
+
+  /**
+   * The person denied the sign-in on GitHub.
+   *
+   * @generated from enum value: GITHUB_SIGN_IN_STATE_DENIED = 4;
+   */
+  DENIED = 4,
+
+  /**
+   * The sign-in failed for another reason, or the website canceled it.
+   *
+   * @generated from enum value: GITHUB_SIGN_IN_STATE_FAILED = 5;
+   */
+  FAILED = 5,
+}
+
+/**
+ * Describes the enum lgtm.v1.GithubSignInState.
+ */
+export declare const GithubSignInStateSchema: GenEnum<GithubSignInState>;
+
+/**
  * ConnectionService connects GitHub accounts and searches their repositories. Every call requires
  * a website session under the rules of AgentService. ConnectGitHub and DisconnectGitHub require
  * Lgtm-Request-Key under the rules of AgentService.
  *
- * The server keeps connected accounts' secrets in OpenBao. The website receives only account
- * metadata and setup information in replies. GetServer lists lgtm.v1.ConnectionService when
+ * The server keeps connected accounts' secrets in OpenBao. The access token and the refresh
+ * token of a device sign-in are kept there too, and no log or reply holds them. The website
+ * receives only account metadata and setup information in replies. GetServer lists lgtm.v1.ConnectionService when
  * the server has it.
  *
  * @generated from service lgtm.v1.ConnectionService
@@ -584,6 +798,43 @@ export declare const ConnectionService: GenService<{
     methodKind: "unary";
     input: typeof SearchGitHubRepositoriesRequestSchema;
     output: typeof SearchGitHubRepositoriesResponseSchema;
+  },
+  /**
+   * StartGitHubSignIn starts a sign-in to GitHub with GitHub's device flow and the shared LGTM
+   * Studio GitHub App, as the owner decided on 2026-12-07. The server asks GitHub for a code and
+   * then polls GitHub at the interval that GitHub gives. The website shows the code and the
+   * verification address, and never talks to GitHub itself. GitHub's refusal to start returns
+   * `unavailable`.
+   *
+   * @generated from rpc lgtm.v1.ConnectionService.StartGitHubSignIn
+   */
+  startGitHubSignIn: {
+    methodKind: "unary";
+    input: typeof StartGitHubSignInRequestSchema;
+    output: typeof StartGitHubSignInResponseSchema;
+  },
+  /**
+   * GetGitHubSignIn returns the state of a sign-in that StartGitHubSignIn started. The website asks
+   * again after each interval until the state is no longer waiting. A sign-in that this website
+   * session did not start, or that the server no longer holds, returns `not_found`.
+   *
+   * @generated from rpc lgtm.v1.ConnectionService.GetGitHubSignIn
+   */
+  getGitHubSignIn: {
+    methodKind: "unary";
+    input: typeof GetGitHubSignInRequestSchema;
+    output: typeof GetGitHubSignInResponseSchema;
+  },
+  /**
+   * CancelGitHubSignIn stops a waiting sign-in, and the server stops polling GitHub for it.
+   * Canceling a sign-in that already ended changes nothing. An unknown sign-in returns `not_found`.
+   *
+   * @generated from rpc lgtm.v1.ConnectionService.CancelGitHubSignIn
+   */
+  cancelGitHubSignIn: {
+    methodKind: "unary";
+    input: typeof CancelGitHubSignInRequestSchema;
+    output: typeof CancelGitHubSignInResponseSchema;
   },
 }>;
 

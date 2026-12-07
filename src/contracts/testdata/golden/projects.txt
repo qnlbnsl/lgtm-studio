@@ -161,6 +161,8 @@ message lgtm.v1.SetUpRepositoryRequest
   4 model_id string optional
   5 effort_id string optional
   6 permission_level lgtm.v1.PermissionLevel optional
+  7 name string optional
+  8 parent_folder string optional
 message lgtm.v1.SetUpRepositoryResponse
   1 operation_id string
 message lgtm.v1.UpdateProjectRequest
@@ -210,6 +212,8 @@ enum lgtm.v1.CloneFailureReason
   7 CLONE_FAILURE_REASON_NOT_TAKEN
   8 CLONE_FAILURE_REASON_MACHINE_REMOVED
   9 CLONE_FAILURE_REASON_AGENT_REFUSED
+  10 CLONE_FAILURE_REASON_PARENT_MISSING
+  11 CLONE_FAILURE_REASON_PARENT_NOT_WRITABLE
 enum lgtm.v1.PlanGoalState
   0 PLAN_GOAL_STATE_UNSPECIFIED
   1 PLAN_GOAL_STATE_OPEN
@@ -291,3 +295,39 @@ rpc lgtm.v1.ProjectService.UpdateRepository lgtm.v1.UpdateRepositoryRequest lgtm
 rpc lgtm.v1.ProjectService.RestoreProject lgtm.v1.RestoreProjectRequest lgtm.v1.RestoreProjectResponse
 rpc lgtm.v1.ProjectService.DeleteProject lgtm.v1.DeleteProjectRequest lgtm.v1.DeleteProjectResponse
 rpc lgtm.v1.ProjectService.SetProjectSettings lgtm.v1.SetProjectSettingsRequest lgtm.v1.SetProjectSettingsResponse
+rpc lgtm.v1.ProjectService.ScanFolders lgtm.v1.ScanFoldersRequest lgtm.v1.ScanFoldersResponse
+rpc lgtm.v1.ProjectService.ListFolders lgtm.v1.ListFoldersRequest lgtm.v1.ListFoldersResponse
+message lgtm.v1.ScanFoldersRequest
+  1 client_id string
+  2 folders string repeated
+message lgtm.v1.ScanFoldersResponse
+  1 folders lgtm.v1.ScannedFolder repeated
+message lgtm.v1.ScannedFolder
+  1 path string
+  2 resolved_path string
+  3 refusal lgtm.v1.FolderScanRefusal
+  4 repositories lgtm.v1.ScannedRepository repeated
+  5 cut bool
+message lgtm.v1.ScannedRepository
+  1 path string
+  2 name string
+  3 branch string optional
+  4 clean bool
+  5 remote string optional
+  6 repository_id string optional
+enum lgtm.v1.FolderScanRefusal
+  0 FOLDER_SCAN_REFUSAL_UNSPECIFIED
+  1 FOLDER_SCAN_REFUSAL_NOT_A_FOLDER
+  2 FOLDER_SCAN_REFUSAL_NOT_READABLE
+  3 FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE
+message lgtm.v1.ListFoldersRequest
+  1 client_id string
+  2 path string
+message lgtm.v1.ListFoldersResponse
+  1 resolved_path string
+  2 refusal lgtm.v1.FolderScanRefusal
+  3 folders lgtm.v1.ChildFolder repeated
+  4 cut bool
+message lgtm.v1.ChildFolder
+  1 name string
+  2 is_repository bool

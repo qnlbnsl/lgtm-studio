@@ -1264,8 +1264,9 @@ type StartAgent struct {
 	// The sign-in that the server holds for this start, a lowercase UUID of 36 bytes. Absent for a
 	// harness without sign-ins of the server. Stage 2, part 6.
 	SignInId *string `protobuf:"bytes,18,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
-	// The name and address that Git records for the agent's commits. Absent for the checkout's own
-	// setting. Stage 2, part 9.
+	// The name and address that Git records for the agent's commits, and whether Git signs them.
+	// Absent for the checkout's own setting. Stage 2, part 9. The client sets it in the environment
+	// of the agent's processes, as GitIdentity describes.
 	GitIdentity *GitIdentity `protobuf:"bytes,19,opt,name=git_identity,json=gitIdentity,proto3,oneof" json:"git_identity,omitempty"`
 	// True when the agent's commits carry no credit lines of agents. Stage 2, part 9.
 	RemoveCredits bool `protobuf:"varint,20,opt,name=remove_credits,json=removeCredits,proto3" json:"remove_credits,omitempty"`
