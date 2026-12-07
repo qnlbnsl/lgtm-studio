@@ -265,8 +265,10 @@ cmd_website() {
 }
 
 build_images() {
+    local revision
+    revision=$(git -C "$repo" rev-parse HEAD 2>/dev/null) || revision=${LGTM_BUILD_REVISION:-dev}
     printf 'building lgtm-server:%s, lgtm-web:%s and lgtm-editor:%s from %s\n' "$name" "$name" "$name" "$repo"
-    stack_compose build server web editor || fail 'The server, website and editor images could not be built.'
+    LGTM_BUILD_REVISION=${revision:0:12} stack_compose build server web editor || fail 'The server, website and editor images could not be built.'
 }
 
 write_unit() {

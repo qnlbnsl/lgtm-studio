@@ -2,7 +2,7 @@
 # The server image. The stage build compiles the server and the client programs. The stage runtime
 # holds the server program and the files that it hands out to machines on a base image with no
 # shell, and runs the server as an ordinary user. Build it from the repository root:
-#   docker build -f deploy/server.Dockerfile -t lgtm-server:local .
+#   docker build --build-arg LGTM_BUILD_REVISION="$(git rev-parse --short=12 HEAD)" -f deploy/server.Dockerfile -t lgtm-server:local .
 # The allow-list next to this file keeps the state folder and every other path out of the build.
 
 FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
@@ -26,11 +26,11 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w' -o /out/lgtm-server ./src/server/cmd/lgtm-server
 # The server hands out the client program and its installer to machines without a checkout
 # (issue 1661). Go builds the client for each platform that the installer names.
-ARG LGTM_CLIENT_VERSION=0.0.0-image
+ARG LGTM_BUILD_REVISION=dev
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     for platform in linux/amd64 linux/arm64 darwin/arm64; do \
         CGO_ENABLED=0 GOOS=${platform%/*} GOARCH=${platform#*/} go build -trimpath -buildvcs=false \
-            -ldflags="-s -w -X main.version=${LGTM_CLIENT_VERSION}" \
+            -ldflags="-s -w -X main.version=0.0.0-${LGTM_BUILD_REVISION}" \
             -o /out/client/lgtm-client-${platform%/*}-${platform#*/} ./src/client/cmd/lgtm-client || exit 1; \
     done && \
     cp deploy/install-client.sh deploy/lgtm-client.service deploy/dev.lgtmstudio.client.plist /out/client/

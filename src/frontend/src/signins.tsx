@@ -12,7 +12,7 @@ import { HARNESSES, USAGE_WARN_PERCENT, byId, routeForAgent } from './data';
 import * as act from './actions';
 import { CodeBox, Dialog, Empty, Menu, registerDialog, type MenuItem } from './ui';
 import { outputAddress, SignInPanel, usesAuthorizationCode, webAddress } from './live/signin';
-import { currentChoices, retainedAgent } from './server/agent-records';
+import { currentChoices, harnessMissing, retainedAgent } from './server/agent-records';
 import { captureSession, reason, type SessionScope } from './server/sync';
 import { accountRestriction, clearAccountUsageRestriction, useAccountUsage, usageOffered, windowState,
   type AccountRestriction, type AccountView, type LimitView } from './server/usage';
@@ -92,15 +92,19 @@ const ATTEMPT_WORD: Partial<Record<SignInAttemptState, string>> = {
   [SignInAttemptState.FAILED]: t('signins.attempt.failed'),
 };
 
-/** True when a machine's scan found the harness, or the machine described it. */
-function hasHarness(m: Machine, harness: string): boolean {
-  if (m.harnesses && Object.hasOwn(m.harnesses, harness)) return true;
+function describedHarness(m: Machine, harness: string): boolean {
   const scope = captureSession();
   return !!scope && (currentChoices(scope) ?? []).some((c) => c.clientId === m.id && c.harness === harness);
 }
-/** The machines a sign-in concerns: those that have its harness, and those that the server reports for it. */
+
+/** True when a machine's scan found the harness, or the machine described it before a scan reported it missing. */
+function hasHarness(m: Machine, harness: string): boolean {
+  const described = describedHarness(m, harness);
+  return !harnessMissing(m, harness, described) && (!!m.harnesses?.[harness] || described);
+}
+/** The machines with an inventory entry, a description, or a recorded state for this sign-in. */
 function machinesOf(s: State, signIn: SignIn): Machine[] {
-  return s.machines.filter((m) => hasHarness(m, signIn.harness) || machineEntry(signIn, m.id));
+  return s.machines.filter((m) => m.harnesses?.[signIn.harness] !== undefined || describedHarness(m, signIn.harness) || machineEntry(signIn, m.id));
 }
 
 /** The agents whose start used the sign-in, as the agents watch reports them. */
@@ -191,6 +195,8 @@ function limitWindows(limits: LimitView[]) {
 
 function MachineAccountRow({ s, scope, account, now }: { s: State; scope: SessionScope; account: AccountView; now: number }) {
   const name = machineName(s, account.clientId);
+  const machine = byId(s.machines, account.clientId);
+  const missing = machine && harnessMissing(machine, account.harness, describedHarness(machine, account.harness));
   const restriction = accountRestriction(account, now);
   const clear = useClearRestriction(scope, account, restriction);
   const { five, week } = limitWindows(account.limits);
@@ -198,7 +204,8 @@ function MachineAccountRow({ s, scope, account, now }: { s: State; scope: Sessio
     <div class="svc-sub-row">
       <div class="c-name"><b>{name}</b></div>
       <div class="c-state">
-        {restriction ? <RestrictionStatus restriction={restriction} /> : t('service.sub_state.signed_in')}
+        {missing ? <>{t('signins.state.not_checked')} · <span class="muted">{t('service.add_subscription.name_is_not_installed_on_this', { name: harnessName(account.harness) })}</span></>
+          : restriction ? <RestrictionStatus restriction={restriction} /> : t('service.sub_state.signed_in')}
       </div>
       <div class="c-use" data-label={t('service.harnesses.5_hours')}><Window limit={five} now={now} /></div>
       <div class="c-use" data-label={t('service.harnesses.this_week')}><Window limit={week} now={now} /></div>
@@ -266,16 +273,20 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (here) ref.current?.scrollIntoView({ block: 'center' }); }, [here]);
   const machines = machinesOf(s, x);
+  const missing = new Set(machines.filter((m) => harnessMissing(m, x.harness, describedHarness(m, x.harness))).map((m) => m.id));
+  const available = machines.filter((m) => !missing.has(m.id));
+  const machineWord = (m: Machine) => stateWord(missing.has(m.id) ? SignInMachineState.NOT_CHECKED : stateOn(x, m.id));
+  const missingText = t('service.add_subscription.name_is_not_installed_on_this', { name: harnessName(x.harness) });
   const agents = agentsOf(s, scope, x.id);
   const active = agents.filter((a) => a.active).length;
   const kind = signInKind(x);
   const subscription = kind === SignInKind.SUBSCRIPTION;
   const antigravity = x.harness === 'antigravity';
   const kindLine = [kindWord(x.harness, kind), x.platform && platformWord(x.harness, x.platform)].filter(Boolean).join(' · ');
-  const works = machines.some((m) => stateOn(x, m.id) === SignInMachineState.WORKS);
-  const canSignOut = works || (!subscription && (machines.length === 0 || machines.some((m) => usableOn(x, m.id))));
-  const needs = machines.filter((m) => !usableOn(x, m.id) || stateOn(x, m.id) === SignInMachineState.REFUSED);
-  const preferredHere = machines.filter((m) => machineEntry(x, m.id)?.preferred);
+  const works = available.some((m) => stateOn(x, m.id) === SignInMachineState.WORKS);
+  const canSignOut = works || (!subscription && (machines.length === 0 || available.some((m) => usableOn(x, m.id))));
+  const needs = available.filter((m) => !usableOn(x, m.id) || stateOn(x, m.id) === SignInMachineState.REFUSED);
+  const preferredHere = available.filter((m) => machineEntry(x, m.id)?.preferred);
   const accounts = [...new Set(x.machines.map((e) => e.account).filter(Boolean))].join(', ');
   const choices = currentChoices(scope) ?? [];
   const models = new Map<string, string>();
@@ -290,7 +301,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
   const clear = useClearRestriction(scope, account, restriction);
   const run = (work: Promise<unknown>) => { void work.catch((e) => fail(scope, e)); };
   const items: (MenuItem | false)[] = [
-    ...machines.filter((m) => usableOn(x, m.id)).map((m): MenuItem => {
+    ...available.filter((m) => usableOn(x, m.id)).map((m): MenuItem => {
       const marked = !!machineEntry(x, m.id)?.preferred;
       return { label: t('service.sub_row.use_for_new_agents_on_name', { name: m.name }), icon: 'star', checked: marked, disabled: !x.enabled,
         onSelect: () => run(setPreferred(scope, x.id, m.id, !marked)) };
@@ -304,11 +315,11 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
     }) },
     !first && { label: t('signins.move_up'), icon: 'arrow-up', onSelect: () => run(updateSignIn(scope, x.id, { position: Math.max(0, x.position - 1) })) },
     !last && { label: t('signins.move_down'), icon: 'arrow-down', onSelect: () => run(updateSignIn(scope, x.id, { position: x.position + 1 })) },
-    { label: t('service.sub_row.check_sign_in_again'), icon: 'refresh-cw', onSelect: () => run(checkSignIn(scope, x.id)) },
+    available.length > 0 && { label: t('service.sub_row.check_sign_in_again'), icon: 'refresh-cw', onSelect: () => run(checkSignIn(scope, x.id)) },
     clear,
     (!subscription || hasPastedSubscription(x.harness)) && { label: replaceWord(kind), icon: 'key-round', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, token: true }) },
     { sep: true },
-    ...(subscription ? (antigravity ? machines : needs).map((m): MenuItem => ({
+    ...(subscription ? (antigravity ? available : needs).map((m): MenuItem => ({
       label: t(antigravity && stateOn(x, m.id) === SignInMachineState.WORKS ? 'signins.sign_in_again_on' : 'signins.sign_in_on', { machine: m.name }),
       icon: 'log-in', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: m.id }),
     })) : []),
@@ -318,7 +329,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
     }) },
     { label: t('service.sub_row.remove'), icon: 'trash-2', danger: true, onSelect: () => act.openDialog({ type: 'sign-in-remove', signIn: x.id }) },
   ];
-  const worst = !x.enabled ? null : machines.map((m) => stateWord(stateOn(x, m.id))).find((w) => w.tone === 'error' || w.tone === 'warn');
+  const worst = !x.enabled ? null : machines.map(machineWord).find((w) => w.tone === 'error' || w.tone === 'warn');
   return <div ref={ref} id={'sign-in-' + x.id} role="group" aria-label={x.name}
     class={cx('svc-sub', worst?.tone === 'warn' && 'warn', worst?.tone === 'error' && 'error', !x.enabled && 'dim', here && 'usg-here')}>
     <div class="svc-sub-row">
@@ -339,10 +350,11 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
       <div class="c-state">
         {x.enabled && restriction && <RestrictionStatus restriction={restriction} />}
         {!x.enabled ? <span class="row" style="gap:6px"><i class="dot idle" /><span>{t('service.sub_state.turned_off')}</span></span>
-          : machines.map((m) => { const w = stateWord(stateOn(x, m.id));
+          : machines.map((m) => { const w = machineWord(m);
             return <span key={m.id} class="row" style="gap:6px" data-machine={m.id}>
               <i class={cx('dot', w.dot)} />
               <span class={toneClass(w.tone)} style={w.tone && w.tone !== 'success' ? 'font-weight:var(--weight-medium)' : ''}>{machines.length > 1 ? m.name + ' · ' + w.word : w.word}</span>
+              {missing.has(m.id) && <span class="muted">{missingText}</span>}
             </span>; })}
       </div>
       <div class="c-use" data-label={t('service.harnesses.5_hours')}><Window limit={five} now={now} /></div>
@@ -368,11 +380,12 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
     </div>
     {open && <div class="svc-sub-agents">
       <ul class="svc-lines" aria-label={t('signins.machines')}>
-        {machines.map((m) => { const e = machineEntry(x, m.id); const w = stateWord(stateOn(x, m.id)); const at = checkedAt(e);
+        {machines.map((m) => { const e = missing.has(m.id) ? undefined : machineEntry(x, m.id); const w = machineWord(m); const at = checkedAt(e);
           return <li key={m.id}>
             <i class={cx('dot', w.dot)} />
             <b>{m.name}</b>
             <span class={toneClass(w.tone)}>{w.word}</span>
+            {missing.has(m.id) && <span class="muted">{missingText}</span>}
             {e?.account && <span class="muted truncate">{e.account}</span>}
             {at > 0 && <span class="faint">{ago(at, now)}</span>}
           </li>; })}
@@ -810,7 +823,7 @@ function SubscriptionSignIn({ s, d, scope, x }: { s: State; d: DialogState; scop
   return <Dialog title={title} size={inTerminal ? 'signin-wide' : ''} onClose={pending ? () => {} : close}
     onSubmit={() => { if (!inTerminal && secret && !attemptBusy) void run(() => replaceSignInSecret(scope, x.id, secret), true); }} foot={<>
       <button type="button" class="btn" disabled={pending} onClick={close}>{t('service.harness_sign_in.done')}</button>
-      {!inTerminal && <button type="button" class="btn" disabled={pending || attemptBusy} onClick={() => void run(() => checkSignIn(scope, x.id))}>{t('service.harness_sign_in.check_again')}</button>}
+      {!inTerminal && candidates.length > 0 && (m || d.token) && <button type="button" class="btn" disabled={pending || attemptBusy} onClick={() => void run(() => checkSignIn(scope, x.id))}>{t('service.harness_sign_in.check_again')}</button>}
       {!inTerminal && pastes && <button type="submit" class="btn primary" disabled={pending || attemptBusy || !secret}>{action}</button>}
     </>}>
     {!inTerminal && <>
@@ -948,9 +961,9 @@ export const openSignIn = (id: string): void => go('/harnesses?sign-in=' + id);
 
 // ---- a machine's details ---------------------------------------------------------------------------------
 /** How many sign-ins of a harness work on a machine, beside the harness on the machine's details. */
-export function MachineSignInCount({ harness, clientId }: { harness: string; clientId: string }) {
+export function MachineSignInCount({ harness, machine }: { harness: string; machine: Machine }) {
   const [scope] = useState(captureSession);
   const { rows, ready } = useSignIns(scope);
-  if (!ready || !SIGN_IN_HARNESSES.includes(harness)) return null;
-  return <span class="muted" data-sign-ins={harness}>· {t('signins.machine_count', { count: workingOn(rows, harness, clientId) })}</span>;
+  if (!ready || !SIGN_IN_HARNESSES.includes(harness) || harnessMissing(machine, harness, describedHarness(machine, harness))) return null;
+  return <span class="muted" data-sign-ins={harness}>· {t('signins.machine_count', { count: workingOn(rows, harness, machine.id) })}</span>;
 }

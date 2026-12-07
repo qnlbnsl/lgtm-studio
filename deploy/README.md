@@ -453,9 +453,8 @@ Its machine may show as offline until the compatible client reconnects.
 3. Verify privately that the candidate resolves the same valid website password
    and the same stores. Build the candidate server and website from the same
    checkout while the old stack serves. Set `LGTM_IMAGE_TAG` to a separate
-   candidate tag and use the installed Compose settings. Run
-   `docker compose -f deploy/compose.yaml build server web` from the candidate
-   checkout.
+   candidate tag and use the installed Compose settings. From the candidate
+   checkout, run `LGTM_BUILD_REVISION=$(git rev-parse --short=12 HEAD) docker compose -f deploy/compose.yaml build server web`.
 4. Record the Sprint 3 migration ledger. Take a consistent backup of
    PostgreSQL and the stack state directory. Stop each installed client
    before backing up its state directory. Keep those clients stopped through

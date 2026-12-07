@@ -145,6 +145,19 @@ requestsTest('Project Settings follows standing rules and removes a single rule'
   expect(rig.remove.calls).toHaveLength(1);
 });
 
+requestsTest('a saved standing rule keeps its place in Project Settings', async ({ page, rig }) => {
+  await page.goto(`${rig.web}/#/p/${project.id}/settings/agents`);
+  await expect.poll(() => rig.rules.calls.map(({ body }) => body.projectId)).toEqual([project.id]);
+  const stream = rig.rules.attempts[0]!;
+  const decisions = page.getByRole('table', { name: 'Standing rules' }).locator('tbody tr td:first-child');
+  stream.send({ change: { case: 'all', value: { rules: [command, restricted] } } });
+  await expect(decisions).toHaveText(['Allow', 'Deny']);
+
+  stream.send({ change: { case: 'saved', value: { ...command, allow: false } } });
+  await expect(decisions).toHaveText(['Deny', 'Deny']);
+  await expect(page.getByRole('table', { name: 'Standing rules' }).locator('tbody tr').first()).toContainText('go test ./example');
+});
+
 requestsTest('the thread names terminal decisions and keeps the wording of earlier answers', async ({ page, rig }) => {
   await page.goto(`${rig.web}/#/p/${project.id}/conversation/${lead.id}`);
   const thread = page.locator('[data-thread-layout]');

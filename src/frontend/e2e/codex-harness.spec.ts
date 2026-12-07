@@ -58,6 +58,7 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 async function peer(pageOrigin: string) {
+  const clients = controlledAgentWatch(ClientService.method.watchClients);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const scan = controlledAgentUnary(ClientService.method.scanClientHarnesses);
@@ -67,10 +68,6 @@ async function peer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [desk, laptop] } } };
-        await untilAborted(signal);
-      });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [repository] } } };
         await untilAborted(signal);
@@ -83,10 +80,10 @@ async function peer(pageOrigin: string) {
         yield { change: { case: 'all', value: { choices: [deskCodex, laptopCodex, deskClaude] } } };
         await untilAborted(signal);
       });
-      for (const endpoint of [agents, thread, scan]) endpoint.register(router);
+      for (const endpoint of [clients, agents, thread, scan]) endpoint.register(router);
     },
   });
-  return { origin: server.origin, close: server.stop, agents, thread, scan };
+  return { origin: server.origin, close: server.stop, clients, agents, thread, scan };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { websiteOrigin: string };
@@ -111,8 +108,28 @@ const codexTest = test.extend<{ rig: Rig }>({
 
 async function open(page: Page, rig: Rig, path: string) {
   await page.goto(`${rig.websiteOrigin}/#${path}`);
+  await expect.poll(() => rig.clients.attempts.length).toBe(1);
+  rig.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [desk, laptop] } } });
   await expect.poll(() => rig.agents.attempts.length).toBe(1);
   rig.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [lead, worker] } } });
+}
+
+for (const screen of ['machines', 'harnesses'] as const) {
+  codexTest(`each machine keeps its place on the ${screen} page when it reports`, async ({ page, rig }) => {
+    await open(page, rig, `/${screen}`);
+    const names = screen === 'machines'
+      ? page.locator('tbody .svc-name b')
+      : page.getByRole('region', { name: 'Codex', ...exact }).getByRole('group').getByRole('heading');
+    await expect(names).toHaveText([desk.name, laptop.name]);
+
+    const watch = rig.clients.attempts[0]!;
+    const deskName = `${desk.name} updated`;
+    const laptopName = `${laptop.name} updated`;
+    watch.send({ change: { case: 'saved', value: { ...desk, name: deskName } } });
+    await expect(names).toHaveText([deskName, laptop.name]);
+    watch.send({ change: { case: 'saved', value: { ...laptop, name: laptopName } } });
+    await expect(names).toHaveText([deskName, laptopName]);
+  });
 }
 
 codexTest('the Harnesses page shows Codex beside Claude Code with its version, sign-in and description', async ({ page, rig }) => {

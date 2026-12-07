@@ -153,6 +153,8 @@ services:
       context: ..
       dockerfile: deploy/server.Dockerfile
       target: runtime
+      args:
+        LGTM_BUILD_REVISION: ${LGTM_BUILD_REVISION:-dev}
     image: lgtm-server:${LGTM_IMAGE_TAG:-local}
     user: "10001:10001"
     read_only: true

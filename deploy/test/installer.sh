@@ -45,6 +45,7 @@ real_id=$(command -v id)
 real_stat=$(command -v stat)
 real_uname=$(command -v uname)
 real_python=$(command -v python3)
+real_script=$(command -v script)
 real_sha256sum=$(command -v sha256sum)
 for need in "$real_jq" "$real_id" "$real_uname" "$real_sha256sum" "$(command -v git)" "$(command -v tar)" "$(command -v gzip)"; do
     [[ -n $need ]] || { printf 'FAIL [setup] a tool the tests need is missing\n'; exit 1; }
@@ -153,9 +154,9 @@ print(value)
             fi
             # The stand-in for Darwin uses the same modes as the Linux fixture.
             info=$("$REAL_STAT" -c '%u %a' -- "$path") || exit 1
-            # The sandbox can map the host root account to the overflow identifier.
-            if [[ $info == '65534 '* && ( $path == / || $path == "$FIXTURE_PARENT" ) ]]; then
-                info="0 ${info#* }"
+            # The test owns everything below the fixture parent. Model trusted ancestors outside it.
+            if [[ $path == / || $FIXTURE_PARENT/ == "$path/"* ]]; then
+                info='0 755'
             fi
             printf '%s\n' "$info"
             exit 0
@@ -370,6 +371,11 @@ CLIENT
         esac
         exit 0
         ;;
+    sudo)
+        [[ $# == 3 && $1 == loginctl && $2 == enable-linger && $3 == "$USER" ]] || exit 64
+        [[ -z ${SHIM_SUDO_FAIL:-} ]] || exit 1
+        SHIM_LINGER_FAIL= exec "$@"
+        ;;
     launchctl)
         # Added for item 3: no login session, and a failing bootout, each steered by a variable.
         if [[ ${1:-} == print && ${2:-} =~ ^gui/[0-9]+$ ]]; then
@@ -429,13 +435,15 @@ run() {
         envs+=("$1")
         shift
     done
-    OUT=$(
-        cd "$T" &&
-            umask "${RUN_UMASK:-077}" &&
-            env -i HOME="$H" PATH="$T/shims:$T/tools" TMPDIR="$T/tmp" USER="$ME" LOGNAME="$ME" LANG=C \
-                GIT_OPTIONAL_LOCKS=0 CALLS_LOG="$LOG" SHIM_STATE="$T/state" \
-                SHIM_SECRET_MARKER="$MARKER" "${envs[@]}" "$installer" "${args[@]}" 2>&1 </dev/null
-    )
+    local -a command=(env -i HOME="$H" PATH="$T/shims:$T/tools" TMPDIR="$T/tmp" USER="$ME" LOGNAME="$ME" LANG=C
+        GIT_OPTIONAL_LOCKS=0 CALLS_LOG="$LOG" SHIM_STATE="$T/state"
+        SHIM_SECRET_MARKER="$MARKER" "${envs[@]}" "$installer" "${args[@]}")
+    if [[ -n ${RUN_IN_TERMINAL:-} ]]; then
+        local quoted
+        printf -v quoted '%q ' "${command[@]}"
+        command=("$real_script" -qec "exec $quoted </dev/null" /dev/null)
+    fi
+    OUT=$(cd "$T" && umask "${RUN_UMASK:-077}" && "${command[@]}" 2>&1 </dev/null)
     RC=$?
 }
 
@@ -923,11 +931,53 @@ test_unsafe_path_entries_dropped() {
 test_linger_failure_is_reported() {
     begin linger_failure_is_reported
     fresh
+    ln -s "$SHIMDIR/shim" "$T/shims/sudo"
     run SHIM_UNAME=Linux SHIM_LINGER_FAIL=1
     check 'the unit file exists' test -f "$(unit)"
     check 'the service was restarted' has_line 'systemctl --user restart lgtm-client.service'
-    check 'the output names loginctl enable-linger' out_has 'loginctl enable-linger'
-    check 'the exit code is 1' rc_is 1
+    check 'sudo is skipped without a terminal' no_re '^sudo '
+    check 'the output gives the exact command' linger_command_printed
+    check 'the output says the client stops at logout' out_has 'The client stops at logout'
+    check 'the installation succeeds' rc_is 0
+    end
+}
+
+linger_command_printed() {
+    tr -d '\r' <<<"$OUT" | grep -qxF -- "  sudo loginctl enable-linger $ME"
+}
+
+test_linger_sudo_on_a_terminal() {
+    begin linger_sudo_on_a_terminal
+    fresh
+    ln -s "$SHIMDIR/shim" "$T/shims/sudo"
+    RUN_IN_TERMINAL=1 run SHIM_UNAME=Linux SHIM_LINGER_FAIL=1
+    check 'the installation succeeds' rc_is 0
+    check 'the unprivileged command is tried first' test "$(line_of "loginctl enable-linger $ME")" -lt "$(line_of "sudo loginctl enable-linger $ME")"
+    check 'sudo is used once for the exact command' test "$(count_of "sudo loginctl enable-linger $ME")" = 1
+    check 'lingering is enabled' test -f "$T/state/linger"
+    check 'no manual step is printed' out_lacks 'The client stops at logout'
+    end
+}
+
+test_linger_sudo_cannot_enable() {
+    begin linger_sudo_cannot_enable
+    fresh
+    ln -s "$SHIMDIR/shim" "$T/shims/sudo"
+    RUN_IN_TERMINAL=1 run SHIM_UNAME=Linux SHIM_LINGER_FAIL=1 SHIM_SUDO_FAIL=1
+    check 'sudo is used once for the exact command' test "$(count_of "sudo loginctl enable-linger $ME")" = 1
+    check 'the output gives the exact command' linger_command_printed
+    check 'the output says the client stops at logout' out_has 'The client stops at logout'
+    check 'the installation succeeds' rc_is 0
+    end
+}
+
+test_linger_without_sudo() {
+    begin linger_without_sudo
+    fresh
+    RUN_IN_TERMINAL=1 run SHIM_UNAME=Linux SHIM_LINGER_FAIL=1
+    check 'the output gives the exact command' linger_command_printed
+    check 'the output says the client stops at logout' out_has 'The client stops at logout'
+    check 'the installation succeeds' rc_is 0
     end
 }
 
@@ -1476,6 +1526,9 @@ test_build_failure_stops_installer
 test_refuses_wrong_act_digest
 test_unsafe_path_entries_dropped
 test_linger_failure_is_reported
+test_linger_sudo_on_a_terminal
+test_linger_sudo_cannot_enable
+test_linger_without_sudo
 test_rerun_keeps_joined_identity
 test_rerun_uses_state_folder_of_installed_unit
 test_remove_stops_and_deletes_service
