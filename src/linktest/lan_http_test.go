@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -27,9 +28,9 @@ import (
 
 // The owner decided on 2026-12-06 that plain HTTP on the local network is a normal way to host the
 // product. A page at a plain HTTP address of the network signs in, "Add a machine" there gives a token
-// that names that address, and a real client joins at it in cleartext and stays online across its
-// restart. The address is one of another interface of the test machine, because the client and the
-// server treat the whole loopback range alike; a machine with no such address skips the check.
+// that names that address, and a real client joins at it in cleartext. The shared stream reports
+// the machine coming online and going offline across its restart. The address belongs to a
+// non-loopback interface of the test machine. A machine with no such address skips the check.
 func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 	requirePostgres(t)
 	host := networkIPv4(t)
@@ -62,6 +63,24 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 		t.Fatalf("The token names %q, want the page's address %q.", issued.Msg.GetAddress(), address)
 	}
 
+	streams := lgtmv1connect.NewStreamServiceClient(page, address)
+	shared, err := streams.OpenStreams(t.Context(), connect.NewRequest(&webv1.OpenStreamsRequest{}))
+	if err != nil {
+		t.Fatalf("The page could not open its shared stream: %v.", err)
+	}
+	defer shared.Close()
+	if !shared.Receive() || shared.Msg().GetOpenedId() == "" {
+		t.Fatalf("The shared stream sent %v with %v, want its name.", shared.Msg(), shared.Err())
+	}
+	if _, err := streams.StartStream(t.Context(), connect.NewRequest(&webv1.StartStreamRequest{
+		StreamId: shared.Msg().GetOpenedId(), WatchId: 1, Procedure: lgtmv1connect.ClientServiceWatchClientsProcedure,
+	})); err != nil {
+		t.Fatalf("The page could not start its machine watch: %v.", err)
+	}
+	if frame := receiveNetworkMachineFrame(t, shared); frame.GetAll() == nil {
+		t.Fatalf("The machine watch first sent %v, want the snapshot.", frame)
+	}
+
 	opts := newClient(t, new(diagnostics))
 	before := connections.Load()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -81,12 +100,38 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 	for round := range 2 {
 		before = connections.Load()
 		run := startClient(t, opts)
-		waitForClient(t, clients, id, webv1.ClientState_CLIENT_STATE_ONLINE)
+		waitForNetworkMachineState(t, shared, id, webv1.ClientState_CLIENT_STATE_ONLINE)
 		if connections.Load() == before {
 			t.Fatalf("Start %d of the client did not connect through the address of the network.", round+1)
 		}
 		run.stop(t)
-		waitForClient(t, clients, id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+		waitForNetworkMachineState(t, shared, id, webv1.ClientState_CLIENT_STATE_OFFLINE)
+	}
+}
+
+func receiveNetworkMachineFrame(t *testing.T, shared *connect.ServerStreamForClient[webv1.OpenStreamsResponse]) *webv1.WatchClientsResponse {
+	t.Helper()
+	if !shared.Receive() {
+		t.Fatalf("The shared stream ended while waiting for a machine update: %v.", shared.Err())
+	}
+	frame := shared.Msg().GetFrame()
+	if frame == nil || frame.GetWatchId() != 1 {
+		t.Fatalf("The shared stream sent %v, want a frame from the machine watch.", shared.Msg())
+	}
+	var update webv1.WatchClientsResponse
+	if err := proto.Unmarshal(frame.GetMessage(), &update); err != nil {
+		t.Fatalf("The machine update could not be decoded: %v.", err)
+	}
+	return &update
+}
+
+func waitForNetworkMachineState(t *testing.T, shared *connect.ServerStreamForClient[webv1.OpenStreamsResponse], id string, state webv1.ClientState) {
+	t.Helper()
+	for {
+		update := receiveNetworkMachineFrame(t, shared)
+		if row := update.GetSaved(); row.GetId() == id && row.GetState() == state {
+			return
+		}
 	}
 }
 
