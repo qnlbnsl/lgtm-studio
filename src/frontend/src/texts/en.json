@@ -3556,7 +3556,7 @@
   "setup.link.choose_hint": "The clone goes in a new folder inside it.",
   "setup.link.choose_title": "Choose a folder",
   "setup.link.clone_into": "Clone into",
-  "setup.link.credentials": "Private repositories use this computer’s Git credentials.",
+  "setup.link.credentials": "Private GitHub repositories use your GitHub sign-in. Other private repositories use this computer’s Git credentials.",
   "setup.link.folder_name": "Folder name",
   "setup.link.link": "Repository link",
   "setup.link.name_empty": "Enter a folder name.",
