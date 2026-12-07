@@ -81,6 +81,17 @@ What must hold: the time from a sent message to the first visible sign of the an
 Where: the start of a turn in `src/client/internal/runner/`.
 It does not block the move.
 
+## 984. The product keeps no raw exchange from the real harness adapter
+
+Found on 2026-11-15 while issue 945 was fixed. State: open, narrowed on 2026-12-06.
+The signed-in check of Claude Code recorded a real tool call, a permission request and a question.
+Selected program transcript records and the matching server request and thread records are kept outside the tracked tree.
+The product decodes the adapter's messages and stores the records that the website uses.
+The original Agent Client Protocol tool updates, permission and question exchanges, and the native permission hook payload are absent from the retained records.
+What must hold: a bounded, redacted recording at the protocol boundaries keeps the original fields and order for those exchanges and can back checks of the pinned adapter.
+Where: `src/client/internal/runner/acp_decode.go`, `src/client/internal/runner/acp_wire.go`, `src/client/internal/runner/elicitation.go` and `src/client/internal/runner/native_gate.go`.
+It does not block the move.
+
 ## 1173. A finished task is not tied to a tested branch head
 
 Found before 2026-11-23, while the old engine's roles were built. State: open.
@@ -593,17 +604,15 @@ What must hold: the test sets its own mask, as `deploy/test/installer.sh` does, 
 Where: `deploy/test/stack-service-sprint10.sh`; `check_install_folder` in `deploy/install-client.sh`.
 It does not block the move.
 
-## 1950. The served installer has not run on another machine, and the image check has not run whole
+## 1950. The whole server image check and the served installer on macOS still need a run
 
 Found on 2026-12-05 by the builder of the fix of issue 1661. State: open, narrowed on 2026-12-06.
-`deploy/test/server-image.sh` builds the server's image with the three client programs and the three files of the Actions runner and checks the exact list of added files.
-It has not run as a whole since the image gained the runner layer.
-No install has run from the line that step 1 shows, over HTTPS through the web stack, on a second Linux computer or on a Mac.
-No real `lgtm-client join` has run while the installed service waits for it.
-`deploy/test/installer-live.sh` and the browser suite against the real server need the host's stack and have not run with the served installer.
-What must hold: the image check passes once on the host, and one install from the served line on another machine ends with a joined client.
-Added on 2026-12-06: since commit `5baca82a`, which the merge commit `7f73feea` brought into the trial branch, step 1 shows the served installer on every address and scheme, also on plain HTTP on the local network. The installer accepts any address, and `deploy/test/installer-served.sh` installs from a name that is not loopback. The whole image check stays open. The run on a second machine, one install from the served line that ends with a joined client, stays open as the owner's step.
-Where: `deploy/test/server-image.sh`; `deploy/test/installer-live.sh`; `deploy/server.Dockerfile`; `deploy/install-client.sh`.
+On 2026-12-06, one install from the line served by the website on a second Linux machine ended with a joined, approved and online client.
+Step 1 of Add a machine can offer the line over plain Hypertext Transfer Protocol (HTTP) on the local network.
+`deploy/test/server-image.sh` builds the server image with the three client programs and the three files of the Actions runner and checks the exact list of added files.
+The whole check still needs a run after the image gained the runner layer.
+What must hold: the whole image check passes on the host, and a Mac installed from the served line joins and comes online as a user LaunchAgent. Issue 1653 holds the macOS installer check.
+Where: `deploy/test/server-image.sh`, `deploy/test/installer-live.sh`, `deploy/server.Dockerfile` and `deploy/install-client.sh`.
 It does not block the move, because the build from a checkout still installs a client.
 
 ## 1951. A repository's set-up errors when the chosen machine has no keeper for the interactive mode
@@ -902,11 +911,13 @@ The path of a socket is limited to 108 bytes on Linux and to 104 bytes on macOS.
 When the client's state folder is deep, the listen fails.
 `bindNativeHooks` turns every failure into the same error, so the start of the interactive agent errors with "The agent session could not be set up."
 Neither the log nor the website says that the path was too long.
-The tests showed it under a long temporary folder.
+On 2026-12-06, three runner checks reproduced the failure under a long temporary folder.
+They are `TestInteractiveKeeperTypesMessagesInTheProgramsForms`, `TestCloseWhenIdleWithoutTheDecisionClosesNothing` and `TestNativeCancelDuringThePasteAbandonsTheReturn`.
+All three start an interactive agent through the shared runner fixture, which puts its state below the test temporary root.
 The tools socket and the usage socket are built the same way, in `src/client/internal/runner/tools_socket.go` and `usage_relay.go`.
 Inside a keeper the sockets lie in a short private folder, and `validKeeperSocketDir` checks their length.
-What must hold: the runner's sockets lie at a path whose length is checked, and a start that fails for the length says so.
-Where: `openHookSocket` and `bindNativeHooks` in `src/client/internal/runner/native_gate.go`; `nativeHookSocketName` in the same file.
+What must hold: the runner's sockets lie at a path whose length is checked, and a start that fails for the length says so. The runner checks also pass when the test temporary root is deep.
+Where: `openHookSocket` and `bindNativeHooks` in `src/client/internal/runner/native_gate.go`; `newRunnerFixture` in `src/client/internal/runner/runner_test.go`.
 It does not block the move.
 
 ## 1984. Sandbox tests and one terminals test fail in the pool for reasons of the test host
@@ -1575,17 +1586,15 @@ It does not block the move.
 ## 2054. Checks of the interactive mode and of history that fail under load
 
 Found on 2026-12-06 at the merge of the removal of the attachment mark (issue 2033). State: open.
-`TestInteractiveKeeperTypesMessagesInTheProgramsForms` of the client's runner fails also alone when the host's load is near 20.
-In that failure, the agent's start fails, and its outcome is FAILED instead of DONE.
 The paired check `TestSprintFiveHistoryEffects` still races in its case `LostCancellationTerminal/LostEnd`, with "The fresh cancellation result did not name its terminal evidence."
 The paired check `TestStageTwoRestA5MergesAndConflicts` failed once in a full run with "The agent of this checkout is working".
 In the run of every paired check at this merge, four at a time beside the server's pool, `TestIsolationPrivateNetwork` failed once, with the messages that the first agent's fetches were refused and that its resume on the machine without the network helper pasta was refused as unavailable.
 In the same run, the case `StopOffline` of `TestSprintFiveTermination` timed out waiting for the final stopped lead, which is its second such failure after issue 1840.
 Both passed on their first run alone.
 `TestSprintFiveHistoryEffects` and `TestStageTwoRestA5MergesAndConflicts` passed in that run.
-The 2026-12-06 merge handoff also names the client runner checks `runner.TestCloseWhenIdleWithoutTheDecisionClosesNothing` and `runner.TestNativeCancelDuringThePasteAbandonsTheReturn`.
+Issue 1983 holds the runner checks that fail under a long temporary folder.
 What must hold: each of these checks passes under the load of a full run, without a longer fixed wait hiding a fault.
-Where: `src/client/internal/runner/native_prompt_forms_test.go`, `src/client/internal/runner/native_close_review_test.go` and `src/client/internal/runner/native_return_cancel_test.go`; `src/linktest/sprint_five_history_test.go`; `src/linktest/stage_two_rest_a_git_test.go`; `src/linktest/isolation_network_test.go`; `src/linktest/sprint_five_lifecycle_test.go`.
+Where: `src/linktest/sprint_five_history_test.go`; `src/linktest/stage_two_rest_a_git_test.go`; `src/linktest/isolation_network_test.go`; `src/linktest/sprint_five_lifecycle_test.go`.
 It does not block the move.
 
 ## 2056. The sample Workflows page shows a different default build loop from the server's
@@ -1703,13 +1712,13 @@ What must hold: the second machine runs the paired checks and the browser suite 
 Where: `src/linktest/`, the browser suite in `src/frontend/` and the planned tree synchronisation script.
 It does not block the move.
 
-## 2067. The Go client has no test run on macOS
+## 2067. The macOS client still needs a signed-in agent check
 
-Found on 2026-12-06 while reviewing the client's platform checks. State: open. The owner resumed work on Mac verification on 2026-12-06.
-The only regular macOS check is `GOOS=darwin go vet`, which checks the source for the macOS target.
-It does not run the client on a Mac.
-What must hold: the client test pool passes on a Mac. The installer runs the client as a user LaunchAgent under issue 1653. An agent starts from a server-issued token while the keychain is locked. The check also verifies the Seatbelt sandbox.
-Where: `src/client/`, `scripts/go-test-pool.sh` and `deploy/install-client.sh`. Related issues are 1653, 1670, 1671, 1811, 1827, 1925 and 1983.
+Found on 2026-12-06 while reviewing the client's platform checks. State: open, narrowed on 2026-12-06.
+All Go client packages passed on macOS after the system firewall allowed incoming connections for the test programs.
+The merge isolates the Git fixtures from machine configuration, supplies the certificate fixture's own trust pool, and checks whether the two local-network test listeners can receive connections.
+What must hold: an agent starts with a server-issued sign-in while the keychain is locked, and a real run verifies confinement by the Seatbelt sandbox. Issue 1653 holds the installer and user LaunchAgent check. Issue 2068 holds the move to server-only sign-ins.
+Where: `src/client/`, `scripts/go-test-pool.sh` and `deploy/install-client.sh`.
 It does not block the move.
 
 ## 2068. The macOS client must get every sign-in from the server
@@ -1721,17 +1730,142 @@ What must hold: the website omits “Use my existing sign-in” for a machine ru
 Where: the sign-in choices in `src/frontend/src/screens/service.tsx`, the sign-in paths in `src/client/internal/runner/` and `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
 It does not block the move.
 
-## Waits for the owner
+## 2073. The terminal attachment does not say when every page can type
 
-## 984. No recording holds a real tool call, permission request or question
-
-Found on 2026-11-15 while issue 945 was fixed. State: waits for the owner's recordings.
-The recordings of Claude Code and Codex in `packages/testing/fixtures/` hold only greetings.
-The Go tests drive tool calls and permission requests through a stand-in whose messages are constructed, in `TestStageOnePermissions`, `TestSprintSevenTools` and `TestSprintEightCodexTools`.
-No test checks what the pinned adapters really send for an edit in several fragments, a diff-first write, a command, a permission request or a question.
-What must hold: a recorded session of each harness, with an edit in several fragments, a permission request and a question, backs the tests, and the owner records it with a real account.
-Where: `src/linktest/testdata/stand-in/`; `packages/testing/fixtures/`.
+Found on 2026-12-06 during the signed-in Claude Code check. State: open.
+An agent terminal accepts keys from every attached page and refuses a request to take over.
+The first attachment frame leaves `holdsInput` false, which is omitted in the JavaScript Object Notation response.
+The website allows input based on the terminal's agent identity.
+What must hold: the terminal contract explains how to recognize shared input and when `holdsInput` describes an exclusive holder.
+Where: `src/contracts/proto/lgtm/v1/terminals.proto`, `src/server/internal/terminals/attach.go` and `src/frontend/src/server/terminals.ts`.
 It does not block the move.
+
+## 2074. A tool card still waits after stop closes its permission request
+
+Found on 2026-12-06 during the signed-in Claude Code check. State: open.
+Stopping a worker ended its open write request as agent ended.
+The worker stopped, but its tool card still showed the write as pending.
+In the same check, cancelling a reply closed its command request and marked the tool as failed.
+What must hold: when a stop closes a request for a tool that can no longer run, the stored tool card shows that the tool ended.
+Where: `ApplyAgentEnded` in `src/server/internal/agents/reports.go`, `src/server/internal/requests/close.go` and `src/server/internal/agents/output.go`.
+It does not block the move.
+
+## 2075. A worker's stop can wake its lead during team shutdown
+
+Found on 2026-12-06 during the signed-in Claude Code check. State: open.
+Stopping the worker first delivered a worker-stopped notice to its idle lead.
+The notice opened a fresh lead turn before the lead's own stop arrived.
+A worker-finished notice in the follow-up also reached the lead during its approval turn and prompted more work.
+What must hold: a team stop prevents worker-ended notices from starting or extending model turns while the team stops.
+Where: `workerChanged` in `src/server/internal/agents/workers.go` and `deliverNoticeNow` in `src/server/internal/agents/sweep.go`.
+It does not block the move.
+
+## 2076. The usage ledger can miss interrupted turns and terminal work
+
+Found on 2026-12-06 during the signed-in Claude Code check. State: open.
+The transcript of a worker stopped at a permission request held 22,763 tokens for a model response, including cached input and output.
+The usage ledger returned no amount for that worker.
+The terminal's successful compaction produced no separate ledger amount. The check did not measure how many tokens the compaction used.
+What must hold: the ledger preserves available counts for interrupted turns and accounts for terminal work where the program exposes its usage. It counts each response once.
+Where: `src/server/internal/usage/ledger.go` and the usage and transcript readers in `src/client/internal/runner/`.
+It does not block the move.
+
+## 2077. A real-program check can spend its token budget before its first reading
+
+Found on 2026-12-06 during the signed-in Claude Code check. State: open.
+The first reading returned 232,923 tokens against a ceiling of 100,000 tokens after both run modes and the team had already started.
+A start that reaches its first model request can cost about 46,000 cache-write tokens on its own. The interactive file-write run recorded 46,508 cache-write tokens.
+What must hold: the check counts ordinary input, cache writes, cache reads and output. It reads usage after each step and reserves enough of the ceiling before starting the next turn or agent. An omitted usage group counts as zero in the returned ledger and gives no proof of zero spend.
+Where: `src/server/internal/usage/prices.go` and the real-program check procedure. Issue 2076 holds the missing ledger counts.
+It does not block the move.
+
+## 2078. A removed test repository can leave changed linked worktrees on disk
+
+Found on 2026-12-06 during cleanup of the signed-in Claude Code check. State: open.
+The repository left the website after its projects were archived and it was untracked.
+Four linked worktrees that held untracked test files stayed on disk and in Git's worktree list.
+Ordinary removal deliberately preserves those files.
+What must hold: when the owner explicitly chooses to purge a disposable repository, the product lists the retained worktrees and files and asks for confirmation before removing them and their worktree registrations.
+Where: `removeWorktree` in `src/client/internal/runner/worktree.go` and `UntrackRepository` in `src/contracts/proto/lgtm/v1/projects.proto`.
+It does not block the move.
+
+## 2079. A stop reply can arrive before archive and removal are ready
+
+Found on 2026-12-06 during the signed-in Claude Code check. State: open.
+A successful `StopAgent` reply acknowledged the stop request while the client was still stopping the agent.
+Immediate archive and repository removal requests were refused because the agent had not stopped.
+They succeeded after the agent watch showed the stop and release of the folder.
+What must hold: the application programming interface documents which watch state a caller waits for before retrying archive or removal, or provides a way to await completed stop and folder release.
+Where: `StopAgent` in `src/server/internal/agents/actions.go`, `src/server/internal/projects/project_settings.go` and `src/server/internal/projects/removal.go`.
+It does not block the move.
+
+## 2080. InspectFolder gives the same error for a missing or malformed request key
+
+Found on 2026-12-06 during the signed-in Claude Code check. State: open.
+`InspectFolder` requires the `Lgtm-Request-Key` header.
+Omitting it gives the same invalid-key response as a malformed value.
+A retry with the header succeeded.
+What must hold: the response for a missing key names the required header. The response for a malformed key identifies the header without echoing its value.
+Where: `src/contracts/proto/lgtm/v1/projects.proto`, `src/server/internal/projects/operations.go` and `src/server/internal/store/receipts.go`.
+It does not block the move.
+
+## 2081. Finish sign-in can leave an authorization code in the command outbox
+
+Found on 2026-12-06 in the sign-in review. State: open, for later security work.
+The sign-in write receipt records a digest of the submitted code.
+The associated command stores the full code and Return in its database payload while the machine has yet to settle it.
+What must hold: the server keeps the durable receipt and sequence without writing the authorization code to the command outbox.
+Where: `SendSignInInput` in `src/server/internal/signins/attempts.go` and `EnqueueCommand` in `src/server/internal/link/outbox.go`.
+It does not block the move.
+
+## 2082. A code entered in the Claude Code terminal can appear in its output
+
+Found on 2026-12-06 in the sign-in review. State: open, for later security work.
+Finish sign-in marks its input as an authorization code so the client can mask any echo.
+Typing or pasting the same code directly into Show terminal sends ordinary keystrokes.
+If the program echoes them, the attempt's mask can miss the code.
+What must hold: a code entered at the Claude Code sign-in prompt is masked in the output, including when entered through Show terminal.
+Where: `TerminalPanel` and `SignInPanel` in `src/frontend/src/live/signin.tsx`, and the input writer in `src/client/internal/runner/signin_terminal.go`.
+It does not block the move.
+
+## 2083. Codex device sign-in has no open terminal panel
+
+Found on 2026-12-06 in the sign-in review. State: open.
+The pending Codex attempt shows its verification address and device code.
+The website omits the terminal panel for a device-code attempt.
+What must hold: the Codex flow presents its verification address and device code in a panel that opens with the attempt, with the address still clickable.
+Where: `TerminalAttempt` in `src/frontend/src/signins.tsx` and `src/frontend/e2e/sign-ins-codex.spec.ts`.
+It does not block the move.
+
+## 2084. The Linux installer exits with an error when linger is refused
+
+Found on 2026-12-06 during the served install on a second Linux machine. State: open.
+The installer installed and started the user service before trying to enable linger for the current user.
+When `loginctl enable-linger` was refused, the installer warned about startup at login and exited with status 1.
+What must hold: after a direct refusal the installer tries `sudo loginctl enable-linger` for that user. If the retry cannot enable linger, it prints the single command to run and exits successfully when the install otherwise succeeded.
+Where: `enable_linger` and `main` in `deploy/install-client.sh`.
+It does not block the move.
+
+## 2085. The served client version omits the build revision
+
+Found on 2026-12-06 during the served install on a second Linux machine. State: open.
+The installed client reported `0.0.0-image`.
+The image build supplies that default version to the client and disables version-control stamping.
+What must hold: the installed client's reported version identifies the source revision of the binary served by the image.
+Where: `deploy/server.Dockerfile` and `src/client/cmd/lgtm-client/main.go`.
+It does not block the move.
+
+## 2086. Joining a Linux machine does not prove it is ready to run agents
+
+Found on 2026-12-06 during the served install on a second Linux machine. State: open, for the installation check.
+A Linux client can join, be approved and come online before a harness is installed or the isolation probe succeeds.
+The client reports missing isolation if it finds neither an eligible system bubblewrap nor its pinned copy.
+The website shows the isolation probe in machine details and shows harness installation from the inventory.
+What must hold: the served-install check records enrollment and agent readiness separately. A machine with those prerequisites missing still joins, and the machine and harness views show the reported limits.
+Where: `Join` and `newIsolation` in `src/client/internal/app/client.go`, `src/client/internal/sandbox/probe.go`, `src/client/internal/harness/scan.go` and `src/frontend/src/screens/service.tsx`.
+It does not block the move.
+
+## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
 
@@ -1773,73 +1907,6 @@ Since 2026-12-06, the plain listener answers every address of the local network,
 What must hold: on every address the owner can open, a write never waits for a watch to end.
 Where: the plain listeners in `deploy/Caddyfile`, and the number of watches the website opens at once in `src/frontend/src/server/`.
 It does not block the move.
-
-## 1904. No check runs a real harness with a lead's answer through `answer_worker`
-
-Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: built on 2026-12-04 and merged, open for one check with a real harness.
-The owner decided on 2026-12-04 that a lead can always read the state of its workers, that a lead may answer a worker's request that its own level allows, that a lead gets a notice only for a request that it can answer itself, that waiting workers are told together, and that the owner gets reminders of a request that stays open.
-All five are in the merged tree.
-`list_workers` and `read_worker` show a waiting worker, its open requests and who must answer each.
-The lead's tool `answer_worker` allows or denies one open permission request of the lead's own worker, once, and the first answer counts.
-One notice to a lead names its waiting workers and counts only the requests that the lead can answer.
-The owner's reminder goes through the carriers of notifications and counts the waiting agents and their requests.
-The unit tests of `src/server/internal/requests/lead_answer.go` and `src/server/internal/notify/reminders.go` and the paired check `TestLeadAnswersItsWaitingWorker` prove it with the stand-in.
-A permission request of an interactive worker reaches the same path since issue 1908 closed.
-
-The owner confirmed these readings of the build on 2026-12-06:
-
-- **The levels.** Read only and Ask before every change read the files of the worker's folder without asking. Edit without asking and Automatic review also change those files without asking. Automatic review does not count as running a command without asking. Full access does every action without asking, also outside the worker's folder.
-- **An allow.** It is accepted only when the lead's own level would do the same action without asking, no denying rule of the project matches, the worker's own level still allows it, and the client's report marks the request's subject as whole.
-- **A deny** is always accepted for a request of reading, changing files, running a command, reaching a host or calling a tool.
-- **What stays with the owner.** A question, and a request of the action Mode, Sandbox or personal file. A request that a lead leaves unanswered also stays open for the owner.
-- **The reminders.** The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes while a request stays open. A reminder is made as an approval when a permission request is open and otherwise as a question, it links to the home page, quiet hours hold it, and a request opened after a reminder waits for the next repeat.
-- **The notice to a lead** comes 2 minutes after the first wait began and again every 15 minutes while a worker still waits.
-
-What is left of this issue is one check with a real harness.
-What must hold: one check runs a real harness whose lead answers a worker's open permission request with `answer_worker`.
-Issue 1943 holds four smaller limits of the build, issue 1915 the order of the path resolver, and issue 1928 a client that lies about its report.
-Where: `src/server/internal/requests/lead_answer.go`; `src/server/internal/notify/reminders.go`; `src/server/internal/agents/worker_waits.go`; the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
-It does not block the move.
-
-## 1913. Four points of the real Claude Code program need a sign-in, and twelve contradictions are being fixed
-
-Found on 2026-12-04 by the review of the interactive mode. State: open, waits for the owner for a sign-in.
-The real program, Claude Code 2.1.331, was checked on 2026-12-05 without a sign-in, against a local substitute of the model's interface, inside a network namespace that holds only loopback.
-`docs/research/2026-12-05-real-claude-code-findings.md` answers the sixteen questions of this issue and lists what the program does.
-The run found twelve contradictions with the code. Part A and part B of their fixes are merged on the trial branch, and the issues named below hold what is left of them.
-The largest are these: a long or pasted prompt of the keeper is not recognised as its own; the program draws its own permission dialog while the gate's hook waits; a prompt typed during a turn is queued and does not interrupt; a text that begins with `!` or `/` runs as a command with no hook; and the transcript reader stops after `/clear`.
-Part B of the fixes was merged into the trial branch on 2026-12-05.
-The socket and the token of a hook reach the program through its environment, and a hook's command line holds neither of them.
-The screen rules read the program's permission dialog and its dialog that leaves the plan mode as waiting, and they read the confirmation of a change of model as an overlay.
-A request that the owner allows in the terminal closes as allowed by the owner.
-The transcript reader follows the new session after a clear, and the server saves that session for a later resume.
-A shell command of the owner is a turn of the owner.
-A start without a known permission level errors with a statement.
-Grep, Glob and LS are no longer gated as tools, because the pinned program does not have them.
-The checker of part B observed each of these points once on the pinned program 2.1.331, against a local substitute of the model and with no sign-in.
-Issues 1969 to 1975 hold what the merge of part B left open.
-Part A of the fixes was merged into the trial branch on 2026-12-05, in the merge commit `43bf8e58`. It covers the keeper's prompts, the turns and the close.
-A prompt that the owner or the keeper submits during a turn is queued and ends no turn. A tool result delivers it inside the turn, and otherwise every queued prompt runs in one turn after the Stop.
-The close discards unsent text with Ctrl+C and then types `/exit`, also during a turn, and it uses no Escape.
-The screen counts a state only when two readings at least 100 milliseconds apart show it.
-A message that is steered into a turn whose Stop arrived stays with the server.
-The delivery receipt of issue 1992 was merged into the trial branch on 2026-12-05, in the merge commit `71edd028`, and it replaces part A's way of knowing the keeper's prompts.
-Every message that the keeper types begins with a marker line of `[lgtm ` with eight hexadecimal digits and `]`, which is new for each typing, and the message's text follows on the next line.
-A delivery is settled only on its receipt, which is the program's prompt hook whose prompt has that marker line as its first line, for a delivery whose Return the keeper wrote.
-A transcript record only corroborates the hook of a queued delivery.
-The marker line also keeps a message that begins with `!` or `/` an ordinary prompt, so the first line `Message:` is gone, and the keeper no longer models the program's escaping and wrapping of a paste.
-A delivery that no hook names within ten seconds of its Return is withheld, and an opening goal without a receipt ends its start as timed out.
-The server keeps a withheld message waiting and sends it again with the line of a possible repeat.
-It sends a message at most three times, counted in the column `sends` that migration 33 of the part agents adds, and it then settles the message as not delivered with a note in the thread.
-The check of the real program is in `scripts/real-program-check/`. All 43 of its checks ran once on the tree of the merge of the delivery receipt with no failure, among them `keeper_forms`, `keeper_receipt` and `receipt_probe`, in a namespace that holds only loopback and with no sign-in.
-Issues 1996 to 1998, 2000 to 2002 and 2007 to 2016 hold what the reviews of part A and of the delivery receipt left open, and issue 1975 holds the check of the keeper's own typing code.
-Question 1 of the document shows that the program reads no instruction file under empty setting sources, which is the interactive half of issue 1935.
-Four small points need a sign-in: what the mode `auto` asks, a compaction with a real summary, the real shape of usage and of thinking blocks in the transcript, and the tools and skills that depend on the account.
-What is left of this issue is the four points that need a sign-in and the one check on the host.
-What must hold: one check on the host starts the real program on a sign-in that the server holds, runs a turn with a tool call and a permission request to its normal end, and settles the four points.
-It waits for the owner, because only the owner can make the sign-in.
-Where: `docs/research/2026-12-05-real-claude-code-findings.md`; `docs/specs/2026-12-04-interactive-parity-design.md`, "How this design is proven done"; `src/client/internal/runner/`.
-It does not block the move, because the Agent Client Protocol mode stays the default.
 
 ## 1915. The resolver of a request's paths cleans parent components before it follows links
 

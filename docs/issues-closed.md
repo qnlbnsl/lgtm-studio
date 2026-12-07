@@ -26638,3 +26638,129 @@ Where: `src/server/internal/projects/reports.go`; `src/server/internal/projects/
 It does not block the move.
 
 State: closed on 2026-12-06 as built in merge `f5510dd5`. Remove in Repository Settings detaches all folders of a local repository and leaves their files on the machines. The server releases the folder holds and clears checkout references in the same write. Agents must finish stopping before removal can succeed. An open project merge blocks removal. Removal also works after the last machine is removed. Projects and their history stay in All projects → Archived. Add can attach the same path again, including when the path now holds a different repository.
+
+## 1904. No check runs a real harness with a lead's answer through `answer_worker`
+
+Found on 2026-12-04 by reading the server, after two builders of the Herdr run waited unnoticed at a permission prompt. State: built on 2026-12-04 and merged, open for one check with a real harness.
+The owner decided on 2026-12-04 that a lead can always read the state of its workers, that a lead may answer a worker's request that its own level allows, that a lead gets a notice only for a request that it can answer itself, that waiting workers are told together, and that the owner gets reminders of a request that stays open.
+All five are in the merged tree.
+`list_workers` and `read_worker` show a waiting worker, its open requests and who must answer each.
+The lead's tool `answer_worker` allows or denies one open permission request of the lead's own worker, once, and the first answer counts.
+One notice to a lead names its waiting workers and counts only the requests that the lead can answer.
+The owner's reminder goes through the carriers of notifications and counts the waiting agents and their requests.
+The unit tests of `src/server/internal/requests/lead_answer.go` and `src/server/internal/notify/reminders.go` and the paired check `TestLeadAnswersItsWaitingWorker` prove it with the stand-in.
+A permission request of an interactive worker reaches the same path since issue 1908 closed.
+
+The owner confirmed these readings of the build on 2026-12-06:
+
+- **The levels.** Read only and Ask before every change read the files of the worker's folder without asking. Edit without asking and Automatic review also change those files without asking. Automatic review does not count as running a command without asking. Full access does every action without asking, also outside the worker's folder.
+- **An allow.** It is accepted only when the lead's own level would do the same action without asking, no denying rule of the project matches, the worker's own level still allows it, and the client's report marks the request's subject as whole.
+- **A deny** is always accepted for a request of reading, changing files, running a command, reaching a host or calling a tool.
+- **What stays with the owner.** A question, and a request of the action Mode, Sandbox or personal file. A request that a lead leaves unanswered also stays open for the owner.
+- **The reminders.** The first comes 15 minutes after the oldest open request opened, and the next every 60 minutes while a request stays open. A reminder is made as an approval when a permission request is open and otherwise as a question, it links to the home page, quiet hours hold it, and a request opened after a reminder waits for the next repeat.
+- **The notice to a lead** comes 2 minutes after the first wait began and again every 15 minutes while a worker still waits.
+
+What is left of this issue is one check with a real harness.
+What must hold: one check runs a real harness whose lead answers a worker's open permission request with `answer_worker`.
+Issue 1943 holds four smaller limits of the build, issue 1915 the order of the path resolver, and issue 1928 a client that lies about its report.
+Where: `src/server/internal/requests/lead_answer.go`; `src/server/internal/notify/reminders.go`; `src/server/internal/agents/worker_waits.go`; the rules "A worker never gets more than its lead" and "The stall of a worker" in `docs/specs/2026-12-01-permissions-design.md`.
+It does not block the move.
+
+State: closed on 2026-12-06 after a check with the real Claude Code program in Agent Client Protocol mode.
+The lead started a worker with Ask before every change, and the worker opened a permission request for a file write.
+The lead used `list_workers` to find the request and `answer_worker` to allow it.
+The stored answer named the lead and the tool card showed the completed write.
+The worker replied and its checkout held the expected bytes.
+
+## 1913. Four points of the real Claude Code program need a sign-in, and twelve contradictions are being fixed
+
+Found on 2026-12-04 by the review of the interactive mode. State: open, waits for the owner for a sign-in.
+The real program, Claude Code 2.1.331, was checked on 2026-12-05 without a sign-in, against a local substitute of the model's interface, inside a network namespace that holds only loopback.
+`docs/research/2026-12-05-real-claude-code-findings.md` answers the sixteen questions of this issue and lists what the program does.
+The run found twelve contradictions with the code. Part A and part B of their fixes are merged on the trial branch, and the issues named below hold what is left of them.
+The largest are these: a long or pasted prompt of the keeper is not recognised as its own; the program draws its own permission dialog while the gate's hook waits; a prompt typed during a turn is queued and does not interrupt; a text that begins with `!` or `/` runs as a command with no hook; and the transcript reader stops after `/clear`.
+Part B of the fixes was merged into the trial branch on 2026-12-05.
+The socket and the token of a hook reach the program through its environment, and a hook's command line holds neither of them.
+The screen rules read the program's permission dialog and its dialog that leaves the plan mode as waiting, and they read the confirmation of a change of model as an overlay.
+A request that the owner allows in the terminal closes as allowed by the owner.
+The transcript reader follows the new session after a clear, and the server saves that session for a later resume.
+A shell command of the owner is a turn of the owner.
+A start without a known permission level errors with a statement.
+Grep, Glob and LS are no longer gated as tools, because the pinned program does not have them.
+The checker of part B observed each of these points once on the pinned program 2.1.331, against a local substitute of the model and with no sign-in.
+Issues 1969 to 1975 hold what the merge of part B left open.
+Part A of the fixes was merged into the trial branch on 2026-12-05, in the merge commit `43bf8e58`. It covers the keeper's prompts, the turns and the close.
+A prompt that the owner or the keeper submits during a turn is queued and ends no turn. A tool result delivers it inside the turn, and otherwise every queued prompt runs in one turn after the Stop.
+The close discards unsent text with Ctrl+C and then types `/exit`, also during a turn, and it uses no Escape.
+The screen counts a state only when two readings at least 100 milliseconds apart show it.
+A message that is steered into a turn whose Stop arrived stays with the server.
+The delivery receipt of issue 1992 was merged into the trial branch on 2026-12-05, in the merge commit `71edd028`, and it replaces part A's way of knowing the keeper's prompts.
+Every message that the keeper types begins with a marker line of `[lgtm ` with eight hexadecimal digits and `]`, which is new for each typing, and the message's text follows on the next line.
+A delivery is settled only on its receipt, which is the program's prompt hook whose prompt has that marker line as its first line, for a delivery whose Return the keeper wrote.
+A transcript record only corroborates the hook of a queued delivery.
+The marker line also keeps a message that begins with `!` or `/` an ordinary prompt, so the first line `Message:` is gone, and the keeper no longer models the program's escaping and wrapping of a paste.
+A delivery that no hook names within ten seconds of its Return is withheld, and an opening goal without a receipt ends its start as timed out.
+The server keeps a withheld message waiting and sends it again with the line of a possible repeat.
+It sends a message at most three times, counted in the column `sends` that migration 33 of the part agents adds, and it then settles the message as not delivered with a note in the thread.
+The check of the real program is in `scripts/real-program-check/`. All 43 of its checks ran once on the tree of the merge of the delivery receipt with no failure, among them `keeper_forms`, `keeper_receipt` and `receipt_probe`, in a namespace that holds only loopback and with no sign-in.
+Issues 1996 to 1998, 2000 to 2002 and 2007 to 2016 hold what the reviews of part A and of the delivery receipt left open, and issue 1975 holds the check of the keeper's own typing code.
+Question 1 of the document shows that the program reads no instruction file under empty setting sources, which is the interactive half of issue 1935.
+Four small points need a sign-in: what the mode `auto` asks, a compaction with a real summary, the real shape of usage and of thinking blocks in the transcript, and the tools and skills that depend on the account.
+What is left of this issue is the four points that need a sign-in and the one check on the host.
+What must hold: one check on the host starts the real program on a sign-in that the server holds, runs a turn with a tool call and a permission request to its normal end, and settles the four points.
+It waits for the owner, because only the owner can make the sign-in.
+Where: `docs/research/2026-12-05-real-claude-code-findings.md`; `docs/specs/2026-12-04-interactive-parity-design.md`, "How this design is proven done"; `src/client/internal/runner/`.
+It does not block the move, because the Agent Client Protocol mode stays the default.
+
+State: closed on 2026-12-06 after a host check with Claude Code 2.1.331 and a sign-in held by the server.
+In interactive mode, the owner allowed a real write request and the agent completed the write, replied and returned to idle.
+The check also ran the same write in Agent Client Protocol mode.
+
+1. In Automatic review, Claude Code accepted the file write by mode and the directory listing by classifier. Neither action opened a permission request in the product or a dialog in the program.
+2. A terminal `/compact` produced a compaction boundary and a nonempty summary in the program's transcript. Issues 2070 and 2071 record the merged repairs to the website action and its reporting.
+3. The transcript showed integer input, cache-write, cache-read and output counts. One response spread the same usage across separate thinking and tool records, so that response counts once. A thinking record had a thinking block with text and a signature.
+4. The startup request listed 14 tools in interactive mode and 13 in Agent Client Protocol mode. The startup records listed 17 skills in interactive mode and 14 in Agent Client Protocol mode. Both runs used the same account, so the inventories describe that sign-in and the effect of changing accounts remains unmeasured.
+
+## 2069. A startup hint can keep the interactive opening goal waiting
+
+Found on 2026-12-06 during the signed-in Claude Code check.
+The input box displayed a suggested prompt, and the keeper waited for it to become empty until the opening goal expired.
+
+State: closed on 2026-12-06 in commit `2883b823`.
+The screen reader recognizes Claude Code's drawn hint as empty input and preserves a real draft.
+Where: `claudeEditorHint` in `src/client/internal/screen/rules.go`.
+
+## 2070. The website's Compact action can fail or leave the next turn waiting
+
+Found on 2026-12-06 during the signed-in Claude Code check and the review of its repair.
+The server created a Compact turn that the interactive keeper refused as unsupported.
+The review found that an unresolved Compact could lose the next terminal turn's Stop hook.
+It also found that a terminal prompt could displace a refused Compact before the server recorded its failure.
+
+State: closed on 2026-12-06 in commits `2883b823` and `05855dee`.
+The keeper runs the program's `/compact` for the website turn and records the outcome from its transcript.
+The keeper retains the following terminal turn's Stop until the compaction settles.
+The server records a displaced Compact refusal once on its original turn and leaves the terminal turn active.
+Where: `src/client/internal/runner/compaction.go`, `src/client/internal/runner/interactive_session.go` and `src/server/internal/agents/compact.go`.
+
+## 2071. Terminal compaction can credit an earlier website request
+
+Found on 2026-12-06 during the signed-in Claude Code check and the review of its repair.
+A successful terminal `/compact` put its completion note on the preceding failed website turn.
+The review found that a terminal retry could also complete an outstanding website request if the program omitted the command name from its interruption record.
+
+State: closed on 2026-12-06 in commits `2883b823` and `05855dee`.
+The keeper pairs the program's unnamed interruption with the local command that preceded it.
+The interrupted website Compact gets its failure note, and a later manual compaction gets a standalone success note.
+Where: `src/client/internal/runner/native_transcript_session.go` and `src/client/internal/runner/compaction.go`.
+
+## 2072. An interactive terminal can leave batched text unsubmitted
+
+Found on 2026-12-06 during the signed-in Claude Code check and the review of its repair.
+A write that carried text and Return together could leave a draft.
+The review reproduced the fault when an edit key came between the text and Return.
+
+State: closed on 2026-12-06 in commits `2883b823` and `05855dee`.
+The interactive terminal pauses before the final Return of a text batch, including when an edit key follows the text.
+A bare Return and Returns inside bracketed paste keep their own handling.
+Where: `batchedReturn` in `src/client/internal/terminal/agent.go`.
