@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -48,6 +49,9 @@ type MergeOptions struct {
 	Limit time.Duration
 	// Git is the Git program. Empty means the one on the client's search path.
 	Git string
+	// SigningKey is the machine's SSH signing key. A merge whose identity asks for signing signs
+	// with it through the environment (2026-12-07). Empty leaves the checkout's own setting.
+	SigningKey string
 }
 
 // MergeResult is a merge that was made or found made, or the fixed reason it was refused.
@@ -248,9 +252,14 @@ func (m *merge) run(ctx context.Context) (MergeResult, error) {
 	}
 	env := repositoryGitEnvironment(true)
 	var wanted bool
-	if signing.Bot(identity) {
+	switch {
+	case signing.Bot(identity):
 		args = append(args, "-c", "commit.gpgSign=false")
-	} else {
+	case identity.GetSign() && m.opts.SigningKey != "":
+		// The merge commit is signed with the machine's key, through the environment, so the
+		// checkout's own settings stay as they are (2026-12-07).
+		env, wanted = gitenv.AppendConfig(env, signing.KeySettings(m.opts.SigningKey)...), true
+	default:
 		var err error
 		wanted, err = signing.Wanted(ctx, m.git, m.dir, env)
 		if err != nil {

@@ -49,6 +49,9 @@ type Spec struct {
 	CodexSessionFolder string
 	// CloudCredentialsFile is the one credential file the agent may read.
 	CloudCredentialsFile string
+	// SigningKey is the machine's SSH signing key in the state folder, shown read-only when the
+	// start signs its commits (2026-12-07), or empty.
+	SigningKey string
 	// SSHAuthSocket is the socket of SSH_AUTH_SOCK, only when the owner lists it in agent_environment.
 	SSHAuthSocket string
 	// ReadOnlyFolders are the read-only folders of the agent's project (rules 51a to 51d). A path
@@ -95,7 +98,9 @@ type Plan struct {
 	Dir string
 	// TempFolder is the host folder that the sandbox shows as /tmp.
 	TempFolder string
-	// Env names the sandbox's temporary folder and prevents the checkout from enabling signing.
+	// Env names the sandbox's temporary folder and prevents the checkout from enabling signing. The
+	// runner puts its own settings before these, and the settings of a start that signs with the
+	// machine's key after them.
 	Env []string
 	// Skipped names each read-only folder that does not exist on the machine (rule 51c).
 	Skipped []string
@@ -211,7 +216,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}{
 		{spec.ClientProgram, false}, {spec.ToolSocket, true}, {spec.RelaySocket, true}, {spec.HookSocket, true}, {spec.HarnessFolder, true},
 		{spec.CodexSessionFolder, true}, {spec.SSHAuthSocket, true},
-		{spec.CloudCredentialsFile, false},
+		{spec.CloudCredentialsFile, false}, {spec.SigningKey, false},
 	} {
 		if row.path == "" {
 			continue

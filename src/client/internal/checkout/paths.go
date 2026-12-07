@@ -122,6 +122,8 @@ type Checkout struct {
 	root     *os.Root
 	git      string
 	busy     func(string) bool
+	// stateDir is the client's state folder, which holds the machine's signing key.
+	stateDir string
 }
 
 // Close releases the checkout.
@@ -178,7 +180,7 @@ func (l Locator) Open(ctx context.Context, path string) (*Checkout, error) {
 	if err != nil {
 		return nil, unknown
 	}
-	return &Checkout{Path: resolved, ReadOnly: place != state.PlaceWorktree, root: root, git: git, busy: l.Busy}, nil
+	return &Checkout{Path: resolved, ReadOnly: place != state.PlaceWorktree, root: root, git: git, busy: l.Busy, stateDir: l.StateDir}, nil
 }
 
 // holdsAgentWorktree says whether the main checkout at path has a linked worktree that the runner

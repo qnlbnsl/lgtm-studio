@@ -346,3 +346,24 @@ func TestTempFolderIsNewForEachStart(t *testing.T) {
 		t.Errorf("TempFolder = %q and %q", a, b)
 	}
 }
+
+// TestPlanShowsTheSigningKeyReadOnly checks the decision of 2026-12-07: a start that signs its
+// commits sees the machine's signing key read-only, and nothing else of its folder.
+func TestPlanShowsTheSigningKeyReadOnly(t *testing.T) {
+	l := newLayout(t)
+	key := filepath.Join(l.state, "signing", "id_ed25519")
+	writeFile(t, key, "private key")
+	writeFile(t, filepath.Join(l.state, "signing", "other"), "other")
+	l.spec.SigningKey = key
+	plan, err := NewPlan(l.spec)
+	if err != nil {
+		t.Fatalf("NewPlan: %v", err)
+	}
+	defer plan.Close()
+	if row, ok := rowAt(plan, key); !ok || row.Kind != RowBind || row.Source != key || row.Writable {
+		t.Errorf("signing key row = %+v, found = %v; want a read-only bind at %q", row, ok, key)
+	}
+	if _, ok := rowAt(plan, filepath.Join(l.state, "signing")); ok {
+		t.Error("the plan shows the whole folder of the signing key")
+	}
+}

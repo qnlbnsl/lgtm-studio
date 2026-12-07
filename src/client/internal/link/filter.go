@@ -418,6 +418,11 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		if _, err := f.screenFolderOperation(event); err != nil {
 			return nil, err
 		}
+	case *linkv1.Event_FolderScanned, *linkv1.Event_ChildrenListed, *linkv1.Event_SigningKeyMade:
+		// The reports of the guided first run, screened in onboarding_commands.go.
+		if _, err := f.screenOnboardingReport(event); err != nil {
+			return nil, err
+		}
 	case *linkv1.Event_TestToolsFound, *linkv1.Event_TestsListed, *linkv1.Event_TestResults, *linkv1.Event_TestPartEnded:
 		// The reports of a test job (stage 2, part 11, rule 13).
 		if !f.screenTestReport(event) {

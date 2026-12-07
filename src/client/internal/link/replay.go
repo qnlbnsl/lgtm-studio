@@ -441,6 +441,9 @@ func validAgentReport(event *linkv1.Event) bool {
 	case *linkv1.Event_RepositoryCloned, *linkv1.Event_BranchMerged, *linkv1.Event_BranchLogSeen:
 		_, valid := validFolderOperationReport(event)
 		return valid
+	case *linkv1.Event_FolderScanned, *linkv1.Event_ChildrenListed, *linkv1.Event_SigningKeyMade:
+		_, valid := validOnboardingReport(event)
+		return valid
 	case *linkv1.Event_TestToolsFound, *linkv1.Event_TestsListed, *linkv1.Event_TestResults, *linkv1.Event_TestPartEnded:
 		return validTestReport(event)
 	case *linkv1.Event_TestSourcePacked:
