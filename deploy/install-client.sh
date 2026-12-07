@@ -165,7 +165,7 @@ install_served_act() {
     tmp_act_bin=$(mktemp -- "${act_bin}.XXXXXX") ||
         fail 'A temporary file for the Actions runner could not be created.'
     download "lgtm-act-$platform" "$tmp_act_bin"
-    chmod 0755 -- "$tmp_act_bin" &&
+    chmod 0755 "$tmp_act_bin" &&
         replace_file "$tmp_act_bin" "$act_bin" || fail 'The Actions runner could not be installed.'
     tmp_act_bin=''
 }
@@ -204,7 +204,7 @@ install_act() {
     fi
     [[ ${checksum%% *} == "$digest" ]] || fail 'The Actions runner archive did not match its pinned checksum.'
     tar -xOzf "$tmp_act_archive" act >"$tmp_act_bin" &&
-        chmod 0755 -- "$tmp_act_bin" &&
+        chmod 0755 "$tmp_act_bin" &&
         replace_file "$tmp_act_bin" "$act_bin" || fail 'The Actions runner could not be installed.'
     tmp_act_bin=''
 }
@@ -647,7 +647,7 @@ main() {
     if [[ $os == Darwin ]]; then template=dev.lgtmstudio.client.plist; else template=lgtm-client.service; fi
     if [[ -n $server ]]; then
         download "lgtm-client-$platform" "$tmp_bin"
-        chmod 0700 -- "$tmp_bin" && version=$("$tmp_bin" version 2>/dev/null) ||
+        chmod 0700 "$tmp_bin" && version=$("$tmp_bin" version 2>/dev/null) ||
             fail 'The downloaded lgtm-client does not run on this machine.'
         tmp_template=$(mktemp -- "${bin}.template.XXXXXX" 2>/dev/null) ||
             fail 'A temporary file for the service template could not be created.'
@@ -672,7 +672,7 @@ main() {
         save_settings
     fi
 
-    chmod 0755 -- "$tmp_bin" 2>/dev/null &&
+    chmod 0755 "$tmp_bin" 2>/dev/null &&
         replace_file "$tmp_bin" "$bin" 2>/dev/null || fail 'The program could not be installed.'
     tmp_bin=''
     if [[ -n $server ]]; then
