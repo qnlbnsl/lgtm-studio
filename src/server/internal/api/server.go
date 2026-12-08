@@ -245,6 +245,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ProjectServiceListFoldersProcedure: true,
 
 	// The service's settings, stage 2, part 9, sprint B.
+	lgtmv1connect.SettingsServiceWatchModelDefaultsProcedure:   true,
+	lgtmv1connect.SettingsServiceSetModelDefaultsProcedure:     true,
 	lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure: true,
 	lgtmv1connect.SettingsServiceSetServiceSettingsProcedure:   true,
 	lgtmv1connect.SettingsServiceGetServerStatusProcedure:      true,
@@ -675,6 +677,8 @@ func NewHandler(options Options) http.Handler {
 		_, handler := lgtmv1connect.NewSettingsServiceHandler(options.Settings,
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.SettingsServiceWatchModelDefaultsProcedure,
+			lgtmv1connect.SettingsServiceSetModelDefaultsProcedure,
 			lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure,
 			lgtmv1connect.SettingsServiceSetServiceSettingsProcedure,
 			lgtmv1connect.SettingsServiceGetServerStatusProcedure,

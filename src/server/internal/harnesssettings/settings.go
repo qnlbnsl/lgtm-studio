@@ -17,6 +17,8 @@ const settingsTopic = "harness_settings"
 
 var harnesses = []string{"claude", "codex", "antigravity", "cursor"}
 
+var errMigratedModels = store.NewDomainError("Use Models settings to change model preferences.")
+
 func checkSettings(settings *webv1.HarnessSettings) (*webv1.HarnessSettings, error) {
 	bad := connect.NewError(connect.CodeInvalidArgument, errors.New("The harness settings are invalid."))
 	if settings == nil ||
@@ -98,6 +100,9 @@ func Defaults(ctx context.Context, q querier, harness string) (selection.Choice,
 }
 
 func saveSettings(ctx context.Context, tx *store.Tx, settings *webv1.HarnessSettings) error {
+	if err := preserveMigratedModels(ctx, tx, settings); err != nil {
+		return err
+	}
 	data, err := proto.Marshal(settings)
 	if err != nil {
 		return err
@@ -106,4 +111,53 @@ func saveSettings(ctx context.Context, tx *store.Tx, settings *webv1.HarnessSett
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: settingsTopic, Key: "settings", Change: store.Saved})
+}
+
+// Model preferences move to Models once migration completes. Retain the historical
+// fields for older readers while allowing the harness settings to change run modes.
+func preserveMigratedModels(ctx context.Context, tx *store.Tx, settings *webv1.HarnessSettings) error {
+	var installed, migrated bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('model_policy_migration') IS NOT NULL`).Scan(&installed); err != nil || !installed {
+		return err
+	}
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_migration WHERE id=1)`).Scan(&migrated); err != nil || !migrated {
+		return err
+	}
+	previous, err := readSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	preserve := func(next **string, old *string) error {
+		if *next != nil && (old == nil || **next != *old) {
+			return errMigratedModels
+		}
+		*next = old
+		return nil
+	}
+	for _, field := range []struct {
+		next **string
+		old  *string
+	}{
+		{&settings.LeadHarness, previous.LeadHarness},
+		{&settings.LeadModelId, previous.LeadModelId},
+		{&settings.LeadEffortId, previous.LeadEffortId},
+	} {
+		if err := preserve(field.next, field.old); err != nil {
+			return err
+		}
+	}
+	for _, next := range settings.Harnesses {
+		for _, old := range previous.Harnesses {
+			if next.Harness != old.Harness {
+				continue
+			}
+			if err := preserve(&next.ModelId, old.ModelId); err != nil {
+				return err
+			}
+			if err := preserve(&next.EffortId, old.EffortId); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -95,6 +95,13 @@ func queryRepositories(ctx context.Context, q machines.Querier, sql string, args
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	rows.Close()
+	for _, r := range repositories {
+		r.ModelOverridesRevision, err = modelRevision(ctx, q, "repository", r.Id)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return repositories, nil
 }
 
