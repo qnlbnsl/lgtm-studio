@@ -78,6 +78,7 @@ var (
 	errInvalidInput   = errors.New("The sign-in input or terminal size is invalid.")
 	errUnauthorized   = errors.New("Sign in to continue.")
 	errFollowStopping = errors.New("The server is stopping.")
+	errClaudeFolder   = store.NewDomainError("Claude Code cannot use an existing login folder. Sign in from the terminal instead.")
 	errMethodLater    = store.NewDomainError("This harness cannot sign in on a machine with that method.")
 	errNotInstalled   = store.NewDomainError("The harness is not installed on the machine.")
 	errOffline        = store.NewDomainError("The machine is offline.")
@@ -90,6 +91,8 @@ var (
 // attemptError maps the refusals of the attempts to a code, or returns nil for any other error.
 func attemptError(err error) error {
 	switch {
+	case errors.Is(err, errClaudeFolder):
+		return connect.NewError(connect.CodeFailedPrecondition, errClaudeFolder)
 	case errors.Is(err, errMethodLater):
 		return connect.NewError(connect.CodeFailedPrecondition, errMethodLater)
 	case errors.Is(err, errNotInstalled):
@@ -220,8 +223,8 @@ ORDER BY sign_in_id, started_at DESC, id`, onlyID, pgtype.Interval{Microseconds:
 
 // StartMachineSignIn starts an attempt of a sign-in on one online machine that has the harness. A
 // Claude Code sign-in runs its own sign-in program in a terminal; a Codex sign-in runs the device
-// sign-in of the pinned app-server (rules 52 and 65); either may take the sign-in that a login
-// folder holds (rule 66). A second waiting attempt of the same sign-in gets `already_exists`.
+// sign-in of the pinned app-server (rules 52 and 65). Codex and Antigravity may take the sign-in
+// that a login folder holds (rule 66). A second waiting attempt gets `already_exists`.
 func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[lgtmv1.StartMachineSignInRequest]) (*connect.Response[lgtmv1.StartMachineSignInResponse], error) {
 	key, err := requestKey(req.Header())
 	if err != nil {
@@ -276,6 +279,9 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 		r, err := lockRecord(ctx, tx, id)
 		if err != nil {
 			return nil, err
+		}
+		if r.harness == HarnessClaude && method == methodExistingFolder {
+			return nil, errClaudeFolder
 		}
 		if r.kind != subscriptionKind || !methodOffered(r.harness, method) {
 			return nil, errMethodLater
@@ -359,7 +365,7 @@ VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::i
 func methodOffered(harness, method string) bool {
 	switch method {
 	case methodExistingFolder:
-		return harness == HarnessClaude || harness == HarnessCodex || harness == HarnessAntigravity
+		return harness == HarnessCodex || harness == HarnessAntigravity
 	case methodTerminal:
 		return harness == HarnessClaude || harness == HarnessAntigravity || harness == HarnessCursor
 	case methodDeviceCode:

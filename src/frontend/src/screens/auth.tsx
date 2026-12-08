@@ -369,7 +369,8 @@ function ServerFirstRun({ s }: ScreenProps) {
   const [chosenMachine, setChosenMachine] = useState('');
   const clientId = online.some((m) => m.id === chosenMachine) ? chosenMachine : defaultFolderMachine(s.machines);
   const machine = s.machines.find((m) => m.id === clientId);
-  const workspace = machine?.workspace || '~/projects';
+  // Match the server's default clone root when no parent folder is requested.
+  const workspace = serviceSettings()?.settings.workspaceFolder || machine?.workspace || '~/projects';
   const picker = usePicker({ s, scope, machine, workspace, active: step === 'repositories' });
   const adding = useAdding({ s, scope, machine, workspace });
   const [project, setProject] = useState(false);
