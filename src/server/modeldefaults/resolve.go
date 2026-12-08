@@ -188,7 +188,7 @@ func validateContext(req Request) error {
 	}
 	seen := map[string]bool{}
 	for _, scope := range req.Scopes {
-		if err := ValidateScope(scope); err != nil {
+		if err := validateScope(scope, false); err != nil {
 			return err
 		}
 		expected := map[string]string{"service": req.ServiceID, "repository": req.RepositoryID, "project": req.ProjectID}[scope.Kind]
@@ -434,8 +434,13 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		if len(level.ladder.Rungs) == 0 {
 			record(Rung{}, 0, Placement{}, "no_configured_rungs")
 		}
+		invalidShape := rungShape(level.ladder) != nil
 		for i, r := range level.ladder.Rungs {
 			anyRungs = true
+			if invalidShape {
+				record(r, i+1, Placement{}, "unapproved_policy")
+				continue
+			}
 			if reason := l.hardCheck(req, r); reason != "" {
 				record(r, i+1, Placement{}, reason)
 				continue

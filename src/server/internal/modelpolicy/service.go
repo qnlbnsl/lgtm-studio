@@ -173,7 +173,7 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 		next.AuthorUserId = actor
 		next.SavedAt = timestamppb.New(now)
 		next.SourceListVersion = s.list.ListVersion
-		if e = md.ValidateScope(scope(next)); e != nil {
+		if e = validateScopeEdit(current.Local, next); e != nil {
 			return nil, invalid
 		}
 		if e = s.closeChangedItems(ctx, tx, current.Local, next); e != nil {
@@ -266,4 +266,25 @@ func (s *Service) lockInventory(ctx context.Context, tx *store.Tx) error {
 	}
 	_, err := tx.Exec(ctx, `LOCK TABLE projects,repositories,machines,harness_choices,harness_settings,sign_ins,sign_in_machines,usage_accounts,usage_limits,usage_sign_in_accounts IN SHARE MODE`)
 	return err
+}
+
+// validateScopeEdit permits unchanged invalid imports while enforcing shape limits on edits.
+// This lets an owner repair one ladder without first clearing every other invalid ladder.
+func validateScopeEdit(current, next *v1.ScopedModelOverrides) error {
+	check := proto.CloneOf(next)
+	for _, g := range check.GroupSlots {
+		for _, old := range current.GroupSlots {
+			if slotID(slot(g)) == slotID(slot(old)) && proto.Equal(g.Ladder, old.Ladder) {
+				g.Ladder = nil
+			}
+		}
+	}
+	for _, w := range check.WorkOverrides {
+		for _, old := range current.WorkOverrides {
+			if proto.Equal(w.Key, old.Key) && proto.Equal(w.Ladder, old.Ladder) {
+				w.Ladder = nil
+			}
+		}
+	}
+	return md.ValidateScope(scope(check))
 }

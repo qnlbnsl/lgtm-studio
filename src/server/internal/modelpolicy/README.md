@@ -35,6 +35,16 @@ That call saves its choice into Small jobs with the completion flag and policy e
 It preserves an omitted effort for the existing generator.
 Later competing settings writes remain refused.
 
+## Invalid imported ladders remain editable
+
+An imported ladder can exceed the new shape limit when several legacy harness rows combine.
+The local projection retains all its choices.
+Resolution rejects the entire invalid ladder as an unapproved policy and permits fallback.
+The projection therefore remains readable even when an import needs a valid choice.
+An edit can repair one ladder while retaining other unchanged invalid imports.
+New or changed ladders still require a valid shape.
+Reset can remove the imported choices.
+
 ## The inventory and approved metadata
 
 The loader binds a model report to its machine and sign-in.

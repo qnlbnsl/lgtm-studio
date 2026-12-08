@@ -2166,6 +2166,22 @@ It checks empty defaults, an existing lead default, request replay, policy histo
 Where: `src/server/internal/settings/store.go`; `src/server/internal/settings/first_run_models.go`; `src/frontend/src/screens/auth.tsx`.
 It does not block the move.
 
+## 2117. An oversized imported ladder makes Models unreadable and prevents Reset
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+Two valid legacy harness rows can combine into more than 32 rungs for one work key.
+The imported ladder then fails scope validation before Models can return its projection.
+The settings editor loads that projection before applying edits, so Reset also fails.
+What must hold: an invalid imported ladder remains visible and editable without executing its valid prefix.
+The fix validates scope boundaries separately from saved ladder shapes during resolution.
+An invalid shape rejects the whole ladder as an unapproved policy and permits fallback.
+The local projection retains every original choice.
+The editor permits unchanged invalid imports while enforcing shape limits on new or changed ladders.
+`TestReviewOversizedLegacyLadderRemainsEditable` and `TestOversizedStoredLadderIsAnInvalidChoice` fail without the fix.
+They preserve a 34-rung import, show its rejection, repair one work key, and clear the remaining imports with Reset.
+Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

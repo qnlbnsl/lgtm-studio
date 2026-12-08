@@ -156,7 +156,11 @@ func rungShape(l Ladder) error {
 	return nil
 }
 
-func ValidateScope(s Scope) error {
+func ValidateScope(s Scope) error { return validateScope(s, true) }
+
+// Stored ladder shapes may be invalid after an import. Keep validating their scope
+// boundaries, and let resolution reject the entire ladder as a visible fallback.
+func validateScope(s Scope, strictLadders bool) error {
 	if (s.Kind != "service" && s.Kind != "project" && s.Kind != "repository") || !identifier(s.ID) {
 		return errors.New("invalid model scope")
 	}
@@ -174,8 +178,10 @@ func ValidateScope(s Scope) error {
 			return errors.New("duplicate group slot")
 		}
 		slots[id] = true
-		if err := rungShape(slot.Ladder); err != nil {
-			return err
+		if strictLadders {
+			if err := rungShape(slot.Ladder); err != nil {
+				return err
+			}
 		}
 	}
 	for _, work := range s.Work {
@@ -189,8 +195,10 @@ func ValidateScope(s Scope) error {
 			return errors.New("duplicate work override")
 		}
 		keys[work.Key] = true
-		if err := rungShape(work.Ladder); err != nil {
-			return err
+		if strictLadders {
+			if err := rungShape(work.Ladder); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

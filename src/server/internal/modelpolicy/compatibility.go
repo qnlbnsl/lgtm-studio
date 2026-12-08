@@ -133,7 +133,7 @@ func (s *Service) SaveModelRow(ctx context.Context, r *connect.Request[v1.SaveMo
 		next.SourceListVersion = s.list.ListVersion
 		next.AuthorUserId = actor
 		next.SavedAt = timestamppb.New(at)
-		if md.ValidateScope(scope(next)) != nil {
+		if validateScopeEdit(v.Local, next) != nil {
 			return nil, invalid
 		}
 		if e = s.closeChangedItems(ctx, tx, v.Local, next); e != nil {
