@@ -1,6 +1,7 @@
 # Models in the guided first run and the shipped model list
 
 This design adds Models between Agents and Repositories in the guided first run.
+The same page lives in Settings for later changes.
 It separates a read-only evaluation Guide from the Defaults that Studio launches.
 It makes the service's ranked model preferences visible before Studio starts work.
 It replaces unrestricted model choices by a lead with choices resolved by the server.
@@ -92,6 +93,14 @@ Git-message defaults are Haiku medium and Luna high, provisionally.
 Reviews require another vendor by default.
 A review exception is recorded for its specific scope.
 
+The owner additionally decided on 2026-12-08 that this page appears immediately after the harness connections in Agents during the guided first run.
+The same Guide and Defaults page appears in Settings for later changes.
+
+The owner additionally decided on 2026-12-08 that a project or a repository may override any group or kind-of-work ladder.
+Launch resolution checks project overrides, then repository overrides, then service defaults, then the shipped ladder.
+Within the chosen ladder, Studio still walks the rungs in order.
+This scope order supersedes the earlier recommendation that a service work override could precede a project group override.
+
 The remaining choices in this document are design recommendations.
 They are not additional decisions attributed to the owner.
 
@@ -182,13 +191,15 @@ Small jobs has one slot, with area and complexity none.
 Each slot contains an ordered list of concrete harness, model and effort rungs.
 No saved rung is an instruction to let an adapter choose a model.
 A group editor can apply the same ladder across its slots or edit an individual slot.
-A group-wide edit updates the inherited slots in that group.
-It preserves every explicit work-kind override.
+A group-wide edit updates the inherited slots in that group at the scope being edited.
+It preserves every explicit work-kind override stored at that same scope.
+Project and repository scopes can override any of the five groups or any concrete work key.
 This representation is a design recommendation for expressing the owner's group rule without losing the evaluation's classification differences.
 
-A concrete work override replaces the entire inherited ladder for its exact key.
-It is never merged rung by rung with its group.
-"Use group default" removes that override.
+A concrete work override replaces the entire inherited ladder for its exact key within its scope.
+It is never merged rung by rung with its group or a lower scope.
+"Use group default" removes that work override at the scope being edited.
+If that scope has no applicable group override, resolution continues at the next scope.
 Leads can expose its three roles and their nine optional work areas progressively.
 There are 37 base concrete work keys before the lead areas are expanded.
 There are 64 when all 27 area-specific lead keys are included.
@@ -469,7 +480,10 @@ No network fetch is needed to render or use the initial list.
 Apply these checks when parsing the shipped file, saving a user choice, granting an override and resolving a start or a later task assignment.
 The client also checks the resolved launch policy before starting a process.
 
-1. Every Guide key, group classification slot and explicit work override is unique.
+1. Every Guide key is unique.
+   Group classification slots and explicit work overrides are unique within their storage scope.
+   Validate that the project and repository identifiers belong to the requested launch context.
+   Only an authenticated user authorised to change the target scope can save its ladders.
    Unknown work kinds, invalid area combinations and unknown effort semantics are rejected.
    A complex row requires low, medium or high.
    A lead or small-job row requires complexity none.
@@ -563,6 +577,13 @@ Connecting an additional harness later offers evaluated rungs to add.
 It never silently inserts rungs into a saved ladder.
 
 At launch, the server resolves the exact work key and its assignment requirements.
+For a saved task, derive the project and repository from the task's stored project relationship.
+For a project worker, use that project's saved repository.
+For a repository agent without a project, use the repository scope without a project override.
+A Git-message job uses the project and repository of the commit or pull request it serves.
+A lead cannot supply another repository identifier to bypass the saved relationship.
+A new project start uses its repository's overrides until the project has its own saved overrides.
+If creation includes user-authenticated project overrides, save them and resolve the first lead in the same transaction.
 It selects a complete ladder through the inheritance rules in the next section.
 It then walks that ladder in its displayed order.
 
@@ -599,7 +620,7 @@ For example, it can say "Claude Code is not signed in. Studio would use Codex, S
 If every rung is unavailable, the preview explains that the start will fail until a listed condition changes.
 The preview must not promise that a process has started.
 
-Recheck inventory, settings, profile revision, quota and paired-task constraints in the start transaction.
+Recheck inventory, project and repository relationships, every applicable settings revision, profile revision, quota and paired-task constraints in the start transaction.
 Known quota or blocking failures before a launch command commits can advance to the next rung.
 If an adapter refuses after the command commits, preserve that failed attempt and its reason.
 Do not mutate or replay the same command with another model.
@@ -611,7 +632,7 @@ An uncertain launch outcome must be reconciled before another attempt can start.
 The saved command retains its exact model and effort through transport retries.
 A reconnect does not reselect a different rung for that command.
 
-## Service settings, inheritance and later list updates
+## Service, project and repository settings and inheritance
 
 Add `ModelDefaults` to `ServiceSettings`.
 Store it in the existing service settings record.
@@ -622,21 +643,56 @@ The server assigns the author and time.
 The website never supplies them as trusted facts.
 Generated initial fills remain distinguishable from explicit user overrides.
 
-Resolve a normal launch through the following inheritance order.
+Store project and repository overrides in a new server database table, `model_default_scopes`.
+Each row has exactly one non-null project or repository identifier as a foreign key.
+Give each identifier column its own uniqueness constraint.
+The row stores the typed group-slot ladders, concrete work overrides and a monotonically increasing revision.
+The referenced project or repository owns the record's lifetime.
+The existing service settings record remains the sole store of service defaults.
+Neither a repository file nor a harness profile stores these user preferences.
+The table and storage layout are implementation recommendations.
 
-1. Use an approved project work override for the exact key when present.
-2. Otherwise use a service work override for the exact key when present.
-3. Otherwise use an approved project group slot when present.
-4. Otherwise use the service group slot for that classification.
-5. Before the initial fill has been saved, use the server's provisional prefill from the same rules.
+Only an authenticated user with permission to change the target service, project or repository settings may save or reset its ladders.
+The server verifies that permission for every write.
+A lead or client process cannot edit any of these persistent preferences through its agent credentials.
+A conversation grant authorises its one start rather than a persistent project or repository edit.
+"Save as default" is a separate user-authenticated settings action naming the target scope.
+The server records the actor, timestamp and source list version for every scope edit.
+
+Resolve a normal launch through the following scope order.
+
+1. Check the project's overrides when the launch belongs to a project.
+2. Otherwise, or when the project has no applicable override, check the repository's overrides.
+3. When neither scope has an applicable override, check service defaults.
+4. When no applicable service ladder is saved, use the shipped ladder projected through the signed-in inventory and owner preferences.
+
+At each scope, check an exact work-key override first.
+If it is absent, check the applicable group classification slot at that scope.
+If both are absent, continue to the next scope.
+A narrower scope wins before work-key specificity is considered at a lower scope.
+For example, a project Builders override takes precedence over a repository's exact builder-work override.
+It also takes precedence over a service work override.
+Those lower-scope records remain stored and unchanged.
+Changing a group never deletes or rewrites an explicit work override at that same scope.
+
+| Applicable saved ladders | Ladder selected for the launch |
+|---|---|
+| A project work override and a project group override. | Use the project work override. |
+| A project group override and a repository work override. | Use the project group override. |
+| A project work override and a repository group override. | Use the project work override. |
+| No project override and a repository work or group override. | Use the repository override, preferring its exact work key. |
+| No project or repository override and a service work or group ladder. | Use the service ladder, preferring its exact work key. |
+| No applicable saved ladder at any scope. | Use the projected shipped ladder. |
 
 A valid scoped user grant sits above this order for its one authorised start.
 It supplies an exact selection rather than a hidden alternative ladder.
 Every result remains subject to eligibility checks.
-An explicit work override takes precedence over a group edit at either scope.
-A project that needs to replace a service work override must save its own explicit work override.
-An unavailable explicit work override never falls back to its group.
-Only its own later rungs may run.
+Select one complete ladder before checking its rungs.
+An empty ladder is an explicit override rather than an absent override.
+An empty or unavailable project ladder therefore fails without borrowing repository, service or shipped rungs.
+The same rule applies to an empty or unavailable repository or service ladder.
+Only later rungs of the chosen ladder may supply fallback.
+Record both the winning scope and the group or work key that supplied its ladder.
 
 The first run displays a complete prefill without requiring manual selections.
 "Keep defaults and continue" saves that initial fill atomically when it has not already been saved.
@@ -646,22 +702,28 @@ An explicit group edit pins the edited slots.
 An explicit work edit pins the entire ladder for that key.
 An edit that equals the suggested ladder remains explicit.
 Badges distinguish "Inherited from Leads", "Prefilled from Studio's list", "Group choice" and "Your override".
+In scoped settings, also show the winning project, repository, service or shipped source.
 "Using rung 2" is availability information rather than an edit badge.
 
-Changing a group shows the inherited work that will change.
-It also lists the explicit overrides that will remain.
-Removing a work override with "Use group default" resumes inheritance immediately.
+Changing a group shows the inherited work that will change at the edited scope.
+It also lists the explicit work overrides at that scope that will remain.
+Show any lower-scope choices that the new override will mask without deleting them.
+Removing a work override with "Use group default" resumes the applicable group or lower-scope inheritance immediately.
+"Inherit" removes only the selected group or work override from the scope being edited.
+It never deletes a project override while editing a repository or service.
 A separate "Use Studio's suggestions" action rebuilds the selected group slots from the current list and signed-in harnesses.
 It preserves explicit work overrides.
-"Use all Studio suggestions" previews every group edit and work override it would remove.
+"Use all Studio suggestions" in service Settings previews every service group edit and service work override it would remove.
+Project and repository settings offer "Inherit all" for their own overrides instead.
 It requires an explicit save.
 Acknowledging a list version changes no ladder.
 
 Updating the server installs the new Guide, rankings and tag metadata atomically.
 The read-only Guide immediately reflects the new evaluation.
-Saved ladders retain their order and concrete selections until the user accepts a comparison.
+Saved service, project and repository ladders retain their order and concrete selections until the user accepts a comparison.
 The comparison shows the saved ladder and the newly suggested ladder for each affected slot or work override.
-Accepted group changes still preserve explicit work overrides.
+Accepted group changes preserve explicit work overrides at the edited scope.
+No list acceptance writes to another scope implicitly.
 A capability removal or newly invalid launch tier can make a saved rung ineligible immediately.
 Show the reason and walk the remaining saved rungs.
 A permission change must never leave an unsafe rung launchable merely because it was saved earlier.
@@ -697,8 +759,13 @@ Existing approved project choices remain explicit project work ladders.
 Migrate their keys by the same rules.
 They take precedence only within that project.
 They remain subject to validation.
-New project choices require the user through Settings or a scoped conversation grant.
-The first run does not create project overrides.
+Migrate existing project records from `harness_model_scopes` into the new project scope records once.
+Compatibility calls must stop writing to that legacy store after migration.
+Repository overrides start absent.
+Do not copy project overrides into repository scope or duplicate service defaults into either scope.
+New persistent project and repository choices require a user-authenticated scoped settings write.
+The first run edits only service defaults.
+It does not create project or repository overrides.
 
 The old sign-in and harness-wide model fields no longer fill gaps for these seven kinds of work.
 The resolver must produce an explicit rung before it reaches `signInModel` or `ResolveStartDefaults`.
@@ -720,21 +787,31 @@ Generate the Go and TypeScript bindings after the contract review.
 | `ModelWorkKey`, `ModelSelection` and `ModelLadderRung`. | These messages represent a concrete work key and a ranked harness/model/effort candidate. |
 | `ModelDefaultGroup`, `ModelGroupSlot` and `ModelWorkOverride`. | These represent the five groups, classification slots and explicit whole-ladder work overrides. |
 | `ModelLadder` and `ModelDefaults`. | These hold ordered rungs, prefilled group ladders, explicit edits, inheritance and list provenance. |
+| `ModelDefaultsScope` and `ScopedModelOverrides`. | These name exactly one service, project or repository editing scope and its revisioned group and work overrides. |
 | `ModelCapability` and `HarnessModelPolicy`. | These represent capability tags, canonical identity, vendor, effort and tier semantics, and approved shipped or profile provenance. |
 | `ModelGuideCell` and `ModelEvaluationRanking`. | These keep read-only evaluation results separate from saved launch preferences. |
 | `ServiceSettings.model_defaults`. | This adds the saved defaults without renumbering any existing field. |
+| `CreateProjectRequest.model_overrides`. | This optional initial project policy is accepted only from an authorised user and saved atomically before resolving the first lead. Lead-originated `StartProjectRequest` cannot write persistent defaults. |
 | `SettingsService.WatchModelDefaults`. | This new read-only remote procedure call streams the initial Guide and Defaults projection and later changes. |
-| `ResolvedModelDefaults`. | This carries list version, service and project revisions, inventory and profile revisions, signed-in Guide columns, Guide cells, group ladders, work overrides, inheritance sources, suggested updates and launch previews with per-rung reason codes. |
-| `SettingsService.SetModelDefaults`. | This new atomic call takes the base service revision, project revision when applicable, list version, inventory and profile revisions, and a bounded batch of group-ladder, work-override or reset changes. |
+| `ResolvedModelDefaults`. | This carries list version, service, project and repository revisions, inventory and profile revisions, signed-in Guide columns, Guide cells, local overrides, inherited ladders, winning scope and group or work sources, suggested updates and launch previews with per-rung reason codes. |
+| `SettingsService.SetModelDefaults`. | This new atomic call names one target scope, its base revision, inherited-source revisions, list version, inventory and profile revisions, and a bounded batch of group-ladder, work-override or reset changes. |
 | `SetServiceSettings`. | This preserves `model_defaults` when an older client omits the new message. It refuses a conflicting simultaneous legacy Git-message write. |
-| `HarnessSettingsService.WatchModels`. | This becomes a compatibility projection of the same resolved defaults, including approved project overrides. |
-| `SaveModelRow`, `ApproveModelRow` and `RefuseModelRow`. | These are deprecated for service edits. User-authenticated compatibility writes translate to the one settings store. Lead-originated proposals cannot become defaults. |
+| `HarnessSettingsService.WatchModels`. | This becomes a compatibility projection of the same resolved defaults, including authorised project and repository overrides. |
+| `SaveModelRow`, `ApproveModelRow` and `RefuseModelRow`. | These are deprecated for service edits. User-authenticated compatibility writes translate to the matching new scope store. Lead-originated proposals cannot become defaults. |
 | `HarnessModel`. | This adds optional canonical identity, model provider, normalized effort and standard-tier availability metadata. Approved capability tags and their provenance are exposed separately through `HarnessModelPolicy`. |
 | Harness profile model metadata. | This supplies the same typed capability tags and identity mappings for profile-added harnesses. |
 | `Agent.model_selection`. | This adds the requested row and the server's durable resolution record alongside the observed model and effort. It also exposes the blocking discrepancy state and its reason. |
 | `AgentService.GrantModelOverride` and `RevokeModelOverride`. | These authenticated calls create and revoke a scoped conversation grant. |
 
-`WatchModelDefaults` accepts optional project and target-machine identifiers.
+`WatchModelDefaults` takes the editing scope and an optional target machine.
+For a project scope, the server derives the repository from the stored project.
+For a repository scope, the ordinary view excludes project overrides.
+It can additionally preview a selected project belonging to that repository.
+That preview is labelled as the project's effective launch policy rather than the repository's own saved setting.
+Reject a supplied project and repository combination that does not match.
+A scoped watch publishes both local edits and changes to inherited sources.
+The ordinary project and repository watches expose their local model-override revision.
+Service Settings, project settings and repository settings all use this one projection contract.
 It never returns secrets.
 Its snapshot and change feed follow the existing watch conventions.
 Account-specific availability uses the preferred account unless the user explicitly selects another account for the preview.
@@ -742,14 +819,19 @@ The resulting account choice remains separate from a service model default.
 
 `SetModelDefaults` requires the existing `Lgtm-Request-Key` replay rules.
 It stores all edits or none.
-A stale service revision returns `aborted`.
+A stale target-scope revision returns `aborted`.
+The call cannot write to more than one scope.
+An inherited-source revision change that alters the preview returns `failed_precondition` with a fresh projection.
 A changed list, inventory or approved profile that changes the preview returns `failed_precondition` with a fresh projection.
 A matching replay returns its saved result before checking mutable references.
 A user sees the new effective choices before submitting again.
-A group update must not delete or replace a work override unless the batch explicitly requests its removal.
+A group update must not delete or replace a work override at the same scope unless the batch explicitly requests its removal.
+Scope resets remove only the requested local records.
+Legacy service and project settings calls preserve model overrides when an older client omits the new fields.
+A scoped write advances the target revision and publishes the relevant settings and dependent model projections in the same transaction.
 An atomic initial-fill operation records the sign-in snapshot and list version once.
 Concurrent first visits cannot overwrite an already saved fill.
-The ordinary settings watch publishes the new service revision in the same transaction.
+For a service write, the ordinary settings watch publishes the new service revision in the same transaction.
 
 The new lead request keeps `StartWorkerRequest.role` as the worker's execution role.
 Add a typed `work_area`, a complexity reason, required capability tags and a paired build or reviewed-subject reference.
@@ -778,12 +860,14 @@ Project complexity remains useful for planning but lead selection uses complexit
 Website `CreateProject` and repository setup resolve the project-lead or repository-agent key with the same optional area.
 The team-lead start path accepts the same work-area axis.
 An omitted lead area explicitly means none rather than guessing an area from prose.
+The first lead of a new project inherits repository policy unless project overrides are saved with its creation.
+All subsequent project starts use the project, repository, service and shipped scope order.
 Direct choices from an authenticated user become recorded user selections.
 They never become the authority for a lead's later unrelated override.
 The first goal screen passes no Git-message choice.
 
 Add a typed `ModelResolution` to the start, assignment and claim results.
-It includes the concrete key, required capabilities, inherited group or override source, ladder revision, chosen rung identifier and rank, selected harness, machine and sign-in reference, model, effort, canonical identity, origin, list version, settings and profile revisions, and earlier-rung rejection reasons.
+It includes the concrete key, project and repository identifiers, required capabilities, winning scope, inherited group or override source, service, project and repository revisions, ladder revision, chosen rung identifier and rank, selected harness, machine and sign-in reference, model, effort, canonical identity, origin, list version, settings and profile revisions, and earlier-rung rejection reasons.
 A failed resolution returns bounded per-rung reasons without inventing a selected model.
 Its optional grant reference explains a conversation override.
 For a board task, it also identifies the task, its classification revision and its paired assignment when applicable.
@@ -804,6 +888,7 @@ An older client without launch-policy enforcement cannot receive a new policy-go
 A worker's launch resolution does not authorise its next task.
 Resolve each new assignment from the saved task's current kind of work, work area and complexity.
 Use the current inherited ladder, target inventory, approved capability tags and paired-task constraints through the same resolver as a new start.
+Derive the assignment's project and repository again and apply the current scope precedence.
 The fresh resolution walks the current ladder again rather than accepting the running worker as an implicit extra rung.
 Persist a separate assignment resolution even when the resulting selection is unchanged.
 Keep the original launch resolution as history.
@@ -910,15 +995,16 @@ If the granted choice cannot run, report that failure instead of substituting an
 The parent thread shows a structured note such as "Using Opus 5.5 at high effort for this task, as you requested", with a link to the user message or task model card that holds the grant.
 The worker's start shows the same reference.
 The note, grant and resolution share the transaction that queues the start.
-An override does not change service defaults.
-The user can separately choose "Save as my default" in Settings.
+An override does not change persistent defaults at any scope.
+The user can separately choose "Save as default" in Settings and name service, repository or project scope.
 A same-vendor review exception needs its own explicit scope on the grant.
 It cannot be inferred from a general model preference.
 
 ## The Models screen at a desk
 
 Reuse the guided frame and its step list.
-Insert Models after Agents on every guided route, including sample data.
+Insert Models immediately after the harness connections in Agents on every guided route, including sample data.
+Reuse this same Guide and Defaults page in service Settings, project settings and repository settings.
 The page title is "Models for your work".
 The introduction reads "Guide shows Studio's evaluation. Defaults sets what Studio launches."
 Below it, show "Based on Studio's model evaluation" and the list version.
@@ -1000,7 +1086,9 @@ Defaults retains the same five groups, classification slots and work overrides.
 Each ladder is a numbered vertical list with the harness, model and effort wrapping together within a rung.
 Inheritance, provisional marks and earlier-rung failure reasons remain visible in text.
 Move up and Move down remain available without dragging.
-The group-change preview shows preserved overrides before Save.
+The group-change preview shows preserved same-scope work overrides before Save.
+Project and repository pages keep the scope name, inheritance source and Inherit action visible above the ladder.
+A repository preview of a project names the project override even when its own repository ladder differs.
 Lead work-area details remain progressively expandable.
 Phone layout never changes a stored order or hides a fallback rung.
 
@@ -1039,7 +1127,30 @@ A page-wide "Skip setup" with unsaved model edits asks whether to discard those 
 It does not silently save them or mark them applied.
 
 Settings has the same Guide and Defaults sections, group editors, work overrides and reason texts.
-It adds a "Changed from Studio's suggestions" filter and the list-update comparison.
+Service Settings edits the service defaults.
+The project's settings screen has a Models entry for that project's group and work overrides.
+The repository's settings screen has a Models entry for that repository's group and work overrides.
+These entries open the same page with a persistent scope heading and the project or repository name.
+Guide remains read only at every scope.
+
+A project row without a local applicable override says "Inherits from repository", "Inherits from service" or "Inherits from Studio's shipped ladder", with the actual source name.
+A repository row without a local applicable override says "Inherits from service" or "Inherits from Studio's shipped ladder".
+A local group slot says "Overridden for this project" or "Overridden for this repository".
+A work row using that slot says "Inherits from this project's Leads", or the corresponding scope and group.
+A local work override says "Overridden for this project" or "Overridden for this repository" and names the work key.
+An unavailable overridden ladder retains its Overridden label and failure reason.
+It never appears to inherit merely because all of its rungs are unavailable.
+
+"Override group" and "Override this work" start an editable copy of the currently inherited ladder.
+"Inherit" removes only the local override after showing the effective replacement.
+A read-only user sees the same source labels and launch preview without write controls.
+Saving a repository override shows that a project with its own applicable override will continue using the project ladder.
+A "Preview in project" selector can display that project's winning ladder and the masked repository choice.
+It does not change either scope.
+A scope change with unsaved edits requires saving or discarding that draft.
+Drafts from one project or repository must never be submitted under another scope.
+
+Settings adds a "Changed from Studio's suggestions" filter and the list-update comparison.
 The comparison distinguishes a changed Guide result from a proposed ladder change.
 Saved disconnected harnesses remain visible in Defaults rungs.
 Guide still has signed-in columns only.
@@ -1101,7 +1212,13 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Cover conditional test-writer rungs, deterministic pair selection, a same-model conflict and a later builder-model change.
 - Cover the non-author review rule, a scoped exception, whole-flow effort and a missing additional reviewer.
 - Resolve inherited group slots and exact work overrides, including infrastructure and screen leads in all three lead roles.
-- Change a group without overwriting explicit work overrides, including overrides that equal the inherited ladder and service work overrides under a project group edit.
+- Change a group without overwriting explicit work overrides at that same scope, including overrides that equal the inherited ladder.
+- Verify scope precedence for group and work ladders: project, repository, service, then shipped.
+- Place a repository work override inside a project with its own group or work override and verify the project ladder wins.
+- Verify a repository group override masks a service work override without altering the stored service record.
+- Remove the project override and observe the repository ladder, then remove the repository override and observe service defaults, then remove the service ladder and observe the projected shipped seed.
+- Exhaust every rung of an explicit project or repository ladder and fail without borrowing a lower-scope rung.
+- Treat an explicit empty scope ladder as a failure rather than an absent override.
 - Remove a work override and resume group inheritance without merging rungs from the old override.
 - Preserve saved ladders across a shipped update and apply accepted group changes only to inheriting work.
 - Remove a capability in an update and verify an affected saved rung immediately becomes ineligible.
@@ -1111,7 +1228,15 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Save group and work-ladder edits atomically and verify the service watch and both projections agree.
 - Exercise stale settings, changed inventory, changed list or profile versions and request-key replay.
 - Race first-run fills from two pages and prove only one saved fill wins without overwriting edits.
-- Change a group through the contract and prove explicit work overrides survive unless explicitly removed.
+- Change a group through the contract and prove explicit work overrides at the target scope survive unless explicitly removed.
+- Save and reload each scope in its own durable record and verify that scope resets never modify another record.
+- Reject persistent scope writes from leads, client credentials and users without settings authority.
+- Change a repository ladder and verify inherited project watches update while an overriding project's stored ladder remains unchanged.
+- Race a start with a project or repository override update and verify its durable resolution uses one consistent set of revisions.
+- Derive repository context from the saved project and reject an unrelated project/repository pair.
+- Start a repository agent without a project, a new project's first lead and a Git-message job, and verify each uses its documented scope context.
+- Migrate approved project choices exactly once and leave repository overrides absent.
+- Verify old service and project settings writes cannot clear scoped model records.
 - Verify migrations preserve global choices, approved project choices, lead inheritance and the Git-message ladder with its actual saved order.
 - Verify invalid legacy efforts remain visible but cannot launch.
 - Verify an older settings write cannot clear the new defaults.
@@ -1158,7 +1283,15 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Simulate exhausted quota and a blocked sign-in, then verify the later rung or full failure explanation.
 - Cover an unevaluated harness and an explicit user rung that leaves Guide unevaluated.
 - Cover test-writer pair constraints and a scoped review exception.
+- Verify Models appears immediately after Agents and the same Guide and Defaults page opens from service Settings later.
 - Save the initial fill, reload, and verify the same ladders and inheritance in Settings.
+- Open project and repository Models settings at desk and phone widths and verify their scope headings, source labels and edit authority.
+- Add a repository override and verify an inheriting project names it as its source.
+- Add a project override over that repository override and verify the project preview and actual resolution select the project ladder.
+- Preview that project from repository settings and verify the masked repository ladder remains saved.
+- Use Inherit at project scope and observe repository inheritance, then remove the repository override and observe service inheritance.
+- Show an unavailable project override as Overridden with a failure reason rather than an Inherits label.
+- Change scopes with an unsaved draft and verify no edit reaches a different project or repository.
 - Verify a list update changes Guide while Defaults shows an unapplied comparison.
 - Accept a group suggestion and verify explicit work overrides survive.
 - Exercise save failure, concurrent edits, session expiry and an uncertain save replay.
@@ -1184,6 +1317,8 @@ Git messages use the provisional owner-approved ladder.
 Reviews require another vendor unless the user records a scoped exception.
 Capability metadata records the conservative Haiku permissions from the evidence.
 Validation applies those tags uniformly to every model and harness.
+The same-day additions settle page placement and persistent project and repository overrides.
+Scope precedence is project, repository, service, then shipped.
 No owner question remains open in this revision.
 The group-slot representation and conservative update acceptance remain implementation recommendations rather than additional attributed owner decisions.
 
@@ -1193,11 +1328,12 @@ Start with the typed work keys, groups, ladders, capability metadata, Guide resu
 Review the profile metadata boundary and the source of each permission.
 Generate the contract bindings.
 Then implement the versioned list with separate evaluation results, rankings and owner preferences.
-Add initial fills, group inheritance, exact work overrides and the settings migration.
-Implement one ordered resolver for launch, paired assignments, every task reuse path and Git messages.
+Add initial fills, durable project and repository scope records, group inheritance, exact work overrides and the settings migration.
+Implement scoped user authority, revision checks and dependent watches.
+Implement scope selection before rung selection in the one resolver for launch, paired assignments, every task reuse path and Git messages.
 Preserve atomic grant consumption, immutable launch attempts and blocking observed-discrepancy recovery.
 Update client launch enforcement before enabling the new start policy.
-Expose the server's Guide and Defaults projections in sample data, onboarding and Settings.
-Implement the desk table, phone cards, ladder editors, override-preservation preview and list-update comparison.
+Expose the server's Guide and Defaults projections in sample data, onboarding, service Settings, project settings and repository settings.
+Implement the desk table, phone cards, scoped inheritance labels, ladder editors, override-preservation preview and list-update comparison.
 Finish with the resolver and contract acceptance tests, browser walks and design contract update.
 Telemetry remains outside this implementation.
