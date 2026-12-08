@@ -251,6 +251,8 @@ export interface UiState {
   boardBusy?: Record<string, boolean>; chatBusy?: Record<string, boolean>; setupCreated?: Id;
   /** The welcome of the first run was passed in this tab. */
   welcomePassed?: boolean;
+  /** The path chosen on the welcome in this tab. */
+  welcomePath?: 'personal' | 'server' | 'sample';
   /** Live only: the Git and service actions in flight, by key. */
   gitPending?: Record<string, boolean>;
   /** Focus hides the shell around the board. panelAuto opens the lead panel on a narrow screen. */

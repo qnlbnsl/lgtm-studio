@@ -148,6 +148,7 @@
 .gs-why { font-size: var(--text-sm); }
 .gs-step { animation: gs-in var(--motion-slow) var(--ease); }
 @keyframes gs-in { from { opacity: 0; transform: translateY(4px); } }
+.gs-eye { margin: 0 0 6px; font-size: var(--text-sm); color: var(--color-faint); }
 .gs-title { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: var(--weight-strong); letter-spacing: -.01em; }
 .gs-lede { margin: 6px 0 28px; max-width: 48ch; color: var(--color-muted); text-wrap: pretty; }
 .gs-title + .gs-seg, .gs-title + .gs-machine { margin-top: 24px; }
@@ -251,6 +252,7 @@ button.gs-tree-row:focus-visible { outline: 2px solid var(--color-focus); outlin
   .gs-card p { margin-bottom: 8px; }
   .gs-row { grid-template-columns: 32px minmax(0, 1fr); }
   .gs-row > .btn, .gs-row > .gs-state { grid-column: 2; justify-self: start; }
+  .gs-eye { display: none; }
   .gs-seg:not(.flat) { display: flex; }
   .gs-seg:not(.flat) button { flex: 1; justify-content: center; padding: 0 8px; }
   .gs-pick-foot { flex-wrap: wrap; }

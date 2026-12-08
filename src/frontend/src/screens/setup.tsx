@@ -26,7 +26,7 @@ import { repoTracking, setUpRepository, trackRepository } from '../server/reposi
 import { agentActionFailure as actionText } from '../server/agent-copy';
 import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { cloneFailure } from './service';
-import { passWelcome } from '../welcome';
+import { passWelcome, welcomePath } from '../welcome';
 import type { Machine, State } from '../types';
 import { t } from '../texts';
 
@@ -46,6 +46,13 @@ export function useGuidedSteps(firstStep: () => GuidedStep) {
   return { step, reach, to };
 }
 const STEP_NAMES = { agents: t('setup.steps.agents'), repositories: t('setup.steps.repositories'), done: t('setup.steps.done') };
+const PATH_NAMES = { personal: t('setup.welcome.personal'), server: t('setup.welcome.server'), sample: t('setup.steps.sample') };
+/** The line above a step's title at a desk: the path chosen on the welcome and the step, as "Personal · step 1 of 3". */
+function stepLine(at: number): string {
+  const path = welcomePath();
+  const step = { step: at + 1, count: RAIL.length };
+  return path ? t('setup.steps.path_step_of', { path: PATH_NAMES[path], ...step }) : t('setup.steps.step_of', step);
+}
 
 function Spinner({ size = 14 }: { size?: number }) { return <Icon name="loader-circle" size={size} class="auth-spin" />; }
 function GitHubMark({ size = 14 }: { size?: number }) {
@@ -83,6 +90,7 @@ export function Guided({ step, reach, onStep, locked, onSkip, skipping, foot, wi
             <span>{t('setup.steps.step_of', { step: at + 1, count: RAIL.length })} · <b>{STEP_NAMES[RAIL[at]!]}</b></span>
             {skip}
           </div>}
+          {at >= 0 && <p class="gs-eye">{stepLine(at)}</p>}
           {children}
         </div>
       </div>
@@ -98,15 +106,15 @@ export function Guided({ step, reach, onStep, locked, onSkip, skipping, foot, wi
  */
 export function Welcome({ s, onPersonal }: { s: State; onPersonal?: () => void }) {
   const personal = () => {
-    passWelcome();
+    passWelcome('personal');
     if (onPersonal) { onPersonal(); return; }
     // The website asks its own address first. A server behind it signs in, and its first run opens the agent step.
     go('/setup');
     void connect('/');
   };
-  const studioServer = () => { passWelcome(); if (s.server.status !== 'ask') changeServer(); };
+  const studioServer = () => { passWelcome('server'); if (s.server.status !== 'ask') changeServer(); };
   const sample = () => {
-    passWelcome();
+    passWelcome('sample');
     if (s.server.sample && onPersonal) onPersonal();
     else void connect(SAMPLE);
   };

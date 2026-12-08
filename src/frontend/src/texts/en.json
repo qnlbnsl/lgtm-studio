@@ -3602,7 +3602,12 @@
   "setup.repositories.title": "Add repositories",
   "setup.steps.agents": "Agents",
   "setup.steps.done": "Done",
+  "setup.steps.path_step_of": {
+    "one": "{path} · step {step} of {count}",
+    "other": "{path} · step {step} of {count}"
+  },
   "setup.steps.repositories": "Repositories",
+  "setup.steps.sample": "Sample",
   "setup.steps.step_of": {
     "one": "Step {step} of {count}",
     "other": "Step {step} of {count}"

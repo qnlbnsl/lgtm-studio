@@ -507,7 +507,7 @@ export function stop(): void {
 /** Forgets the server, and asks for an address again. */
 export function changeServer(): void {
   // A person who changes the server has chosen "Studio server", so the connection screen opens without the welcome.
-  passWelcome();
+  passWelcome('server');
   forgetSelection();
   rememberAddress(null);
   update((s) => {
