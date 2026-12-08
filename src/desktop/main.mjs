@@ -129,7 +129,10 @@ function createWindow() {
   void win.loadURL(settings.url.href);
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // In development the Vite server renames its prepared modules when its settings change, and a cached copy of the
+  // old ones leaves the window blank. The app starts with an empty cache; the session cookie is kept.
+  await session.defaultSession.clearCache();
   trustOwnCertificate(session.defaultSession);
   limitPermissions(session.defaultSession);
   createWindow();
