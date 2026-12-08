@@ -30,8 +30,9 @@ import (
 
 // Runtime supplies the producing run and its durable emitter.
 type Runtime struct {
-	RunID string
-	Emit  func(context.Context, *linkv1.Event) (uint64, error)
+	MachineID string
+	RunID     string
+	Emit      func(context.Context, *linkv1.Event) (uint64, error)
 	// SpaceAvailable is the link's space broadcast for Options.SpaceAvailable.
 	SpaceAvailable func() <-chan struct{}
 	// Workspace and Instructions are the link's values for the Options of the same names.
@@ -45,6 +46,7 @@ type Runtime struct {
 
 // Options supplies the process, screening and numbering boundaries.
 type Options struct {
+	MachineID        string
 	StateDir         string
 	Env              []string
 	Limit            int
@@ -519,7 +521,7 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	if request.GetLaunchPolicy() != nil && interactiveStart(request) {
 		return nil, errRunnerCommand
 	}
-	if !validTarget(request.GetAgentId(), id) || !knownHarness(request.GetHarness()) || validateModelPolicy(request) != nil {
+	if request.GetLaunchPolicy() != nil && (r.opts.MachineID == "" || r.opts.MachineID != request.LaunchPolicy.Placement.GetMachineId()) || !validTarget(request.GetAgentId(), id) || !knownHarness(request.GetHarness()) || validateModelPolicy(request) != nil {
 		return nil, errRunnerCommand
 	}
 	r.mu.Lock()

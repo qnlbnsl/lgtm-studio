@@ -56,7 +56,7 @@ const (
 // reply or after 60 seconds. A generation never installs an adapter, and nothing of it is counted
 // as an agent's work.
 func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError) {
-	if validateGenerationPolicy(request) != nil || !knownHarness(request.GetHarness()) || !acpIdentifier(request.GetModelId(), 128) ||
+	if request.GetLaunchPolicy() != nil && (r.opts.MachineID == "" || r.opts.MachineID != request.LaunchPolicy.Placement.GetMachineId()) || validateGenerationPolicy(request) != nil || !knownHarness(request.GetHarness()) || !acpIdentifier(request.GetModelId(), 128) ||
 		request.EffortId != nil && !acpIdentifier(request.GetEffortId(), 128) ||
 		request.GetPrompt() == "" || len(request.GetPrompt()) > generatePromptLimit || !utf8.ValidString(request.GetPrompt()) {
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, generateInvalid)
@@ -141,6 +141,9 @@ func (d *describer) generateObserved(ctx context.Context, request *linkv1.Genera
 		}
 		launch.SignIn = signIn
 	}
+	if err := validatePolicyCredentials(generationStart(request), launch.SignIn); err != nil {
+		return "", nil, err
+	}
 	var text generatedText
 	err = d.guarded(ctx, launch, generateLimit, func(ctx context.Context, process *guardProcess, dir *os.File) error {
 		session, err := openHarnessSession(ctx, process, dir, d.harness, "")
@@ -149,8 +152,6 @@ func (d *describer) generateObserved(ctx context.Context, request *linkv1.Genera
 		}
 		session.filter = d.filter
 		session.builtins = adapterBuiltinsForVersion(launch.Version)
-		model := request.GetModelId()
-		_ = model
 		choices, err := session.configure(ctx, generationStart(request))
 		if err != nil {
 			return err

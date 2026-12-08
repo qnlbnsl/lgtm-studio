@@ -554,6 +554,7 @@ func configureRunner(linkOptions *link.RunOptions, opts Options, stateDir string
 	linkOptions.RunnerHelper = settings.HelperExecutable
 	linkOptions.NewRunner = func(ctx context.Context, runtime runner.Runtime) (*runner.Runner, error) {
 		options := settings
+		options.MachineID = runtime.MachineID
 		options.RunID, options.Emit, options.SpaceAvailable = runtime.RunID, runtime.Emit, runtime.SpaceAvailable
 		options.Workspace, options.Instructions, options.Tools = runtime.Workspace, runtime.Instructions, runtime.Tools
 		options.KeeperTaken = runtime.KeeperTaken

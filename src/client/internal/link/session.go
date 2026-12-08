@@ -307,7 +307,8 @@ func (r *clientRun) startRunner() error {
 		root = prepareRepositoryRoot(configured)
 	}
 	runtime := runner.Runtime{
-		RunID: r.announcement.id, Emit: r.emitKept, SpaceAvailable: r.store.spaceAvailable,
+		MachineID: r.opts.Server.MachineID,
+		RunID:     r.announcement.id, Emit: r.emitKept, SpaceAvailable: r.store.spaceAvailable,
 		Workspace: root, KeeperTaken: r.store,
 	}
 	if r.opts.Calls != nil {

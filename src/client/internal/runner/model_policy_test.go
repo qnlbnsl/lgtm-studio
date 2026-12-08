@@ -62,3 +62,19 @@ func TestModelPolicyObservationsAreSeparate(t *testing.T) {
 		t.Fatalf("observation: %v %v", o, err)
 	}
 }
+
+func TestModelPolicyChecksFetchedCredentialRevision(t *testing.T) {
+	s := policyStart()
+	s.SignInId = proto.String("studio-account")
+	s.LaunchPolicy.Placement.SignInId = "studio-account"
+	for _, tc := range []struct {
+		id       string
+		revision uint64
+		ok       bool
+	}{{"studio-account", 1, true}, {"other", 1, false}, {"studio-account", 2, false}, {"", 0, false}} {
+		err := validatePolicyCredentials(s, &harnessSignIn{SignInID: tc.id, CredentialRevision: tc.revision})
+		if (err == nil) != tc.ok {
+			t.Errorf("account %q revision %d accepted=%t", tc.id, tc.revision, err == nil)
+		}
+	}
+}

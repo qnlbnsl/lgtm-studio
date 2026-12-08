@@ -48,6 +48,8 @@ var errHarnessHome = errors.New("runner: the harness folder could not be made")
 // the guard passes in the harness's environment (start_secrets.go). The values live as the token
 // does: in memory and in the handoffs that pipes carry.
 type harnessSignIn struct {
+	SignInID            string         `json:",omitempty"`
+	CredentialRevision  uint64         `json:",omitempty"`
 	Home                string         `json:",omitempty"`
 	ClaudeToken         string         `json:",omitempty"`
 	AntigravitySignIn   string         `json:",omitempty"`
@@ -272,6 +274,9 @@ func (r *Runner) signInLaunch(ctx context.Context, l *lead, request *linkv1.Star
 	if err != nil {
 		return adapterLaunch{}, err
 	}
+	if err := validatePolicyCredentials(request, &signIn); err != nil {
+		return adapterLaunch{}, err
+	}
 	launch.SignIn = &signIn
 	if launch.Harness == antigravityHarness && !launch.AntigravityAuth.allows(launch.SignIn) {
 		return adapterLaunch{}, errAntigravityNotAdmitted
@@ -297,6 +302,7 @@ func (s *harnessSignIn) material() harnessSignIn {
 		return harnessSignIn{}
 	}
 	return harnessSignIn{
+		SignInID: s.SignInID, CredentialRevision: s.CredentialRevision,
 		ClaudeToken: s.ClaudeToken, CodexSession: s.CodexSession, APIKey: s.APIKey,
 		CloudEnv: s.CloudEnv, CloudFile: s.CloudFile, CursorSession: s.CursorSession,
 		AntigravitySignIn: s.AntigravitySignIn, AntigravityRevision: s.AntigravityRevision, AntigravityDocument: s.AntigravityDocument,
@@ -305,11 +311,17 @@ func (s *harnessSignIn) material() harnessSignIn {
 
 // fetchHarnessSignIn reads the material for a start or a description once, then prepares it for
 // the selected harness.
-func fetchHarnessSignIn(ctx context.Context, fetcher SignInFetcher, stateDir, harness, signInID string) (*harnessSignIn, error) {
+func fetchHarnessSignIn(ctx context.Context, fetcher SignInFetcher, stateDir, harness, signInID string) (material *harnessSignIn, resultErr error) {
 	response, err := fetchSignIn(ctx, fetcher, signInID)
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if resultErr == nil && material != nil {
+			material.SignInID = signInID
+			material.CredentialRevision = response.GetRevision()
+		}
+	}()
 	switch {
 	case response.GetApiKey() != "" && validClaudeToken(response.GetApiKey()) && signInHarness(harness):
 		return &harnessSignIn{APIKey: response.GetApiKey()}, nil

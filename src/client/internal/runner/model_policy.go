@@ -102,3 +102,21 @@ func validateGenerationPolicy(q *linkv1.GenerateText) error {
 	}
 	return validateModelPolicy(generationStart(q))
 }
+
+// Credential evidence comes from GetSignIn, before any harness receives a prompt.
+func validatePolicyCredentials(s *linkv1.StartAgent, material *harnessSignIn) error {
+	p := s.GetLaunchPolicy()
+	if p == nil {
+		return nil
+	}
+	if strings.HasPrefix(p.Placement.GetSignInId(), "local:") {
+		if material != nil && material.SignInID != "" {
+			return acpChoiceRefused
+		}
+		return nil
+	}
+	if material == nil || material.SignInID != p.Placement.GetSignInId() || material.CredentialRevision != p.Placement.GetCredentialRevision() {
+		return acpChoiceRefused
+	}
+	return nil
+}
