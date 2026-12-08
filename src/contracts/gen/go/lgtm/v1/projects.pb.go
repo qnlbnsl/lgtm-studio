@@ -2839,9 +2839,12 @@ type ScannedFolder struct {
 	Repositories []*ScannedRepository `protobuf:"bytes,4,rep,name=repositories,proto3" json:"repositories,omitempty"`
 	// True when the cap of 500 repositories or the machine's time limit stopped the scan, so that the
 	// folder may hold more repositories than the list.
-	Cut           bool `protobuf:"varint,5,opt,name=cut,proto3" json:"cut,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Cut bool `protobuf:"varint,5,opt,name=cut,proto3" json:"cut,omitempty"`
+	// The number of linked Git worktrees that the machine found and left out, because each is a
+	// second working tree of a repository. Zero for a refusal.
+	WorktreesLeftOut uint32 `protobuf:"varint,6,opt,name=worktrees_left_out,json=worktreesLeftOut,proto3" json:"worktrees_left_out,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ScannedFolder) Reset() {
@@ -2907,6 +2910,13 @@ func (x *ScannedFolder) GetCut() bool {
 		return x.Cut
 	}
 	return false
+}
+
+func (x *ScannedFolder) GetWorktreesLeftOut() uint32 {
+	if x != nil {
+		return x.WorktreesLeftOut
+	}
+	return 0
 }
 
 // ScannedRepository is one Git repository that a scan found.
@@ -4842,13 +4852,14 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x18\n" +
 	"\afolders\x18\x02 \x03(\tR\afolders\"G\n" +
 	"\x13ScanFoldersResponse\x120\n" +
-	"\afolders\x18\x01 \x03(\v2\x16.lgtm.v1.ScannedFolderR\afolders\"\xd0\x01\n" +
+	"\afolders\x18\x01 \x03(\v2\x16.lgtm.v1.ScannedFolderR\afolders\"\xfe\x01\n" +
 	"\rScannedFolder\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x124\n" +
 	"\arefusal\x18\x03 \x01(\x0e2\x1a.lgtm.v1.FolderScanRefusalR\arefusal\x12>\n" +
 	"\frepositories\x18\x04 \x03(\v2\x1a.lgtm.v1.ScannedRepositoryR\frepositories\x12\x10\n" +
-	"\x03cut\x18\x05 \x01(\bR\x03cut\"\xdd\x01\n" +
+	"\x03cut\x18\x05 \x01(\bR\x03cut\x12,\n" +
+	"\x12worktrees_left_out\x18\x06 \x01(\rR\x10worktreesLeftOut\"\xdd\x01\n" +
 	"\x11ScannedRepository\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +

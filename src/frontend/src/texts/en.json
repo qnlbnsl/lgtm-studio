@@ -270,6 +270,8 @@
   "app.mock_controls.session_expired": "Session expired",
   "app.mock_controls.show_a_state": "Show a state",
   "app.mount.this_draft_is_too_long_to": "This draft is too long to keep after a reload.",
+  "app.project_tree.all_repositories": "All repositories ({count})",
+  "app.project_tree.fewer_repositories": "Show fewer repositories",
   "app.project_tree.new_project_here": "New project here",
   "app.project_tree.new_project_in_name": "New project in {name}",
   "app.project_tree.no_open_requests": "No open requests",
@@ -3571,6 +3573,10 @@
   "setup.folders.selected_count": {
     "one": "{count} of {total} selected",
     "other": "{count} of {total} selected"
+  },
+  "setup.folders.worktrees_left_out": {
+    "one": "Left out {count} worktree, because it is a second working tree of a repository.",
+    "other": "Left out {count} worktrees, because each is a second working tree of a repository."
   },
   "setup.github.account": "Account",
   "setup.github.checking": "Checking GitHub…",

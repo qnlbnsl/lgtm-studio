@@ -308,6 +308,7 @@ message lgtm.v1.ScannedFolder
   3 refusal lgtm.v1.FolderScanRefusal
   4 repositories lgtm.v1.ScannedRepository repeated
   5 cut bool
+  6 worktrees_left_out uint32
 message lgtm.v1.ScannedRepository
   1 path string
   2 name string

@@ -1380,6 +1380,14 @@ export declare type ScannedFolder = Message<"lgtm.v1.ScannedFolder"> & {
    * @generated from field: bool cut = 5;
    */
   cut: boolean;
+
+  /**
+   * The number of linked Git worktrees that the machine found and left out, because each is a
+   * second working tree of a repository. Zero for a refusal.
+   *
+   * @generated from field: uint32 worktrees_left_out = 6;
+   */
+  worktreesLeftOut: number;
 };
 
 /**

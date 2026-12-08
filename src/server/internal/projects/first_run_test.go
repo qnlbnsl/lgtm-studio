@@ -93,6 +93,7 @@ func TestScanFolders(t *testing.T) {
 	remote := "https://github.com/octo/alpha.git"
 	first := &linkv1.FolderScanned{
 		OperationId: projectsScan.operation, CommandId: projectsScan.id, Page: 0, Pages: 2, ResolvedPath: "/home/u/projects",
+		WorktreesLeftOut: 4,
 		Repositories: []*linkv1.ScannedRepository{
 			{Path: "/home/u/projects/alpha", Name: "alpha", Branch: new("main"), Clean: true, Remote: &remote},
 			{Path: "/work/tool", Name: "tool"},
@@ -107,7 +108,8 @@ func TestScanFolders(t *testing.T) {
 	})
 	f.applyScanned(t, &linkv1.FolderScanned{
 		OperationId: projectsScan.operation, CommandId: projectsScan.id, Page: 1, Pages: 2, ResolvedPath: "/home/u/projects",
-		Repositories: []*linkv1.ScannedRepository{{Path: "/home/u/projects/beta", Name: "beta", Branch: new("dev")}},
+		WorktreesLeftOut: 4,
+		Repositories:     []*linkv1.ScannedRepository{{Path: "/home/u/projects/beta", Name: "beta", Branch: new("dev")}},
 	})
 
 	result := <-done
@@ -119,6 +121,10 @@ func TestScanFolders(t *testing.T) {
 	if scanned.GetPath() != "~/projects" || scanned.GetResolvedPath() != "/home/u/projects" || scanned.GetCut() ||
 		scanned.GetRefusal() != webv1.FolderScanRefusal_FOLDER_SCAN_REFUSAL_UNSPECIFIED || len(scanned.GetRepositories()) != 3 {
 		t.Fatalf("The scanned folder must hold the three repositories of both pages, got %v.", scanned)
+	}
+	if scanned.GetWorktreesLeftOut() != 4 || refused.GetWorktreesLeftOut() != 0 {
+		t.Errorf("The scanned folder must count the four worktrees that the machine left out, got %d and %d.",
+			scanned.GetWorktreesLeftOut(), refused.GetWorktreesLeftOut())
 	}
 	alpha, tool, beta := scanned.GetRepositories()[0], scanned.GetRepositories()[1], scanned.GetRepositories()[2]
 	if alpha.GetName() != "alpha" || alpha.GetBranch() != "main" || !alpha.GetClean() || alpha.GetRemote() != remote || alpha.RepositoryId != nil {

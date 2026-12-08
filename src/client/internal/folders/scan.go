@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,9 @@ const (
 	ChildFolderLimit = 1000
 	// scanReaders is how many repositories one scan reads at once.
 	scanReaders = 4
+	// maxGitFileBytes bounds the .git file that a scan reads to tell a linked worktree. Git writes
+	// one line, "gitdir: " and a path, and a resolved path holds at most maxResolvedFolderBytes.
+	maxGitFileBytes = maxResolvedFolderBytes + 64
 )
 
 // scanSkippedFolders are the folders of dependencies and build output that a scan never enters,
@@ -56,13 +60,16 @@ type ScanResult struct {
 	Repositories []*linkv1.ScannedRepository
 	// Cut is true when the cap or the time limit stopped the scan.
 	Cut bool
+	// Worktrees counts the linked Git worktrees that the scan left out.
+	Worktrees int
 }
 
 // ScanFolder looks for Git repositories in one folder that the person named, under the rules of
 // Inspect: it writes nothing, runs no program of a repository, and makes no network call.
 //
 // The folder is absolute, "~", or starts with "~/". The scan walks it to ScanDepth. It stops
-// descending at a folder that holds a .git entry, a file or a folder, and reports that folder. It
+// descending at a folder that holds a .git entry, a file or a folder, and reports that folder,
+// unless the folder is a linked worktree of another repository, which it counts in Worktrees. It
 // skips hidden folders and scanSkippedFolders, and it never follows a link below the named folder,
 // so it cannot leave the folder or walk in a circle. It reports at most ScanRepositoryLimit
 // repositories and stops after ScanTimeLimit; either sets Cut. A repository whose facts cannot be
@@ -106,7 +113,7 @@ func ScanFolder(ctx context.Context, path, home string, opts ScanOptions) (ScanR
 		})
 	}
 	group.Wait()
-	result := ScanResult{ResolvedPath: canonical, Cut: walk.cut || ctx.Err() != nil}
+	result := ScanResult{ResolvedPath: canonical, Cut: walk.cut || ctx.Err() != nil, Worktrees: walk.worktrees}
 	for _, repository := range read {
 		if repository != nil {
 			result.Repositories = append(result.Repositories, repository)
@@ -141,10 +148,11 @@ func openNamedFolder(ctx context.Context, path, home string) (*os.File, string, 
 }
 
 type scanWalk struct {
-	ctx   context.Context
-	most  int
-	found []string
-	cut   bool
+	ctx       context.Context
+	most      int
+	found     []string
+	cut       bool
+	worktrees int
 }
 
 func (w *scanWalk) stopped() bool {
@@ -159,7 +167,12 @@ func (w *scanWalk) visit(dir *os.File, path string, depth int) {
 	if w.stopped() {
 		return
 	}
-	if hasGitEntry(int(dir.Fd())) {
+	switch scanGitEntry(w.ctx, dir, path) {
+	case gitEntryWorktree:
+		// A linked worktree is a second working tree of a repository, not a repository of its own.
+		w.worktrees++
+		return
+	case gitEntryRepository:
 		if len(w.found) == w.most {
 			w.cut = true
 			return
@@ -197,10 +210,62 @@ func (w *scanWalk) visit(dir *os.File, path string, depth int) {
 	}
 }
 
-// hasGitEntry reports whether the folder holds a .git entry of any kind, without following it.
-func hasGitEntry(fd int) bool {
+// gitEntry is what the .git entry of a folder makes of it during a scan.
+type gitEntry int
+
+const (
+	// gitEntryNone is a folder without a .git entry.
+	gitEntryNone gitEntry = iota
+	// gitEntryRepository is a folder with a .git entry that is not a linked worktree.
+	gitEntryRepository
+	// gitEntryWorktree is a linked worktree that git worktree add made for another repository.
+	gitEntryWorktree
+)
+
+// scanGitEntry looks at the .git entry of the open folder dir, whose physical path is path,
+// without following it. Any .git entry makes the folder a repository, as before, unless the entry
+// is a file that marks a linked worktree.
+func scanGitEntry(ctx context.Context, dir *os.File, path string) gitEntry {
 	var stat unix.Stat_t
-	return unix.Fstatat(fd, ".git", &stat, unix.AT_SYMLINK_NOFOLLOW) == nil
+	if unix.Fstatat(int(dir.Fd()), ".git", &stat, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		return gitEntryNone
+	}
+	if stat.Mode&unix.S_IFMT == unix.S_IFREG && linkedWorktreeFile(ctx, dir, path) {
+		return gitEntryWorktree
+	}
+	return gitEntryRepository
+}
+
+// linkedWorktreeFile reports whether the .git file of the open folder dir, whose physical path is
+// path, marks a linked worktree. Git writes "gitdir: " and the worktree's private Git folder, which
+// is an entry of the worktrees folder of the repository's Git folder and holds a commondir file
+// that names that Git folder. A folder that git init --separate-git-dir made, and a submodule,
+// also have a .git file, but their Git folder is not in a worktrees folder and has no commondir
+// file, so they stay repositories. The file is read without following a link and within
+// maxGitFileBytes, and its target is resolved from the descriptor, as scanRepository resolves it
+// for a repository. A file that cannot be read or resolved is not a worktree, so the folder is
+// left to scanRepository, as before.
+func linkedWorktreeFile(ctx context.Context, dir *os.File, path string) bool {
+	file, err := openRegularAt(int(dir.Fd()), ".git", unix.AT_SYMLINK_NOFOLLOW)
+	if err != nil {
+		return false
+	}
+	data, _, err := readOpenedFile(ctx, file, maxGitFileBytes)
+	target, ok := strings.CutPrefix(strings.TrimRight(string(data), "\r\n"), "gitdir: ")
+	if err != nil || !ok || !validGitPath(target) {
+		return false
+	}
+	gitFolder, gitDir, err := openFolderDirectoryAt(ctx, dir, path, target)
+	if err != nil {
+		return false
+	}
+	defer gitFolder.Close()
+	if filepath.Base(filepath.Dir(gitDir)) != "worktrees" {
+		return false
+	}
+	var common unix.Stat_t
+	return unix.Fstatat(int(gitFolder.Fd()), "commondir", &common, unix.AT_SYMLINK_NOFOLLOW) == nil &&
+		common.Mode&unix.S_IFMT == unix.S_IFREG
 }
 
 // scanRepository reads the facts that a scan reports, from local evidence alone, or returns nil.

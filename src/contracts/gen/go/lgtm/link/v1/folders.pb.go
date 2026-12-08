@@ -2174,7 +2174,9 @@ func (x *PushBranchResult) GetGitRemote() *GitRemoteResult {
 //
 // The client walks the folder to a depth of three. It stops at each folder that holds a .git entry,
 // and skips hidden folders, whose names start with a dot, and dependency folders such as
-// node_modules. It reports at most 500 repositories and stops after 10 seconds.
+// node_modules. A folder whose .git file names a folder in the worktrees folder of a Git folder is
+// a linked worktree of another repository, which the client counts and does not report. It reports
+// at most 500 repositories and stops after 10 seconds.
 type ScanFolder struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The server's version 7 UUID for the folder operation.
@@ -2253,9 +2255,12 @@ type FolderScanned struct {
 	Repositories []*ScannedRepository `protobuf:"bytes,7,rep,name=repositories,proto3" json:"repositories,omitempty"`
 	// True when the cap of 500 repositories or the time limit stopped the scan. The same on every
 	// page.
-	Cut           bool `protobuf:"varint,8,opt,name=cut,proto3" json:"cut,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Cut bool `protobuf:"varint,8,opt,name=cut,proto3" json:"cut,omitempty"`
+	// The number of linked Git worktrees that the scan left out. The same on every page, and zero for
+	// a refusal.
+	WorktreesLeftOut uint32 `protobuf:"varint,9,opt,name=worktrees_left_out,json=worktreesLeftOut,proto3" json:"worktrees_left_out,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *FolderScanned) Reset() {
@@ -2342,6 +2347,13 @@ func (x *FolderScanned) GetCut() bool {
 		return x.Cut
 	}
 	return false
+}
+
+func (x *FolderScanned) GetWorktreesLeftOut() uint32 {
+	if x != nil {
+		return x.WorktreesLeftOut
+	}
+	return 0
 }
 
 // ScannedRepository is one Git repository that ScanFolder found. A present optional string is
@@ -2940,7 +2952,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\n" +
 	"ScanFolder\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\xae\x02\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\xdc\x02\n" +
 	"\rFolderScanned\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +
@@ -2950,7 +2962,8 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\rresolved_path\x18\x05 \x01(\tR\fresolvedPath\x125\n" +
 	"\arefusal\x18\x06 \x01(\x0e2\x1b.lgtm.link.v1.FolderRefusalR\arefusal\x12C\n" +
 	"\frepositories\x18\a \x03(\v2\x1f.lgtm.link.v1.ScannedRepositoryR\frepositories\x12\x10\n" +
-	"\x03cut\x18\b \x01(\bR\x03cut\"\xa1\x01\n" +
+	"\x03cut\x18\b \x01(\bR\x03cut\x12,\n" +
+	"\x12worktrees_left_out\x18\t \x01(\rR\x10worktreesLeftOut\"\xa1\x01\n" +
 	"\x11ScannedRepository\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +

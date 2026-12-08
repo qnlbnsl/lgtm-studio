@@ -1039,7 +1039,9 @@ export declare const PushBranchResultSchema: GenMessage<PushBranchResult>;
  *
  * The client walks the folder to a depth of three. It stops at each folder that holds a .git entry,
  * and skips hidden folders, whose names start with a dot, and dependency folders such as
- * node_modules. It reports at most 500 repositories and stops after 10 seconds.
+ * node_modules. A folder whose .git file names a folder in the worktrees folder of a Git folder is
+ * a linked worktree of another repository, which the client counts and does not report. It reports
+ * at most 500 repositories and stops after 10 seconds.
  *
  * @generated from message lgtm.link.v1.ScanFolder
  */
@@ -1132,6 +1134,14 @@ export declare type FolderScanned = Message<"lgtm.link.v1.FolderScanned"> & {
    * @generated from field: bool cut = 8;
    */
   cut: boolean;
+
+  /**
+   * The number of linked Git worktrees that the scan left out. The same on every page, and zero for
+   * a refusal.
+   *
+   * @generated from field: uint32 worktrees_left_out = 9;
+   */
+  worktreesLeftOut: number;
 };
 
 /**

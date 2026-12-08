@@ -295,6 +295,15 @@ names. Expandable rows have a 20-pixel disclosure target. Leads have
 their own row. An open request count or stage can appear on a project
 row. Archived projects are hidden from the repository tree.
 
+A tree of more than nine repositories lists the open repository and at
+most eight others with open requests, projects, or a working repository
+agent, those with requests first and then the most recent. They keep
+the tree's order. "All repositories (N)" follows them and shows every
+repository, and "Show fewer repositories" folds the list again. Eight
+rows fit with an open project on a laptop screen and in the phone's
+drawer. The rule dates from 2026-12-07, when 149 added repositories
+filled the sidebar.
+
 ### The top bar and the titles
 
 The top bar is 44 pixels high. Breadcrumbs name the repository and project

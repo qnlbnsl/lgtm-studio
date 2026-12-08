@@ -61,7 +61,7 @@ import { ServerActions, useProjectRuns, useTestBellEntries, waitingWord } from '
 import { testsOffered } from './server/tests';
 import { emptyMocks } from './screens/mocks';
 import * as mocks from './live/mocks';
-import type { Agent, Project, Route, State } from './types';
+import type { Agent, Id, Project, Repo, Route, State } from './types';
 import type { Connection } from './engine';
 import { t as tx } from './texts';
 
@@ -120,16 +120,51 @@ function ServerWorkerRow({ s, worker, depth, current }: { s: State; worker: Retu
     icon={<Avatar agent={worker} s={s} size="sm" status={false} />} label={worker.name} title={worker.name + ' · ' + agentRunsLine(s, worker)}
     {...workerTreeState(s, worker)} />;
 }
+// The most repositories that the sidebar lists while it holds more than that. Eight repository rows take
+// 240 pixels in Compact, so they fit with an open project and its lead above the footer on a laptop screen of
+// 900 pixels and in the phone's drawer, and the rest of the tree stays in view.
+export const SIDEBAR_REPOSITORIES = 8;
+
+// The repositories that the sidebar lists before "All repositories": the open repository, and up to
+// SIDEBAR_REPOSITORIES of those with open requests, projects or a working repository agent, the most recent first.
+// They keep the order of the whole list. A list that would leave out fewer than two repositories is shown whole,
+// because the "All repositories" row would take the place of the row it saves.
+function sidebarRepositories<T extends { r: Repo; projects: Project[] }>(s: State, rows: T[], open: Id | undefined): T[] {
+  if (rows.length <= SIDEBAR_REPOSITORIES + 1) return rows;
+  const latest = new Map<Id, number>();
+  const seen = (id: Id, at: number | undefined) => { if (at && at > (latest.get(id) ?? 0)) latest.set(id, at); };
+  for (const a of s.agents) seen(a.project, a.lastOutputAt ?? a.startedAt);
+  const requests = new Map<Id, number>();
+  for (const q of answerableRequests(s)) { const repo = projectOf(s, q.project)?.repo; if (repo) requests.set(repo, (requests.get(repo) ?? 0) + 1); }
+  const ranked = rows.map((row, at) => {
+    const agent = row.r.agent ? byId(s.agents, row.r.agent) : undefined;
+    const working = !!agent && ['working', 'waiting', 'starting'].includes(agent.state);
+    const when = Math.max(0, ...row.projects.map((p) => Math.max(p.createdAt || 0, latest.get(p.id) ?? 0)),
+      working ? agent!.lastOutputAt ?? agent!.startedAt ?? 0 : 0);
+    return { row, at, asks: requests.get(row.r.id) ?? 0, active: row.projects.length > 0 || working, when };
+  }).filter((x) => x.asks > 0 || x.active);
+  ranked.sort((a, b) => b.asks - a.asks || b.when - a.when || a.at - b.at);
+  const kept = new Set(ranked.slice(0, SIDEBAR_REPOSITORIES).map((x) => x.row));
+  return rows.filter((row) => kept.has(row) || row.r.id === open);
+}
 function ProjectTree({ s, route }: { s: State; route: Route }) {
   const path = route.path; const pinned = s.prefs.pinned || [];
   const repositoryMode = s.server.repositoryMode;
+  const [everyRepository, setEveryRepository] = useState(false);
   // The filter keeps the projects with open requests, on the sample and on a server that runs agents.
   const only = (!repositoryMode || !!s.server.agentMode) && s.prefs.onlyNeedingYou;
   const repos = s.repos.map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || answerableRequests(s, { project: p.id }).length)) })).filter((x) => !only || x.projects.length);
   if (!repos.length) return <div class="empty" data-empty style="padding:12px 8px">
     <strong>{tx('app.project_tree.no_open_requests')}</strong>
   </div>;
-  return repos.map(({ r, projects }) => {
+  const openRepository = route.parts[0] === 'r' ? route.parts[1] : route.parts[0] === 'p' ? projectOf(s, route.parts[1])?.repo : undefined;
+  const fewer = sidebarRepositories(s, repos, openRepository);
+  const shown = everyRepository ? repos : fewer;
+  const more = fewer.length < repos.length && <button type="button" class="tree-row more" aria-expanded={everyRepository} onClick={() => setEveryRepository(!everyRepository)}>
+    <span class="twist none" /><Icon name={everyRepository ? 'chevron-up' : 'chevron-down'} size={14} class="faint" />
+    <span class="label">{everyRepository ? tx('app.project_tree.fewer_repositories') : tx('app.project_tree.all_repositories', { count: repos.length })}</span>
+  </button>;
+  return <>{shown.map(({ r, projects }) => {
     const rk = 'repo:' + r.id; const ropen = s.expanded[rk] ?? false;
     const rn = answerableRequests(s).filter((q) => projectOf(s, q.project).repo === r.id).length;
     const hasFolders = repositoryMode ? !!r.folderRecords?.length : Object.keys(r.folders).length > 0;
@@ -176,7 +211,7 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
         })}
       </div>}
     </div>;
-  });
+  })}{more}</>;
 }
 // Where the terminal of the open address opens. A project and a repository that is set up have one place.
 // Any other page has the place the owner chose, or none yet.

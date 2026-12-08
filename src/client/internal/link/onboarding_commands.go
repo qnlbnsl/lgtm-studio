@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -204,6 +205,7 @@ func folderScannedPages(operation, command string, result folders.ScanResult, re
 		scanned := &linkv1.FolderScanned{OperationId: operation, CommandId: command, Refusal: refusal}
 		if refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED {
 			scanned.ResolvedPath, scanned.Cut = result.ResolvedPath, result.Cut
+			scanned.WorktreesLeftOut = uint32(min(result.Worktrees, math.MaxUint32))
 		}
 		return scanned
 	}
@@ -281,7 +283,7 @@ func (f *OutgoingFilter) screenOnboardingReport(event *linkv1.Event) (bool, erro
 		}
 		ids = []string{scanned.GetOperationId(), scanned.GetCommandId()}
 		if f.containsSecret(scanned.GetResolvedPath()) {
-			scanned.ResolvedPath, scanned.Repositories, scanned.Cut = "", nil, false
+			scanned.ResolvedPath, scanned.Repositories, scanned.Cut, scanned.WorktreesLeftOut = "", nil, false, 0
 			scanned.Refusal = linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE
 		}
 		kept := scanned.Repositories[:0]
@@ -374,7 +376,8 @@ func validReadPage(operation, command string, page, pages uint32, path string, r
 func validFolderScanned(scanned *linkv1.FolderScanned) bool {
 	if scanned == nil || !validReadPage(scanned.GetOperationId(), scanned.GetCommandId(), scanned.GetPage(), scanned.GetPages(),
 		scanned.GetResolvedPath(), scanned.GetRefusal(), len(scanned.GetRepositories()), scanned.GetCut()) ||
-		len(scanned.GetRepositories()) > folders.ScanRepositoryLimit {
+		len(scanned.GetRepositories()) > folders.ScanRepositoryLimit ||
+		scanned.GetRefusal() != linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED && scanned.GetWorktreesLeftOut() != 0 {
 		return false
 	}
 	for _, repository := range scanned.GetRepositories() {

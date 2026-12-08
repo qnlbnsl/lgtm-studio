@@ -224,7 +224,8 @@ func readFolderScanPages(ctx context.Context, q machines.Querier, id string) ([]
 }
 
 // readScannedFolder joins the pages of one scan, and marks each repository whose folder on this
-// machine Studio already has.
+// machine Studio already has. The count of worktrees that the machine left out comes from the
+// first page, as the cut does.
 func readScannedFolder(ctx context.Context, q machines.Querier, machineID, id string) (*webv1.ScannedFolder, error) {
 	pages, err := readFolderScanPages(ctx, q, id)
 	if err != nil {
@@ -238,6 +239,7 @@ func readScannedFolder(ctx context.Context, q machines.Querier, machineID, id st
 		}
 		if i == 0 {
 			result.ResolvedPath, result.Refusal, result.Cut = page.GetResolvedPath(), folderScanRefusal(page.GetRefusal()), page.GetCut()
+			result.WorktreesLeftOut = page.GetWorktreesLeftOut()
 		}
 		for _, found := range page.GetRepositories() {
 			if len(result.Repositories) == maxScannedRepositories {
