@@ -46,7 +46,7 @@ func (s *Service) View(ctx context.Context, q Querier, r *v1.WatchModelDefaultsR
 			out.Inherited = append(out.Inherited, v)
 		}
 	}
-	req := md.Request{ServiceID: s.options.ServiceID, ProjectID: project, RepositoryID: repository, RunMode: "acp", Inventory: inv.Placements, InventoryRevision: inv.Revision, TargetMachine: r.GetTargetMachineId(), TargetSignIn: r.GetSignInId()}
+	req := md.Request{ServiceID: s.options.ServiceID, ProjectID: project, RepositoryID: repository, UseConfiguredRunModes: true, Inventory: inv.Placements, InventoryRevision: inv.Revision, TargetMachine: r.GetTargetMachineId(), TargetSignIn: r.GetSignInId()}
 	for _, v := range scopes {
 		req.Scopes = append(req.Scopes, scope(v))
 	}

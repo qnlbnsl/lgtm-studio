@@ -109,6 +109,32 @@ func save(ctx context.Context, tx *store.Tx, base uint64, next *lgtmv1.ServiceSe
 	if err != nil {
 		return nil, err
 	}
+	if current.ModelDefaults == nil && next.ModelDefaults != nil {
+		return nil, errInvalid
+	}
+	if current.ModelDefaults != nil {
+		if next.ModelDefaults != nil && !proto.Equal(next.ModelDefaults, current.ModelDefaults) {
+			return nil, errInvalid
+		}
+		if next.GitMessages != nil && !proto.Equal(next.GitMessages, current.GitMessages) {
+			return nil, errInvalid
+		}
+		next.ModelDefaults = proto.CloneOf(current.ModelDefaults)
+		next.GitMessages = proto.CloneOf(current.GitMessages)
+	} else {
+		var migrated bool
+		if err := tx.QueryRow(ctx, "SELECT to_regclass('model_policy_migration') IS NOT NULL").Scan(&migrated); err != nil {
+			return nil, err
+		}
+		if migrated {
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM model_policy_migration WHERE id=1)").Scan(&migrated); err != nil {
+				return nil, err
+			}
+		}
+		if migrated && (next.ModelDefaults != nil || next.GitMessages != nil) {
+			return nil, errInvalid
+		}
+	}
 	if next.SiteEnabled == nil {
 		next.SiteEnabled = current.SiteEnabled
 	}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -107,11 +109,11 @@ func (s *Service) checkScope(ctx context.Context, q Querier, target *v1.ModelDef
 		}
 	case "project":
 		project = id
-		err = q.QueryRow(ctx, `SELECT repository_id FROM projects WHERE id=$1`, id).Scan(&repository)
+		err = q.QueryRow(ctx, `SELECT repository_id FROM projects WHERE id=$1 AND NOT deleted`, id).Scan(&repository)
 	case "repository":
 		repository = id
 		var found string
-		err = q.QueryRow(ctx, `SELECT id FROM repositories WHERE id=$1`, id).Scan(&found)
+		err = q.QueryRow(ctx, `SELECT id FROM repositories WHERE id=$1 AND NOT removed`, id).Scan(&found)
 	default:
 		err = invalid
 	}
@@ -150,6 +152,14 @@ func (s *Service) readScope(ctx context.Context, q Querier, kind, id string) (*v
 		out.Revision = record.Revision
 		out.GroupSlots = record.GetModelDefaults().GetGroupSlots()
 		out.WorkOverrides = record.GetModelDefaults().GetWorkOverrides()
+		var savedAt time.Time
+		err = q.QueryRow(ctx, `SELECT author_user_id,saved_at,list_version FROM model_policy_edits WHERE scope_kind='service' AND scope_id=$1 ORDER BY revision DESC LIMIT 1`, id).Scan(&out.AuthorUserId, &savedAt, &out.SourceListVersion)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil {
+			out.SavedAt = timestamppb.New(savedAt)
+		}
 		return out, nil
 	}
 	var data []byte
@@ -208,6 +218,9 @@ func (s *Service) saveScope(ctx context.Context, tx *store.Tx, next *v1.ScopedMo
 	kind, id := scopeKind(next.Scope)
 	data, err := proto.Marshal(next)
 	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO model_policy_edits(scope_kind,scope_id,revision,author_user_id,list_version,policy) VALUES($1,$2,$3,$4,$5,$6)`, kind, id, next.Revision, next.AuthorUserId, next.SourceListVersion, data); err != nil {
 		return err
 	}
 	if kind == "service" {

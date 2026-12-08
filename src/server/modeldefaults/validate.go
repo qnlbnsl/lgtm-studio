@@ -588,3 +588,9 @@ func (l *List) WithProfile(p Profile) (*List, error) {
 	}
 	return &copy, nil
 }
+
+// ValidateStoredLadder checks approved metadata without requiring current availability.
+// Migration uses it to retain invalid historical values in its audit without executing them.
+func (l *List) ValidateStoredLadder(key Key, ladder Ladder) error {
+	return l.validateLadder(key, ladder, mandatory(key, false))
+}

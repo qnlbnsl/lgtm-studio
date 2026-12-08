@@ -3,10 +3,12 @@ package modelpolicy
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -26,9 +28,9 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 			}
 		}
 		slices.Sort(inv.SignedInHarnesses)
-		return inv, err
+		return s.withProfileRevisions(inv), err
 	}
-	rows, err := q.Query(ctx, `SELECT c.machine_id,c.harness,c.result,m.hosts_server,m.approval
+	rows, err := q.Query(ctx, `SELECT c.machine_id,c.harness,c.result,m.hosts_server,m.approval,m.runs_agents
  FROM harness_choices c JOIN machines m ON m.id=c.machine_id WHERE c.present ORDER BY m.hosts_server DESC,c.machine_id,c.harness`)
 	if err != nil {
 		return Inventory{}, err
@@ -37,12 +39,13 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 		machine, harness string
 		data             []byte
 		server, approved bool
+		runsAgents       bool
 	}
 	var descriptions []description
 	for rows.Next() {
 		var d description
 		var approval string
-		if err := rows.Scan(&d.machine, &d.harness, &d.data, &d.server, &approval); err != nil {
+		if err := rows.Scan(&d.machine, &d.harness, &d.data, &d.server, &approval, &d.runsAgents); err != nil {
 			rows.Close()
 			return Inventory{}, err
 		}
@@ -93,23 +96,37 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 		if err != nil {
 			return inv, err
 		}
-		if len(as) == 0 && choice.GetDescription().GetSignedIn() {
-			as = append(as, account{id: "local:" + d.machine + ":" + d.harness, revision: 1, preferred: true})
+		if len(as) == 0 && choice.GetDescription().GetSignedIn() && choice.GetSignInId() == "" {
+			var held bool
+			if err = q.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins WHERE harness=$1)`, d.harness).Scan(&held); err != nil {
+				return inv, err
+			}
+			if !held {
+				digest := sha256.Sum256(d.data)
+				revision := binary.BigEndian.Uint64(digest[:8]) & 0x7fffffffffffffff
+				if revision == 0 {
+					revision = 1
+				}
+				as = append(as, account{id: "local:" + d.machine + ":" + d.harness, revision: revision, preferred: true})
+			}
 		}
 		for ai, a := range as {
 			desc := &v1.HarnessDescription{}
+			known := false
 			if len(a.data) > 0 {
+				known = true
 				if err = proto.Unmarshal(a.data, desc); err != nil {
 					return inv, err
 				}
-			} else if a.preferred || ai == 0 {
+			} else if choice.GetSignInId() == a.id || strings.HasPrefix(a.id, "local:") && choice.GetSignInId() == "" {
 				desc = choice.GetDescription()
+				known = desc != nil
 			}
 			if desc == nil {
 				desc = &v1.HarnessDescription{}
 			}
 			// A usable server credential keeps its Guide column even before its inventory arrives.
-			p := md.Placement{MachineID: d.machine, SignInID: a.id, CredentialRevision: a.revision, Harness: d.harness, RunMode: "acp", EligibleMachine: d.approved && s.options.Online != nil && s.options.Online(d.machine), SignedIn: true, Authorized: true, Blocked: a.state == "refused" || a.state == "signed_out", Cut: desc.GetCut() || len(desc.GetModels()) == 0, Priority: mi*1000 + ai}
+			p := md.Placement{MachineID: d.machine, SignInID: a.id, CredentialRevision: a.revision, Harness: d.harness, RunMode: "acp", EligibleMachine: d.approved && d.runsAgents && s.options.Online != nil && s.options.Online(d.machine), SignedIn: !known || desc.GetSignedIn(), Authorized: true, Blocked: a.state == "refused" || a.state == "signed_out", Cut: desc.GetCut() || !known, Priority: mi*1000 + ai}
 			var runSettings []byte
 			if err = q.QueryRow(ctx, `SELECT settings FROM harness_settings WHERE id=1`).Scan(&runSettings); err != nil {
 				return inv, err
@@ -157,7 +174,7 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				p.Models = append(p.Models, am)
 			}
 			inv.Placements = append(inv.Placements, p)
-			if !p.Blocked && !slices.Contains(inv.SignedInHarnesses, p.Harness) {
+			if p.SignedIn && !p.Blocked && !slices.Contains(inv.SignedInHarnesses, p.Harness) {
 				inv.SignedInHarnesses = append(inv.SignedInHarnesses, p.Harness)
 			}
 		}
@@ -172,5 +189,18 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 	for i := range inv.Placements {
 		inv.Placements[i].InventoryRevision = inv.Revision
 	}
-	return inv, nil
+	return s.withProfileRevisions(inv), nil
+}
+
+func (s *Service) withProfileRevisions(inv Inventory) Inventory {
+	for _, m := range s.list.HarnessModels {
+		if m.ProfileID != "" {
+			revision := fmt.Sprintf("%s:%d", m.ProfileID, m.ProfileRevision)
+			if !slices.Contains(inv.ProfileRevisions, revision) {
+				inv.ProfileRevisions = append(inv.ProfileRevisions, revision)
+			}
+		}
+	}
+	slices.Sort(inv.ProfileRevisions)
+	return inv
 }

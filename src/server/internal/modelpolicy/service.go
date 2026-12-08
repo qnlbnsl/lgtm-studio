@@ -70,10 +70,15 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 			if e != nil {
 				return nil, e
 			}
-			if record.ModelDefaults != nil {
+			if record.GetModelDefaults().GetInitialSignInSnapshotId() != "" {
 				return nil, changed
 			}
-			next.GroupSlots = proto.CloneOf(&v1.ModelDefaults{GroupSlots: current.SuggestedUpdates}).GroupSlots
+			for _, suggestion := range current.SuggestedUpdates {
+				exists := slices.ContainsFunc(next.GroupSlots, func(g *v1.ModelGroupSlot) bool { return slotID(slot(g)) == slotID(slot(suggestion)) })
+				if !exists {
+					next.GroupSlots = append(next.GroupSlots, proto.CloneOf(suggestion))
+				}
+			}
 			snapshot = current.Sources.InventoryRevision
 		}
 		if r.Msg.AcknowledgedListVersion != nil && (kind != "service" || *r.Msg.AcknowledgedListVersion != s.list.ListVersion) {
@@ -83,12 +88,20 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 		if e = tx.QueryRow(ctx, `SELECT transaction_timestamp()`).Scan(&now); e != nil {
 			return nil, e
 		}
-		scopes, inv, project, repository, e := s.load(ctx, tx, r.Msg.Scope)
+		if r.Msg.InitialFill {
+			for _, g := range next.GroupSlots {
+				if g.Ladder.GetOrigin() == v1.ModelOrigin_MODEL_ORIGIN_INITIAL_FILL && g.Ladder.GetRevision() == 0 {
+					g.Ladder.Revision = next.Revision + 1
+					g.Ladder.AuthorUserId = actor
+					g.Ladder.SavedAt = timestamppb.New(now)
+				}
+			}
+		}
+		_, inv, project, repository, e := s.load(ctx, tx, r.Msg.Scope)
 		if e != nil {
 			return nil, e
 		}
-		_ = scopes
-		req := md.Request{ServiceID: s.options.ServiceID, ProjectID: project, RepositoryID: repository, RunMode: "acp", Inventory: inv.Placements, InventoryRevision: inv.Revision}
+		req := md.Request{ServiceID: s.options.ServiceID, ProjectID: project, RepositoryID: repository, UseConfiguredRunModes: true, Inventory: inv.Placements, InventoryRevision: inv.Revision}
 		stamp := func(l *v1.ModelLadder) {
 			l.Revision = next.Revision + 1
 			l.Origin = v1.ModelOrigin_MODEL_ORIGIN_USER_EDIT
@@ -97,6 +110,12 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 			l.AuthorUserId = actor
 			l.SavedAt = timestamppb.New(now)
 			for _, r := range l.Rungs {
+				r.Selection.Vendor = ""
+				for _, m := range s.list.Models {
+					if m.Canonical == r.Selection.CanonicalModel {
+						r.Selection.Vendor = m.Vendor
+					}
+				}
 				r.Origin = v1.ModelOrigin_MODEL_ORIGIN_USER_EDIT
 			}
 		}

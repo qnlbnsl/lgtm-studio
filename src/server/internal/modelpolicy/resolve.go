@@ -27,6 +27,9 @@ type ResolveRequest struct {
 // ResolveInTx persists one immutable selection or refusal and its fallback attention history.
 // The caller can queue its command in this same transaction. This method never queues work.
 func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveRequest) (*v1.ModelResolution, error) {
+	if r.Request.UseConfiguredRunModes {
+		return nil, invalid
+	}
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -67,7 +70,6 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	}
 	if r.TaskID != "" {
 		var project string
-		classification := r.ClassificationRevision
 		err = tx.QueryRow(ctx, `SELECT project_id FROM tasks WHERE id=$1`, r.TaskID).Scan(&project)
 		if err != nil {
 			return nil, missing
@@ -76,10 +78,6 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 			return nil, invalid
 		}
 		r.Request.ProjectID = project
-		if r.ClassificationRevision != 0 && r.ClassificationRevision != classification {
-			return nil, changed
-		}
-		r.ClassificationRevision = classification
 	}
 	req, src, err := s.request(ctx, tx, r.Request)
 	if err != nil {
