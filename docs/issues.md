@@ -1953,6 +1953,39 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
+## 2101. The gate `review_closed` passes a sprint that never had a product review
+
+Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether a product review is required.
+The gate `review_closed` is refused only when a task is in review, a stuck statement waits, or the sprint's product review is neither clean nor accepted.
+The fact `ProductReviewOpen` is false for a sprint that has no product review series at all.
+A lead that never opens a product review therefore moves the sprint from 6 Review to 7 Hand over.
+What must hold: a sprint that delivers statements a person using the product can see has a product review that is clean or accepted before it leaves 6 Review.
+Where: the `Facts` type and the `GateReviewClosed` case of `Evaluate` in `src/server/internal/workflow/gates.go`, and `sprintFacts` in `src/server/internal/board/sprints.go`.
+The research note `docs/research/2026-12-08-100x-verification-lessons.md` gives the context.
+It does not block the move.
+
+## 2102. A task of kind "other" skips review and tests, and a tests task skips the test run
+
+Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether kind "other" may skip review.
+`goesToReview` sends only build and tests tasks to review, and `kindsOf` lets a builder, a test writer and a reviewer take a task of kind "other".
+Work that a lead files as kind "other" is therefore never reviewed and never needs a passing test run.
+The test-run check of a finish applies only to build tasks, so a tests task finishes without a run that shows its tests fail on their assertion.
+The build loop design requires that each new test fails on its assertion before any code exists.
+What must hold: every task that changes product code goes to review, and a tests task finishes only with a server run in which its new tests fail on their assertions.
+Where: `goesToReview` in `src/server/internal/board/reviews.go`; `kindsOf` and the run check in `FinishTask` in `src/server/internal/board/tasks.go`.
+It does not block the move.
+
+## 2103. The test gate of a build task accepts any passing run of its tree
+
+Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether the gate should name the suites.
+`passingTaskRun` looks for a passed run whose tree matches the task's tree.
+The query does not compare the run's scope or its suites.
+An agent that asks for a run of one chosen suite, or of the changed scope only, satisfies the gate with that run.
+Issue 1173 ties the finish to the tested head, and this issue is about what the run on that head covered.
+What must hold: the run that satisfies the gate covers the suites that the approved test definition marks as required for a build task.
+Where: `passingTaskRun` in `src/server/internal/board/tasks.go`, and the request checks in `src/server/internal/testruns/runs.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
