@@ -149,6 +149,10 @@ guidedTest('Folders scans the Studio folder with nothing selected, selects all o
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/Documents');
   await dialog.getByRole('button', { name: 'Add', ...exact }).click();
   await expect(dialog.getByRole('alert')).toHaveText('No .git folder in ~/Documents or the 3 levels below.');
+  // A folder of worktrees alone says so, and points at the repositories' own folders.
+  await dialog.getByLabel('Folder on Workstation', exact).fill('~/worktrees');
+  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('~/worktrees holds only 2 worktrees, second working trees of repositories. Add the folders of the repositories themselves.');
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/nowhere');
   await dialog.getByRole('button', { name: 'Add', ...exact }).click();
   await expect(dialog.getByRole('alert')).toHaveText('~/nowhere is not a folder on Workstation.');

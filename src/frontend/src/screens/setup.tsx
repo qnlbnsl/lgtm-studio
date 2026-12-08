@@ -239,7 +239,9 @@ export function usePicker({ s, scope, machine, workspace, active }: {
       const result = reply.folders[0];
       if (!result) return folderRejected;
       if (result.refusal !== FolderScanRefusal.UNSPECIFIED) return folderScanRefusal(result.refusal, path, machineName);
-      if (!result.repositories.length) return t('setup.folders.none_found', { path });
+      if (!result.repositories.length) return result.worktreesLeftOut
+        ? t('setup.folders.only_worktrees', { path, count: result.worktreesLeftOut })
+        : t('setup.folders.none_found', { path });
       setRoots((now) => [...now, { typed: path, loading: false, result }]);
       return '';
     } catch (error) {

@@ -3565,6 +3565,10 @@
   "setup.folders.in_studio": "Added",
   "setup.folders.no_match": "No repository matches “{text}”.",
   "setup.folders.none_found": "No .git folder in {path} or the 3 levels below.",
+  "setup.folders.only_worktrees": {
+    "one": "{path} holds only {count} worktree, a second working tree of a repository. Add the folder of the repository itself.",
+    "other": "{path} holds only {count} worktrees, second working trees of repositories. Add the folders of the repositories themselves."
+  },
   "setup.folders.pick_hint": "Studio looks for repositories in it and the 3 levels below.",
   "setup.folders.scan": "Add",
   "setup.folders.scanning": "Looking for repositories in {path}…",

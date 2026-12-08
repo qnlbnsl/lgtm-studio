@@ -50,12 +50,14 @@ const SCANS: Record<string, Record<string, SampleRepository>> = {
   },
 };
 // The linked Git worktrees in each folder, which a scan counts and leaves out.
-const WORKTREES: Record<string, number> = { projects: 2 };
+const WORKTREES: Record<string, number> = { projects: 2, worktrees: 2 };
 // The child folders of each folder the tree can open, relative to the home folder.
 const CHILDREN: Record<string, [string, boolean][]> = {
-  '': [['.cache', false], ['.config', false], ['Documents', false], ['archive', false], ['code', false], ['projects', false]],
+  '': [['.cache', false], ['.config', false], ['Documents', false], ['archive', false], ['code', false], ['projects', false], ['worktrees', false]],
   archive: [['analytics-dashboard', true], ['billing-service', true], ['docs-site', true], ['email-templates', true], ['feature-flags', true], ['infra-terraform', true], ['legacy-admin', true], ['load-tests', true], ['marketing-site', true], ['search-indexer', true], ['support-bot', true], ['warehouse-etl', true]],
   projects: [['atlas-web', true], ['checkout-api', true], ['lgtm-studio', true], ['notes', false]],
+  // A folder that holds only linked worktrees, which a scan leaves out.
+  worktrees: [['atlas-web-fix', true], ['atlas-web-review', true]],
   code: [['clients', false], ['design-system', true], ['mobile-app', true]],
   'code/clients': [['acme-portal', true]],
   Documents: [],
