@@ -1953,6 +1953,29 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
+## 2102. Every sandbox shares the same general home folder
+
+Found on 2026-12-08 in the client's sandbox launch. State: fixed on 2026-12-08 on branch `wt/fix-agent-homes`.
+Every sandbox using one client state folder mounted `sandbox/home` as its general home.
+On Linux, that folder appeared at the owner's home path, including for harnesses that set the `HOME` environment variable elsewhere.
+On macOS, the sandbox set the `HOME` environment variable to that shared folder.
+The sharing included all harnesses, agents, projects, sign-ins and permission levels in that state folder.
+Descriptions, account reads, sign-ins and probes also used that home.
+Two agents could read or overwrite each other's settings, caches and conversation files there.
+The harness folders in `harness-homes/<agent id>` were already separate for each agent.
+Codex and Cursor deliberately share credential session folders between agents using the same sign-in.
+What must hold: Each agent has its own general home across starts and client restarts.
+Its existing harness conversation files and credential links must remain usable.
+The fix selects a persistent sandbox home by a hash of the agent identifier.
+Work without an agent gets a home inside its start's temporary folder.
+The existing start cleanup removes those temporary homes.
+Stopping an agent keeps its persistent home, as the lifecycle already keeps its harness home for resume.
+The old shared home stays on disk and is never imported or mounted by new launches.
+`TestAgentSandboxHomesArePrivateAndSurviveRestart` fails without the fix because another agent can read the first agent's home file.
+`TestSandboxShellsHaveSeparateHomesAndCanResume` reproduces that leak in real sandbox shells.
+The tests also cover separate harness conversations, shared credential renewal, client restart, temporary home cleanup and rejected directory links.
+Where: `HomeFolder` in `src/client/internal/sandbox/sandbox.go`; `NewPlan` in `src/client/internal/sandbox/plan.go`; `SeatbeltCommand` in `src/client/internal/sandbox/seatbelt_darwin.go`; `startLaunch` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

@@ -34,7 +34,7 @@ func TestSeatbeltProfile(t *testing.T) {
 	}
 	profile := cmd.Args[2]
 	rest := cmd.Args[3:]
-	agentHome, tempFolder := HomeFolder(l.state), TempFolder(l.state, "start-1")
+	agentHome, tempFolder := HomeFolder(l.state, l.spec.AgentID), TempFolder(l.state, "start-1")
 	// Rules 42 and 43: HOME names the agent home and TMPDIR the start's folder.
 	want := []string{"/usr/bin/env", "HOME=" + agentHome, "TMPDIR=" + tempFolder, "TMP=" + tempFolder,
 		"TEMP=" + tempFolder, "/adapter", "--flag"}
@@ -245,7 +245,7 @@ func TestSeatbeltConfinesAShell(t *testing.T) {
 			t.Errorf("%s: works = %v wanted, output:\n%s", check.name, check.works, out)
 		}
 	}
-	for _, line := range []string{"home=" + HomeFolder(state), "tmpdir=" + TempFolder(state, "start-1")} {
+	for _, line := range []string{"home=" + plan.HomeFolder, "tmpdir=" + TempFolder(state, "start-1")} {
 		if !slices.Contains(lines, line) {
 			t.Errorf("output lacks %q:\n%s", line, out)
 		}
