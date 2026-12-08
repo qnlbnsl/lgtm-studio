@@ -41,7 +41,12 @@ const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:4180';
 const behind = { '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
 
 export default defineConfig({
-  plugins: [preact()],
+  // The store and the server's connection live in module state that a hot swap does not keep, so a swapped module
+  // can leave the page without its store. An edit reloads the whole page instead; the session cookie keeps it signed in.
+  plugins: [preact({ prefreshEnabled: false }), {
+    name: 'lgtm-full-reload',
+    handleHotUpdate({ server }) { server.ws.send({ type: 'full-reload' }); return []; },
+  }],
   publicDir: 'assets/public',
   server: {
     host: '0.0.0.0',
