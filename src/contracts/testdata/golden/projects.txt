@@ -157,7 +157,7 @@ message lgtm.v1.UntrackRepositoryResponse
 message lgtm.v1.SetUpRepositoryRequest
   1 repository_id string
   2 client_id string
-  3 harness string
+  3 harness string optional
   4 model_id string optional
   5 effort_id string optional
   6 permission_level lgtm.v1.PermissionLevel optional

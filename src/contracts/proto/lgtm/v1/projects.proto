@@ -245,9 +245,11 @@ service ProjectService {
 
   // SetUpRepository clones a tracked repository on a machine and starts its agent there. It
   // stores an operation and the command CloneRepository under the machine lock and returns at once.
-  // A repository with a folder on the machine, or with an agent, returns `already_exists`. A
-  // request without a parent folder, for a machine without a repository folder, returns
-  // `failed_precondition`. An invalid name or parent folder returns `invalid_argument`.
+  // A request without a harness clones the repository and starts no agent. A repository with a
+  // folder on the machine, or with an agent, returns `already_exists`. A request without a parent
+  // folder, for a machine without a repository folder, returns `failed_precondition`. An invalid
+  // name or parent folder, or a model, effort or permission level without a harness, returns
+  // `invalid_argument`.
   rpc SetUpRepository(SetUpRepositoryRequest) returns (SetUpRepositoryResponse);
 
   // ScanFolders looks for Git repositories in the folders that the person names on one machine,
@@ -775,14 +777,18 @@ message UntrackRepositoryRequest {
 // UntrackRepositoryResponse is the empty receipt of the removal.
 message UntrackRepositoryResponse {}
 
-// SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent.
+// SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent. The
+// owner decided on 2026-12-07 that a clone does not need an agent: a request without a harness
+// clones the repository and starts no agent, and the repository's agent starts later, when the
+// person chooses one with CreateProject of the kind repository.
 message SetUpRepositoryRequest {
   // The identifier of the repository.
   string repository_id = 1;
   // The Client.id of the machine that clones it.
   string client_id = 2;
-  // The harness of the repository's agent, up to 32 bytes.
-  string harness = 3;
+  // The harness of the repository's agent, from 1 through 32 bytes. Absent for a clone without an
+  // agent, and then model_id, effort_id and permission_level are absent too.
+  optional string harness = 3;
   // The model of the repository's agent. Absent for the adapter's default.
   optional string model_id = 4;
   // The effort of the repository's agent. Absent for the adapter's default.

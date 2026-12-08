@@ -148,6 +148,7 @@ The names below are the ones in the contract, and the list "Changes from the pro
 - `ProjectService.ListFolders` takes `client_id` and `path`.
   It answers the resolved path, a fixed refusal or the child folders, each with `name` and `is_repository`.
 - `SetUpRepositoryRequest` gains `optional string name` and `optional string parent_folder`.
+- `SetUpRepositoryRequest.harness` became `optional string harness`, as the owner decided on 2026-12-07. A request without a harness clones the repository and starts no agent, and it carries no model, effort or permission level either. The repository's agent starts later with `CreateProject` of the kind repository, when the person chooses an agent.
 
 ### The link, `lgtm.link.v1`
 
