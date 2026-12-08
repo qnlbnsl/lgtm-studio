@@ -90,7 +90,7 @@ export function preferredOn(list: readonly SignIn[], harness: string, clientId: 
 }
 /** How many sign-ins of a harness work on a machine. */
 export const workingOn = (list: readonly SignIn[], harness: string, clientId: string): number =>
-  list.filter((x) => x.harness === harness && stateOn(x, clientId) === SignInMachineState.WORKS).length;
+  list.filter((x) => x.enabled && x.harness === harness && stateOn(x, clientId) === SignInMachineState.WORKS).length;
 
 /** The time of the last check on a machine, or zero. */
 export const checkedAt = (entry: SignInMachine | undefined): number => (entry?.checkedAt ? timestampMs(entry.checkedAt) : 0);

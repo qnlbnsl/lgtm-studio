@@ -2148,6 +2148,40 @@ The fix keeps the first code and placement and appends distinct later codes, as 
 Both tests check distinct codes, repeated refusals and the primary placement.
 Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
 
+## 2118. I was signed in but it looked like it was not true
+
+Found on 2026-12-08 while starting a repository agent with Claude Code. State: fixed on 2026-12-08.
+The machine reported its own Claude Code login as signed in.
+Studio cannot use that login folder for an agent after issue 2099.
+Settings showed a successful sign-in, and the first run and lead picker treated that report as ready.
+The agent then failed because Studio had no sign-in for it.
+What must hold: a machine login that Studio cannot use remains visible without counting as a usable Studio sign-in.
+The fix distinguishes a machine login from a description that names a Studio sign-in.
+Settings offers terminal sign-in beside the machine.
+Its readiness count also accepts enabled Studio accounts that work on the machine.
+The first run, lead picker, and Git message model picker use the same distinction.
+The repository agent's failure notification now explains the required Studio sign-in.
+It opens the Claude Code section of Harnesses.
+The browser tests for a machine Claude login, enabled Studio sign-ins, the server's Agents step, and machine-only lead choices fail without the fix.
+`TestRepositoryAgentSignInNotificationPointsToStudio` fails without the notification fix.
+Where: `src/frontend/src/server/harness-signin.ts`, `src/frontend/src/harnesses.tsx`, `src/frontend/src/screens/agents-step.tsx`, `src/frontend/src/project-lead.tsx`, and `src/server/internal/notify/notifier.go`.
+
+## 2119. Login from the Terminal is disabled
+
+Found on 2026-12-08 in the Add account dialog for Claude Code. State: fixed on 2026-12-08.
+The Name field opened empty, so the terminal sign-in button and Add account button were disabled.
+The reason for the disabled buttons appeared only after the name contained text.
+The terminal sign-in therefore looked broken.
+What must hold: a new account starts with a sensible unique name, and every disabled sign-in action shows its reason beside the button.
+The fix suggests Personal, then Personal 2, and continues numbering past existing names within the harness.
+It preserves an edited name when the account watch updates.
+The server and sample dialogs show visible reasons and accessible descriptions for blocked actions.
+The reasons cover an empty or duplicate name, a missing token or key, an unavailable machine, loading, and a sign-in already in progress.
+The browser test for a unique new account name fails without the fix.
+The sample dialog test also fails without the default name and disabled-button explanation.
+The real Go server browser checks cover these controls at desktop and phone widths.
+Where: `AddSignIn` in `src/frontend/src/signins.tsx`, `AddSubscription` in `src/frontend/src/screens/service.tsx`, and `suggestSignInName` in `src/frontend/src/server/harness-signin.ts`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
