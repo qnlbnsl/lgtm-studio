@@ -30,6 +30,10 @@ The deprecated model-row call translates authenticated edits into this same stor
 Agent proposals cannot become persistent defaults through that compatibility call.
 Older service and harness settings calls preserve omitted migrated model fields.
 Those calls reject conflicting model preferences after migration.
+The unchanged first-run completion call can configure a Git-message writer when none exists.
+That call saves its choice into Small jobs with the completion flag and policy edit history.
+It preserves an omitted effort for the existing generator.
+Later competing settings writes remain refused.
 
 ## The inventory and approved metadata
 

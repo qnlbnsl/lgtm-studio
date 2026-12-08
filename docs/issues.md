@@ -2150,6 +2150,22 @@ The generator's availability check remains unchanged.
 Where: `gitCompatibility` in `src/server/internal/modelpolicy/store.go`; `src/server/internal/checkouts/legacy_effort_review_test.go`.
 It does not block the move.
 
+## 2116. Completing the unchanged first-run screen rejects its Git-message setting
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+A fresh server records the model-policy migration marker before its first-run screen is used.
+The existing website saves its Git-message choice together with the first-run completion flag.
+The migrated settings writer rejects that choice and rolls back both fields.
+What must hold: the unchanged first-run request saves its choice and completion together.
+The fix accepts that transition when the first run is incomplete and no Git-message writer is configured.
+It routes the choice into Small jobs in the same transaction as the completion flag and policy edit history.
+It preserves other model defaults and the omitted effort.
+Later conflicting writes remain refused.
+`TestReviewFreshFirstRunSettingsWrite` fails without the fix.
+It checks empty defaults, an existing lead default, request replay, policy history, and the later refusal.
+Where: `src/server/internal/settings/store.go`; `src/server/internal/settings/first_run_models.go`; `src/frontend/src/screens/auth.tsx`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
