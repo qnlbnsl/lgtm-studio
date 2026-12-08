@@ -540,6 +540,9 @@ func (l *List) WithProfile(p Profile) (*List, error) {
 	}
 	copy := *l
 	copy.Models = slices.Clone(l.Models)
+	for i := range copy.Models {
+		copy.Models[i].Aliases = slices.Clone(copy.Models[i].Aliases)
+	}
 	copy.HarnessModels = slices.Clone(l.HarnessModels)
 	for _, m := range p.Models {
 		found := false
@@ -552,6 +555,7 @@ func (l *List) WithProfile(p Profile) (*List, error) {
 			}
 		}
 		if !found {
+			m.Aliases = slices.Clone(m.Aliases)
 			copy.Models = append(copy.Models, m)
 		}
 	}
@@ -564,6 +568,13 @@ func (l *List) WithProfile(p Profile) (*List, error) {
 		h.ProfileID = p.ID
 		h.ProfileRevision = p.Revision
 		copy.HarnessModels = append(copy.HarnessModels, h)
+	}
+	// Freeze both retained and profile metadata at this approval revision.
+	for i := range copy.HarnessModels {
+		h := &copy.HarnessModels[i]
+		h.Tags = slices.Clone(h.Tags)
+		h.Efforts = slices.Clone(h.Efforts)
+		h.Tiers = slices.Clone(h.Tiers)
 	}
 	// Validate metadata independently: a profile may remove permissions and invalidate saved
 	// or shipped suggestions immediately, so those suggestions must not veto the new policy.

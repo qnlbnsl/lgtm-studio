@@ -2046,6 +2046,19 @@ It also checks that the conservative provisional marks survive in every contract
 Removing those marks makes that test fail.
 Where: `docs/specs/2026-12-08-models-step-design.md`, under “The initial choices from the evaluation”, and `src/server/internal/teams/selection/registry.json`.
 
+## 2108. An unapproved profile draft can change an approved model policy
+
+Found on 2026-12-08 during the Models stage 1 review. State: fixed on 2026-12-08.
+The approved profile policy retained the caller's capability, effort and tier slices.
+It also retained identity aliases and the nested metadata of models from the previous policy.
+Editing those inputs changed the approved policy without another approval or revision.
+A production builder could therefore select a custom model approved only for messages.
+What must hold: an approved policy owns its metadata and identity mappings at its recorded revision.
+The fix copies nested slices for both retained metadata and new profile metadata.
+`TestReviewUnapprovedProfileDraftCannotWidenApprovedCapabilities` fails without the fix because a draft capability edit permits production work.
+`TestApprovedProfileDetachesRetainedAndNewMetadata` also checks retained metadata and aliases.
+Where: `WithProfile` in `src/server/modeldefaults/validate.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

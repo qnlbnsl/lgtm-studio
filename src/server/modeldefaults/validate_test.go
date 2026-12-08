@@ -122,6 +122,85 @@ func TestApprovedUnfamiliarProfileAndRuntimeCannotGrantTags(t *testing.T) {
 	}
 }
 
+func TestReviewUnapprovedProfileDraftCannotWidenApprovedCapabilities(t *testing.T) {
+	l := shipped(t)
+	p := Profile{
+		ID: "approved-profile", Revision: 4, Approved: true, GovernsHarness: "new-harness",
+		Models: []Model{{Canonical: "tiny-new-model", Vendor: "new-provider"}},
+		HarnessModels: []HarnessModel{{
+			Harness: "new-harness", ModelID: "tiny", Canonical: "tiny-new-model",
+			Efforts: []string{"medium"}, Tiers: []string{"standard"},
+			Tags: []Capability{WritesMessages}, PolicyRevision: "profile-4",
+		}},
+	}
+	approved, err := l.WithProfile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rung := Rung{ID: "custom-builder", Harness: "new-harness", ModelID: "tiny", Canonical: "tiny-new-model", Effort: "medium", Tier: "standard"}
+	req := request(approved, Key{Builder, "backend", Low})
+	req.WritesProduction = true
+	req.Scopes = []Scope{workScope("project", req.Key, Ladder{Rungs: []Rung{rung}})}
+	req.Inventory = append(req.Inventory, Placement{
+		MachineID: "machine", SignInID: "local-account", CredentialRevision: 1,
+		Harness: "new-harness", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true,
+		Models: []AdvertisedModel{{ModelID: "tiny", Canonical: "tiny-new-model", Efforts: []string{"medium"}, Tiers: []string{"standard"}}},
+	})
+	// Editing the next draft must require a fresh approval before permissions change.
+	p.Approved = false
+	p.Revision++
+	p.HarnessModels[0].Tags[0] = WritesCode
+	result := resolve(t, approved, req)
+	if result.Selection == nil || result.Selection.Rung.Harness == "new-harness" || !hasReason(result, "missing_capability") {
+		t.Fatalf("unapproved draft widened the approved production permissions: %+v", result)
+	}
+	h, _ := approved.metadata(rung)
+	if h.ProfileRevision != 4 || !slices.Equal(h.Tags, []Capability{WritesMessages}) {
+		t.Fatalf("approved policy changed without a new revision: %+v", h)
+	}
+}
+
+func TestApprovedProfileDetachesRetainedAndNewMetadata(t *testing.T) {
+	l := shipped(t)
+	l.Models[0].Aliases = []string{"retained-alias"}
+	p := Profile{
+		ID: "approved-profile", Revision: 4, Approved: true, GovernsHarness: "new-harness",
+		Models: []Model{{Canonical: "tiny-new-model", Vendor: "new-provider", Aliases: []string{"new-alias"}}},
+		HarnessModels: []HarnessModel{{
+			Harness: "new-harness", ModelID: "tiny", Canonical: "tiny-new-model",
+			Efforts: []string{"medium"}, Tiers: []string{"standard"},
+			Tags: []Capability{WritesMessages}, PolicyRevision: "profile-4",
+		}},
+	}
+	approved, err := l.WithProfile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := json.Marshal(approved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, metadata := range [][]HarnessModel{l.HarnessModels, p.HarnessModels} {
+		for i := range metadata {
+			metadata[i].Tags[0] = WritesCode
+			metadata[i].Efforts[0] = "low"
+			metadata[i].Tiers[0] = "fast"
+		}
+	}
+	l.Models[0].Aliases[0] = "changed-retained-alias"
+	p.Models[0].Aliases[0] = "changed-new-alias"
+	after, err := json.Marshal(approved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Error("editing caller-owned metadata changed the approved policy")
+	}
+	if approved.canonical("retained-alias") != l.Models[0].Canonical || approved.canonical("new-alias") != "tiny-new-model" || approved.canonical("changed-retained-alias") != "" || approved.canonical("changed-new-alias") != "" {
+		t.Error("editing caller-owned aliases changed approved identity mappings")
+	}
+}
+
 func TestAliasSeparationAndEncodedEffort(t *testing.T) {
 	l := shipped(t)
 	// Explicit approved aliases preserve one canonical model across harnesses.
