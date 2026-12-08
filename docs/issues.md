@@ -2148,6 +2148,30 @@ The fix keeps the first code and placement and appends distinct later codes, as 
 Both tests check distinct codes, repeated refusals and the primary placement.
 Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
 
+## 2112. Choosing a folder requires knowing a path on the client machine
+
+Found on 2026-12-08 during the guided first run. State: fixed on 2026-12-08 on branch `wt/folder-picker`.
+The Folders tab required a typed path, so a person who mistyped it could not browse to the intended folder.
+The client reported a missing path as a file, and the website said that the path was not a folder.
+The owner decided on 2026-12-08 that a folder picker browses the machine that runs the client.
+Personal uses its one computer without a machine choice.
+A server installation lets the person choose an available machine that they may use, including their own computer.
+The picker must show breadcrumbs, an Up action, Git repository markers, and a hidden-folder toggle that starts off.
+The picker must report a cut list, a refusal, and a disconnected machine plainly.
+A typed path must remain available as a navigation shortcut.
+A missing path must say that nothing exists there, while a file must still say that it is not a folder.
+The fix reuses one picker in the Folders tab, the clone destination, and the add-repository dialogs.
+It lists only the opened folder through `ProjectService.ListFolders`, which already marks repositories and bounds the result at 1,000 children.
+Adding a scan root still requires the person to select its repositories.
+The picker fills the phone screen and keeps the shared dialog's keyboard focus behavior.
+The contract gains compatible missing-path values in `FolderRefusal` and `FolderScanRefusal`, because neither enum previously distinguished a missing path.
+`TestPickerDistinguishesMissingPathFromFile` and `folder-picker.spec.ts` fail without the fix.
+The browser cases cover the sample server, machine choice, navigation, refusal messages, a cut list, and a disconnect at desktop and phone widths.
+The Go browser cases are prepared in `real-server/folder-picker.spec.ts`.
+Their execution remains unverified because the shared worker rules forbid Docker, which the required browser wrapper starts.
+Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

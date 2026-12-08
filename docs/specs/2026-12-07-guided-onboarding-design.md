@@ -251,3 +251,36 @@ It must be made public before any other account can install it.
 The Studio folder is the single default place for clones, so nobody has to choose.
 A person who wants another place picks it, and the clone goes there.
 The client checks that the parent folder exists, can be written to, and does not already hold the name.
+
+## Browsing folders on a client, decided on 2026-12-08
+
+A folder picker browses the filesystem of the machine that runs the selected client.
+Personal uses its one computer without a machine choice.
+A server installation offers the machines that the person may use, including their own computer.
+A chosen machine stays selected when it disconnects, so the picker can explain the disconnect.
+An offline machine is visible but cannot be chosen for a new browse.
+
+The Folders tab's “Add folder” opens the picker at the machine's workspace or home folder.
+The picker uses `ProjectService.ListFolders` to list only the folder that the person opened.
+Its breadcrumbs and “Up” action navigate on that machine.
+Each child folder can be opened, and Git repositories have a visible marker from `ChildFolder.is_repository`.
+Hidden folders are off by default and have a toggle.
+A cut list explains the limit of 1,000 child folders and keeps the typed-path shortcut available.
+A typed path navigates after “Go” or Enter.
+“Add this folder” chooses the opened folder after its listing succeeds.
+An edited path disables that action until the path has been opened successfully.
+An unreadable folder, an unusable path, and a disconnected machine have plain explanations.
+A missing path says that nothing exists there.
+A file still says that it is not a folder.
+
+The Folders tab scans the chosen folder only after “Add this folder”.
+The scan selects no repositories, so the person still chooses each repository to add.
+The clone destination and the add-repository dialogs reuse the same picker.
+The Git link tab retains the editable clone name and its existing name-collision check.
+Its separate destination tree is replaced by the shared picker.
+On a phone, the picker becomes a full-screen sheet with the shared dialog's focus handling.
+
+The missing-path distinction adds `FOLDER_REFUSAL_NOT_FOUND` to the client link and `FOLDER_SCAN_REFUSAL_NOT_FOUND` to the website contract.
+Both additions use new enum numbers and preserve the existing values.
+The link stays at revision 4 under the existing amendment convention.
+Issue 2112 records the implementation and its tests.

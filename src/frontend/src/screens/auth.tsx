@@ -7,6 +7,7 @@ import * as act from '../actions';
 import { SUPPORTED, addable } from './harness-catalog';
 import { AgentsStep, ServerAgents, agentsWhere, installLine, serverAgents, type AgentRowView } from './agents-step';
 import { WaitingRepositoryFiles, agentFilesOffered } from '../agent-files';
+import { runsAgents } from '../server/tests';
 import { captureSession, changeServer } from '../server/sync';
 import { useSignIns } from '../signins';
 import { emptyHarnessesText } from '../auth-copy';
@@ -365,9 +366,10 @@ function ServerFirstRun({ s }: ScreenProps) {
   const move = (next: GuidedStep) => { setTried(false); to(next); };
 
   // The machine of the repository step.
-  const online = s.machines.filter((m) => m.status === 'online');
+  const allowedMachines = s.machines.filter(runsAgents);
   const [chosenMachine, setChosenMachine] = useState('');
-  const clientId = online.some((m) => m.id === chosenMachine) ? chosenMachine : defaultFolderMachine(s.machines);
+  const clientId = allowedMachines.some((m) => m.id === chosenMachine) ? chosenMachine : defaultFolderMachine(allowedMachines);
+  useEffect(() => { if (clientId !== chosenMachine) setChosenMachine(clientId); }, [clientId, chosenMachine]);
   const machine = s.machines.find((m) => m.id === clientId);
   // Match the server's default clone root when no parent folder is requested.
   const workspace = serviceSettings()?.settings.workspaceFolder || machine?.workspace || '~/projects';
@@ -453,10 +455,10 @@ function ServerFirstRun({ s }: ScreenProps) {
       <button type="button" class="btn primary" onClick={() => { setTried(true); if (connected.length) move('repositories'); }}>{t('auth.first_run.continue')}</button>
     </>;
   } else if (step === 'repositories') {
-    const machines = online.length > 1 && <div class="field gs-machine">
+    const machines = allowedMachines.length > 1 && <div class="field gs-machine">
       <label for="setup-machine">{t('auth.first_run.machine')}</label>
       <select id="setup-machine" class="select" value={clientId} onChange={(e) => setChosenMachine(e.currentTarget.value)}>
-        {online.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        {allowedMachines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}{m.status !== 'online' ? ' · Offline' : ''}</option>)}
       </select>
     </div>;
     body = <RepositoriesStep s={s} p={picker} machine={machine} workspace={workspace} machines={machines} />;

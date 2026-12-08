@@ -446,6 +446,8 @@ const (
 	FolderScanRefusal_FOLDER_SCAN_REFUSAL_NOT_READABLE FolderScanRefusal = 2
 	// The path or the result cannot be used or reported.
 	FolderScanRefusal_FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE FolderScanRefusal = 3
+	// Nothing exists at the path.
+	FolderScanRefusal_FOLDER_SCAN_REFUSAL_NOT_FOUND FolderScanRefusal = 4
 )
 
 // Enum value maps for FolderScanRefusal.
@@ -455,12 +457,14 @@ var (
 		1: "FOLDER_SCAN_REFUSAL_NOT_A_FOLDER",
 		2: "FOLDER_SCAN_REFUSAL_NOT_READABLE",
 		3: "FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE",
+		4: "FOLDER_SCAN_REFUSAL_NOT_FOUND",
 	}
 	FolderScanRefusal_value = map[string]int32{
 		"FOLDER_SCAN_REFUSAL_UNSPECIFIED":     0,
 		"FOLDER_SCAN_REFUSAL_NOT_A_FOLDER":    1,
 		"FOLDER_SCAN_REFUSAL_NOT_READABLE":    2,
 		"FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE": 3,
+		"FOLDER_SCAN_REFUSAL_NOT_FOUND":       4,
 	}
 )
 
@@ -5094,12 +5098,13 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x1eMERGE_REFUSAL_REASON_NOT_TAKEN\x10\v\x12(\n" +
 	"$MERGE_REFUSAL_REASON_MACHINE_REMOVED\x10\f\x12-\n" +
 	")MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY\x10\r\x12)\n" +
-	"%MERGE_REFUSAL_REASON_OTHER_REPOSITORY\x10\x0e*\xad\x01\n" +
+	"%MERGE_REFUSAL_REASON_OTHER_REPOSITORY\x10\x0e*\xd0\x01\n" +
 	"\x11FolderScanRefusal\x12#\n" +
 	"\x1fFOLDER_SCAN_REFUSAL_UNSPECIFIED\x10\x00\x12$\n" +
 	" FOLDER_SCAN_REFUSAL_NOT_A_FOLDER\x10\x01\x12$\n" +
 	" FOLDER_SCAN_REFUSAL_NOT_READABLE\x10\x02\x12'\n" +
-	"#FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE\x10\x03*\x91\x01\n" +
+	"#FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE\x10\x03\x12!\n" +
+	"\x1dFOLDER_SCAN_REFUSAL_NOT_FOUND\x10\x04*\x91\x01\n" +
 	"\x10LeadGrantSetting\x12\"\n" +
 	"\x1eLEAD_GRANT_SETTING_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aLEAD_GRANT_SETTING_ALLOWED\x10\x01\x12\x1d\n" +
