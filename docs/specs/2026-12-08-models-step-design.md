@@ -123,6 +123,7 @@ They are not additional decisions attributed to the owner.
 The following observations are by reading the named source at base commit `d8fa7d55`.
 They describe the starting implementation.
 The direct-message and Git-message transport observations were additionally checked by reading the review base at commit `2f0a6b75`.
+The board-wake transport observation was checked by reading the second-review base at commit `5f4d2fb9`.
 
 | Source | What it establishes |
 |---|---|
@@ -133,6 +134,7 @@ The direct-message and Git-message transport observations were additionally chec
 | [The tool contract](../../src/contracts/proto/lgtm/link/v1/tools.proto), in `StartWorkerRequest` and `StartProjectRequest`. | A lead can currently name a harness, model and effort directly. |
 | [Worker selection](../../src/server/internal/agents/workers.go), in `StartWorker` and `launchOn`. | Worker selection uses the registry and usage readings before it queues `StartAgent`. |
 | [Direct worker messages](../../src/server/internal/teams/tools.go), in the `MessageWorker` tool case, and [message delivery](../../src/server/internal/agents/worker_tools.go), in `MessageWorker`. | The standalone tool delivers text without a board assignment or a model resolution. |
+| [Board posts](../../src/server/internal/board/posts.go), in `writePost`, [wake wiring](../../src/server/internal/app/start.go), in `SetWake`, and [wake delivery](../../src/server/internal/agents/worker_tools.go), in `WakeAgent`, followed by [notice dispatch](../../src/server/internal/agents/sweep.go), in `deliverNotice`. | Posts can wake addressees and replies can wake their original author through queued notices and `deliverStored`, without calling `MessageWorker`. |
 | [Git-message generation](../../src/server/internal/checkouts/git.go), in `GenerateCommitMessage`, [the machine contract](../../src/contracts/proto/lgtm/link/v1/serve.proto), in `GenerateText`, and [the client generator](../../src/client/internal/runner/generate.go). | Git messages use `MachineCall.GenerateText` to open a separate harness session. Its reply currently carries only text. |
 | [Sign-in defaults](../../src/server/internal/agents/sign_ins.go), in `signInModel`. | A sign-in's default model can fill an omitted model today. |
 | [The registry](../../src/server/internal/teams/selection/registry.json). | The existing file uses aliases, efforts above high, and model identities that differ from the evaluation sheet. |
@@ -729,16 +731,36 @@ Record both the winning scope and the group or work key that supplied its ladder
 Persist the ordered fallback chain in the launch or assignment resolution.
 Each entry identifies the skipped scope, its group or work override, its revision and its bounded rejection reasons.
 Raise an attention item for each unusable saved ladder, including an empty service default.
+Coalesce open items by scope kind, scope identifier, exact work-override key or group classification slot, and that override's revision.
+Different tasks, projects inheriting the same repository override, and Git-message jobs share the item when this key matches.
+Do not include a launch identifier or the replacement choice in this coalescing key.
+Enforce one open item per key with a database uniqueness constraint and an atomic upsert.
 The item names the override and explains why it could not supply a runnable choice.
-It links to the affected task or Git-message job and its durable resolution.
-It names the replacement scope, rung, harness, model, effort, machine and sign-in when a replacement is selected.
-Create the item with the resolution and queued command in the same transaction.
+Append a per-launch history entry linking the affected task or Git-message job, durable resolution and immutable attempt.
+Each entry retains that launch's rejection reasons and replacement scope, rung, harness, model, effort, machine and sign-in when selected.
+Create or join the item and append its history entry with the resolution and queued command in the same transaction.
 Before launch confirmation, describe the replacement as selected or starting.
-After a verified launch, update the item to show what actually ran.
+After a verified launch, update that history entry to show what actually ran.
+The item summary names the latest affected launch and the count of affected launches.
+Its paginated durable history preserves earlier replacements rather than overwriting them with the latest choice.
 If all levels fail, state that nothing ran and retain all reasons.
 Persist those attention items with the durable refusal when there is no command to queue.
 Do not report a queued command or failed attempt as a successful fallback.
-Retries and request replays update the same logical fallback items rather than creating duplicates.
+Deduplicate history by resolution and attempt identifier within the item.
+Transport retries and request replays neither append history nor increase the affected-launch count.
+A new definitive-refusal attempt appends its own history under the same launch.
+A late confirmation updates its original entry rather than the latest entry for another launch.
+
+Mark an item recovered only when a fresh authoritative eligibility check finds a runnable rung in that exact saved override revision for every affected work key and assignment context represented by its open condition.
+This check evaluates the recorded eligibility constraints without reopening completed work.
+Record the recovery evidence and time without claiming a process ran.
+A successful fallback, an acknowledgement or a reconnect alone does not establish recovery.
+Replacing or removing the override closes the old revision's item as superseded or removed rather than recovered.
+An unusable replacement revision has its own coalescing key and item.
+If the same revision becomes unusable again after recovery, reopen the same item with a new occurrence and retain its earlier history.
+Acknowledgement never suppresses later occurrences or new affected launches.
+Serialize eligibility checks, recovery, reopening and scope edits on the coalescing key and scope revision.
+A stale recovery check cannot close an item after a newer failure has reopened it.
 An attention item does not block an eligible fallback or waive any capability, effort, tier, pairing or review rule.
 Apply the same fallback and reporting rules to new starts, governed task reuse and Git-message generation.
 The next assignment resolves from the highest level again using current eligibility.
@@ -844,7 +866,7 @@ Generate the Go and TypeScript bindings after the contract review.
 | `CreateProjectRequest.model_overrides`. | This optional initial project policy is accepted only from an authorised user and saved atomically before resolving the first lead. Lead-originated `StartProjectRequest` cannot write persistent defaults. |
 | `SettingsService.WatchModelDefaults`. | This new read-only remote procedure call streams the initial Guide and Defaults projection and later changes. |
 | `ResolvedModelDefaults`. | This carries list version, service, project and repository revisions, inventory and profile revisions, signed-in Guide columns, Guide cells, local overrides, inherited ladders, winning scope and group or work sources, suggested updates and launch previews with per-level and per-rung reason codes. |
-| `ModelScopeFallback`. | This records a skipped scope, override key, revision and rejection reasons, with the replacement resolution and attention-item reference. Ordered entries are carried by launch previews and `ModelResolution`. |
+| `ModelScopeFallback`. | This records a skipped scope, override key, revision and rejection reasons, with the replacement resolution and attention-item reference. The reference identifies the coalesced item's occurrence and per-launch history entry. Ordered entries are carried by launch previews and `ModelResolution`. |
 | `SettingsService.SetModelDefaults`. | This new atomic call names one target scope, its base revision, inherited-source revisions, list version, inventory and profile revisions, and a bounded batch of group-ladder, work-override or reset changes. |
 | `SetServiceSettings`. | This preserves `model_defaults` when an older client omits the new message. It refuses a conflicting simultaneous legacy Git-message write. |
 | `HarnessSettingsService.WatchModels`. | This becomes a compatibility projection of the same resolved defaults, including authorised project and repository overrides. |
@@ -854,6 +876,7 @@ Generate the Go and TypeScript bindings after the contract review.
 | `Agent.model_selection`. | This adds the requested row and the server's durable resolution record alongside the observed model and effort. It also exposes the blocking discrepancy state and its reason. |
 | `AgentService.GrantModelOverride` and `RevokeModelOverride`. | These authenticated calls create and revoke a scoped conversation grant. Issuance and consumption require the grant's user to have current authority to change the target task's or project's model policy. |
 | `MessageWorkerRequest`. | This requires an active assignment reference, its classification revision and its assignment-resolution identifier. Unscoped text cannot start new work. |
+| `PostRequest` and the board wake callback and notice payload. | These carry typed continuation bindings for each wake recipient, including an original author woken by a reply. A binding names the recipient's active assignment, classification revision, assignment resolution and active launch. A post's subject task alone grants no wake authority. |
 | `GenerateText` and `GenerateTextReply`. | These carry the shared launch policy and the observed selection for Git-message generation. This transport requires its own negotiated enforcement capability. |
 
 `WatchModelDefaults` takes the editing scope and an optional target machine.
@@ -923,6 +946,8 @@ Add a typed `ModelResolution` to the start, assignment and claim results.
 It includes the concrete key, project and repository identifiers, required capabilities, winning scope, inherited group or override source, service, project and repository revisions, ladder revision, chosen rung identifier and rank, selected harness, machine, sign-in reference and credential revision, run mode, model, effort, launch tier, canonical identity, origin, list version, settings and profile revisions, and earlier-rung rejection reasons.
 A failed resolution returns bounded per-rung reasons without inventing a selected model.
 Its optional grant reference explains a conversation override.
+For a continuation validation, retain the original assignment resolution and any consumed grant or scoped review exception as authority references.
+Record the current eligibility evidence separately without replacing the original start or consuming the grant again.
 Its ordered scope-fallback entries explain each unusable override and the selection that replaced it.
 For a board task, it also identifies the task, its classification revision and its paired assignment when applicable.
 Persist the same resolution with the agent start and its thread note in the command transaction.
@@ -977,11 +1002,14 @@ Persist a separate assignment resolution even when the resulting selection is un
 Keep the original launch resolution as history.
 
 Apply this check at each existing reuse path.
+New-assignment paths run fresh selection, while message and board-wake paths use the continuation validation defined below.
 
 | Path | Required check |
 |---|---|
 | `assignTask` in `src/server/internal/teams/tools.go`. | Resolve before `MessageWorker` can queue or deliver the new brief. `CheckAssignTask` and the board's `AssignTask` must enforce the same assignment resolution. |
 | The standalone `message_worker` tool in `src/server/internal/teams/tools.go` and `MessageWorker` in `src/server/internal/agents/worker_tools.go`. | Require the active assignment metadata and revalidate its resolution before queuing and dispatching text. Refuse new work through this tool. |
+| The `post` tool and `writePost` in `src/server/internal/board/posts.go`, wired by `SetWake` in `src/server/internal/app/start.go` to `WakeAgent` in `src/server/internal/agents/worker_tools.go`. | Validate every recipient's continuation binding before inserting a wake notice or delivering it immediately. Apply this to addressees and replies that wake their original author. |
+| Queued board wakes through `deliverNotice` in `src/server/internal/agents/sweep.go` into `deliverStored`. | Revalidate the stored recipient binding and current hard eligibility before dispatch, including after a reconnect or account reset. Never rebind a queued wake to a newer assignment. |
 | A named `ClaimTask` in `src/server/internal/board/tasks.go`. | Resolve before `hold` changes the holder or the claim result exposes the brief. |
 | Automatic `ClaimTask` in the same file. | Resolve each candidate before selecting it. Skip incompatible candidates without claiming or delivering them. Return an explicit refusal if no compatible ready task remains. |
 
@@ -1001,18 +1029,61 @@ Do not change the running model silently or treat the old launch as an allowed f
 An override scoped to the previous task never carries into the next assignment.
 A worker launched with that override cannot be reused for a different task, even if the fresh resolution selects the same model.
 Start a new worker with the next task's defaults or a new grant scoped to that task.
-A consumed grant remains usable only for replay of its original start.
+A consumed grant cannot authorise a new start or assignment.
+Only replay of its original start can return its original command.
+Continuation of its still-active assignment uses the authority already recorded on that assignment rather than consuming or replaying the grant.
+
+### Continuations retain the active assignment's authority
+
+Steering and clarification within an active assignment use continuation validation rather than new-assignment selection.
+Validate the recorded selection and any task-scoped same-vendor review exception from the original authorised resolution.
+An exact-choice grant retains its selected harness, model and effort even when current Defaults would choose another rung.
+A recorded review exception remains limited to its original reviewed subject and scope.
+Changes to ladder preferences alone do not replace that authority during the active assignment.
+Recheck current approved capabilities, effort and tier limits, inventory, quota, blocking status, credential binding, observed selection and paired-task constraints at enqueue and dispatch.
+Use the actual launch's machine, sign-in, credential revision and run mode for these checks.
+Another eligible account or machine cannot supply eligibility for this process.
+Reject a continuation if its assignment is completed, cancelled, blocked, reassigned or no longer belongs to that active launch.
+Verify its classification revision, work boundaries and paired or reviewed subject against the saved assignment.
+Persist fresh continuation-validation evidence referencing the original assignment resolution and authority.
+Do not resolve a granted continuation through Defaults as though it were a new task.
+Do not let retained authority bypass a removed capability, a model discrepancy or another hard eligibility failure.
+Expanded boundaries, a changed classification or a different reviewed subject require governed assignment resolution.
+The old grant or review exception supplies no authority for that change, another task, a replacement process or a new start.
+Such work uses current defaults or a new grant for its exact scope.
 
 The standalone `message_worker` path only steers a still-active assignment.
 Require its assignment reference, classification revision and assignment-resolution identifier even when the worker is idle.
 For an ad hoc assignment, persist the same classification and required-capability metadata as for a board task before any message can refer to it.
 Verify that the assignment belongs to this worker and revalidate it against the current policy and actual placement.
-Resolve it afresh before queuing text and persist the refreshed resolution with the message.
-Recheck that resolution at dispatch against the current policy, classification and actual placement.
+Run continuation validation before queuing text and persist its evidence with the message.
+Repeat that validation at dispatch against the current hard policy, classification and actual placement.
 Refuse missing, stale, completed, blocked or unrelated assignment references before writing or delivering a message.
 Starting another task or expanding an assignment's boundaries requires the governed assignment path instead.
 Free text claiming to be a continuation does not exempt a message from these checks.
 After a granted task finishes, its idle worker cannot begin another turn through a direct message under that task's resolution or consumed grant.
+
+### Board posts cannot turn wakes into new assignments
+
+A post remains board content rather than authority to launch or assign work.
+Validate a separate continuation binding for every recipient whose process the post would wake.
+For a worker, the binding names its governed board or ad hoc assignment.
+For a lead, it names its governed project or repository assignment.
+The server checks supplied bindings against stored assignments and active launches rather than trusting the post's text or subject `task_id`.
+When saving a post, retain its author's active assignment binding for any later reply wake.
+A reply that wakes its original author must validate that saved author binding even when the reply does not request another reply.
+Never infer new authority from the reply's author, its subject task or the original author's newer assignment.
+Missing or invalid authority refuses that recipient's wake without queuing a notice, message, turn or command.
+The post may remain visible with a recorded per-recipient wake refusal.
+Other recipients require their own valid bindings before they can be woken.
+
+Carry the validated binding and continuation evidence through `WakeAgent`, the waiting-notice record and every `deliverStored` dispatch or reset queue.
+Revalidate immediately before delivery can queue executable text or begin a turn.
+An assignment change while a wake waits makes that wake stale.
+Retire a stale wake with a durable refusal linked to its post instead of retrying it indefinitely or attaching it to a new assignment.
+Temporary transport unavailability may leave a valid wake waiting, but dispatch still requires current validation.
+Serialize continuation validation and delivery with assignment completion, classification updates, reassignment and discrepancy reports.
+A new brief posted to an idle worker after its granted task completes must use the governed new-assignment path and a new worker.
 
 Resolution, pair reservation, holder changes and brief delivery must commit together.
 Check the task's classification revision and the worker's discrepancy state within that transaction.
@@ -1365,6 +1436,12 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Verify each unusable saved ladder produces an attention item atomically with the resolution and command. Skip absent scopes without attention items and preserve all saved ladders.
 - Delay launch confirmation and verify attention items say selected or starting. Report the verified replacement and verify the same items then show what ran. Refuse all levels and verify they say nothing ran.
 - Replay a launch and retry after a definitive quota refusal. Verify immutable attempts retain the fallback chain and update the same attention items without duplicates. Reconcile an uncertain outcome before trying a lower level.
+- Launch 100 independent tasks against one unavailable project group slot. Repeat with 100 Git-message jobs against one unavailable Small jobs override. Verify each batch has one open item with 100 distinct launch histories and their own reasons, attempts and replacement outcomes.
+- Race independent launches against the same unavailable repository group slot from two inheriting projects. Verify the uniqueness constraint coalesces them into one item. Verify a different scope, override key, group slot or revision produces a separate item.
+- Replay those launches and deliver their confirmations out of order. Verify the launch count does not grow and each confirmation updates only its own attempt. Append a definitive-refusal retry under its original launch without losing the earlier replacement history.
+- Restore eligibility for only one of several affected contexts. Verify the item stays open. Verify a fresh check covering every affected context marks recovery with evidence but makes no claim that work ran.
+- Make the same override revision unavailable after recovery. Verify the same item reopens with a new occurrence and preserves its earlier history. Verify acknowledgement and successful fallback alone cannot close it.
+- Replace or remove the override and verify the old item closes as superseded or removed. Verify an unavailable replacement revision receives a distinct item. Race recovery with a new failure and a scope edit to prove stale evidence cannot close the current condition.
 - Exercise scope fallback through worker starts, project starts, repository-agent starts, governed task reuse and `MachineCall.GenerateText`. Verify each path records the same fallback and attention information without weakening its enforcement gate.
 - Derive repository context from the saved project and reject an unrelated project/repository pair.
 - Start a repository agent without a project, a new project's first lead and a Git-message job, and verify each uses its documented scope context.
@@ -1386,6 +1463,14 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Finish a task started with a scoped override, then attempt each reuse path for another task. Require a new worker even when the next task resolves to the same model. Reject reuse of the consumed grant.
 - Finish a granted task and send its idle worker an ad hoc brief through standalone `message_worker`. Refuse the message whether it omits assignment metadata, references the completed assignment or supplies the next task's metadata. Verify no message, turn or command is queued under the consumed grant.
 - Deliver a direct steering message for a valid active assignment after revalidation. Reject stale classification or resolution references, a blocked assignment and missing ad hoc classification metadata before delivery. Race a queued direct message with a task update and verify dispatch refuses the stale resolution.
+- Let Defaults select Sol and start a task with a valid exact-choice grant for Opus. Send steering and a clarification through `message_worker` while that assignment remains active. Verify both retain Opus and the recorded authority without consuming the grant again or creating another start.
+- Continue an active review with a recorded same-vendor exception after a Defaults edit. Verify the exception still applies to that exact subject. Refuse its use for a changed subject, expanded boundaries, another assignment or a new start.
+- Repeat granted continuation with a removed capability, exhausted sign-in, changed credential binding, invalid pair or observed-model discrepancy. Verify each fails current hard eligibility before enqueue and at dispatch. Verify another eligible sign-in cannot authorise the running process.
+- Finish a granted task and address a new `post` brief needing a reply to its idle worker. Refuse its wake with missing metadata, the completed binding or the next task's binding. Verify the visible post records the refusal and no notice, message, turn or command is queued under the consumed grant.
+- Queue a valid post wake, then complete, reassign or change the classification of its assignment before dispatch. Exercise immediate delivery, reconnect and account-reset queues through `deliverStored`. Verify the stale wake is retired with a durable refusal and cannot bind to the recipient's newer assignment.
+- Reply to an open post whose original author has completed or changed its assignment. Verify the automatic wake of that author is refused even when the reply has `needs_reply = false`. Repeat with a still-active granted author and verify clarification retains its recorded selection.
+- Address several agents in one post and verify each wake has its own validated continuation binding. Verify a valid recipient can receive the post while an invalid recipient has a recorded wake refusal. Reject a subject `task_id` used as substitute authority.
+- Race a valid board wake with assignment completion and a discrepancy report. Verify enqueue and dispatch serialize with those changes. Verify a still-active granted task can receive a clarification through this path without acquiring authority for a new task or process.
 - Change an assigned task's kind of work, area, complexity, required capabilities or paired subject before brief dispatch and before completion. Verify the old resolution cannot authorise either action without revalidation.
 - Race assignment and brief dispatch with a classification update or a discrepancy report. Verify no stale resolution delivers work and no refused reuse leaves partial writes.
 - Prove that sign-in defaults and harness-wide defaults cannot add an unlisted rung.
@@ -1438,6 +1523,7 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Exhaust a project override and show its fallback source and reason at desk and phone widths. Verify the saved override retains its Overridden label and the selected lower-level model is visible.
 - Repeat with empty and exhausted repository and service ladders. Verify the preview names each skipped override and the selected replacement without claiming it has run.
 - Launch through a lower level and open its attention item. Verify it names the override, the reason it could not run and the confirmed replacement. Reload and verify the same item and launch history remain visible.
+- Open a coalesced attention item after independent launches used different replacements. Verify the summary labels its latest launch and count. Page through the preserved per-launch outcomes, then verify recovery, reopening and superseded revisions remain distinguishable after reload.
 - Use Inherit at project scope and observe repository inheritance, then remove the repository override and observe service inheritance.
 - Show an unavailable project override as Overridden with a failure reason rather than an Inherits label.
 - Change scopes with an unsaved draft and verify no edit reaches a different project or repository.
