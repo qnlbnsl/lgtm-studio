@@ -101,6 +101,20 @@ Launch resolution checks project overrides, then repository overrides, then serv
 Within the chosen ladder, Studio still walks the rungs in order.
 This scope order supersedes the earlier recommendation that a service work override could precede a project group override.
 
+## The owner's decisions on 2026-12-08, third round
+
+The owner decided on 2026-12-08, in decision 9, that persistent model overrides resolve in this order: project, repository, service default, then shipped list.
+The scope takes precedence over specificity at a lower scope.
+A project's group override therefore takes precedence over a repository's override for one kind of work.
+
+The owner decided on 2026-12-08, in decision 10, that an empty or unavailable override ladder falls back to the next level.
+Studio tries the repository, service default and shipped list in that order after an unusable project override.
+Studio raises an attention item naming the unusable override and explaining why it could not be used.
+The attention item names what ran instead.
+The launch record preserves the fallback.
+This decision supersedes the earlier recommendation to fail without trying lower-scope ladders.
+The earlier dated decisions remain recorded above.
+
 The remaining choices in this document are design recommendations.
 They are not additional decisions attributed to the owner.
 
@@ -108,6 +122,7 @@ They are not additional decisions attributed to the owner.
 
 The following observations are by reading the named source at base commit `d8fa7d55`.
 They describe the starting implementation.
+The direct-message and Git-message transport observations were additionally checked by reading the review base at commit `2f0a6b75`.
 
 | Source | What it establishes |
 |---|---|
@@ -117,6 +132,8 @@ They describe the starting implementation.
 | [The agent contract](../../src/contracts/proto/lgtm/v1/agents.proto), in `AgentRole`, `HarnessChoice`, `HarnessDescription` and `HarnessModel`. | The server has six concrete agent roles and a model inventory for each machine and harness. |
 | [The tool contract](../../src/contracts/proto/lgtm/link/v1/tools.proto), in `StartWorkerRequest` and `StartProjectRequest`. | A lead can currently name a harness, model and effort directly. |
 | [Worker selection](../../src/server/internal/agents/workers.go), in `StartWorker` and `launchOn`. | Worker selection uses the registry and usage readings before it queues `StartAgent`. |
+| [Direct worker messages](../../src/server/internal/teams/tools.go), in the `MessageWorker` tool case, and [message delivery](../../src/server/internal/agents/worker_tools.go), in `MessageWorker`. | The standalone tool delivers text without a board assignment or a model resolution. |
+| [Git-message generation](../../src/server/internal/checkouts/git.go), in `GenerateCommitMessage`, [the machine contract](../../src/contracts/proto/lgtm/link/v1/serve.proto), in `GenerateText`, and [the client generator](../../src/client/internal/runner/generate.go). | Git messages use `MachineCall.GenerateText` to open a separate harness session. Its reply currently carries only text. |
 | [Sign-in defaults](../../src/server/internal/agents/sign_ins.go), in `signInModel`. | A sign-in's default model can fill an omitted model today. |
 | [The registry](../../src/server/internal/teams/selection/registry.json). | The existing file uses aliases, efforts above high, and model identities that differ from the evaluation sheet. |
 | [The model settings contract](../../src/contracts/proto/lgtm/v1/harness_settings.proto). | There are global and project model rows, including proposals made by leads. |
@@ -565,7 +582,8 @@ Keep eligible same-harness alternatives as later rungs when the evidence support
 Do not create a recommendation from an unevaluated inventory entry.
 A user can explicitly add an unevaluated model when its capability metadata and inventory establish eligibility.
 If there are no evaluated or owner-approved choices for a slot, prefill an empty ladder with a clear explanation.
-An empty ladder cannot launch that work.
+An empty ladder supplies no runnable choice at its level.
+Normal resolution then tries the next level and records the fallback as described below.
 
 For Leads, include Claude Code with Opus medium first when Claude Code is signed in and reports that choice.
 Place the best supported Codex lead candidate next when Codex is signed in and reports it.
@@ -584,8 +602,8 @@ A Git-message job uses the project and repository of the commit or pull request 
 A lead cannot supply another repository identifier to bypass the saved relationship.
 A new project start uses its repository's overrides until the project has its own saved overrides.
 If creation includes user-authenticated project overrides, save them and resolve the first lead in the same transaction.
-It selects a complete ladder through the inheritance rules in the next section.
-It then walks that ladder in its displayed order.
+It tries scope levels through the inheritance and fallback rules in the next section.
+At each level, it walks the applicable complete ladder in its displayed order.
 
 1. Check the rung's approved capability tags, canonical identity, effort and standard launch tier.
    Apply the paired-task and review constraints to that candidate.
@@ -598,26 +616,29 @@ It then walks that ladder in its displayed order.
    An incomplete inventory cannot prove availability of an omitted model.
 4. Choose the first rung that passes every check.
    Persist its rung identifier, full concrete selection, placement and reasons for skipping earlier rungs.
-5. If no rung qualifies, refuse the start with `no_eligible_rung` and a reason for each rung.
+5. If no rung qualifies at this level, record its rejection reasons and try the next level.
    Distinguish no sign-in, unavailable model, incomplete inventory, missing capability, exhausted quota, blocked account and pair or review constraints.
-   An empty ladder returns `no_configured_rungs`.
+   An empty ladder records `no_configured_rungs` for that level.
+   Refuse the start with `no_eligible_rung` only when no level supplies an eligible rung.
+   If every applicable ladder is empty or absent, return `no_configured_rungs`.
 
 No path falls back to an adapter's default, an unlisted model or an unlisted harness.
-A choice that is not in the effective ladder requires a user edit or a valid scoped grant.
+A normal choice must come from the ladder of the level that ultimately supplies an eligible rung.
+A choice outside every applicable ladder requires a user edit or a valid scoped grant.
 The launch record names the selected harness accurately.
 A Codex rung never appears as a Claude Code model in the Guide.
 
 A new rung must be positively advertised in at least one usable service inventory.
 A saved rung may remain when its model or harness later becomes unavailable.
 Keep it visible with its reason rather than deleting it or silently replacing its model.
-It may fall through only to a later rung of that same effective ladder.
+Try its later rungs before falling back to the next level.
 A description with `cut = true` does not prove that an omitted model was retired.
 Show "The agent returned an incomplete model list" and offer Refresh.
 
 Usage readings affect launch eligibility rather than the saved ordering or the Guide's evaluation.
 The preview says "Studio would use" because availability can change before launch.
 For example, it can say "Claude Code is not signed in. Studio would use Codex, Sol, at medium effort, rung 2."
-If every rung is unavailable, the preview explains that the start will fail until a listed condition changes.
+If every rung at every applicable level is unavailable, the preview explains that the start will fail until a listed condition changes.
 The preview must not promise that a process has started.
 
 Recheck inventory, project and repository relationships, every applicable settings revision, profile revision, quota and paired-task constraints in the start transaction.
@@ -625,6 +646,7 @@ Known quota or blocking failures before a launch command commits can advance to 
 If an adapter refuses after the command commits, preserve that failed attempt and its reason.
 Do not mutate or replay the same command with another model.
 After a definitive quota or blocking refusal confirms that no process started, Studio records that eligibility failure and automatically resolves a new launch attempt through the remaining ladder.
+After that ladder is exhausted, continue at the next level with an attention item for the unusable override.
 Each attempt has its own immutable command and resolution.
 Stop when one attempt starts or no rung qualifies.
 A scoped exact-choice grant fails instead of advancing through the default ladder.
@@ -662,20 +684,22 @@ The server records the actor, timestamp and source list version for every scope 
 Resolve a normal launch through the following scope order.
 
 1. Check the project's overrides when the launch belongs to a project.
-2. Otherwise, or when the project has no applicable override, check the repository's overrides.
-3. When neither scope has an applicable override, check service defaults.
-4. When no applicable service ladder is saved, use the shipped ladder projected through the signed-in inventory and owner preferences.
+2. When the project has no applicable override or its ladder has no eligible rung, check the repository's overrides.
+3. When neither earlier level supplies an eligible rung, check service defaults.
+4. When no earlier level supplies an eligible rung, use the shipped ladder projected through the signed-in inventory and owner preferences.
 
 At each scope, check an exact work-key override first.
 If it is absent, check the applicable group classification slot at that scope.
 If both are absent, continue to the next scope.
+If the applicable ladder is empty or exhausted, continue to the next scope with its rejection reasons.
+Do not substitute the same scope's group ladder for an unusable exact work override.
 A narrower scope wins before work-key specificity is considered at a lower scope.
 For example, a project Builders override takes precedence over a repository's exact builder-work override.
 It also takes precedence over a service work override.
 Those lower-scope records remain stored and unchanged.
 Changing a group never deletes or rewrites an explicit work override at that same scope.
 
-| Applicable saved ladders | Ladder selected for the launch |
+| Applicable saved ladders | First ladder tried at these levels |
 |---|---|
 | A project work override and a project group override. | Use the project work override. |
 | A project group override and a repository work override. | Use the project group override. |
@@ -686,13 +710,38 @@ Changing a group never deletes or rewrites an explicit work override at that sam
 
 A valid scoped user grant sits above this order for its one authorised start.
 It supplies an exact selection rather than a hidden alternative ladder.
+These one-start grants remain separate from the persistent ladder overrides governed by decisions 9 and 10.
 Every result remains subject to eligibility checks.
-Select one complete ladder before checking its rungs.
+Select one complete ladder at each level before checking its rungs.
 An empty ladder is an explicit override rather than an absent override.
-An empty or unavailable project ladder therefore fails without borrowing repository, service or shipped rungs.
-The same rule applies to an empty or unavailable repository or service ladder.
-Only later rungs of the chosen ladder may supply fallback.
+An empty or unavailable project ladder falls back to repository, service and shipped levels in order.
+An empty or unavailable repository ladder falls back to service and shipped levels in order.
+An empty or unavailable service ladder falls back to the projected shipped ladder.
+Exhaust every eligible placement and rung of the current level before trying the next level.
+Do not merge or reorder ladders across levels.
+Absence of an override is ordinary inheritance and does not itself raise an attention item.
+An unusable saved ladder remains stored and explicit.
+Fallback neither removes that ladder nor changes any saved preference.
 Record both the winning scope and the group or work key that supplied its ladder.
+
+### An attention item explains each unusable override
+
+Persist the ordered fallback chain in the launch or assignment resolution.
+Each entry identifies the skipped scope, its group or work override, its revision and its bounded rejection reasons.
+Raise an attention item for each unusable saved ladder, including an empty service default.
+The item names the override and explains why it could not supply a runnable choice.
+It links to the affected task or Git-message job and its durable resolution.
+It names the replacement scope, rung, harness, model, effort, machine and sign-in when a replacement is selected.
+Create the item with the resolution and queued command in the same transaction.
+Before launch confirmation, describe the replacement as selected or starting.
+After a verified launch, update the item to show what actually ran.
+If all levels fail, state that nothing ran and retain all reasons.
+Persist those attention items with the durable refusal when there is no command to queue.
+Do not report a queued command or failed attempt as a successful fallback.
+Retries and request replays update the same logical fallback items rather than creating duplicates.
+An attention item does not block an eligible fallback or waive any capability, effort, tier, pairing or review rule.
+Apply the same fallback and reporting rules to new starts, governed task reuse and Git-message generation.
+The next assignment resolves from the highest level again using current eligibility.
 
 The first run displays a complete prefill without requiring manual selections.
 "Keep defaults and continue" saves that initial fill atomically when it has not already been saved.
@@ -726,6 +775,7 @@ Accepted group changes preserve explicit work overrides at the edited scope.
 No list acceptance writes to another scope implicitly.
 A capability removal or newly invalid launch tier can make a saved rung ineligible immediately.
 Show the reason and walk the remaining saved rungs.
+If that level has no eligible rung, try the next level and raise the fallback attention item.
 A permission change must never leave an unsafe rung launchable merely because it was saved earlier.
 Running agents and saved sessions retain their requested and observed history.
 New starts and new task assignments use the current validation metadata.
@@ -735,7 +785,7 @@ Resume and explicit model changes retain their own recorded choices and must pas
 Git messages inherit Small jobs unless that work has an explicit override.
 The resolver chooses one writer from its ladder.
 It does not start one process for every Guide column.
-If no rung qualifies, automated message generation fails with the same clear reasons.
+If no rung at any applicable level qualifies, automated message generation fails with the same clear reasons.
 The existing manual commit and pull request message flow remains available.
 
 Migrate existing global model rows into explicit service work ladders once.
@@ -793,7 +843,8 @@ Generate the Go and TypeScript bindings after the contract review.
 | `ServiceSettings.model_defaults`. | This adds the saved defaults without renumbering any existing field. |
 | `CreateProjectRequest.model_overrides`. | This optional initial project policy is accepted only from an authorised user and saved atomically before resolving the first lead. Lead-originated `StartProjectRequest` cannot write persistent defaults. |
 | `SettingsService.WatchModelDefaults`. | This new read-only remote procedure call streams the initial Guide and Defaults projection and later changes. |
-| `ResolvedModelDefaults`. | This carries list version, service, project and repository revisions, inventory and profile revisions, signed-in Guide columns, Guide cells, local overrides, inherited ladders, winning scope and group or work sources, suggested updates and launch previews with per-rung reason codes. |
+| `ResolvedModelDefaults`. | This carries list version, service, project and repository revisions, inventory and profile revisions, signed-in Guide columns, Guide cells, local overrides, inherited ladders, winning scope and group or work sources, suggested updates and launch previews with per-level and per-rung reason codes. |
+| `ModelScopeFallback`. | This records a skipped scope, override key, revision and rejection reasons, with the replacement resolution and attention-item reference. Ordered entries are carried by launch previews and `ModelResolution`. |
 | `SettingsService.SetModelDefaults`. | This new atomic call names one target scope, its base revision, inherited-source revisions, list version, inventory and profile revisions, and a bounded batch of group-ladder, work-override or reset changes. |
 | `SetServiceSettings`. | This preserves `model_defaults` when an older client omits the new message. It refuses a conflicting simultaneous legacy Git-message write. |
 | `HarnessSettingsService.WatchModels`. | This becomes a compatibility projection of the same resolved defaults, including authorised project and repository overrides. |
@@ -801,7 +852,9 @@ Generate the Go and TypeScript bindings after the contract review.
 | `HarnessModel`. | This adds optional canonical identity, model provider, normalized effort and standard-tier availability metadata. Approved capability tags and their provenance are exposed separately through `HarnessModelPolicy`. |
 | Harness profile model metadata. | This supplies the same typed capability tags and identity mappings for profile-added harnesses. |
 | `Agent.model_selection`. | This adds the requested row and the server's durable resolution record alongside the observed model and effort. It also exposes the blocking discrepancy state and its reason. |
-| `AgentService.GrantModelOverride` and `RevokeModelOverride`. | These authenticated calls create and revoke a scoped conversation grant. |
+| `AgentService.GrantModelOverride` and `RevokeModelOverride`. | These authenticated calls create and revoke a scoped conversation grant. Issuance and consumption require the grant's user to have current authority to change the target task's or project's model policy. |
+| `MessageWorkerRequest`. | This requires an active assignment reference, its classification revision and its assignment-resolution identifier. Unscoped text cannot start new work. |
+| `GenerateText` and `GenerateTextReply`. | These carry the shared launch policy and the observed selection for Git-message generation. This transport requires its own negotiated enforcement capability. |
 
 `WatchModelDefaults` takes the editing scope and an optional target machine.
 For a project scope, the server derives the repository from the stored project.
@@ -867,9 +920,10 @@ They never become the authority for a lead's later unrelated override.
 The first goal screen passes no Git-message choice.
 
 Add a typed `ModelResolution` to the start, assignment and claim results.
-It includes the concrete key, project and repository identifiers, required capabilities, winning scope, inherited group or override source, service, project and repository revisions, ladder revision, chosen rung identifier and rank, selected harness, machine and sign-in reference, model, effort, canonical identity, origin, list version, settings and profile revisions, and earlier-rung rejection reasons.
+It includes the concrete key, project and repository identifiers, required capabilities, winning scope, inherited group or override source, service, project and repository revisions, ladder revision, chosen rung identifier and rank, selected harness, machine, sign-in reference and credential revision, run mode, model, effort, launch tier, canonical identity, origin, list version, settings and profile revisions, and earlier-rung rejection reasons.
 A failed resolution returns bounded per-rung reasons without inventing a selected model.
 Its optional grant reference explains a conversation override.
+Its ordered scope-fallback entries explain each unusable override and the selection that replaced it.
 For a board task, it also identifies the task, its classification revision and its paired assignment when applicable.
 Persist the same resolution with the agent start and its thread note in the command transaction.
 The returned result and the command must describe the same selection.
@@ -882,6 +936,35 @@ The client reports the observed model and effort separately from the requested v
 A mismatch enters the blocking discrepancy state described below rather than rewriting the requested record.
 The Protocol Buffers review must check command byte budgets and client capability negotiation.
 An older client without launch-policy enforcement cannot receive a new policy-governed start.
+
+### Git-message generation enforces the same launch policy
+
+Keep `MachineCall.GenerateText` as the transport for the short-lived Git-message session.
+Resolve the Git-message job through the same server policy before issuing that call.
+Persist its project, repository, resolution and immutable attempt alongside the machine call.
+The call carries the shared bounded launch-policy record used by `StartAgent`.
+Its concrete harness, model, normalized effort, standard tier and exact sign-in binding with its credential revision are mandatory for policy-governed generation.
+An omitted sign-in must not silently select the preferred account.
+A machine-local sign-in uses an explicit machine-scoped identity when there is no server sign-in identifier.
+The approved policy must require `writes_messages` for this job.
+
+Negotiate a versioned capability for launch-policy enforcement on `GenerateText` separately from support for `StartAgent`.
+The server must not send governed generation to a client that has not advertised this capability.
+An older client that merely supports text generation is ineligible.
+The client rejects a governed call with a missing or unsupported policy before opening a harness session.
+The runner applies the same policy validator and adapter enforcement as an agent launch before sending the prompt.
+Reject missing capabilities, unverified identity, unsupported effort, effort above high and nonstandard tiers at this boundary.
+Do not substitute an adapter default or another sign-in.
+The temporary session retains its existing read-only permission level.
+
+Extend `GenerateTextReply` with the resolution identifier and separately observed canonical model, normalized effort and launch tier.
+It also reports the machine and sign-in binding actually used.
+Keep requested values in the durable attempt rather than overwriting them with the reply.
+An unknown or mismatching observed selection blocks use of the generated text.
+The server records the discrepancy and refuses the automated message rather than returning that text for a commit or pull request.
+Apply the same immutable-attempt, definitive-refusal and uncertain-outcome rules as other launches.
+An old text-only reply cannot satisfy a governed call.
+The contract review includes this request, reply and capability in compatibility and byte-budget checks.
 
 ## Every task assignment resolves its model again
 
@@ -898,10 +981,17 @@ Apply this check at each existing reuse path.
 | Path | Required check |
 |---|---|
 | `assignTask` in `src/server/internal/teams/tools.go`. | Resolve before `MessageWorker` can queue or deliver the new brief. `CheckAssignTask` and the board's `AssignTask` must enforce the same assignment resolution. |
+| The standalone `message_worker` tool in `src/server/internal/teams/tools.go` and `MessageWorker` in `src/server/internal/agents/worker_tools.go`. | Require the active assignment metadata and revalidate its resolution before queuing and dispatching text. Refuse new work through this tool. |
 | A named `ClaimTask` in `src/server/internal/board/tasks.go`. | Resolve before `hold` changes the holder or the claim result exposes the brief. |
 | Automatic `ClaimTask` in the same file. | Resolve each candidate before selecting it. Skip incompatible candidates without claiming or delivering them. Return an explicit refusal if no compatible ready task remains. |
 
-Reuse requires the worker's active launch to match the fresh resolution's harness, canonical model, normalized effort and launch tier.
+Reuse requires the worker's active launch to match the fresh resolution's machine, harness, sign-in reference and credential revision, run mode, canonical model, normalized effort and launch tier.
+Recheck inventory, quota and blocking status for the running worker's actual machine and sign-in.
+A fresh resolution selecting another account or machine cannot authorise reuse of the existing process.
+An exhausted sign-in A therefore cannot borrow the eligibility of sign-in B with the same model and effort.
+An absent server sign-in identifier is not a wildcard for local accounts.
+Use the recorded machine-local sign-in identity in that case.
+If the actual credential binding cannot be established, refuse reuse.
 Its observed settings must also agree when reported.
 Unknown reported identities cannot establish compatibility.
 A worker in the blocking discrepancy state cannot receive or claim another task.
@@ -912,6 +1002,17 @@ An override scoped to the previous task never carries into the next assignment.
 A worker launched with that override cannot be reused for a different task, even if the fresh resolution selects the same model.
 Start a new worker with the next task's defaults or a new grant scoped to that task.
 A consumed grant remains usable only for replay of its original start.
+
+The standalone `message_worker` path only steers a still-active assignment.
+Require its assignment reference, classification revision and assignment-resolution identifier even when the worker is idle.
+For an ad hoc assignment, persist the same classification and required-capability metadata as for a board task before any message can refer to it.
+Verify that the assignment belongs to this worker and revalidate it against the current policy and actual placement.
+Resolve it afresh before queuing text and persist the refreshed resolution with the message.
+Recheck that resolution at dispatch against the current policy, classification and actual placement.
+Refuse missing, stale, completed, blocked or unrelated assignment references before writing or delivering a message.
+Starting another task or expanding an assignment's boundaries requires the governed assignment path instead.
+Free text claiming to be a continuation does not exempt a message from these checks.
+After a granted task finishes, its idle worker cannot begin another turn through a direct message under that task's resolution or consumed grant.
 
 Resolution, pair reservation, holder changes and brief delivery must commit together.
 Check the task's classification revision and the worker's discrepancy state within that transaction.
@@ -964,9 +1065,17 @@ Do not treat an arbitrary user-message identifier or a quote supplied by a lead 
 
 Add `GrantModelOverride` to the website's `AgentService`.
 Only an authenticated user session can call it.
+Authentication and visibility alone do not authorise a grant.
+For a task grant, require permission to change that task's model policy within its stored project.
+Where task authority is inherited, require the corresponding project's model-policy write permission.
+For a project-start grant, require permission to change the target project's model policy.
+For a project that does not exist yet, require project-creation authority in the target repository and authority to set the new project's initial model policy.
+Apply the same scoped permission check to an exact model choice and a same-vendor review exception.
+Refuse read-only users with `permission_denied`, including direct calls to the grant endpoint.
 The call names an actual user thread item or an authenticated action on the task's model card.
 It also names the exact selection and a bounded scope.
 The grant records which of those two surfaces supplied the user authority.
+Record the authenticated granting user and the target policy scope on the grant.
 The scope names one task or one project start.
 For a project that does not exist yet, the scope names its repository and the saved creation intent.
 The server issues the grant identifier and records the authorisation as a structured thread item.
@@ -986,10 +1095,17 @@ Disable that tool as a path for autonomous model changes.
 An existing unapproved proposal stays inactive until a user makes a recorded selection.
 
 At start, verify the grant's user origin, project, caller visibility, task scope and exact choice.
+Recheck the granting user's current model-policy write permission for that stored scope in the consumption transaction.
+Revoked membership or a downgrade to read-only makes an unused grant unusable.
+A lead consuming a user-issued grant cannot supply its own visibility as a substitute for the user's write authority.
 Reject a missing, fabricated, expired, revoked or unrelated grant.
 Validate the model's availability and the hard rules again.
 Consume a one-start grant atomically with its start command.
+Serialize grant issuance and consumption checks with permission changes so that a committed revocation cannot be bypassed by either write.
+A permission refusal leaves the grant unconsumed and queues no command, note or resolution.
 A replay returns the same command and does not consume another grant.
+Replay must still pass current access checks before returning the saved result.
+It neither creates new work nor reauthorises a new start after a permission change.
 If the granted choice cannot run, report that failure instead of substituting another choice.
 
 The parent thread shows a structured note such as "Using Opus 5.5 at high effort for this task, as you requested", with a link to the user message or task model card that holds the grant.
@@ -1041,6 +1157,8 @@ Show its evaluation, owner-preference or user-edit origin.
 Show provisional marks on the applicable rung.
 The preview underneath says "Studio would use" and names the first eligible rung and machine.
 A fallback names every earlier rung's reason without changing the order.
+A fallback across levels also names each skipped override and the replacement scope.
+Link to the attention item after a real launch instead of treating the preview as proof that work ran.
 A failed preview states that Studio cannot start this work and offers the relevant remedy.
 
 The group editor offers Add rung, Remove, Move up, Move down, model and effort controls.
@@ -1089,6 +1207,7 @@ Move up and Move down remain available without dragging.
 The group-change preview shows preserved same-scope work overrides before Save.
 Project and repository pages keep the scope name, inheritance source and Inherit action visible above the ladder.
 A repository preview of a project names the project override even when its own repository ladder differs.
+An unavailable override shows the lower-level fallback and its reason with wrapping text.
 Lead work-area details remain progressively expandable.
 Phone layout never changes a stored order or hides a fallback rung.
 
@@ -1112,8 +1231,9 @@ There is no page-wide horizontal overflow.
 | No evaluation exists. | Guide says "Not evaluated". Defaults has no guessed rung. An eligible user choice can be added without changing Guide. |
 | An earlier rung is unavailable. | Defaults names the first eligible later rung and the reason each earlier rung was skipped. Guide retains its evaluated winner. |
 | An agent disconnects during editing. | Preserve its draft rungs and say "This agent disconnected. Your saved choices will remain." Disable new unverified choices. |
-| Every rung is unavailable. | Explain that the start will fail and list the fixed reasons. Allow repository setup to continue. |
-| The ladder is empty. | Explain that this work has no configured model. Offer Add rung when an eligible inventory exists. |
+| An override is empty or unavailable. | Keep the override visible and name its reason. Preview the next eligible level and explain that a real fallback raises an attention item. |
+| Every level is unavailable. | Explain that the start will fail and list the reasons at each level. Allow repository setup to continue. |
+| The ladder is empty. | Explain that this level has no configured model and show the next-level preview. Offer Add rung when an eligible inventory exists. |
 | The settings save fails. | Show "Your model choices were not saved. Try again." Keep the draft and stay on Models. |
 | Another page changes the settings. | Show "Model settings changed elsewhere. Review the latest choices." Show group and override conflicts before resubmitting. |
 | The session expires. | Preserve the draft only within the same server and user session context. Require sign-in before a write. |
@@ -1139,12 +1259,14 @@ A local group slot says "Overridden for this project" or "Overridden for this re
 A work row using that slot says "Inherits from this project's Leads", or the corresponding scope and group.
 A local work override says "Overridden for this project" or "Overridden for this repository" and names the work key.
 An unavailable overridden ladder retains its Overridden label and failure reason.
-It never appears to inherit merely because all of its rungs are unavailable.
+Add "Using fallback from repository", service or shipped, with the actual source and replacement selection.
+Keep its fallback status distinct from ordinary inheritance because the saved override remains explicit.
 
 "Override group" and "Override this work" start an editable copy of the currently inherited ladder.
 "Inherit" removes only the local override after showing the effective replacement.
 A read-only user sees the same source labels and launch preview without write controls.
-Saving a repository override shows that a project with its own applicable override will continue using the project ladder.
+Saving a repository override shows that a project with its own eligible override will continue using the project ladder.
+A project with an unusable override can fall back to that repository ladder with an attention item.
 A "Preview in project" selector can display that project's winning ladder and the masked repository choice.
 It does not change either scope.
 A scope change with unsaved edits requires saving or discarding that draft.
@@ -1207,7 +1329,7 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Choose the first eligible rung across same-harness and cross-harness candidates without changing order.
 - Exhaust eligible placements of an earlier rung before moving to the next rung.
 - Cover no sign-in, missing model, incomplete inventory, exhausted quota, blocked account and no eligible machine as distinct earlier-rung reasons.
-- Fail an empty ladder and an exhausted ladder clearly without adapter-default fallback.
+- Fall through empty or exhausted ladders in scope order without adapter-default fallback. Fail clearly only when no level supplies an eligible rung.
 - Keep Guide winners unchanged when Defaults falls to another harness or a user adds an unevaluated rung.
 - Cover conditional test-writer rungs, deterministic pair selection, a same-model conflict and a later builder-model change.
 - Cover the non-author review rule, a scoped exception, whole-flow effort and a missing additional reviewer.
@@ -1217,8 +1339,12 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Place a repository work override inside a project with its own group or work override and verify the project ladder wins.
 - Verify a repository group override masks a service work override without altering the stored service record.
 - Remove the project override and observe the repository ladder, then remove the repository override and observe service defaults, then remove the service ladder and observe the projected shipped seed.
-- Exhaust every rung of an explicit project or repository ladder and fail without borrowing a lower-scope rung.
-- Treat an explicit empty scope ladder as a failure rather than an absent override.
+- Exhaust every placement and rung of an explicit project ladder before trying the repository ladder. Then try service defaults and the projected shipped ladder only when the preceding level cannot supply an eligible rung.
+- Exercise an empty project, repository and service ladder separately. Verify fallback reaches the next eligible level without removing or rewriting the empty override.
+- Keep an unusable exact work override and an eligible group ladder at the same scope. Verify fallback tries the next level instead of that same-scope group ladder.
+- Keep an eligible project group override above a repository work override and verify the project wins. Make the project ladder unavailable and verify the repository work override supplies the fallback.
+- Reject lower-level rungs that violate capability, effort, tier, paired-model or review constraints. Fail with all level and rung reasons when no valid candidate remains.
+- Resolve a later assignment after the higher-level override becomes available again. Verify it starts at the highest level instead of pinning the earlier fallback.
 - Remove a work override and resume group inheritance without merging rungs from the old override.
 - Preserve saved ladders across a shipped update and apply accepted group changes only to inheriting work.
 - Remove a capability in an update and verify an affected saved rung immediately becomes ineligible.
@@ -1233,6 +1359,13 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Reject persistent scope writes from leads, client credentials and users without settings authority.
 - Change a repository ladder and verify inherited project watches update while an overriding project's stored ladder remains unchanged.
 - Race a start with a project or repository override update and verify its durable resolution uses one consistent set of revisions.
+- Race a fallback launch with an edit to a skipped override and an edit to the replacement scope. Verify its resolution and attention items use one consistent set of scope revisions.
+- Exhaust project and repository overrides, then start from service defaults. Verify the durable resolution records both skipped override keys, their revisions and reasons, and the actual replacement selection.
+- Fall back from an empty or exhausted service default to the shipped list. Verify a durable attention item names the service choice, its failure reason and what ran instead.
+- Verify each unusable saved ladder produces an attention item atomically with the resolution and command. Skip absent scopes without attention items and preserve all saved ladders.
+- Delay launch confirmation and verify attention items say selected or starting. Report the verified replacement and verify the same items then show what ran. Refuse all levels and verify they say nothing ran.
+- Replay a launch and retry after a definitive quota refusal. Verify immutable attempts retain the fallback chain and update the same attention items without duplicates. Reconcile an uncertain outcome before trying a lower level.
+- Exercise scope fallback through worker starts, project starts, repository-agent starts, governed task reuse and `MachineCall.GenerateText`. Verify each path records the same fallback and attention information without weakening its enforcement gate.
 - Derive repository context from the saved project and reject an unrelated project/repository pair.
 - Start a repository agent without a project, a new project's first lead and a Git-message job, and verify each uses its documented scope context.
 - Migrate approved project choices exactly once and leave repository overrides absent.
@@ -1241,17 +1374,30 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Verify invalid legacy efforts remain visible but cannot launch.
 - Verify an older settings write cannot clear the new defaults.
 - Exercise worker, project, repository-agent and Git-message resolution through the same policy.
+- Send Git-message generation through `MachineCall.GenerateText` with the resolved scope, explicit model and effort, exact sign-in binding, `writes_messages` requirement and shared launch policy. Verify the temporary session enforces that policy before prompting.
+- Refuse Git-message generation on a client advertising only legacy `GenerateText` support or only `StartAgent` policy enforcement. Verify no generation call is sent and no session starts.
+- Reject a governed `GenerateText` call with a missing policy, missing capability tags, unsupported effort, effort above high or a fast-only adapter before the prompt runs. Verify an omitted sign-in never falls back to the preferred account.
+- Return mismatching or unknown observed model, effort, tier or sign-in data, and return a legacy text-only reply. Verify each result preserves the requested attempt, records the refusal and withholds the generated text from commit and pull request flows.
+- Verify a matching observed selection permits the generated text. Exercise definitive generation refusals and uncertain outcomes without mutating or duplicating the original attempt.
 - Exercise lead assignment, named claims and automatic claims with a low-complexity worker offered a high-complexity task in another work area. Verify incompatible reuse is refused before a holder, reservation or brief is written.
 - Verify compatible reuse records a fresh task resolution against current defaults and inventory. Verify automatic claiming skips an incompatible older task and takes a compatible ready task.
+- Keep a worker running on exhausted sign-in A while sign-in B offers the same harness, model, effort and tier. Verify a fresh resolution selecting B refuses reuse of A and requires a new worker bound to B.
+- Resolve the same selection on another machine and refuse reuse of the original machine's worker. Repeat with a changed credential revision and an unknown local sign-in identity. Verify no holder, reservation or brief is written.
 - Finish a task started with a scoped override, then attempt each reuse path for another task. Require a new worker even when the next task resolves to the same model. Reject reuse of the consumed grant.
+- Finish a granted task and send its idle worker an ad hoc brief through standalone `message_worker`. Refuse the message whether it omits assignment metadata, references the completed assignment or supplies the next task's metadata. Verify no message, turn or command is queued under the consumed grant.
+- Deliver a direct steering message for a valid active assignment after revalidation. Reject stale classification or resolution references, a blocked assignment and missing ad hoc classification metadata before delivery. Race a queued direct message with a task update and verify dispatch refuses the stale resolution.
 - Change an assigned task's kind of work, area, complexity, required capabilities or paired subject before brief dispatch and before completion. Verify the old resolution cannot authorise either action without revalidation.
 - Race assignment and brief dispatch with a classification update or a discrepancy report. Verify no stale resolution delivers work and no refused reuse leaves partial writes.
 - Prove that sign-in defaults and harness-wide defaults cannot add an unlisted rung.
 - Prove that a lead's legacy model fields and `propose_models` cannot bypass user authority.
 - Reject a forged grant, an unrelated user message, a grant from another project and a consumed grant for another start.
 - Create grants through a user-message control and through the task model card. Verify both record authenticated user authority and the exact task scope.
+- Call `GrantModelOverride` directly as a read-only user for a visible task and project start. Refuse exact-choice and same-vendor review grants with `permission_denied` and create no grant or thread note. Repeat through both website controls.
+- Allow a user with model-policy write permission for the exact target to issue and consume a grant. Refuse an unrelated scope and a new-project grant without repository creation and initial-policy authority.
+- Issue a valid grant, then revoke the granting user's membership or model-policy write permission before consumption. Refuse consumption without a command, note or resolution and leave the grant unconsumed. Race the permission change with issuance and consumption to verify both checks serialize.
 - Verify the grant, thread note, model resolution and queued command commit together.
 - Replay a granted start after settings change and return the original command.
+- Replay a granted start after a permission downgrade and verify current access checks govern disclosure of the saved result. Verify the replay cannot queue new work or authorise a second start.
 - Simulate different inventories for two machines and two sign-ins of the same harness.
 - Cover disconnected accounts, usage exhaustion, blocked sign-ins, unknown providers and a fast-only Cursor adapter.
 - Refuse all rungs with bounded reasons when no placement qualifies. Verify no process command is queued.
@@ -1289,6 +1435,9 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Add a repository override and verify an inheriting project names it as its source.
 - Add a project override over that repository override and verify the project preview and actual resolution select the project ladder.
 - Preview that project from repository settings and verify the masked repository ladder remains saved.
+- Exhaust a project override and show its fallback source and reason at desk and phone widths. Verify the saved override retains its Overridden label and the selected lower-level model is visible.
+- Repeat with empty and exhausted repository and service ladders. Verify the preview names each skipped override and the selected replacement without claiming it has run.
+- Launch through a lower level and open its attention item. Verify it names the override, the reason it could not run and the confirmed replacement. Reload and verify the same item and launch history remain visible.
 - Use Inherit at project scope and observe repository inheritance, then remove the repository override and observe service inheritance.
 - Show an unavailable project override as Overridden with a failure reason rather than an Inherits label.
 - Change scopes with an unsaved draft and verify no edit reaches a different project or repository.
@@ -1319,6 +1468,10 @@ Capability metadata records the conservative Haiku permissions from the evidence
 Validation applies those tags uniformly to every model and harness.
 The same-day additions settle page placement and persistent project and repository overrides.
 Scope precedence is project, repository, service, then shipped.
+The third round records that scope precedence as decision 9.
+Decision 10 replaces the earlier fail-on-unavailable recommendation with fallback to the next level.
+Each unusable saved ladder raises an attention item that names its reason and what ran instead.
+The launch record retains the fallback chain.
 No owner question remains open in this revision.
 The group-slot representation and conservative update acceptance remain implementation recommendations rather than additional attributed owner decisions.
 
@@ -1331,8 +1484,9 @@ Then implement the versioned list with separate evaluation results, rankings and
 Add initial fills, durable project and repository scope records, group inheritance, exact work overrides and the settings migration.
 Implement scoped user authority, revision checks and dependent watches.
 Implement scope selection before rung selection in the one resolver for launch, paired assignments, every task reuse path and Git messages.
+Implement ordered fallback across exhausted levels with durable attention items and the actual replacement history.
 Preserve atomic grant consumption, immutable launch attempts and blocking observed-discrepancy recovery.
-Update client launch enforcement before enabling the new start policy.
+Update client enforcement and capability negotiation for both `StartAgent` and `GenerateText` before enabling the new policy.
 Expose the server's Guide and Defaults projections in sample data, onboarding, service Settings, project settings and repository settings.
 Implement the desk table, phone cards, scoped inheritance labels, ladder editors, override-preservation preview and list-update comparison.
 Finish with the resolver and contract acceptance tests, browser walks and design contract update.
