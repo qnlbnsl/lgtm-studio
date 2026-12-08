@@ -35,6 +35,12 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// SettingsServiceWatchModelDefaultsProcedure is the fully-qualified name of the SettingsService's
+	// WatchModelDefaults RPC.
+	SettingsServiceWatchModelDefaultsProcedure = "/lgtm.v1.SettingsService/WatchModelDefaults"
+	// SettingsServiceSetModelDefaultsProcedure is the fully-qualified name of the SettingsService's
+	// SetModelDefaults RPC.
+	SettingsServiceSetModelDefaultsProcedure = "/lgtm.v1.SettingsService/SetModelDefaults"
 	// SettingsServiceWatchServiceSettingsProcedure is the fully-qualified name of the SettingsService's
 	// WatchServiceSettings RPC.
 	SettingsServiceWatchServiceSettingsProcedure = "/lgtm.v1.SettingsService/WatchServiceSettings"
@@ -54,6 +60,10 @@ const (
 
 // SettingsServiceClient is a client for the lgtm.v1.SettingsService service.
 type SettingsServiceClient interface {
+	// WatchModelDefaults Reads one scoped projection and its dependent changes. It never returns secrets.
+	WatchModelDefaults(context.Context, *connect.Request[v1.WatchModelDefaultsRequest]) (*connect.ServerStreamForClient[v1.WatchModelDefaultsResponse], error)
+	// SetModelDefaults Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
+	SetModelDefaults(context.Context, *connect.Request[v1.SetModelDefaultsRequest]) (*connect.Response[v1.SetModelDefaultsResponse], error)
 	// WatchServiceSettings sends the settings, then each change. It only reads.
 	WatchServiceSettings(context.Context, *connect.Request[v1.WatchServiceSettingsRequest]) (*connect.ServerStreamForClient[v1.WatchServiceSettingsResponse], error)
 	// SetServiceSettings replaces the settings. A base revision that is not the latest gets
@@ -78,6 +88,18 @@ func NewSettingsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 	baseURL = strings.TrimRight(baseURL, "/")
 	settingsServiceMethods := v1.File_lgtm_v1_settings_proto.Services().ByName("SettingsService").Methods()
 	return &settingsServiceClient{
+		watchModelDefaults: connect.NewClient[v1.WatchModelDefaultsRequest, v1.WatchModelDefaultsResponse](
+			httpClient,
+			baseURL+SettingsServiceWatchModelDefaultsProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("WatchModelDefaults")),
+			connect.WithClientOptions(opts...),
+		),
+		setModelDefaults: connect.NewClient[v1.SetModelDefaultsRequest, v1.SetModelDefaultsResponse](
+			httpClient,
+			baseURL+SettingsServiceSetModelDefaultsProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("SetModelDefaults")),
+			connect.WithClientOptions(opts...),
+		),
 		watchServiceSettings: connect.NewClient[v1.WatchServiceSettingsRequest, v1.WatchServiceSettingsResponse](
 			httpClient,
 			baseURL+SettingsServiceWatchServiceSettingsProcedure,
@@ -113,11 +135,23 @@ func NewSettingsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // settingsServiceClient implements SettingsServiceClient.
 type settingsServiceClient struct {
+	watchModelDefaults   *connect.Client[v1.WatchModelDefaultsRequest, v1.WatchModelDefaultsResponse]
+	setModelDefaults     *connect.Client[v1.SetModelDefaultsRequest, v1.SetModelDefaultsResponse]
 	watchServiceSettings *connect.Client[v1.WatchServiceSettingsRequest, v1.WatchServiceSettingsResponse]
 	setServiceSettings   *connect.Client[v1.SetServiceSettingsRequest, v1.SetServiceSettingsResponse]
 	getServerStatus      *connect.Client[v1.GetServerStatusRequest, v1.GetServerStatusResponse]
 	checkForUpdate       *connect.Client[v1.CheckForUpdateRequest, v1.CheckForUpdateResponse]
 	restartServer        *connect.Client[v1.RestartServerRequest, v1.RestartServerResponse]
+}
+
+// WatchModelDefaults calls lgtm.v1.SettingsService.WatchModelDefaults.
+func (c *settingsServiceClient) WatchModelDefaults(ctx context.Context, req *connect.Request[v1.WatchModelDefaultsRequest]) (*connect.ServerStreamForClient[v1.WatchModelDefaultsResponse], error) {
+	return c.watchModelDefaults.CallServerStream(ctx, req)
+}
+
+// SetModelDefaults calls lgtm.v1.SettingsService.SetModelDefaults.
+func (c *settingsServiceClient) SetModelDefaults(ctx context.Context, req *connect.Request[v1.SetModelDefaultsRequest]) (*connect.Response[v1.SetModelDefaultsResponse], error) {
+	return c.setModelDefaults.CallUnary(ctx, req)
 }
 
 // WatchServiceSettings calls lgtm.v1.SettingsService.WatchServiceSettings.
@@ -147,6 +181,10 @@ func (c *settingsServiceClient) RestartServer(ctx context.Context, req *connect.
 
 // SettingsServiceHandler is an implementation of the lgtm.v1.SettingsService service.
 type SettingsServiceHandler interface {
+	// WatchModelDefaults Reads one scoped projection and its dependent changes. It never returns secrets.
+	WatchModelDefaults(context.Context, *connect.Request[v1.WatchModelDefaultsRequest], *connect.ServerStream[v1.WatchModelDefaultsResponse]) error
+	// SetModelDefaults Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
+	SetModelDefaults(context.Context, *connect.Request[v1.SetModelDefaultsRequest]) (*connect.Response[v1.SetModelDefaultsResponse], error)
 	// WatchServiceSettings sends the settings, then each change. It only reads.
 	WatchServiceSettings(context.Context, *connect.Request[v1.WatchServiceSettingsRequest], *connect.ServerStream[v1.WatchServiceSettingsResponse]) error
 	// SetServiceSettings replaces the settings. A base revision that is not the latest gets
@@ -167,6 +205,18 @@ type SettingsServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	settingsServiceMethods := v1.File_lgtm_v1_settings_proto.Services().ByName("SettingsService").Methods()
+	settingsServiceWatchModelDefaultsHandler := connect.NewServerStreamHandler(
+		SettingsServiceWatchModelDefaultsProcedure,
+		svc.WatchModelDefaults,
+		connect.WithSchema(settingsServiceMethods.ByName("WatchModelDefaults")),
+		connect.WithHandlerOptions(opts...),
+	)
+	settingsServiceSetModelDefaultsHandler := connect.NewUnaryHandler(
+		SettingsServiceSetModelDefaultsProcedure,
+		svc.SetModelDefaults,
+		connect.WithSchema(settingsServiceMethods.ByName("SetModelDefaults")),
+		connect.WithHandlerOptions(opts...),
+	)
 	settingsServiceWatchServiceSettingsHandler := connect.NewServerStreamHandler(
 		SettingsServiceWatchServiceSettingsProcedure,
 		svc.WatchServiceSettings,
@@ -199,6 +249,10 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 	)
 	return "/lgtm.v1.SettingsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case SettingsServiceWatchModelDefaultsProcedure:
+			settingsServiceWatchModelDefaultsHandler.ServeHTTP(w, r)
+		case SettingsServiceSetModelDefaultsProcedure:
+			settingsServiceSetModelDefaultsHandler.ServeHTTP(w, r)
 		case SettingsServiceWatchServiceSettingsProcedure:
 			settingsServiceWatchServiceSettingsHandler.ServeHTTP(w, r)
 		case SettingsServiceSetServiceSettingsProcedure:
@@ -217,6 +271,14 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 
 // UnimplementedSettingsServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSettingsServiceHandler struct{}
+
+func (UnimplementedSettingsServiceHandler) WatchModelDefaults(context.Context, *connect.Request[v1.WatchModelDefaultsRequest], *connect.ServerStream[v1.WatchModelDefaultsResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.WatchModelDefaults is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) SetModelDefaults(context.Context, *connect.Request[v1.SetModelDefaultsRequest]) (*connect.Response[v1.SetModelDefaultsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.SetModelDefaults is not implemented"))
+}
 
 func (UnimplementedSettingsServiceHandler) WatchServiceSettings(context.Context, *connect.Request[v1.WatchServiceSettingsRequest], *connect.ServerStream[v1.WatchServiceSettingsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.WatchServiceSettings is not implemented"))

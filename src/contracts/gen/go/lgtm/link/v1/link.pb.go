@@ -1375,8 +1375,12 @@ type Hello struct {
 	AcknowledgedEventNumber uint64 `protobuf:"varint,6,opt,name=acknowledged_event_number,json=acknowledgedEventNumber,proto3" json:"acknowledged_event_number,omitempty"`
 	// The next number minus one. An empty retained queue can have nonzero counters.
 	LastEventNumber uint64 `protobuf:"varint,7,opt,name=last_event_number,json=lastEventNumber,proto3" json:"last_event_number,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The maximum supported agent launch-policy version. Zero means unsupported.
+	StartAgentModelPolicyVersion uint32 `protobuf:"varint,8,opt,name=start_agent_model_policy_version,json=startAgentModelPolicyVersion,proto3" json:"start_agent_model_policy_version,omitempty"`
+	// The separately negotiated text-generation policy version. Zero means unsupported.
+	GenerateTextModelPolicyVersion uint32 `protobuf:"varint,9,opt,name=generate_text_model_policy_version,json=generateTextModelPolicyVersion,proto3" json:"generate_text_model_policy_version,omitempty"`
+	unknownFields                  protoimpl.UnknownFields
+	sizeCache                      protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -1454,6 +1458,20 @@ func (x *Hello) GetAcknowledgedEventNumber() uint64 {
 func (x *Hello) GetLastEventNumber() uint64 {
 	if x != nil {
 		return x.LastEventNumber
+	}
+	return 0
+}
+
+func (x *Hello) GetStartAgentModelPolicyVersion() uint32 {
+	if x != nil {
+		return x.StartAgentModelPolicyVersion
+	}
+	return 0
+}
+
+func (x *Hello) GetGenerateTextModelPolicyVersion() uint32 {
+	if x != nil {
+		return x.GenerateTextModelPolicyVersion
 	}
 	return 0
 }
@@ -1732,7 +1750,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rheartbeat_ack\x18\x03 \x01(\v2\x1a.lgtm.link.v1.HeartbeatAckH\x00R\fheartbeatAck\x125\n" +
 	"\tevent_ack\x18\x04 \x01(\v2\x16.lgtm.link.v1.EventAckH\x00R\beventAck\x121\n" +
 	"\acommand\x18\x05 \x01(\v2\x15.lgtm.link.v1.CommandH\x00R\acommandB\x06\n" +
-	"\x04kind\"\x9d\x02\n" +
+	"\x04kind\"\xb1\x03\n" +
 	"\x05Hello\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12#\n" +
@@ -1741,7 +1759,9 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x06run_id\x18\x04 \x01(\tR\x05runId\x12,\n" +
 	"\x12first_event_number\x18\x05 \x01(\x04R\x10firstEventNumber\x12:\n" +
 	"\x19acknowledged_event_number\x18\x06 \x01(\x04R\x17acknowledgedEventNumber\x12*\n" +
-	"\x11last_event_number\x18\a \x01(\x04R\x0flastEventNumber\"Y\n" +
+	"\x11last_event_number\x18\a \x01(\x04R\x0flastEventNumber\x12F\n" +
+	" start_agent_model_policy_version\x18\b \x01(\rR\x1cstartAgentModelPolicyVersion\x12J\n" +
+	"\"generate_text_model_policy_version\x18\t \x01(\rR\x1egenerateTextModelPolicyVersion\"Y\n" +
 	"\tChallenge\x12!\n" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +

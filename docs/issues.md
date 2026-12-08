@@ -2066,6 +2066,47 @@ The old shared home stays on disk and is never imported or mounted by new launch
 The tests also cover separate harness conversations, shared credential renewal, client restart, temporary home cleanup and rejected directory links.
 Where: `HomeFolder` in `src/client/internal/sandbox/sandbox.go`; `NewPlan` in `src/client/internal/sandbox/plan.go`; `SeatbeltCommand` in `src/client/internal/sandbox/seatbelt_darwin.go`; `startLaunch` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`.
 
+## 2107. The Models design does not enumerate every provisional contract and migration cell
+
+Found on 2026-12-08 during Models stage 1. State: open, with a conservative release annotation.
+The initial-choice tables name the builder models and efforts.
+The design also requires the shipped list to preserve additional provisional marks from the evaluation sheet.
+It does not enumerate those marks for contracts and database migrations.
+The public design alone cannot establish which of those individual cells carry the marks.
+What must hold: the shipped evidence includes a public-safe mapping of the exact provisional cells.
+The initial list conservatively marks both areas provisional and records this limitation in their Guide details.
+The next evidence review should replace those broad annotations with the exact source mapping.
+The test `TestInitialBuilderMapping` checks the named models and efforts against the public tables.
+It also checks that the conservative provisional marks survive in every contract and migration seed.
+Removing those marks makes that test fail.
+Where: `docs/specs/2026-12-08-models-step-design.md`, under “The initial choices from the evaluation”, and `src/server/internal/teams/selection/registry.json`.
+
+## 2108. An unapproved profile draft can change an approved model policy
+
+Found on 2026-12-08 during the Models stage 1 review. State: fixed on 2026-12-08.
+The approved profile policy retained the caller's capability, effort and tier slices.
+It also retained identity aliases and the nested metadata of models from the previous policy.
+Editing those inputs changed the approved policy without another approval or revision.
+A production builder could therefore select a custom model approved only for messages.
+What must hold: an approved policy owns its metadata and identity mappings at its recorded revision.
+The fix copies nested slices for both retained metadata and new profile metadata.
+`TestReviewUnapprovedProfileDraftCannotWidenApprovedCapabilities` fails without the fix because a draft capability edit permits production work.
+`TestApprovedProfileDetachesRetainedAndNewMetadata` also checks retained metadata and aliases.
+Where: `WithProfile` in `src/server/modeldefaults/validate.go`.
+
+## 2109. Shipped model fallback loses earlier placement refusal reasons
+
+Found on 2026-12-08 during the Models stage 1 review. State: fixed on 2026-12-08.
+The shipped projection kept only the final placement's refusal for each skipped rung.
+An exhausted first account followed by a blocked second account lost the quota refusal.
+The skipped suggestion also omitted the machine and sign-in of its primary refusal.
+What must hold: each skipped rung retains every distinct refusal code and the first rejected placement in selection order.
+The fix keeps the first code and placement and appends distinct later codes, as the saved-ladder resolver does.
+`TestReviewAllRefusalReasonsSurviveSuccessfulShippedFallback` fails without the fix when Codex remains available.
+`TestReviewShippedFailurePreservesPlacementReasons` fails without the fix when every shipped rung is unavailable.
+Both tests check distinct codes, repeated refusals and the primary placement.
+Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

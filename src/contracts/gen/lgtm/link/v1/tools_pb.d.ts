@@ -41,6 +41,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { PermissionLevel } from "./agents_pb.js";
+import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { RunState } from "./actions_pb.js";
@@ -844,21 +845,24 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
    * and the lead's harness otherwise.
    *
-   * @generated from field: string harness = 3;
+   * @generated from field: string harness = 3 [deprecated = true];
+   * @deprecated
    */
   harness: string;
 
   /**
    * The model identifier, at most 128 bytes. Absent for the adapter default.
    *
-   * @generated from field: optional string model_id = 4;
+   * @generated from field: optional string model_id = 4 [deprecated = true];
+   * @deprecated
    */
   modelId?: string | undefined;
 
   /**
    * The effort identifier, at most 128 bytes. Absent for the adapter default.
    *
-   * @generated from field: optional string effort_id = 5;
+   * @generated from field: optional string effort_id = 5 [deprecated = true];
+   * @deprecated
    */
   effortId?: string | undefined;
 
@@ -915,9 +919,52 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * a supported slug without repeats: claude, codex, antigravity or cursor. Empty for the named harness only. A list together with
    * model_id or effort_id is invalid, because those name a choice of one harness.
    *
-   * @generated from field: repeated string fallback_harnesses = 12;
+   * @generated from field: repeated string fallback_harnesses = 12 [deprecated = true];
+   * @deprecated
    */
   fallbackHarnesses: string[];
+
+  /**
+   * The required classification area, derived from the saved task when present.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 13;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The classification explanation, at most 1024 bytes.
+   *
+   * @generated from field: string complexity_reason = 14;
+   */
+  complexityReason: string;
+
+  /**
+   * Stricter caller requirements cannot remove mandatory role or boundary tags.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 15;
+   */
+  requiredCapabilities: ModelCapability[];
+
+  /**
+   * The intended paired build or test assignment.
+   *
+   * @generated from field: string paired_assignment_id = 16;
+   */
+  pairedAssignmentId: string;
+
+  /**
+   * The exact reviewed subject.
+   *
+   * @generated from field: string reviewed_subject_id = 17;
+   */
+  reviewedSubjectId: string;
+
+  /**
+   * The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+   *
+   * @generated from field: optional string user_model_grant_id = 18;
+   */
+  userModelGrantId?: string | undefined;
 };
 
 /**
@@ -991,6 +1038,13 @@ export declare type StartWorkerResult = Message<"lgtm.link.v1.StartWorkerResult"
    * @generated from field: bool same_vendor = 8;
    */
   sameVendor: boolean;
+
+  /**
+   * The durable resolution committed with the assignment or start.
+   *
+   * @generated from field: lgtm.v1.ModelResolution model_resolution = 9;
+   */
+  modelResolution?: ModelResolution | undefined;
 };
 
 /**
@@ -1018,6 +1072,13 @@ export declare type MessageWorkerRequest = Message<"lgtm.link.v1.MessageWorkerRe
    * @generated from field: string text = 2;
    */
   text: string;
+
+  /**
+   * Required for governed steering. Unscoped text cannot assign new work.
+   *
+   * @generated from field: lgtm.v1.ModelContinuationBinding continuation = 3;
+   */
+  continuation?: ModelContinuationBinding | undefined;
 };
 
 /**
@@ -1045,6 +1106,13 @@ export declare type MessageWorkerResult = Message<"lgtm.link.v1.MessageWorkerRes
    * @generated from field: uint64 turn = 2;
    */
   turn: bigint;
+
+  /**
+   * The validation persisted with the queued steering message. Dispatch must revalidate it.
+   *
+   * @generated from field: lgtm.v1.ModelContinuationValidation continuation_validation = 3;
+   */
+  continuationValidation?: ModelContinuationValidation | undefined;
 };
 
 /**
@@ -1953,6 +2021,48 @@ export declare type TaskSpec = Message<"lgtm.link.v1.TaskSpec"> & {
    * @generated from field: optional string tests_task_id = 10;
    */
   testsTaskId?: string | undefined;
+
+  /**
+   * The riskiest changed surface.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 11;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The one-sentence classification reason, at most 1024 bytes.
+   *
+   * @generated from field: string complexity_reason = 12;
+   */
+  complexityReason: string;
+
+  /**
+   * The requirements derived from role and boundaries, at most six.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 13;
+   */
+  requiredCapabilities: ModelCapability[];
+
+  /**
+   * The classification revision invalidates earlier assignments when changed.
+   *
+   * @generated from field: uint64 classification_revision = 14;
+   */
+  classificationRevision: bigint;
+
+  /**
+   * The intended paired build or test assignment.
+   *
+   * @generated from field: string paired_assignment_id = 15;
+   */
+  pairedAssignmentId: string;
+
+  /**
+   * The exact reviewed subject.
+   *
+   * @generated from field: string reviewed_subject_id = 16;
+   */
+  reviewedSubjectId: string;
 };
 
 /**
@@ -2111,6 +2221,48 @@ export declare type UpdateTaskRequest = Message<"lgtm.link.v1.UpdateTaskRequest"
    * @generated from field: optional string tests_task_id = 11;
    */
   testsTaskId?: string | undefined;
+
+  /**
+   * The riskiest changed surface.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 12;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The one-sentence classification reason, at most 1024 bytes.
+   *
+   * @generated from field: string complexity_reason = 13;
+   */
+  complexityReason: string;
+
+  /**
+   * The requirements derived from role and boundaries, at most six.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 14;
+   */
+  requiredCapabilities: ModelCapability[];
+
+  /**
+   * The classification revision invalidates earlier assignments when changed.
+   *
+   * @generated from field: uint64 classification_revision = 15;
+   */
+  classificationRevision: bigint;
+
+  /**
+   * The intended paired build or test assignment.
+   *
+   * @generated from field: string paired_assignment_id = 16;
+   */
+  pairedAssignmentId: string;
+
+  /**
+   * The exact reviewed subject.
+   *
+   * @generated from field: string reviewed_subject_id = 17;
+   */
+  reviewedSubjectId: string;
 };
 
 /**
@@ -2226,6 +2378,13 @@ export declare type AssignTaskResult = Message<"lgtm.link.v1.AssignTaskResult"> 
    * @generated from field: uint64 turn = 2;
    */
   turn: bigint;
+
+  /**
+   * The durable resolution committed with the assignment or start.
+   *
+   * @generated from field: lgtm.v1.ModelResolution model_resolution = 3;
+   */
+  modelResolution?: ModelResolution | undefined;
 };
 
 /**
@@ -2356,6 +2515,48 @@ export declare type TaskSummary = Message<"lgtm.link.v1.TaskSummary"> & {
    * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 10;
    */
   complexity: WorkerComplexity;
+
+  /**
+   * The riskiest changed surface.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 11;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The one-sentence classification reason, at most 1024 bytes.
+   *
+   * @generated from field: string complexity_reason = 12;
+   */
+  complexityReason: string;
+
+  /**
+   * The requirements derived from role and boundaries, at most six.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 13;
+   */
+  requiredCapabilities: ModelCapability[];
+
+  /**
+   * The classification revision invalidates earlier assignments when changed.
+   *
+   * @generated from field: uint64 classification_revision = 14;
+   */
+  classificationRevision: bigint;
+
+  /**
+   * The intended paired build or test assignment.
+   *
+   * @generated from field: string paired_assignment_id = 15;
+   */
+  pairedAssignmentId: string;
+
+  /**
+   * The exact reviewed subject.
+   *
+   * @generated from field: string reviewed_subject_id = 16;
+   */
+  reviewedSubjectId: string;
 };
 
 /**
@@ -2507,6 +2708,13 @@ export declare type ClaimTaskResult = Message<"lgtm.link.v1.ClaimTaskResult"> & 
    * @generated from field: lgtm.link.v1.ReadTaskResult task = 1;
    */
   task?: ReadTaskResult | undefined;
+
+  /**
+   * The durable resolution committed with the assignment or start.
+   *
+   * @generated from field: lgtm.v1.ModelResolution model_resolution = 2;
+   */
+  modelResolution?: ModelResolution | undefined;
 };
 
 /**
@@ -2687,6 +2895,20 @@ export declare type PostRequest = Message<"lgtm.link.v1.PostRequest"> & {
    * @generated from field: optional string task_id = 9;
    */
   taskId?: string | undefined;
+
+  /**
+   * A separate binding for each wake recipient, at most 16.
+   *
+   * @generated from field: repeated lgtm.v1.ModelContinuationBinding continuations = 10;
+   */
+  continuations: ModelContinuationBinding[];
+
+  /**
+   * The saved author binding for later reply wakes.
+   *
+   * @generated from field: lgtm.v1.ModelContinuationBinding author_continuation = 11;
+   */
+  authorContinuation?: ModelContinuationBinding | undefined;
 };
 
 /**
@@ -2714,6 +2936,13 @@ export declare type PostResult = Message<"lgtm.link.v1.PostResult"> & {
    * @generated from field: repeated string woken_agent_ids = 2;
    */
   wokenAgentIds: string[];
+
+  /**
+   * Each recipient has its own authority and refusal, at most 16. A subject task grants no wake authority.
+   *
+   * @generated from field: repeated lgtm.v1.ModelWakeOutcome wake_outcomes = 3;
+   */
+  wakeOutcomes: ModelWakeOutcome[];
 };
 
 /**
@@ -2858,6 +3087,20 @@ export declare type PostView = Message<"lgtm.link.v1.PostView"> & {
    * @generated from field: google.protobuf.Timestamp sent_at = 11;
    */
   sentAt?: Timestamp | undefined;
+
+  /**
+   * The original author authority, never rebound to a newer assignment.
+   *
+   * @generated from field: lgtm.v1.ModelContinuationBinding author_continuation = 12;
+   */
+  authorContinuation?: ModelContinuationBinding | undefined;
+
+  /**
+   * Each recipient has its own authority and refusal, at most 16. A subject task grants no wake authority.
+   *
+   * @generated from field: repeated lgtm.v1.ModelWakeOutcome wake_outcomes = 13;
+   */
+  wakeOutcomes: ModelWakeOutcome[];
 };
 
 /**
@@ -3283,21 +3526,24 @@ export declare type StartProjectRequest = Message<"lgtm.link.v1.StartProjectRequ
   /**
    * The harness slug of the lead, at most 32 bytes.
    *
-   * @generated from field: string harness = 2;
+   * @generated from field: string harness = 2 [deprecated = true];
+   * @deprecated
    */
   harness: string;
 
   /**
    * The model identifier, at most 128 bytes. Absent for the registry's choice.
    *
-   * @generated from field: optional string model_id = 3;
+   * @generated from field: optional string model_id = 3 [deprecated = true];
+   * @deprecated
    */
   modelId?: string | undefined;
 
   /**
    * The effort identifier, at most 128 bytes. Absent for the registry's choice.
    *
-   * @generated from field: optional string effort_id = 4;
+   * @generated from field: optional string effort_id = 4 [deprecated = true];
+   * @deprecated
    */
   effortId?: string | undefined;
 
@@ -3329,6 +3575,20 @@ export declare type StartProjectRequest = Message<"lgtm.link.v1.StartProjectRequ
    * @generated from field: optional string plan_goal_id = 8;
    */
   planGoalId?: string | undefined;
+
+  /**
+   * The lead area. Unspecified explicitly means none.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 9;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The one-start grant. This call cannot save persistent defaults.
+   *
+   * @generated from field: optional string user_model_grant_id = 10;
+   */
+  userModelGrantId?: string | undefined;
 };
 
 /**
@@ -3384,6 +3644,13 @@ export declare type StartProjectResult = Message<"lgtm.link.v1.StartProjectResul
    * @generated from field: string effort_id = 6;
    */
   effortId: string;
+
+  /**
+   * The durable resolution committed with the assignment or start.
+   *
+   * @generated from field: lgtm.v1.ModelResolution model_resolution = 7;
+   */
+  modelResolution?: ModelResolution | undefined;
 };
 
 /**

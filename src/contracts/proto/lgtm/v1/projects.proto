@@ -8,6 +8,8 @@ import "lgtm/v1/agents.proto";
 import "lgtm/v1/common.proto";
 import "lgtm/v1/harness_settings.proto";
 
+import "lgtm/v1/model_defaults.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
 // ProjectService follows stored projects and repositories, creates them and inspects folders.
@@ -360,6 +362,8 @@ message Repository {
   repeated PlanGoal plan = 11;
   // The permanent identifier letters assigned by the server, unique across repositories.
   string letters = 12;
+  // The local model-policy revision. Legacy writes that omit model overrides preserve them.
+  uint64 model_overrides_revision = 13;
 }
 
 // RepositorySetup is the state of a set-up of a tracked repository.
@@ -582,6 +586,8 @@ message Project {
   string code = 18;
   // The local repository's display name after removal. Its archived projects still show the name.
   optional string removed_repository_name = 19;
+  // The local model-policy revision. Legacy writes that omit model overrides preserve them.
+  uint64 model_overrides_revision = 20;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
@@ -746,6 +752,10 @@ message CreateProjectRequest {
   // `failed_precondition` with "Interactive is not available on this machine." The interactive
   // parity design, rule 7.
   optional RunMode run_mode = 12;
+  // The optional lead area. Unspecified means none.
+  ModelWorkArea work_area = 13;
+  // User-authenticated initial project policy, saved atomically before resolving the lead.
+  ScopedModelOverrides model_overrides = 14;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -754,6 +764,8 @@ message CreateProjectResponse {
   string project_id = 1;
   // The lead's identifier in WatchAgents.
   string lead_agent_id = 2;
+  // The exact lead resolution stored with the command.
+  ModelResolution model_resolution = 3;
 }
 
 // TrackRepositoryRequest names the link of a repository to track.
@@ -803,6 +815,8 @@ message SetUpRepositoryRequest {
   // Absent for the machine's repository folder, as before. The machine checks that it exists, that
   // the client's user can write to it, and that it does not already hold the name.
   optional string parent_folder = 8;
+  // The optional lead area. Unspecified means none.
+  ModelWorkArea work_area = 9;
 }
 
 // ScanFoldersRequest names a machine and the folders to scan.
@@ -1076,6 +1090,8 @@ message ProjectSettings {
   LeadGrant lead_may_plan = 12;
   // Whether the lead may start workers, "Lead may start work". From sprint I.
   LeadGrant lead_may_start = 13;
+  // The local model-policy revision. Legacy writes that omit model overrides preserve them.
+  uint64 model_overrides_revision = 14;
 }
 
 // LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted
