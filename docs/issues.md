@@ -1924,6 +1924,21 @@ The test should pass in the full parallel run.
 The test is in `src/frontend/e2e/thread-one-component.spec.ts`.
 It does not block the move.
 
+## 2099. A Claude Code sign-in taken from a login folder never reaches an agent
+
+Found on 2026-12-08 in a first run against a real server. State: open.
+"Use my existing sign-in" for Claude Code reads `.credentials.json` of the login folder, and the server stores it as the machine's session by rule 66 of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+The attempt ends as signed in.
+The client's `fetchHarnessSignIn` gives Claude Code only a token from `claude setup-token` or a key, so the session is never given to Claude Code.
+Every description of Claude Code with that sign-in therefore fails as signed out, and the sign-in shows as refused.
+Claude Code replaces its refresh token when it renews a session.
+A copy that renews on its own could therefore sign out the owner's own Claude Code on the same computer.
+What must hold: the client gives an agent the session of a Claude Code login folder and keeps the owner's own sign-in working, or "Use my existing sign-in" is not offered for Claude Code.
+The first run's sign-in screen no longer offers it for Claude Code.
+The "Add account" dialog of the Sign-ins page still offers it.
+Where: `fetchHarnessSignIn` in `src/client/internal/runner/harness_home.go`; `folderSignIn` in `src/client/internal/runner/signin_terminal.go`; `AddSignIn` and `AgentSignIn` in `src/frontend/src/signins.tsx`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

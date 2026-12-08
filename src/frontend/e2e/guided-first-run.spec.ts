@@ -539,13 +539,14 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     const claude = found.filter({ hasText: 'Claude Code' });
     await expect(claude).toContainText('Through the claude-agent-acp adapter 0.113.0');
     await expect(claude).toContainText('Ready');
-    await expect(claude.getByRole('button')).toHaveCount(0);
+    // A ready agent offers a second account, such as another subscription, and no sign-in.
+    await expect(claude.getByRole('button')).toHaveText(['Add account']);
     const codex = found.filter({ hasText: 'Codex' });
     await expect(codex).toContainText('Version 0.172.0');
     await expect(codex).toContainText('Needs sign-in');
     const cursor = found.filter({ hasText: 'Cursor' });
     await expect(cursor).toContainText('Ready');
-    await expect(cursor.getByRole('button')).toHaveCount(0);
+    await expect(cursor.getByRole('button')).toHaveText(['Add account']);
 
     // The server installs Antigravity CLI. The other agents of the registry and a custom ACP agent are coming soon.
     const more = page.getByRole('list', { name: 'Add more agents', ...exact }).getByRole('listitem');
@@ -575,6 +576,14 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect(addAccount).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(addAccount).toBeHidden();
+
+    // Another account signs in anew: the sign-in on the computer is the first account's.
+    await claude.getByRole('button', { name: 'Add another Claude Code account', ...exact }).click();
+    const second = page.getByRole('dialog', { name: 'Add another Claude Code account', ...exact });
+    await expect(second).toBeVisible();
+    await expect(second.getByRole('list', { name: 'Ways to sign in', ...exact }).getByRole('listitem').locator('b')).toHaveText(['Log in from the terminal']);
+    await page.keyboard.press('Escape');
+    await expect(second).toBeHidden();
 
     // A ready agent is enough to continue.
     await expect(page.getByRole('button', { name: 'Skip for now', ...exact })).toHaveCount(0);

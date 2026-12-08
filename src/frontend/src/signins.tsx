@@ -764,8 +764,11 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
   const m = byId(s.machines, d.machine as string);
   const machine = m?.id ?? '';
   const [made, setMade] = useState<string | null>(null);
-  // A subscription sign-in of the harness that does not work yet is signed in again, instead of adding a second one.
-  const signIn = rows.find((x) => x.id === made) ?? rows.find((x) => x.harness === harness && signInKind(x) === SignInKind.SUBSCRIPTION);
+  // Another account always gets a sign-in of its own. Otherwise a subscription sign-in of the harness that does not
+  // work yet is signed in again, instead of adding a second one.
+  const [another, setAnother] = useState(!!d.another);
+  const signIn = rows.find((x) => x.id === made)
+    ?? (another ? undefined : rows.find((x) => x.harness === harness && signInKind(x) === SignInKind.SUBSCRIPTION));
   const own = signIn?.attempt?.clientId === machine ? signIn.attempt : undefined;
   const terminal = useAttempt(scope, own, harness);
   const [pending, setPending] = useState<AgentWay | null>(null);
@@ -795,7 +798,9 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
     } catch (e) { if (current()) setError(reason(e)); } finally { if (current()) setPending(null); }
   };
   const where = d.thisComputer ? t('setup.agents.on_this_computer') : t('setup.agents.on_machine', { machine: m?.name ?? '' });
-  const existing = harness === 'antigravity' || usesLoginFolder(harness);
+  // The sign-in on the computer is one account, so another account signs in anew. Claude Code's is left out until the
+  // client gives an agent the session of a login folder (issue 2099).
+  const existing = !another && (harness === 'antigravity' || harness === 'codex');
   const way = (icon: string, title: string, detail: string, action: string, which: AgentWay) => <li class="gs-row">
     <span class="gs-tile"><Icon name={icon} size={15} /></span>
     <span><b>{title}</b><small>{detail}</small></span>
@@ -803,18 +808,21 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
       ? <span class="gs-state off"><Icon name="loader-circle" size={14} class="auth-spin" />{t('setup.agents.signin.waiting')}</span>
       : <button type="button" class="btn sm" disabled={offline || busy} onClick={() => void start(which)}>{action}</button>}</span>
   </li>;
-  return <Dialog title={t('setup.agents.signin.title', { name })} size={inTerminal ? 'signin-wide' : ''} onClose={pending ? () => {} : close} foot={<>
+  const addAnother = () => { terminal.leave(); setMade(null); setAnother(true); setError(''); };
+  return <Dialog title={t(another ? 'setup.agents.signin.title_another' : 'setup.agents.signin.title', { name })} size={inTerminal ? 'signin-wide' : ''} onClose={pending ? () => {} : close} foot={<>
     {!works && !inTerminal && <button type="button" class="btn ghost" disabled={busy}
       onClick={() => { terminal.leave(); act.openDialog({ type: 'sign-in-add', harness, machine }); }}>
       {t('setup.agents.signin.other_ways')}
     </button>}
+    {works && <button type="button" class="btn ghost" onClick={addAnother}>{t('setup.agents.signin.add_another')}</button>}
     <button type="button" class={cx('btn', works && 'primary')} disabled={!!pending} onClick={close}>
       {t(works ? 'service.harness_sign_in.done' : 'service.add_subscription.cancel')}
     </button>
   </>}>
     {works ? <ul class="gs-rows" style="border-top:0"><li class="gs-row">
       <span class="gs-tile ok"><Icon name="circle-check" size={15} /></span>
-      <span><b>{t('setup.agents.signin.signed_in', { name })}</b><small>{where}</small></span>
+      <span><b>{t('setup.agents.signin.signed_in', { name: signIn?.name ?? name })}</b>
+        <small>{[where, signIn && m && machineEntry(signIn, m.id)?.account].filter(Boolean).join(' · ')}</small></span>
       <span class="gs-end"><span class="gs-state ok"><Icon name="circle-check" size={14} />{t('setup.agents.ready')}</span></span>
     </li></ul> : !inTerminal && <>
       <p class="muted">{where}</p>

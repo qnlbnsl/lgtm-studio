@@ -5490,5 +5490,12 @@
   "setup.agents.signin.terminal_detail": "Runs the login command of {name}",
   "setup.agents.signin.title": "Sign in to {name}",
   "setup.agents.signin.waiting": "Waiting…",
-  "setup.agents.signin.ways": "Ways to sign in"
+  "setup.agents.signin.ways": "Ways to sign in",
+  "setup.agents.add_account": "Add account",
+  "setup.agents.add_account_name": "Add another {name} account",
+  "setup.agents.no_sandbox_state": "No sandbox",
+  "setup.agents.no_sandbox_here": "Studio runs each agent in a sandbox, and this computer has none. Install Bubblewrap with \"sudo apt install bubblewrap\", and Studio checks the agents again.",
+  "setup.agents.no_sandbox_on": "Studio runs each agent in a sandbox, and {machine} has none. Install Bubblewrap there with \"sudo apt install bubblewrap\", and Studio checks the agents again.",
+  "setup.agents.signin.add_another": "Add another account",
+  "setup.agents.signin.title_another": "Add another {name} account"
 }

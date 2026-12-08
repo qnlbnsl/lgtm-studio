@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { HarnessDescriptionFailure, type HarnessChoice } from '@lgtm/api/agents';
+import { ClientIsolationState } from '@lgtm/api/clients';
 import { Icon, cx } from '../lib';
 import { HARNESS_ORDER, HARNESSES } from '../data';
 import * as act from '../actions';
@@ -33,6 +34,8 @@ export interface AgentRowView {
   /** The word of an error, such as "Adapter missing". */
   stateText?: string;
   onSignIn?: () => void; onCancel?: () => void;
+  /** Adds another account of a ready agent, such as a second subscription. */
+  onAddAccount?: () => void;
   /** What shows under the row while a sign-in waits, such as a one-time code. */
   body?: ComponentChildren;
 }
@@ -69,7 +72,10 @@ export function agentsWhere(machines: readonly Machine[]): string {
 function RowEnd({ r }: { r: AgentRowView }) {
   const signIn = r.onSignIn && <button type="button" class="btn sm" onClick={r.onSignIn}>{t('auth.first_run.sign_in')}</button>;
   switch (r.state) {
-    case 'ready': return <span class="gs-state ok"><Icon name="circle-check" size={14} />{t('setup.agents.ready')}</span>;
+    case 'ready': return <><span class="gs-state ok"><Icon name="circle-check" size={14} />{t('setup.agents.ready')}</span>
+      {r.onAddAccount && <button type="button" class="btn sm ghost" onClick={r.onAddAccount} aria-label={t('setup.agents.add_account_name', { name: r.name })}>
+        <Icon name="plus" size={14} /><span>{t('setup.agents.add_account')}</span>
+      </button>}</>;
     case 'installing': return <span class="gs-state off"><Spinner />{t('auth.first_run.installing')}</span>;
     case 'waiting': return <button type="button" class="btn sm ghost" onClick={r.onCancel}>{t('auth.first_run.cancel')}</button>;
     case 'checking': return <><span class="gs-state off"><Spinner />{t('setup.agents.checking')}</span>{signIn}</>;
@@ -132,6 +138,12 @@ const ADAPTERS: Record<string, string> = { claude: 'claude-agent-acp', codex: 'c
 const choiceOf = (list: readonly HarnessChoice[], clientId: string, harness: string) =>
   list.find((c) => c.clientId === clientId && c.harness === harness);
 
+/** True when the machine reported that its sandbox program is missing or refused, so that it runs no agent. */
+function sandboxMissing(scope: SessionScope | null, m: Machine): boolean {
+  const state = scope && currentMachine(scope, m.id)?.isolation?.state;
+  return state === ClientIsolationState.MISSING || state === ClientIsolationState.REFUSED;
+}
+
 /** True when the machine's scan found the harness, or the machine described it before a scan reported it missing. */
 function hasHarness(m: Machine, harness: string, choices: readonly HarnessChoice[]): boolean {
   const described = !!choiceOf(choices, m.id, harness);
@@ -191,14 +203,16 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
     const line = adapter && adapterVersion ? t('setup.agents.through_adapter', { adapter, version: adapterVersion })
       : version ? t('auth.first_run.version', { version }) : adapterVersion ? t('auth.first_run.version', { version: adapterVersion }) : undefined;
     const { signIn, ...state } = harnessState(harness, on, choices, signIns, workingAnywhere(s, signIns, harness));
+    const signer = (on.find((m) => m.status === 'online' && m.role === 'master') ?? on.find((m) => m.status === 'online') ?? first).id;
+    const thisComputer = welcomePath() === 'personal';
     rows.push({
       id: harness, name, ...state,
+      // A machine without its sandbox runs no agent, so the row names the sandbox instead of a sign-in.
+      ...(on.every((m) => sandboxMissing(scope, m)) && { state: 'error' as const, stateText: t('setup.agents.no_sandbox_state') }),
       line: on.length > 1 && line ? line + ' · ' + t('setup.agents.on_machines', { count: on.length }) : line,
       // The step signs the agent in on the machine that it names: this computer on the Personal path.
-      onSignIn: signIn ? () => act.openDialog({
-        type: 'agent-sign-in', harness, thisComputer: welcomePath() === 'personal',
-        machine: (on.find((m) => m.status === 'online' && m.role === 'master') ?? on.find((m) => m.status === 'online') ?? first).id,
-      }) : undefined,
+      onSignIn: signIn ? () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer }) : undefined,
+      onAddAccount: signIn ? undefined : () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer, another: true }),
     });
   }
   // The registry's other agents and a custom ACP agent need general ACP support on the server, which is not built yet.
@@ -245,7 +259,10 @@ export function ServerAgents({ s }: { s: State }) {
   const approving = host && !error;
   const others = approving ? s.joining.filter((j) => j.id !== host.id) : s.joining;
   const scanning = s.machines.some((m) => m.status === 'online' && m.harnesses == null);
+  const noSandbox = s.machines.filter((m) => m.status === 'online' && sandboxMissing(scope, m));
   const above = <>
+    {noSandbox.length > 0 && <p class="gs-hint err" role="alert">{welcomePath() === 'personal'
+      ? t('setup.agents.no_sandbox_here') : t('setup.agents.no_sandbox_on', { machine: noSandbox.map((m) => m.name).join(', ') })}</p>}
     {approving && <p class="gs-hint" role="status"><Spinner />{t('setup.agents.approving', { host: host.host })}</p>}
     {host && error && <p class="gs-hint err" role="alert">{t('setup.agents.approve_failed', { host: host.host, reason: error })}</p>}
     {others.length > 0 && <WaitingMachines s={s} joining={others} />}
