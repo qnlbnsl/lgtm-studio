@@ -2136,6 +2136,20 @@ It imports 257 projects, rolls back an interrupted batch, resumes with a new ser
 Where: `src/server/internal/modelpolicy/legacy.go`; `src/server/internal/modelpolicy/migrations/0003_migration_scopes.sql`; `src/server/internal/app/start.go`.
 It does not block the move.
 
+## 2115. Migrating an omitted Git-message effort makes the existing writer unavailable
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+The compatibility projection always writes an effort pointer, including for an empty effort string.
+The unchanged first-run website omits the effort when it chooses a Git-message writer.
+After migration, the existing generator rejects that writer because the advertised efforts do not include an empty identifier.
+What must hold: an omitted effort remains absent, and a configured effort keeps its value.
+The fix creates the compatibility effort pointer only for a nonempty identifier.
+The generator's availability check remains unchanged.
+`TestReviewLegacyGitMessageEffortPresence` and `TestGitCompatibilityEffortPresence` fail without the fix.
+`TestReviewMigratedEmptyEffortAvailability` checks the actual migrated setting against the existing generator for absent and configured efforts.
+Where: `gitCompatibility` in `src/server/internal/modelpolicy/store.go`; `src/server/internal/checkouts/legacy_effort_review_test.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

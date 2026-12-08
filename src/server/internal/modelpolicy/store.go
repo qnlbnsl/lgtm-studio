@@ -280,7 +280,11 @@ func gitCompatibility(d *v1.ModelDefaults) *v1.GitMessagesModel {
 		return nil
 	}
 	s := l.Rungs[0].GetSelection()
-	return &v1.GitMessagesModel{Harness: s.GetHarness(), ModelId: s.GetModelId(), EffortId: proto.String(s.GetEffortId())}
+	out := &v1.GitMessagesModel{Harness: s.GetHarness(), ModelId: s.GetModelId()}
+	if s.GetEffortId() != "" {
+		out.EffortId = proto.String(s.GetEffortId())
+	}
+	return out
 }
 func publicError(err error) error {
 	if err == nil {
