@@ -23,6 +23,9 @@ import { SUPPORTED } from './screens/harness-catalog';
 /** The harnesses that can run a lead today, in the order the website offers them. */
 export const LEAD_HARNESSES = HARNESS_ORDER;
 
+/** The harnesses whose pinned downloads the client can install. */
+const INSTALLABLE_HARNESSES: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor'];
+
 export const harnessName = (id: string): string => HARNESSES[id]?.name ?? id;
 
 /** The choice records of the current session, or none before the first snapshot. */
@@ -293,9 +296,9 @@ export function RealHarnesses({ s }: { s: State }) {
   </div>;
 }
 
-/** True when Studio can install the harness on the machine: a lead harness that the machine's scan did not find. */
+/** True when Studio can install a pinned harness that the online machine's scan did not find. */
 export function canInstall(machine: Machine, harness: string): boolean {
-  return LEAD_HARNESSES.includes(harness) && machine.status === 'online' &&
+  return INSTALLABLE_HARNESSES.includes(harness) && machine.status === 'online' &&
     harnessMissing(machine, harness, false);
 }
 
@@ -455,9 +458,13 @@ const pinFacts = {
   bwrap: ['bubblewrap', '0.172.0 (Codex release)', 'https://github.com/containers/bubblewrap', 'LGPL-2.0-or-later', codexRelease + '/download/rust-v0.172.0/'],
   node: [t('harnesses.pin_display.node_js'), '26.13.1', 'https://nodejs.org/dist/v26.13.1/', 'MIT', 'https://nodejs.org/dist/v26.13.1/'],
   ripgrep: ['ripgrep', '15.2.0', ripgrepRelease + '/tag/15.2.0', 'MIT / Unlicense', ripgrepRelease + '/download/15.2.0/'],
+  cursor: ['Cursor', '2026.12.02-5c6ebdc', 'https://cursor.com/docs/cli/installation', 'Cursor terms', 'https://downloads.cursor.com/lab/2026.12.02-5c6ebdc/'],
 } as const;
 
-const installPins: readonly (readonly [string, string, keyof typeof pinFacts, string, string])[] = [
+const installPins: readonly (readonly [string, string, keyof typeof pinFacts, string, string, string?])[] = [
+  ['cursor', 'linux-amd64', 'cursor', 'agent-cli-package.tar.gz', '1c862771d9ca8e9a41c6837f72f442d829a3883b97432100b4615ea4495ee0a0', 'linux/x64/'],
+  ['cursor', 'linux-arm64', 'cursor', 'agent-cli-package.tar.gz', '5b1ec6f3b3653ff71e69e4ad835bbee44dac839ec229e6160c97687bbb38e2ff', 'linux/arm64/'],
+  ['cursor', 'darwin-arm64', 'cursor', 'agent-cli-package.tar.gz', '6b96bc56d27652673462397e17c977db6560405646c226335e1c2a4d3694cfb9', 'darwin/arm64/'],
   ['codex', '', 'codexAdapter', 'codex-acp-2.12.1.tgz', 'eb0823ed12856193624dd1aeaf293f4fe63d4d44ef82666a35a4567923986cce'],
   ['claude', 'darwin-arm64', 'claudeBundle', 'claude-agent-acp-darwin-arm64.zip', '68064a101b35cb4b671861270909435c083fdcd35701043394d6e376b192b482'],
   ['claude', 'darwin-amd64', 'claudeBundle', 'claude-agent-acp-darwin-x64.zip', '3ecfe12daa3171bc9a2dbdb07b616ac053e360aa548f69c61f051b8450d9078b'],
@@ -505,10 +512,10 @@ function InstallRecipe({ harness, os, arch }: { harness: string; os?: string; ar
           <dt>{t('harness_catalog.install_harness.publisher_s_page')}</dt><dd><a class="link" href={publisher} target="_blank" rel="noreferrer">{name}</a></dd>
           <dt>{t('harness_catalog.install_harness.licence')}</dt><dd>{licence}</dd>
         </dl>
-        {relevant.filter((pin) => pin[2] === part).map(([, , , archive, checksum], index, variants) => {
+        {relevant.filter((pin) => pin[2] === part).map(([, target, , archive, checksum, folder = ''], index, variants) => {
           const extract = archive.endsWith('.zip') ? 'unzip ' + archive : 'tar -xf ' + archive;
           const commands = [
-            'curl --fail --location --output ' + archive + ' ' + source + archive,
+            'curl --fail --location --output ' + archive + ' ' + source + folder + archive,
             'echo "' + checksum + '  ' + archive + '" | sha256sum --check',
             extract,
           ].join(' &&\n');
@@ -516,8 +523,9 @@ function InstallRecipe({ harness, os, arch }: { harness: string; os?: string; ar
             <p>{t('harness_catalog.install_harness.checksum')} <code style={{ overflowWrap: 'anywhere' }}>{checksum}</code></p>
             <CodeBox label={t('harness_catalog.install_harness.install_commands')} text={commands} />
           </>;
-          return variants.length === 1 ? <div key={archive}>{content}</div>
-            : <details key={archive} open={index === 0}><summary>{archive}</summary>{content}</details>;
+          const key = target + '/' + archive;
+          return variants.length === 1 ? <div key={key}>{content}</div>
+            : <details key={key} open={index === 0}><summary>{folder ? target + '/' : ''}{archive}</summary>{content}</details>;
         })}
       </div>;
     })}
