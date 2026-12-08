@@ -52,6 +52,33 @@ type Tx struct {
 	err      error
 }
 
+// Savepoint keeps a refused operation's SQL and feed references out of the enclosing write.
+// A caller may then store the refusal receipt in the enclosing transaction.
+func (tx *Tx) Savepoint(ctx context.Context, write func(*Tx) error) error {
+	nested, err := tx.tx.Begin(ctx)
+	if err != nil {
+		return sanitizeError(ctx, err)
+	}
+	defer nested.Rollback(ctx)
+	child := &Tx{tx: nested}
+	err = write(child)
+	if child.err != nil {
+		err = child.err
+	}
+	if err != nil {
+		return err
+	}
+	if len(tx.changes)+len(child.changes) > MaxWriteChanges {
+		return ErrTooManyChanges
+	}
+	if err := nested.Commit(ctx); err != nil {
+		return sanitizeError(ctx, err)
+	}
+	tx.changes = append(tx.changes, child.changes...)
+	tx.removals = append(tx.removals, child.removals...)
+	return nil
+}
+
 func (tx *Tx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	tag, err := tx.tx.Exec(ctx, sql, args...)
 	return tag, sanitizeError(ctx, err)

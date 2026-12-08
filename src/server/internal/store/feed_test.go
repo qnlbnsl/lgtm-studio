@@ -21,6 +21,38 @@ const (
 	storeTestQuiet       = 250 * time.Millisecond
 )
 
+func TestSavepointRollsBackRowsAndBufferedFeed(t *testing.T) {
+	s, _, obs := feedFixture(t, nil)
+	refused := errors.New("refused after selecting a model")
+	err := s.Write(t.Context(), func(ctx context.Context, tx *Tx) error {
+		err := tx.Savepoint(ctx, func(child *Tx) error {
+			if _, err := child.Exec(ctx, "INSERT INTO records VALUES('assignment','selected')"); err != nil {
+				return err
+			}
+			if err := child.Record(feedRecord("assignment")); err != nil {
+				return err
+			}
+			return refused
+		})
+		if !errors.Is(err, refused) {
+			return fmt.Errorf("wrong refusal: %w", err)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO records VALUES('receipt','refused')"); err != nil {
+			return err
+		}
+		return tx.Record(feedRecord("receipt"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	feedRequireCount(t, obs, "records", 1)
+	feedRequireCount(t, obs, "feed", 1)
+	var key string
+	if err := obs.QueryRow(t.Context(), "SELECT key FROM feed").Scan(&key); err != nil || key != "receipt" {
+		t.Fatalf("rolled-back feed survived: %s %v", key, err)
+	}
+}
+
 type feedTestTracer struct {
 	after   func(context.Context, pgx.Tx) error
 	before  func(context.Context, pgx.Tx) error
