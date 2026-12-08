@@ -1939,6 +1939,20 @@ The "Add account" dialog of the Sign-ins page still offers it.
 Where: `fetchHarnessSignIn` in `src/client/internal/runner/harness_home.go`; `folderSignIn` in `src/client/internal/runner/signin_terminal.go`; `AddSignIn` and `AgentSignIn` in `src/frontend/src/signins.tsx`.
 It does not block the move.
 
+## 2100. A new client without a system bubblewrap never installs the pinned one
+
+Found on 2026-12-08 in a first run against a real server. State: fixed on 2026-12-08 on branch `onboarding-guided`.
+Rule 7 gives a machine without a trusted system bubblewrap the pinned copy from the Codex release.
+The cache of that copy is the folder `bubblewrap` in the client's adapter cache.
+A new client's first probe ran before any adapter was installed, so the adapter cache did not exist.
+The cache made only its own folder, so the install failed at once, and the machine reported its sandbox as missing.
+Every description, start and sign-in that runs under the guard was then refused, and a Codex sign-in failed without a reason.
+The fix makes the cache create the adapter cache first.
+A run with the system bubblewrap hidden installed the pinned copy, and the probe passed, the private network included.
+`install_into_a_new_state_folder` in `TestSprint5AdapterPin` fails without the fix.
+Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
