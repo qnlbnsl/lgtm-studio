@@ -129,17 +129,18 @@ func buildTools(t *testing.T, root string) tools {
 
 // stack is one server, its database, one approved machine with a repository, and the website.
 type stack struct {
-	server    *servertest.Server
-	page      lgtmv1connect.ClientServiceClient
-	projects  lgtmv1connect.ProjectServiceClient
-	agents    lgtmv1connect.AgentServiceClient
-	machineID string
-	scripts   string
-	markers   string
-	socket    string
-	port      int
-	logs      []string
-	codex     bool
+	server       *servertest.Server
+	page         lgtmv1connect.ClientServiceClient
+	projects     lgtmv1connect.ProjectServiceClient
+	agents       lgtmv1connect.AgentServiceClient
+	clientCancel context.CancelFunc
+	machineID    string
+	scripts      string
+	markers      string
+	socket       string
+	port         int
+	logs         []string
+	codex        bool
 
 	checkout string
 	adapter  string
@@ -306,6 +307,7 @@ func readMachineID(t *testing.T, stateDir string) string {
 func (s *stack) runClient(t *testing.T, opts clienttest.Options) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	s.clientCancel = cancel
 	done := make(chan int, 1)
 	go func() { done <- clienttest.Run(ctx, opts) }()
 	t.Cleanup(func() {
@@ -623,6 +625,7 @@ func (s *stack) controls(t *testing.T) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	s.pickerControls(t, mux)
 	s.agentFileControls(mux)
 	mux.HandleFunc("GET /machine", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

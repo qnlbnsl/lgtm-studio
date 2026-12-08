@@ -328,6 +328,7 @@ enum lgtm.v1.FolderScanRefusal
   1 FOLDER_SCAN_REFUSAL_NOT_A_FOLDER
   2 FOLDER_SCAN_REFUSAL_NOT_READABLE
   3 FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE
+  4 FOLDER_SCAN_REFUSAL_NOT_FOUND
 message lgtm.v1.ListFoldersRequest
   1 client_id string
   2 path string

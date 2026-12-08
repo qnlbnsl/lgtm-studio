@@ -230,7 +230,8 @@ func validBranchLogSeen(report *linkv1.BranchLogSeen) bool {
 	case *linkv1.BranchLogSeen_Refusal:
 		return result != nil && (result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
 			result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE ||
-			result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY)
+			result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY ||
+			result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND)
 	default:
 		return false
 	}

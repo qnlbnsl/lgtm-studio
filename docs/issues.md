@@ -2148,6 +2148,41 @@ The fix keeps the first code and placement and appends distinct later codes, as 
 Both tests check distinct codes, repeated refusals and the primary placement.
 Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
 
+## 2112. Choosing a folder requires knowing a path on the client machine
+
+Found on 2026-12-08 during the guided first run. State: fixed on 2026-12-08 on branch `wt/folder-picker`.
+The Folders tab required a typed path, so a person who mistyped it could not browse to the intended folder.
+The client reported a missing path as a file, and the website said that the path was not a folder.
+The owner decided on 2026-12-08 that a folder picker browses the machine that runs the client.
+Personal uses its one computer without a machine choice.
+A server installation lets the person choose an available machine that they may use, including their own computer.
+The picker must show breadcrumbs, an Up action, Git repository markers, and a hidden-folder toggle that starts off.
+The picker must report a cut list, a refusal, and a disconnected machine plainly.
+A typed path must remain available as a navigation shortcut.
+The review on 2026-12-08 found that a pending listing erased a later typed shortcut.
+A successful listing now updates the folder list while preserving the typed path.
+The delayed-response case in `folder-picker.spec.ts` fails without that correction.
+A missing path must say that nothing exists there, while a file must still say that it is not a folder.
+The fix reuses one picker in the Folders tab, the clone destination, and the add-repository dialogs.
+It lists only the opened folder through `ProjectService.ListFolders`, which already marks repositories and bounds the result at 1,000 children.
+Adding a scan root still requires the person to select its repositories.
+The picker fills the phone screen and keeps the shared dialog's keyboard focus behavior.
+The review on 2026-12-08 found that opening a folder removed the focused button.
+Navigation now focuses the stable path input before replacing the listing.
+The keyboard case in `folder-picker.spec.ts` fails without that correction.
+It covers opening a child, going Up, following a breadcrumb, and closing with Escape at both widths.
+The contract gains missing-path values in `FolderRefusal` and `FolderScanRefusal`, because neither enum previously distinguished a missing path.
+The review on 2026-12-08 found that an older server discarded the new refusal value.
+The server now advertises support through `Welcome.missing_folder_refusal`.
+A client talking to an older server sends the former not-a-folder refusal instead.
+The client chooses the wire value on every stream without changing retained reports.
+`TestPickerMissingPathNegotiatesOnReplay` fails without that correction.
+It covers inspection, scanning, and listing across server upgrades and rollbacks.
+`TestPickerDistinguishesMissingPathFromFile` and `folder-picker.spec.ts` fail without the fix.
+The browser cases cover the sample server, machine choice, navigation, refusal messages, a cut list, and a disconnect at desktop and phone widths.
+The Go browser cases in `real-server/folder-picker.spec.ts` passed on 2026-12-08 through the authorized disposable test wrapper.
+They cover navigation, adding a folder, missing paths, files, keyboard focus, and a disconnect at desktop and phone widths.
+Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
 ## 2118. I was signed in but it looked like it was not true
 
 Found on 2026-12-08 while starting a repository agent with Claude Code. State: fixed on 2026-12-08.

@@ -870,6 +870,16 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
    * @generated from field: uint32 link_revision = 5;
    */
   linkRevision: number;
+
+  /**
+   * True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
+   * 2026-12-08. An absent or false value requires the client to send the older
+   * FOLDER_REFUSAL_NOT_A_FOLDER instead. This applies at handoff on every stream, including
+   * replay, without rewriting the retained report. Older clients ignore this capability.
+   *
+   * @generated from field: bool missing_folder_refusal = 6;
+   */
+  missingFolderRefusal: boolean;
 };
 
 /**

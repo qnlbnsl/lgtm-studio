@@ -354,7 +354,7 @@ func validOnboardingReport(event *linkv1.Event) (handled, valid bool) {
 // validReadRefusal accepts the refusals that FolderScanned and ChildrenListed may carry.
 func validReadRefusal(refusal linkv1.FolderRefusal) bool {
 	switch refusal {
-	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER, linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE,
+	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND, linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER, linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE,
 		linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE:
 		return true
 	}

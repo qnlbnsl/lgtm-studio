@@ -134,7 +134,9 @@ func openNamedFolder(ctx context.Context, path, home string) (*os.File, string, 
 		switch {
 		case errors.Is(err, syscall.ELOOP), errors.Is(err, syscall.ENAMETOOLONG):
 			return nil, "", folderPathNotUsable
-		case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		case errors.Is(err, fs.ErrNotExist):
+			return nil, "", folderNotFound
+		case errors.Is(err, syscall.ENOTDIR):
 			return nil, "", folderNotDirectory
 		default:
 			return nil, "", folderNotReadable

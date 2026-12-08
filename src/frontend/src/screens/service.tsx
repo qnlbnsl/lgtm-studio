@@ -1,3 +1,4 @@
+import { FolderPickerDialog } from '../folder-picker';
 import { errorText } from '../live/reads';
 import { copyText } from '../secure-context';
 import { AddHarness, SUPPORTED, installCommands } from './harness-catalog';
@@ -748,6 +749,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     return { clientId, path: machine?.workspace && known ? `${machine.workspace}/${known.name}` : '' };
   });
   const { clientId, path } = input;
+  const [browsing, setBrowsing] = useState(false);
   const m = byId(s.machines, clientId);
   const online = m?.status === 'online';
   const valid = path.startsWith('/') || path === '~' || path.startsWith('~/');
@@ -979,6 +981,9 @@ function WatchedAddRepository({ s, d }: DialogProps) {
       <input id="ar-path" class="input mono" value={path} onInput={(e) => edit({ clientId, path: e.currentTarget.value })}
         placeholder={m ? tx('service.watched_add_repository.workspace_my_repository', { workspace: m.workspace }) : undefined} autofocus spellcheck={false} />
     </div>
+    <button type="button" class="btn" onClick={() => setBrowsing(true)}>{tx('folder_picker.browse')}</button>
+    {browsing && <FolderPickerDialog title={tx('folder_picker.browse')} machine={m} scope={scope} initialPath={path || m?.workspace}
+      onPick={(path) => { edit({ clientId, path }); return ''; }} onClose={() => setBrowsing(false)} />}
     <dl class="dl svc-detected">
       <dt>{tx('service.watched_add_repository.base_branch')}</dt>
       <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.mainBranch || '—' : pendingFact}</dd>
@@ -996,6 +1001,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
 }
 
 function CompatibilityAddRepository({ s, d }: DialogProps) {
+  const [browsing, setBrowsing] = useState(false);
   const known = d.repo ? byId(s.repos, d.repo) : null;
   const [machine, setMachine] = useState(live.on ? 'local' : d.machine || 'studio'); const m = machineOf(s, machine);
   const [path, setPath] = useState(() => `${machineOf(s, live.on ? 'local' : d.machine || 'studio').workspace}/${known ? known.name : ''}`);
@@ -1042,6 +1048,9 @@ function CompatibilityAddRepository({ s, d }: DialogProps) {
       <label for="ar-path">{tx('service.compatibility_add_repository.folder_on_name', { name: m.name })}</label>
       <input id="ar-path" class="input mono" value={path} onInput={(e) => setPath(e.currentTarget.value)} placeholder={tx('service.compatibility_add_repository.workspace_my_repository', { workspace: m.workspace })} autofocus spellcheck={'false' as unknown as boolean} />
     </div>
+    <button type="button" class="btn" onClick={() => setBrowsing(true)}>{tx('folder_picker.browse')}</button>
+    {browsing && <FolderPickerDialog title={tx('folder_picker.browse')} machine={m} initialPath={path || m?.workspace}
+      onPick={(path) => { setPath(path); return ''; }} onClose={() => setBrowsing(false)} />}
     <dl class="dl svc-detected">
       <dt>{tx('service.compatibility_add_repository.base_branch')}</dt>
       <dd class="mono">{found ? found.main : <span class="faint">{live.on ? '' : valid ? tx('service.compatibility_add_repository.detecting') : '—'}</span>}</dd>

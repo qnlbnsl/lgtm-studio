@@ -268,7 +268,7 @@ func TestScanFolderRefusals(t *testing.T) {
 	empty := filepath.Join(f.base, "empty")
 	makeCheckoutDir(t, empty)
 	for typed, want := range map[string]linkv1.FolderRefusal{
-		filepath.Join(f.base, "absent"): folderNotDirectory,
+		filepath.Join(f.base, "absent"): folderNotFound,
 		file:                            folderNotDirectory,
 		"relative":                      folderPathNotUsable,
 		"":                              folderPathNotUsable,

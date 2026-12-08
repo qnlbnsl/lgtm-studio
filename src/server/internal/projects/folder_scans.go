@@ -299,6 +299,8 @@ func readListedFolder(ctx context.Context, q machines.Querier, id string) (*webv
 
 func folderScanRefusal(refusal linkv1.FolderRefusal) webv1.FolderScanRefusal {
 	switch refusal {
+	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND:
+		return webv1.FolderScanRefusal_FOLDER_SCAN_REFUSAL_NOT_FOUND
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER:
 		return webv1.FolderScanRefusal_FOLDER_SCAN_REFUSAL_NOT_A_FOLDER
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE:
