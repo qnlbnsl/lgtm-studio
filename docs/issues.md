@@ -1947,6 +1947,7 @@ The first and additional Claude Code account tests in `src/frontend/e2e/sign-ins
 They check that no login folder is offered and that the terminal method starts on the chosen machine.
 `src/frontend/e2e/claude-sign-in-sample.spec.ts` checks the sample dialog.
 The browser tests also cover a pasted token, signing an account in again, the first run, and the unchanged folder imports of Codex and Antigravity.
+On 2026-12-08, server admission also refuses Claude Code folder imports with a failed-precondition explanation, covered by `TestClaudeExistingFolderAttemptIsRefused`, while the Codex session-storage and Antigravity admission tests preserve their imports.
 Where: `fetchHarnessSignIn` in `src/client/internal/runner/harness_home.go`; `folderSignIn` in `src/client/internal/runner/signin_terminal.go`; `AddSignIn` and `AgentSignIn` in `src/frontend/src/signins.tsx`.
 It does not block the move.
 
@@ -1973,6 +1974,7 @@ What must hold: both clone tabs state the destination folder and machine before 
 The fix puts one quiet sentence above the GitHub repository list and the Git link form, with the folder in monospace.
 The Git link sentence follows the chosen destination folder.
 The GitHub sign-in and Git link cases in `guided-first-run.spec.ts` fail without the fix.
+On 2026-12-08, both clone tabs and the default folder selection use the saved service workspace before the machine workspace, covered by the server clone cases in `guided-first-run.spec.ts` with different saved and advertised folders.
 Where: `GitHubTab` and `LinkTab` in `src/frontend/src/screens/setup.tsx`; `src/frontend/src/texts/en.json`; `src/frontend/e2e/guided-first-run.spec.ts`.
 It does not block the move.
 
