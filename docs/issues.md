@@ -2159,6 +2159,9 @@ A server installation lets the person choose an available machine that they may 
 The picker must show breadcrumbs, an Up action, Git repository markers, and a hidden-folder toggle that starts off.
 The picker must report a cut list, a refusal, and a disconnected machine plainly.
 A typed path must remain available as a navigation shortcut.
+The review on 2026-12-08 found that a pending listing erased a later typed shortcut.
+A successful listing now updates the folder list while preserving the typed path.
+The delayed-response case in `folder-picker.spec.ts` fails without that correction.
 A missing path must say that nothing exists there, while a file must still say that it is not a folder.
 The fix reuses one picker in the Folders tab, the clone destination, and the add-repository dialogs.
 It lists only the opened folder through `ProjectService.ListFolders`, which already marks repositories and bounds the result at 1,000 children.

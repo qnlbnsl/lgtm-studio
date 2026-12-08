@@ -57,6 +57,8 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
  const first = { id: 'first', name: 'First computer', state: ClientState.ONLINE, workspace: '~/work', agentLimit: 4 };
  const second = { ...first, id: 'second', name: 'Remote computer' };
  const calls: { clientId: string; path: string }[] = [];
+ let releaseListing!: () => void;
+ const listingGate = new Promise<void>((resolve) => { releaseListing = resolve; });
  const server = await serveAgentServer({ pageOrigin: served.origin, routes(router) {
   router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName] }));
   clients.register(router);
@@ -67,8 +69,9 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
    yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false } }] } } }; await untilAborted(signal);
   });
   router.rpc(ProjectService.method.scanFolders, (body) => ({ folders: body.folders.map((path) => ({ path, resolvedPath: '/work', repositories: [] })) }));
-  router.rpc(ProjectService.method.listFolders, (body) => {
+  router.rpc(ProjectService.method.listFolders, async (body) => {
    calls.push({ clientId: body.clientId, path: body.path });
+   if (calls.length === 1) await listingGate;
    if (body.path === '/denied') return { refusal: FolderScanRefusal.NOT_READABLE };
    if (body.path === '/file') return { refusal: FolderScanRefusal.NOT_A_FOLDER };
    if (body.path === '/missing') return { refusal: FolderScanRefusal.NOT_FOUND };
@@ -85,7 +88,13 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
   await page.getByLabel('Machine', exact).selectOption('second');
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
+  await expect.poll(() => calls.length).toBe(1);
+  const shortcut = picker.getByLabel('Folder on Remote computer', exact);
+  await shortcut.fill('/later-shortcut');
+  releaseListing();
   await expect(picker.getByRole('button', { name: 'Open remote-repo', ...exact })).toBeVisible();
+  await expect(shortcut).toHaveValue('/later-shortcut');
+  await expect(picker.getByRole('button', { name: 'Add this folder', ...exact })).toBeDisabled();
   await expect(picker.getByRole('status')).toContainText('Only the first 1,000 folders are shown.');
   expect(calls).toEqual([{ clientId: 'second', path: '~/work' }]);
   for (const [path, sentence] of [

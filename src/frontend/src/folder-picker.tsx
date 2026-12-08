@@ -37,7 +37,7 @@ export function FolderPickerDialog({ title, machine, initialPath, onPick, onClos
     void listFolders(machine.id, target, { client: scope.clients.projects, signal }).then((reply) => {
       if (signal.aborted || !scope.isCurrent()) return;
       if (reply.refusal !== FolderScanRefusal.UNSPECIFIED) setError(folderScanRefusal(reply.refusal, target, machine.name));
-      else { setListing(reply); setTyped(target); }
+      else setListing(reply);
       setLoading(false);
     }, (failure) => {
       if (signal.aborted || !scope.isCurrent()) return;
