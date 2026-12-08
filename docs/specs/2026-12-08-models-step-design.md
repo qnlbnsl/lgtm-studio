@@ -1,516 +1,859 @@
-# Models in the guided first run and Studio's shipped selection list
+# Models in the guided first run and the shipped model list
 
-## Decisions recorded on 2026-12-08
+This design adds Models between Agents and Repositories in the guided first run.
+It makes the service's model defaults visible before Studio starts work.
+It replaces unrestricted model choices by a lead with choices resolved by the server.
+This is a design specification, not an implementation report.
 
-The owner decided that Models follows Agents and precedes Repositories in the guided first run.
-The order is path, Agents, Models, Repositories, and Done.
-The path is the existing welcome choice.
-The first project's goal screen remains reachable from Done.
+## The owner's decisions on 2026-12-08
 
-The owner decided that Models is a matrix of kinds of work against connected agents.
-Each cell shows the model and effort that Studio would use.
-The person may change the defaults in this step.
-The defaults are service settings.
-The commit and pull request message choice moves here from the first project's goal screen.
+The owner decided on 2026-12-08 that the first run has this order: path, Agents, Models, Repositories, Done.
+The path is the welcome choice of where Studio runs.
+The first project's goal screen still opens from Done.
 
-The owner decided that a lead requests a kind of work instead of choosing a model.
-Studio resolves the harness, model, and effort.
-A lead may request an override only when the user requested it in the conversation.
+The owner decided on 2026-12-08 that Models is a matrix.
+Its rows are kinds of work.
+Its columns are the agents connected in Agents.
+Each cell shows the model and effort for that work with that agent.
+The person can change each default.
+The defaults belong to service settings.
 
-The owner decided that Studio ships its initial list from the existing model evaluation.
-The inputs are the owner's model sheet, its role map, and its model ledger.
-The owner decided that telemetry is later work.
-Every future contribution requires the user to review and send an anonymised note.
+The owner decided on 2026-12-08 that the model for commit and pull request messages belongs in Models.
+The first project's goal screen no longer asks for it.
+
+The owner decided on 2026-12-08 that a lead requests an agent by kind of work.
+The lead supplies complexity where that kind of work has a complexity axis.
+Studio chooses the harness, model and effort from the saved defaults.
+An override by a lead requires an instruction from the user in the conversation.
+The override must record that instruction.
+
+The owner decided on 2026-12-08 that the shipped list comes from Studio's model evaluation.
+The initial list uses the owner's existing model sheet and model ledger.
+The earlier decision of 2026-11-11 already places model evaluation in Studio.
+That decision gives each user an editable copy of the default model selection ledger.
+
+The owner decided on 2026-12-08 that telemetry is later work.
+The initial list uses only the existing evaluation.
+Later, Studio may draft an anonymised note about a session's result or mistakes.
+The user must read each note before deciding whether to send it.
 Nothing is sent by default.
+No sent note may contain code, paths or names.
 
-The remainder of this document proposes the implementation of those decisions.
-It does not claim that the implementation exists.
+The remaining choices in this document are design recommendations.
+They are not additional decisions attributed to the owner.
 
-## Sources and limits of the evidence
+## What the source establishes
 
-The guided first run is described in [the onboarding design](2026-12-07-guided-onboarding-design.md).
-By reading `src/frontend/src/screens/auth.tsx`, `ServerFirstRun` currently moves directly from Agents to Repositories.
-Its `gitModels` function collects models from signed-in harness descriptions.
-The goal screen prefers a model whose label contains Haiku.
-It saves that choice in `ServiceSettings.git_messages` when opening the first project.
+The following observations are by reading the named source at base commit `d8fa7d55`.
+They describe the starting implementation.
 
-By reading `src/frontend/src/screens/agents-step.tsx`, readiness includes a working server sign-in or a machine description reporting a sign-in.
-A registry entry alone does not make an agent ready.
-The screen currently supports Claude Code, Codex, Antigravity, and Cursor on the server.
+| Source | What it establishes |
+|---|---|
+| [The guided first-run design](2026-12-07-guided-onboarding-design.md), under "The screens". | The guided frame has Agents, Repositories and Done after the welcome. |
+| [The first-run screen](../../src/frontend/src/screens/auth.tsx), in `ServerFirstRun` and `gitModels`. | The goal screen offers a model for Git messages and saves it when the project opens. |
+| [The Agents screen](../../src/frontend/src/screens/agents-step.tsx), in `serverAgents`. | Readiness includes usable server sign-ins and descriptions that report a local sign-in. |
+| [The agent contract](../../src/contracts/proto/lgtm/v1/agents.proto), in `AgentRole`, `HarnessChoice`, `HarnessDescription` and `HarnessModel`. | The server has six concrete agent roles and a model inventory for each machine and harness. |
+| [The tool contract](../../src/contracts/proto/lgtm/link/v1/tools.proto), in `StartWorkerRequest` and `StartProjectRequest`. | A lead can currently name a harness, model and effort directly. |
+| [Worker selection](../../src/server/internal/agents/workers.go), in `StartWorker` and `launchOn`. | Worker selection uses the registry and usage readings before it queues `StartAgent`. |
+| [Sign-in defaults](../../src/server/internal/agents/sign_ins.go), in `signInModel`. | A sign-in's default model can fill an omitted model today. |
+| [The registry](../../src/server/internal/teams/selection/registry.json). | The existing file uses aliases, efforts above high, and model identities that differ from the evaluation sheet. |
+| [The model settings contract](../../src/contracts/proto/lgtm/v1/harness_settings.proto). | There are global and project model rows, including proposals made by leads. |
+| [The service settings contract](../../src/contracts/proto/lgtm/v1/settings.proto). | `ServiceSettings` already owns `git_messages` and `first_run_done`. |
+| [The feature record](../features.md), near "model evaluation leaves the owner's private toolkit". | Studio is to ship the default selection ledger that users can update. |
+| [The build-loop design](2026-11-05-build-loop-design.md), under "Evaluation rounds and the model ledger". | Independent reviews and later corrections provide the evidence for grades. |
 
-By reading the model messages in `src/contracts/proto/lgtm/v1/harness_settings.proto`, the existing model table keys choices by harness, role, and complexity.
-It supports global rows and project rows.
-It also supports proposals from leads.
-By reading `StartWorkerRequest` in `src/contracts/proto/lgtm/link/v1/tools.proto`, a lead can currently supply a harness, model, effort, and fallback harnesses.
-The server selection path is `src/server/internal/agents/workers.go`.
-Its `launchOn` function resolves registry candidates against descriptions and account availability.
-By reading `signInModel` in `src/server/internal/agents/sign_ins.go`, a sign-in default can fill an omitted model when the description supports it.
-These paths must converge on the new resolver.
+The external inputs were read without changing them.
+They are the owner's model sheet, its adjacent role map, the model-selection research report dated 2026-10-16, and the model ledger's format and Studio run record.
+The ledger's Studio run record starts on 2026-11-14.
+These are historical evaluation inputs, not proof of present model availability.
+This design does not re-run their external benchmarks.
 
-[The build-loop design](2026-11-05-build-loop-design.md#evaluation-rounds-and-the-model-ledger) describes evaluation at phase boundaries.
-[The feature record](../features.md#evaluation-rounds-that-update-the-model-ledger) records the 2026-11-11 decision to bring evaluation into Studio.
-This design supplies the shipped selection list for that direction.
-It does not implement evaluation rounds.
+The model sheet incorporates corrections made after the research report.
+Its effort ceiling supersedes the report's earlier recommendations above high.
+Its test-writer rule allows GPT-6 Luna to write tests.
+Its explicit rule forbids Haiku from writing tests.
+One later summary row in the sheet contradicts that Haiku rule.
+The initial list follows the explicit prohibition.
+The disagreement remains visible in the evidence notes.
 
-The owner's model sheet incorporates corrections after the 2026-10-16 research report.
-Its later explicit rules take precedence over the report's older recommendations.
-The role map delegates builder and reviewer choices to that sheet.
-These are historical evaluation inputs, not a fresh assessment of provider offerings.
-The source models must still pass the connected harness's capability checks.
+The ledger contains unreviewed work and incomplete model settings.
+Such rows remain ungraded evidence.
+They do not establish a new default.
+In particular, the existing registry's newer Codex identifier does not establish that the evaluated Sol model has been replaced by an equivalent model.
 
-The referenced model-ledger directory is absent from the supplied plugin cache.
-No raw grades were independently verified for this specification.
-The first list must record that evidence gap instead of inventing grades.
-A release may carry the sheet-derived baseline with provisional evidence labels.
-Importing verified ledger evidence is required before claiming a ledger-backed promotion.
+## The rows and their work areas
 
-## The rows and their meanings
+Use seven row groups in the first release.
+An expanded group exposes every default that it contains.
+Collapsing a group never changes its settings.
 
-A lifecycle role controls authority.
-A work kind controls model selection.
-A work area describes the subject of the assignment.
-These remain separate fields.
-For example, a builder assigned to contracts has the builder lifecycle role and the contracts work area.
-A documentation assignment does not acquire lead permissions.
-
-The following table maps every existing `AgentRole` value.
-The unspecified value is rejected for a launch.
-
-| Matrix row | Lifecycle role | Sheet mapping | Complexity |
+| Row group | Contract mapping | Model-sheet mapping | Complexity axis |
 |---|---|---|---|
-| Project lead | `PROJECT_LEAD` | The orchestrator is the mapping. | There is no axis. |
-| Team lead | `TEAM_LEAD` | The area lead is the mapping. | There is no axis. |
-| Repository agent | `REPOSITORY_AGENT` | The orchestrator is the proposed mapping. | There is no axis. |
-| Build contracts | `BUILDER` | The `contracts` area applies. | Low, medium, and high apply. |
-| Build backend | `BUILDER` | The `backend` area applies. | Low, medium, and high apply. |
-| Change data schemas | `BUILDER` | The `migrations` area applies. | Low, medium, and high apply. |
-| Build interfaces | `BUILDER` | The `mobile-ui` area applies to web and mobile screens. | Low, medium, and high apply. |
-| Build native Apple software | `BUILDER` | The `native-ios` area applies. | Low, medium, and high apply. |
-| Investigate failures | `BUILDER` | The `debugging` area applies before a fix. | Low, medium, and high apply. |
-| Change infrastructure | `BUILDER` | The `infra` area applies. | Low, medium, and high apply. |
-| Plan work | `BUILDER` | The `planning` area applies. | Low, medium, and high apply. |
-| Write documentation and research | `BUILDER` | The writing part of `docs-research` applies. | Low, medium, and high apply. |
-| Scout and search | `BUILDER` with read-only tools | The scouting part of `docs-research` applies. | Low, medium, and high apply. |
-| Write tests | `TEST_WRITER` | The test-writer rule applies to the linked build unit. | Low, medium, and high apply. |
-| Review work | `REVIEWER` | The focused reviewer applies at low and medium complexity. The senior reviewer applies at high complexity. | Low, medium, and high apply. |
-| Attack-test security | `REVIEWER` | The cyber attacker is the mapping. | There is no model axis. |
-| Verify security findings | `REVIEWER` | The cyber verifier is the mapping. | There is no model axis. |
-| Write commit and pull request messages | There is no agent role. | The low-complexity writing part of `docs-research` is the proposed mapping. | There is no axis. |
+| Repository agent. | `AGENT_ROLE_REPOSITORY_AGENT`. | The manager's coordination seat. | There is no complexity axis. |
+| Project lead. | `AGENT_ROLE_PROJECT_LEAD`. | The manager's coordination seat. | There is no complexity axis. |
+| Team lead. | `AGENT_ROLE_TEAM_LEAD`. | The area-lead seat. | There is no complexity axis in this release. |
+| Building and specialist work. | `AGENT_ROLE_BUILDER`. | Each of the nine work areas below. | Each area has low, medium and high. |
+| Writing tests. | `AGENT_ROLE_TEST_WRITER`. | The test-writer rule for the associated build. | The associated build supplies low, medium or high. |
+| Reviewing work. | `AGENT_ROLE_REVIEWER`. | The plan-review and post-build reviewer rules. | The subject supplies low, medium or high. |
+| Commit and pull request messages. | The non-agent use `git_messages`. | A bounded writing task, derived from `docs-research`. | There is no complexity axis. |
 
-The reviewed agent-role and worker-tool definitions have no separate scout or researcher role.
-The proposed work kinds make those assignments explicit without adding lifecycle authority.
-A scout receives read-only tools even though its existing lifecycle category is a worker.
-Review subtypes for plan lenses and adjudication remain metadata under Review work.
-They must preserve the sheet's distinct eligibility rules.
-The matrix does not launch a review panel or change the build-loop's required review count.
-Relayers, evaluators, and permission stewards are outside this first release.
+`AGENT_ROLE_UNSPECIFIED` is not a selectable kind of work.
+It is rejected at a new start.
+The three coordination rows remain separate even when they share a shipped model.
+Changing the team lead therefore does not change the project lead.
 
-Low complexity means a mechanical or bounded change with an obvious acceptance check.
-Medium complexity means several files following a known pattern.
-High complexity means an unknown cause, a new design, or a sensitive boundary.
-Money, access control, deletion, and concurrency require high complexity.
-The server stores the complexity reason with the task.
-The area follows the riskiest changed surface.
-A launch linked to a board task uses the task's stored classification.
-It rejects conflicting launch fields.
-A launch without a task must supply the classification and its reason.
-Fixed rows use `NOT_APPLICABLE`, not an implicit medium value.
+The Building and specialist work group expands into these areas.
+The stored area identifiers match the sheet.
 
-## Initial choices from the sheet
+| Area | Text in the matrix | Boundary |
+|---|---|---|
+| `contracts`. | Contracts. | This includes Protocol Buffers and other interface schemas. |
+| `backend`. | Server logic. | This includes queries and application logic. |
+| `migrations`. | Database migrations. | This includes schema changes and data moves. |
+| `mobile-ui`. | Website and mobile screens. | This uses the sheet's screen work area for the website too. |
+| `native-ios`. | Native Apple apps. | This includes Swift and shared extension state. |
+| `debugging`. | Investigating a fault. | This finds a cause before a separate fixing task. |
+| `infra`. | Infrastructure. | This includes deployment, jobs and secrets wiring. |
+| `planning`. | Plans and architecture. | This produces a plan or a task split. |
+| `docs-research`. | Documentation and research. | This includes cited research and source inspection. |
 
-The shipped artifact is `src/server/model-selection/defaults.v1.json`.
-JavaScript Object Notation (JSON) is only its storage format.
-The website consumes the Protocol Buffers contract rather than reading this file.
-The server embeds the validated artifact at build time.
-A release replaces the artifact atomically.
-It does not fetch a provider ranking at runtime.
+The current worker contract has no distinct scout or researcher role.
+Do not add either agent role just for this screen.
+A documentation, planning or investigation assignment uses the existing builder role with its specific work area.
+Here, builder describes the existing worker slot rather than permission to edit production code.
+A research assignment still receives its declared reading and writing boundaries.
+The first release uses the sheet's writer choices for `docs-research`.
+It does not automatically choose the cheaper scout seat for an assignment that might write code.
+A distinct read-only scout with Haiku or Luna is later work.
 
-The following abbreviations apply only to the tables below.
-Sonnet means `claude-sonnet-5-5`.
+A task gets the area of its riskiest changed surface.
+A plan must explain its complexity in one sentence.
+Low means a mechanical task with an obvious acceptance check.
+Medium means an established approach across a few files.
+High includes a new design, an unknown cause, or changes to identity, money, deletion or concurrency.
+An uncertain classification moves up one level.
+The plan should split a high task when smaller tasks have independent acceptance checks.
+
+The test-writer and reviewer rows keep the subject's area in the launch record.
+They share defaults across areas because the sheet's rules depend on the subject and complexity instead.
+Their stored keys use `work_area = any`.
+The fixed rows use `work_area = none` and `complexity = none`.
+There are 37 concrete matrix rows per connected harness after every group is expanded.
+
+## The initial choices from the evaluation
+
+The labels below are shorthand within this section.
 Opus means `claude-opus-5-5`.
+Sonnet means `claude-sonnet-5-5`.
+Haiku means `claude-haiku-5-5`.
 Sol means `gpt-6.1-sol`.
-A cell lists low, medium, and high selections in that order.
+Luna means `gpt-6-luna`.
+Each word after a model is its explicit effort.
 
-| Work area | Claude column | Codex column | Preferred harness by complexity |
+This table gives each builder area's choices within Claude Code and Codex.
+The preferred harness comes from the sheet's main pick.
+The other harness supplies the sheet's alternate.
+
+| Work area | Claude Code, low / medium / high | Codex, low / medium / high | Preferred harness, low / medium / high |
 |---|---|---|---|
-| Contracts | Sonnet medium; Sonnet high; Opus high. | Sol medium; Sol high; Sol high. | Claude; Codex; Claude. |
-| Backend | Sonnet medium; Sonnet high; Opus high. | Sol medium; Sol high; Sol high. | Codex; Codex; Codex. |
-| Migrations | Sonnet medium; Sonnet high; Opus high. | Sol medium; Sol high; Sol high. | Claude; Codex; Claude. |
-| Interfaces | Sonnet medium; Sonnet high; Opus high. | Sol medium; Sol high; Sol high. | Claude; Claude; Claude. |
-| Native Apple software | Sonnet medium; Opus high; Opus high. | Sol medium; Sol high; Sol high. | Codex; Codex; Claude. |
-| Investigation | Sonnet high; Opus high; Opus high. | Sol high; Sol high; Sol high. | Codex; Claude; Claude. |
-| Infrastructure | Sonnet medium; Sonnet high; Opus high. | Sol medium; Sol high; Sol high. | Codex; Codex; Codex. |
-| Planning | Opus medium; Opus high; Opus high. | Sol medium; Sol high; Sol high. | Codex; Claude; Claude. |
-| Documentation and research | Sonnet medium; Sonnet high; Opus high. | Sol medium; Sol high; Sol high. | Claude; Claude; Claude. |
+| Contracts. | Sonnet medium / Sonnet high / Opus high. | Sol medium / Sol high / Sol high. | Claude Code / Codex / Claude Code. |
+| Server logic. | Sonnet medium / Sonnet high / Opus high. | Sol medium / Sol high / Sol high. | Codex / Codex / Codex, provisionally. |
+| Database migrations. | Sonnet medium / Sonnet high / Opus high. | Sol medium / Sol high / Sol high. | Claude Code / Codex / Claude Code. |
+| Website and mobile screens. | Sonnet medium / Sonnet high / Opus high. | Sol medium / Sol high / Sol high. | Claude Code / Claude Code / Claude Code. |
+| Native Apple apps. | Sonnet medium / Opus high / Opus high. | Sol medium / Sol high / Sol high. | Codex / Codex, provisionally / Claude Code. |
+| Investigating a fault. | Sonnet high / Opus high / Opus high. | Sol high / Sol high / Sol high. | Codex / Claude Code / Both, independently. |
+| Infrastructure. | Sonnet medium / Sonnet high / Opus high. | Sol medium / Sol high / Sol high. | Codex / Codex, provisionally / Codex, provisionally. |
+| Plans and architecture. | Opus medium / Opus high / Opus high. | Sol medium / Sol high / Sol high. | Codex / Claude Code / Claude Code. |
+| Documentation and research. | Sonnet medium / Sonnet high / Opus high. | Sol medium / Sol high / Sol high. | Claude Code / Claude Code / Claude Code. |
 
-The other column is each row's cross-harness alternate.
-Provisional cells retain that label from the sheet.
-The initial resolver uses a stable preference rather than alternating invisibly between runs.
-High-complexity investigation carries a requirement for independent Claude and Codex investigations.
-High-complexity planning carries a separate Codex review requirement.
-A missing required second seat is a coverage gap.
-One fallback launch never counts as both seats.
+The sheet marks additional contract and migration choices as provisional.
+Preserve all such marks in the list's evidence metadata.
+Do not turn a provisional recommendation into a measured winner.
+For a single-model cell, use the first named candidate as the initial recommendation.
+Do not alternate production launches silently to run an experiment.
+Alternating the provisional cells requires a separately visible evaluation run.
 
-Project leads and repository agents prefer Opus high with Sol medium as the alternate.
-Team leads prefer Opus medium, preserving the sheet's trial label.
-Their same-harness alternate is Opus high.
-Sol medium is a proposed cross-harness alternative for team leads.
-It is marked as a Studio mapping rather than a measured trial result.
+High-complexity debugging requires both independent investigations.
+One column's model is one member of that pair.
+The server must not report the pair complete after starting only one member.
+With one eligible vendor, record the missing investigation and ask the user how to continue.
+This screen does not create a new debugging workflow by itself.
+High-complexity planning also requires a separate Sol-high review of the Opus-high plan.
+The Codex cell is not merely a replacement for that review requirement.
+Starting one planner cannot satisfy both seats.
 
-Scouting uses Haiku medium, Sol high, and Opus high across increasing complexity when those harnesses are available.
-The Claude low cell uses `claude-haiku-5-5`.
-The Codex low cell uses `gpt-6-luna` high for code search only.
-General low-complexity research uses Sol medium in that column.
-The cell editor exposes the code-search restriction.
-Message writing starts with Sonnet medium and Sol medium as its alternate.
-This replaces the goal screen's label-based Haiku preference.
-It is a proposed writing mapping rather than an evaluated message-writing result.
+The remaining rows start with these choices.
 
-Test writing prefers Sol medium or high after a Claude builder.
-After a Codex builder, it prefers Sonnet medium, Sonnet high, or Opus high by complexity.
-A Codex-only configuration uses Luna medium or high for tests paired with a Sol builder.
-The server reserves the builder selection before starting tests.
-It excludes that canonical model from the test candidates.
-If the builder later changes, the server checks independence again before starting it.
-It requires a new test assignment when the pairing becomes invalid.
-The test commit must exist before the builder starts.
+| Row | Claude Code | Codex | Routing rule |
+|---|---|---|---|
+| Repository agent. | Opus high. | Sol medium. | Prefer Claude Code, then Codex. |
+| Project lead. | Opus high. | Sol medium. | Prefer Claude Code, then Codex. |
+| Team lead. | Opus medium. | Sol medium. | Prefer Claude Code, then Codex. |
+| Writing tests, low. | Sonnet medium. | Sol medium, or Luna medium under the rule below. | Prefer the other vendor from the assigned builder. |
+| Writing tests, medium. | Sonnet high. | Sol high, or Luna high under the rule below. | Prefer the other vendor from the assigned builder. |
+| Writing tests, high. | Opus high. | Sol high, or Luna high under the rule below. | Prefer the other vendor from the assigned builder. |
+| Reviewing work, low. | Sonnet medium. | Sol medium. | Require the non-author vendor unless the user granted a scoped exception. |
+| Reviewing work, medium. | Sonnet high. | Sol high. | Require the non-author vendor unless the user granted a scoped exception. |
+| Reviewing work, high. | Opus high. | Sol high. | Require the non-author vendor unless the user granted a scoped exception. |
+| Commit and pull request messages. | Haiku medium. | Luna high. | Prefer Claude Code, then Codex. |
 
-Review work uses Sonnet medium for low-risk Codex work and Sonnet high for medium work.
-High-complexity Codex work uses Opus high.
-Claude work uses Sol medium or high according to risk.
-Cursor offers `grok-4.7-medium` or `grok-4.7-high` only in eligible review cells.
-It is an additional voice where the review policy requires one.
-It is not a production builder or test writer in the baseline.
-A senior review of Claude work requires another eligible voice alongside Sol.
+The team-lead cell's local alternate is Opus high, as the sheet's area-lead fallback specifies.
+Sol medium for a Codex team lead is a proposed Studio mapping from the manager's alternate.
+It is not a measured result from the area-lead trial.
 
-Attack testing uses Codex `gpt-daybreak-blue-latest` at high effort.
-There is no automatic substitute for that seat.
-Verification uses Opus high after OpenAI work and Sol high after Claude work.
-Daybreak never verifies its own findings.
-The requested Daybreak alias and its observed model are recorded separately.
+The Git-message choices are a provisional product recommendation derived from bounded writing and scouting evidence.
+The evaluation has no separate grade for Git-message generation.
+Do not present those choices as a measured result.
 
-Antigravity receives an explicit unsupported entry for every baseline row.
-The supplied evaluation does not establish a pick for it.
-Its connected column says “No evaluated default”.
-The user may choose a reported model with known identity and supported effort.
-That choice is marked “Custom, not evaluated”.
-Other unsupported harnesses follow the same rule when Studio gains their execution support.
+The test-writer cell shows both its normal choice and its conditional alternate.
+When Codex supplies both build and test work, choose Luna for tests and Sol for production code.
+The builder waits for the test writer's committed, clean tree.
+When Claude supplies both, Sonnet may write tests for an Opus build, or Opus may write tests for a Sonnet build.
+The two tasks still need separate contexts.
+If both would use the same model, the test assignment is blocked until an eligible alternate is selected.
+The matrix explains this condition before a task is assigned.
 
-## The versioned file and validation rules
+A low-risk focused review uses the medium-effort choices.
+A whole-flow review uses the high-complexity choices even if its subject was classified lower.
+The workflow's review context supplies that distinction.
+The server does not let a lead bypass it by declaring a whole-flow review low complexity.
+A Codex whole-flow reviewer needs an additional independent vendor under the sheet's rule.
+One reviewer is never evidence that the workflow's entire review panel completed.
 
-The file has `schema_version`, `catalog_version`, `published_on`, and `policy_version`.
-It has a model identity table and a list of cells.
-A model identity records its canonical model, vendor, harness identifier, and supported effort encoding.
-Aliases resolve to the same canonical identity for independence checks.
-Unknown identities cannot satisfy a different-model or different-vendor requirement.
+Cursor's supplementary review choice is `grok-4.7-high`.
+The role map also permits `grok-4.7-medium`.
+That permission alone does not establish an evaluated medium-effort reviewer default.
+Those are never the sole whole-flow review gate.
+Its builder, lead, test-writer and Git-message cells have no evaluated default.
+Antigravity has no evaluated defaults in these inputs.
+Its cells explicitly say so.
+Do not import the existing registry's Google choices as evaluated recommendations.
+Both harnesses still appear as columns when connected.
+An eligible user selection can fill an unevaluated cell.
+It is marked "Your choice · Not evaluated by Studio".
 
-Each cell is keyed by `harness`, `work_kind`, `work_area`, and `complexity`.
-A cell contains a primary choice and an alternate choice.
-A choice contains `harness`, `model_id`, and `effort_id`.
-The alternate may name another harness.
-A null alternate requires a reason.
-An unsupported cell has no primary and a reason.
-Each cell also carries its preference rank, eligibility constraints, provisional status, and evidence references.
-Evidence references contain public-safe source identifiers and section names.
-They never contain raw private ledger text.
-A later verified ledger import adds grade references and the approval date.
+Cursor's choices require a proven non-fast interactive launch.
+If the Agent Client Protocol (ACP) adapter reports only fast variants, the cells remain unavailable in that run mode.
+The user must choose a supported run mode explicitly.
+The model resolver never changes run mode or permission level as a fallback.
+Daybreak's attack seat is not an ordinary reviewer default.
+Adding a dedicated cybersecurity workflow remains separate work.
 
-For example, the low contracts cell for Claude has Sonnet medium as primary and Codex Sol medium as alternate.
-The equivalent Codex cell has Sol medium as primary and Claude Sonnet medium as alternate.
-The row's preferred harness is Claude.
-This separates the model within a column from the harness selected for the task.
+## The shipped file and its evidence
 
-Validation rejects duplicate keys and unknown work classifications.
-It rejects automatic model selection and unresolvable model identifiers.
-It rejects fast modes and fast model variants.
-It rejects efforts above high.
-Cursor's effort must agree with its exact model slug.
-A model with no separately configurable effort needs an explicit fixed-effort capability mapping.
-An empty effort list alone does not prove a suitable effort.
+Replace the contents of `src/server/internal/teams/selection/registry.json` with a versioned JavaScript Object Notation (JSON) document.
+Keep it embedded in the server build.
+The initial release identifier is `2026-12-08.1`.
+This design does not add the file change itself.
 
-Haiku cannot write production code or tests.
-Luna cannot write production code.
-Neither is a reviewer.
-Fable receives no routine cell.
-The sheet's summary contradicts its explicit Haiku test prohibition.
-This design keeps the prohibition until the owner resolves the conflict.
-The older research report's extra-high effort recommendations do not override the later ceiling.
+The document has the following fields.
 
-Test writing must use a different canonical model from the reserved builder.
-Different vendors are preferred.
-Post-build review must use a non-author vendor unless the user grants a scoped exception.
-A lack of candidates is not a review pass.
-Reviewers return findings rather than edits.
-Review inputs omit author and harness attribution.
-Grok cannot disprove an adjudicated finding without the independent checking required by the review policy.
-These workflow constraints remain enforced outside the model picker as well.
+| Field | Meaning |
+|---|---|
+| `schema_version`. | This is the integer format version, initially 2. |
+| `list_version`. | This is the immutable release identifier. |
+| `evaluated_through`. | This is the latest evidence date actually included in the release. |
+| `evidence`. | These are public-safe evidence identifiers, dates, conclusions and limitations. |
+| `models`. | These map canonical identities to providers, permitted uses and verified harness identifiers. |
+| `harnesses`. | These hold every supported harness, including explicitly unevaluated cells. |
+| `routes`. | These give the ordered harness preferences for each concrete row. |
 
-Normal cell edits obey all hard validation rules.
-A one-task exception needs a separate user grant naming the rule being waived.
-A model override by itself does not waive a rule.
-This release does not offer exceptions to the no-fast rule or the Haiku prohibition.
+Each harness cell has `work_kind`, `work_area` and `complexity` as its key.
+Each evaluated cell has `primary` and `alternate` fields.
+A choice contains `model_id`, `effort_id`, `canonical_model`, `vendor` and `evidence_ids`.
+An alternate belongs to that same harness.
+It may be null when the evidence supplies no eligible local alternate.
+A null alternate carries a fixed explanation.
+The cell also has `cross_harness_alternate`, which references another harness's cell.
+That reference preserves the sheet's other-vendor alternate without pretending it is available within the original harness.
+An unevaluated cell has null choices and `status = not_evaluated`.
+No null choice means "let the adapter decide".
 
-## Capability checks and fallback behavior
+For example, the Codex medium server-logic cell has Sol high as its primary.
+Its local alternate is null because the sheet does not establish another Codex production model for that cell.
+Its cross-harness alternate references Claude Code's Sonnet high cell.
+The low Claude Code test cell has Sonnet medium as its primary and Opus high as its conditional alternate when a Sonnet builder would conflict.
+The Codex test cell has Sol as its primary and Luna as its conditional alternate for a Sol build.
+Those alternates are filtered by the test-writer rule at launch.
+Apart from the team-lead and test-writer alternates, initial local alternates are null unless a release cites evidence for a specific replacement.
 
-The matrix has one column per connected harness, not one per account.
-It uses the readiness semantics of Agents.
-A harness with no sign-in has no column.
-A temporary description failure preserves a known connected column with an unavailable state.
-Removing the sign-in hides the column but preserves its saved settings.
+This fragment illustrates one cell's encoding.
+The complete release also contains the remaining required fields and cells.
 
-Availability is evaluated for a concrete machine and sign-in combination.
-The screen lets the user choose a machine when several are connected.
-It labels cells available on only some machines.
-A union of model names from several machines is never treated as proof that one machine supports the whole choice.
-The launch resolver rechecks the actual destination and selected account.
+```json
+{
+  "schema_version": 2,
+  "list_version": "2026-12-08.1",
+  "harnesses": {
+    "codex": {
+      "cells": [{
+        "work_kind": "builder",
+        "work_area": "backend",
+        "complexity": "medium",
+        "status": "evaluated_provisional",
+        "primary": {
+          "model_id": "gpt-6.1-sol",
+          "effort_id": "high",
+          "canonical_model": "gpt-6.1-sol",
+          "vendor": "openai",
+          "evidence_ids": ["sheet-backend-medium"]
+        },
+        "alternate": null,
+        "alternate_reason": "no_evaluated_local_alternate",
+        "cross_harness_alternate": {
+          "harness": "claude",
+          "work_kind": "builder",
+          "work_area": "backend",
+          "complexity": "medium"
+        }
+      }]
+    }
+  }
+}
+```
 
-A shipped primary is used only when the harness reports its model and effort.
-If it is missing, the resolver tries the declared alternate after checking role constraints.
-An alternate in another harness is shown as an alternate route to that column.
-The original cell remains unavailable for its own harness.
-It does not display a Codex model under a Claude heading.
-The row summary shows the effective route and its reason.
-For example, it can say “Using Codex because Claude does not report the shipped model.”
+Identity mappings are explicit rather than inferred from similar labels.
+An alias such as `opus` counts as the pinned Opus model only when the adapter reports that exact identity.
+A newly advertised model is not automatically the successor of an evaluated model.
+An effort encoded in a model identifier uses an explicit adapter mapping.
+For example, Cursor's high slug maps to normalized high effort without adding an unsupported effort flag.
+Unknown identity or vendor is shown as unknown.
+It cannot satisfy a rule that requires distinct models or vendors.
+Extend `HarnessModel` to report identity, provider, normalized effort and launch-tier information when the adapter can establish them.
+Missing metadata does not become a positive assertion.
 
-No candidate falls back to the first model in a description, an adapter default, or a sign-in default.
-A truncated description does not prove that an omitted model was removed.
-The cell shows “Model availability is incomplete” and offers Refresh.
-After a complete refresh, the normal alternate rule applies.
-If no eligible candidate exists, the row says “No compatible model”.
-Studio refuses that kind of launch with a structured reason.
+The shipped evidence contains sanitised selection conclusions.
+It does not include private run files, transcripts, project names or source paths from the owner's toolkit.
+Historical grades retain their evidence status.
+Unreviewed work has no numeric grade.
+Requested settings and observed settings are separate fields in evaluation records.
+An unknown observed model stays unknown.
 
-A user-pinned model that disappears stays saved as a pin.
-The screen offers the evaluated alternate for acceptance.
-The server does not silently replace that pin.
-Shipped choices may use their declared alternate automatically.
-Each such launch records the reason and displays it in the thread.
-Usage limits may select only a saved eligible alternate.
-Account changes never introduce a new billing method.
-A restart of an existing session keeps its original resolved choice.
-A new choice requires a new start record.
+A release review checks the model sheet against ledger evidence before it changes a cell.
+The release records why each changed cell moved.
+The ledger's promotion, demotion and cheaper-model trials inform that review.
+They do not give an evaluator permission to change a user's defaults automatically.
+Future releases use Studio's own evaluation records through the same process.
+No network fetch is needed to render or use the initial list.
+
+## Validation that applies to every selection path
+
+Apply these checks when parsing the shipped file, saving a user choice, granting an override and resolving a start.
+The client also checks the resolved launch policy before starting a process.
+
+1. Every concrete key is unique.
+   Unknown work kinds, invalid area combinations and unknown effort semantics are rejected.
+   A complex row requires low, medium or high.
+   A fixed row requires none.
+2. Every routine choice uses a standard launch tier.
+   Fast modes, fast model variants, fast service tiers and ultrafast service tiers are forbidden.
+   The check uses adapter metadata as well as identifiers.
+3. Effort is explicit and at most high.
+   Extra-high, maximum and ultra effort are rejected.
+   A harness that encodes effort in its model identifier must report a matching normalized effort.
+   A harness with no adjustable effort reports `fixed` and its verified semantics.
+   An unknown fixed effort cannot bypass the ceiling.
+4. Haiku cannot write production code or tests.
+   Luna cannot write production code.
+   Luna may write tests.
+   Neither is a reviewer or coordination default in this list.
+   Fable has no routine default or persistent override.
+5. A test writer cannot use the builder's canonical model, including through a different harness or alias.
+   Prefer a different vendor when one is eligible.
+   Do not weaken this identity rule because only one harness is connected.
+6. Review selection uses the providers of the models that actually authored the subject.
+   A reseller's harness name is not the author's vendor.
+   A missing non-author vendor is a coverage gap unless the user granted a scoped same-vendor exception.
+7. A reviewer returns findings rather than edits.
+   The role instructions retain blind review and a concrete failure scenario for each finding.
+   These are execution rules, not claims that a dropdown can prove review quality.
+8. The selected model and effort must be reported for the target machine, sign-in and run mode.
+   A successful inventory listing does not prove an account can start it.
+   A start refusal remains visible and never becomes a claim that a fallback ran successfully.
+
+The user can change any cell within these rules.
+The first release does not offer exceptions to the effort ceiling or the code-writing restrictions.
+A conversation grant cannot bypass those checks.
+Changing those rules would require another explicit design decision.
+
+Tests and builds need a paired assignment record before either model is fixed.
+Use the existing task's `tests_task_id` relationship when present.
+An unpaired test request must name the intended build assignment.
+Resolve both models in one transaction and reserve their identities.
+Starting the builder first therefore cannot make the test rule impossible silently.
+A later builder-model change revalidates the pair before the change can apply.
+Existing test artifacts retain the model identity that produced them.
+
+## Filling the matrix and resolving missing models
+
+A connected column uses the same readiness definition as Agents.
+It requires an enabled usable server sign-in or a machine description that reports a working local sign-in.
+An installed harness with no sign-in has no column.
+A pending sign-in is not connected yet.
+There is one column per harness, rather than one column per account.
+
+The server owns the resolved matrix projection.
+The website does not merge model inventories and choose a model independently.
+The default projection uses the setup machine's preferred sign-in.
+On a server with several machines, an "On machine" selector chooses the inventory being previewed.
+Every saved default still applies service-wide.
+The editor can show availability on other machines without treating the union as availability on each machine.
+
+For each cell, resolve in this order.
+
+1. Use the user's saved primary and alternate if the cell is pinned.
+   Otherwise use the shipped primary and alternate.
+2. Filter the choices against the current description and the validation rules.
+   Keep the first valid choice within that harness.
+3. If the primary is missing but the alternate is valid, show the alternate as the effective choice.
+   Name the unavailable primary in the explanation.
+4. If neither local choice is valid, show "No available model".
+   If another connected harness has the row's cross-harness alternate, name it underneath as "Studio can use Codex for this work", or the corresponding agent name.
+   Do not display another harness's model as if it ran within this column.
+5. Resolve the row's actual launch by its saved harness order and the valid cells.
+   Skip a disconnected, incompatible or usage-limited account.
+   Never connect a new account or billing path automatically.
+
+A cell can be saved while its selected model is temporarily unavailable on another machine.
+A new selection must be positively advertised in at least one usable service inventory.
+The server still validates the exact target inventory at every start.
+Existing unavailable pins remain editable records rather than being erased.
+An unavailable user pin can use only its explicitly saved alternate within the cell.
+It does not inherit a newly shipped alternate silently.
+The service's visible harness order may still route the work to another connected harness.
+Show that route in the row's "Studio will use" summary.
+
+An example explanation is "Sonnet 5.5 is not reported on this machine. Using your alternate, Opus 5.5, at high effort."
+If no evaluated local alternate exists, say "No evaluated replacement is available with this agent. Choose a model or connect another agent."
+A description with `cut = true` does not prove that an omitted model was retired.
+Show "The agent returned an incomplete model list" and offer Refresh.
+Do not use an unadvertised default to work around the incomplete list.
+
+Usage readings affect a launch, not the stored recommendation.
+The preview can say that a model may wait for usage to reset.
+Record the usage reason when the launch takes another cell.
+The resolver rechecks inventory, settings revision and paired-task constraints under the existing start transaction.
+The saved command keeps the resolved model and effort through retries.
+A reconnect does not reselect a different model for the same command.
 
 ## Service settings and later list updates
 
-`ServiceSettings` gains `model_defaults` as the authoritative configuration.
-It stores sparse cell overrides and per-row harness preferences.
-It also records the last acknowledged catalog version.
-Each override records the cell key, selected choice, user identity, edit time, and catalog version seen at edit time.
-Deleting an override means “Use Studio default”.
-A user explicitly pinning the current shipped choice remains a pin even when the values match today.
+Add `ModelDefaults` to `ServiceSettings`.
+Store it in the existing service settings record.
+It contains sparse `ModelCellOverride` records, sparse harness-route overrides and `acknowledged_list_version`.
+Each override keeps its concrete key, primary, alternate, author, save time and source list version.
+The author and time are assigned by the server.
+The user interface never supplies them as trusted facts.
+The effective order is a valid scoped user grant, an approved project override, a service override and the shipped cell.
+Eligibility checks apply after that ordering.
 
-The effective order is a valid one-task user grant, a user cell override, and the shipped cell.
-Eligibility and capability checks apply afterward.
-A catalog update replaces only the shipped layer.
-It never overwrites a pin.
-The screen marks differing pins as “Custom”.
-It marks an equal pin as “Pinned”.
-It shows changed inherited cells in a “Studio defaults updated” summary.
-Running sessions retain their recorded selections.
-New launches use the active catalog version.
-A retired pin becomes unavailable rather than being deleted.
+The shipped file provides inheritance.
+Do not copy every shipped cell into user overrides when Continue is pressed.
+A user edit pins the entire cell's choices.
+An explicit pin that equals the shipped choice still remains a pin.
+Its badge says "Pinned by you".
+A pin whose choices differ from the current shipped cell says "Your choice" and "Differs from Studio's list".
+A fallback alone says "Using an alternate" rather than "Your choice".
 
-Saving the matrix is one atomic service-settings transaction.
-It uses a base revision and an idempotency key.
-A concurrent edit returns a conflict with the current revision.
-The screen retains the draft and asks the user to reconcile the changed cells.
-It never resubmits a stale whole settings object over another edit.
+Updating the server installs the new shipped list atomically.
+Unpinned cells inherit the new release.
+Pinned cells keep their choices, including unavailable choices.
+The screen shows the old and new shipped recommendations beside a differing pin.
+"Use Studio's default" deletes that cell's override.
+"Use all Studio defaults" shows the affected cells before deleting the overrides and route changes.
+A later acknowledgement changes no model choices.
+Running agents and saved sessions keep their selected model and effort.
+New defaults apply to new assignments.
+Resume and explicit model changes retain their own recorded choices.
 
-Migration copies an existing `git_messages` value into the message row as a user pin.
-An existing user-selected lead model becomes a pin in the lead row.
-Generic harness defaults become pins only for matching legacy role rows.
-Ambiguous legacy project overrides are retained as migration records for user review.
-They do not silently outrank the new service defaults.
-The old model-table store becomes read-only after migration.
-`git_messages` becomes a derived compatibility view of the resolved message row.
-Old setters must not create a second source of truth.
-No existing running session is migrated to another model.
+Use one harness order per concrete row for automatic routing.
+The shipped order comes from the preferred harness and alternate in the seed tables.
+The row's editor lets the user reorder connected harnesses.
+The Git-message row uses the same mechanism to choose its one active writer.
+It does not start one message-writing process for every column.
+With no eligible writer, the existing manual commit and pull request message flow stays available.
 
-## Contract changes and server enforcement
+Migrate existing global model rows into service overrides once.
+Expand builder rows without an area into the nine areas.
+Map the old `lead` row to project lead and repository agent.
+Map that row to team lead too, because team leads currently use the old lead selection.
+Map its medium row to the new fixed row when the three complexities differ.
+Preserve every old value and its provenance in the migration audit.
+Mark an invalid old value "Needs a valid choice" rather than executing it or replacing it silently.
+Import existing `git_messages` as a pinned cell and preferred harness route.
+Import an explicitly saved lead model and effort into the corresponding fixed lead rows.
+Import a generic harness default only where it actually supplied the previous effective choice.
+An unrelated harness default must not replace an already configured role row during migration.
+Preserve the other service settings during this migration.
+Make `git_messages` a derived compatibility view after its import.
+It must not remain an independent writer of the same preference.
 
-The contract change starts in `src/contracts/proto/`.
-Existing enum numbers and field numbers are not reused.
-New fields are additive during the transition.
-Unsupported old clients receive a capability refusal rather than permission to bypass selection.
+Existing approved project overrides remain explicit user choices at project scope.
+Migrate their keys by the same rules.
+They take precedence over service defaults only within that project.
+They remain subject to validation.
+New project-specific choices require the user through Settings or a scoped conversation grant.
+The first run does not create project overrides.
 
-| Contract surface | Proposed change |
+The old sign-in model and harness-wide model fields no longer fill gaps for these seven kinds of work.
+The resolver must produce explicit choices before it reaches `signInModel` or `ResolveStartDefaults`.
+Sign-ins supply credentials and inventory, not an invisible model preference above the matrix.
+Deprecate those fields as launch defaults for these uses.
+Existing explicit session choices are retained.
+
+## Contract changes start in Protocol Buffers
+
+Introduce shared model-selection messages in `src/contracts/proto/lgtm/v1/model_defaults.proto`.
+Keep the website, server and client changes on the contract boundary.
+Generate the Go and TypeScript bindings after the contract review.
+
+| Contract | Proposed change |
 |---|---|
-| Shared model messages | Add `WorkKind`, `WorkArea`, `ModelComplexity`, `ModelCellKey`, `ModelPick`, `ModelCellOverride`, `ModelDefaults`, and `ResolvedModelSelection`. |
-| `ServiceSettings` | Add `model_defaults` and the catalog acknowledgement. Keep `first_run_done` unchanged. |
-| `HarnessSettingsService` | Add `WatchModelMatrix` for effective cells, shipped cells, overrides, availability, constraints, reasons, and revisions. Add `SaveModelDefaults` for an atomic sparse patch with reset operations. |
-| Legacy model calls | Deprecate `SaveModelRow`, `ApproveModelRow`, and `RefuseModelRow` as writers after migration. Keep `WatchModels` as a compatibility projection where possible. |
-| `StartWorkerRequest` | Add the work kind, area, complexity reason, subject task reference, and optional override-grant identifier. Stop accepting unconstrained model, effort, harness, and fallback fields from leads. |
-| `StartWorkerResult` | Add the resolved selection with its catalog version, settings revision, source, fallback reason, and grant reference. |
-| Project and repository creation | Route new project leads and repository agents through their corresponding fixed rows. Explicit website selections become scoped user choices. |
-| `ProposeModelsRequest` | Remove it from the ordinary lead tool set. Reject legacy unsolicited proposals. Evaluation suggestions remain inert until a user saves them. |
-| User override calls | Add `GrantModelOverride` and `RevokeModelOverride` to an authenticated website service. Store the task scope, user message reference, exact choice, optional named rule exception, expiry, and consumption state. |
-| Link `StartAgent` | Carry the concrete model and effort plus the selection record identifier. The client never resolves service defaults. |
-| Harness descriptions | Add complete capability status and fixed-effort metadata where the adapter can verify them. Add observed model and effort reporting for starts where available. |
+| `ModelWorkKind`. | This enum names repository agent, project lead, team lead, builder, test writer, reviewer and Git messages. |
+| `ModelWorkArea`. | This enum names the nine sheet areas, none and any. |
+| `ModelComplexity`. | This enum names none, low, medium and high. |
+| `ModelCellKey`, `ModelSelection` and `ModelCellOverride`. | These messages represent a typed key and a cell's explicit choices. |
+| `ModelDefaults` and `ModelRoute`. | These messages hold service overrides and ordered automatic routing. |
+| `ServiceSettings.model_defaults`. | This adds the saved defaults without renumbering any existing field. |
+| `SettingsService.WatchModelDefaults`. | This new read-only remote procedure call streams the initial resolved matrix and later changes. |
+| `ResolvedModelDefaults`. | This carries list version, service revision, project revision when applicable, inventory revision, connected columns, shipped cells, pins, effective choices and fixed reason codes. |
+| `SettingsService.SetModelDefaults`. | This new atomic call takes the base service revision, list version, inventory revision and a bounded batch of cell or route changes. |
+| `SetServiceSettings`. | This preserves `model_defaults` when an older client omits the new message. It refuses a conflicting simultaneous legacy Git-message write. |
+| `HarnessSettingsService.WatchModels`. | This becomes a compatibility projection of the same resolved defaults, including approved project overrides. |
+| `SaveModelRow`, `ApproveModelRow` and `RefuseModelRow`. | These are deprecated for service edits. User-authenticated compatibility writes translate to the one settings store. Lead-originated proposals cannot become defaults. |
+| `HarnessModel`. | This adds optional canonical identity, model provider, normalized effort and standard-tier capability metadata. |
+| `Agent.model_selection`. | This adds the requested row and the server's durable resolution record alongside the observed model and effort. |
+| `AgentService.GrantModelOverride` and `RevokeModelOverride`. | These authenticated calls create and revoke a scoped conversation grant. |
 
-`WatchModelMatrix` accepts a destination-machine filter.
-Its snapshot identifies the catalog and service-settings revisions used for resolution.
-Both the real server and sample server implement the same messages.
-A preview never creates an agent.
-A save revalidates capabilities against the latest known description.
-A launch revalidates them again before persisting the start command.
+`WatchModelDefaults` accepts optional project and target-machine identifiers.
+It never returns secrets.
+Its snapshot and change feed follow the existing watch conventions.
+Account-specific availability uses the preferred account unless the user explicitly selects another account for the preview.
+The resulting account choice remains separate from a service model default.
 
-A user message reference alone is not proof of authorization.
-The website creates a grant when the user confirms the exact override in the conversation.
-The confirmation may accompany the user's initial structured request.
-The grant references a real user-authored message in that project.
-A lead cannot create a grant through its tool credentials.
-The server verifies the grant's project, task, choice, expiry, and revocation state.
-It atomically consumes a one-start grant with the start command.
-A retry with the same request key returns the original result.
-A fabricated reference, an agent-authored message, or an unrelated user message cannot authorize the start.
+`SetModelDefaults` requires the existing `Lgtm-Request-Key` replay rules.
+It stores all edits or none.
+A stale service revision returns `aborted`.
+A changed list or inventory that changes the preview returns `failed_precondition` with a fresh projection.
+A matching replay returns its saved result before checking mutable references.
+A user sees the new effective choices before submitting again.
+The ordinary settings watch publishes the new service revision in the same transaction.
 
-The thread shows “User-requested model override” with the source message and the resolved choice.
-A message in a prompt claiming permission does not bypass this check.
-The normal lead tool schema exposes only work classification and an optional grant identifier.
-The server also rejects forbidden legacy fields so a hand-crafted tool call cannot bypass the schema.
+The new lead request keeps `StartWorkerRequest.role` as the worker's execution role.
+Add a typed `work_area`, a complexity reason and a paired build or reviewed-subject reference.
+The server derives the work kind from the role.
+It derives classification from the saved board task when `task_id` is present.
+Add the same area and complexity metadata to task creation, task updates and task views.
+A disagreement between the request and the saved task is refused.
+An ad hoc worker must supply the metadata itself.
+Missing complexity is invalid for a row that needs it.
+Do not keep the old silent medium default for new calls.
+The link keeps `WorkerComplexity` and converts it to the typed selection key on the server.
+It does not need to import the website's message types.
 
-The server resolves the harness from the row's ordered preferences among eligible connected harnesses.
-It then resolves the model and effort within that harness.
-For tests and reviews it checks the recorded subject model before selection.
-The selection, task claim, and start command are committed together.
-`signInModel` and generic harness defaults no longer fill missing choices for these starts.
-Sign-ins still choose credentials.
-They do not choose models.
-The same resolver serves worker starts, new leads, repository agents, and message generation.
-The goal screen no longer reads or writes `gitModels`.
+Add an optional `user_model_grant_id` to `StartWorkerRequest` and `StartProjectRequest`.
+Normal requests have no harness, model, effort or fallback order supplied by the lead.
+Keep the existing selection fields deprecated during the transition.
+Reserve their numbers and names when they are removed.
+A new server refuses populated legacy selection fields without a valid grant.
+It does not accept them as an override merely because an older client sent them.
+The tool schemas stop advertising those fields to leads.
 
-The launch record stores requested and observed choices separately.
-An unknown observed model is labelled unknown.
-A reported mismatch blocks counting the run as an independent review or an evaluated result.
-The server exposes the mismatch in the thread.
-It does not relabel a successful process start as proof that the requested model ran.
+`StartProjectRequest` resolves the project-lead row.
+Project complexity remains useful for project planning but does not vary the fixed lead row.
+Website `CreateProject` and repository setup resolve the project-lead or repository-agent row too.
+Direct choices from an authenticated user become recorded user selections.
+They never become the authority for a lead's later unrelated override.
+The first goal screen passes no Git-message choice.
 
-## The Models screen
+Add a typed `ModelResolution` to the start results.
+It includes the concrete key, selected harness, model, effort, canonical identity, origin, list version, settings revisions and fallback reason.
+Its optional grant reference explains a conversation override.
+Persist the same resolution with the agent start and its thread note in the command transaction.
+The returned result and the command must describe the same selection.
 
-The title is “Choose models for each kind of work”.
-The introduction is “Studio chooses an agent, model, and effort from these defaults when work starts. You can change them here or later in Settings.”
-A short note says “Based on Studio's model evaluation”.
-A details action opens the catalog version, evidence labels, and selection reasons.
+`lgtm.link.v1.StartAgent` retains its concrete harness, model and effort fields.
+Those fields are now mandatory for these new assignments.
+Add a bounded launch-policy record with the resolution identifier, canonical identity, normalized effort and standard-tier requirement.
+The client refuses a launch that its adapter would run on a fast tier.
+The client reports the observed model and effort separately from the requested values.
+A mismatch becomes a visible discrepancy rather than rewriting the requested record.
+The Protocol Buffers review must check command byte budgets and client capability negotiation.
+An older client without launch-policy enforcement cannot receive a new policy-governed start.
 
-At desk width, the guided step list stays on the left.
-The content uses a table with a sticky work-name column and one column per connected harness.
-A row group separates leads, building, checking, and writing.
-Each complexity-bearing row expands to Low, Medium, and High subrows.
-Medium is initially visible, with a labelled control to show all levels.
-Fixed rows show “One setting”.
-The row summary marks the preferred harness with text as well as an icon.
+## A conversation override needs user authority
 
-Each cell shows the model name on the first line and effort on the second.
-It also shows Custom, Pinned, Provisional, Unavailable, or Using alternate when applicable.
-Selecting the cell opens a labelled editor for model, effort, and eligible alternate.
-A separate row control changes the preferred harness order.
-The editor explains excluded choices rather than offering choices that will fail silently.
-“Use Studio default” removes the pin.
-“Reset all” requires confirmation only when the draft contains user choices.
+A message reference alone proves where words appeared.
+It does not prove that the user requested the proposed model.
+Do not treat an arbitrary user-message identifier or a quote supplied by a lead as authorisation.
 
-Below 720 pixels, each work row becomes an expandable card.
-The card contains a complexity selector and stacked harness entries.
-Each entry repeats the harness name, model, effort, and state.
-The same data and edits back both layouts.
-No horizontal table scrolling is required on a phone.
-Controls have visible keyboard focus and touch targets of at least 44 pixels.
-Labels identify the work, complexity, and harness for assistive technology.
-Status is never conveyed by colour alone.
-Long model names wrap without clipping.
+Add `GrantModelOverride` to the website's `AgentService`.
+Only an authenticated user session can call it.
+The call names an actual user thread item, the exact selection and a bounded scope.
+The scope names one task or one project start.
+For a project that does not exist yet, the scope names its repository and the saved creation intent.
+The server issues the grant identifier and records the authorisation as a structured thread item.
+The grant also has an expiry and a revocation state.
+The user can revoke an unused grant from its conversation card.
+For a new scoped request, the conversation card reads "Use this model for this task".
+The user sees the requested harness, model and effort on the card.
+The card can attach the grant to the existing message where the user requested that selection.
+An explicit model control submitted with a user message can grant the choice in the same write.
+Free text alone is not parsed as security authority.
 
-The footer has Back and “Save and continue”.
-Back returns to Agents while retaining the draft within the current setup session.
-Saving succeeds before navigation to Repositories.
-Repositories returns to Models through its Back action.
-Refreshing reloads saved values.
-The screen warns before abandoning unsaved edits.
-The sample flow includes the same Models step.
+A lead may point to a user's request and ask for the corresponding grant.
+It cannot create a grant.
+It cannot grant itself an exception through `propose_models`.
+Disable that tool as a path for autonomous model changes.
+An existing unapproved proposal stays inactive until a user makes a recorded selection.
 
-With no connected agents, the text is “Connect an agent to choose its models. You can still add repositories now.”
-The actions are “Back to Agents” and “Continue without models”.
-This does not block cloning.
-With incomplete capabilities, the affected column says “Checking available models”.
-With a failed read, it says “Could not load models” and offers Retry.
-With an unavailable work row, it names the reason and offers an alternate or a return to Agents.
-The user may continue with unavailable rows after acknowledging that those kinds of work cannot start.
-Invalid edited cells cannot be saved.
-A failed save retains every draft edit and offers Retry.
-A disconnected session cannot save into a newly connected server.
+At start, verify the grant's user origin, project, caller visibility, task scope and exact choice.
+Reject a missing, fabricated, expired, revoked or unrelated grant.
+Validate the model's availability and the hard rules again.
+Consume a one-start grant atomically with its start command.
+A replay returns the same command and does not consume another grant.
+If the granted choice cannot run, report that failure instead of substituting another choice.
 
-Settings gains a Models section with this same component.
-Its primary action is Save changes.
-Its secondary action is Discard changes.
-It shows the catalog update summary and the same unavailable cells.
-The first-project goal screen asks only for the goal and its existing non-model options.
-Message generation uses the shared message row for both commits and pull requests.
+The parent thread shows a structured note such as "Using Opus 5.5 at high effort for this task, as you requested", with a link to the user message.
+The worker's start shows the same reference.
+The note, grant and resolution share the transaction that queues the start.
+An override does not change service defaults.
+The user can separately choose "Save as my default" in Settings.
+A same-vendor review exception needs its own explicit scope on the grant.
+It cannot be inferred from a general model preference.
 
-## Tests that prove the design
+## The Models screen at a desk
 
-Unit tests validate the catalog schema and every populated cell.
-They cover duplicate keys, aliases, unsupported cells, alternates, forbidden fast modes, and the effort ceiling.
-They prove that no production or test cell admits Haiku.
-They prove that Luna is admitted only to its eligible uses.
-They cover fixed efforts and Cursor effort encoding.
-They compare the expected sheet-derived seed table with the shipped catalog.
+Reuse the guided frame and its step list.
+Insert Models after Agents on every guided route, including sample data.
+The page title is "Choose models for your work".
+The introduction reads "Studio uses these models when it starts work. Change any choice now, or later in Settings."
+Below it, show "Based on Studio's model evaluation" and the list version.
+The version opens a short explanation of the evidence and its limitations.
 
-Resolver tests cover every role and work area at every supported complexity.
-They cover missing primaries, complete and truncated descriptions, cross-harness alternates, and absent sign-ins.
-They prove that a missing user pin never silently changes.
-They cover different capabilities on two machines and two accounts.
-They cover usage-limited choices and no-candidate refusals.
-They prove that adapter and sign-in defaults cannot override the selection.
-They cover model aliases in builder-test independence checks.
-They cover a builder change after tests and non-author review constraints.
+At widths of at least 1,024 pixels, show a table beside the guided step list.
+The first column contains the work label and complexity.
+Each connected harness gets a named column.
+Use the same agent names and ordering as Agents.
+The table header stays visible while its container scrolls.
+The row labels stay visible when the table needs horizontal scrolling.
+Do not make the entire page scroll sideways.
 
-Server tests prove atomic saves, revision conflicts, reset semantics, and catalog upgrades that preserve pins.
-They cover migration of message choices and rejection of stale legacy writers.
-They exercise worker, project-lead, repository-agent, and message-generation paths.
-They prove that a lead cannot pin a model through old fields or model proposals.
-They reject fabricated, cross-project, expired, revoked, and replayed grants.
-They verify that retries return one start and one consumed grant.
-They verify that the thread records the source message and fallback reason.
-They verify that observed-model mismatches do not count as independent evaluation.
+Initially, show the three coordination rows, the collapsed builder group, the collapsed test and review groups, and the Git-message row.
+A group summary states how many models or differing defaults it contains.
+It does not show a single model as if every hidden row used it.
+The builder group opens to work areas and their three complexity rows.
+Provide "Expand all" and a work-label filter.
+Filtering never hides an unsaved-change count.
 
-Browser tests run the full path through Agents, Models, Repositories, Done, and the goal screen.
-They run at desk width and at a 390-pixel phone width.
-They verify that the goal screen has no message-model picker.
-They edit a complexity cell and a preferred harness, then verify persistence in Settings.
-They cover no sign-ins, an unsupported Antigravity cell, a removed model, a failed save, a conflict, and a catalog update.
-They cover keyboard navigation, focus restoration, wrapping, and announced errors.
-The same essential walk runs against the sample server and the Go server with fake harness descriptions.
-No browser test requires a paid model launch.
+Each cell shows the effective model on its first line.
+Its second line shows the effort in full, such as "High effort".
+A text badge identifies a pin, provisional recommendation, fallback or missing evaluation.
+An Edit button opens a labelled editor for that exact cell.
+The editor offers model, effort, alternate and "Use Studio's default".
+It names why a disallowed choice cannot be selected.
+The normal display does not fill every cell with dropdown controls.
+
+The row's details show "Studio will use" with its ordered connected harnesses.
+The routing editor changes the preference for that row.
+It explains test and review conditions in plain language.
+For example, the test row reads "The test writer uses a different model from the builder. Studio checks this when it pairs the tasks."
+The Git-message row explains "This model writes commit and pull request messages. It does not change the models that build your project."
+
+The footer has Back and one primary action.
+Back returns to Agents with the local draft intact.
+With no edits, "Keep defaults and continue" proceeds without creating overrides.
+Save and continue saves the complete draft atomically before opening Repositories.
+Models never sets `first_run_done`.
+The existing completion action on Done still owns that flag.
+Skipping Agents still visits Models and its empty state.
+Changing agents on Back updates the columns without deleting saved defaults for an absent harness.
+The Repositories step's Back action now returns to Models.
+
+## The Models screen on a phone
+
+Below 1,024 pixels, move the guided step list above the content.
+Keep the work groups in the same order.
+Each expanded work row is a card with its work and complexity as the heading.
+Inside the card, show one labelled line per connected harness with model, effort and Edit.
+This is the same matrix reorganised for reading width.
+It is not a different collection of defaults.
+
+At a width of 390 pixels, all labels wrap naturally.
+There is no fixed-height heading around wrapping text.
+The editor opens as a full-width sheet with its own scroll area.
+Its Save and Cancel buttons remain reachable above the keyboard.
+The main footer respects the device's safe area.
+Every control has a visible focus indicator and a touch target of at least 44 pixels.
+Table headers or card labels give each control its work, complexity and agent context.
+Status text and icons carry meaning without colour.
+
+## Empty states, errors and Settings
+
+| State | Text and behaviour |
+|---|---|
+| No connected agents. | Show "Connect an agent to choose its models." Offer Back to Agents and Continue to Repositories. |
+| Inventory is loading. | Show "Reading the models your agents offer…" Preserve the matrix's reading position. |
+| A sign-in exists but its description is unavailable. | Keep its connected column with "Models are not available yet" and Refresh. Do not invent a model list. |
+| No evaluated default exists. | Show "Not evaluated by Studio" and Choose a model when the inventory can support a valid user choice. |
+| A primary is unavailable. | Show the effective local alternate and its reason, or the explicit unavailable state described above. |
+| An agent disconnects during editing. | Preserve its draft and say "This agent disconnected. Your saved choices will remain." Disable new unverified selections. |
+| All choices for a row are unavailable. | Explain that Studio cannot start that kind of work yet. Allow repository setup to continue. |
+| The settings save fails. | Show "Your model choices were not saved. Try again." Keep the draft and stay on Models. |
+| Another page changes the settings. | Show "Model settings changed elsewhere. Review the latest choices." Show conflicts before resubmitting the draft. |
+| The session expires. | Preserve the draft only within the same server and user session context. Require sign-in before a write. |
+| The shipped list cannot be read. | Keep the last valid stored projection for display when available. Disable affected new launches and show a fixed error. |
+
+Loading failures also offer "Continue without changing models".
+That action preserves settings and does not claim that unavailable work is ready.
+A page-wide "Skip setup" with unsaved model edits asks whether to discard those edits.
+It does not silently save them or mark them applied.
+
+Settings has a Models page with the same matrix, editors, routing controls and reason texts.
+It adds a "Changed from Studio's list" filter and the list-update comparison.
+It shows saved disconnected harnesses in a separate expandable section.
+The active matrix still has connected columns only.
+The existing standalone Git-message model control links to this row instead of maintaining another preference.
+The existing harness-wide default controls no longer compete with these model choices.
+The first project's goal screen keeps its goal and run-mode controls.
+It contains no Git-message field or save of `git_messages`.
 
 ## Telemetry is later work
 
-This release contains no telemetry uploader.
-It does not send session reports, ledger rows, or model choices for research.
-The shipped list comes only from the existing evaluation inputs.
+No telemetry sender, collection endpoint or automatic upload is part of this release.
+The following outline reserves the privacy boundary for a later design.
 
-Later, a session outcome or a recorded mistake may produce a local draft note.
-Drafting is opt-in.
-Each note is shown before sending.
-The user can edit, discard, or send that individual note.
-There is no blanket consent to send future notes.
-Nothing is sent by default.
+The user first opts in to drafting notes locally.
+That preference does not authorise sending a note.
+Studio drafts a note after an informative success, failure or session report.
+The draft may name a public harness, public model, effort, work category and broad outcome.
+It may describe a mistake using a constrained summary with no copied source text.
 
-A note contains only an allowed work classification, model identity, effort, coarse outcome, and a short anonymised lesson.
-It contains no code, paths, names, prompts, transcripts, credentials, or repository identifiers.
-Filtering runs before the preview and again before sending.
-The preview shows the exact payload to be sent.
-A user edit cannot bypass that filter.
-A failed send does not authorize an unseen replacement payload.
-Received notes inform reviewed catalog changes rather than changing anyone's defaults immediately.
-Retention, deletion, and aggregation rules need their own design before this feature ships.
+Every note is shown in full before sending.
+The user can edit it, discard it or explicitly send that one note.
+No note is preselected for sending.
+No background retry sends an unapproved or changed payload.
+No code, patches, prompts, transcript excerpts, file paths, names, secrets or identifying project metadata leave the service.
+Do not attach session identifiers or hidden diagnostic attachments.
+Redaction alone is not proof that a note is anonymous.
+The later design must specify local validation, retention, deletion and the receiving service before enabling delivery.
 
-## Open questions and recommendations
+Sent notes become evidence for reviewed list updates per harness.
+They do not change a user's settings immediately.
+They do not replace independent review evidence with a success claim made by the same model.
+Unsent notes remain local and have no effect on the shipped release.
 
-1. Should repository agents share the orchestrator's model default? The recommendation is Opus high with Sol medium as the alternate because the repository agent coordinates work projects.
-2. Should a team lead preserve the sheet's Opus medium trial? The recommendation is to keep it visibly provisional and avoid importing the advisor experiment into this release.
-3. Should commit and pull request messages keep the old Haiku preference? The recommendation is Sonnet medium with Sol medium as alternate until message-writing evaluation supports a cheaper default.
-4. How should Antigravity enter the evaluated list? The recommendation is to allow clearly marked user choices now and require an evaluation before adding a shipped default.
-5. Where will the verified ledger export come from? The recommendation is a public-safe export of the existing rubric and approved cell evidence, with no raw session content.
-6. Does Haiku's test exception supersede its explicit prohibition? The recommendation is to retain the prohibition because the supplied sheet contradicts itself.
-7. Should provisional builder cells alternate automatically? The recommendation is stable defaults now and explicit evaluated trials later, so a user's preview predicts the launch.
+## Tests that prove the design
 
-These questions do not change the six owner decisions recorded at the start.
-Implementation should begin with the contract and the shared resolver.
-The matrix should follow once it can display the server's actual resolution.
+Implementation adds tests at the following boundaries.
+These are required acceptance cases, not a claim that tests ran for this document.
+
+### Unit tests of the list and resolver
+
+- Parse the versioned file and reject duplicate keys, bad area combinations and unknown schemas.
+- Check every seed-table cell against the evaluation mapping.
+- Reject fast tiers, disguised fast variants and effort above high.
+- Reject Haiku for code and tests.
+- Accept Luna for tests and reject it for production code.
+- Treat aliases of one model as the same identity across harnesses.
+- Reject unknown identities when a model or vendor distinction is required.
+- Use a reported local alternate when the primary disappears.
+- Keep a missing primary's reason separate from an incomplete inventory reason.
+- Refuse adapter-default fallback when neither explicit choice is eligible.
+- Keep another harness's alternate out of the original column's effective model.
+- Resolve the visible harness order deterministically.
+- Cover conditional Codex-only tests, a same-model conflict and a later builder-model change.
+- Cover the non-author review rule, whole-flow effort and a missing additional reviewer.
+- Preserve pins across a shipped update and let unpinned cells inherit it.
+
+### Server and contract tests
+
+- Save several edits atomically and verify the service watch and matrix projection agree.
+- Exercise stale settings, changed inventory, changed list version and request-key replay.
+- Verify migrations preserve global choices, approved project choices and the Git-message route.
+- Verify invalid legacy efforts remain visible but cannot launch.
+- Verify an older settings write cannot clear the new defaults.
+- Exercise worker, project, repository-agent and Git-message resolution through the same policy.
+- Prove that sign-in defaults and harness-wide defaults cannot replace a matrix selection.
+- Prove that a lead's legacy model fields and `propose_models` cannot bypass user authority.
+- Reject a forged grant, an unrelated user message, a grant from another project and a consumed grant for another start.
+- Verify the grant, thread note, model resolution and queued command commit together.
+- Replay a granted start after settings change and return the original command.
+- Simulate different inventories for two machines and two sign-ins of the same harness.
+- Cover disconnected accounts, usage exhaustion, unknown providers and a fast-only Cursor adapter.
+- Reject a policy-governed start on a client without the negotiated enforcement capability.
+- Check generated bindings, contract compatibility and command size limits.
+- Verify requested and observed model discrepancies remain distinguishable in the stored record.
+
+### Browser tests with sample data and the Go server
+
+- Walk path, Agents, Models, Repositories and Done at desk and phone widths.
+- Connect one agent, then two, and verify exactly those columns appear.
+- Skip Agents and continue through the Models empty state to repository setup.
+- Expand every group and verify all 37 concrete row keys remain editable.
+- Change a model and effort, revisit Agents, then return without losing the draft.
+- Save the draft, reload, and verify the same settings in Settings.
+- Simulate a missing primary and verify the alternate's explanation.
+- Cover an unevaluated harness and a conditional test-writer cell.
+- Verify a differing pin's badge after a shipped-list update.
+- Exercise save failure, concurrent edits, session expiry and an uncertain save replay.
+- Verify the first project's goal screen has no Git-message picker.
+- Verify the persisted Git-message route resolves one writer through the new defaults.
+- Use keyboard navigation and a screen reader's labels to identify each cell editor.
+- At 390 pixels, verify readable wrapping and no page-wide horizontal overflow.
+- Assert that onboarding, list reads and settings writes make no telemetry request.
+
+The real-server browser walk uses fake harness descriptions and fake sign-ins.
+It requires no paid model calls.
+Client adapter tests separately verify that the resolved model, effort and tier reach the launch boundary.
+
+## Questions for the owner and recommendations
+
+These questions do not reopen the six decisions of 2026-12-08.
+They identify recommendations that need review before implementation.
+
+1. **Should repository and project leads share the manager's Opus-high default?**
+   Recommend yes for the initial list.
+   Keep the two rows independent so evaluation can change them separately.
+   Keep team leads at the sheet's Opus-medium default.
+
+2. **Should the screen adapt the sheet's mobile screen area to website work?**
+   Recommend the label "Website and mobile screens" with the existing `mobile-ui` key.
+   Record the broader use as provisional until Studio has separate website evidence.
+
+3. **Should provisional cells alternate models automatically?**
+   Recommend no for ordinary launches.
+   Use the first named candidate and display the provisional mark.
+   Reserve alternation for a visible evaluation run that the user chooses.
+
+4. **Should Antigravity and unsupported Cursor uses receive guessed defaults?**
+   Recommend explicit unevaluated cells with eligible user choices.
+   Gather evaluation evidence before shipping recommendations for those cells.
+   Keep fast-only Cursor modes unavailable under the existing rule.
+
+5. **Should a free-text request alone authorise a model override?**
+   Recommend a structured grant attached to the user's message.
+   A user can grant it while sending the message or through the task's model card.
+   This makes the permission enforceable without trusting a lead's interpretation.
+
+6. **Should the initial Git-message choices be Haiku medium and Luna high?**
+   Recommend yes as clearly marked provisional defaults.
+   The evaluation supports their bounded writing use but has no Git-message-specific comparison.
+
+7. **Should the default review rule require another vendor when the old workflow merely prefers one?**
+   Recommend the sheet's stricter default with a recorded user exception for one scope.
+   Do not silently treat a single-vendor run as independent cross-vendor review.
+
+8. **Should the conservative Haiku prohibition win over the sheet's conflicting summary?**
+   Recommend yes.
+   Haiku remains eligible for Git messages and later read-only scouting.
+   It remains ineligible for tests until an explicit owner decision changes the rule.
+
+## Implementation order
+
+Start with the typed contract and its compatibility rules.
+Then implement the versioned list, settings migration and one server resolver.
+Update client launch enforcement before enabling the new start policy.
+Reuse the same resolved projection in sample data, onboarding and Settings.
+Finish with the browser walks and the design contract update.
+Telemetry remains outside this implementation.
