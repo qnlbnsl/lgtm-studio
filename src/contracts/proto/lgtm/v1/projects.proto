@@ -832,6 +832,9 @@ message ScannedFolder {
   // True when the cap of 500 repositories or the machine's time limit stopped the scan, so that the
   // folder may hold more repositories than the list.
   bool cut = 5;
+  // The number of linked Git worktrees that the machine found and left out, because each is a
+  // second working tree of a repository. Zero for a refusal.
+  uint32 worktrees_left_out = 6;
 }
 
 // ScannedRepository is one Git repository that a scan found.
