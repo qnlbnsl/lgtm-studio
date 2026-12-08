@@ -2223,6 +2223,19 @@ They preserve a 34-rung import, show its rejection, repair one work key, and cle
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
+## 2120. Agent launches and generated Git messages do not enforce the resolved model policy
+
+Found on 2026-12-08 during Models stage 3. State: in progress.
+The shared contract describes a resolved launch policy.
+The runner ignored that policy before opening a process.
+Text generation returned only text, so its caller could not verify the observed model or account.
+What must hold: a governed launch validates its explicit selection, approved capabilities, tier, effort, and exact account binding before sending a prompt.
+A generated message must carry a matching observation before it can be used.
+The runner now validates the policy and reports its observation separately.
+`TestModelPolicyRejectsBeforeLaunch` and `TestModelPolicyObservationsAreSeparate` fail without that validation.
+The server integration remains in progress.
+Where: `src/client/internal/runner/model_policy.go`; `src/client/internal/runner/generate.go`; `src/server/internal/modelpolicy/`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

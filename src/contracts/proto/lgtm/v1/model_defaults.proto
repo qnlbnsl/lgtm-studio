@@ -561,6 +561,8 @@ message ModelLaunchPolicy {
   ModelPlacement placement = 8;
   // The immutable attempt, at most 128 bytes.
   string attempt_id = 9;
+  // The server-approved capability and identity mapping. Runtime inventory cannot widen it.
+  HarnessModelPolicy approved_model = 10;
 }
 
 // ModelObservedSelection is a bounded model-policy record.

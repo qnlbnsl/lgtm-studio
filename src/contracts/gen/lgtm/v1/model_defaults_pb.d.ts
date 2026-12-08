@@ -1488,6 +1488,13 @@ export declare type ModelLaunchPolicy = Message<"lgtm.v1.ModelLaunchPolicy"> & {
    * @generated from field: string attempt_id = 9;
    */
   attemptId: string;
+
+  /**
+   * The server-approved capability and identity mapping. Runtime inventory cannot widen it.
+   *
+   * @generated from field: lgtm.v1.HarnessModelPolicy approved_model = 10;
+   */
+  approvedModel?: HarnessModelPolicy | undefined;
 };
 
 /**

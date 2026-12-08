@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // SetAgentLimit applies the owner's limit of agents from the machine's standing (stage 2, part 9,
@@ -55,7 +56,7 @@ const (
 // reply or after 60 seconds. A generation never installs an adapter, and nothing of it is counted
 // as an agent's work.
 func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError) {
-	if !knownHarness(request.GetHarness()) || !acpIdentifier(request.GetModelId(), 128) ||
+	if validateGenerationPolicy(request) != nil || !knownHarness(request.GetHarness()) || !acpIdentifier(request.GetModelId(), 128) ||
 		request.EffortId != nil && !acpIdentifier(request.GetEffortId(), 128) ||
 		request.GetPrompt() == "" || len(request.GetPrompt()) > generatePromptLimit || !utf8.ValidString(request.GetPrompt()) {
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, generateInvalid)
@@ -87,10 +88,10 @@ func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText)
 	case r.resolver(d.harness) != nil:
 		d.resolve = r.resolver(d.harness)
 	}
-	text, err := d.generate(ctx, request)
+	text, observed, err := d.generateObserved(ctx, request)
 	switch {
 	case err == nil:
-		return &linkv1.GenerateTextReply{Text: text}, nil
+		return &linkv1.GenerateTextReply{Text: text, ObservedSelection: observed}, nil
 	case errors.Is(err, errGenerateUnavailable), errors.Is(err, acpChoiceRefused), errors.Is(err, errGuardAdapter):
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, generateUnavailable)
 	case errors.Is(err, context.DeadlineExceeded):
@@ -112,8 +113,16 @@ var (
 // generate runs the generation on the description's session: the same guard, the same new harness
 // folder and the same temporary folder, which go with the work.
 func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) (string, error) {
+	text, _, err := d.generateObserved(ctx, request)
+	return text, err
+}
+func (d *describer) generateObserved(ctx context.Context, request *linkv1.GenerateText) (string, *v1.ModelObservedSelection, error) {
+	if err := validateGenerationPolicy(request); err != nil {
+		return "", nil, err
+	}
+	var observed *v1.ModelObservedSelection
 	if d.resolve == nil {
-		return "", errGenerateUnavailable
+		return "", nil, errGenerateUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, generateLimit)
 	defer cancel()
@@ -121,14 +130,14 @@ func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) 
 	launch, err := d.resolve(ctx, false)
 	if err != nil {
 		if errors.Is(err, errGuardAdapter) || errors.Is(err, os.ErrNotExist) {
-			return "", errGenerateUnavailable
+			return "", nil, errGenerateUnavailable
 		}
-		return "", err
+		return "", nil, err
 	}
 	if signInHarness(d.harness) && request.SignInId != nil {
 		signIn, err := fetchHarnessSignIn(ctx, d.signIns, d.stateDir, d.harness, request.GetSignInId())
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		launch.SignIn = signIn
 	}
@@ -141,10 +150,13 @@ func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) 
 		session.filter = d.filter
 		session.builtins = adapterBuiltinsForVersion(launch.Version)
 		model := request.GetModelId()
-		if _, err := session.configure(ctx, &linkv1.StartAgent{
-			Harness: d.harness, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
-			ModelId: &model, EffortId: request.EffortId,
-		}); err != nil {
+		_ = model
+		choices, err := session.configure(ctx, generationStart(request))
+		if err != nil {
+			return err
+		}
+		observed, err = observeModelPolicy(generationStart(request), choices)
+		if err != nil {
 			return err
 		}
 		turn, err := session.prompt(ctx, request.GetPrompt(), OutputOptions{
@@ -165,13 +177,13 @@ func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) 
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	result := strings.TrimSpace(text.String())
 	if result == "" {
-		return "", errGenerateNoText
+		return "", nil, errGenerateNoText
 	}
-	return result[:outputPrefix([]byte(result), generateReplyLimit)], nil
+	return result[:outputPrefix([]byte(result), generateReplyLimit)], observed, nil
 }
 
 // generatedText gathers the agent's screened text of a generation. Notes and tools are left out.

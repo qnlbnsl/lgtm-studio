@@ -516,7 +516,10 @@ func (r *Runner) Start(ctx context.Context, id string, request *linkv1.StartAgen
 }
 
 func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func() bool) (action, error) {
-	if !validTarget(request.GetAgentId(), id) || !knownHarness(request.GetHarness()) {
+	if request.GetLaunchPolicy() != nil && interactiveStart(request) {
+		return nil, errRunnerCommand
+	}
+	if !validTarget(request.GetAgentId(), id) || !knownHarness(request.GetHarness()) || validateModelPolicy(request) != nil {
 		return nil, errRunnerCommand
 	}
 	r.mu.Lock()
@@ -642,6 +645,10 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if err != nil {
 		return r.finishStartupFailure(ctx, l, err)
 	}
+	observed, err := observeModelPolicy(request, choices)
+	if err != nil {
+		return r.finishStartupFailure(ctx, l, err)
+	}
 	initial := l.turn
 	var reply <-chan linkv1.TurnOutcome
 	if !resumeWithoutTurn(request) {
@@ -665,6 +672,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		AgentId: l.agent, StartId: l.id, RunId: l.run, SessionId: session.id,
 		ModelId: r.optionalKey(choices.ModelID, 128), EffortId: r.optionalKey(choices.EffortID, 128),
 		ModeId: r.optionalKey(choices.ModeID, 128), RepositoryFile: repositoryFile,
+		ObservedSelection:      observed,
 		SkippedReadOnlyFolders: session.process.skippedReadOnlyFolders,
 	}
 	if l.checkout.Branch != nil {
