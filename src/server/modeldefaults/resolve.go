@@ -490,6 +490,7 @@ func (l *List) Prefill(req Request) (Ladder, []Rejection, error) {
 	filled.Rungs = nil
 	var skipped []Rejection
 	for i, r := range seed.Rungs {
+		rejection := Rejection{RungID: r.ID, Rank: i + 1}
 		reason := l.candidate(r, requirements(req))
 		eligible := false
 		h, _ := l.metadata(r)
@@ -510,12 +511,22 @@ func (l *List) Prefill(req Request) (Ladder, []Rejection, error) {
 					eligible = true
 					break
 				}
+				if rejection.Code == "" {
+					rejection.Code = reason
+					rejection.MachineID = p.MachineID
+					rejection.SignInID = p.SignInID
+				} else if rejection.Code != reason && !slices.Contains(rejection.AdditionalCodes, reason) {
+					rejection.AdditionalCodes = append(rejection.AdditionalCodes, reason)
+				}
 			}
 		}
 		if eligible {
 			filled.Rungs = append(filled.Rungs, r)
 		} else {
-			skipped = append(skipped, Rejection{RungID: r.ID, Rank: i + 1, Code: reason})
+			if rejection.Code == "" {
+				rejection.Code = reason
+			}
+			skipped = append(skipped, rejection)
 		}
 	}
 	filled.Origin = "initial_fill"

@@ -179,6 +179,74 @@ func TestFallbackExhaustsRungsAndPlacementsThenRestartsAtTop(t *testing.T) {
 	}
 }
 
+func shippedPlacementRefusals(l *List) Request {
+	req := request(l, Key{ProjectLead, None, ComplexityNone})
+	req.Inventory[0].QuotaExhausted = true
+	blocked := req.Inventory[0]
+	blocked.SignInID = "blocked-account"
+	blocked.QuotaExhausted = false
+	blocked.Blocked = true
+	blocked.Priority = 1
+	duplicate := blocked
+	duplicate.SignInID = "also-blocked-account"
+	duplicate.Priority = 2
+	// Include a repeated refusal and unordered input to exercise distinct, ordered reasons.
+	req.Inventory = append([]Placement{duplicate, blocked}, req.Inventory...)
+	return req
+}
+
+func assertShippedPlacementRefusals(t *testing.T, l *List, req Request, result Result) {
+	t.Helper()
+	first := l.Seed(req.Key).Rungs[0]
+	var refusals []Rejection
+	for _, rejection := range result.UnavailableSuggestions {
+		if rejection.RungID == first.ID {
+			refusals = append(refusals, rejection)
+		}
+	}
+	if len(refusals) != 1 {
+		t.Fatalf("wanted one skipped suggestion for the first shipped rung, got %+v", refusals)
+	}
+	rejection := refusals[0]
+	if rejection.Code != "quota_exhausted" || !slices.Equal(rejection.AdditionalCodes, []string{"account_blocked"}) {
+		t.Errorf("distinct placement reasons were lost or duplicated: %+v", rejection)
+	}
+	if rejection.Rank != 1 || rejection.MachineID != "machine" || rejection.SignInID != "claude-account" {
+		t.Errorf("primary refusal no longer identifies the first ordered placement: %+v", rejection)
+	}
+}
+
+func TestReviewAllRefusalReasonsSurviveSuccessfulShippedFallback(t *testing.T) {
+	l := shipped(t)
+	req := shippedPlacementRefusals(l)
+	result := resolve(t, l, req)
+	if result.Selection == nil || result.Selection.Source.Kind != "shipped" || result.Selection.Rung.Harness != "codex" {
+		t.Fatalf("expected the available shipped Codex fallback: %+v", result)
+	}
+	if len(result.UnavailableSuggestions) != 1 {
+		t.Errorf("unexpected skipped suggestions: %+v", result.UnavailableSuggestions)
+	}
+	assertShippedPlacementRefusals(t, l, req, result)
+}
+
+func TestReviewShippedFailurePreservesPlacementReasons(t *testing.T) {
+	l := shipped(t)
+	req := shippedPlacementRefusals(l)
+	for i := range req.Inventory {
+		if req.Inventory[i].Harness == "codex" {
+			req.Inventory[i].SignedIn = false
+		}
+	}
+	result := resolve(t, l, req)
+	if result.Selection != nil || result.Failure == "" || len(result.UnavailableSuggestions) != 2 {
+		t.Fatalf("expected every shipped suggestion to be unavailable: %+v", result)
+	}
+	assertShippedPlacementRefusals(t, l, req, result)
+	if !hasReason(result, "no_sign_in") {
+		t.Error("the later shipped rung's refusal was lost")
+	}
+}
+
 func TestPlacementReasonsAndNoInventoryUnion(t *testing.T) {
 	cases := []struct {
 		name, reason string

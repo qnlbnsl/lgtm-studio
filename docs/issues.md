@@ -2059,6 +2059,19 @@ The fix copies nested slices for both retained metadata and new profile metadata
 `TestApprovedProfileDetachesRetainedAndNewMetadata` also checks retained metadata and aliases.
 Where: `WithProfile` in `src/server/modeldefaults/validate.go`.
 
+## 2109. Shipped model fallback loses earlier placement refusal reasons
+
+Found on 2026-12-08 during the Models stage 1 review. State: fixed on 2026-12-08.
+The shipped projection kept only the final placement's refusal for each skipped rung.
+An exhausted first account followed by a blocked second account lost the quota refusal.
+The skipped suggestion also omitted the machine and sign-in of its primary refusal.
+What must hold: each skipped rung retains every distinct refusal code and the first rejected placement in selection order.
+The fix keeps the first code and placement and appends distinct later codes, as the saved-ladder resolver does.
+`TestReviewAllRefusalReasonsSurviveSuccessfulShippedFallback` fails without the fix when Codex remains available.
+`TestReviewShippedFailurePreservesPlacementReasons` fails without the fix when every shipped rung is unavailable.
+Both tests check distinct codes, repeated refusals and the primary placement.
+Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
