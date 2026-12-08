@@ -3740,6 +3740,7 @@
   "signins.terminal_unavailable": "The sign-in terminal could not open.",
   "signins.token": "Token",
   "signins.token_shape": "A token is printable characters without spaces, at most 4,096 bytes.",
+  "signins.claude_terminal_required": "Use “Log in from the terminal” for Claude Code. Existing login folders cannot be used safely.",
   "signins.try_again": "Try again",
   "signins.usage_account": "{harness} · {name}",
   "signins.used_by": {
