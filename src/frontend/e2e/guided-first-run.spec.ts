@@ -217,6 +217,9 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
   await expect(page.getByText('Waiting for you to approve…', exact)).toBeVisible();
 
   await expect(page.getByText('Signed in as mayaokafor', exact)).toBeVisible({ timeout: 10_000 });
+  const destination = page.getByText('Clones go to ~/projects on Workstation.', exact);
+  await expect(destination).toBeVisible();
+  await expect(destination.locator('.mono')).toHaveText('~/projects');
   await expect(page.getByRole('button', { name: 'Install on GitHub', ...exact })).toBeVisible();
   const here = row(page, /^mayaokafor\/lgtm-studio/);
   await expect(here).toHaveAttribute('aria-disabled', 'true');
@@ -246,6 +249,9 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
 guidedTest('Git link names the clone after the link until the name is edited, and blocks a clash', async ({ page, web }) => {
   await repositories(page, web);
   await page.getByRole('tab', { name: 'Git link', ...exact }).click();
+  const destination = page.getByText('Clones go to ~/projects on Workstation.', exact);
+  await expect(destination).toBeVisible();
+  await expect(destination.locator('.mono')).toHaveText('~/projects');
   const tree = page.getByRole('tree', { name: 'Clone into', ...exact });
   await expect(tree.getByRole('treeitem', { name: /projects/ }).first()).toHaveAttribute('aria-selected', 'true');
   await expect(tree.getByText('atlas-web', exact)).toBeVisible();
@@ -282,6 +288,10 @@ guidedTest('Git link names the clone after the link until the name is edited, an
   await dialog.getByRole('button', { name: 'Choose', ...exact }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('~/code/test-not-repo-name', exact)).toBeVisible();
+  const changedDestination = page.getByText('Clones go to ~/code on Workstation.', exact);
+  await expect(changedDestination).toBeVisible();
+  await expect(changedDestination.locator('.mono')).toHaveText('~/code');
+  await expect(destination).toBeHidden();
   await expect(page.getByText('Outside your Studio folder.', exact)).toBeVisible();
   await expect(tree.getByText('design-system', exact)).toBeVisible();
   // A clash is checked against the chosen folder.
@@ -558,6 +568,23 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
       await expect(card.getByRole('button', { name: `Add ${name}, coming soon`, ...exact })).toBeDisabled();
       await expect(card).toContainText('Coming soon');
     }
+
+    // A later scan without Cursor offers its verified install on this machine.
+    clients.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+      ...host, harnesses: host.harnesses!.filter((harness) => harness.harness !== 'cursor'),
+    } } });
+    const addCursor = page.getByRole('button', { name: 'Add Cursor', ...exact });
+    await expect(addCursor).toBeEnabled();
+    await addCursor.click();
+    const installCursor = page.getByRole('dialog', { name: 'Install Cursor', ...exact });
+    await expect(installCursor).toContainText('Buildserver');
+    await expect(installCursor).toContainText('2026.12.02-5c6ebdc');
+    await expect(installCursor).toContainText('1c862771d9ca8e9a41c6837f72f442d829a3883b97432100b4615ea4495ee0a0');
+    await expect(installCursor.getByRole('button', { name: 'Install', ...exact })).toBeEnabled();
+    await installCursor.getByRole('button', { name: 'Cancel', ...exact }).click();
+    clients.attempts.at(-1)!.send({ change: { case: 'saved', value: host } });
+    await expect(cursor).toBeVisible();
+
     await expect(page.getByRole('button', { name: 'Custom ACP agent', ...exact })).toBeDisabled();
     await expect(page.locator('.gs-agents-foot')).toContainText('Coming soon');
 

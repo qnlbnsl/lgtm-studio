@@ -3584,7 +3584,6 @@
   },
   "setup.github.account": "Account",
   "setup.github.checking": "Checking GitHub…",
-  "setup.github.clones_into": "Clones into {path}",
   "setup.github.code": "One-time code",
   "setup.github.code_title": "Enter this code on GitHub",
   "setup.github.code_where": "At {address} · expires in {minutes} minutes",
@@ -3636,6 +3635,7 @@
     "one": "Add {count} repository",
     "other": "Add {count} repositories"
   },
+  "setup.repositories.clone_destination": "Clones go to {folder} on {machine}.",
   "setup.repositories.fix_name": "Fix the folder name on Git link.",
   "setup.repositories.title": "Add repositories",
   "setup.steps.agents": "Agents",
@@ -3676,6 +3676,9 @@
   "signins.cancel_sign_in": "Cancel sign-in",
   "signins.claude_code": "Claude Code",
   "signins.code": "Code",
+  "signins.copied": "Copied {code}.",
+  "signins.copy_code": "Copy",
+  "signins.copy_code_label": "Copy the code {code}",
   "signins.code_from_that_page": "Code from that page",
   "signins.credentials_file": "Credentials file",
   "signins.credentials_too_large": "The credentials file is longer than 32,768 bytes.",
@@ -3737,6 +3740,7 @@
   "signins.terminal_unavailable": "The sign-in terminal could not open.",
   "signins.token": "Token",
   "signins.token_shape": "A token is printable characters without spaces, at most 4,096 bytes.",
+  "signins.claude_terminal_required": "Use “Log in from the terminal” for Claude Code. Existing login folders cannot be used safely.",
   "signins.try_again": "Try again",
   "signins.usage_account": "{harness} · {name}",
   "signins.used_by": {

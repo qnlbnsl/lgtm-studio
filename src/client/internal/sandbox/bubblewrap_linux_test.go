@@ -47,7 +47,7 @@ func TestBubblewrapCommandLine(t *testing.T) {
 	options := strings.Join(args[:dash], " ")
 	for _, part := range []string{
 		"--proc /proc", "--dev /dev", "--bind " + TempFolder(l.state, "start-1") + " /tmp", "--symlink /tmp /var/tmp",
-		"--bind " + HomeFolder(l.state) + " " + l.home,
+		"--bind " + HomeFolder(l.state, l.spec.AgentID) + " " + l.home,
 		"--ro-bind " + GitConfigFile(l.state) + " " + filepath.Join(l.home, ".gitconfig"),
 		"--bind " + l.gitFolder + " " + l.gitFolder,
 		"--ro-bind " + filepath.Join(l.gitFolder, "config") + " " + filepath.Join(l.gitFolder, "config"),
@@ -162,13 +162,13 @@ echo DONE`
 	}
 	// What the agent wrote reached its own folders on the host, and nothing else.
 	for path, want := range map[string]bool{
-		filepath.Join(l.worktree, "written"):                         true,
-		filepath.Join(l.gitFolder, "objects-written"):                true,
-		filepath.Join(HomeFolder(l.state), "home-written"):           true,
-		filepath.Join(TempFolder(l.state, "start-1"), "tmp-written"): true,
-		filepath.Join(l.main, "written"):                             false,
-		filepath.Join(l.home, "home-written"):                        false,
-		filepath.Join("/tmp", "tmp-written"):                         false,
+		filepath.Join(l.worktree, "written"):                               true,
+		filepath.Join(l.gitFolder, "objects-written"):                      true,
+		filepath.Join(HomeFolder(l.state, l.spec.AgentID), "home-written"): true,
+		filepath.Join(TempFolder(l.state, "start-1"), "tmp-written"):       true,
+		filepath.Join(l.main, "written"):                                   false,
+		filepath.Join(l.home, "home-written"):                              false,
+		filepath.Join("/tmp", "tmp-written"):                               false,
 	} {
 		if _, err := os.Stat(path); (err == nil) != want {
 			t.Errorf("%s exists: %v, want %v", path, err == nil, want)

@@ -12,12 +12,18 @@ const repo = resolve(here, '../..');
 
 // The development server speaks HTTPS, so a browser on another computer may send the password.
 // It signs its own certificate with openssl and keeps it in .cert/, which git ignores.
-// The certificate names this computer's addresses, and it is made again when they change or after 300 days.
+// The certificate names this computer's addresses. It is made again only when an address is missing from it, or after
+// 300 days, because a desktop app trusts it by its fingerprint. Container bridges come and go with each stack, so their
+// addresses are left out.
+const VIRTUAL = /^(docker|br-|veth|virbr|cni|flannel|podman)/;
 function ownCertificate(): { key: Buffer; cert: Buffer } | undefined {
   const dir = resolve(here, '.cert'); const key = join(dir, 'key.pem'); const cert = join(dir, 'cert.pem'); const list = join(dir, 'names');
-  const addresses = Object.values(networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4').map((a) => a!.address);
-  const names = ['DNS:localhost', `DNS:${hostname()}`, ...[...new Set(['127.0.0.1', ...addresses])].sort().map((a) => `IP:${a}`)].join(',');
-  const fresh = existsSync(key) && existsSync(cert) && existsSync(list) && readFileSync(list, 'utf8') === names && Date.now() - statSync(cert).mtimeMs < 300 * 86_400_000;
+  const addresses = Object.entries(networkInterfaces()).filter(([name]) => !VIRTUAL.test(name))
+    .flatMap(([, list]) => list ?? []).filter((a) => a.family === 'IPv4').map((a) => a.address);
+  const wanted = ['DNS:localhost', `DNS:${hostname()}`, ...[...new Set(['127.0.0.1', ...addresses])].sort().map((a) => `IP:${a}`)];
+  const names = wanted.join(',');
+  const held = existsSync(list) ? new Set(readFileSync(list, 'utf8').split(',')) : new Set<string>();
+  const fresh = existsSync(key) && existsSync(cert) && wanted.every((n) => held.has(n)) && Date.now() - statSync(cert).mtimeMs < 300 * 86_400_000;
   if (!fresh) {
     try {
       mkdirSync(dir, { recursive: true });
@@ -41,7 +47,12 @@ const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:4180';
 const behind = { '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
 
 export default defineConfig({
-  plugins: [preact()],
+  // The store and the server's connection live in module state that a hot swap does not keep, so a swapped module
+  // can leave the page without its store. An edit reloads the whole page instead; the session cookie keeps it signed in.
+  plugins: [preact({ prefreshEnabled: false }), {
+    name: 'lgtm-full-reload',
+    handleHotUpdate({ server }) { server.ws.send({ type: 'full-reload' }); return []; },
+  }],
   publicDir: 'assets/public',
   server: {
     host: '0.0.0.0',
