@@ -1,11 +1,14 @@
 package modelpolicy
 
 import (
+	"connectrpc.com/connect"
 	"context"
 	"testing"
 
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -61,5 +64,67 @@ func TestLegacyMigrationPreservesOrderAuditAndSettings(t *testing.T) {
 		return nil
 	}); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestMigratedHarnessDefaultsCannotCompeteWithModels(t *testing.T) {
+	db := migrated.NewStore(t, "model_harness_migration", machines.Migrations(), link.Migrations(), projects.Migrations(), settings.Migrations(), harnesssettings.Migrations(), Migrations())
+	s := New(Options{Store: db})
+	hs := harnesssettings.New(harnesssettings.Options{Store: db})
+	request := func(key, model string) *connect.Request[v1.SetHarnessSettingsRequest] {
+		r := connect.NewRequest(&v1.SetHarnessSettingsRequest{Settings: &v1.HarnessSettings{LeadHarness: proto.String("codex"), LeadModelId: proto.String(model), LeadEffortId: proto.String("medium")}})
+		r.Header().Set(store.RequestKeyHeader, key)
+		return r
+	}
+	if _, e := hs.SetHarnessSettings(t.Context(), request("original", "gpt-6.1-sol")); e != nil {
+		t.Fatal(e)
+	}
+	if e := db.Write(t.Context(), s.MigrateLegacy); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := hs.SetHarnessSettings(t.Context(), request("competing", "unrelated-model")); connect.CodeOf(e) != connect.CodeInvalidArgument {
+		t.Fatalf("A migrated harness default remained an independent preference writer: %v", e)
+	}
+	empty := connect.NewRequest(&v1.SetHarnessSettingsRequest{Settings: &v1.HarnessSettings{}})
+	empty.Header().Set(store.RequestKeyHeader, "preserve")
+	saved, e := hs.SetHarnessSettings(t.Context(), empty)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if saved.Msg.Settings.GetLeadModelId() != "gpt-6.1-sol" {
+		t.Fatal("A run-mode edit discarded migrated model history")
+	}
+}
+
+func TestApprovedProjectMigrationStaysLocalAndRunsOnce(t *testing.T) {
+	s, db := fixture(t)
+	if err := db.Migrate(t.Context(), projects.Migrations(), settings.Migrations(), harnesssettings.Migrations(), Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	old := &v1.ModelTable{Overrides: []*v1.ModelRow{
+		{Harness: "codex", Role: "builder", Complexity: "medium", Choices: []*v1.ModelChoice{{ModelId: "gpt-6.1-sol", EffortId: "high"}}},
+		{Harness: "claude", Role: "reviewer", Complexity: "high", Proposed: true, Choices: []*v1.ModelChoice{{ModelId: "claude-opus-5-5", EffortId: "high"}}},
+	}}
+	data, err := proto.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO harness_model_scopes(scope,revision,rows) VALUES('project',7,$1)`, data)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err = db.Write(t.Context(), s.MigrateLegacy); err != nil {
+			t.Fatal(err)
+		}
+		local := view(t, s, projectScope()).Local
+		if local.Revision != 1 || len(local.WorkOverrides) != 9 {
+			t.Fatalf("Project migration lost approved work or imported a proposal: %v", local)
+		}
+		if len(view(t, s, repoScope()).Local.WorkOverrides) != 0 || len(view(t, s, serviceScope()).Local.WorkOverrides) != 0 {
+			t.Fatal("Project migration changed a broader scope")
+		}
 	}
 }

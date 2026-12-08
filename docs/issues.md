@@ -2109,12 +2109,15 @@ Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
 
 ## 2110. Model defaults have no durable scoped server policy
 
-Found on 2026-12-08 during the second Models implementation stage. State: in progress.
+Found on 2026-12-08 during the second Models implementation stage. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
 The pure model resolver has no durable service, project, or repository preferences.
 Settings calls cannot yet enforce scoped authority or retain an unavailable override's history.
 The server must preserve inheritance, verify revisions, and record fallback attention without changing saved ladders.
 The fix adds a server policy service backed by service settings and revisioned local scope records.
 The fix also adds a migration audit and durable resolution and attention history.
+The inventory loader binds every account to its own report.
+A disabled server credential cannot become a machine-local sign-in.
+Older harness settings calls preserve migrated model history and reject competing model edits.
 `TestInitialFillAndScopeIsolation` and `TestRevisionReplayAndAuthority` fail without this service.
 Where: `src/server/internal/modelpolicy/`; `src/server/internal/settings/`; `src/server/internal/app/start.go`.
 
