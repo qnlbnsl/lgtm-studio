@@ -30,6 +30,7 @@ type Placement struct {
 	Authorized         bool
 	Blocked            bool
 	QuotaExhausted     bool
+	ExhaustedModels    []string
 	Cut                bool
 	Priority           int // The caller's existing machine and preferred-account ordering, lower first.
 	Models             []AdvertisedModel
@@ -41,24 +42,27 @@ type ReviewException struct{ GrantID, ProjectID, RepositoryID, SubjectID string 
 // the caller. It does not authenticate user actions or consume grants. Later storage stages
 // must recheck those facts and eligibility atomically before queuing any command.
 type Request struct {
-	Key               Key
-	ProjectID         string
-	RepositoryID      string
-	ServiceID         string
-	Scopes            []Scope
-	Inventory         []Placement
-	TargetMachine     string
-	TargetSignIn      string
-	RunMode           string
-	InventoryRevision string
-	Required          []Capability
-	ReadOnly          bool
-	WritesProduction  bool
-	BuilderModel      string
-	AuthorVendors     []string
-	ReviewedSubjectID string
-	ReviewException   *ReviewException
-	WholeFlow         bool
+	Key           Key
+	ProjectID     string
+	RepositoryID  string
+	ServiceID     string
+	Scopes        []Scope
+	Inventory     []Placement
+	TargetMachine string
+	TargetSignIn  string
+	RunMode       string
+	// UseConfiguredRunModes is for settings projections and fills. Each placement keeps its
+	// configured mode. Durable launch callers must supply their explicit run mode instead.
+	UseConfiguredRunModes bool
+	InventoryRevision     string
+	Required              []Capability
+	ReadOnly              bool
+	WritesProduction      bool
+	BuilderModel          string
+	AuthorVendors         []string
+	ReviewedSubjectID     string
+	ReviewException       *ReviewException
+	WholeFlow             bool
 	// AdditionalReviewerVendors records separately reserved independent review seats.
 	AdditionalReviewerVendors []string
 	// ExactChoice is accepted only after the caller validates current scoped grant authority.
@@ -173,7 +177,7 @@ func validateContext(req Request) error {
 	if err := ValidateKey(req.Key); err != nil {
 		return err
 	}
-	if req.RunMode != "acp" && req.RunMode != "interactive" {
+	if req.UseConfiguredRunModes && req.RunMode != "" || !req.UseConfiguredRunModes && req.RunMode != "acp" && req.RunMode != "interactive" {
 		return errors.New("explicit supported run mode required")
 	}
 	if len(req.Inventory) > 256 {
@@ -184,7 +188,7 @@ func validateContext(req Request) error {
 	}
 	seen := map[string]bool{}
 	for _, scope := range req.Scopes {
-		if err := ValidateScope(scope); err != nil {
+		if err := validateScope(scope, false); err != nil {
 			return err
 		}
 		expected := map[string]string{"service": req.ServiceID, "repository": req.RepositoryID, "project": req.ProjectID}[scope.Kind]
@@ -247,7 +251,7 @@ func (l *List) hardCheck(req Request, r Rung) string {
 		return reason
 	}
 	h, m := l.metadata(r)
-	if h.RequiresInteractive && req.RunMode != "interactive" {
+	if h.RequiresInteractive && !req.UseConfiguredRunModes && req.RunMode != "interactive" {
 		return "unsupported_run_mode"
 	}
 	if req.Key.Kind == TestWriter {
@@ -325,10 +329,13 @@ func (l *List) placementCheck(req Request, r Rung, p Placement) string {
 	if p.Blocked {
 		return "account_blocked"
 	}
-	if p.QuotaExhausted {
+	if p.QuotaExhausted || slices.Contains(p.ExhaustedModels, r.ModelID) {
 		return "quota_exhausted"
 	}
-	if p.RunMode != req.RunMode {
+	if p.RunMode != "acp" && p.RunMode != "interactive" || !req.UseConfiguredRunModes && p.RunMode != req.RunMode {
+		return "unsupported_run_mode"
+	}
+	if h, _ := l.metadata(r); h.RequiresInteractive && p.RunMode != "interactive" {
 		return "unsupported_run_mode"
 	}
 	for _, m := range p.Models {
@@ -427,8 +434,13 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		if len(level.ladder.Rungs) == 0 {
 			record(Rung{}, 0, Placement{}, "no_configured_rungs")
 		}
+		invalidShape := rungShape(level.ladder) != nil
 		for i, r := range level.ladder.Rungs {
 			anyRungs = true
+			if invalidShape {
+				record(r, i+1, Placement{}, "unapproved_policy")
+				continue
+			}
 			if reason := l.hardCheck(req, r); reason != "" {
 				record(r, i+1, Placement{}, reason)
 				continue
@@ -494,7 +506,7 @@ func (l *List) Prefill(req Request) (Ladder, []Rejection, error) {
 		reason := l.candidate(r, requirements(req))
 		eligible := false
 		h, _ := l.metadata(r)
-		if reason == "" && h.RequiresInteractive && req.RunMode != "interactive" {
+		if reason == "" && h.RequiresInteractive && !req.UseConfiguredRunModes && req.RunMode != "interactive" {
 			reason = "unsupported_run_mode"
 		}
 		if reason == "" {
@@ -614,7 +626,7 @@ func (l *List) ValidateNewLadder(req Request, ladder Ladder) error {
 	}
 	for _, r := range ladder.Rungs {
 		h, _ := l.metadata(r)
-		if h.RequiresInteractive && req.RunMode != "interactive" {
+		if h.RequiresInteractive && !req.UseConfiguredRunModes && req.RunMode != "interactive" {
 			return fmt.Errorf("rung %s: unsupported_run_mode", r.ID)
 		}
 		eligible := false

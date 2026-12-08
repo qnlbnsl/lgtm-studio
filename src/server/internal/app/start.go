@@ -38,6 +38,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/maps"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -286,7 +287,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations())
+	if err == nil {
+		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
+	}
 	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
 		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
@@ -856,7 +860,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
 	})
 	st.restarter = settings.NewRestarter(func() { st.cancel(errRestart) }, os.Exit)
+	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: machineCalls.Online})
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
+		ModelDefaults:    modelPolicy,
 		FallbackAddress:  cfg.PublicURL,
 		WebsiteAddress:   cfg.WebsiteAddress,
 		WebsiteHTTPSPort: cfg.WebsiteHTTPSPort,
@@ -915,7 +921,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	clients := machines.NewService(s, sessions, registry, tokens).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
 	harnessSettingsService := harnesssettings.New(harnesssettings.Options{
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
+		ModelPolicy: modelPolicy,
+		Store:       s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
 		ImportDocuments: agentfiles.ImportDocuments{},
 		Install: func(ctx context.Context, tx *store.Tx, machineID, harness string) (string, error) {
 			if err := clients.CheckHarnessInstall(ctx, tx, machineID, harness); err != nil {

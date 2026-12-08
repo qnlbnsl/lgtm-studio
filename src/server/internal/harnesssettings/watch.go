@@ -89,6 +89,9 @@ func (s *Service) WatchHarnessSettings(ctx context.Context, _ *connect.Request[w
 }
 
 func (s *Service) WatchModels(ctx context.Context, req *connect.Request[webv1.WatchModelsRequest], stream *connect.ServerStream[webv1.WatchModelsResponse]) error {
+	if s.options.ModelPolicy != nil {
+		return s.options.ModelPolicy.WatchModels(ctx, req, stream)
+	}
 	project, err := projectID(req.Msg.ProjectId)
 	if err != nil {
 		return err

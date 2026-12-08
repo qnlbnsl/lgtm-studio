@@ -205,6 +205,18 @@ func (s *Sessions) CheckInRead(ctx context.Context, tx *store.ReadTx, verifier V
 	return nil
 }
 
+// CheckInWrite serializes a settings action with session revocation and expiry.
+func (s *Sessions) CheckInWrite(ctx context.Context, tx *store.Tx, verifier Verifier) error {
+	if err := lockSessions(ctx, tx); err != nil {
+		return err
+	}
+	row, _, err := s.lookupLiveSessionAt(ctx, tx, verifier)
+	if err != nil {
+		return err
+	}
+	return s.verifyBinding(ctx, row)
+}
+
 // framePermit admits a watch frame of one session.
 type framePermit struct {
 	sessions *Sessions
