@@ -338,7 +338,7 @@ No network fetch is needed to render or use the initial list.
 
 ## Validation that applies to every selection path
 
-Apply these checks when parsing the shipped file, saving a user choice, granting an override and resolving a start.
+Apply these checks when parsing the shipped file, saving a user choice, granting an override and resolving a start or a later task assignment.
 The client also checks the resolved launch policy before starting a process.
 
 1. Every concrete key is unique.
@@ -382,6 +382,7 @@ An unpaired test request must name the intended build assignment.
 Resolve both models in one transaction and reserve their identities.
 Starting the builder first therefore cannot make the test rule impossible silently.
 A later builder-model change revalidates the pair before the change can apply.
+An observed model change in either seat revalidates the pair under the blocking discrepancy rules below.
 Existing test artifacts retain the model identity that produced them.
 
 ## Filling the matrix and resolving missing models
@@ -522,7 +523,7 @@ Generate the Go and TypeScript bindings after the contract review.
 | `HarnessSettingsService.WatchModels`. | This becomes a compatibility projection of the same resolved defaults, including approved project overrides. |
 | `SaveModelRow`, `ApproveModelRow` and `RefuseModelRow`. | These are deprecated for service edits. User-authenticated compatibility writes translate to the one settings store. Lead-originated proposals cannot become defaults. |
 | `HarnessModel`. | This adds optional canonical identity, model provider, normalized effort and standard-tier capability metadata. |
-| `Agent.model_selection`. | This adds the requested row and the server's durable resolution record alongside the observed model and effort. |
+| `Agent.model_selection`. | This adds the requested row and the server's durable resolution record alongside the observed model and effort. It also exposes the blocking discrepancy state and its reason. |
 | `AgentService.GrantModelOverride` and `RevokeModelOverride`. | These authenticated calls create and revoke a scoped conversation grant. |
 
 `WatchModelDefaults` accepts optional project and target-machine identifiers.
@@ -566,9 +567,10 @@ Direct choices from an authenticated user become recorded user selections.
 They never become the authority for a lead's later unrelated override.
 The first goal screen passes no Git-message choice.
 
-Add a typed `ModelResolution` to the start results.
+Add a typed `ModelResolution` to the start, assignment and claim results.
 It includes the concrete key, selected harness, model, effort, canonical identity, origin, list version, settings revisions and fallback reason.
 Its optional grant reference explains a conversation override.
+For a board task, it also identifies the task, its classification revision and its paired assignment when applicable.
 Persist the same resolution with the agent start and its thread note in the command transaction.
 The returned result and the command must describe the same selection.
 
@@ -577,9 +579,80 @@ Those fields are now mandatory for these new assignments.
 Add a bounded launch-policy record with the resolution identifier, canonical identity, normalized effort and standard-tier requirement.
 The client refuses a launch that its adapter would run on a fast tier.
 The client reports the observed model and effort separately from the requested values.
-A mismatch becomes a visible discrepancy rather than rewriting the requested record.
+A mismatch enters the blocking discrepancy state described below rather than rewriting the requested record.
 The Protocol Buffers review must check command byte budgets and client capability negotiation.
 An older client without launch-policy enforcement cannot receive a new policy-governed start.
+
+## Every task assignment resolves its model again
+
+A worker's launch resolution does not authorise its next task.
+Resolve each new assignment from the saved task's current kind of work, work area and complexity.
+Use the current defaults, target inventory and paired-task constraints through the same resolver as a new start.
+Persist a separate assignment resolution even when the resulting selection is unchanged.
+Keep the original launch resolution as history.
+
+Apply this check at each existing reuse path.
+
+| Path | Required check |
+|---|---|
+| `assignTask` in `src/server/internal/teams/tools.go`. | Resolve before `MessageWorker` can queue or deliver the new brief. `CheckAssignTask` and the board's `AssignTask` must enforce the same assignment resolution. |
+| A named `ClaimTask` in `src/server/internal/board/tasks.go`. | Resolve before `hold` changes the holder or the claim result exposes the brief. |
+| Automatic `ClaimTask` in the same file. | Resolve each candidate before selecting it. Skip incompatible candidates without claiming or delivering them. Return an explicit refusal if no compatible ready task remains. |
+
+Reuse requires the worker's active launch to match the fresh resolution's harness, canonical model, normalized effort and launch tier.
+Its observed settings must also agree when reported.
+Unknown reported identities cannot establish compatibility.
+A worker in the blocking discrepancy state cannot receive or claim another task.
+If reuse is incompatible, refuse it with the required selection and require a newly resolved worker.
+Do not change the running model silently or treat the old launch as an allowed fallback.
+
+An override scoped to the previous task never carries into the next assignment.
+A worker launched with that override cannot be reused for a different task, even if the fresh resolution selects the same model.
+Start a new worker with the next task's defaults or a new grant scoped to that task.
+A consumed grant remains usable only for replay of its original start.
+
+Resolution, pair reservation, holder changes and brief delivery must commit together.
+Check the task's classification revision and the worker's discrepancy state within that transaction.
+A refused reuse must leave no new holder, reservation or queued brief.
+A queued brief must still match the assignment resolution before dispatch.
+A task update that changes its kind of work, area, complexity or paired subject invalidates the previous assignment resolution.
+Revalidate the assignment and pair before delivering an updated brief or allowing further work to satisfy completion gates.
+If the existing launch is incompatible, block that assignment until a newly resolved worker takes it.
+Previously produced artifacts do not gain eligibility merely because the task's classification changed.
+
+## Observed model discrepancies block completion
+
+Store `model_discrepancy` as a durable blocking state of the agent's model selection, separate from its process state.
+A report of a different canonical model, normalized effort or launch tier enters this state.
+A reported identity that cannot be verified also blocks any assignment that requires a model or vendor distinction.
+An explicitly verified alias of the resolved identity is not a model mismatch.
+Apply this rule to launch reports and later progress reports, including `applyTerminalProgress` in `src/server/internal/agents/output.go` while a worker is working or idle.
+An offered model in the inventory does not authorise changing the requested resolution.
+Preserve the requested values, observed values and discrepancy history separately.
+Show the blocking reason in the agent and assignment views.
+
+In the transaction that records the observation, block the affected assignment and revalidate its builder and test-writer pair.
+Use reported canonical identities and vendors wherever available.
+An observation takes precedence over a reserved identity when checking actual model separation.
+An unknown observed identity cannot prove that the pair is distinct.
+Recheck each seat's eligibility for its kind of work as well as the distinct-model rule.
+A mismatch blocks the affected assignment even when the two observed models remain distinct.
+A conflicting or unverifiable pair blocks both assignments and invalidates the pair's reserved validity.
+Do not repair the pair by silently changing the other seat's model.
+
+Request a pause or stop of the discrepant worker through the existing process controls.
+While blocked, refuse new task dispatch and task completion from that worker.
+Its artifacts and success reports cannot satisfy test, build, review or dependent completion gates.
+A blocked pair cannot release the builder on the strength of a test writer's clean commit.
+Keep affected artifacts as evidence with their producing identities, without counting them as valid completion.
+Invalidate any completion credit already recorded for the affected assignment or invalid pair.
+The observation update and completion checks must serialize on the assignment and pair so that a concurrent finish cannot bypass the block.
+
+Recovery requires a fresh validated resolution and a verified launch that matches it.
+Rerun the affected work under that resolution before restoring its completion credit.
+Revalidate both seats before clearing a pair's block.
+A later matching report, a reconnect or an acknowledgement alone does not clear the discrepancy or validate earlier artifacts.
+A user grant cannot waive the distinct-model rule or the restrictions on writing code.
 
 ## A conversation override needs user authority
 
@@ -774,6 +847,11 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Verify invalid legacy efforts remain visible but cannot launch.
 - Verify an older settings write cannot clear the new defaults.
 - Exercise worker, project, repository-agent and Git-message resolution through the same policy.
+- Exercise lead assignment, named claims and automatic claims with a low-complexity worker offered a high-complexity task in another work area. Verify incompatible reuse is refused before a holder, reservation or brief is written.
+- Verify compatible reuse records a fresh task resolution against current defaults and inventory. Verify automatic claiming skips an incompatible older task and takes a compatible ready task.
+- Finish a task started with a scoped override, then attempt each reuse path for another task. Require a new worker even when the next task resolves to the same model. Reject reuse of the consumed grant.
+- Change an assigned task's kind of work, area, complexity or paired subject before brief dispatch and before completion. Verify the old resolution cannot authorise either action without revalidation.
+- Race assignment and brief dispatch with a classification update or a discrepancy report. Verify no stale resolution delivers work and no refused reuse leaves partial writes.
 - Prove that sign-in defaults and harness-wide defaults cannot replace a matrix selection.
 - Prove that a lead's legacy model fields and `propose_models` cannot bypass user authority.
 - Reject a forged grant, an unrelated user message, a grant from another project and a consumed grant for another start.
@@ -784,6 +862,11 @@ These are required acceptance cases, not a claim that tests ran for this documen
 - Reject a policy-governed start on a client without the negotiated enforcement capability.
 - Check generated bindings, contract compatibility and command size limits.
 - Verify requested and observed model discrepancies remain distinguishable in the stored record.
+- Reserve a Sol builder and a Luna test writer, then report Luna from the builder after both reservations exist. Verify the discrepancy blocks the builder, invalidates the pair and blocks both completion gates. Luna must also fail the production-code eligibility check.
+- Repeat the late mismatch from the test writer, including an idle progress report and an unknown observed identity. Verify observed identities govern pair validation and a verified alias alone causes no mismatch.
+- Report an eligible but different builder model that remains distinct from the test writer. Verify the builder still blocks until recovery validates a new launch.
+- Race a mismatch report with task completion and test-artifact delivery. Verify neither a success report nor a clean commit supplies completion credit while blocked, and invalidate credit recorded before the report.
+- Verify recovery preserves the requested and observed history, reruns affected work and revalidates the pair. A matching report or reconnect alone must not restore completion credit.
 
 ### Browser tests with sample data and the Go server
 
