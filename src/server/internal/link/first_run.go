@@ -69,9 +69,11 @@ func validFolderPage(operationID, commandID string, page, pages uint32, resolved
 }
 
 // validFolderScanned checks one page of a scan. Each repository has a clean absolute path, the
-// name of its last component, and short optional text for its branch and remote.
+// name of its last component, and short optional text for its branch and remote. A refusal counts
+// no worktrees.
 func validFolderScanned(report *linkv1.FolderScanned) bool {
 	if report == nil || len(report.GetRepositories()) > scannedRepositoryLimit ||
+		report.GetRefusal() != linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED && report.GetWorktreesLeftOut() != 0 ||
 		!validFolderPage(report.GetOperationId(), report.GetCommandId(), report.GetPage(), report.GetPages(),
 			report.GetResolvedPath(), report.GetRefusal(), len(report.GetRepositories()), report.GetCut()) {
 		return false

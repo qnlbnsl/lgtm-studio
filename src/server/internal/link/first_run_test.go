@@ -84,7 +84,7 @@ func TestFirstRunReports(t *testing.T) {
 		return firstRunReportKind(&linkv1.Event{Report: &linkv1.Event_FolderScanned{FolderScanned: report}})
 	}
 	valid := &linkv1.FolderScanned{OperationId: firstRunOperation, CommandId: firstRunCommand, Page: 1, Pages: 2,
-		ResolvedPath: "/home/u/projects", Repositories: []*linkv1.ScannedRepository{{Path: "/home/u/projects/alpha", Name: "alpha"}}}
+		ResolvedPath: "/home/u/projects", WorktreesLeftOut: 126, Repositories: []*linkv1.ScannedRepository{{Path: "/home/u/projects/alpha", Name: "alpha"}}}
 	if scanned(valid) != ReportFolderScanned {
 		t.Fatal("A valid page of a scan must be routed.")
 	}
@@ -95,6 +95,8 @@ func TestFirstRunReports(t *testing.T) {
 			Repositories: []*linkv1.ScannedRepository{{Path: "/p/a", Name: "b"}}},
 		{OperationId: firstRunOperation, CommandId: firstRunCommand, Pages: 2, Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE},
 		{OperationId: firstRunOperation, CommandId: firstRunCommand, Pages: 1, Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY},
+		{OperationId: firstRunOperation, CommandId: firstRunCommand, Pages: 1, Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE,
+			WorktreesLeftOut: 2},
 	} {
 		if scanned(bad) != "" {
 			t.Errorf("The page %v must be refused.", bad)

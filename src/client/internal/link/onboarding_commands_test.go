@@ -79,7 +79,7 @@ func TestScanFolderReportsInPages(t *testing.T) {
 	var asked string
 	replaceFolderOperation(t, &scanFolder, func(_ context.Context, path, home string, _ folders.ScanOptions) (folders.ScanResult, linkv1.FolderRefusal) {
 		asked = path
-		return folders.ScanResult{ResolvedPath: long, Repositories: repositories, Cut: true}, 0
+		return folders.ScanResult{ResolvedPath: long, Repositories: repositories, Cut: true, Worktrees: 126}, 0
 	})
 	cmd := onboardingCommand(1, &linkv1.ScanFolder{OperationId: sprint5ID(2), Path: "~/projects"})
 	requireContinues(t, f.commandFixture, cmd)
@@ -93,7 +93,8 @@ func TestScanFolderReportsInPages(t *testing.T) {
 	for _, event := range events {
 		scanned := event.GetFolderScanned()
 		if scanned.GetOperationId() != sprint5ID(2) || scanned.GetCommandId() != cmd.GetId() ||
-			scanned.GetPages() != uint32(len(events)) || scanned.GetResolvedPath() != long || !scanned.GetCut() {
+			scanned.GetPages() != uint32(len(events)) || scanned.GetResolvedPath() != long || !scanned.GetCut() ||
+			scanned.GetWorktreesLeftOut() != 126 {
 			t.Fatalf("page %d = %v", scanned.GetPage(), scanned)
 		}
 		got = append(got, scanned.GetRepositories()...)
@@ -134,6 +135,26 @@ func TestScanFolderOfARealFolder(t *testing.T) {
 	if len(events) != 1 || scanned.GetRefusal() != 0 || scanned.GetResolvedPath() != filepath.Join(home, "empty") ||
 		len(scanned.GetRepositories()) != 0 {
 		t.Fatalf("an empty folder = %v; want one page without repositories", scanned)
+	}
+}
+
+func TestScanFolderRefusalHasNoWorktrees(t *testing.T) {
+	refused := folderScannedPages(sprint5ID(2), sprint5ID(1), folders.ScanResult{Worktrees: 3},
+		linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE)[0].GetFolderScanned()
+	if refused.GetWorktreesLeftOut() != 0 || !validFolderScanned(refused) {
+		t.Fatalf("a refusal = %v; want a valid page without worktrees", refused)
+	}
+	refused.WorktreesLeftOut = 3
+	if validFolderScanned(refused) {
+		t.Fatal("a refusal that counts worktrees is valid, want invalid")
+	}
+	filter := NewOutgoingFilter()
+	filter.AddSecrets("hush-hush-secret")
+	event := folderScannedPages(sprint5ID(2), sprint5ID(1), folders.ScanResult{ResolvedPath: "/hush-hush-secret", Worktrees: 3}, 0)[0]
+	screened, err := filter.screenRunnerReport(event)
+	if got := screened.GetFolderScanned(); err != nil || got.GetRefusal() != linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE ||
+		got.GetWorktreesLeftOut() != 0 {
+		t.Fatalf("a secret folder = %v, %v; want PATH_NOT_USABLE without worktrees", got, err)
 	}
 }
 

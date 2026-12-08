@@ -34,6 +34,8 @@ const SCANS: Record<string, Record<string, SampleRepository>> = {
     'clients/acme-portal': { name: 'acme-portal', branch: 'main', clean: false },
   },
 };
+// The linked Git worktrees in each folder, which a scan counts and leaves out.
+const WORKTREES: Record<string, number> = { projects: 2 };
 // The child folders of each folder the tree can open, relative to the home folder.
 const CHILDREN: Record<string, [string, boolean][]> = {
   '': [['.cache', false], ['.config', false], ['Documents', false], ['code', false], ['projects', false]],
@@ -70,7 +72,10 @@ export function scanFolders(req: ScanFoldersRequest): MessageInitShape<typeof Sc
         path: `${HOME}/${at}`, name: r.name, clean: r.clean,
         ...(r.branch && { branch: r.branch }), ...(r.remote && { remote: r.remote }), ...(r.repositoryId && { repositoryId: r.repositoryId }),
       }));
-    return create(ScannedFolderSchema, { path, resolvedPath: resolved, repositories });
+    const worktreesLeftOut = Object.entries(WORKTREES)
+      .filter(([parent]) => !under || parent === under || parent.startsWith(under + '/'))
+      .reduce((sum, [, count]) => sum + count, 0);
+    return create(ScannedFolderSchema, { path, resolvedPath: resolved, repositories, worktreesLeftOut });
   });
   return { folders };
 }

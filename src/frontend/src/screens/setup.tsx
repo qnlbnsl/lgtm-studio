@@ -474,6 +474,7 @@ function FoldersTab({ s, p, machine }: { s: State; p: Picker; machine: Machine |
             })}
           </div>}
         {root.result?.cut && <p class="gs-hint">{t('setup.folders.cut')}</p>}
+        {!!root.result?.worktreesLeftOut && <p class="gs-hint">{t('setup.folders.worktrees_left_out', { count: root.result.worktreesLeftOut })}</p>}
       </div>;
     })}
     <div class="gs-pick-foot"><span /><button type="button" class="btn sm" onClick={() => setPicking(true)}><Icon name="folder-plus" size={14} /><span>{t('setup.folders.add_folder')}</span></button></div>

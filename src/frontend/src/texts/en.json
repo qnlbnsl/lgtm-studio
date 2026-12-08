@@ -3544,6 +3544,10 @@
   "setup.folders.scanning": "Looking for repositories in {path}…",
   "setup.folders.select_all": "Select all",
   "setup.folders.select_none": "Select none",
+  "setup.folders.worktrees_left_out": {
+    "one": "Left out {count} worktree, because it is a second working tree of a repository.",
+    "other": "Left out {count} worktrees, because each is a second working tree of a repository."
+  },
   "setup.github.account": "Account",
   "setup.github.checking": "Checking GitHub…",
   "setup.github.clones_into": "Clones into {path}",

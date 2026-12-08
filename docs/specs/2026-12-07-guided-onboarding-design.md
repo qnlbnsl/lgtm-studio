@@ -109,6 +109,8 @@ Its secondary button opens Home.
 
 - `ScanFolder` walks a named folder to a depth of three.
   It stops at each `.git` and skips hidden folders and dependency folders such as `node_modules`.
+  It leaves out a linked Git worktree, whose `.git` file names a folder in the `worktrees` folder of another repository's Git folder, and it counts the worktrees that it left out.
+  A separated Git folder and a submodule also have a `.git` file, and they stay repositories.
   It returns at most 500 repositories and stops after a time limit.
 - `ListChildren` lists one folder's child folders.
 - A clone may go into a parent folder other than the Studio folder.
@@ -170,6 +172,7 @@ The link stays at revision 4 and is amended in place with the same base, as the 
 - **The state of a sign-in is the enum `GithubSignInState`.** Its values are waiting, signed in, expired, denied and failed. The enum is spelled `Github`, like `GithubMode`, because the lint rule derives the prefix `GITHUB_` from the name.
 - **A folder refusal on the website is the enum `FolderScanRefusal`.** Its values are not a folder, not readable and path not usable. `ScannedFolder.refusal` and `ListFoldersResponse.refusal` use it, and the website chooses the sentence.
 - **`ScanFolders` takes from 1 through 16 folders.** Its result per folder is `ScannedFolder`, with `path`, `resolved_path`, `refusal`, `repositories` and `cut`.
+- **`ScannedFolder` and `FolderScanned` also carry `worktrees_left_out`.** The owner found on 2026-12-07 that a scan of a folder of projects reported each linked worktree as a repository. The scan leaves worktrees out, and the Folders tab says how many it left out.
 - **Each `ScannedRepository` also carries `remote`,** the credential-free origin, so that the GitHub tab can mark a repository that is already on the machine.
 - **`ListFoldersResponse` also carries `cut`.** The list holds at most 1,000 child folders, sorted by name, and includes hidden folders so that a taken name is visible.
 - **`ScanFolders` and `ListFolders` need no request key,** because they are read-only. The server waits for the machine under the clocks of `InspectFolder`.

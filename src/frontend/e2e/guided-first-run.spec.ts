@@ -102,6 +102,8 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
 guidedTest('Folders scans the Studio folder, selects all or none, and refuses a folder without repositories', async ({ page, web }) => {
   await repositories(page, web);
   await expect(page.getByText('In ~/projects', exact)).toBeVisible();
+  // The sample machine's folder holds two linked worktrees, which the scan leaves out.
+  await expect(page.getByText('Left out 2 worktrees, because each is a second working tree of a repository.', exact)).toBeVisible();
   await expect(row(page, /^atlas-web/)).toHaveAttribute('aria-checked', 'true');
   await expect(row(page, /^checkout-api/)).toHaveAttribute('aria-checked', 'true');
   // A repository that Studio already has stays unselected and cannot be picked.
