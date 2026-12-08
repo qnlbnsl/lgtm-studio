@@ -39,6 +39,18 @@ Sign-in for each agent follows the agent's own sign-in methods.
 The agents found on the machine come first, then the rest of the registry, then a custom ACP agent.
 The registry list is the one that "Add harness" offers, in `src/frontend/src/screens/harness-catalog.tsx`.
 
+The step is drawn the same way on the sample and on a server, in `src/frontend/src/screens/agents-step.tsx`.
+On a server, each harness found on a machine shows its version from the machine's scan, its adapter from the harness description, and "Ready" or "Needs sign-in".
+A harness is ready when a sign-in of the server works on a machine, or when a machine described it as signed in.
+The server runs only Claude Code, Codex, Antigravity CLI and Cursor today.
+Its other registry agents and the custom ACP agent show "Coming soon" with a disabled "Add", and a lead harness that no machine has opens the server's installation.
+
+The server marks the computer that hosts it, from the token of the server's own command `lgtm-server join-token --hosts-server`.
+That computer still waits for approval, like every machine that joins.
+On the Personal path, the step approves it through the owner's session, with the name and roles that the approval card offers, so the card does not replace the agents.
+The step does so only when exactly one waiting machine is marked and no approved machine hosts the server.
+Any other machine that waits keeps its approval card, above the agents.
+
 A clone does not need a signed-in agent, as the owner decided on 2026-12-07.
 Without one, the clone goes ahead, and the repository's agent starts when the person chooses one on the repository page.
 
