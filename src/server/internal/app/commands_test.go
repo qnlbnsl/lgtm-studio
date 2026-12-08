@@ -56,7 +56,7 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	}
 	request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: "unknown"})
 	request.Header().Set(store.RequestKeyHeader, "install-unknown")
-	// Issue 2102 tracks the public error code of this refusal.
+	// Issue 2104 tracks the public error code of this refusal.
 	if _, err := settings.InstallHarness(t.Context(), request); err == nil {
 		t.Fatal("An unsupported harness was allowed to install.")
 	}

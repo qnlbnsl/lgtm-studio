@@ -1972,7 +1972,7 @@ The server case of `guided-first-run` fails without the dialog recipe at both sc
 Where: `src/frontend/src/harnesses.tsx`, `src/frontend/e2e/guided-first-run.spec.ts`, `src/server/internal/machines/commands.go`, the link migrations, and `src/client/internal/runner/adapter_cursor.go`.
 It does not block the move.
 
-## 2102. A refused harness installation reports a database outage
+## 2104. A refused harness installation reports a database outage
 
 Found on 2026-12-08 while checking issue 2101. State: open.
 An installation request for an unsupported harness is refused by `CheckHarnessInstall` with `failed_precondition`.
