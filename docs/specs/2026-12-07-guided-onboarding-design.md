@@ -36,6 +36,11 @@ This step reuses the current harness step.
 It lists every agent of the Agent Client Protocol (ACP) registry and a custom command, not a fixed short list.
 Sign-in for each agent follows the agent's own sign-in methods.
 "Skip for now" stays.
+The agents found on the machine come first, then the rest of the registry, then a custom ACP agent.
+The registry list is the one that "Add harness" offers, in `src/frontend/src/screens/harness-catalog.tsx`.
+
+A clone does not need a signed-in agent, as the owner decided on 2026-12-07.
+Without one, the clone goes ahead, and the repository's agent starts when the person chooses one on the repository page.
 
 ### Repositories
 

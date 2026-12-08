@@ -49,6 +49,8 @@ export interface Harness {
   modelLabels?: Record<string, string>; effortLabels?: Record<string, string>;
   /** The sample's description of the levels that the harness offers, numbered as the contract's PermissionLevel. */
   levels?: number[];
+  /** A custom ACP agent: the command that the machine starts, with its arguments. It needs no sign-in. */
+  custom?: { command: string; args: string };
   /** Live only: the engine's settings record for the harness. */
   settings?: { id: string; [field: string]: unknown };
 }

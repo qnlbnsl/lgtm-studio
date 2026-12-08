@@ -3,7 +3,8 @@
 // https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json. Each entry is in the
 // registry and is named by at least two of the registry's agent list, T3 Code and Herdr.
 // Claude Code and Codex are not here, because the engine ships them.
-import { Icon, update, live, store } from '../lib';
+import { useState } from 'preact/hooks';
+import { Icon, cx, update, live, store } from '../lib';
 import { machineOf } from '../data';
 import * as act from '../actions';
 import { Dialog, registerDialog, Menu, CodeBox } from '../ui';
@@ -70,6 +71,83 @@ export function AddHarness({ s }: { s: State }) {
   return <Menu class="btn" label={t('harness_catalog.add_harness.add_harness')} width={240} disabled={!!s.ui.installing} trigger={<><Icon name="plus" size={14} /><span>{t('harness_catalog.add_harness.add_harness')}</span></>}
     items={[{ heading: t('harness_catalog.add_harness.supported_harnesses') }, ...list.map(([id, x]) => ({ label: x.name, onSelect: () => act.openDialog({ type: 'install-harness', id }) }))]} />;
 }
+
+/**
+ * The agents of the ACP registry that are not on the machine, each with "Add", and a custom ACP agent, as the owner decided
+ * on 2026-12-07: a screen that sets up agents offers every ACP agent and a custom command, never a fixed short list. The
+ * guided first run shows it under the agents found on the machine.
+ */
+export function AgentRegistry({ s }: { s: State }) {
+  if (live.on || s.server.repositoryMode) return null;
+  const list = addable(s);
+  const busy = !!s.ui.installing;
+  return <>
+    {list.length > 0 && <>
+      <p class="gs-sect">{t('harness_catalog.registry.more')}</p>
+      <ul class="auth-options auth-harnesses" aria-label={t('harness_catalog.registry.more')}>
+        {list.map(([id, x]) => <li key={id} class="auth-option">
+          <div class="auth-h">
+            <span class="grow"><b>{x.name}</b><small>{t(x.from === 'npm' ? 'harness_catalog.registry.npm' : 'harness_catalog.registry.download', { version: x.version, licence: x.licence })}</small></span>
+            <button type="button" class="btn sm" disabled={busy} aria-label={t('harness_catalog.registry.add_name', { name: x.name })}
+              onClick={() => act.openDialog({ type: 'install-harness', id })}><Icon name="plus" size={14} /><span>{t('harness_catalog.registry.add')}</span></button>
+          </div>
+        </li>)}
+      </ul>
+    </>}
+    <p class="gs-sect">{t('harness_catalog.registry.your_own')}</p>
+    <ul class="auth-options auth-harnesses" aria-label={t('harness_catalog.registry.your_own')}>
+      <li class="auth-option">
+        <div class="auth-h">
+          <span class="grow"><b>{t('harness_catalog.custom.title')}</b><small>{t('harness_catalog.custom.text')}</small></span>
+          <button type="button" class="btn sm" disabled={busy} onClick={() => act.openDialog({ type: 'custom-acp-agent' })}>
+            <Icon name="plus" size={14} /><span>{t('harness_catalog.custom.add')}</span>
+          </button>
+        </div>
+      </li>
+    </ul>
+    <p class="gs-hint">{t('harness_catalog.registry.source')}</p>
+  </>;
+}
+
+/** Adds a custom ACP agent to the sample machine. It starts as the command with its arguments and needs no sign-in. */
+function CustomAgent({ s }: { s: State }) {
+  const m = s.machines.find((y) => y.role === 'master') || machineOf(s, 'studio');
+  const [name, setName] = useState('');
+  const [command, setCommand] = useState('');
+  const [args, setArgs] = useState('');
+  const [tried, setTried] = useState(false);
+  const nameError = !name.trim() ? t('harness_catalog.custom.name_empty') : '';
+  const commandError = !command.trim() ? t('harness_catalog.custom.command_empty') : '';
+  const submit = () => {
+    setTried(true);
+    if (nameError || commandError || store.state.server.repositoryMode) return;
+    // A harness name is at most 32 bytes in the contract, so the identifier keeps a short part of the name.
+    const base = 'custom-' + act.slug(name).slice(0, 20).replace(/-$/, '');
+    let id = base;
+    for (let n = 2; store.state.harnessCatalog[id]; n++) id = `${base}-${n}`;
+    update((st) => {
+      st.harnessCatalog[id] = { name: name.trim(), models: [], efforts: [], noEffort: [], runMode: 'ACP', installed: true, version: null, custom: { command: command.trim(), args: args.trim() } };
+    });
+    act.closeDialog();
+    act.toast(t('harness_catalog.custom.added', { name: name.trim() }));
+  };
+  const field = (id: string, label: string, value: string, set: (v: string) => void, error: string, mono: boolean, hint?: string) => <div class="field">
+    <label for={id}>{label}</label>
+    <input id={id} class={cx('input', mono && 'mono', tried && error && 'invalid')} value={value} spellcheck={false} autocapitalize="off" autocomplete="off"
+      aria-invalid={tried && !!error} aria-describedby={id + '-note'} onInput={(e) => set(e.currentTarget.value)} />
+    {tried && error ? <span id={id + '-note'} class="error" role="alert">{error}</span> : hint ? <span id={id + '-note'} class="hint">{hint}</span> : null}
+  </div>;
+  return <Dialog title={t('harness_catalog.custom.dialog_title')} onClose={act.closeDialog} onSubmit={submit} foot={<>
+      <button type="button" class="btn" onClick={act.closeDialog}>{t('harness_catalog.install_harness.cancel')}</button>
+      <button type="submit" class="btn primary">{t('harness_catalog.custom.submit')}</button>
+    </>}>
+    <p class="muted" style="margin:0">{t('harness_catalog.custom.lede')}</p>
+    {field('custom-agent-name', t('harness_catalog.custom.name'), name, setName, nameError, false)}
+    {field('custom-agent-command', t('harness_catalog.custom.command_on', { machine: m?.name ?? '' }), command, setCommand, commandError, true, t('harness_catalog.custom.command_hint'))}
+    {field('custom-agent-args', t('harness_catalog.custom.arguments'), args, setArgs, '', true)}
+  </Dialog>;
+}
+registerDialog('custom-acp-agent', CustomAgent);
 
 function InstallHarness({ s, d }: { s: State; d: DialogState }) {
   const id: string = d.id; const x = SUPPORTED[id]!;

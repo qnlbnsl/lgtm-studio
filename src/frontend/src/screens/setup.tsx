@@ -638,11 +638,19 @@ function LinkTab({ p, machine, workspace }: { p: Picker; machine: Machine | unde
 export interface AddRow {
   pick: RepoPick; phase: 'adding' | 'cloning' | 'added' | 'cloned' | 'failed'; text?: string;
   repositoryId?: string; path: string; branch?: string;
+  /** True for a clone that starts no agent, because no agent was signed in. Its agent starts later on the repository page. */
+  agentless?: boolean;
 }
 
 const SETUP_HARNESS = 'claude';
-/** Adds the picks: a folder with AddRepository, and a GitHub repository or a link with TrackRepository and SetUpRepository. */
-export function useAdding({ s, scope, machine, workspace }: { s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string }) {
+/**
+ * Adds the picks: a folder with AddRepository, and a GitHub repository or a link with TrackRepository and SetUpRepository.
+ * A clone starts the repository agent of a signed-in harness, and without one it clones alone, as the owner decided on
+ * 2026-12-07. `sampleHarness` is the signed-in harness of the sample, if it has one.
+ */
+export function useAdding({ s, scope, machine, workspace, sampleHarness }: {
+  s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string; sampleHarness?: string;
+}) {
   const [rows, setRows] = useState<AddRow[]>([]);
   const clientId = machine?.id ?? '';
   const machineName = machine?.name ?? t('repositories.tracking.the_machine');
@@ -651,18 +659,31 @@ export function useAdding({ s, scope, machine, workspace }: { s: State; scope: S
   const clonePath = (pick: RepoPick) => `${pick.kind === 'link' ? pick.parent : workspace}/${pick.name}`;
 
   const addSample = (picks: RepoPick[]) => {
-    picks.forEach((pick, i) => act.sampleLater(() => {
-      const path = pick.kind === 'folder' ? pick.shown : clonePath(pick);
-      const id = act.slug(pick.name);
-      update((st) => {
-        const known = st.repos.find((r) => r.id === id);
-        if (known) known.folders[clientId] = path;
-        else st.repos.push({ id, name: pick.name, prefix: sampleIdentifiers.trackRepository(pick.name), main: pick.kind === 'folder' ? pick.branch ?? 'main' : 'main',
-          remote: pick.kind === 'folder' ? null : pick.link.replace(/^https:\/\//, '').replace(/\.git$/, ''), folders: { [clientId]: path } });
-        st.expanded['repo:' + (known ? known.id : id)] = true;
-      });
-      patch(pick.key, { phase: pick.kind === 'folder' ? 'added' : 'cloned', repositoryId: id, path });
-    }, (pick.kind === 'folder' ? 500 : 1400) + i * 300));
+    picks.forEach((pick, i) => {
+      const finish = () => act.sampleLater(() => {
+        const path = pick.kind === 'folder' ? pick.shown : clonePath(pick);
+        const id = act.slug(pick.name);
+        update((st) => {
+          const known = st.repos.find((r) => r.id === id);
+          if (known) known.folders[clientId] = path;
+          else st.repos.push({ id, name: pick.name, prefix: sampleIdentifiers.trackRepository(pick.name), main: pick.kind === 'folder' ? pick.branch ?? 'main' : 'main',
+            remote: pick.kind === 'folder' ? null : pick.link.replace(/^https:\/\//, '').replace(/\.git$/, ''), folders: { [clientId]: path } });
+          st.expanded['repo:' + (known ? known.id : id)] = true;
+        });
+        patch(pick.key, { phase: pick.kind === 'folder' ? 'added' : 'cloned', repositoryId: id, path, ...(pick.kind !== 'folder' && !sampleHarness && { agentless: true }) });
+      }, (pick.kind === 'folder' ? 500 : 1400) + i * 300);
+      if (pick.kind === 'folder' || !scope) { finish(); return; }
+      // The sample's engine answers a clone's calls as a server does: with the signed-in harness, or with none.
+      const projects = scope.clients.projects;
+      void projects.trackRepository({ link: pick.link }, { signal: scope.signal }).then((reply) => projects.setUpRepository({
+        repositoryId: reply.repository?.id ?? '', clientId, ...(sampleHarness && { harness: sampleHarness }),
+        ...(pick.name !== reply.repository?.name && { name: pick.name }),
+        ...(pick.kind === 'link' && pick.parent !== workspace && { parentFolder: pick.parent }),
+      }, { signal: scope.signal })).then(
+        () => { if (scope.isCurrent()) finish(); },
+        (error) => { if (scope.isCurrent()) patch(pick.key, { phase: 'failed', text: actionText(error) }); },
+      );
+    });
   };
 
   const addOne = async (pick: RepoPick) => {
@@ -680,14 +701,14 @@ export function useAdding({ s, scope, machine, workspace }: { s: State; scope: S
       if (repository.folders.some((f) => f.clientId === clientId)) return patch(pick.key, { phase: 'added', repositoryId: repository.id });
       const harnesses = realLeadChoiceOptions(scope, clientId).map((c) => c.harness);
       const harness = harnesses.includes(SETUP_HARNESS) ? SETUP_HARNESS : harnesses[0];
+      // Without a signed-in agent the clone goes ahead alone, and the repository's agent starts when the person picks one.
       const choice = harness ? resolveRealLeadChoice(scope, clientId, { harness, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW }) : undefined;
-      if (!choice) return patch(pick.key, { phase: 'failed', text: t('setup.done.no_harness'), repositoryId: repository.id });
       await setUpRepository(scope, {
         repositoryId: repository.id, clientId, ...choice,
         ...(pick.name !== repository.name && { name: pick.name }),
         ...(pick.kind === 'link' && pick.parent !== workspace && { parentFolder: pick.parent }),
       });
-      patch(pick.key, { phase: 'cloning', repositoryId: repository.id });
+      patch(pick.key, { phase: 'cloning', repositoryId: repository.id, ...(!choice && { agentless: true }) });
     } catch (error) {
       if (expireSession(scope, error)) return;
       patch(pick.key, { phase: 'failed', text: pick.kind === 'folder' ? folderFailure(error).text : actionText(error) });
@@ -722,7 +743,8 @@ export function DoneList({ rows, machine }: { rows: AddRow[]; machine: Machine |
     <ul class="gs-rows" aria-label={t('setup.done.list')}>
       {rows.map((r) => <li key={r.pick.key} class="gs-row">
         <span class={cx('gs-tile', (r.phase === 'added' || r.phase === 'cloned') && 'ok', r.phase === 'failed' && 'err')}><Icon name="folder-git-2" size={16} /></span>
-        <span><b>{r.pick.name}</b><small class="mono">{r.path}</small>{r.phase === 'failed' && <small class="error-text" role="alert">{r.text}</small>}</span>
+        <span><b>{r.pick.name}</b><small class="mono">{r.path}</small>{r.phase === 'failed' && <small class="error-text" role="alert">{r.text}</small>}
+          {r.phase === 'cloned' && r.agentless && <small>{t('setup.done.no_agent')}</small>}</span>
         <span class={cx('gs-state', (r.phase === 'added' || r.phase === 'cloned') && 'ok', r.phase === 'failed' && 'err', (r.phase === 'adding' || r.phase === 'cloning') && 'off')}>
           {r.phase === 'adding' || r.phase === 'cloning' ? <Spinner /> : <Icon name={r.phase === 'failed' ? 'circle-alert' : 'circle-check'} size={14} />}
           {t(`setup.done.${r.phase}` as 'setup.done.added')}

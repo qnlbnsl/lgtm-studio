@@ -176,8 +176,13 @@ and the primary action spans the foot. The welcome opens as the step
 before Agents when the tab has not passed it.
 
 The agent step, “Choose your agents”, shows the sign-ins and their status
-on the available machines. “Skip for now” advances without a ready
-sign-in.
+on the available machines. On the sample it lists every agent of the
+Agent Client Protocol (ACP) registry, as the owner decided on 2026-12-07:
+the agents found on the machine come first, then “More ACP agents” with
+how each one installs and an “Add” that opens its installation, then
+“Your own agent” with “Custom ACP agent”. A custom agent takes a name, a
+command and arguments, and it is ready without a sign-in. “Skip for now”
+advances without a ready sign-in.
 
 The repository step, “Add repositories”, has the tabs Folders, GitHub and
 Git link, which add to one selection; the primary action counts it, as
@@ -200,7 +205,9 @@ empty name, a path or a name that the folder has already turns the line
 red and disables the add.
 
 Done lists each repository with its folder and its state: adding,
-cloning, added, cloned or failed, with the reason of a failed clone.
+cloning, added, cloned or failed, with the reason of a failed clone. A
+clone goes ahead without a signed-in agent, and its row says that the
+agent starts when the person chooses one on the repository page.
 “Start your first project” opens the first project, which takes a goal
 and shows the repository, machine, and lead in its summary. It includes
 the supported run-mode and Git message choices. Repository file approval
