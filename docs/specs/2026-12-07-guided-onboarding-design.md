@@ -237,6 +237,7 @@ The owner also decided that Studio's commits are signed.
   The commit author is the person's GitHub name and a verified email from `GET /user/emails`.
   GitHub then shows Studio's commits as verified.
 - **App permissions this needs.** Besides contents, pull requests, workflows and metadata, the App needs two account permissions: "SSH signing keys" (read and write) and "Email addresses" (read).
+- **App permissions for checks and issues.** The owner decided on 2026-12-08 that the App also asks for "Checks" (read), "Commit statuses" (read), "Actions" (read and write) and "Issues" (read and write). Agents watch a pull request's checks, read the logs of its workflows, re-run its jobs, and work from issues. An App made before this change keeps its old permissions until its owner adds these in the App's settings on GitHub, and each installation then accepts them once.
 
 ## The App on GitHub
 

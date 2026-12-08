@@ -85,9 +85,14 @@ ORDER BY connected_at, login_key LIMIT 1), 'personal')`).Scan(&account)
 		// let the sign-in read the author's verified address and register the machines' signing
 		// keys. GitHub names them emails and git_signing_ssh_public_keys, as GET /apps/{slug}
 		// reports them, although the OpenAPI description lists email_addresses.
+		//
+		// Agents also watch a pull request's checks and re-run its workflows, and they work from
+		// issues: "Checks" and "Commit statuses" (read) show the checks, "Actions" (read and write)
+		// reads logs and re-runs jobs, and "Issues" (read and write) reads, links and closes issues.
 		Permissions: map[string]string{
 			"contents": "write", "pull_requests": "write", "workflows": "write", "metadata": "read",
 			"emails": "read", "git_signing_ssh_public_keys": "write",
+			"checks": "read", "statuses": "read", "actions": "write", "issues": "write",
 		},
 		Events: []string{},
 	})
