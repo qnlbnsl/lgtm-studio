@@ -26783,6 +26783,18 @@ The installed client reported `0.0.0-image`.
 The image build used that default version for the client and disabled version-control stamping.
 The stack build now passes the first 12 characters of the source revision through Compose. `deploy/server.Dockerfile` stamps all three served clients as `0.0.0-<revision>`.
 The worker's run of `deploy/test/server-image.sh` passed all eight checks, including the version reported by the native Linux client in the image.
+
+## 2096. Signing out of GitHub leaves the machines' signing keys on the person's account
+
+Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; signing out and removing a machine delete the machines' signing keys on GitHub by the identifiers that the server now keeps, and a key that GitHub does not delete is logged with its fingerprint without stopping the sign-out.
+The server registers each machine's SSH signing key on the person's GitHub account with `POST /user/ssh_signing_keys`.
+Signing out with `DisconnectGitHub` deletes the tokens and the server's rows, and removing a machine deletes nothing on GitHub.
+The keys stay on the account until the person deletes them by hand.
+A key of a machine that the owner removed can still sign commits that GitHub shows as verified.
+What must hold: signing out and removing a machine delete the keys that the server registered, while the token still works, or the website tells the person which keys to delete.
+Where: `disconnectSignIn` in `src/server/internal/connections/signin_store.go`, `RegisterSigningKeys` in `src/server/internal/connections/signing.go`, and the removal of a machine.
+It does not block the move.
+
 ## 2098. `go mod tidy -diff` asks for `golang.org/x/sync` as a direct dependency
 
 Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; `go.mod` lists the module as a direct dependency.

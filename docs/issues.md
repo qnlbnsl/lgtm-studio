@@ -2037,17 +2037,6 @@ What must hold: Settings either accepts the sign-in as a mode and shows which wa
 Where: `validateGitHubMode` and `EffectiveGitHubMode` in `src/server/internal/settings/`, and `readMode` in `src/server/internal/connections/service.go`.
 It does not block the move.
 
-## 2096. Signing out of GitHub leaves the machines' signing keys on the person's account
-
-Found on 2026-12-07 by the builder of the server half of the guided first run. State: open.
-The server registers each machine's SSH signing key on the person's GitHub account with `POST /user/ssh_signing_keys`.
-Signing out with `DisconnectGitHub` deletes the tokens and the server's rows, and removing a machine deletes nothing on GitHub.
-The keys stay on the account until the person deletes them by hand.
-A key of a machine that the owner removed can still sign commits that GitHub shows as verified.
-What must hold: signing out and removing a machine delete the keys that the server registered, while the token still works, or the website tells the person which keys to delete.
-Where: `disconnectSignIn` in `src/server/internal/connections/signin_store.go`, `RegisterSigningKeys` in `src/server/internal/connections/signing.go`, and the removal of a machine.
-It does not block the move.
-
 ## 2097. The polling of a GitHub sign-in is not part of the server's workers
 
 Found on 2026-12-07 by the builder of the server half of the guided first run. State: open.

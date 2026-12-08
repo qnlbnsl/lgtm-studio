@@ -549,6 +549,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		StreamAdmitted: func(ctx context.Context, tx *store.Tx, admission link.Admission) error {
 			return connectionService.SigningKeyAdmitted(ctx, tx, admission.MachineID)
 		},
+		// The worker deletes a removed machine's signing key on GitHub. Issue 2096.
+		MachineRemoved: connectionService.MachineRemoved,
 	}); err != nil {
 		return nil, []string{err.Error()}
 	}
