@@ -5476,5 +5476,19 @@
   "mocks.change_dialog.sent": "Sent to the {name}",
   "mocks.change_dialog.sending": "Sending…",
   "mocks.change_dialog.send": "Send",
-  "mocks.change_dialog.placeholder": "Say what is wrong, or what you expected to see."
+  "mocks.change_dialog.placeholder": "Say what is wrong, or what you expected to see.",
+  "setup.agents.signin.device": "Sign in with {name}",
+  "setup.agents.signin.device_detail": "Shows a code to enter in your browser",
+  "setup.agents.signin.existing_action": "Use it",
+  "setup.agents.signin.existing_detail": "Uses the account that {name} is signed in with there",
+  "setup.agents.signin.existing_here": "Use the sign-in on this computer",
+  "setup.agents.signin.existing_on": "Use the sign-in on {machine}",
+  "setup.agents.signin.other_ways": "Other ways to sign in",
+  "setup.agents.signin.signed_in": "{name} is signed in",
+  "setup.agents.signin.terminal": "Log in from the terminal",
+  "setup.agents.signin.terminal_action": "Open terminal",
+  "setup.agents.signin.terminal_detail": "Runs the login command of {name}",
+  "setup.agents.signin.title": "Sign in to {name}",
+  "setup.agents.signin.waiting": "Waiting…",
+  "setup.agents.signin.ways": "Ways to sign in"
 }

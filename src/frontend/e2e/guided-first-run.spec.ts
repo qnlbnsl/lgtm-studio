@@ -560,12 +560,21 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect(page.getByRole('button', { name: 'Custom ACP agent', ...exact })).toBeDisabled();
     await expect(page.locator('.gs-agents-foot')).toContainText('Coming soon');
 
-    // Sign in opens the server's sign-in for the harness, as before.
+    // Sign in signs the agent in on this computer, as the mock's screen does: no account name and no machine to pick.
     await codex.getByRole('button', { name: 'Sign in', ...exact }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add account · Codex', ...exact });
+    const dialog = page.getByRole('dialog', { name: 'Sign in to Codex', ...exact });
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('On this computer', exact)).toBeVisible();
+    await expect(dialog.getByRole('combobox')).toHaveCount(0);
+    await expect(dialog.getByRole('textbox')).toHaveCount(0);
+    const ways = dialog.getByRole('list', { name: 'Ways to sign in', ...exact }).getByRole('listitem');
+    await expect(ways.locator('b')).toHaveText(['Use the sign-in on this computer', 'Sign in with Codex']);
+    // The Sign-ins page's dialog, with an API key and a choice of machine, is one link away.
+    await dialog.getByRole('button', { name: 'Other ways to sign in', ...exact }).click();
+    const addAccount = page.getByRole('dialog', { name: 'Add account · Codex', ...exact });
+    await expect(addAccount).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
+    await expect(addAccount).toBeHidden();
 
     // A ready agent is enough to continue.
     await expect(page.getByRole('button', { name: 'Skip for now', ...exact })).toHaveCount(0);

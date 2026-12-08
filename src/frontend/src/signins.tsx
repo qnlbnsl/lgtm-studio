@@ -751,6 +751,90 @@ function AttemptLine({ attempt }: { attempt: SignInAttempt }) {
   </div>;
 }
 
+// ---- Sign in to an agent, from the first run -------------------------------------------------------
+// The first run's Agents step signs an agent in on the computer that the step names, as the onboarding mock's "Sign in
+// to an agent" screen does. It asks for no account name and no machine. The sign-in takes the agent's name, and the
+// Sign-ins page's other ways in, such as an API key or a cloud platform, stay one link away.
+type AgentWay = 'existing' | 'login';
+function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
+  const harness: string = d.harness;
+  const name = harnessName(harness);
+  const [scope] = useState(captureSession);
+  const { rows } = useSignIns(scope);
+  const m = byId(s.machines, d.machine as string);
+  const machine = m?.id ?? '';
+  const [made, setMade] = useState<string | null>(null);
+  // A subscription sign-in of the harness that does not work yet is signed in again, instead of adding a second one.
+  const signIn = rows.find((x) => x.id === made) ?? rows.find((x) => x.harness === harness && signInKind(x) === SignInKind.SUBSCRIPTION);
+  const own = signIn?.attempt?.clientId === machine ? signIn.attempt : undefined;
+  const terminal = useAttempt(scope, own, harness);
+  const [pending, setPending] = useState<AgentWay | null>(null);
+  const [error, setError] = useState('');
+  const current = () => !!scope?.isCurrent();
+  const offline = !m || m.status !== 'online';
+  const works = (!!signIn && !!m && stateOn(signIn, m.id) === SignInMachineState.WORKS) || own?.state === SignInAttemptState.SIGNED_IN;
+  const busy = !!pending || terminal.pending || terminal.running || attemptOpen(own);
+  const inTerminal = !terminal.device && !!(terminal.own || terminal.error || terminal.pending);
+  const close = () => { terminal.leave(); act.closeDialog(); };
+  const ensure = async (): Promise<string | undefined> => {
+    if (signIn) return signIn.id;
+    let label = name;
+    for (let n = 2; nameProblem(label, harness, rows) === 'taken'; n++) label = `${name} ${n}`;
+    const x = await addSignIn(scope!, harness, label);
+    if (x) setMade(x.id);
+    return x?.id;
+  };
+  const start = async (which: AgentWay) => {
+    if (!scope || offline || busy) return;
+    setPending(which); setError('');
+    try {
+      const id = await ensure();
+      if (!id || !current()) return;
+      if (which === 'existing') await startMachineSignIn(scope, id, machine, SignInMethod.EXISTING_FOLDER);
+      else await terminal.start(id, machine);
+    } catch (e) { if (current()) setError(reason(e)); } finally { if (current()) setPending(null); }
+  };
+  const where = d.thisComputer ? t('setup.agents.on_this_computer') : t('setup.agents.on_machine', { machine: m?.name ?? '' });
+  const existing = harness === 'antigravity' || usesLoginFolder(harness);
+  const way = (icon: string, title: string, detail: string, action: string, which: AgentWay) => <li class="gs-row">
+    <span class="gs-tile"><Icon name={icon} size={15} /></span>
+    <span><b>{title}</b><small>{detail}</small></span>
+    <span class="gs-end">{pending === which || (which === 'login' && terminal.running && terminal.device)
+      ? <span class="gs-state off"><Icon name="loader-circle" size={14} class="auth-spin" />{t('setup.agents.signin.waiting')}</span>
+      : <button type="button" class="btn sm" disabled={offline || busy} onClick={() => void start(which)}>{action}</button>}</span>
+  </li>;
+  return <Dialog title={t('setup.agents.signin.title', { name })} size={inTerminal ? 'signin-wide' : ''} onClose={pending ? () => {} : close} foot={<>
+    {!works && !inTerminal && <button type="button" class="btn ghost" disabled={busy}
+      onClick={() => { terminal.leave(); act.openDialog({ type: 'sign-in-add', harness, machine }); }}>
+      {t('setup.agents.signin.other_ways')}
+    </button>}
+    <button type="button" class={cx('btn', works && 'primary')} disabled={!!pending} onClick={close}>
+      {t(works ? 'service.harness_sign_in.done' : 'service.add_subscription.cancel')}
+    </button>
+  </>}>
+    {works ? <ul class="gs-rows" style="border-top:0"><li class="gs-row">
+      <span class="gs-tile ok"><Icon name="circle-check" size={15} /></span>
+      <span><b>{t('setup.agents.signin.signed_in', { name })}</b><small>{where}</small></span>
+      <span class="gs-end"><span class="gs-state ok"><Icon name="circle-check" size={14} />{t('setup.agents.ready')}</span></span>
+    </li></ul> : !inTerminal && <>
+      <p class="muted">{where}</p>
+      <ul class="gs-rows" aria-label={t('setup.agents.signin.ways')}>
+        {existing && way('monitor', t(d.thisComputer ? 'setup.agents.signin.existing_here' : 'setup.agents.signin.existing_on', { machine: m?.name ?? '' }),
+          t('setup.agents.signin.existing_detail', { name }), t('setup.agents.signin.existing_action'), 'existing')}
+        {terminal.device
+          ? way('external-link', t('setup.agents.signin.device', { name }), t('setup.agents.signin.device_detail'), t('auth.first_run.sign_in'), 'login')
+          : way('square-terminal', t('setup.agents.signin.terminal'), t('setup.agents.signin.terminal_detail', { name }), t('setup.agents.signin.terminal_action'), 'login')}
+      </ul>
+      {m && offline && <p class="error-text">{t('service.add_subscription.name_is_offline', { name: m.name })}</p>}
+      {own && <AttemptLine attempt={own} />}
+      <CancelAttempt attempt={terminal} />
+    </>}
+    {!works && <TerminalAttempt terminal={terminal} harness={harness} signIn={signIn} account={signIn?.name ?? name} retry={() => void start('login')} />}
+    {(error || (terminal.device && terminal.error)) && <p role="alert" class="error-text">{error || terminal.error}</p>}
+  </Dialog>;
+}
+registerDialog('agent-sign-in', AgentSignIn);
+
 // ---- Sign in on a machine, or Replace --------------------------------------------------------------
 function MachineSignIn({ s, d }: { s: State; d: DialogState }) {
   const [scope] = useState(captureSession);

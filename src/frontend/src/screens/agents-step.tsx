@@ -194,7 +194,11 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
     rows.push({
       id: harness, name, ...state,
       line: on.length > 1 && line ? line + ' · ' + t('setup.agents.on_machines', { count: on.length }) : line,
-      onSignIn: signIn ? () => act.openDialog({ type: 'sign-in-add', harness }) : undefined,
+      // The step signs the agent in on the machine that it names: this computer on the Personal path.
+      onSignIn: signIn ? () => act.openDialog({
+        type: 'agent-sign-in', harness, thisComputer: welcomePath() === 'personal',
+        machine: (on.find((m) => m.status === 'online' && m.role === 'master') ?? on.find((m) => m.status === 'online') ?? first).id,
+      }) : undefined,
     });
   }
   // The registry's other agents and a custom ACP agent need general ACP support on the server, which is not built yet.
