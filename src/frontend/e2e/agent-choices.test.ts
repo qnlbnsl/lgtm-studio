@@ -22,6 +22,7 @@ const otherModel = { id: 'model-a', label: 'Second reported model', efforts: [{ 
 const laptopModel = { ...firstModel, efforts: [{ id: 'interactive', label: 'Interactive effort' }] };
 const deskChoice = {
   id: 'record-91', clientId: first.id, ...claude,
+  signInId: 'studio-claude',
   result: { case: 'description', value: {
     signedIn: true, cut: true,
     modes: [{ id: 'bypassPermissions', label: 'Full access' }, { id: 'auto', label: 'Automatic review' }],
@@ -41,7 +42,7 @@ const antigravityChoice = {
 } as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
 const antigravitySelection = { harness: 'antigravity', modelId: antigravityModel.id };
 const codexChoice = {
-  ...deskChoice, id: 'record-47', harness: 'codex',
+  id: 'record-47', clientId: first.id, harness: 'codex',
   result: { case: 'description', value: { ...deskChoice.result.value, modes: [{ id: 'agent', label: 'Agent' }] } },
 } as const satisfies MessageInitShape<typeof HarnessChoiceSchema>;
 const defaultChoice = { ...claude, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW };
@@ -123,6 +124,14 @@ choicesTest('real choices keep option presence and the standalone permission', a
     expect(await records(page)).toBeUndefined();
     expect.soft(await options(page, first.id)).toEqual([]);
     expect.soft(await resolve(page, first.id)).toBeUndefined();
+  });
+
+  await test.step('A machine-only Claude login cannot be chosen for a lead.', async () => {
+    const local = { ...deskChoice, signInId: undefined };
+    choices.attempts[0]!.send({ change: { case: 'all', value: { choices: [local, codexChoice] } } });
+    await expect.poll(() => records(page)).toHaveLength(2);
+    expect(await options(page, first.id)).toMatchObject([codexChoice]);
+    expect(await resolve(page, first.id)).toBeUndefined();
   });
 
   await test.step('A usable cut list preserves explicit fields and the standalone permission.', async () => {
