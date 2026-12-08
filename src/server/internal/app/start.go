@@ -549,6 +549,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		StreamAdmitted: func(ctx context.Context, tx *store.Tx, admission link.Admission) error {
 			return connectionService.SigningKeyAdmitted(ctx, tx, admission.MachineID)
 		},
+		// The worker deletes a removed machine's signing key on GitHub. Issue 2096.
+		MachineRemoved: connectionService.MachineRemoved,
 	}); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -743,6 +745,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}()
 	st.workers.Go(func() { projectService.RunRetirement(st.life, report) })
 	st.workers.Go(func() { connectionService.RunSigningKeys(st.life) })
+	// The server waits for the GitHub sign-ins that are storing their tokens. Issue 2097.
+	st.workers.Go(func() { connectionService.RunSignIns(st.life) })
 	st.workers.Go(func() { testService.RunSweep(st.life) })
 	st.workers.Go(func() { usageService.RunQuotaSweep(st.life, report) })
 	// The Attachments part keeps the files that the owner attaches to a message, hands them to the

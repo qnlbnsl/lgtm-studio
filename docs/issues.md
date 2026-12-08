@@ -2025,36 +2025,3 @@ If it reads one of the files, an agent takes instructions from a file of the rep
 What must hold: one run of the pinned adapter, with an `AGENTS.md` in a checkout without `CLAUDE.md` and with a `CLAUDE.local.md`, shows that neither file is read under both lists, or the session options are changed so that neither is read.
 Where: `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`; the session options in `src/client/internal/runner/acp.go`; `prepareClaudeNative` in `src/client/internal/runner/interactive.go`.
 It does not block the move.
-
-## 2095. The owner cannot choose the GitHub sign-in as the mode in Settings
-
-Found on 2026-12-07 by the builder of the server half of the guided first run. State: open.
-`GITHUB_MODE_SIGN_IN` is the mode in use only while neither a GitHub App nor a personal access token is connected.
-`validateGitHubMode` in the Settings part refuses the value, and `EffectiveGitHubMode` knows only the App and the token.
-The sign-in still answers first for every repository that it covers, whatever the saved mode says.
-So a server with a sign-in and a token shows the token as the mode in use, although the sign-in pushes to the covered repositories.
-What must hold: Settings either accepts the sign-in as a mode and shows which way answers for a repository, or the website says that the sign-in always wins for the repositories that it covers.
-Where: `validateGitHubMode` and `EffectiveGitHubMode` in `src/server/internal/settings/`, and `readMode` in `src/server/internal/connections/service.go`.
-It does not block the move.
-
-## 2096. Signing out of GitHub leaves the machines' signing keys on the person's account
-
-Found on 2026-12-07 by the builder of the server half of the guided first run. State: open.
-The server registers each machine's SSH signing key on the person's GitHub account with `POST /user/ssh_signing_keys`.
-Signing out with `DisconnectGitHub` deletes the tokens and the server's rows, and removing a machine deletes nothing on GitHub.
-The keys stay on the account until the person deletes them by hand.
-A key of a machine that the owner removed can still sign commits that GitHub shows as verified.
-What must hold: signing out and removing a machine delete the keys that the server registered, while the token still works, or the website tells the person which keys to delete.
-Where: `disconnectSignIn` in `src/server/internal/connections/signin_store.go`, `RegisterSigningKeys` in `src/server/internal/connections/signing.go`, and the removal of a machine.
-It does not block the move.
-
-## 2097. The polling of a GitHub sign-in is not part of the server's workers
-
-Found on 2026-12-07 by the builder of the server half of the guided first run. State: open.
-Each device sign-in polls GitHub in a goroutine of its own, which ends with the server's lifetime.
-The server waits for its workers before it closes the store, but it does not wait for these goroutines.
-A sign-in that GitHub approves while the server stops may write after the store closed, and the write then fails.
-The person sees a failed sign-in and signs in again, so nothing is lost.
-What must hold: the server waits for the sign-ins that are finishing before it closes the store.
-Where: `pollSignIn` in `src/server/internal/connections/signin.go` and the workers in `src/server/internal/app/start.go`.
-It does not block the move.

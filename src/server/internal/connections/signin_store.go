@@ -587,20 +587,27 @@ FROM github_sign_in_installations WHERE login_key = $1 ORDER BY account_key, ins
 	return nil, nil
 }
 
-// disconnectSignIn signs the person out: it deletes the sign-in's tokens and its rows. The login
-// names the person or an account of one of the sign-in's installations.
+// disconnectSignIn signs the person out: it deletes the machines' signing keys on GitHub while the
+// token still works, then the sign-in's tokens and its rows. A key that GitHub does not delete is
+// logged and does not stop the sign-out. The login names the person or an account of one of the
+// sign-in's installations.
 func (s *Service) disconnectSignIn(ctx context.Context, key, loginKey string) error {
+	// The registration worker waits, so that it posts no key between the deletions and the sign-out.
+	s.signing.mu.Lock()
+	defer s.signing.mu.Unlock()
+	var found string
+	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, signInOfLogin, loginKey).Scan(&found)
+	}); err == nil {
+		s.deleteSignInKeys(ctx, found)
+	}
 	write := receipt(key, lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure, loginKey+":sign_in")
 	_, err := s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		if err := settings.LockGitHubMode(ctx, tx); err != nil {
 			return nil, err
 		}
 		var found string
-		err := tx.QueryRow(ctx, `
-SELECT s.login_key FROM github_sign_ins s
-WHERE s.login_key = $1 OR EXISTS (
-    SELECT FROM github_sign_in_installations i WHERE i.login_key = s.login_key AND i.account_key = $1)
-LIMIT 1`, loginKey).Scan(&found)
+		err := tx.QueryRow(ctx, signInOfLogin, loginKey).Scan(&found)
 		if isNoRows(err) {
 			return nil, errNoAccount
 		}
@@ -616,6 +623,10 @@ LIMIT 1`, loginKey).Scan(&found)
 		if _, err := tx.Exec(ctx, `DELETE FROM github_accounts WHERE login_key = $1 AND via = 'sign_in'`, found); err != nil {
 			return nil, err
 		}
+		// A saved sign-in mode falls back to a kind that is still connected. Issue 2095.
+		if err := settings.ReconcileGitHubMode(ctx, tx); err != nil {
+			return nil, err
+		}
 		return []byte{}, nil
 	})
 	if err == nil {
@@ -623,6 +634,14 @@ LIMIT 1`, loginKey).Scan(&found)
 	}
 	return err
 }
+
+// signInOfLogin finds the sign-in of a login that names the person or an account of one of the
+// sign-in's installations.
+const signInOfLogin = `
+SELECT s.login_key FROM github_sign_ins s
+WHERE s.login_key = $1 OR EXISTS (
+    SELECT FROM github_sign_in_installations i WHERE i.login_key = s.login_key AND i.account_key = $1)
+LIMIT 1`
 
 // signInAccountMessage describes an account of the sign-in for the website.
 func (s *Service) signInAccountMessage(a account, message *lgtmv1.GitHubAccount) {

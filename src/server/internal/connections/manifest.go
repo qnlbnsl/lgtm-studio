@@ -81,8 +81,15 @@ ORDER BY connected_at, login_key LIMIT 1), 'personal')`).Scan(&account)
 		RedirectURL: address + createdPath, SetupURL: address + installedPath,
 		CallbackURLs:  []string{address + authorizedPath},
 		SetupOnUpdate: true, RequestOAuthOnInstall: true,
-		Permissions: map[string]string{"contents": "write", "pull_requests": "write", "workflows": "write", "metadata": "read"},
-		Events:      []string{},
+		// The account permissions "Email addresses" (read) and "SSH signing keys" (read and write)
+		// let the sign-in read the author's verified address and register the machines' signing
+		// keys. GitHub names them emails and git_signing_ssh_public_keys, as GET /apps/{slug}
+		// reports them, although the OpenAPI description lists email_addresses.
+		Permissions: map[string]string{
+			"contents": "write", "pull_requests": "write", "workflows": "write", "metadata": "read",
+			"emails": "read", "git_signing_ssh_public_keys": "write",
+		},
+		Events: []string{},
 	})
 	if err != nil {
 		return nil, publicError(err)

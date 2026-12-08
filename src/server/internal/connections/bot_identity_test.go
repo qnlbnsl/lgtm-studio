@@ -67,7 +67,9 @@ func TestGitHubAppManifestTargetsTheChosenOrganization(t *testing.T) {
 		manifest.Redirect != "https://studio.example.com/github/app/created" || manifest.Setup != "https://studio.example.com/github/app/installed" ||
 		len(manifest.Callbacks) != 1 || manifest.Callbacks[0] != "https://studio.example.com/github/app/authorized" ||
 		manifest.Permissions["contents"] != "write" || manifest.Permissions["pull_requests"] != "write" ||
-		manifest.Permissions["workflows"] != "write" || manifest.Permissions["metadata"] != "read" {
+		manifest.Permissions["workflows"] != "write" || manifest.Permissions["metadata"] != "read" ||
+		manifest.Permissions["emails"] != "read" || manifest.Permissions["git_signing_ssh_public_keys"] != "write" ||
+		len(manifest.Permissions) != 6 {
 		t.Fatalf("The manifest was %s.", reply.Msg.GetManifest())
 	}
 }

@@ -3,6 +3,8 @@ package connections_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -55,9 +57,27 @@ type deviceGitHub struct {
 	keys      []string
 	taken     map[string]bool
 	posted    []map[string]string
+	deleted   []int
+	// keepKey makes GitHub refuse the deletion of the key with this identifier.
+	keepKey int
+	// userReached and userRelease hold GET /user until the test releases it.
+	userReached chan struct{}
+	userRelease chan struct{}
 }
 
 func (g *deviceGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/user" {
+		g.mu.Lock()
+		reached, release := g.userReached, g.userRelease
+		g.mu.Unlock()
+		if release != nil {
+			select {
+			case reached <- struct{}{}:
+			default:
+			}
+			<-release
+		}
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -122,9 +142,23 @@ func (g *deviceGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/user/ssh_signing_keys" && r.Method == http.MethodGet:
 		var listed []map[string]any
 		for i, key := range g.keys {
-			listed = append(listed, map[string]any{"id": i + 1, "key": key, "title": "earlier"})
+			if key != "" {
+				listed = append(listed, map[string]any{"id": i + 1, "key": key, "title": "earlier"})
+			}
 		}
 		write(listed)
+	case strings.HasPrefix(r.URL.Path, "/user/ssh_signing_keys/") && r.Method == http.MethodDelete:
+		id, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/user/ssh_signing_keys/"))
+		switch {
+		case err != nil || id < 1 || id > len(g.keys) || g.keys[id-1] == "":
+			w.WriteHeader(http.StatusNotFound)
+		case id == g.keepKey:
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			g.keys[id-1] = ""
+			g.deleted = append(g.deleted, id)
+			w.WriteHeader(http.StatusNoContent)
+		}
 	case r.URL.Path == "/user/ssh_signing_keys" && r.Method == http.MethodPost:
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -160,6 +194,8 @@ type signInFixture struct {
 	logMu   *sync.Mutex
 	clock   *testClock
 	asked   *[]string
+	life    context.Context
+	stop    context.CancelFunc
 }
 
 type testClock struct {
@@ -201,6 +237,7 @@ func newSignInFixture(t *testing.T, schema string) *signInFixture {
 		logs: &bytes.Buffer{}, logMu: &sync.Mutex{}, clock: &testClock{now: time.Now()}, asked: new([]string)}
 	life, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	f.life, f.stop = life, cancel
 	service, err := connections.NewService(db, f.secrets, connections.Options{
 		APIBase: server.URL, WebBase: server.URL, Now: f.clock.Now, SignInClientID: signInClient,
 		Life: life, PollUnit: 10 * time.Millisecond,
@@ -619,4 +656,258 @@ INSERT INTO machines (id, public_key, host_name, name, approval, state_revision,
 // signingKey returns a distinct public key in the OpenSSH form.
 func signingKey(n int) string {
 	return "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + strings.Repeat(strconv.Itoa(n), 42) + "A"
+}
+
+// TestSigningKeysDeleted checks that the server keeps GitHub's identifier of each key, deletes the
+// key of a removed machine, and deletes every key on sign-out while the token still works. A key
+// that GitHub does not delete leaves the sign-out done and is named in the log by its fingerprint.
+func TestSigningKeysDeleted(t *testing.T) {
+	f := newSignInFixture(t, "signing_keys_deleted")
+	ctx := t.Context()
+	if err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO machines (id, public_key, host_name, name, approval, state_revision, token_id) VALUES
+    ($1, decode(repeat('01', 32), 'hex'), 'box-one', 'Studio One', 'approved', 1, 'token-one'),
+    ($2, decode(repeat('02', 32), 'hex'), 'box-two', 'Studio Two', 'approved', 1, 'token-two')`, machineOne, machineTwo)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.signIn(t)
+	keyOne, keyTwo := signingKey(1), signingKey(2)
+	// GitHub already lists the key of machine two with the identifier 1, so machine one's key gets 2.
+	f.github.locked(func() { f.github.keys = []string{keyTwo + " earlier-comment"} })
+	for machineID, key := range map[string]string{machineOne: keyOne, machineTwo: keyTwo} {
+		if err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplySigningKeyMade(ctx, tx, machineID, &linkv1.SigningKeyMade{CommandId: "command-" + machineID,
+				Result: &linkv1.SigningKeyMade_PublicKey{PublicKey: key}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.service.RegisterSigningKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	keyIDs := func() map[string]int64 {
+		t.Helper()
+		ids := map[string]int64{}
+		if err := f.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			rows, err := tx.Query(ctx, `SELECT machine_id, coalesce(github_key_id, 0) FROM github_signing_keys`)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var machineID string
+				var id int64
+				if err := rows.Scan(&machineID, &id); err != nil {
+					return err
+				}
+				ids[machineID] = id
+			}
+			return rows.Err()
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if ids := keyIDs(); len(ids) != 2 || ids[machineOne] != 2 || ids[machineTwo] != 1 {
+		t.Fatalf("The stored identifiers of the keys are %v, want machine one 2 and machine two 1.", ids)
+	}
+
+	// Removing machine two deletes its key on GitHub and its row.
+	if err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM machines WHERE id = $1`, machineTwo)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.RetireSigningKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.github.locked(func() {
+		if len(f.github.deleted) != 1 || f.github.deleted[0] != 1 {
+			t.Fatalf("GitHub deleted the keys %v after the removal, want [1].", f.github.deleted)
+		}
+	})
+	if ids := keyIDs(); len(ids) != 1 || ids[machineOne] != 2 {
+		t.Fatalf("The keys left after the removal are %v.", ids)
+	}
+
+	// GitHub refuses to delete machine one's key, and the sign-out still ends the sign-in.
+	f.github.locked(func() { f.github.keepKey = 2 })
+	if _, err := f.service.DisconnectGitHub(session(1), keyed(&webv1.DisconnectGitHubRequest{Login: "Octo",
+		ConnectedBy: webv1.GithubMode_GITHUB_MODE_SIGN_IN}, "sign-out-kept")); err != nil {
+		t.Fatalf("A key that GitHub kept failed the sign-out: %v.", err)
+	}
+	if len(f.secrets.names()) != 0 {
+		t.Fatal("Signing out kept the tokens.")
+	}
+	f.logMu.Lock()
+	logged := f.logs.String()
+	f.logMu.Unlock()
+	if !strings.Contains(logged, keyFingerprint(t, keyOne)) {
+		t.Fatal("The log does not name the fingerprint of the key that stays on GitHub.")
+	}
+
+	// A second sign-in and sign-out deletes the key that GitHub now lets go.
+	f.github.locked(func() { f.github.keepKey = 0 })
+	f.signIn(t)
+	if err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE github_signing_keys SET command_id = 'command-again' WHERE machine_id = $1`, machineOne)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplySigningKeyMade(ctx, tx, machineOne, &linkv1.SigningKeyMade{CommandId: "command-again",
+			Result: &linkv1.SigningKeyMade_PublicKey{PublicKey: keyOne}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.RegisterSigningKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.DisconnectGitHub(session(1), keyed(&webv1.DisconnectGitHubRequest{Login: "Octo",
+		ConnectedBy: webv1.GithubMode_GITHUB_MODE_SIGN_IN}, "sign-out-all")); err != nil {
+		t.Fatal(err)
+	}
+	f.github.locked(func() {
+		if len(f.github.deleted) != 2 || f.github.deleted[1] != 2 {
+			t.Fatalf("GitHub deleted the keys %v after the second sign-out, want [1 2].", f.github.deleted)
+		}
+		for _, key := range f.github.keys {
+			if key != "" {
+				t.Fatalf("GitHub still lists the key %q after the sign-out.", key)
+			}
+		}
+	})
+}
+
+// keyFingerprint returns the SHA-256 fingerprint of a public key in the form that GitHub shows.
+func keyFingerprint(t *testing.T, key string) string {
+	t.Helper()
+	blob, err := base64.StdEncoding.DecodeString(strings.Fields(key)[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(blob)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
+// TestSignInFinishesBeforeStop checks that the server's worker of the sign-ins waits for a sign-in
+// that GitHub approved before the server stopped, and that no sign-in starts after the stop.
+func TestSignInFinishesBeforeStop(t *testing.T) {
+	f := newSignInFixture(t, "sign_in_finishes_before_stop")
+	reached, release := make(chan struct{}, 1), make(chan struct{})
+	f.github.locked(func() { f.github.userReached, f.github.userRelease = reached, release })
+	ctx := session(1)
+	started := f.start(t, ctx, "")
+	select {
+	case <-reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("The approved sign-in did not read the person's account.")
+	}
+	f.stop()
+	waited := make(chan struct{})
+	go func() {
+		f.service.RunSignIns(f.life)
+		close(waited)
+	}()
+	select {
+	case <-waited:
+		t.Fatal("The worker of the sign-ins returned while a sign-in was finishing.")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-waited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("The worker of the sign-ins did not return after the sign-in finished.")
+	}
+	var stored bool
+	if err := f.store.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM github_sign_ins)`).Scan(&stored)
+	}); err != nil || !stored {
+		t.Fatalf("The sign-in that finished during the stop was not stored: %v.", err)
+	}
+	reply, err := f.service.GetGitHubSignIn(ctx, connect.NewRequest(&webv1.GetGitHubSignInRequest{SignInId: started.GetSignInId()}))
+	if err != nil || reply.Msg.GetState() != webv1.GithubSignInState_GITHUB_SIGN_IN_STATE_SIGNED_IN {
+		t.Fatalf("The sign-in that finished during the stop is %v: %v.", reply, err)
+	}
+	if _, err := f.service.StartGitHubSignIn(ctx, connect.NewRequest(&webv1.StartGitHubSignInRequest{})); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Fatalf("A sign-in started after the stop: %v.", err)
+	}
+}
+
+// TestSignInMode checks that the owner can save the sign-in as the mode while a token is connected,
+// that ListGitHubAccounts reports it, that a repository that the sign-in does not cover then uses
+// the machine's own credentials, and that a sign-out returns the mode to the token. Issue 2095.
+func TestSignInMode(t *testing.T) {
+	f := newSignInFixture(t, "sign_in_mode")
+	f.github.repos = []standInRepo{repo("Octo", "alpha", true, "")}
+	f.signIn(t)
+	ctx := session(1)
+	if err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO github_accounts (login_key, login, connected_at, refused, user_id, via) VALUES ('maya', 'Maya', now(), false, 2, 'token');
+INSERT INTO repositories (id, name, main_branch, remote, remote_omitted) VALUES ('repo', 'beta', 'main', 'https://github.com/Other/beta.git', false);
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path) VALUES ('folder', 'repo', 'machine', '/work/beta');`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	modeInUse := func() webv1.GithubMode {
+		t.Helper()
+		accounts, err := f.service.ListGitHubAccounts(ctx, connect.NewRequest(&webv1.ListGitHubAccountsRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return accounts.Msg.GetModeInUse()
+	}
+	if got := modeInUse(); got != webv1.GithubMode_GITHUB_MODE_TOKEN {
+		t.Fatalf("The mode in use with a sign-in and a token is %v, want the token.", got)
+	}
+	options := settings.NewService(f.store, nil, nil, t.Context(), settings.Options{})
+	if _, err := options.SetServiceSettings(t.Context(), setSettings("sign-in-mode", 1, &webv1.ServiceSettings{
+		GithubMode: webv1.GithubMode_GITHUB_MODE_SIGN_IN, GithubAs: webv1.GithubAs_GITHUB_AS_OWNER,
+	})); err != nil {
+		t.Fatalf("Saving the sign-in as the mode failed: %v", err)
+	}
+	if got := modeInUse(); got != webv1.GithubMode_GITHUB_MODE_SIGN_IN {
+		t.Fatalf("The mode in use after the owner chose the sign-in is %v.", got)
+	}
+	var reply *linkv1.GetPushTokenResponse
+	if err := f.store.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		reply, err = f.service.HandOutPushToken(ctx, tx, "machine", &linkv1.GetPushTokenRequest{FolderId: "folder"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !reply.GetMachineCredentials() || reply.GetToken() != "" {
+		t.Fatal("A repository that the sign-in does not cover must use the machine's own credentials in the sign-in mode.")
+	}
+	if _, err := f.service.DisconnectGitHub(ctx, keyed(&webv1.DisconnectGitHubRequest{Login: "Octo",
+		ConnectedBy: webv1.GithubMode_GITHUB_MODE_SIGN_IN}, "sign-out-mode")); err != nil {
+		t.Fatal(err)
+	}
+	if got := modeInUse(); got != webv1.GithubMode_GITHUB_MODE_TOKEN {
+		t.Fatalf("The mode in use after the sign-out is %v, want the token.", got)
+	}
+	var saved webv1.GithubMode
+	if err := f.store.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		current, err := settings.Read(ctx, tx)
+		saved = current.GetGithubMode()
+		return err
+	}); err != nil || saved != webv1.GithubMode_GITHUB_MODE_TOKEN {
+		t.Fatalf("The saved mode after the sign-out is %v, want the token: %v.", saved, err)
+	}
+}
+
+// setSettings returns a keyed request to replace the service settings from a base revision.
+func setSettings(key string, base uint64, next *webv1.ServiceSettings) *connect.Request[webv1.SetServiceSettingsRequest] {
+	req := connect.NewRequest(&webv1.SetServiceSettingsRequest{BaseRevision: base, Settings: next})
+	req.Header().Set(store.RequestKeyHeader, key)
+	return req
 }

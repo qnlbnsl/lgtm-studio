@@ -114,7 +114,9 @@ func (s *Service) pushCredentials(ctx context.Context, tx *store.Tx, choice sett
 	var credential pushCredential
 	var err error
 	switch {
-	case choice.Repository == "" || choice.Mode == webv1.GithubMode_GITHUB_MODE_UNSPECIFIED:
+	case choice.Repository == "" || choice.Mode != webv1.GithubMode_GITHUB_MODE_TOKEN && choice.Mode != webv1.GithubMode_GITHUB_MODE_APP:
+		// A repository that the sign-in does not cover uses the machine's own credentials in the
+		// sign-in mode.
 		reply.MachineCredentials = true
 	case choice.Mode == webv1.GithubMode_GITHUB_MODE_TOKEN:
 		credential, err = s.personalCredential(ctx, tx, choice.AccountKey)
