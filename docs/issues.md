@@ -1953,6 +1953,18 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
+## 2101. The first run does not say which machine receives a clone
+
+Found on 2026-12-08 in a first-run user test. State: fixed on 2026-12-08.
+The GitHub tab names the destination folder below the repository list, but does not name the machine.
+The Git link tab does not state the destination folder and machine together.
+What must hold: both clone tabs state the destination folder and machine before the person adds a repository.
+The fix puts one quiet sentence above the GitHub repository list and the Git link form, with the folder in monospace.
+The Git link sentence follows the chosen destination folder.
+The GitHub sign-in and Git link cases in `guided-first-run.spec.ts` fail without the fix.
+Where: `GitHubTab` and `LinkTab` in `src/frontend/src/screens/setup.tsx`; `src/frontend/src/texts/en.json`; `src/frontend/e2e/guided-first-run.spec.ts`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

@@ -569,6 +569,7 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
         </div>
         <button type="button" class="link sm" onClick={p.ghRefresh}>{t('setup.github.refresh')}</button>
       </div>
+      <p class="gs-hint">{t('setup.repositories.clone_destination', { folder: <span class="mono">{workspace}</span>, machine: machine?.name ?? '' })}</p>
       <input class="input gs-search" type="search" value={p.query} placeholder={t('setup.github.search', { login: p.account })} aria-label={t('setup.github.search_label')}
         onInput={(e) => p.setQuery(e.currentTarget.value)} />
       {p.reposLoading && !p.repos.length ? <p class="gs-hint" role="status"><Spinner size={13} />{t('setup.github.loading')}</p>
@@ -587,7 +588,6 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
             </button>;
           })}
         </div>}
-      <p class="gs-hint">{t('setup.github.clones_into', { path: <span class="mono">{workspace}</span> })}</p>
     </>}
   </>;
 }
@@ -623,6 +623,7 @@ function LinkTab({ p, machine, workspace }: { p: Picker; machine: Machine | unde
     </li>;
   };
   return <div class="gs-stack">
+    <p class="gs-hint">{t('setup.repositories.clone_destination', { folder: <span class="mono">{p.dest}</span>, machine: machine?.name ?? '' })}</p>
     <div class="field">
       <label for="gs-link">{t('setup.link.link')}</label>
       <input id="gs-link" class="input mono" value={p.link} placeholder={t('setup.link.placeholder')} spellcheck={false} autocapitalize="off" autocomplete="off"

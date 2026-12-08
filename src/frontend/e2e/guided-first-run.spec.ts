@@ -217,6 +217,9 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
   await expect(page.getByText('Waiting for you to approve…', exact)).toBeVisible();
 
   await expect(page.getByText('Signed in as mayaokafor', exact)).toBeVisible({ timeout: 10_000 });
+  const destination = page.getByText('Clones go to ~/projects on Workstation.', exact);
+  await expect(destination).toBeVisible();
+  await expect(destination.locator('.mono')).toHaveText('~/projects');
   await expect(page.getByRole('button', { name: 'Install on GitHub', ...exact })).toBeVisible();
   const here = row(page, /^mayaokafor\/lgtm-studio/);
   await expect(here).toHaveAttribute('aria-disabled', 'true');
@@ -246,6 +249,9 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
 guidedTest('Git link names the clone after the link until the name is edited, and blocks a clash', async ({ page, web }) => {
   await repositories(page, web);
   await page.getByRole('tab', { name: 'Git link', ...exact }).click();
+  const destination = page.getByText('Clones go to ~/projects on Workstation.', exact);
+  await expect(destination).toBeVisible();
+  await expect(destination.locator('.mono')).toHaveText('~/projects');
   const tree = page.getByRole('tree', { name: 'Clone into', ...exact });
   await expect(tree.getByRole('treeitem', { name: /projects/ }).first()).toHaveAttribute('aria-selected', 'true');
   await expect(tree.getByText('atlas-web', exact)).toBeVisible();
@@ -282,6 +288,10 @@ guidedTest('Git link names the clone after the link until the name is edited, an
   await dialog.getByRole('button', { name: 'Choose', ...exact }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('~/code/test-not-repo-name', exact)).toBeVisible();
+  const changedDestination = page.getByText('Clones go to ~/code on Workstation.', exact);
+  await expect(changedDestination).toBeVisible();
+  await expect(changedDestination.locator('.mono')).toHaveText('~/code');
+  await expect(destination).toBeHidden();
   await expect(page.getByText('Outside your Studio folder.', exact)).toBeVisible();
   await expect(tree.getByText('design-system', exact)).toBeVisible();
   // A clash is checked against the chosen folder.
