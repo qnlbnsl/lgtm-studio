@@ -132,6 +132,9 @@ message lgtm.v1.ThreadItem
   14 post_id string optional
   15 attachments lgtm.v1.Attachment repeated
   16 phase_steps lgtm.v1.PhaseSteps
+  17 model_override_grant lgtm.v1.ModelOverrideGrant
+  18 model_resolution lgtm.v1.ModelResolution
+  19 continuation_validation lgtm.v1.ModelContinuationValidation
 message lgtm.v1.PhaseSteps
   1 phase_name string
   2 text string

@@ -79,10 +79,22 @@ type HarnessSettingsServiceClient interface {
 	WatchModels(context.Context, *connect.Request[v1.WatchModelsRequest]) (*connect.ServerStreamForClient[v1.WatchModelsResponse], error)
 	// SaveModelRow saves a row of models of a level. A row without choices removes the level's row.
 	// The owner's own change of a row is approved at once. The change arrives through the watch.
+	// Governed compatibility writes require a user session and translate to the new scope store.
+	// Lead proposals cannot become persistent defaults.
+	//
+	// Deprecated: do not use.
 	SaveModelRow(context.Context, *connect.Request[v1.SaveModelRowRequest]) (*connect.Response[v1.SaveModelRowResponse], error)
 	// ApproveModelRow makes a row that a lead proposed the project's row.
+	// Governed compatibility writes require a user session and translate to the new scope store.
+	// Lead proposals cannot become persistent defaults.
+	//
+	// Deprecated: do not use.
 	ApproveModelRow(context.Context, *connect.Request[v1.ApproveModelRowRequest]) (*connect.Response[v1.ApproveModelRowResponse], error)
 	// RefuseModelRow removes a row that a lead proposed.
+	// Governed compatibility writes require a user session and translate to the new scope store.
+	// Lead proposals cannot become persistent defaults.
+	//
+	// Deprecated: do not use.
 	RefuseModelRow(context.Context, *connect.Request[v1.RefuseModelRowRequest]) (*connect.Response[v1.RefuseModelRowResponse], error)
 	// InstallHarness installs the pinned parts of a harness on a machine. A harness other than
 	// claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
@@ -194,16 +206,22 @@ func (c *harnessSettingsServiceClient) WatchModels(ctx context.Context, req *con
 }
 
 // SaveModelRow calls lgtm.v1.HarnessSettingsService.SaveModelRow.
+//
+// Deprecated: do not use.
 func (c *harnessSettingsServiceClient) SaveModelRow(ctx context.Context, req *connect.Request[v1.SaveModelRowRequest]) (*connect.Response[v1.SaveModelRowResponse], error) {
 	return c.saveModelRow.CallUnary(ctx, req)
 }
 
 // ApproveModelRow calls lgtm.v1.HarnessSettingsService.ApproveModelRow.
+//
+// Deprecated: do not use.
 func (c *harnessSettingsServiceClient) ApproveModelRow(ctx context.Context, req *connect.Request[v1.ApproveModelRowRequest]) (*connect.Response[v1.ApproveModelRowResponse], error) {
 	return c.approveModelRow.CallUnary(ctx, req)
 }
 
 // RefuseModelRow calls lgtm.v1.HarnessSettingsService.RefuseModelRow.
+//
+// Deprecated: do not use.
 func (c *harnessSettingsServiceClient) RefuseModelRow(ctx context.Context, req *connect.Request[v1.RefuseModelRowRequest]) (*connect.Response[v1.RefuseModelRowResponse], error) {
 	return c.refuseModelRow.CallUnary(ctx, req)
 }
@@ -236,10 +254,22 @@ type HarnessSettingsServiceHandler interface {
 	WatchModels(context.Context, *connect.Request[v1.WatchModelsRequest], *connect.ServerStream[v1.WatchModelsResponse]) error
 	// SaveModelRow saves a row of models of a level. A row without choices removes the level's row.
 	// The owner's own change of a row is approved at once. The change arrives through the watch.
+	// Governed compatibility writes require a user session and translate to the new scope store.
+	// Lead proposals cannot become persistent defaults.
+	//
+	// Deprecated: do not use.
 	SaveModelRow(context.Context, *connect.Request[v1.SaveModelRowRequest]) (*connect.Response[v1.SaveModelRowResponse], error)
 	// ApproveModelRow makes a row that a lead proposed the project's row.
+	// Governed compatibility writes require a user session and translate to the new scope store.
+	// Lead proposals cannot become persistent defaults.
+	//
+	// Deprecated: do not use.
 	ApproveModelRow(context.Context, *connect.Request[v1.ApproveModelRowRequest]) (*connect.Response[v1.ApproveModelRowResponse], error)
 	// RefuseModelRow removes a row that a lead proposed.
+	// Governed compatibility writes require a user session and translate to the new scope store.
+	// Lead proposals cannot become persistent defaults.
+	//
+	// Deprecated: do not use.
 	RefuseModelRow(context.Context, *connect.Request[v1.RefuseModelRowRequest]) (*connect.Response[v1.RefuseModelRowResponse], error)
 	// InstallHarness installs the pinned parts of a harness on a machine. A harness other than
 	// claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets

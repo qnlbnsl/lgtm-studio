@@ -342,6 +342,8 @@ message MessageWorkerResult {
   MessageWorkerDelivery delivery = 1;
   // The turn the message joined or began.
   uint64 turn = 2;
+  // The validation persisted with the queued steering message. Dispatch must revalidate it.
+  lgtm.v1.ModelContinuationValidation continuation_validation = 3;
 }
 
 // MessageWorkerDelivery is how the server sent a message to a worker.

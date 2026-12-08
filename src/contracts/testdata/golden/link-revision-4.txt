@@ -167,6 +167,7 @@ message lgtm.link.v1.MessageWorkerRequest
 message lgtm.link.v1.MessageWorkerResult
   1 delivery lgtm.link.v1.MessageWorkerDelivery
   2 turn uint64
+  3 continuation_validation lgtm.v1.ModelContinuationValidation
 enum lgtm.link.v1.MessageWorkerDelivery
   0 MESSAGE_WORKER_DELIVERY_UNSPECIFIED
   1 MESSAGE_WORKER_DELIVERY_STEERED

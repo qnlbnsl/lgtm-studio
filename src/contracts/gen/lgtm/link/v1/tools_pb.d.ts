@@ -41,7 +41,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { PermissionLevel } from "./agents_pb.js";
-import type { ModelCapability, ModelContinuationBinding, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
+import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { RunState } from "./actions_pb.js";
@@ -1106,6 +1106,13 @@ export declare type MessageWorkerResult = Message<"lgtm.link.v1.MessageWorkerRes
    * @generated from field: uint64 turn = 2;
    */
   turn: bigint;
+
+  /**
+   * The validation persisted with the queued steering message. Dispatch must revalidate it.
+   *
+   * @generated from field: lgtm.v1.ModelContinuationValidation continuation_validation = 3;
+   */
+  continuationValidation?: ModelContinuationValidation | undefined;
 };
 
 /**

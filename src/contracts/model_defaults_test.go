@@ -89,3 +89,22 @@ func TestModelPolicyBudgetsAndRoundTrip(t *testing.T) {
 		t.Fatal("observation overwrote requested history")
 	}
 }
+
+func TestModelThreadAuthorityFields(t *testing.T) {
+	for name, fields := range map[string][]string{
+		"lgtm.v1.ThreadItem":               {"model_override_grant", "model_resolution", "continuation_validation"},
+		"lgtm.v1.ModelResolution":          {"review_exception_grant_id"},
+		"lgtm.link.v1.MessageWorkerResult": {"continuation_validation"},
+	} {
+		d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := d.(protoreflect.MessageDescriptor)
+		for _, field := range fields {
+			if m.Fields().ByName(protoreflect.Name(field)) == nil {
+				t.Errorf("%s lacks %s", name, field)
+			}
+		}
+	}
+}

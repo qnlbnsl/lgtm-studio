@@ -781,6 +781,14 @@ export declare type ModelRungRejection = Message<"lgtm.v1.ModelRungRejection"> &
    * @generated from field: string detail = 6;
    */
   detail: string;
+
+  /**
+   * Other distinct failures across this rung's placements, at most 16. The primary placement
+   * belongs to code. Repeated account failures never crowd out a later rung's reason.
+   *
+   * @generated from field: repeated lgtm.v1.ModelRejectionCode additional_codes = 7;
+   */
+  additionalCodes: ModelRejectionCode[];
 };
 
 /**
@@ -1120,6 +1128,21 @@ export declare type ModelResolution = Message<"lgtm.v1.ModelResolution"> & {
    * @generated from field: string approved_policy_revision = 23;
    */
   approvedPolicyRevision: string;
+
+  /**
+   * The independently scoped same-vendor exception, when separate from an exact-choice grant.
+   *
+   * @generated from field: string review_exception_grant_id = 24;
+   */
+  reviewExceptionGrantId: string;
+
+  /**
+   * Shipped suggestions omitted by inventory projection. They are not configured rungs or
+   * saved overrides and never generate fallback attention items. At most 32 are returned.
+   *
+   * @generated from field: repeated lgtm.v1.ModelRungRejection unavailable_shipped_suggestions = 25;
+   */
+  unavailableShippedSuggestions: ModelRungRejection[];
 };
 
 /**

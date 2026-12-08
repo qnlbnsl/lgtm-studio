@@ -471,6 +471,12 @@ message ThreadItem {
   // session. The text then holds the owner's goal, and a message of the owner that followed it in
   // that input. Absent for every other item (issue 1967).
   PhaseSteps phase_steps = 16;
+  // The structured user authority recorded on its original conversation item.
+  ModelOverrideGrant model_override_grant = 17;
+  // The immutable selection that this thread item explains.
+  ModelResolution model_resolution = 18;
+  // The current hard-policy evidence for a continuation, retaining original assignment authority.
+  ModelContinuationValidation continuation_validation = 19;
 }
 
 // PhaseSteps is the message with the steps of one phase of a project's workflow that a lead
@@ -733,7 +739,8 @@ message HarnessDescription {
   // The available explicit models and their effort choices.
   repeated HarnessModel models = 5;
   // True when the description omitted choices to fit its size limit.
-  // A cut description can still be selectable. Omitted selections use adapter defaults.
+  // A cut description can still be selectable for legacy starts.
+  // Governed starts require positive reports of their exact model and effort.
   bool cut = 6;
   // The permission levels that the harness offers, in ascending order, from the client's profile
   // of the harness. The level menus show only these, and the server refuses another level with

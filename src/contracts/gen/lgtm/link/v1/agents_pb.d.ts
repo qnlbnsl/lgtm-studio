@@ -257,14 +257,16 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   permissionLevel: PermissionLevel;
 
   /**
-   * The model identifier, at most 128 bytes. Absent for the adapter default.
+   * The model identifier, at most 128 bytes. Absent for the legacy adapter default.
+   * A policy-governed start requires an explicit value.
    *
    * @generated from field: optional string model_id = 6;
    */
   modelId?: string | undefined;
 
   /**
-   * The effort identifier, at most 128 bytes. Absent for the adapter default.
+   * The effort identifier, at most 128 bytes. Absent for the legacy adapter default.
+   * A policy-governed start requires an explicit value.
    *
    * @generated from field: optional string effort_id = 7;
    */

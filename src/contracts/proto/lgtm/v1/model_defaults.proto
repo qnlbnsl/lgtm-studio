@@ -6,6 +6,7 @@ syntax = "proto3";
 package lgtm.v1;
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/common.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
 // ModelWorkKind enumerates the supported policy values. Unspecified is never a permission.
@@ -354,6 +355,9 @@ message ModelRungRejection {
   string sign_in_id = 5;
   // The public-safe explanation, at most 512 bytes.
   string detail = 6;
+  // Other distinct failures across this rung's placements, at most 16. The primary placement
+  // belongs to code. Repeated account failures never crowd out a later rung's reason.
+  repeated ModelRejectionCode additional_codes = 7;
 }
 
 // ModelPlacement is a bounded model-policy record.
@@ -452,6 +456,11 @@ message ModelResolution {
   string attempt_id = 22;
   // The policy used at resolution.
   string approved_policy_revision = 23;
+  // The independently scoped same-vendor exception, when separate from an exact-choice grant.
+  string review_exception_grant_id = 24;
+  // Shipped suggestions omitted by inventory projection. They are not configured rungs or
+  // saved overrides and never generate fallback attention items. At most 32 are returned.
+  repeated ModelRungRejection unavailable_shipped_suggestions = 25;
 }
 
 // ModelGrantScope is a bounded model-policy record.

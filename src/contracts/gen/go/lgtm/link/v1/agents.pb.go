@@ -1230,9 +1230,11 @@ type StartAgent struct {
 	FirstCommit *string `protobuf:"bytes,4,opt,name=first_commit,json=firstCommit,proto3,oneof" json:"first_commit,omitempty"`
 	// The permission level resolved by the server.
 	PermissionLevel PermissionLevel `protobuf:"varint,5,opt,name=permission_level,json=permissionLevel,proto3,enum=lgtm.link.v1.PermissionLevel" json:"permission_level,omitempty"`
-	// The model identifier, at most 128 bytes. Absent for the adapter default.
+	// The model identifier, at most 128 bytes. Absent for the legacy adapter default.
+	// A policy-governed start requires an explicit value.
 	ModelId *string `protobuf:"bytes,6,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`
-	// The effort identifier, at most 128 bytes. Absent for the adapter default.
+	// The effort identifier, at most 128 bytes. Absent for the legacy adapter default.
+	// A policy-governed start requires an explicit value.
 	EffortId *string `protobuf:"bytes,7,opt,name=effort_id,json=effortId,proto3,oneof" json:"effort_id,omitempty"`
 	// The goal for the initial turn, at most 32,768 bytes. On a resume it holds the message that
 	// opens the first turn of this start. It is nonblank, except on a resume that writes no message.

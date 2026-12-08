@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { InteractiveSupport, RunMode } from "./harness_settings_pb.js";
-import type { AgentModelSelection, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelEffort, ModelLaunchTier, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
+import type { AgentModelSelection, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/v1/agents.proto.
@@ -690,6 +690,27 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
    * @generated from field: lgtm.v1.PhaseSteps phase_steps = 16;
    */
   phaseSteps?: PhaseSteps | undefined;
+
+  /**
+   * The structured user authority recorded on its original conversation item.
+   *
+   * @generated from field: lgtm.v1.ModelOverrideGrant model_override_grant = 17;
+   */
+  modelOverrideGrant?: ModelOverrideGrant | undefined;
+
+  /**
+   * The immutable selection that this thread item explains.
+   *
+   * @generated from field: lgtm.v1.ModelResolution model_resolution = 18;
+   */
+  modelResolution?: ModelResolution | undefined;
+
+  /**
+   * The current hard-policy evidence for a continuation, retaining original assignment authority.
+   *
+   * @generated from field: lgtm.v1.ModelContinuationValidation continuation_validation = 19;
+   */
+  continuationValidation?: ModelContinuationValidation | undefined;
 };
 
 /**
@@ -1140,7 +1161,8 @@ export declare type HarnessDescription = Message<"lgtm.v1.HarnessDescription"> &
 
   /**
    * True when the description omitted choices to fit its size limit.
-   * A cut description can still be selectable. Omitted selections use adapter defaults.
+   * A cut description can still be selectable for legacy starts.
+   * Governed starts require positive reports of their exact model and effort.
    *
    * @generated from field: bool cut = 6;
    */

@@ -1970,9 +1970,12 @@ type ModelRungRejection struct {
 	// The exact account reference, when known.
 	SignInId string `protobuf:"bytes,5,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	// The public-safe explanation, at most 512 bytes.
-	Detail        string `protobuf:"bytes,6,opt,name=detail,proto3" json:"detail,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Detail string `protobuf:"bytes,6,opt,name=detail,proto3" json:"detail,omitempty"`
+	// Other distinct failures across this rung's placements, at most 16. The primary placement
+	// belongs to code. Repeated account failures never crowd out a later rung's reason.
+	AdditionalCodes []ModelRejectionCode `protobuf:"varint,7,rep,packed,name=additional_codes,json=additionalCodes,proto3,enum=lgtm.v1.ModelRejectionCode" json:"additional_codes,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ModelRungRejection) Reset() {
@@ -2045,6 +2048,13 @@ func (x *ModelRungRejection) GetDetail() string {
 		return x.Detail
 	}
 	return ""
+}
+
+func (x *ModelRungRejection) GetAdditionalCodes() []ModelRejectionCode {
+	if x != nil {
+		return x.AdditionalCodes
+	}
+	return nil
 }
 
 // ModelPlacement is a bounded model-policy record.
@@ -2369,8 +2379,13 @@ type ModelResolution struct {
 	AttemptId string `protobuf:"bytes,22,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
 	// The policy used at resolution.
 	ApprovedPolicyRevision string `protobuf:"bytes,23,opt,name=approved_policy_revision,json=approvedPolicyRevision,proto3" json:"approved_policy_revision,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// The independently scoped same-vendor exception, when separate from an exact-choice grant.
+	ReviewExceptionGrantId string `protobuf:"bytes,24,opt,name=review_exception_grant_id,json=reviewExceptionGrantId,proto3" json:"review_exception_grant_id,omitempty"`
+	// Shipped suggestions omitted by inventory projection. They are not configured rungs or
+	// saved overrides and never generate fallback attention items. At most 32 are returned.
+	UnavailableShippedSuggestions []*ModelRungRejection `protobuf:"bytes,25,rep,name=unavailable_shipped_suggestions,json=unavailableShippedSuggestions,proto3" json:"unavailable_shipped_suggestions,omitempty"`
+	unknownFields                 protoimpl.UnknownFields
+	sizeCache                     protoimpl.SizeCache
 }
 
 func (x *ModelResolution) Reset() {
@@ -2562,6 +2577,20 @@ func (x *ModelResolution) GetApprovedPolicyRevision() string {
 		return x.ApprovedPolicyRevision
 	}
 	return ""
+}
+
+func (x *ModelResolution) GetReviewExceptionGrantId() string {
+	if x != nil {
+		return x.ReviewExceptionGrantId
+	}
+	return ""
+}
+
+func (x *ModelResolution) GetUnavailableShippedSuggestions() []*ModelRungRejection {
+	if x != nil {
+		return x.UnavailableShippedSuggestions
+	}
+	return nil
 }
 
 // ModelGrantScope is a bounded model-policy record.
@@ -4340,7 +4369,7 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\x13repository_revision\x18\x03 \x01(\x04R\x12repositoryRevision\x12!\n" +
 	"\flist_version\x18\x04 \x01(\tR\vlistVersion\x12-\n" +
 	"\x12inventory_revision\x18\x05 \x01(\tR\x11inventoryRevision\x12+\n" +
-	"\x11profile_revisions\x18\x06 \x03(\tR\x10profileRevisions\"\xc7\x01\n" +
+	"\x11profile_revisions\x18\x06 \x03(\tR\x10profileRevisions\"\x8f\x02\n" +
 	"\x12ModelRungRejection\x12\x17\n" +
 	"\arung_id\x18\x01 \x01(\tR\x06rungId\x12\x12\n" +
 	"\x04rank\x18\x02 \x01(\rR\x04rank\x12/\n" +
@@ -4349,7 +4378,8 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"machine_id\x18\x04 \x01(\tR\tmachineId\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x05 \x01(\tR\bsignInId\x12\x16\n" +
-	"\x06detail\x18\x06 \x01(\tR\x06detail\"\xc8\x01\n" +
+	"\x06detail\x18\x06 \x01(\tR\x06detail\x12F\n" +
+	"\x10additional_codes\x18\a \x03(\x0e2\x1b.lgtm.v1.ModelRejectionCodeR\x0fadditionalCodes\"\xc8\x01\n" +
 	"\x0eModelPlacement\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1c\n" +
@@ -4375,7 +4405,7 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\vreplacement\x18\x03 \x01(\v2\x19.lgtm.v1.ModelReplacementR\vreplacement\x12*\n" +
 	"\x11attention_item_id\x18\x04 \x01(\tR\x0fattentionItemId\x12#\n" +
 	"\roccurrence_id\x18\x05 \x01(\tR\foccurrenceId\x12(\n" +
-	"\x10history_entry_id\x18\x06 \x01(\tR\x0ehistoryEntryId\"\xc6\b\n" +
+	"\x10history_entry_id\x18\x06 \x01(\tR\x0ehistoryEntryId\"\xe6\t\n" +
 	"\x0fModelResolution\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
 	"\x03key\x18\x02 \x01(\v2\x15.lgtm.v1.ModelWorkKeyR\x03key\x12\x1d\n" +
@@ -4404,7 +4434,9 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\x13reviewed_subject_id\x18\x15 \x01(\tR\x11reviewedSubjectId\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x16 \x01(\tR\tattemptId\x128\n" +
-	"\x18approved_policy_revision\x18\x17 \x01(\tR\x16approvedPolicyRevision\"\x97\x02\n" +
+	"\x18approved_policy_revision\x18\x17 \x01(\tR\x16approvedPolicyRevision\x129\n" +
+	"\x19review_exception_grant_id\x18\x18 \x01(\tR\x16reviewExceptionGrantId\x12c\n" +
+	"\x1funavailable_shipped_suggestions\x18\x19 \x03(\v2\x1b.lgtm.v1.ModelRungRejectionR\x1dunavailableShippedSuggestions\"\x97\x02\n" +
 	"\x0fModelGrantScope\x12>\n" +
 	"\fpolicy_scope\x18\x01 \x01(\v2\x1b.lgtm.v1.ModelDefaultsScopeR\vpolicyScope\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12(\n" +
@@ -4741,77 +4773,79 @@ var file_lgtm_v1_model_defaults_proto_depIdxs = []int32{
 	11,  // 34: lgtm.v1.ModelLadderSource.work_override_key:type_name -> lgtm.v1.ModelWorkKey
 	15,  // 35: lgtm.v1.ModelLadderSource.group_slot:type_name -> lgtm.v1.ModelGroupSlot
 	9,   // 36: lgtm.v1.ModelRungRejection.code:type_name -> lgtm.v1.ModelRejectionCode
-	23,  // 37: lgtm.v1.ModelReplacement.source:type_name -> lgtm.v1.ModelLadderSource
-	12,  // 38: lgtm.v1.ModelReplacement.selection:type_name -> lgtm.v1.ModelSelection
-	26,  // 39: lgtm.v1.ModelReplacement.placement:type_name -> lgtm.v1.ModelPlacement
-	23,  // 40: lgtm.v1.ModelScopeFallback.source:type_name -> lgtm.v1.ModelLadderSource
-	25,  // 41: lgtm.v1.ModelScopeFallback.rejections:type_name -> lgtm.v1.ModelRungRejection
-	27,  // 42: lgtm.v1.ModelScopeFallback.replacement:type_name -> lgtm.v1.ModelReplacement
-	11,  // 43: lgtm.v1.ModelResolution.key:type_name -> lgtm.v1.ModelWorkKey
-	4,   // 44: lgtm.v1.ModelResolution.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	24,  // 45: lgtm.v1.ModelResolution.sources:type_name -> lgtm.v1.ModelSourceRevisions
-	23,  // 46: lgtm.v1.ModelResolution.winning_source:type_name -> lgtm.v1.ModelLadderSource
-	12,  // 47: lgtm.v1.ModelResolution.selection:type_name -> lgtm.v1.ModelSelection
-	26,  // 48: lgtm.v1.ModelResolution.placement:type_name -> lgtm.v1.ModelPlacement
-	5,   // 49: lgtm.v1.ModelResolution.origin:type_name -> lgtm.v1.ModelOrigin
-	25,  // 50: lgtm.v1.ModelResolution.rejections:type_name -> lgtm.v1.ModelRungRejection
-	28,  // 51: lgtm.v1.ModelResolution.scope_fallbacks:type_name -> lgtm.v1.ModelScopeFallback
-	9,   // 52: lgtm.v1.ModelResolution.failure:type_name -> lgtm.v1.ModelRejectionCode
-	17,  // 53: lgtm.v1.ModelGrantScope.policy_scope:type_name -> lgtm.v1.ModelDefaultsScope
-	30,  // 54: lgtm.v1.ModelOverrideGrant.scope:type_name -> lgtm.v1.ModelGrantScope
-	12,  // 55: lgtm.v1.ModelOverrideGrant.selection:type_name -> lgtm.v1.ModelSelection
-	10,  // 56: lgtm.v1.ModelOverrideGrant.authority_surface:type_name -> lgtm.v1.ModelGrantSurface
-	50,  // 57: lgtm.v1.ModelOverrideGrant.expires_at:type_name -> google.protobuf.Timestamp
-	50,  // 58: lgtm.v1.ModelOverrideGrant.revoked_at:type_name -> google.protobuf.Timestamp
-	50,  // 59: lgtm.v1.ModelOverrideGrant.issued_at:type_name -> google.protobuf.Timestamp
-	32,  // 60: lgtm.v1.ModelContinuationValidation.binding:type_name -> lgtm.v1.ModelContinuationBinding
-	24,  // 61: lgtm.v1.ModelContinuationValidation.current_sources:type_name -> lgtm.v1.ModelSourceRevisions
-	26,  // 62: lgtm.v1.ModelContinuationValidation.actual_placement:type_name -> lgtm.v1.ModelPlacement
-	50,  // 63: lgtm.v1.ModelContinuationValidation.validated_at:type_name -> google.protobuf.Timestamp
-	25,  // 64: lgtm.v1.ModelContinuationValidation.rejections:type_name -> lgtm.v1.ModelRungRejection
-	6,   // 65: lgtm.v1.ModelLaunchPolicy.normalized_effort:type_name -> lgtm.v1.ModelEffort
-	7,   // 66: lgtm.v1.ModelLaunchPolicy.required_tier:type_name -> lgtm.v1.ModelLaunchTier
-	4,   // 67: lgtm.v1.ModelLaunchPolicy.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	26,  // 68: lgtm.v1.ModelLaunchPolicy.placement:type_name -> lgtm.v1.ModelPlacement
-	12,  // 69: lgtm.v1.ModelObservedSelection.selection:type_name -> lgtm.v1.ModelSelection
-	26,  // 70: lgtm.v1.ModelObservedSelection.placement:type_name -> lgtm.v1.ModelPlacement
-	50,  // 71: lgtm.v1.ModelObservedSelection.observed_at:type_name -> google.protobuf.Timestamp
-	29,  // 72: lgtm.v1.AgentModelSelection.requested:type_name -> lgtm.v1.ModelResolution
-	35,  // 73: lgtm.v1.AgentModelSelection.observations:type_name -> lgtm.v1.ModelObservedSelection
-	11,  // 74: lgtm.v1.ModelLaunchPreview.key:type_name -> lgtm.v1.ModelWorkKey
-	29,  // 75: lgtm.v1.ModelLaunchPreview.resolution:type_name -> lgtm.v1.ModelResolution
-	17,  // 76: lgtm.v1.ResolvedModelDefaults.scope:type_name -> lgtm.v1.ModelDefaultsScope
-	24,  // 77: lgtm.v1.ResolvedModelDefaults.sources:type_name -> lgtm.v1.ModelSourceRevisions
-	21,  // 78: lgtm.v1.ResolvedModelDefaults.guide:type_name -> lgtm.v1.ModelGuideCell
-	18,  // 79: lgtm.v1.ResolvedModelDefaults.local:type_name -> lgtm.v1.ScopedModelOverrides
-	18,  // 80: lgtm.v1.ResolvedModelDefaults.inherited:type_name -> lgtm.v1.ScopedModelOverrides
-	37,  // 81: lgtm.v1.ResolvedModelDefaults.previews:type_name -> lgtm.v1.ModelLaunchPreview
-	15,  // 82: lgtm.v1.ResolvedModelDefaults.suggested_updates:type_name -> lgtm.v1.ModelGroupSlot
-	17,  // 83: lgtm.v1.WatchModelDefaultsRequest.scope:type_name -> lgtm.v1.ModelDefaultsScope
-	41,  // 84: lgtm.v1.WatchModelDefaultsResponse.all:type_name -> lgtm.v1.ResolvedModelDefaultsList
-	38,  // 85: lgtm.v1.WatchModelDefaultsResponse.saved:type_name -> lgtm.v1.ResolvedModelDefaults
-	51,  // 86: lgtm.v1.WatchModelDefaultsResponse.position:type_name -> lgtm.v1.FeedPosition
-	38,  // 87: lgtm.v1.ResolvedModelDefaultsList.views:type_name -> lgtm.v1.ResolvedModelDefaults
-	15,  // 88: lgtm.v1.ModelDefaultsEdit.group_slot:type_name -> lgtm.v1.ModelGroupSlot
-	16,  // 89: lgtm.v1.ModelDefaultsEdit.work_override:type_name -> lgtm.v1.ModelWorkOverride
-	15,  // 90: lgtm.v1.ModelDefaultsEdit.reset_group:type_name -> lgtm.v1.ModelGroupSlot
-	11,  // 91: lgtm.v1.ModelDefaultsEdit.reset_work:type_name -> lgtm.v1.ModelWorkKey
-	17,  // 92: lgtm.v1.SetModelDefaultsRequest.scope:type_name -> lgtm.v1.ModelDefaultsScope
-	24,  // 93: lgtm.v1.SetModelDefaultsRequest.preview_sources:type_name -> lgtm.v1.ModelSourceRevisions
-	42,  // 94: lgtm.v1.SetModelDefaultsRequest.edits:type_name -> lgtm.v1.ModelDefaultsEdit
-	38,  // 95: lgtm.v1.SetModelDefaultsResponse.view:type_name -> lgtm.v1.ResolvedModelDefaults
-	30,  // 96: lgtm.v1.GrantModelOverrideRequest.scope:type_name -> lgtm.v1.ModelGrantScope
-	12,  // 97: lgtm.v1.GrantModelOverrideRequest.selection:type_name -> lgtm.v1.ModelSelection
-	10,  // 98: lgtm.v1.GrantModelOverrideRequest.authority_surface:type_name -> lgtm.v1.ModelGrantSurface
-	31,  // 99: lgtm.v1.GrantModelOverrideResponse.grant:type_name -> lgtm.v1.ModelOverrideGrant
-	32,  // 100: lgtm.v1.ModelWakeOutcome.binding:type_name -> lgtm.v1.ModelContinuationBinding
-	33,  // 101: lgtm.v1.ModelWakeOutcome.validation:type_name -> lgtm.v1.ModelContinuationValidation
-	9,   // 102: lgtm.v1.ModelWakeOutcome.refusal:type_name -> lgtm.v1.ModelRejectionCode
-	103, // [103:103] is the sub-list for method output_type
-	103, // [103:103] is the sub-list for method input_type
-	103, // [103:103] is the sub-list for extension type_name
-	103, // [103:103] is the sub-list for extension extendee
-	0,   // [0:103] is the sub-list for field type_name
+	9,   // 37: lgtm.v1.ModelRungRejection.additional_codes:type_name -> lgtm.v1.ModelRejectionCode
+	23,  // 38: lgtm.v1.ModelReplacement.source:type_name -> lgtm.v1.ModelLadderSource
+	12,  // 39: lgtm.v1.ModelReplacement.selection:type_name -> lgtm.v1.ModelSelection
+	26,  // 40: lgtm.v1.ModelReplacement.placement:type_name -> lgtm.v1.ModelPlacement
+	23,  // 41: lgtm.v1.ModelScopeFallback.source:type_name -> lgtm.v1.ModelLadderSource
+	25,  // 42: lgtm.v1.ModelScopeFallback.rejections:type_name -> lgtm.v1.ModelRungRejection
+	27,  // 43: lgtm.v1.ModelScopeFallback.replacement:type_name -> lgtm.v1.ModelReplacement
+	11,  // 44: lgtm.v1.ModelResolution.key:type_name -> lgtm.v1.ModelWorkKey
+	4,   // 45: lgtm.v1.ModelResolution.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	24,  // 46: lgtm.v1.ModelResolution.sources:type_name -> lgtm.v1.ModelSourceRevisions
+	23,  // 47: lgtm.v1.ModelResolution.winning_source:type_name -> lgtm.v1.ModelLadderSource
+	12,  // 48: lgtm.v1.ModelResolution.selection:type_name -> lgtm.v1.ModelSelection
+	26,  // 49: lgtm.v1.ModelResolution.placement:type_name -> lgtm.v1.ModelPlacement
+	5,   // 50: lgtm.v1.ModelResolution.origin:type_name -> lgtm.v1.ModelOrigin
+	25,  // 51: lgtm.v1.ModelResolution.rejections:type_name -> lgtm.v1.ModelRungRejection
+	28,  // 52: lgtm.v1.ModelResolution.scope_fallbacks:type_name -> lgtm.v1.ModelScopeFallback
+	9,   // 53: lgtm.v1.ModelResolution.failure:type_name -> lgtm.v1.ModelRejectionCode
+	25,  // 54: lgtm.v1.ModelResolution.unavailable_shipped_suggestions:type_name -> lgtm.v1.ModelRungRejection
+	17,  // 55: lgtm.v1.ModelGrantScope.policy_scope:type_name -> lgtm.v1.ModelDefaultsScope
+	30,  // 56: lgtm.v1.ModelOverrideGrant.scope:type_name -> lgtm.v1.ModelGrantScope
+	12,  // 57: lgtm.v1.ModelOverrideGrant.selection:type_name -> lgtm.v1.ModelSelection
+	10,  // 58: lgtm.v1.ModelOverrideGrant.authority_surface:type_name -> lgtm.v1.ModelGrantSurface
+	50,  // 59: lgtm.v1.ModelOverrideGrant.expires_at:type_name -> google.protobuf.Timestamp
+	50,  // 60: lgtm.v1.ModelOverrideGrant.revoked_at:type_name -> google.protobuf.Timestamp
+	50,  // 61: lgtm.v1.ModelOverrideGrant.issued_at:type_name -> google.protobuf.Timestamp
+	32,  // 62: lgtm.v1.ModelContinuationValidation.binding:type_name -> lgtm.v1.ModelContinuationBinding
+	24,  // 63: lgtm.v1.ModelContinuationValidation.current_sources:type_name -> lgtm.v1.ModelSourceRevisions
+	26,  // 64: lgtm.v1.ModelContinuationValidation.actual_placement:type_name -> lgtm.v1.ModelPlacement
+	50,  // 65: lgtm.v1.ModelContinuationValidation.validated_at:type_name -> google.protobuf.Timestamp
+	25,  // 66: lgtm.v1.ModelContinuationValidation.rejections:type_name -> lgtm.v1.ModelRungRejection
+	6,   // 67: lgtm.v1.ModelLaunchPolicy.normalized_effort:type_name -> lgtm.v1.ModelEffort
+	7,   // 68: lgtm.v1.ModelLaunchPolicy.required_tier:type_name -> lgtm.v1.ModelLaunchTier
+	4,   // 69: lgtm.v1.ModelLaunchPolicy.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	26,  // 70: lgtm.v1.ModelLaunchPolicy.placement:type_name -> lgtm.v1.ModelPlacement
+	12,  // 71: lgtm.v1.ModelObservedSelection.selection:type_name -> lgtm.v1.ModelSelection
+	26,  // 72: lgtm.v1.ModelObservedSelection.placement:type_name -> lgtm.v1.ModelPlacement
+	50,  // 73: lgtm.v1.ModelObservedSelection.observed_at:type_name -> google.protobuf.Timestamp
+	29,  // 74: lgtm.v1.AgentModelSelection.requested:type_name -> lgtm.v1.ModelResolution
+	35,  // 75: lgtm.v1.AgentModelSelection.observations:type_name -> lgtm.v1.ModelObservedSelection
+	11,  // 76: lgtm.v1.ModelLaunchPreview.key:type_name -> lgtm.v1.ModelWorkKey
+	29,  // 77: lgtm.v1.ModelLaunchPreview.resolution:type_name -> lgtm.v1.ModelResolution
+	17,  // 78: lgtm.v1.ResolvedModelDefaults.scope:type_name -> lgtm.v1.ModelDefaultsScope
+	24,  // 79: lgtm.v1.ResolvedModelDefaults.sources:type_name -> lgtm.v1.ModelSourceRevisions
+	21,  // 80: lgtm.v1.ResolvedModelDefaults.guide:type_name -> lgtm.v1.ModelGuideCell
+	18,  // 81: lgtm.v1.ResolvedModelDefaults.local:type_name -> lgtm.v1.ScopedModelOverrides
+	18,  // 82: lgtm.v1.ResolvedModelDefaults.inherited:type_name -> lgtm.v1.ScopedModelOverrides
+	37,  // 83: lgtm.v1.ResolvedModelDefaults.previews:type_name -> lgtm.v1.ModelLaunchPreview
+	15,  // 84: lgtm.v1.ResolvedModelDefaults.suggested_updates:type_name -> lgtm.v1.ModelGroupSlot
+	17,  // 85: lgtm.v1.WatchModelDefaultsRequest.scope:type_name -> lgtm.v1.ModelDefaultsScope
+	41,  // 86: lgtm.v1.WatchModelDefaultsResponse.all:type_name -> lgtm.v1.ResolvedModelDefaultsList
+	38,  // 87: lgtm.v1.WatchModelDefaultsResponse.saved:type_name -> lgtm.v1.ResolvedModelDefaults
+	51,  // 88: lgtm.v1.WatchModelDefaultsResponse.position:type_name -> lgtm.v1.FeedPosition
+	38,  // 89: lgtm.v1.ResolvedModelDefaultsList.views:type_name -> lgtm.v1.ResolvedModelDefaults
+	15,  // 90: lgtm.v1.ModelDefaultsEdit.group_slot:type_name -> lgtm.v1.ModelGroupSlot
+	16,  // 91: lgtm.v1.ModelDefaultsEdit.work_override:type_name -> lgtm.v1.ModelWorkOverride
+	15,  // 92: lgtm.v1.ModelDefaultsEdit.reset_group:type_name -> lgtm.v1.ModelGroupSlot
+	11,  // 93: lgtm.v1.ModelDefaultsEdit.reset_work:type_name -> lgtm.v1.ModelWorkKey
+	17,  // 94: lgtm.v1.SetModelDefaultsRequest.scope:type_name -> lgtm.v1.ModelDefaultsScope
+	24,  // 95: lgtm.v1.SetModelDefaultsRequest.preview_sources:type_name -> lgtm.v1.ModelSourceRevisions
+	42,  // 96: lgtm.v1.SetModelDefaultsRequest.edits:type_name -> lgtm.v1.ModelDefaultsEdit
+	38,  // 97: lgtm.v1.SetModelDefaultsResponse.view:type_name -> lgtm.v1.ResolvedModelDefaults
+	30,  // 98: lgtm.v1.GrantModelOverrideRequest.scope:type_name -> lgtm.v1.ModelGrantScope
+	12,  // 99: lgtm.v1.GrantModelOverrideRequest.selection:type_name -> lgtm.v1.ModelSelection
+	10,  // 100: lgtm.v1.GrantModelOverrideRequest.authority_surface:type_name -> lgtm.v1.ModelGrantSurface
+	31,  // 101: lgtm.v1.GrantModelOverrideResponse.grant:type_name -> lgtm.v1.ModelOverrideGrant
+	32,  // 102: lgtm.v1.ModelWakeOutcome.binding:type_name -> lgtm.v1.ModelContinuationBinding
+	33,  // 103: lgtm.v1.ModelWakeOutcome.validation:type_name -> lgtm.v1.ModelContinuationValidation
+	9,   // 104: lgtm.v1.ModelWakeOutcome.refusal:type_name -> lgtm.v1.ModelRejectionCode
+	105, // [105:105] is the sub-list for method output_type
+	105, // [105:105] is the sub-list for method input_type
+	105, // [105:105] is the sub-list for extension type_name
+	105, // [105:105] is the sub-list for extension extendee
+	0,   // [0:105] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_model_defaults_proto_init() }
