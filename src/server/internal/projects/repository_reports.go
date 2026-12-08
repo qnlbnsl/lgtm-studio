@@ -183,21 +183,26 @@ SELECT repository_id FROM repository_setups WHERE operation_id = $1 AND command_
 	// A clone whose outcome became unknown still applies its late report, as a creation does.
 	var name, root string
 	var choice setupChoice
-	var permission int32
+	var harness *string
+	var permission *int32
 	err = tx.QueryRow(ctx, `
 SELECT repository_id, requested_name, expected_root, harness, model_id, effort_id, permission_level
 FROM repository_setups
 WHERE operation_id = $1 AND command_id = $2 AND machine_id = $3
   AND (state = 'cloning' OR failure = 'unknown')
 FOR UPDATE`, operationID, commandID, machineID).Scan(&repositoryID, &name, &root,
-		&choice.harness, &choice.modelID, &choice.effortID, &permission)
+		&harness, &choice.modelID, &choice.effortID, &permission)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	choice.permission = webv1.PermissionLevel(permission)
+	// A set-up without an agent stores no harness and no level. The constraint of migration 24 keeps
+	// the two absent together.
+	if harness != nil && permission != nil {
+		choice.harness, choice.permission = *harness, webv1.PermissionLevel(*permission)
+	}
 	if failure != "" {
 		return failSetup(ctx, tx, repositoryID, failure)
 	}
@@ -237,6 +242,11 @@ WHERE id = $1`, repositoryID, facts.GetMainBranch()); err != nil {
 		return err
 	}
 	if err := recordRepository(ctx, tx, repositoryID); err != nil {
+		return err
+	}
+	// A clone without an agent ends here, and the person starts the repository's agent later.
+	if harness == nil {
+		_, err = tx.Exec(ctx, "DELETE FROM repository_setups WHERE repository_id = $1", repositoryID)
 		return err
 	}
 	started, err := s.startSetupAgent(ctx, tx, repositoryID, machineID, choice)

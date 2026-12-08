@@ -218,7 +218,7 @@ func TestSetUpRepositoryNameAndParent(t *testing.T) {
 	repository := f.track(t, setupLink, "track-chosen").GetId()
 	setUp := func(key string, name, parent *string) operationResult {
 		return runProjectCall(t.Context(), f.service.SetUpRepository, &webv1.SetUpRepositoryRequest{
-			RepositoryId: repository, ClientId: f.machine, Harness: "claude", ModelId: new("model"), Name: name, ParentFolder: parent,
+			RepositoryId: repository, ClientId: f.machine, Harness: new("claude"), ModelId: new("model"), Name: name, ParentFolder: parent,
 		}, key)
 	}
 	for _, refused := range []struct{ name, parent *string }{
@@ -265,7 +265,7 @@ func TestSetUpRepositoryNameAndParent(t *testing.T) {
 	// Without a name or a parent folder the clone keeps the repository's name and the root.
 	other := f.track(t, "https://example.test/owner/plain.git", "track-plain").GetId()
 	if result := runProjectCall(t.Context(), f.service.SetUpRepository, &webv1.SetUpRepositoryRequest{
-		RepositoryId: other, ClientId: f.machine, Harness: "claude", ModelId: new("model"),
+		RepositoryId: other, ClientId: f.machine, Harness: new("claude"), ModelId: new("model"),
 	}, "setup-plain"); result.err != nil {
 		t.Fatalf("A plain set-up must start, got %v.", result.err)
 	}

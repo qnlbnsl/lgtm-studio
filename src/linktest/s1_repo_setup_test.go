@@ -139,7 +139,7 @@ func (f *s1RepoFixture) track(t *testing.T, link string) *webv1.Repository {
 func (f *s1RepoFixture) setUp(t *testing.T, repositoryID string) string {
 	t.Helper()
 	reply, err := f.projects.SetUpRepository(t.Context(), s1RepoKeyed(&webv1.SetUpRepositoryRequest{
-		RepositoryId: repositoryID, ClientId: f.id, Harness: "claude"}))
+		RepositoryId: repositoryID, ClientId: f.id, Harness: new("claude")}))
 	if err != nil {
 		t.Fatalf("SetUpRepository refused a tracked repository (%s).", connect.CodeOf(err))
 	}

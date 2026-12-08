@@ -81,14 +81,13 @@ var cloneFailureReasons = map[string]webv1.CloneFailureReason{
 // the machine lock, in one keyed write, and returns at once. The clone's report starts the
 // repository's agent. The person may choose the new folder's name and the parent folder of the
 // clone, as the owner decided on 2026-12-07. Without them the clone keeps the repository's name and
-// goes into the machine's repository folder.
+// goes into the machine's repository folder. The owner also decided on 2026-12-07 that a clone
+// does not need an agent: a request without a harness clones the repository and starts no agent,
+// and CreateProject of the kind repository starts the agent later.
 func (s *Service) SetUpRepository(ctx context.Context, req *connect.Request[webv1.SetUpRepositoryRequest]) (*connect.Response[webv1.SetUpRepositoryResponse], error) {
 	msg := req.Msg
 	if msg == nil || !projectID.MatchString(msg.RepositoryId) || !projectID.MatchString(msg.ClientId) ||
-		msg.Harness == "" || len(msg.Harness) > 32 || !validFolderFactText(msg.Harness) ||
-		!validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) ||
-		!validOptionalProjectText(msg.EffortId, maxProjectChoiceBytes) ||
-		(msg.PermissionLevel != nil && !validProjectPermission(msg.GetPermissionLevel())) {
+		!validSetupAgentChoice(msg) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
 	if msg.Name != nil && !validRepositoryCreationName(msg.GetName()) {
@@ -107,7 +106,9 @@ func (s *Service) SetUpRepository(ctx context.Context, req *connect.Request[webv
 	if msg.PermissionLevel != nil {
 		permission = strconv.FormatInt(int64(msg.GetPermissionLevel()), 10)
 	}
-	fields := []string{msg.RepositoryId, msg.ClientId, msg.Harness, msg.GetModelId(), msg.GetEffortId(), permission}
+	// A request without a harness has the empty harness in its fingerprint, which no earlier
+	// request could have, because the earlier contract refused an empty harness.
+	fields := []string{msg.RepositoryId, msg.ClientId, msg.GetHarness(), msg.GetModelId(), msg.GetEffortId(), permission}
 	// A request without a name or a parent folder keeps the fingerprint of the earlier contract.
 	if msg.Name != nil {
 		fields = append(fields, "name="+msg.GetName())
@@ -136,6 +137,20 @@ func (s *Service) SetUpRepository(ctx context.Context, req *connect.Request[webv
 		return nil, projectError(connect.CodeInternal, messageProjectInternal)
 	}
 	return connect.NewResponse(&response), nil
+}
+
+// validSetupAgentChoice reports whether the agent choice of a set-up is valid. A harness is from 1
+// through 32 bytes. Without a harness the clone starts no agent, so the request names no model,
+// effort or permission level either.
+func validSetupAgentChoice(msg *webv1.SetUpRepositoryRequest) bool {
+	if msg.Harness == nil {
+		return msg.ModelId == nil && msg.EffortId == nil && msg.PermissionLevel == nil
+	}
+	harness := msg.GetHarness()
+	return harness != "" && len(harness) <= 32 && validFolderFactText(harness) &&
+		validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) &&
+		validOptionalProjectText(msg.EffortId, maxProjectChoiceBytes) &&
+		(msg.PermissionLevel == nil || validProjectPermission(msg.GetPermissionLevel()))
 }
 
 func (s *Service) startSetup(ctx context.Context, tx *store.Tx, msg *webv1.SetUpRepositoryRequest) ([]byte, error) {
@@ -180,22 +195,28 @@ FOR UPDATE OF r`, msg.RepositoryId, msg.ClientId).Scan(&tracked, &cloneLink, &on
 	if !presence[machine.ID].Held {
 		return nil, errFolderMachineUnavailable
 	}
-	if !projectHarness(msg.Harness) {
-		return nil, errProjectHarnessUnsupported
-	}
-	permission := msg.GetPermissionLevel()
-	if msg.PermissionLevel == nil {
-		permission = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
-	}
-	// The level of the repository agent is checked before the clone is queued, so that a clone
-	// never waits for an agent that its harness refuses (issue 272, review M3).
-	if s.agents == nil {
-		return nil, errProjectStartNotReady
-	}
-	if offered, err := s.agents.OfferedLevels(ctx, tx, machine.ID, msg.Harness); err != nil {
-		return nil, err
-	} else if !offered.Offers(permission) {
-		return nil, selection.ErrLevelNotOffered
+	// The stored level of a set-up without an agent is absent.
+	var permission *int32
+	if msg.Harness != nil {
+		if !projectHarness(msg.GetHarness()) {
+			return nil, errProjectHarnessUnsupported
+		}
+		level := msg.GetPermissionLevel()
+		if msg.PermissionLevel == nil {
+			level = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+		}
+		// The level of the repository agent is checked before the clone is queued, so that a clone
+		// never waits for an agent that its harness refuses (issue 272, review M3).
+		if s.agents == nil {
+			return nil, errProjectStartNotReady
+		}
+		if offered, err := s.agents.OfferedLevels(ctx, tx, machine.ID, msg.GetHarness()); err != nil {
+			return nil, err
+		} else if !offered.Offers(level) {
+			return nil, selection.ErrLevelNotOffered
+		}
+		stored := int32(level)
+		permission = &stored
 	}
 	parsed, ok := parseTrackedLink(*cloneLink)
 	if !ok {
@@ -243,7 +264,7 @@ INSERT INTO repository_setups (repository_id, operation_id, command_id, machine_
     state, started_at, harness, model_id, effort_id, permission_level)
 VALUES ($1, $2, $3, $4, $5, $6, 'cloning', transaction_timestamp(), $7, $8, $9, $10)`,
 		msg.RepositoryId, operationID, commandID, machine.ID, name, root,
-		msg.Harness, msg.ModelId, msg.EffortId, int32(permission)); err != nil {
+		msg.Harness, msg.ModelId, msg.EffortId, permission); err != nil {
 		return nil, err
 	}
 	if err := tx.Record(store.ChangeRef{Topic: "repositories", Key: msg.RepositoryId, Change: store.Saved}); err != nil {
@@ -343,7 +364,8 @@ func (s *Service) startSetupAgent(ctx context.Context, tx *store.Tx, repositoryI
 	return err == nil, err
 }
 
-// setupChoice holds the choices of the repository agent that a set-up stored.
+// setupChoice holds the choices of the repository agent that a set-up stored. A set-up without an
+// agent stores none.
 type setupChoice struct {
 	harness           string
 	modelID, effortID *string
