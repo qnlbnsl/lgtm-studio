@@ -1965,6 +1965,41 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
+## 2105. The Linux sandbox setup omits the private network prerequisite
+
+Found on 2026-12-08 in the clean Debian 12 check of issue 2100. State: open.
+The client installed the pinned bubblewrap without a system copy.
+The production sandbox probe returned `ISOLATION_STATE_WORKS`.
+Its private network result was `ISOLATION_STATE_MISSING`, because `/usr/bin/pasta` was absent.
+The client uses only a trusted system pasta and deliberately installs none, as rule 54 requires.
+The Linux sandbox prerequisites in the deployment guide describe bubblewrap and user namespaces but omit pasta.
+The clean-machine assignment therefore could not establish its required private network result.
+What must hold: the guide names the system pasta prerequisite for a private network and explains the shared network fallback when it is missing.
+The verification machine must have a compatible, trusted pasta before a check requires the private network to work.
+The fix is a prerequisite correction, rather than an automatic installation that contradicts rule 54.
+The failing check is the production `sandbox.Probe` on the clean machine, when its result is required to include `PrivateNetwork == StateWorks`.
+No harness description ran, because the machine had no supported harness on its search path.
+The scratch client was stopped, and its scratch directory was retained without installing dependencies.
+Where: "What a machine needs to run agents in a sandbox" in `deploy/README.md`; `ChoosePasta` and `probePrivateNetwork` in `src/client/internal/sandbox/network_linux.go`; rules 54 to 57 in `docs/specs/2026-12-02-isolation-of-agents-design.md`.
+It does not block the move.
+
+## 2106. A join token from the Vite website can name the backend's loopback address
+
+Found on 2026-12-08 by the coordinator while enrolling the clean-machine client through the Vite website. State: open.
+The coordinator reported that the token carried the backend's loopback address and was refused on the other machine.
+The Vite website normally uses Hypertext Transfer Protocol Secure (HTTPS) and proxies the website's calls to the backend.
+`CreateClientToken` supplies only `PlainPageOrigin` to the token issuer.
+An HTTPS page supplies no plain page origin.
+Without a saved public address, the issuer falls back to `LGTM_PUBLIC_URL`.
+A loopback value there cannot enroll a client on another machine.
+What must hold: the development setup advertises a backend enrollment address that the joining machine can reach.
+The fix must preserve the server's origin checks and keep enrollment on an address that serves the machine routes.
+A regression check must issue a token through the HTTPS development proxy and join from another machine with the issued token unchanged.
+That regression check has not been added in this investigation.
+The coordinator worked around the failure with a fresh token for the reachable backend address.
+Where: `behind` in `src/frontend/vite.config.ts`; `CreateClientToken` in `src/server/internal/machines/records.go`; `PlainPageOrigin` in `src/server/internal/api/session_check.go`; `joinAddress` in `src/server/internal/machines/tokens.go`.
+It does not block the move.
+
 ## 2103. The first run does not say which machine receives a clone
 
 Found on 2026-12-08 in a first-run user test. State: fixed on 2026-12-08.
