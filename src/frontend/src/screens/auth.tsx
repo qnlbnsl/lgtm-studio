@@ -4,11 +4,11 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { Icon, cx, update, go, href, live, refuse, FRAMED } from '../lib';
 import { usableSubscription, HARNESSES, machineOf } from '../data';
 import * as act from '../actions';
-import { AgentRegistry, SUPPORTED } from './harness-catalog';
+import { SUPPORTED, addable } from './harness-catalog';
+import { AgentsStep, ServerAgents, agentsWhere, installLine, serverAgents, type AgentRowView } from './agents-step';
 import { WaitingRepositoryFiles, agentFilesOffered } from '../agent-files';
-import { WaitingMachines } from './service';
 import { captureSession, changeServer } from '../server/sync';
-import { FirstRunSignIns, SIGN_IN_STEP_HARNESSES, useSignIns, workingAnywhere } from '../signins';
+import { useSignIns } from '../signins';
 import { emptyHarnessesText } from '../auth-copy';
 import { create } from '@bufbuild/protobuf';
 import type { FolderFacts } from '@lgtm/api/projects';
@@ -201,7 +201,7 @@ function SampleFirstRun({ s }: ScreenProps) {
   const antigravitySignedIn = s.subscriptions.some((account) => account.harness === 'antigravity' && account.enabled && account.signedIn);
   // A custom ACP agent needs no sign-in, so it is ready once it is added.
   const customReady = Object.entries(s.harnessCatalog).filter(([, h]) => h.custom && h.installed).map(([id]) => id);
-  const connected = s.server.agentMode ? SIGN_IN_STEP_HARNESSES.filter((h) => workingAnywhere(s, serverSignIns, h))
+  const connected = s.server.agentMode ? serverAgents(s, captureSession(), serverSignIns).ready
     : [...Object.keys(signin).filter((h) => signin[h] === 'done'), ...(antigravitySignedIn ? ['antigravity'] : []), ...customReady];
   // A clone without a signed-in agent starts no agent, and Done says so.
   const adding = useAdding({ s, scope, machine: master, workspace, sampleHarness: connected[0] });
@@ -239,35 +239,26 @@ function SampleFirstRun({ s }: ScreenProps) {
     body = <>
       <h1 class="gs-title">{t('setup.agents.title')}</h1>
       <p class="gs-lede">{t('setup.agents.lede')}</p>
-      {s.server.agentMode ? <FirstRunSignIns s={s} heading={false} /> : <>
-        {/* The agents found on the machine come first, then the rest of the ACP registry, then a custom ACP agent. */}
-        <p class="gs-sect">{t('setup.agents.found_on', { machine: master?.name ?? '' })}</p>
-        <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>
-          {detected.map(([id, h]) => {
-            const custom = s.harnessCatalog[id]?.custom;
-            const state = (id === 'antigravity' && antigravitySignedIn) || custom ? 'done' : signin[id];
-            return <li key={id} class={cx('auth-option', state === 'done' && 'done')}>
-              <div class="auth-h">
-                <span class="grow"><b>{h.name}</b>{installing === id ? <small>{t('auth.first_run.installing')}</small>
-                  : custom ? <small class="mono">{t('harness_catalog.custom.custom_command', { command: [custom.command, custom.args].filter(Boolean).join(' ') })}</small>
-                  : h.version && <small class="num">{t('auth.first_run.version', { version: h.version })}</small>}</span>
-                {installing === id ? <Spinner />
-                  : custom ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{' ' + t('harness_catalog.custom.ready')}</span>
-                  : state === 'done' ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{PLANS[id] ? (" " + t('auth.first_run.signed_in_plans', { plans: PLANS[id] })) : (" " + t('auth.first_run.signed_in'))}</span>
-                  : state === 'waiting' ? <button type="button" class="btn sm ghost" onClick={() => cancelSignin(id)}>{t('auth.first_run.cancel')}</button>
-                  : <button type="button" class="btn sm" onClick={() => startSignin(id)}><Icon name="log-in" size={14} /><span>{t('auth.first_run.sign_in')}</span></button>}
-              </div>
-              {state === 'waiting' && <div class="auth-option-body">
-                <p>{t('auth.first_run.a_sign_in_page_opened_in')}</p>
-                <div class="auth-code" aria-label={t('auth.first_run.sign_in_code')}>{CODES[id] || 'K4TZ-9PLW'}</div>
-                <div class="row" style="gap:8px"><Spinner /><span class="muted grow">{t('auth.first_run.waiting_for_you_to_approve')}</span></div>
-              </div>}
-            </li>;
-          })}
-          {emptyHarnesses && <li class="auth-h muted" data-empty>{emptyHarnesses}</li>}
-        </ul>
-        <AgentRegistry s={s} />
-      </>}
+      {s.server.agentMode ? <ServerAgents s={s} /> : <AgentsStep where={agentsWhere(master ? [master] : [])} busy={!!installing}
+        rows={detected.map(([id, h]): AgentRowView => {
+          const custom = s.harnessCatalog[id]?.custom;
+          const state = (id === 'antigravity' && antigravitySignedIn) || custom ? 'done' : signin[id];
+          return {
+            id, name: h.name,
+            line: installing === id ? undefined : custom ? t('harness_catalog.custom.custom_command', { command: [custom.command, custom.args].filter(Boolean).join(' ') })
+              : h.version ? t('auth.first_run.version', { version: h.version }) : undefined,
+            mono: !!custom,
+            state: installing === id ? 'installing' : state === 'done' ? 'ready' : state === 'waiting' ? 'waiting' : 'signin',
+            onSignIn: () => startSignin(id), onCancel: () => cancelSignin(id),
+            body: state === 'waiting' && <>
+              <p>{t('auth.first_run.a_sign_in_page_opened_in')}</p>
+              <div class="auth-code" aria-label={t('auth.first_run.sign_in_code')}>{CODES[id] || 'K4TZ-9PLW'}</div>
+              <div class="row" style="gap:8px"><Spinner /><span class="muted grow">{t('auth.first_run.waiting_for_you_to_approve')}</span></div>
+            </>,
+          };
+        })}
+        registry={addable(s).map(([id, x]) => ({ id, name: x.name, ...installLine(x), onAdd: () => act.openDialog({ type: 'install-harness', id }) }))}
+        onCustom={() => act.openDialog({ type: 'custom-acp-agent' })} empty={emptyHarnesses} />}
       {tried && !connected.length && <p class="error-text auth-need" role="alert">{t('auth.first_run.sign_in_to_one_harness_to')}</p>}
     </>;
     foot = <>
@@ -368,7 +359,8 @@ function ServerFirstRun({ s }: ScreenProps) {
   const { step, reach, to } = useGuidedSteps(firstStep);
   const [tried, setTried] = useState(false);
   const signIns = useSignIns(scope).rows;
-  const connected = SIGN_IN_STEP_HARNESSES.filter((h) => workingAnywhere(s, signIns, h));
+  // A harness is ready when a sign-in of the server works on a machine, or when its description says it is signed in.
+  const connected = serverAgents(s, scope, signIns).ready;
   const isCurrent = () => !!scope?.isCurrent();
   const move = (next: GuidedStep) => { setTried(false); to(next); };
 
@@ -450,7 +442,7 @@ function ServerFirstRun({ s }: ScreenProps) {
     body = <>
       <h1 class="gs-title">{t('setup.agents.title')}</h1>
       <p class="gs-lede">{t('setup.agents.lede')}</p>
-      <FirstRunSignIns s={s} heading={false} waitingMachines={s.joining.length ? <WaitingMachines s={s} /> : undefined} />
+      <ServerAgents s={s} />
       {tried && !connected.length && <p class="error-text auth-need" role="alert">{t('auth.first_run.no_harness_signed_in')}</p>}
     </>;
     foot = <>

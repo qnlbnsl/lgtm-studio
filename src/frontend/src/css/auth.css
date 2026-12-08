@@ -148,6 +148,7 @@
 .gs-why { font-size: var(--text-sm); }
 .gs-step { animation: gs-in var(--motion-slow) var(--ease); }
 @keyframes gs-in { from { opacity: 0; transform: translateY(4px); } }
+.gs-eye { margin: 0 0 6px; font-size: var(--text-sm); color: var(--color-faint); }
 .gs-title { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: var(--weight-strong); letter-spacing: -.01em; }
 .gs-lede { margin: 6px 0 28px; max-width: 48ch; color: var(--color-muted); text-wrap: pretty; }
 .gs-title + .gs-seg, .gs-title + .gs-machine { margin-top: 24px; }
@@ -165,6 +166,7 @@
 .gs-state.off { color: var(--color-faint); }
 .gs-state.ok { color: var(--color-success); }
 .gs-state.err { color: var(--color-error); }
+.gs-state.warn { color: var(--color-warn); }
 .gs-mark { width: 20px; height: 20px; display: grid; place-items: center; justify-self: center; border-radius: 50%; }
 .gs-mark.done { background: var(--color-success-soft); color: var(--color-success); }
 
@@ -182,6 +184,19 @@
 .gs-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--color-line); }
 .gs-row b { display: block; font-weight: var(--weight-strong); }
 .gs-row small { display: block; font-size: var(--text-sm); color: var(--color-muted); overflow-wrap: anywhere; }
+.gs-end { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.gs-row-body { grid-column: 2 / -1; display: grid; gap: var(--space-3); }
+.gs-row-body p { margin: 0; color: var(--color-muted); line-height: 1.5; }
+.gs-row.gs-empty { grid-template-columns: minmax(0, 1fr); color: var(--color-muted); }
+
+/* The agent step: the agents to add in a grid, and a custom ACP agent under it. */
+.gs-agrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gs-agc { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 8px 8px 10px; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); }
+.gs-agc .gs-tile { width: 28px; height: 28px; }
+.gs-agc b { display: block; font-weight: var(--weight-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gs-agc small { display: block; font-size: var(--text-xs); color: var(--color-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gs-agc small.soon { color: var(--color-muted); font-weight: var(--weight-medium); }
+.gs-agents-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .gs-code { display: block; margin-top: 10px; font: 600 22px/1.2 var(--font-mono); letter-spacing: .12em; color: var(--color-text); }
 
 /* The source tabs and the pick lists of the repository step. */
@@ -215,6 +230,9 @@
 .gs-acts { display: flex; align-items: center; gap: 8px; }
 .gs-pick-foot .btn.sm, .gs-row > .btn.sm { height: var(--control); padding: 0 10px; }
 .gs-search { width: 100%; margin-bottom: 10px; }
+.gs-pick.long { max-height: 420px; overflow-y: auto; }
+.gs-count { font-size: var(--text-sm); color: var(--color-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gs-pick-h .link[disabled] { color: var(--color-faint); cursor: default; text-decoration: none; }
 
 /* The folder tree of a clone from a link. */
 .gs-tree, .gs-tree ul { list-style: none; margin: 0; padding: 0; }
@@ -250,10 +268,13 @@ button.gs-tree-row:focus-visible { outline: 2px solid var(--color-focus); outlin
   .gs-cards { grid-template-columns: 1fr; }
   .gs-card p { margin-bottom: 8px; }
   .gs-row { grid-template-columns: 32px minmax(0, 1fr); }
-  .gs-row > .btn, .gs-row > .gs-state { grid-column: 2; justify-self: start; }
+  .gs-row > .btn, .gs-row > .gs-state, .gs-row > .gs-end { grid-column: 2; justify-self: start; }
+  .gs-agrid { grid-template-columns: 1fr; }
+  .gs-eye { display: none; }
   .gs-seg:not(.flat) { display: flex; }
   .gs-seg:not(.flat) button { flex: 1; justify-content: center; padding: 0 8px; }
   .gs-pick-foot { flex-wrap: wrap; }
+  .gs-pick-h { flex-wrap: wrap; }
   .guided .input, .gs-name { font-size: var(--text-input); }
 }
 @media (prefers-reduced-motion: reduce) { .gs-step { animation: none; } }

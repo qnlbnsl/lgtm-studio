@@ -293,7 +293,8 @@ export function RealHarnesses({ s }: { s: State }) {
   </div>;
 }
 
-function canInstall(machine: Machine, harness: string): boolean {
+/** True when Studio can install the harness on the machine: a lead harness that the machine's scan did not find. */
+export function canInstall(machine: Machine, harness: string): boolean {
   return LEAD_HARNESSES.includes(harness) && machine.status === 'online' &&
     harnessMissing(machine, harness, false);
 }

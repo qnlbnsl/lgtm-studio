@@ -72,43 +72,6 @@ export function AddHarness({ s }: { s: State }) {
     items={[{ heading: t('harness_catalog.add_harness.supported_harnesses') }, ...list.map(([id, x]) => ({ label: x.name, onSelect: () => act.openDialog({ type: 'install-harness', id }) }))]} />;
 }
 
-/**
- * The agents of the ACP registry that are not on the machine, each with "Add", and a custom ACP agent, as the owner decided
- * on 2026-12-07: a screen that sets up agents offers every ACP agent and a custom command, never a fixed short list. The
- * guided first run shows it under the agents found on the machine.
- */
-export function AgentRegistry({ s }: { s: State }) {
-  if (live.on || s.server.repositoryMode) return null;
-  const list = addable(s);
-  const busy = !!s.ui.installing;
-  return <>
-    {list.length > 0 && <>
-      <p class="gs-sect">{t('harness_catalog.registry.more')}</p>
-      <ul class="auth-options auth-harnesses" aria-label={t('harness_catalog.registry.more')}>
-        {list.map(([id, x]) => <li key={id} class="auth-option">
-          <div class="auth-h">
-            <span class="grow"><b>{x.name}</b><small>{t(x.from === 'npm' ? 'harness_catalog.registry.npm' : 'harness_catalog.registry.download', { version: x.version, licence: x.licence })}</small></span>
-            <button type="button" class="btn sm" disabled={busy} aria-label={t('harness_catalog.registry.add_name', { name: x.name })}
-              onClick={() => act.openDialog({ type: 'install-harness', id })}><Icon name="plus" size={14} /><span>{t('harness_catalog.registry.add')}</span></button>
-          </div>
-        </li>)}
-      </ul>
-    </>}
-    <p class="gs-sect">{t('harness_catalog.registry.your_own')}</p>
-    <ul class="auth-options auth-harnesses" aria-label={t('harness_catalog.registry.your_own')}>
-      <li class="auth-option">
-        <div class="auth-h">
-          <span class="grow"><b>{t('harness_catalog.custom.title')}</b><small>{t('harness_catalog.custom.text')}</small></span>
-          <button type="button" class="btn sm" disabled={busy} onClick={() => act.openDialog({ type: 'custom-acp-agent' })}>
-            <Icon name="plus" size={14} /><span>{t('harness_catalog.custom.add')}</span>
-          </button>
-        </div>
-      </li>
-    </ul>
-    <p class="gs-hint">{t('harness_catalog.registry.source')}</p>
-  </>;
-}
-
 /** Adds a custom ACP agent to the sample machine. It starts as the command with its arguments and needs no sign-in. */
 function CustomAgent({ s }: { s: State }) {
   const m = s.machines.find((y) => y.role === 'master') || machineOf(s, 'studio');

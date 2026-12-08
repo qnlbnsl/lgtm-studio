@@ -28,6 +28,21 @@ const SCANS: Record<string, Record<string, SampleRepository>> = {
     'checkout-api': { name: 'checkout-api', branch: 'main', clean: false, remote: 'github.com/acme/checkout-api' },
     'lgtm-studio': { name: 'lgtm-studio', branch: 'master', clean: true, remote: 'github.com/mayaokafor/lgtm-studio', repositoryId: sampleRepositories.lgtm.id },
   },
+  // A folder of many repositories, so that the first run's filter shows.
+  archive: {
+    'analytics-dashboard': { name: 'analytics-dashboard', branch: 'main', clean: true },
+    'billing-service': { name: 'billing-service', branch: 'main', clean: true },
+    'docs-site': { name: 'docs-site', branch: 'main', clean: true },
+    'email-templates': { name: 'email-templates', branch: 'main', clean: true },
+    'feature-flags': { name: 'feature-flags', branch: 'main', clean: true },
+    'infra-terraform': { name: 'infra-terraform', branch: 'main', clean: true },
+    'legacy-admin': { name: 'legacy-admin', branch: 'main', clean: true },
+    'load-tests': { name: 'load-tests', branch: 'main', clean: true },
+    'marketing-site': { name: 'marketing-site', branch: 'main', clean: true },
+    'search-indexer': { name: 'search-indexer', branch: 'main', clean: true },
+    'support-bot': { name: 'support-bot', branch: 'main', clean: true },
+    'warehouse-etl': { name: 'warehouse-etl', branch: 'main', clean: true },
+  },
   code: {
     'design-system': { name: 'design-system', branch: 'main', clean: true, remote: 'github.com/acme/design-system' },
     'mobile-app': { name: 'mobile-app', branch: 'develop', clean: true },
@@ -36,7 +51,8 @@ const SCANS: Record<string, Record<string, SampleRepository>> = {
 };
 // The child folders of each folder the tree can open, relative to the home folder.
 const CHILDREN: Record<string, [string, boolean][]> = {
-  '': [['.cache', false], ['.config', false], ['Documents', false], ['code', false], ['projects', false]],
+  '': [['.cache', false], ['.config', false], ['Documents', false], ['archive', false], ['code', false], ['projects', false]],
+  archive: [['analytics-dashboard', true], ['billing-service', true], ['docs-site', true], ['email-templates', true], ['feature-flags', true], ['infra-terraform', true], ['legacy-admin', true], ['load-tests', true], ['marketing-site', true], ['search-indexer', true], ['support-bot', true], ['warehouse-etl', true]],
   projects: [['atlas-web', true], ['checkout-api', true], ['lgtm-studio', true], ['notes', false]],
   code: [['clients', false], ['design-system', true], ['mobile-app', true]],
   'code/clients': [['acme-portal', true]],

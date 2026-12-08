@@ -231,6 +231,8 @@ export interface ServerState {
 /** A client that used a token and waits for the owner's approval. */
 export interface JoiningClient {
   id: Id; host: string; address: string; os: string; cores: number; ram: number; tokenId: string;
+  /** True when the server marked it as the machine that runs the server, from the token of its own command. */
+  hostsServer?: boolean;
 }
 export interface Session { status: 'checking' | 'in' | 'out' | 'rejected' | 'expired' | 'unavailable' | string; firstRun: boolean; [more: string]: unknown }
 export interface Connection {
@@ -251,6 +253,8 @@ export interface UiState {
   boardBusy?: Record<string, boolean>; chatBusy?: Record<string, boolean>; setupCreated?: Id;
   /** The welcome of the first run was passed in this tab. */
   welcomePassed?: boolean;
+  /** The path chosen on the welcome in this tab. */
+  welcomePath?: 'personal' | 'server' | 'sample';
   /** Live only: the Git and service actions in flight, by key. */
   gitPending?: Record<string, boolean>;
   /** Focus hides the shell around the board. panelAuto opens the lead panel on a narrow screen. */

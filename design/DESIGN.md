@@ -175,22 +175,38 @@ hides the rail and shows “Step N of 3” with “Skip setup” above the step,
 and the primary action spans the foot. The welcome opens as the step
 before Agents when the tab has not passed it.
 
-The agent step, “Choose your agents”, shows the sign-ins and their status
-on the available machines. On the sample it lists every agent of the
-Agent Client Protocol (ACP) registry, as the owner decided on 2026-12-07:
-the agents found on the machine come first, then “More ACP agents” with
-how each one installs and an “Add” that opens its installation, then
-“Your own agent” with “Custom ACP agent”. A custom agent takes a name, a
-command and arguments, and it is ready without a sign-in. “Skip for now”
+The agent step, “Choose your agents”, is drawn the same way on the sample
+and on a server. A desk shows the path and the step above the title, as
+“Personal · step 1 of 3”. It lists every agent of the Agent Client
+Protocol (ACP) registry, as the owner decided on 2026-12-07. The agents
+found on the machine come first, under a line such as “On this computer ·
+2 ready · 1 needs a sign-in”. Each row has the agent's mark, its name, a
+line such as “Through the claude-agent-acp adapter 0.113.0” or “Version
+0.172.0”, and either “Ready” or “Needs sign-in” with “Sign in”. On a
+server, a harness is ready when a sign-in of the server works on a machine
+or when a machine described it as signed in. “Add more agents” follows as
+a grid of cards with how each one installs and “Add”, then “Custom ACP
+agent”. A custom agent takes a name, a command and arguments, and it is
+ready without a sign-in. A server runs only Claude Code, Codex,
+Antigravity CLI and Cursor today, so its other registry agents and the
+custom agent show “Coming soon” with a disabled “Add”, as the hosted plans
+do on the welcome. On the Personal path, the step approves the computer
+that hosts the server, which the server marks from the token of its own
+command, under the name that the approval card offers; any other machine
+that waits shows its approval card above the agents. “Skip for now”
 advances without a ready sign-in.
 
 The repository step, “Add repositories”, has the tabs Folders, GitHub and
 Git link, which add to one selection; the primary action counts it, as
 “Add 3 repositories”. The step can choose a machine when several are
-online. Folders scans the Studio folder at once and selects its
-repositories. Each row shows the name, the path, the branch and whether
-it is clean, and a repository that Studio has is disabled. “Select all”
-and “Select none” act on one folder. “Add folder” scans another folder,
+online. Folders scans the Studio folder at once. A scanned folder selects
+nothing, as the owner decided on 2026-12-07, so the person chooses each
+repository. Each row shows the name, the path, the branch and whether
+it is clean, and a repository that Studio has is disabled. Each folder
+counts its picks, as “2 of 12 selected”, and “Select all” and “Select
+none” act on one folder. A folder of more than 8 repositories shows a
+filter by name or path above a list that scrolls, and “Select all” then
+takes only the repositories that the filter shows. “Add folder” scans another folder,
 and a folder without repositories gets “No .git folder in it or the 3
 levels below”. GitHub signs in with GitHub’s device flow: the one-time
 code with “Copy code and open GitHub”, then “Signed in as” the login,
