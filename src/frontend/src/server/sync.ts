@@ -43,6 +43,7 @@ const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
 });
 const toJoining = (c: Client): JoiningClient => ({
   id: c.id, host: c.name, address: c.address, os: c.os, cores: c.cores, ram: c.memoryGigabytes, tokenId: c.tokenId,
+  hostsServer: c.hostsServer,
 });
 const waits = (c: Client) => c.state === ClientState.WAITING_FOR_APPROVAL;
 

@@ -557,14 +557,16 @@ export function Machines({ s }: ScreenProps) {
 }
 
 // The first part of the host's name is offered as the machine's name.
-const offeredName = (host: string) => host.split('.')[0]!.replace(/^./, (c) => c.toUpperCase());
+/** The name that an approval offers for a host: its first label, capitalized. */
+export const offeredName = (host: string) => host.split('.')[0]!.replace(/^./, (c) => c.toUpperCase());
 
 // Every machine that waits for approval, whatever made its token: the installer's token is not the dialog's.
-export function WaitingMachines({ s }: ScreenProps) {
+/** The machines that wait for approval, each with its name, its roles, Approve and Remove. */
+export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { joining?: JoiningClient[] }) {
   return <section class="svc-section" aria-labelledby="waiting-machines" style="max-width:none">
     <div class="section-head"><h2 id="waiting-machines">{tx('service.machines.waiting_for_approval')}</h2></div>
     <ul style="display:grid;gap:6px;padding-top:6px">
-      {s.joining.map((j) => <WaitingMachine key={j.id} s={s} j={j} />)}
+      {joining.map((j) => <WaitingMachine key={j.id} s={s} j={j} />)}
     </ul>
   </section>;
 }

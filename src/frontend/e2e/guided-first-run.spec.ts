@@ -8,11 +8,16 @@
 // - Git link: the folder name follows the link until it is edited, a clash blocks the add, and another folder is hinted.
 // - Agents lists the agents found on the machine, then the rest of the ACP registry, then a custom ACP agent.
 // - A clone goes ahead without a signed-in agent, on the sample and on a server, and Done says that its agent starts later.
-import { AgentService } from '@lgtm/api/agents';
-import { ClientService, ClientState } from '@lgtm/api/clients';
+// - On a server, Agents shows what the server reports: each harness with its version or adapter and whether it is ready,
+//   the agents that the server cannot run yet as "Coming soon", and no approval card for the computer that hosts it.
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import { AgentService, HarnessDescriptionFailure } from '@lgtm/api/agents';
+import { ClientService, ClientState, type ApproveClientRequest, type ClientSchema } from '@lgtm/api/clients';
+import { HarnessSettingsService } from '@lgtm/api/harness_settings';
 import { ProjectService, type SetUpRepositoryRequest } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
+import { SignInKind, SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
@@ -72,8 +77,11 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
   } else {
     await expect(page.getByText('Step 1 of 3 · Agents', exact)).toBeVisible();
   }
-  await page.getByRole('button', { name: 'Sign in', ...exact }).first().click();
-  await expect(page.getByText(/Signed in/).first()).toBeVisible({ timeout: 5000 });
+  const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').first();
+  await expect(claude).toContainText('Needs sign-in');
+  await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
+  await expect(claude).toContainText('Ready', { timeout: 5000 });
+  await expect(claude.getByRole('button')).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue', ...exact }).click();
 
   await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
@@ -232,29 +240,38 @@ guidedTest('Skip setup and Open Home leave the sample first run for Home', async
   await expect(page).toHaveURL(/#\/home/);
 });
 
-guidedTest('Agents lists the agents on the machine, then the rest of the ACP registry, then a custom ACP agent', async ({ page, web }) => {
+guidedTest('Agents lists the agents on the machine, then the rest of the ACP registry, then a custom ACP agent', async ({ page, web }, info) => {
   await page.goto(web + '/#/setup');
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
-  await expect(page.getByText('Found on Workstation', exact)).toBeVisible();
-  // The step shows the three lists in this order, and no menu stands in for the registry.
+  if (info.project.name === 'desktop') await expect(page.getByText('Sample · step 1 of 3', exact)).toBeVisible();
+  await expect(page.getByText('On Workstation · 0 ready · 2 need a sign-in', exact)).toBeVisible();
+  // The step shows the agents on the machine, then the agents to add, then a custom ACP agent, and no menu stands in
+  // for the registry.
   const step = page.locator('.gs-step');
-  await expect(step.getByRole('list')).toHaveCount(3);
+  await expect(step.getByRole('list')).toHaveCount(2);
   expect(await step.getByRole('list').evaluateAll((lists) => lists.map((l) => l.getAttribute('aria-label'))))
-    .toEqual(['Detected harnesses', 'More ACP agents', 'Your own agent']);
+    .toEqual(['Detected harnesses', 'Add more agents']);
   await expect(page.getByRole('button', { name: 'Add harness', ...exact })).toHaveCount(0);
 
   const found = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem');
   await expect(found).toHaveCount(2);
   await expect(found.nth(0)).toContainText('Claude Code');
+  await expect(found.nth(0)).toContainText('Version 2.4.1');
+  await expect(found.nth(0)).toContainText('Needs sign-in');
   await expect(found.nth(1)).toContainText('Codex');
-  // Every agent of the registry that is not on the machine is listed, with how it installs and its licence.
-  const registry = page.getByRole('list', { name: 'More ACP agents', ...exact }).getByRole('listitem');
+  // Every agent of the registry that is not on the machine is listed, with how it installs and its licence, and the
+  // sample can add each of them.
+  const registry = page.getByRole('list', { name: 'Add more agents', ...exact }).getByRole('listitem');
   // The names are those of SUPPORTED in src/screens/harness-catalog.tsx, which "Add harness" offers too.
   await expect(registry.locator('b')).toHaveText(['Antigravity CLI', 'Cursor', 'OpenCode', 'GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']);
-  await expect(registry.filter({ hasText: 'OpenCode' })).toContainText(/^OpenCodeDownload · [\d.]+ · MIT/);
-  await expect(registry.filter({ hasText: 'GitHub Copilot' })).toContainText(/npm package · [\d.]+ · Proprietary/);
+  await expect(registry.filter({ hasText: 'OpenCode' })).toContainText(/^OpenCodeDownload · [\d.]+Add$/);
+  await expect(registry.filter({ hasText: 'OpenCode' }).getByTitle(/^Download · [\d.]+ · MIT$/)).toBeVisible();
+  await expect(registry.filter({ hasText: 'GitHub Copilot' }).getByTitle(/^npm package · [\d.]+ · Proprietary$/)).toBeVisible();
   await expect(page.getByText('The list comes from the public registry of the Agent Client Protocol (ACP).', exact)).toBeVisible();
+  await expect(registry.getByRole('button', { name: /^Add / })).toHaveCount(8);
+  for (const button of await registry.getByRole('button').all()) await expect(button).toBeEnabled();
+  await expect(page.getByText('Coming soon', exact)).toHaveCount(0);
 
   // Adding a registry agent installs it, and it moves to the agents on the machine.
   await page.getByRole('button', { name: 'Add OpenCode', ...exact }).click();
@@ -266,7 +283,7 @@ guidedTest('Agents lists the agents on the machine, then the rest of the ACP reg
   await expect(registry.filter({ hasText: 'OpenCode' })).toHaveCount(0);
 
   // A custom ACP agent asks for a name and a command, and needs no sign-in.
-  await page.getByRole('list', { name: 'Your own agent', ...exact }).getByRole('button', { name: 'Add', ...exact }).click();
+  await page.getByRole('button', { name: 'Custom ACP agent', ...exact }).click();
   const custom = page.getByRole('dialog', { name: 'Add a custom ACP agent', ...exact });
   await custom.getByRole('button', { name: 'Add agent', ...exact }).click();
   await expect(custom.getByRole('alert')).toHaveText(['Enter a name.', 'Enter a command.']);
@@ -363,6 +380,137 @@ guidedTest('on a server, a clone without a signed-in agent sends no agent choice
     await expect(infra).toContainText('Cloned');
     await expect(infra).toContainText('No agent yet. Choose one on the repository page to start it.');
     await expect(page.getByRole('heading', { name: 'infra is ready', ...exact })).toBeVisible();
+  } finally {
+    await server.stop();
+  }
+});
+
+guidedTest('on a server, Agents shows the reported agents, approves the hosting computer and marks the rest as coming soon', async ({ page, web }, info) => {
+  const pendingHost = { id: 'host', name: 'buildserver', state: ClientState.WAITING_FOR_APPROVAL, hostsServer: true, tokenId: 'token-host' };
+  const laptop = { id: 'laptop', name: 'laptop', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'token-laptop' };
+  const host: MessageInitShape<typeof ClientSchema> = {
+    id: pendingHost.id, name: 'Buildserver', state: ClientState.ONLINE, hostsServer: true, workspace: '~/projects', os: 'Linux',
+    agentLimit: 4, harnessesScanned: true, harnesses: [
+      { harness: 'claude', version: '2.1.331', path: '/usr/local/bin/claude' },
+      { harness: 'codex', version: '0.172.0', path: '/usr/local/bin/codex' },
+      { harness: 'cursor', version: '2026.11.22', path: '/usr/local/bin/cursor-agent' },
+    ],
+  };
+  const approvals: ApproveClientRequest[] = [];
+  const clients = controlledAgentWatch(ClientService.method.watchClients);
+  const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+      services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, SignInService.typeName, HarnessSettingsService.typeName] }));
+    clients.register(router);
+    router.rpc(ClientService.method.approveClient, (body) => {
+      approvals.push(body);
+      const client = body.id === host.id ? { ...host, name: body.name }
+        : { id: body.id, name: body.name, state: ClientState.OFFLINE, agentLimit: 4 };
+      clients.attempts.at(-1)!.send({ change: { case: 'saved', value: client } });
+      return { client };
+    });
+    router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { repositories: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { projects: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { agents: [] } } };
+      await untilAborted(signal);
+    });
+    // Claude Code is signed in through its adapter. Codex has no sign-in of the server, and its description failed, as
+    // on a computer without the isolation that a description needs. Cursor is not described yet, but a sign-in of the
+    // server works for it on the hosting computer.
+    router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { choices: [
+        { id: 'host-claude', clientId: host.id, harness: 'claude', result: { case: 'description', value: { adapterVersion: '0.113.0', signedIn: true } } },
+        { id: 'host-codex', clientId: host.id, harness: 'codex', result: { case: 'failure', value: HarnessDescriptionFailure.OTHER } },
+      ] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { signIns: [
+        { id: 'cursor-work', harness: 'cursor', name: 'Cursor work', enabled: true, kind: SignInKind.KEY,
+          machines: [{ clientId: host.id!, state: SignInMachineState.WORKS }] },
+      ] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(SignInService.method.watchSignInMethods, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { harnesses: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(HarnessSettingsService.method.watchHarnessSettings, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { settings: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false } }] } } };
+      await untilAborted(signal);
+    });
+  } });
+  try {
+    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
+    await page.goto(web + '/#/setup');
+    await expect.poll(() => clients.attempts.length).toBeGreaterThan(0);
+    clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [pendingHost, laptop] } } });
+    await startSetup(page);
+    if (info.project.name === 'desktop') await expect(page.getByText('Personal · step 1 of 3', exact)).toBeVisible();
+    else await expect(page.getByText('Step 1 of 3 · Agents', exact)).toBeVisible();
+
+    // The computer that hosts the server is approved without a card, under the name that the card offers. The laptop,
+    // which joined with a token from the Machines page, still waits for the owner.
+    await expect.poll(() => approvals.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'host', name: 'Buildserver' }]);
+    const waiting = page.getByRole('region', { name: 'Waiting for approval', ...exact });
+    await expect(waiting.getByRole('listitem')).toHaveCount(1);
+    await expect(waiting).toContainText('laptop');
+    await expect(waiting).not.toContainText('buildserver');
+    await expect(page.getByRole('button', { name: 'Approve as Buildserver', ...exact })).toHaveCount(0);
+    // The laptop is approved through its card, as on the Machines page.
+    await waiting.getByRole('button', { name: 'Approve as Laptop', ...exact }).click();
+    await expect.poll(() => approvals.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'host', name: 'Buildserver' }, { id: 'laptop', name: 'Laptop' }]);
+    await expect(waiting).toHaveCount(0);
+
+    await expect(page.getByText('On this computer · 2 ready · 1 needs a sign-in', exact)).toBeVisible();
+    const found = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem');
+    await expect(found.locator('b')).toHaveText(['Claude Code', 'Codex', 'Cursor']);
+    const claude = found.filter({ hasText: 'Claude Code' });
+    await expect(claude).toContainText('Through the claude-agent-acp adapter 0.113.0');
+    await expect(claude).toContainText('Ready');
+    await expect(claude.getByRole('button')).toHaveCount(0);
+    const codex = found.filter({ hasText: 'Codex' });
+    await expect(codex).toContainText('Version 0.172.0');
+    await expect(codex).toContainText('Needs sign-in');
+    const cursor = found.filter({ hasText: 'Cursor' });
+    await expect(cursor).toContainText('Ready');
+    await expect(cursor.getByRole('button')).toHaveCount(0);
+
+    // The server installs Antigravity CLI. The other agents of the registry and a custom ACP agent are coming soon.
+    const more = page.getByRole('list', { name: 'Add more agents', ...exact }).getByRole('listitem');
+    await expect(more.locator('b')).toHaveText(['Antigravity CLI', 'OpenCode', 'GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']);
+    await expect(page.getByRole('button', { name: 'Add Antigravity CLI', ...exact })).toBeEnabled();
+    await expect(more.filter({ hasText: 'Antigravity CLI' })).not.toContainText('Coming soon');
+    for (const name of ['OpenCode', 'GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']) {
+      const card = more.filter({ has: page.getByText(name, exact) });
+      await expect(card.getByRole('button', { name: `Add ${name}, coming soon`, ...exact })).toBeDisabled();
+      await expect(card).toContainText('Coming soon');
+    }
+    await expect(page.getByRole('button', { name: 'Custom ACP agent', ...exact })).toBeDisabled();
+    await expect(page.locator('.gs-agents-foot')).toContainText('Coming soon');
+
+    // Sign in opens the server's sign-in for the harness, as before.
+    await codex.getByRole('button', { name: 'Sign in', ...exact }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add account · Codex', ...exact });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // A ready agent is enough to continue.
+    await expect(page.getByRole('button', { name: 'Skip for now', ...exact })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Continue', ...exact }).click();
+    await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
   } finally {
     await server.stop();
   }

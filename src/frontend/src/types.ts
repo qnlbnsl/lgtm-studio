@@ -231,6 +231,8 @@ export interface ServerState {
 /** A client that used a token and waits for the owner's approval. */
 export interface JoiningClient {
   id: Id; host: string; address: string; os: string; cores: number; ram: number; tokenId: string;
+  /** True when the server marked it as the machine that runs the server, from the token of its own command. */
+  hostsServer?: boolean;
 }
 export interface Session { status: 'checking' | 'in' | 'out' | 'rejected' | 'expired' | 'unavailable' | string; firstRun: boolean; [more: string]: unknown }
 export interface Connection {

@@ -25,7 +25,6 @@ import {
 } from './server/signins';
 import type { Agent, DialogState, Machine, State } from './types';
 import { t } from './texts';
-import { emptyHarnessesText } from './auth-copy';
 
 export { signInsOffered, useSignIns, preferredOn, workingOn, usableOn };
 
@@ -925,32 +924,6 @@ export function RefusedStartNote({ s, signInId, clientId }: { s: State; signInId
 }
 
 // ---- the first run ---------------------------------------------------------------------------------------
-/** The first run's step "Harnesses" on a server that holds the sign-ins: each harness with its sign-in, or "Sign in". */
-export function FirstRunSignIns({ s, waitingMachines, heading = true }: { s: State; waitingMachines?: ComponentChildren; heading?: boolean }) {
-  const [scope] = useState(captureSession);
-  const { rows } = useSignIns(scope);
-  const harnesses = SIGN_IN_HARNESSES.filter((h) => machinesWith(s, h).length > 0);
-  const empty = emptyHarnessesText(harnesses.length, !!waitingMachines);
-  return <>
-    {heading && <h2>{t('auth.first_run.harnesses')}</h2>}
-    {waitingMachines}
-    {(harnesses.length > 0 || empty) && <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>
-      {harnesses.map((h) => {
-        const works = workingAnywhere(s, rows, h);
-        return <li key={h} class={cx('auth-option', works && 'done')}>
-          <div class="auth-h">
-            <span class="grow"><b>{harnessName(h)}</b></span>
-            {works ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{(" " + t('auth.first_run.signed_in'))}</span>
-              : <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'sign-in-add', harness: h })}><Icon name="log-in" size={14} /><span>{t('auth.first_run.sign_in')}</span></button>}
-          </div>
-        </li>;
-      })}
-      {empty && <li class="auth-h muted" data-empty>{empty}</li>}
-    </ul>}
-  </>;
-}
-/** The harnesses of the first run's step on a server that holds the sign-ins. */
-export const SIGN_IN_STEP_HARNESSES = SIGN_IN_HARNESSES;
 /** True when a sign-in of the harness works on some machine. */
 export function workingAnywhere(s: State, rows: readonly SignIn[], harness: string): boolean {
   return rows.some((x) => x.harness === harness && s.machines.some((m) => stateOn(x, m.id) === SignInMachineState.WORKS));
