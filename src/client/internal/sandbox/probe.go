@@ -50,6 +50,9 @@ type ProbeOptions struct {
 	Timeout time.Duration
 	// Pasta is the pasta of the private network on Linux. Empty means SystemPasta (rule 54).
 	Pasta string
+	// PinnedPasta is the installed fallback, checked against PinnedPastaSHA256 before use.
+	PinnedPasta       string
+	PinnedPastaSHA256 [32]byte
 	// LookupName is the name that the probe of the private network looks up inside, when the
 	// machine resolves it outside. Empty means probeLookupName.
 	LookupName string
@@ -101,6 +104,9 @@ func Probe(ctx context.Context, opts ProbeOptions) Result {
 	}
 	result.State = StateWorks
 	result.PrivateNetwork, result.Pasta = probePrivateNetwork(ctx, program, opts)
+	if result.Pasta != "" && result.Pasta == opts.PinnedPasta {
+		result.PastaSHA256 = opts.PinnedPastaSHA256
+	}
 	if len(opts.Codex) > 0 && probeNested(ctx, program, opts, opts.Codex, []string{"sandbox", "--", "true"}) == nil {
 		result.Nested = append(result.Nested, "codex")
 	}

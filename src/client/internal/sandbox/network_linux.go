@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -24,7 +26,7 @@ import (
 // address to the machine's loopback, so outbound connections leave through the machine's network as
 // connections of the owner's user, and the machine's loopback services stay unreachable.
 
-// SystemPasta is the pasta of the system. The client uses no other, and installs none (rule 54).
+// SystemPasta is preferred over the verified pasta in the adapter cache (rule 54).
 const SystemPasta = "/usr/bin/pasta"
 
 // DNSForward is the address that the sandbox's resolver file names. Pasta maps it to the first
@@ -85,6 +87,32 @@ func (p *Plan) UsePrivateNetwork(pasta string) error {
 	if !ok {
 		return errors.New("sandbox: pasta is missing or not trusted: " + pasta)
 	}
+	return p.usePrivateNetwork(program)
+}
+
+// UsePinnedPrivateNetwork joins a cache copy only when its bytes match the pinned digest.
+// The runner also gives this digest to the launch guard. A system copy uses UsePrivateNetwork.
+func (p *Plan) UsePinnedPrivateNetwork(path string, digest [32]byte) error {
+	if p.net != nil {
+		return errors.New("sandbox: the plan already has a private network")
+	}
+	if !filepath.IsAbs(path) || !executableFile(path) || digest == ([32]byte{}) {
+		return errors.New("sandbox: the pinned pasta is missing or not executable")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	hash := sha256.New()
+	_, err = io.Copy(hash, file)
+	closeErr := file.Close()
+	if err != nil || closeErr != nil || [32]byte(hash.Sum(nil)) != digest {
+		return errors.New("sandbox: the pinned pasta checksum does not match")
+	}
+	return p.usePrivateNetwork(path)
+}
+
+func (p *Plan) usePrivateNetwork(program string) error {
 	// The temporary folder is state/sandbox/tmp/<hash>, so the sandbox's folder is two above it.
 	source := filepath.Join(filepath.Dir(filepath.Dir(p.TempFolder)), resolvConfName)
 	if err := writeResolvConf(source, "/etc/resolv.conf"); err != nil {
@@ -257,13 +285,21 @@ func resolvedTarget(path string) string {
 // address, and a name lookup succeeds (rule 56).
 func probePrivateNetwork(ctx context.Context, program string, opts ProbeOptions) (State, string) {
 	pasta, ok := ChoosePasta(opts.Pasta)
-	if !ok {
+	if ok {
+		if err := runNetworkProbe(ctx, program, opts, func(plan *Plan) error { return plan.UsePrivateNetwork(pasta) }); err != nil {
+			return StateRefused, ""
+		}
+		return StateWorks, pasta
+	}
+	if opts.PinnedPasta == "" {
 		return StateMissing, ""
 	}
-	if err := runNetworkProbe(ctx, program, opts, func(plan *Plan) error { return plan.UsePrivateNetwork(pasta) }); err != nil {
+	if err := runNetworkProbe(ctx, program, opts, func(plan *Plan) error {
+		return plan.UsePinnedPrivateNetwork(opts.PinnedPasta, opts.PinnedPastaSHA256)
+	}); err != nil {
 		return StateRefused, ""
 	}
-	return StateWorks, pasta
+	return StateWorks, opts.PinnedPasta
 }
 
 // gatewayAddresses returns the default gateways of the network namespace, from /proc/net/route.

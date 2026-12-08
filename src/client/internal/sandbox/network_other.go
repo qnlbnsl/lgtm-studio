@@ -43,3 +43,8 @@ func probePrivateNetwork(ctx context.Context, program string, opts ProbeOptions)
 	}
 	return StateWorks, ""
 }
+
+// UsePinnedPrivateNetwork has no meaning outside Linux.
+func (p *Plan) UsePinnedPrivateNetwork(string, [32]byte) error {
+	return errors.New("sandbox: a private network through pasta exists only on Linux")
+}

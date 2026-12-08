@@ -213,8 +213,8 @@ These rules follow the owner's decision of 2026-12-02 that each agent gets a pri
 
 52. On Linux, the sandbox has its own network namespace, through bubblewrap's `--unshare-net`. The client then joins `pasta` to that namespace, so that outbound connections leave through the machine's network as connections of the owner's user.
 53. `pasta` forwards no port from the machine into the sandbox, and no port from the sandbox to the machine's loopback. The machine's loopback services and abstract sockets are therefore unreachable, and so are the servers of other agents.
-54. The client uses `/usr/bin/pasta` when it exists and is owned by root in a folder that the harness scan trusts. The client does not install it.
-55. The probe of rule 32 adds two checks when `pasta` exists: a connection to a loopback port that the probe opened outside fails, and a name lookup succeeds.
+54. The client uses `/usr/bin/pasta` when it exists and is owned by root in a folder that the harness scan trusts. On 2026-12-08, the owner decided that a Linux machine without that trusted copy gets a pinned static pasta in the client's adapter cache. The client installs it without root or a system package manager. It verifies the archive and executable checksums before use. The pinned version, publisher and verification evidence are in [the pasta pins](2026-12-08-pasta-pins.md).
+55. The probe of rule 32 adds two checks when the selected system or pinned `pasta` exists: a connection to a loopback port that the probe opened outside fails, and a name lookup succeeds.
 56. The probe reports the private network as "Works", "Missing" or "Refused", by rule 35's meaning of each state.
 57. A machine whose private network is "Missing" runs agents on the shared network of rule 24, and its details show "Private network" with "Missing". Whether such a machine should run no agent instead is a question for the owner.
 58. On macOS, the profile denies outbound connections to the loopback addresses and to local sockets other than the paths of the paths table, and allows other outbound connections. The probe reports the private network as "Works" when its loopback check fails as it should.
