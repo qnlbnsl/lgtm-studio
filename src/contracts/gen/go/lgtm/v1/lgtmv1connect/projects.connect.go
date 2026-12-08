@@ -246,9 +246,11 @@ type ProjectServiceClient interface {
 	UntrackRepository(context.Context, *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error)
 	// SetUpRepository clones a tracked repository on a machine and starts its agent there. It
 	// stores an operation and the command CloneRepository under the machine lock and returns at once.
-	// A repository with a folder on the machine, or with an agent, returns `already_exists`. A
-	// request without a parent folder, for a machine without a repository folder, returns
-	// `failed_precondition`. An invalid name or parent folder returns `invalid_argument`.
+	// A request without a harness clones the repository and starts no agent. A repository with a
+	// folder on the machine, or with an agent, returns `already_exists`. A request without a parent
+	// folder, for a machine without a repository folder, returns `failed_precondition`. An invalid
+	// name or parent folder, or a model, effort or permission level without a harness, returns
+	// `invalid_argument`.
 	SetUpRepository(context.Context, *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error)
 	// ScanFolders looks for Git repositories in the folders that the person names on one machine,
 	// as the owner decided on 2026-12-07. Studio scans no folder that nobody named. The call is
@@ -704,9 +706,11 @@ type ProjectServiceHandler interface {
 	UntrackRepository(context.Context, *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error)
 	// SetUpRepository clones a tracked repository on a machine and starts its agent there. It
 	// stores an operation and the command CloneRepository under the machine lock and returns at once.
-	// A repository with a folder on the machine, or with an agent, returns `already_exists`. A
-	// request without a parent folder, for a machine without a repository folder, returns
-	// `failed_precondition`. An invalid name or parent folder returns `invalid_argument`.
+	// A request without a harness clones the repository and starts no agent. A repository with a
+	// folder on the machine, or with an agent, returns `already_exists`. A request without a parent
+	// folder, for a machine without a repository folder, returns `failed_precondition`. An invalid
+	// name or parent folder, or a model, effort or permission level without a harness, returns
+	// `invalid_argument`.
 	SetUpRepository(context.Context, *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error)
 	// ScanFolders looks for Git repositories in the folders that the person names on one machine,
 	// as the owner decided on 2026-12-07. Studio scans no folder that nobody named. The call is

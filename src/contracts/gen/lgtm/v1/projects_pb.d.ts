@@ -1216,7 +1216,10 @@ export declare type UntrackRepositoryResponse = Message<"lgtm.v1.UntrackReposito
 export declare const UntrackRepositoryResponseSchema: GenMessage<UntrackRepositoryResponse>;
 
 /**
- * SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent.
+ * SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent. The
+ * owner decided on 2026-12-07 that a clone does not need an agent: a request without a harness
+ * clones the repository and starts no agent, and the repository's agent starts later, when the
+ * person chooses one with CreateProject of the kind repository.
  *
  * @generated from message lgtm.v1.SetUpRepositoryRequest
  */
@@ -1236,11 +1239,12 @@ export declare type SetUpRepositoryRequest = Message<"lgtm.v1.SetUpRepositoryReq
   clientId: string;
 
   /**
-   * The harness of the repository's agent, up to 32 bytes.
+   * The harness of the repository's agent, from 1 through 32 bytes. Absent for a clone without an
+   * agent, and then model_id, effort_id and permission_level are absent too.
    *
-   * @generated from field: string harness = 3;
+   * @generated from field: optional string harness = 3;
    */
-  harness: string;
+  harness?: string | undefined;
 
   /**
    * The model of the repository's agent. Absent for the adapter's default.
@@ -2933,9 +2937,11 @@ export declare const ProjectService: GenService<{
   /**
    * SetUpRepository clones a tracked repository on a machine and starts its agent there. It
    * stores an operation and the command CloneRepository under the machine lock and returns at once.
-   * A repository with a folder on the machine, or with an agent, returns `already_exists`. A
-   * request without a parent folder, for a machine without a repository folder, returns
-   * `failed_precondition`. An invalid name or parent folder returns `invalid_argument`.
+   * A request without a harness clones the repository and starts no agent. A repository with a
+   * folder on the machine, or with an agent, returns `already_exists`. A request without a parent
+   * folder, for a machine without a repository folder, returns `failed_precondition`. An invalid
+   * name or parent folder, or a model, effort or permission level without a harness, returns
+   * `invalid_argument`.
    *
    * @generated from rpc lgtm.v1.ProjectService.SetUpRepository
    */

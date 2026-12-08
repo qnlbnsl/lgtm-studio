@@ -19,7 +19,7 @@ import { registerBoard } from './board.ts';
 import { sampleProjects, sampleRepositories as identifierRepositories } from './identifiers.ts';
 import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews, sampleRepositories, sampleWebsiteSettings } from './sample.ts';
 import { interactiveSample, interactiveServices, registerInteractiveSample } from './interactive.ts';
-import { listFolders, registerFolderCalls, registerGitHubSignIn, scanFolders } from './onboarding.ts';
+import { listFolders, registerFolderCalls, registerGitHubSignIn, scanFolders, setUpRepository, trackRepository } from './onboarding.ts';
 
 export interface EngineOptions {
   /** The password SignIn accepts. With none, it accepts any password except "wrong". */
@@ -234,6 +234,8 @@ export function createEngine(options: EngineOptions = {}) {
     if (options.repositoryMode) router.service(ProjectService, {
       scanFolders(req, ctx) { needSession(ctx); return scanFolders(req); },
       listFolders(req, ctx) { needSession(ctx); return listFolders(req); },
+      trackRepository(req, ctx) { needSession(ctx); return trackRepository(req); },
+      setUpRepository(req, ctx) { needSession(ctx); return setUpRepository(req); },
       async *watchRepositories(_req, ctx) {
         needSession(ctx);
         const queue: RepositoryChange[] = [{

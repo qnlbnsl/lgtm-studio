@@ -192,16 +192,19 @@ export async function setMainBranch(scope: SessionScope, repositoryId: string, m
   return reply.repository;
 }
 
-/** What the owner chose for the set-up of a tracked repository. */
+/**
+ * What the owner chose for the set-up of a tracked repository. A set-up without a harness clones the repository and starts
+ * no agent, as the owner decided on 2026-12-07, and the repository's agent starts later from the repository page.
+ */
 export interface RepositorySetUp {
-  repositoryId: string; clientId: string; harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel;
+  repositoryId: string; clientId: string; harness?: string; modelId?: string; effortId?: string; permissionLevel?: PermissionLevel;
   /** The new folder's name, when it is not the repository's own name. */
   name?: string;
   /** The folder that holds the new folder, when it is not the machine's repository folder. */
   parentFolder?: string;
 }
 
-/** Clones a tracked repository on a machine, and the server starts its repository agent there. */
+/** Clones a tracked repository on a machine, and the server starts its repository agent there when the set-up names one. */
 export async function setUpRepository(scope: SessionScope, setUp: RepositorySetUp): Promise<string> {
   const retained = 'set-up:' + JSON.stringify(setUp);
   const reply = await keyedCall(scope, retained, (options) => scope.clients.projects.setUpRepository(setUp, options));

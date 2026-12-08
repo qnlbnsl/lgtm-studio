@@ -36,6 +36,11 @@ This step reuses the current harness step.
 It lists every agent of the Agent Client Protocol (ACP) registry and a custom command, not a fixed short list.
 Sign-in for each agent follows the agent's own sign-in methods.
 "Skip for now" stays.
+The agents found on the machine come first, then the rest of the registry, then a custom ACP agent.
+The registry list is the one that "Add harness" offers, in `src/frontend/src/screens/harness-catalog.tsx`.
+
+A clone does not need a signed-in agent, as the owner decided on 2026-12-07.
+Without one, the clone goes ahead, and the repository's agent starts when the person chooses one on the repository page.
 
 ### Repositories
 
@@ -148,6 +153,7 @@ The names below are the ones in the contract, and the list "Changes from the pro
 - `ProjectService.ListFolders` takes `client_id` and `path`.
   It answers the resolved path, a fixed refusal or the child folders, each with `name` and `is_repository`.
 - `SetUpRepositoryRequest` gains `optional string name` and `optional string parent_folder`.
+- `SetUpRepositoryRequest.harness` became `optional string harness`, as the owner decided on 2026-12-07. A request without a harness clones the repository and starts no agent, and it carries no model, effort or permission level either. The repository's agent starts later with `CreateProject` of the kind repository, when the person chooses an agent.
 
 ### The link, `lgtm.link.v1`
 

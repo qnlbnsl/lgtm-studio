@@ -2608,15 +2608,19 @@ func (*UntrackRepositoryResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{24}
 }
 
-// SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent.
+// SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent. The
+// owner decided on 2026-12-07 that a clone does not need an agent: a request without a harness
+// clones the repository and starts no agent, and the repository's agent starts later, when the
+// person chooses one with CreateProject of the kind repository.
 type SetUpRepositoryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the repository.
 	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
 	// The Client.id of the machine that clones it.
 	ClientId string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	// The harness of the repository's agent, up to 32 bytes.
-	Harness string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
+	// The harness of the repository's agent, from 1 through 32 bytes. Absent for a clone without an
+	// agent, and then model_id, effort_id and permission_level are absent too.
+	Harness *string `protobuf:"bytes,3,opt,name=harness,proto3,oneof" json:"harness,omitempty"`
 	// The model of the repository's agent. Absent for the adapter's default.
 	ModelId *string `protobuf:"bytes,4,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`
 	// The effort of the repository's agent. Absent for the adapter's default.
@@ -2680,8 +2684,8 @@ func (x *SetUpRepositoryRequest) GetClientId() string {
 }
 
 func (x *SetUpRepositoryRequest) GetHarness() string {
-	if x != nil {
-		return x.Harness
+	if x != nil && x.Harness != nil {
+		return *x.Harness
 	}
 	return ""
 }
@@ -4816,16 +4820,18 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"repository\"?\n" +
 	"\x18UntrackRepositoryRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"\x1b\n" +
-	"\x19UntrackRepositoryResponse\"\x8e\x03\n" +
+	"\x19UntrackRepositoryResponse\"\x9f\x03\n" +
 	"\x16SetUpRepositoryRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1b\n" +
-	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x18\n" +
-	"\aharness\x18\x03 \x01(\tR\aharness\x12\x1e\n" +
-	"\bmodel_id\x18\x04 \x01(\tH\x00R\amodelId\x88\x01\x01\x12 \n" +
-	"\teffort_id\x18\x05 \x01(\tH\x01R\beffortId\x88\x01\x01\x12H\n" +
-	"\x10permission_level\x18\x06 \x01(\x0e2\x18.lgtm.v1.PermissionLevelH\x02R\x0fpermissionLevel\x88\x01\x01\x12\x17\n" +
-	"\x04name\x18\a \x01(\tH\x03R\x04name\x88\x01\x01\x12(\n" +
-	"\rparent_folder\x18\b \x01(\tH\x04R\fparentFolder\x88\x01\x01B\v\n" +
+	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x1d\n" +
+	"\aharness\x18\x03 \x01(\tH\x00R\aharness\x88\x01\x01\x12\x1e\n" +
+	"\bmodel_id\x18\x04 \x01(\tH\x01R\amodelId\x88\x01\x01\x12 \n" +
+	"\teffort_id\x18\x05 \x01(\tH\x02R\beffortId\x88\x01\x01\x12H\n" +
+	"\x10permission_level\x18\x06 \x01(\x0e2\x18.lgtm.v1.PermissionLevelH\x03R\x0fpermissionLevel\x88\x01\x01\x12\x17\n" +
+	"\x04name\x18\a \x01(\tH\x04R\x04name\x88\x01\x01\x12(\n" +
+	"\rparent_folder\x18\b \x01(\tH\x05R\fparentFolder\x88\x01\x01B\n" +
+	"\n" +
+	"\b_harnessB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
