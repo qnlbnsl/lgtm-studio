@@ -632,3 +632,25 @@ func TestShippedResolutionUsesProjectedSeed(t *testing.T) {
 		t.Fatal("shipped resolution must use the inventory-projected ladder")
 	}
 }
+
+func TestSettingsProjectionUsesConfiguredRunModes(t *testing.T) {
+	l := shipped(t)
+	req := request(l, Key{ProjectLead, None, ComplexityNone})
+	req.Inventory[0].RunMode = "interactive"
+	req.RunMode = ""
+	req.UseConfiguredRunModes = true
+	seed, _, err := l.Prefill(req)
+	if err != nil || len(seed.Rungs) < 2 || seed.Rungs[0].Harness != "claude" {
+		t.Fatalf("The settings fill omitted a signed-in configured harness: %v", err)
+	}
+	result := resolve(t, l, req)
+	if result.Selection == nil || result.Selection.Placement.RunMode != "interactive" {
+		t.Fatal("The preview changed the selected harness's configured mode")
+	}
+	req.UseConfiguredRunModes = false
+	req.RunMode = "acp"
+	result = resolve(t, l, req)
+	if result.Selection == nil || result.Selection.Rung.Harness != "codex" {
+		t.Fatal("An explicit launch mode was changed as fallback")
+	}
+}

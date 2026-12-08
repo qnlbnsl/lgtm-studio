@@ -15,6 +15,7 @@ import { HARNESS_ORDER, HARNESSES } from '../data';
 import * as act from '../actions';
 import { GITHUB_MARK } from '../brands';
 import { currentChoices, currentMachine, harnessMissing } from '../server/agent-records';
+import { choiceSignedIn, machineOnlySignIn } from '../server/harness-signin';
 import { harnessSettingsOffered } from '../server/harness-settings';
 import { approveClient, captureSession, reason, type SessionScope } from '../server/sync';
 import { canInstall } from '../harnesses';
@@ -152,13 +153,14 @@ function hasHarness(m: Machine, harness: string, choices: readonly HarnessChoice
 
 /**
  * The state of a harness across the machines that have it. A harness is ready when a sign-in of the server works on a
- * machine, or when a machine described it as signed in. Otherwise the server runs a harness with a sign-in that it
- * holds, so a harness without one needs a sign-in, even when its description failed. A missing adapter is shown as itself.
+ * machine, or when its description names a login Studio can use. Claude Code's machine login alone is insufficient.
+ * A harness without a usable sign-in needs one, even when its description failed. A missing adapter is shown as itself.
  */
 function harnessState(harness: string, machines: Machine[], choices: readonly HarnessChoice[], signIns: readonly SignIn[], works: boolean):
   Pick<AgentRowView, 'state' | 'stateText'> & { signIn: boolean } {
   const results = machines.map((m) => choiceOf(choices, m.id, harness)?.result);
-  if (works || results.some((r) => r?.case === 'description' && r.value.signedIn)) return { state: 'ready', signIn: false };
+  if (works || machines.some((m) => choiceSignedIn(choiceOf(choices, m.id, harness)))) return { state: 'ready', signIn: false };
+  if (machines.some((m) => machineOnlySignIn(choiceOf(choices, m.id, harness)))) return { state: 'signin', signIn: true };
   if (results.some((r) => r?.case === 'failure' && r.value === HarnessDescriptionFailure.ADAPTER_MISSING)) {
     return { state: 'error', stateText: t('harnesses.state.adapter_missing'), signIn: false };
   }
@@ -213,6 +215,7 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
       // The step signs the agent in on the machine that it names: this computer on the Personal path.
       onSignIn: signIn ? () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer }) : undefined,
       onAddAccount: signIn ? undefined : () => act.openDialog({ type: 'agent-sign-in', harness, thisComputer, machine: signer, another: true }),
+      body: signIn && on.some((m) => machineOnlySignIn(choiceOf(choices, m.id, harness))) ? <p>{t('signins.machine_only')}</p> : undefined,
     });
   }
   // The registry's other agents and a custom ACP agent need general ACP support on the server, which is not built yet.

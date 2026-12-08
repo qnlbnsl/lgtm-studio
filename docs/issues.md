@@ -2183,6 +2183,112 @@ The browser cases cover the sample server, machine choice, navigation, refusal m
 The Go browser cases in `real-server/folder-picker.spec.ts` passed on 2026-12-08 through the authorized disposable test wrapper.
 They cover navigation, adding a folder, missing paths, files, keyboard focus, and a disconnect at desktop and phone widths.
 Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
+## 2118. I was signed in but it looked like it was not true
+
+Found on 2026-12-08 while starting a repository agent with Claude Code. State: fixed on 2026-12-08.
+The machine reported its own Claude Code login as signed in.
+Studio cannot use that login folder for an agent after issue 2099.
+Settings showed a successful sign-in, and the first run and lead picker treated that report as ready.
+The agent then failed because Studio had no sign-in for it.
+What must hold: a machine login that Studio cannot use remains visible without counting as a usable Studio sign-in.
+The fix distinguishes a machine login from a description that names a Studio sign-in.
+Settings offers terminal sign-in beside the machine.
+Its readiness count also accepts enabled Studio accounts that work on the machine.
+The first run, lead picker, and Git message model picker use the same distinction.
+The repository agent's failure notification now explains the required Studio sign-in.
+It opens the Claude Code section of Harnesses.
+The browser tests for a machine Claude login, enabled Studio sign-ins, the server's Agents step, and machine-only lead choices fail without the fix.
+`TestRepositoryAgentSignInNotificationPointsToStudio` fails without the notification fix.
+Where: `src/frontend/src/server/harness-signin.ts`, `src/frontend/src/harnesses.tsx`, `src/frontend/src/screens/agents-step.tsx`, `src/frontend/src/project-lead.tsx`, and `src/server/internal/notify/notifier.go`.
+
+## 2119. Login from the Terminal is disabled
+
+Found on 2026-12-08 in the Add account dialog for Claude Code. State: fixed on 2026-12-08.
+The Name field opened empty, so the terminal sign-in button and Add account button were disabled.
+The reason for the disabled buttons appeared only after the name contained text.
+The terminal sign-in therefore looked broken.
+What must hold: a new account starts with a sensible unique name, and every disabled sign-in action shows its reason beside the button.
+The fix suggests Personal, then Personal 2, and continues numbering past existing names within the harness.
+It preserves an edited name when the account watch updates.
+The server and sample dialogs show visible reasons and accessible descriptions for blocked actions.
+The reasons cover an empty or duplicate name, a missing token or key, an unavailable machine, loading, and a sign-in already in progress.
+The browser test for a unique new account name fails without the fix.
+The sample dialog test also fails without the default name and disabled-button explanation.
+The real Go server browser checks cover these controls at desktop and phone widths.
+Where: `AddSignIn` in `src/frontend/src/signins.tsx`, `AddSubscription` in `src/frontend/src/screens/service.tsx`, and `suggestSignInName` in `src/frontend/src/server/harness-signin.ts`.
+## 2113. Model defaults have no durable scoped server policy
+
+Found on 2026-12-08 during the second Models implementation stage. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+The pure model resolver has no durable service, project, or repository preferences.
+Settings calls cannot yet enforce scoped authority or retain an unavailable override's history.
+The server must preserve inheritance, verify revisions, and record fallback attention without changing saved ladders.
+The fix adds a server policy service backed by service settings and revisioned local scope records.
+The fix also adds a migration audit and durable resolution and attention history.
+The inventory loader binds every account to its own report.
+A disabled server credential cannot become a machine-local sign-in.
+Older harness settings calls preserve migrated model history and reject competing model edits.
+`TestInitialFillAndScopeIsolation` and `TestRevisionReplayAndAuthority` fail without this service.
+Where: `src/server/internal/modelpolicy/`; `src/server/internal/settings/`; `src/server/internal/app/start.go`.
+
+## 2114. Importing many project model policies prevents the server from starting
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+The legacy import saves every project in one transaction.
+Each project records two feed changes, so 129 projects exceed the transaction limit of 256 changes.
+The transaction rolls back, and every later startup repeats the failure.
+What must hold: the import commits bounded batches and resumes safely after an interruption.
+The fix commits at most 100 project scopes per transaction.
+Each scope checkpoint commits with its policy, edit history, and original audit rows.
+The service scope and completion marker commit after all project batches finish.
+`TestReviewMigrationManyProjects` fails without the fix.
+It imports 257 projects, rolls back an interrupted batch, resumes with a new service, and repeats startup without duplicating history.
+Where: `src/server/internal/modelpolicy/legacy.go`; `src/server/internal/modelpolicy/migrations/0003_migration_scopes.sql`; `src/server/internal/app/start.go`.
+It does not block the move.
+
+## 2115. Migrating an omitted Git-message effort makes the existing writer unavailable
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+The compatibility projection always writes an effort pointer, including for an empty effort string.
+The unchanged first-run website omits the effort when it chooses a Git-message writer.
+After migration, the existing generator rejects that writer because the advertised efforts do not include an empty identifier.
+What must hold: an omitted effort remains absent, and a configured effort keeps its value.
+The fix creates the compatibility effort pointer only for a nonempty identifier.
+The generator's availability check remains unchanged.
+`TestReviewLegacyGitMessageEffortPresence` and `TestGitCompatibilityEffortPresence` fail without the fix.
+`TestReviewMigratedEmptyEffortAvailability` checks the actual migrated setting against the existing generator for absent and configured efforts.
+Where: `gitCompatibility` in `src/server/internal/modelpolicy/store.go`; `src/server/internal/checkouts/legacy_effort_review_test.go`.
+It does not block the move.
+
+## 2116. Completing the unchanged first-run screen rejects its Git-message setting
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+A fresh server records the model-policy migration marker before its first-run screen is used.
+The existing website saves its Git-message choice together with the first-run completion flag.
+The migrated settings writer rejects that choice and rolls back both fields.
+What must hold: the unchanged first-run request saves its choice and completion together.
+The fix accepts that transition when the first run is incomplete and no Git-message writer is configured.
+It routes the choice into Small jobs in the same transaction as the completion flag and policy edit history.
+It preserves other model defaults and the omitted effort.
+Later conflicting writes remain refused.
+`TestReviewFreshFirstRunSettingsWrite` fails without the fix.
+It checks empty defaults, an existing lead default, request replay, policy history, and the later refusal.
+Where: `src/server/internal/settings/store.go`; `src/server/internal/settings/first_run_models.go`; `src/frontend/src/screens/auth.tsx`.
+It does not block the move.
+
+## 2117. An oversized imported ladder makes Models unreadable and prevents Reset
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+Two valid legacy harness rows can combine into more than 32 rungs for one work key.
+The imported ladder then fails scope validation before Models can return its projection.
+The settings editor loads that projection before applying edits, so Reset also fails.
+What must hold: an invalid imported ladder remains visible and editable without executing its valid prefix.
+The fix validates scope boundaries separately from saved ladder shapes during resolution.
+An invalid shape rejects the whole ladder as an unapproved policy and permits fallback.
+The local projection retains every original choice.
+The editor permits unchanged invalid imports while enforcing shape limits on new or changed ladders.
+`TestReviewOversizedLegacyLadderRemainsEditable` and `TestOversizedStoredLadderIsAnInvalidChoice` fail without the fix.
+They preserve a 34-rung import, show its rejection, repair one work key, and clear the remaining imports with Reset.
+Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
 ## Waits for the owner

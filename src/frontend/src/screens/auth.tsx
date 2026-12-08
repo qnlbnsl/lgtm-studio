@@ -30,6 +30,7 @@ import * as alertsLive from '../live/alerts';
 import type { ComponentChildren, TargetedEvent } from 'preact';
 import type { Loose, State } from '../types';
 import { t } from '../texts';
+import { choiceSignedIn } from '../server/harness-signin';
 import {
   DoneList, Guided, RepositoriesStep, Welcome, addLabel, doneTitle, sampleHome, useAdding, useGuidedSteps, usePicker,
   type AddRow, type GuidedStep, type Picker,
@@ -345,7 +346,7 @@ export const serverFirstRunOpens = (s: State): boolean => s.server.repositoryMod
 function gitModels(scope: SessionScope | null): { harness: string; models: { id: string; label: string }[] }[] {
   const byHarness = new Map<string, Map<string, string>>();
   for (const choice of (scope && currentChoices(scope)) || []) {
-    if (choice.result.case !== 'description' || !choice.result.value.signedIn) continue;
+    if (choice.result.case !== 'description' || !choiceSignedIn(choice)) continue;
     const models = byHarness.get(choice.harness) ?? new Map<string, string>();
     for (const m of choice.result.value.models) models.set(m.id, m.label || m.id);
     byHarness.set(choice.harness, models);
@@ -360,7 +361,7 @@ function ServerFirstRun({ s }: ScreenProps) {
   const { step, reach, to } = useGuidedSteps(firstStep);
   const [tried, setTried] = useState(false);
   const signIns = useSignIns(scope).rows;
-  // A harness is ready when a sign-in of the server works on a machine, or when its description says it is signed in.
+  // A harness is ready when a server sign-in works, or its description names a login Studio can use.
   const connected = serverAgents(s, scope, signIns).ready;
   const isCurrent = () => !!scope?.isCurrent();
   const move = (next: GuidedStep) => { setTried(false); to(next); };

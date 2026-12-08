@@ -165,7 +165,8 @@ harnessTest('the harnesses appear in order on the page, in New project, on a mac
   }, desk.id);
   const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
   await dialog.getByRole('button', { name: /\(Harness\)$/ }).click();
-  await expect(page.getByRole('menuitemradio')).toHaveText(names);
+  // Claude Code's machine login is visible on Settings, but cannot launch a lead.
+  await expect(page.getByRole('menuitemradio')).toHaveText(names.slice(1));
   await page.getByRole('menuitemradio', { name: 'Antigravity CLI', ...exact }).click();
   await dialog.getByRole('button', { name: /\(Model\)$/ }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen', ...exact })).toBeVisible();

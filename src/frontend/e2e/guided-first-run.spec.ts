@@ -571,14 +571,14 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect.poll(() => approvals.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'host', name: 'Buildserver' }, { id: 'laptop', name: 'Laptop' }]);
     await expect(waiting).toHaveCount(0);
 
-    await expect(page.getByText('On this computer · 2 ready · 1 needs a sign-in', exact)).toBeVisible();
+    await expect(page.getByText('On this computer · 1 ready · 2 need a sign-in', exact)).toBeVisible();
     const found = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem');
     await expect(found.locator('b')).toHaveText(['Claude Code', 'Codex', 'Cursor']);
     const claude = found.filter({ hasText: 'Claude Code' });
     await expect(claude).toContainText('Through the claude-agent-acp adapter 0.113.0');
-    await expect(claude).toContainText('Ready');
-    // A ready agent offers a second account, such as another subscription, and no sign-in.
-    await expect(claude.getByRole('button')).toHaveText(['Add account']);
+    await expect(claude).toContainText('Needs sign-in');
+    await expect(claude).toContainText('Signed in on this machine. Studio needs its own sign-in to run agents.');
+    await expect(claude.getByRole('button')).toHaveText(['Sign in']);
     const codex = found.filter({ hasText: 'Codex' });
     await expect(codex).toContainText('Version 0.172.0');
     await expect(codex).toContainText('Needs sign-in');
@@ -632,9 +632,9 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await page.keyboard.press('Escape');
     await expect(addAccount).toBeHidden();
 
-    // Another account signs in anew: the sign-in on the computer is the first account's.
-    await claude.getByRole('button', { name: 'Add another Claude Code account', ...exact }).click();
-    const second = page.getByRole('dialog', { name: 'Add another Claude Code account', ...exact });
+    // The machine's own Claude login still needs a Studio sign-in.
+    await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
+    const second = page.getByRole('dialog', { name: 'Sign in to Claude Code', ...exact });
     await expect(second).toBeVisible();
     await expect(second.getByRole('list', { name: 'Ways to sign in', ...exact }).getByRole('listitem').locator('b')).toHaveText(['Log in from the terminal']);
     await page.keyboard.press('Escape');

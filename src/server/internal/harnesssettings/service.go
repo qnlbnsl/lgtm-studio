@@ -18,13 +18,18 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
+type ModelPolicy interface {
+	SaveModelRow(context.Context, *connect.Request[webv1.SaveModelRowRequest]) (*connect.Response[webv1.SaveModelRowResponse], error)
+	WatchModels(context.Context, *connect.Request[webv1.WatchModelsRequest], *connect.ServerStream[webv1.WatchModelsResponse]) error
+}
 type Options struct {
-	Store    *store.Store
-	Sessions *auth.Sessions
-	Follower *store.Follower
-	Shutdown context.Context
-	Install  func(context.Context, *store.Tx, string, string) (string, error)
-	Machines interface {
+	ModelPolicy ModelPolicy
+	Store       *store.Store
+	Sessions    *auth.Sessions
+	Follower    *store.Follower
+	Shutdown    context.Context
+	Install     func(context.Context, *store.Tx, string, string) (string, error)
+	Machines    interface {
 		Call(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	}
 	ImportDocuments ImportDocuments
@@ -49,7 +54,7 @@ func changeError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, selection.ErrModelTableChanged):
 		return connect.NewError(connect.CodeAborted, err)
-	case errors.Is(err, selection.ErrModelRow), errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest):
+	case errors.Is(err, selection.ErrModelRow), errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest), errors.Is(err, errMigratedModels):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, store.ErrRequestKeyConflict):
 		return connect.NewError(connect.CodeAlreadyExists, err)
@@ -117,6 +122,9 @@ func projectID(project *string) (string, error) {
 }
 
 func (s *Service) SaveModelRow(ctx context.Context, req *connect.Request[webv1.SaveModelRowRequest]) (*connect.Response[webv1.SaveModelRowResponse], error) {
+	if s.options.ModelPolicy != nil {
+		return s.options.ModelPolicy.SaveModelRow(ctx, req)
+	}
 	project, err := projectID(req.Msg.ProjectId)
 	if err != nil {
 		return nil, err
@@ -141,6 +149,9 @@ type modelDecision interface {
 }
 
 func (s *Service) decide(ctx context.Context, header http.Header, procedure string, req modelDecision, response proto.Message, approve bool) error {
+	if s.options.ModelPolicy != nil {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("Use Models settings to save an explicit choice. Agent proposals cannot become defaults."))
+	}
 	project := req.GetProjectId()
 	if _, err := projectID(&project); err != nil {
 		return err

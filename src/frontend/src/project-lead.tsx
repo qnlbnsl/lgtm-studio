@@ -10,6 +10,7 @@ import { PermissionLevel, type HarnessChoice } from '@lgtm/api/agents';
 import type { ComponentChildren } from 'preact';
 import { interactiveSupportText } from './server/interactive';
 import { currentChoices } from './server/agent-records';
+import { choiceSignedIn } from './server/harness-signin';
 import { LEAD_HARNESSES } from './harnesses';
 import type { SessionScope } from './server/sync';
 import type { Id, State } from './types';
@@ -29,7 +30,7 @@ export interface ProjectLeadPick { lead: LeadRequest | undefined; why: string | 
 export function realLeadChoiceOptions(scope: SessionScope, machineId: string): readonly HarnessChoice[] {
   return currentChoices(scope)?.filter((choice) =>
     choice.clientId === machineId && LEAD_HARNESSES.includes(choice.harness) &&
-    choice.result.case === 'description' && choice.result.value.signedIn,
+    choiceSignedIn(choice),
   ).sort((a, b) => LEAD_HARNESSES.indexOf(a.harness) - LEAD_HARNESSES.indexOf(b.harness)) ?? [];
 }
 
