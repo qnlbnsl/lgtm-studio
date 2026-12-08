@@ -2121,6 +2121,21 @@ Older harness settings calls preserve migrated model history and reject competin
 `TestInitialFillAndScopeIsolation` and `TestRevisionReplayAndAuthority` fail without this service.
 Where: `src/server/internal/modelpolicy/`; `src/server/internal/settings/`; `src/server/internal/app/start.go`.
 
+## 2114. Importing many project model policies prevents the server from starting
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+The legacy import saves every project in one transaction.
+Each project records two feed changes, so 129 projects exceed the transaction limit of 256 changes.
+The transaction rolls back, and every later startup repeats the failure.
+What must hold: the import commits bounded batches and resumes safely after an interruption.
+The fix commits at most 100 project scopes per transaction.
+Each scope checkpoint commits with its policy, edit history, and original audit rows.
+The service scope and completion marker commit after all project batches finish.
+`TestReviewMigrationManyProjects` fails without the fix.
+It imports 257 projects, rolls back an interrupted batch, resumes with a new service, and repeats startup without duplicating history.
+Where: `src/server/internal/modelpolicy/legacy.go`; `src/server/internal/modelpolicy/migrations/0003_migration_scopes.sql`; `src/server/internal/app/start.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

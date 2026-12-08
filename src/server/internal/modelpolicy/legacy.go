@@ -13,9 +13,26 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// MigrateLegacy imports configured choices once. The original bytes, including conflicting
-// lead complexities and inactive proposals, remain in the audit. No inventory guesses a choice.
-func (s *Service) MigrateLegacy(ctx context.Context, tx *store.Tx) error {
+// MigrateLegacy commits bounded batches, resuming completed scopes after a restart.
+func (s *Service) MigrateLegacy(ctx context.Context) error {
+	for {
+		var done bool
+		err := s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if err := s.migrateLegacyBatch(ctx, tx); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_migration WHERE id=1)`).Scan(&done)
+		})
+		if err != nil || done {
+			return err
+		}
+	}
+}
+
+// migrateLegacyBatch imports at most 100 project scopes, or the service scope.
+// Original bytes, including conflicting lead complexities and inactive proposals,
+// remain in the audit. No inventory guesses a choice.
+func (s *Service) migrateLegacyBatch(ctx context.Context, tx *store.Tx) error {
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
@@ -84,7 +101,9 @@ func (s *Service) MigrateLegacy(ctx context.Context, tx *store.Tx) error {
 		return err
 	}
 	if installed {
-		rows, e := tx.Query(ctx, `SELECT scope,rows FROM harness_model_scopes ORDER BY scope`)
+		rows, e := tx.Query(ctx, `SELECT scope,rows FROM harness_model_scopes h
+ WHERE scope<>'' AND NOT EXISTS (SELECT FROM model_policy_migration_scopes m WHERE m.scope=h.scope)
+ ORDER BY scope LIMIT 100`)
 		if e != nil {
 			return e
 		}
@@ -105,6 +124,14 @@ func (s *Service) MigrateLegacy(ctx context.Context, tx *store.Tx) error {
 		rows.Close()
 		if e != nil {
 			return e
+		}
+		projectsPending := len(levels) > 0
+		if !projectsPending {
+			var l legacy
+			if e = tx.QueryRow(ctx, `SELECT scope,rows FROM harness_model_scopes WHERE scope=''`).Scan(&l.id, &l.data); e != nil {
+				return e
+			}
+			levels = append(levels, l)
 		}
 		for _, l := range levels {
 			target := local
@@ -139,6 +166,14 @@ func (s *Service) MigrateLegacy(ctx context.Context, tx *store.Tx) error {
 					return e
 				}
 			}
+			if l.id != "" {
+				if _, e = tx.Exec(ctx, `INSERT INTO model_policy_migration_scopes(scope) VALUES($1)`, l.id); e != nil {
+					return e
+				}
+			}
+		}
+		if projectsPending {
+			return nil
 		}
 	}
 	if err = tx.QueryRow(ctx, `SELECT to_regclass('harness_settings') IS NOT NULL`).Scan(&installed); err != nil {

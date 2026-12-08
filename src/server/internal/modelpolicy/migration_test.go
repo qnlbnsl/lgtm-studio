@@ -32,7 +32,7 @@ func TestLegacyMigrationPreservesOrderAuditAndSettings(t *testing.T) {
 		t.Fatal(e)
 	}
 	for i := 0; i < 2; i++ {
-		if e := db.Write(t.Context(), s.MigrateLegacy); e != nil {
+		if e := s.MigrateLegacy(t.Context()); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -79,7 +79,7 @@ func TestMigratedHarnessDefaultsCannotCompeteWithModels(t *testing.T) {
 	if _, e := hs.SetHarnessSettings(t.Context(), request("original", "gpt-6.1-sol")); e != nil {
 		t.Fatal(e)
 	}
-	if e := db.Write(t.Context(), s.MigrateLegacy); e != nil {
+	if e := s.MigrateLegacy(t.Context()); e != nil {
 		t.Fatal(e)
 	}
 	if _, e := hs.SetHarnessSettings(t.Context(), request("competing", "unrelated-model")); connect.CodeOf(e) != connect.CodeInvalidArgument {
@@ -116,7 +116,7 @@ func TestApprovedProjectMigrationStaysLocalAndRunsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err = db.Write(t.Context(), s.MigrateLegacy); err != nil {
+		if err = s.MigrateLegacy(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		local := view(t, s, projectScope()).Local

@@ -289,7 +289,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
 	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations())
 	if err == nil {
-		err = s.Write(migration, modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy)
+		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
 	}
 	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
