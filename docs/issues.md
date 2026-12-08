@@ -2031,7 +2031,7 @@ The old shared home stays on disk and is never imported or mounted by new launch
 The tests also cover separate harness conversations, shared credential renewal, client restart, temporary home cleanup and rejected directory links.
 Where: `HomeFolder` in `src/client/internal/sandbox/sandbox.go`; `NewPlan` in `src/client/internal/sandbox/plan.go`; `SeatbeltCommand` in `src/client/internal/sandbox/seatbelt_darwin.go`; `startLaunch` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`.
 
-## 2105. The Models design does not enumerate every provisional contract and migration cell
+## 2107. The Models design does not enumerate every provisional contract and migration cell
 
 Found on 2026-12-08 during Models stage 1. State: open, with a conservative release annotation.
 The initial-choice tables name the builder models and efforts.
