@@ -47,7 +47,8 @@ const (
 	// The attached folder holds another repository than the saved one. Only the log of a branch
 	// reports it (issue 2033).
 	FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY FolderRefusal = 7
-	// Nothing exists at the path.
+	// Nothing exists at the path. Send this only when Welcome.missing_folder_refusal is true.
+	// Otherwise send FOLDER_REFUSAL_NOT_A_FOLDER, including during replay to an older server.
 	FolderRefusal_FOLDER_REFUSAL_NOT_FOUND FolderRefusal = 8
 )
 

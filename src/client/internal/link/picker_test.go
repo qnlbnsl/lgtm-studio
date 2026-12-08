@@ -1,13 +1,72 @@
 package link
 
 import (
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 func TestPickerMissingPathSurvivesReplay(t *testing.T) {
 	seen := &linkv1.FolderSeen{OperationId: sprint5ID(1), CommandId: sprint5ID(2), Result: &linkv1.FolderSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND}}
 	if !validFolderReport(seen) {
 		t.Fatal("A missing path must remain a valid refusal during replay.")
+	}
+}
+
+// Negotiate again on every stream, including when a retained report crosses a server upgrade or rollback.
+func TestPickerMissingPathNegotiatesOnReplay(t *testing.T) {
+	for _, firstSupport := range []bool{false, true} {
+		t.Run(map[bool]string{false: "old then new", true: "new then old"}[firstSupport], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newRunPeerFixture(t, protocols[0])
+				missing := linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND
+				seen := &linkv1.Event{HappenedAt: runWelcome(waitingApproval, 1, 0).ServerTime, Report: &linkv1.Event_FolderSeen{
+					FolderSeen: &linkv1.FolderSeen{OperationId: sprint5ID(1), CommandId: sprint5ID(2), Result: &linkv1.FolderSeen_Refusal{Refusal: missing}},
+				}}
+				scan := folderScannedPages(sprint5ID(1), sprint5ID(2), folders.ScanResult{}, missing)[0]
+				list := childrenListedPages(sprint5ID(1), sprint5ID(2), folders.ListResult{}, missing)[0]
+				f.seed(t, filterFixturePayload(t, seen), filterFixturePayload(t, scan), filterFixturePayload(t, list))
+				cancel, done := f.start(t)
+				defer cancel()
+				for stream, supported := range []bool{firstSupport, !firstSupport, firstSupport} {
+					delay := time.Duration(0)
+					if stream > 0 {
+						delay = 15 * time.Second
+					}
+					leg := f.next(t, delay)
+					requireRevisionTwoAnnouncement(t, f, leg, 4)
+					welcome := runWelcome(waitingApproval, 1, 0)
+					welcome.MissingFolderRefusal = supported
+					leg.send(t, welcomeFrame(welcome))
+					want := missing
+					if !supported {
+						want = linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER
+					}
+					for number := uint64(1); number <= 3; number++ {
+						event := eventOnLeg(t, leg)
+						got := event.GetFolderSeen().GetRefusal()
+						if number == 2 {
+							got = event.GetFolderScanned().GetRefusal()
+						}
+						if number == 3 {
+							got = event.GetChildrenListed().GetRefusal()
+						}
+						if event.GetNumber() != number || got != want {
+							t.Fatalf("stream %d, event %d: refusal = %v, want %v", stream, event.GetNumber(), got, want)
+						}
+					}
+					if stream < 2 {
+						leg.refuse <- peerError(connect.CodeUnavailable, "", "")
+					}
+				}
+				cancel()
+				f.stop(t, done, nil)
+			})
+		})
 	}
 }

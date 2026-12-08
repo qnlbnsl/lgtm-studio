@@ -258,7 +258,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	welcome := &linkv1.Welcome{
 		State: machines.Standing(admitted.Standing), LastEventNumber: admitted.Mark,
 		ServerTime: timestamppb.New(admitted.ServerTime), ConnectionToken: admitted.ConnectionToken,
-		LinkRevision: LinkRevision,
+		LinkRevision: LinkRevision, MissingFolderRefusal: true,
 	}
 	err = transport.SendLinkWelcome(ctx, func() error { return link.hub.beginWelcome(h.handle, admitted.ConnectionToken) }, func() error {
 		return h.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: welcome}})

@@ -2167,7 +2167,13 @@ The fix reuses one picker in the Folders tab, the clone destination, and the add
 It lists only the opened folder through `ProjectService.ListFolders`, which already marks repositories and bounds the result at 1,000 children.
 Adding a scan root still requires the person to select its repositories.
 The picker fills the phone screen and keeps the shared dialog's keyboard focus behavior.
-The contract gains compatible missing-path values in `FolderRefusal` and `FolderScanRefusal`, because neither enum previously distinguished a missing path.
+The contract gains missing-path values in `FolderRefusal` and `FolderScanRefusal`, because neither enum previously distinguished a missing path.
+The review on 2026-12-08 found that an older server discarded the new refusal value.
+The server now advertises support through `Welcome.missing_folder_refusal`.
+A client talking to an older server sends the former not-a-folder refusal instead.
+The client chooses the wire value on every stream without changing retained reports.
+`TestPickerMissingPathNegotiatesOnReplay` fails without that correction.
+It covers inspection, scanning, and listing across server upgrades and rollbacks.
 `TestPickerDistinguishesMissingPathFromFile` and `folder-picker.spec.ts` fail without the fix.
 The browser cases cover the sample server, machine choice, navigation, refusal messages, a cut list, and a disconnect at desktop and phone widths.
 The Go browser cases are prepared in `real-server/folder-picker.spec.ts`.
