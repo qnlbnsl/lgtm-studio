@@ -1974,6 +1974,7 @@ What must hold: both clone tabs state the destination folder and machine before 
 The fix puts one quiet sentence above the GitHub repository list and the Git link form, with the folder in monospace.
 The Git link sentence follows the chosen destination folder.
 The GitHub sign-in and Git link cases in `guided-first-run.spec.ts` fail without the fix.
+On 2026-12-08, both clone tabs and the default folder selection use the saved service workspace before the machine workspace, covered by the server clone cases in `guided-first-run.spec.ts` with different saved and advertised folders.
 Where: `GitHubTab` and `LinkTab` in `src/frontend/src/screens/setup.tsx`; `src/frontend/src/texts/en.json`; `src/frontend/e2e/guided-first-run.spec.ts`.
 It does not block the move.
 
