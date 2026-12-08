@@ -114,13 +114,14 @@ function createWindow() {
     event.preventDefault();
     openOutside(url);
   });
-  let first = true;
+  // Every load checks the session, because a restart of the server ends it. A load that signs in reloads once, so
+  // the website starts with its session; a second sign-in in a row is not attempted, so a refused password cannot loop.
+  let justSignedIn = false;
   contents.on('did-finish-load', async () => {
-    if (!first) return;
-    first = false;
+    if (justSignedIn) { justSignedIn = false; return; }
     const outcome = await signIn(contents);
-    console.log(`LGTM Studio desktop: ${outcome}.`);
-    if (outcome === 'signed in') contents.reload();
+    if (outcome !== 'already signed in') console.log(`LGTM Studio desktop: ${outcome}.`);
+    if (outcome === 'signed in') { justSignedIn = true; contents.reload(); }
   });
   contents.on('did-fail-load', (_event, code, description, address) => {
     console.log(`LGTM Studio desktop: ${address} did not load (${code} ${description}).`);
