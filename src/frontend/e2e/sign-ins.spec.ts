@@ -187,6 +187,27 @@ async function recorded<T>(list: readonly T[], index: number, label: string): Pr
 const claudeCard = (page: Page) => page.getByRole('region', { name: 'Claude Code', ...exact });
 const row = (page: Page, name: string) => claudeCard(page).getByRole('group', { name, ...exact });
 
+for (const first of [true, false]) {
+  signInTest(`Claude Code ${first ? 'first' : 'additional'} account offers terminal sign-in without a login folder`, async ({ page, rig }) => {
+    await enter(page, rig, '/harnesses', [], first ? [] : [max]);
+    await claudeCard(page).getByRole('button', { name: 'Add account', ...exact }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add account · Claude Code', ...exact });
+    await expect(dialog.locator('.signin-folders')).toHaveCount(0);
+    await expect(dialog.getByRole('radio', { name: 'Use my existing sign-in', ...exact })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Use my existing sign-in', ...exact })).toHaveCount(0);
+    await expect(dialog.getByText('Advanced login folder', exact)).toHaveCount(0);
+    await expect(dialog.getByText('Use “Log in from the terminal” for Claude Code. Existing login folders cannot be used safely.', exact)).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Name', ...exact }).fill('Terminal account');
+    await dialog.getByRole('combobox', { name: 'Machine', ...exact }).selectOption(laptop.id);
+    await dialog.getByRole('button', { name: 'Log in from the terminal', ...exact }).click();
+    const start = await recorded(rig.calls.start, 0, 'Claude Code terminal sign-in');
+    expect(start.body).toMatchObject({ clientId: laptop.id, method: SignInMethod.TERMINAL });
+    expect(start.body.loginFolder).toBeUndefined();
+    expect(rig.calls.add).toHaveLength(1);
+    expect(rig.calls.add[0]!.body.secret.case).toBeUndefined();
+  });
+}
+
 signInTest('a late sign-in rename leaves the newer dialog open', async ({ page, rig }) => {
   await enter(page, rig, '/harnesses');
   let releaseReply!: () => void;
@@ -233,7 +254,7 @@ signInTest('the Harnesses page lists each sign-in with its machines, and a paste
   await claudeCard(page).getByRole('button', { name: 'Add account', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Add account · Claude Code', ...exact });
   await dialog.getByRole('textbox', { name: 'Name', ...exact }).fill('Home');
-  await dialog.getByRole('radio', { name: 'A separate sign-in', ...exact }).check();
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
   const token = 'sk-ant-oat01-fixture-token';
   await dialog.getByLabel('Token', exact).fill('has a space');
   await expect(dialog.getByText('A token is printable characters without spaces, at most 4,096 bytes.', exact)).toBeVisible();
@@ -298,6 +319,7 @@ signInTest('Claude Code has two sign-in steps and submits a pasted code once', a
   await enter(page, rig, '/harnesses');
   await row(page, 'Team').getByRole('button', { name: 'Sign in', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
+  await expect(dialog.getByRole('button', { name: 'Use my existing sign-in', ...exact })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
   const start = await recorded(rig.calls.start, 0, 'StartMachineSignIn reached the server.');
   expect(start.body).toMatchObject({ signInId: TEAM, clientId: desk.id, method: SignInMethod.TERMINAL });

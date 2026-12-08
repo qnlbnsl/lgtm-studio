@@ -387,6 +387,42 @@ func TestExistingFolderSignIn(t *testing.T) {
 	}
 }
 
+// TestClaudeFolderSessionCannotLaunch records issue 2099: a successful folder import stores a
+// session document, but a Claude Code launch cannot use it. Keep it rejected until renewal can
+// preserve the owner's sign-in in the original folder.
+func TestClaudeFolderSessionCannotLaunch(t *testing.T) {
+	const document = `{"claudeAiOauth":{"accessToken":"planted-access","refreshToken":"planted-refresh","expiresAt":1}}`
+	store := &signInStoreDouble{stored: true}
+	r, _, state := newSignInAttemptRunner(t, "", "/usr/bin:/bin", store)
+	folder := filepath.Join(state, ".claude")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(folder, claudeCredentialsName)
+	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	request := &linkv1.BeginSignIn{AttemptId: signInAttemptID, SignInId: signInTestID,
+		Harness: claudeHarness, Method: linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER}
+	if got := r.folderSignIn(t.Context(), request); got != linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN {
+		t.Fatalf("the folder import ended %v", got)
+	}
+	_, puts, _ := store.state()
+	if len(puts) != 1 || string(puts[0].GetSessionDocument()) != document || puts[0].GetClaudeToken() != "" {
+		t.Fatalf("the folder import did not store only the session document: %v", puts)
+	}
+	fetcher := &signInFetcherDouble{reply: func(string) (*linkv1.GetSignInResponse, error) {
+		return &linkv1.GetSignInResponse{Revision: 1,
+			Material: &linkv1.GetSignInResponse_SessionDocument{SessionDocument: puts[0].GetSessionDocument()}}, nil
+	}}
+	if signIn, err := fetchHarnessSignIn(t.Context(), fetcher, state, claudeHarness, signInTestID); err != acpSignedOut || signIn != nil {
+		t.Fatalf("the copied Claude Code session must stay rejected: %v, %v", signIn, err)
+	}
+	if held, err := os.ReadFile(path); err != nil || string(held) != document {
+		t.Fatalf("the owner's credentials changed: %v", err)
+	}
+}
+
 // TestSignInAttemptAdmission checks the attempts that the runner refuses or takes again, and the
 // order of the owner's keys.
 func TestSignInAttemptAdmission(t *testing.T) {

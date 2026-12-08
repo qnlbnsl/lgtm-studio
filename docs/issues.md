@@ -1926,7 +1926,7 @@ It does not block the move.
 
 ## 2099. A Claude Code sign-in taken from a login folder never reaches an agent
 
-Found on 2026-12-08 in a first run against a real server. State: open.
+Found on 2026-12-08 in a first run against a real server. State: fixed on 2026-12-08 on branch `wt/fix-2099`.
 "Use my existing sign-in" for Claude Code reads `.credentials.json` of the login folder, and the server stores it as the machine's session by rule 66 of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
 The attempt ends as signed in.
 The client's `fetchHarnessSignIn` gives Claude Code only a token from `claude setup-token` or a key, so the session is never given to Claude Code.
@@ -1934,8 +1934,20 @@ Every description of Claude Code with that sign-in therefore fails as signed out
 Claude Code replaces its refresh token when it renews a session.
 A copy that renews on its own could therefore sign out the owner's own Claude Code on the same computer.
 What must hold: the client gives an agent the session of a Claude Code login folder and keeps the owner's own sign-in working, or "Use my existing sign-in" is not offered for Claude Code.
-The first run's sign-in screen no longer offers it for Claude Code.
-The "Add account" dialog of the Sign-ins page still offers it.
+The fix removes the existing and advanced login folders for Claude Code from the Sign-ins page's "Add account" dialog and the sample dialog.
+The dialog directs the owner to "Log in from the terminal".
+Pasting a token from `claude setup-token` remains available.
+The dialog for signing an account in again no longer offers the existing folder either.
+The first run's sign-in screen already withheld that option.
+Codex and Antigravity keep their existing sign-in methods.
+On 2026-12-08, the fix chose to withhold folder imports because the client has no safe path for returning renewed Claude Code credentials to the original login folder.
+Giving an agent a copied session could invalidate the owner's refresh token.
+`TestClaudeFolderSessionCannotLaunch` reproduces the successful folder import followed by a signed-out fetch of the same document.
+The first and additional Claude Code account tests in `src/frontend/e2e/sign-ins.spec.ts` fail without the fix.
+They check that no login folder is offered and that the terminal method starts on the chosen machine.
+`src/frontend/e2e/claude-sign-in-sample.spec.ts` checks the sample dialog.
+The browser tests also cover a pasted token, signing an account in again, the first run, and the unchanged folder imports of Codex and Antigravity.
+On 2026-12-08, server admission also refuses Claude Code folder imports with a failed-precondition explanation, covered by `TestClaudeExistingFolderAttemptIsRefused`, while the Codex session-storage and Antigravity admission tests preserve their imports.
 Where: `fetchHarnessSignIn` in `src/client/internal/runner/harness_home.go`; `folderSignIn` in `src/client/internal/runner/signin_terminal.go`; `AddSignIn` and `AgentSignIn` in `src/frontend/src/signins.tsx`.
 It does not block the move.
 
@@ -1987,6 +1999,72 @@ That regression check has not been added in this investigation.
 The coordinator worked around the failure with a fresh token for the reachable backend address.
 Where: `behind` in `src/frontend/vite.config.ts`; `CreateClientToken` in `src/server/internal/machines/records.go`; `PlainPageOrigin` in `src/server/internal/api/session_check.go`; `joinAddress` in `src/server/internal/machines/tokens.go`.
 It does not block the move.
+
+## 2103. The first run does not say which machine receives a clone
+
+Found on 2026-12-08 in a first-run user test. State: fixed on 2026-12-08.
+The GitHub tab names the destination folder below the repository list, but does not name the machine.
+The Git link tab does not state the destination folder and machine together.
+What must hold: both clone tabs state the destination folder and machine before the person adds a repository.
+The fix puts one quiet sentence above the GitHub repository list and the Git link form, with the folder in monospace.
+The Git link sentence follows the chosen destination folder.
+The GitHub sign-in and Git link cases in `guided-first-run.spec.ts` fail without the fix.
+On 2026-12-08, both clone tabs and the default folder selection use the saved service workspace before the machine workspace, covered by the server clone cases in `guided-first-run.spec.ts` with different saved and advertised folders.
+Where: `GitHubTab` and `LinkTab` in `src/frontend/src/screens/setup.tsx`; `src/frontend/src/texts/en.json`; `src/frontend/e2e/guided-first-run.spec.ts`.
+It does not block the move.
+
+## 2101. Cursor cannot be installed from the website
+
+Found on 2026-12-08 in the first-run user test. State: fixed on 2026-12-08 on branch `wt/fix-cursor-install`.
+The Agents step can already offer Cursor through the list of supported lead harnesses.
+Its install dialog has no Cursor recipe.
+The server's installation check and the `harness_installs` constraint accept only Claude Code, Codex and Antigravity.
+An install request for Cursor therefore fails before the client receives it.
+The client already has a pinned Cursor Agent command-line interface release, `2026.12.02-5c6ebdc`, with archive and runtime member checksums.
+The publisher's Secure Hash Algorithm 256-bit checksums for Linux on x64 and ARM64 and macOS on ARM64 matched the existing pins when checked on 2026-12-08.
+What must hold: an online machine without Cursor offers Add, and the installation uses the verified client pin.
+The fix gives installation its own website list and shows the pinned Cursor recipe.
+The server admits Cursor, and a new migration widens the existing table's constraint.
+`TestServerInstallsAHarnessReportedWithoutAVersion` fails without the server fix.
+The server case of `guided-first-run` fails without the dialog recipe at both screen sizes.
+`TestCursorInstallUsesVerifiedArchive` checks installation into a new cache and refuses changed archive or runtime member checksums.
+`TestCursorInstallMigrationPreservesExistingInstalls` checks the table upgrade and retains an existing installation's output.
+Where: `src/frontend/src/harnesses.tsx`, `src/frontend/e2e/guided-first-run.spec.ts`, `src/server/internal/machines/commands.go`, the link migrations, and `src/client/internal/runner/adapter_cursor.go`.
+It does not block the move.
+
+## 2104. A refused harness installation reports a database outage
+
+Found on 2026-12-08 while checking issue 2101. State: open.
+An installation request for an unsupported harness is refused by `CheckHarnessInstall` with `failed_precondition`.
+The store sanitizes that error inside the transaction.
+The website receives `unavailable` with a message that the server cannot reach its database.
+What must hold: a refused installation reports the actual precondition without implying a database outage.
+Changing the error mapping is outside the bounded fix for Cursor installation.
+An assertion for `failed_precondition` after the unsupported harness request in `TestServerInstallsAHarnessReportedWithoutAVersion` fails with `unavailable`.
+Where: `CheckHarnessInstall` in `src/server/internal/machines/commands.go`, `write` in `src/server/internal/harnesssettings/service.go`, and `sanitizeError` in `src/server/internal/store/pool.go`.
+It does not block the move.
+## 2102. Every sandbox shares the same general home folder
+
+Found on 2026-12-08 in the client's sandbox launch. State: fixed on 2026-12-08 on branch `wt/fix-agent-homes`.
+Every sandbox using one client state folder mounted `sandbox/home` as its general home.
+On Linux, that folder appeared at the owner's home path, including for harnesses that set the `HOME` environment variable elsewhere.
+On macOS, the sandbox set the `HOME` environment variable to that shared folder.
+The sharing included all harnesses, agents, projects, sign-ins and permission levels in that state folder.
+Descriptions, account reads, sign-ins and probes also used that home.
+Two agents could read or overwrite each other's settings, caches and conversation files there.
+The harness folders in `harness-homes/<agent id>` were already separate for each agent.
+Codex and Cursor deliberately share credential session folders between agents using the same sign-in.
+What must hold: Each agent has its own general home across starts and client restarts.
+Its existing harness conversation files and credential links must remain usable.
+The fix selects a persistent sandbox home by a hash of the agent identifier.
+Work without an agent gets a home inside its start's temporary folder.
+The existing start cleanup removes those temporary homes.
+Stopping an agent keeps its persistent home, as the lifecycle already keeps its harness home for resume.
+The old shared home stays on disk and is never imported or mounted by new launches.
+`TestAgentSandboxHomesArePrivateAndSurviveRestart` fails without the fix because another agent can read the first agent's home file.
+`TestSandboxShellsHaveSeparateHomesAndCanResume` reproduces that leak in real sandbox shells.
+The tests also cover separate harness conversations, shared credential renewal, client restart, temporary home cleanup and rejected directory links.
+Where: `HomeFolder` in `src/client/internal/sandbox/sandbox.go`; `NewPlan` in `src/client/internal/sandbox/plan.go`; `SeatbeltCommand` in `src/client/internal/sandbox/seatbelt_darwin.go`; `startLaunch` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`.
 
 ## Waits for the owner
 

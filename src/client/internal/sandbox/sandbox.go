@@ -141,7 +141,7 @@ var ErrNoLimits = errors.New("sandbox: no limits on this machine")
 // The folders of the sandbox inside the client's state folder.
 const (
 	folderName    = "sandbox"
-	homeName      = "home"
+	homesName     = "homes"
 	gitConfigName = "gitconfig"
 	probeName     = "probe"
 	tempName      = "tmp"
@@ -150,9 +150,13 @@ const (
 // Folder returns the folder of the sandbox in the state folder.
 func Folder(state string) string { return filepath.Join(state, folderName) }
 
-// HomeFolder returns the agent home, which stands in for the owner's home folder inside the
-// sandbox and is shared by every agent of the machine.
-func HomeFolder(state string) string { return filepath.Join(state, folderName, homeName) }
+// HomeFolder returns the persistent sandbox home of one agent. Its identity, rather than a
+// start, sign-in, harness or checkout, keeps the home private and stable across client restarts.
+// The old shared sandbox/home is deliberately left untouched and is never imported.
+func HomeFolder(state, agentID string) string {
+	sum := sha256.Sum256([]byte(agentID))
+	return filepath.Join(state, folderName, homesName, hex.EncodeToString(sum[:]))
+}
 
 // GitConfigFile returns the file that the client writes at each start with the owner's Git name and
 // e-mail address. The sandbox shows it as ~/.gitconfig, read-only.
@@ -171,7 +175,7 @@ func TempFolder(state, startID string) string {
 // RemoveTempFolder removes the temporary folder of a start after the guard proved its end (rule 23).
 // A folder that is already gone is not an error.
 func RemoveTempFolder(state, startID string) error {
-	root, err := openTempRoot(state, false)
+	root, err := openSandboxRoot(state, tempName, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -183,7 +187,11 @@ func RemoveTempFolder(state, startID string) error {
 }
 
 func prepareTempFolder(state, path string) error {
-	root, err := openTempRoot(state, true)
+	return preparePrivateFolder(state, tempName, path)
+}
+
+func preparePrivateFolder(state, parent, path string) error {
+	root, err := openSandboxRoot(state, parent, true)
 	if err != nil {
 		return err
 	}
@@ -195,8 +203,8 @@ func prepareTempFolder(state, path string) error {
 	return checkTempDirectory(root, name)
 }
 
-// openTempRoot holds the temporary parent so cleanup cannot follow a path replaced by a link.
-func openTempRoot(state string, create bool) (*os.Root, error) {
+// openSandboxRoot holds a private parent so creation and cleanup cannot follow a redirected path.
+func openSandboxRoot(state, parent string, create bool) (*os.Root, error) {
 	root, err := os.OpenRoot(state)
 	if err != nil {
 		return nil, err
@@ -211,14 +219,14 @@ func openTempRoot(state string, create bool) (*os.Root, error) {
 	}
 	defer box.Close()
 	if create {
-		if err := box.Mkdir(tempName, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		if err := box.Mkdir(parent, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 			return nil, err
 		}
 	}
-	if err := checkTempDirectory(box, tempName); err != nil {
+	if err := checkTempDirectory(box, parent); err != nil {
 		return nil, err
 	}
-	return box.OpenRoot(tempName)
+	return box.OpenRoot(parent)
 }
 
 func checkTempDirectory(root *os.Root, name string) error {

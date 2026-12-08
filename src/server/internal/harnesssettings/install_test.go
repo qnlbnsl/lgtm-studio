@@ -3,7 +3,9 @@ package harnesssettings
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"testing"
+	"testing/fstest"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -14,6 +16,65 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
+
+func TestCursorInstallMigrationPreservesExistingInstalls(t *testing.T) {
+	current := link.Migrations()
+	files := fstest.MapFS{}
+	names, err := fs.ReadDir(current.Files, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if name.Name() >= "0020" {
+			continue
+		}
+		data, err := fs.ReadFile(current.Files, name.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name.Name()] = &fstest.MapFile{Data: data}
+	}
+	db := migrated.NewStore(t, "cursor_install_upgrade", store.Migrations{Part: current.Part, Files: files})
+	insert := func(harness string) error {
+		return db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at)
+VALUES ($1, 'fixture-machine', 'describe_harness', ''::bytea, clock_timestamp(), clock_timestamp() + interval '1 minute')`, harness); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "INSERT INTO harness_installs (id, machine_id, harness, output) VALUES ($1, 'fixture-machine', $1, 'retained output'::bytea)", harness)
+			return err
+		})
+	}
+	if err := insert("codex"); err != nil {
+		t.Fatal(err)
+	}
+	if err := insert("cursor"); err == nil {
+		t.Fatal("The old schema unexpectedly accepted Cursor.")
+	}
+	if err := db.Migrate(t.Context(), current); err != nil {
+		t.Fatal(err)
+	}
+	for _, harness := range []string{"claude", "antigravity", "cursor"} {
+		if err := insert(harness); err != nil {
+			t.Fatalf("The upgraded schema refused %s: %v.", harness, err)
+		}
+	}
+	if err := insert("unknown"); err == nil {
+		t.Fatal("The upgraded schema accepted an unsupported harness.")
+	}
+	if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		var output []byte
+		if err := tx.QueryRow(ctx, "SELECT output FROM harness_installs WHERE id = 'codex'").Scan(&output); err != nil {
+			return err
+		}
+		if string(output) != "retained output" {
+			t.Fatal("The upgrade changed the existing install's output.")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestInstallReceiptOutputAndSettlement(t *testing.T) {
 	db := migrated.NewStore(t, "harness_install_watch", link.Migrations())

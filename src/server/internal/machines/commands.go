@@ -71,7 +71,7 @@ func (s *Service) CheckHarnessInstall(ctx context.Context, tx *store.Tx, id, har
 	precondition := func(message string) error {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New(message))
 	}
-	if harness != "claude" && harness != "codex" && harness != "antigravity" {
+	if harness != "claude" && harness != "codex" && harness != "antigravity" && harness != "cursor" {
 		return precondition("This harness cannot be installed from LGTM Studio.")
 	}
 	machine, err := s.registry.Lock(ctx, tx, id)
