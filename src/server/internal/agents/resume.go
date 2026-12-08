@@ -270,7 +270,7 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	// Descriptions also run inside isolation. A failed probe takes precedence over a missing
 	// signed-in description, so the client can report the isolation failure to the thread.
-	if !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
+	if lead.harness == "claude" && signIn == nil || !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
 		return 0, errResumeSignedOut
 	}
 	if start.ModelId == nil || start.EffortId == nil {

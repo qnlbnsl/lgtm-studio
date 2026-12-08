@@ -194,7 +194,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		// exists, its start gate counts: the client's inventory has arrived and no unknown start waits.
 		agent.ResumeOpensNewSession = opensNewSession
 		agent.CanResume = !agent.HoldsFolder && folderFree && !archived &&
-			(reportedIsolationUnavailable(machine) || choiceSignedIn(choice)) &&
+			(reportedIsolationUnavailable(machine) && (agent.Harness != "claude" || choiceHasStudioSignIn(choice)) || choiceSignedInFor(agent.Harness, choice)) &&
 			(agent.RunMode != modeInteractive || harnesssettings.Support(agent.Harness, machine.Harnesses) == webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE)
 	}
 	agent.State = webv1.AgentState(webv1.AgentState_value["AGENT_STATE_"+strings.ToUpper(state)])
@@ -228,7 +228,15 @@ func choiceSignedIn(result []byte) bool {
 		return false
 	}
 	var choice webv1.HarnessChoice
-	return proto.Unmarshal(result, &choice) == nil && choice.GetDescription().GetSignedIn()
+	return proto.Unmarshal(result, &choice) == nil && usableHarnessLogin(choice.GetHarness(), &choice)
+}
+
+func usableHarnessLogin(harness string, choice *webv1.HarnessChoice) bool {
+	return choice.GetDescription().GetSignedIn() && (harness != "claude" || choice.GetSignInId() != "")
+}
+func choiceSignedInFor(harness string, data []byte) bool {
+	var c webv1.HarnessChoice
+	return proto.Unmarshal(data, &c) == nil && usableHarnessLogin(harness, &c)
 }
 
 // recordResumableLeads saves every final lead of one machine and harness on the agents watch,
@@ -370,4 +378,9 @@ func agentCollectionWatchError(err error, sentSnapshot bool) error {
 	default:
 		return publicerr.OrUnreachable(err)
 	}
+}
+
+func choiceHasStudioSignIn(data []byte) bool {
+	var c webv1.HarnessChoice
+	return proto.Unmarshal(data, &c) == nil && c.GetSignInId() != ""
 }

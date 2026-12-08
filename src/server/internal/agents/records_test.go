@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 var _ projects.AgentLifecycle = (*Service)(nil)
@@ -637,7 +638,7 @@ func recordsLead(t *testing.T, machineID string) *webv1.Agent {
 func (f *leadRecordsFixture) saveChoice(t *testing.T, machineID string) *webv1.HarnessChoice {
 	t.Helper()
 	choice := &webv1.HarnessChoice{
-		Id: recordsID(t), ClientId: machineID, Harness: "claude",
+		Id: recordsID(t), ClientId: machineID, Harness: "claude", SignInId: proto.String(recordsID(t)),
 		Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{
 			AdapterVersion: "1.0.0", SignedIn: true,
 			Modes:               []*webv1.HarnessOption{{Id: "auto", Label: "Automatic"}, {Id: "plan", Label: "Plan"}},
@@ -648,6 +649,7 @@ func (f *leadRecordsFixture) saveChoice(t *testing.T, machineID string) *webv1.H
 			},
 		}},
 	}
+	f.fixtureStudioSignIn(choice.GetSignInId())
 	savedChoiceDouble(t, f, choice, true, choice)
 	return choice
 }
@@ -782,4 +784,30 @@ func rejectRecordsSQL(t *testing.T, observer *pgx.Conn, code, statement string, 
 	if rejected.Code != code {
 		t.Fatalf("The invalid fixture write got SQLSTATE %s, want %s.", rejected.Code, code)
 	}
+}
+
+// fixtureStudioSignIn supplies explicit Studio credentials for tests about other launch rules.
+func (f *leadRecordsFixture) fixtureStudioSignIn(id string) {
+	if f.service.signInsHeld() {
+		return
+	}
+	choice := SignInChoice{ID: id, Revision: 1}
+	f.service.SetSignIns(SignInHooks{
+		Held: func(_ context.Context, _ machines.Querier, harness string) (bool, error) {
+			return harness == "claude", nil
+		},
+		Preferred: func(context.Context, machines.Querier, string, string) (SignInChoice, bool, error) {
+			return choice, true, nil
+		},
+		Usable: func(_ context.Context, _ machines.Querier, _, _, wanted string) (SignInChoice, bool, error) {
+			return choice, wanted == id, nil
+		},
+		Usage: func(ctx context.Context, tx *store.Tx, machine, harness, _ string) (string, selection.Usage, bool, error) {
+			id, limits, err := f.service.workerAccount(ctx, tx, machine, harness)
+			return id, limits, id != "", err
+		},
+		Candidates: func(context.Context, machines.Querier, string, string) ([]SignInChoice, error) {
+			return []SignInChoice{choice}, nil
+		},
+	})
 }

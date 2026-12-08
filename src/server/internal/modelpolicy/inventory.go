@@ -96,7 +96,7 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 		if err != nil {
 			return inv, err
 		}
-		if len(as) == 0 && choice.GetDescription().GetSignedIn() && choice.GetSignInId() == "" {
+		if d.harness != "claude" && len(as) == 0 && choice.GetDescription().GetSignedIn() && choice.GetSignInId() == "" {
 			var held bool
 			if err = q.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins WHERE harness=$1)`, d.harness).Scan(&held); err != nil {
 				return inv, err

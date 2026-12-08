@@ -2223,6 +2223,22 @@ They preserve a 34-rung import, show its rejection, repair one work key, and cle
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
+## 2118. Claude machine login was treated as usable without a Studio sign-in
+
+Found on 2026-12-08. State: Fixed.
+
+A machine-only Claude Code login enabled Resume and allowed server launch paths to queue a start without Studio credentials.
+The client gives such a start a private home without those credentials.
+Claude Code must have a usable Studio sign-in before a new start or a resume is queued.
+The readiness predicate now requires that association.
+The lead, worker, and resume paths refuse a missing Studio account.
+The model-policy inventory also excludes machine-only Claude accounts.
+Codex and Antigravity keep their existing login behavior.
+The machine-only launch and resume regression tests fail without these guards.
+The positive fixtures now supply Studio accounts explicitly.
+
+Where: `src/server/internal/agents/collection_watch.go`, `lead.go`, `workers.go`, `resume.go`, and `src/server/internal/modelpolicy/inventory.go`.
+
 ## 2120. Agent launches and generated Git messages do not enforce the resolved model policy
 
 Found on 2026-12-08 during Models stage 3. State: in progress.

@@ -26,6 +26,7 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), projects.Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
 		f.service.commands = link.NewState(f.db, f.registry, nil)
 		machine, other := f.machine(t), f.machine(t)
+		f.fixtureStudioSignIn(recordsID(t))
 		found := func(machineID string, entries ...*linkv1.Harness) int64 {
 			t.Helper()
 			head := recordsFeedHead(t, f.observer)

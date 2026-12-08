@@ -52,6 +52,9 @@ func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agen
 	if err != nil {
 		return err
 	}
+	if lead.GetHarness() == "claude" && signIn == nil {
+		return projects.ErrLeadChoiceUnavailable
+	}
 	lead.SignInId = startSignInID(signIn)
 	description, err := readStartHarnessDescription(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.GetSignInId())
 	if err != nil {

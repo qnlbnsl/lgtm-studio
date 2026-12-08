@@ -610,6 +610,9 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 		// account filters it. Stage 2, part 6.
 		return s.launchWithSignIn(ctx, tx, machineID, harness, description, choices, now)
 	}
+	if harness == "claude" {
+		return workerLaunch{}, "", selection.Unavailable, nil
+	}
 	resolved, offered := choices(description, "")
 	launch, outcome := selection.Choose(resolved, now, offered, limits)
 	if outcome == selection.UsageLimited {

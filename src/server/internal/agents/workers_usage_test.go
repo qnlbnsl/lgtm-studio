@@ -48,6 +48,10 @@ func newUsageWorkersFixture(t *testing.T) *workersFixture {
 	f := newWorkersFixture(t, 32)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), usage.Migrations()), "The Usage schema could not be added.")
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "CREATE TABLE sign_ins(id text PRIMARY KEY,harness text,kind text)")
+		return err
+	})
 	f.service.commands = usageCommands{resumeCommandFixture{f.commands}, usage.NewService(f.db, nil, nil, t.Context())}
 	f.service.SetAccountUsage(func(ctx context.Context, tx *store.Tx, machineID, harness string) (string, selection.Usage, bool, error) {
 		account, found, err := usage.ReadAccount(ctx, tx, machineID, harness)
