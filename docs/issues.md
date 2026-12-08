@@ -1953,7 +1953,7 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
-## 2101. The first run does not say which machine receives a clone
+## 2103. The first run does not say which machine receives a clone
 
 Found on 2026-12-08 in a first-run user test. State: fixed on 2026-12-08.
 The GitHub tab names the destination folder below the repository list, but does not name the machine.
