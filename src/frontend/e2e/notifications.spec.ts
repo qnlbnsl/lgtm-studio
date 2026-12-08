@@ -346,7 +346,8 @@ notificationsTest.describe('a fresh server', () => {
     await page.goto(`${site.origin}/#/home`);
     await expect(page).toHaveURL(/#\/setup$/);
     await startSetup(page);
-    await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+    // The machine describes a signed-in harness, so the agent step is ready and continues.
+    await page.getByRole('button', { name: 'Continue', ...exact }).click();
 
     // The step Repositories: ScanFolders lists the repositories of the Studio folder, and the add sends AddRepository.
     await expect(page.getByRole('checkbox', { name: /^app/ })).toHaveAttribute('aria-checked', 'true');

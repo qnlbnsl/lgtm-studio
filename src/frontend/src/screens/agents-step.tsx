@@ -140,8 +140,8 @@ function hasHarness(m: Machine, harness: string, choices: readonly HarnessChoice
 
 /**
  * The state of a harness across the machines that have it. A harness is ready when a sign-in of the server works on a
- * machine, or when a machine described it as signed in. The server runs each harness with a sign-in that it holds, so a
- * harness without one needs a sign-in, whatever its description says. A missing adapter is shown as itself.
+ * machine, or when a machine described it as signed in. Otherwise the server runs a harness with a sign-in that it
+ * holds, so a harness without one needs a sign-in, even when its description failed. A missing adapter is shown as itself.
  */
 function harnessState(harness: string, machines: Machine[], choices: readonly HarnessChoice[], signIns: readonly SignIn[], works: boolean):
   Pick<AgentRowView, 'state' | 'stateText'> & { signIn: boolean } {

@@ -155,8 +155,9 @@ test('first run shows an approval on its final step after creating the project',
   const site = await open(page, website, 'setup');
   try {
     await startSetup(page);
-    await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
     await expect(page.getByRole('checkbox', { name: /^repository/ })).toHaveAttribute('aria-checked', 'true');
+    // The machine describes Claude Code as signed in, so the agent step is ready and continues.
+    await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'repository is ready', ...exact })).toBeVisible();
     await page.getByRole('button', { name: 'Start your first project', ...exact }).click();
