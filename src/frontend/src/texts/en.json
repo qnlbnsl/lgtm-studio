@@ -3584,7 +3584,6 @@
   },
   "setup.github.account": "Account",
   "setup.github.checking": "Checking GitHub…",
-  "setup.github.clones_into": "Clones into {path}",
   "setup.github.code": "One-time code",
   "setup.github.code_title": "Enter this code on GitHub",
   "setup.github.code_where": "At {address} · expires in {minutes} minutes",
@@ -3636,6 +3635,7 @@
     "one": "Add {count} repository",
     "other": "Add {count} repositories"
   },
+  "setup.repositories.clone_destination": "Clones go to {folder} on {machine}.",
   "setup.repositories.fix_name": "Fix the folder name on Git link.",
   "setup.repositories.title": "Add repositories",
   "setup.steps.agents": "Agents",
