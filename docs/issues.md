@@ -1964,6 +1964,36 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
+## 2101. Cursor cannot be installed from the website
+
+Found on 2026-12-08 in the first-run user test. State: fixed on 2026-12-08 on branch `wt/fix-cursor-install`.
+The Agents step can already offer Cursor through the list of supported lead harnesses.
+Its install dialog has no Cursor recipe.
+The server's installation check and the `harness_installs` constraint accept only Claude Code, Codex and Antigravity.
+An install request for Cursor therefore fails before the client receives it.
+The client already has a pinned Cursor Agent command-line interface release, `2026.12.02-5c6ebdc`, with archive and runtime member checksums.
+The publisher's Secure Hash Algorithm 256-bit checksums for Linux on x64 and ARM64 and macOS on ARM64 matched the existing pins when checked on 2026-12-08.
+What must hold: an online machine without Cursor offers Add, and the installation uses the verified client pin.
+The fix gives installation its own website list and shows the pinned Cursor recipe.
+The server admits Cursor, and a new migration widens the existing table's constraint.
+`TestServerInstallsAHarnessReportedWithoutAVersion` fails without the server fix.
+The server case of `guided-first-run` fails without the dialog recipe at both screen sizes.
+`TestCursorInstallUsesVerifiedArchive` checks installation into a new cache and refuses changed archive or runtime member checksums.
+`TestCursorInstallMigrationPreservesExistingInstalls` checks the table upgrade and retains an existing installation's output.
+Where: `src/frontend/src/harnesses.tsx`, `src/frontend/e2e/guided-first-run.spec.ts`, `src/server/internal/machines/commands.go`, the link migrations, and `src/client/internal/runner/adapter_cursor.go`.
+It does not block the move.
+
+## 2104. A refused harness installation reports a database outage
+
+Found on 2026-12-08 while checking issue 2101. State: open.
+An installation request for an unsupported harness is refused by `CheckHarnessInstall` with `failed_precondition`.
+The store sanitizes that error inside the transaction.
+The website receives `unavailable` with a message that the server cannot reach its database.
+What must hold: a refused installation reports the actual precondition without implying a database outage.
+Changing the error mapping is outside the bounded fix for Cursor installation.
+An assertion for `failed_precondition` after the unsupported harness request in `TestServerInstallsAHarnessReportedWithoutAVersion` fails with `unavailable`.
+Where: `CheckHarnessInstall` in `src/server/internal/machines/commands.go`, `write` in `src/server/internal/harnesssettings/service.go`, and `sanitizeError` in `src/server/internal/store/pool.go`.
+It does not block the move.
 ## 2102. Every sandbox shares the same general home folder
 
 Found on 2026-12-08 in the client's sandbox launch. State: fixed on 2026-12-08 on branch `wt/fix-agent-homes`.
