@@ -2107,6 +2107,17 @@ The fix keeps the first code and placement and appends distinct later codes, as 
 Both tests check distinct codes, repeated refusals and the primary placement.
 Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
 
+## 2110. Model defaults have no durable scoped server policy
+
+Found on 2026-12-08 during the second Models implementation stage. State: in progress.
+The pure model resolver has no durable service, project, or repository preferences.
+Settings calls cannot yet enforce scoped authority or retain an unavailable override's history.
+The server must preserve inheritance, verify revisions, and record fallback attention without changing saved ladders.
+The fix adds a server policy service backed by service settings and revisioned local scope records.
+The fix also adds a migration audit and durable resolution and attention history.
+`TestInitialFillAndScopeIsolation` and `TestRevisionReplayAndAuthority` fail without this service.
+Where: `src/server/internal/modelpolicy/`; `src/server/internal/settings/`; `src/server/internal/app/start.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

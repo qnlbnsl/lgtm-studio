@@ -23,7 +23,13 @@ import (
 var errWatchStopping = errors.New("The server is stopping.")
 
 // Options are what the service knows of the server around it.
+type ModelDefaultsHandler interface {
+	WatchModelDefaults(context.Context, *connect.Request[lgtmv1.WatchModelDefaultsRequest], *connect.ServerStream[lgtmv1.WatchModelDefaultsResponse]) error
+	SetModelDefaults(context.Context, *connect.Request[lgtmv1.SetModelDefaultsRequest]) (*connect.Response[lgtmv1.SetModelDefaultsResponse], error)
+}
+
 type Options struct {
+	ModelDefaults ModelDefaultsHandler
 	// FallbackAddress is LGTM_PUBLIC_URL, which an empty public address leaves in use.
 	FallbackAddress  string
 	WebsiteAddress   string
@@ -261,4 +267,17 @@ func watchError(err error, sentSnapshot bool) error {
 	default:
 		return publicerr.OrUnreachable(err)
 	}
+}
+
+func (s *Service) WatchModelDefaults(ctx context.Context, r *connect.Request[lgtmv1.WatchModelDefaultsRequest], stream *connect.ServerStream[lgtmv1.WatchModelDefaultsResponse]) error {
+	if s.options.ModelDefaults == nil {
+		return connect.NewError(connect.CodeUnavailable, errors.New("Model settings are unavailable."))
+	}
+	return s.options.ModelDefaults.WatchModelDefaults(ctx, r, stream)
+}
+func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[lgtmv1.SetModelDefaultsRequest]) (*connect.Response[lgtmv1.SetModelDefaultsResponse], error) {
+	if s.options.ModelDefaults == nil {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("Model settings are unavailable."))
+	}
+	return s.options.ModelDefaults.SetModelDefaults(ctx, r)
 }

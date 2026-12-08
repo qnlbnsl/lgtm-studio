@@ -30,6 +30,7 @@ type Placement struct {
 	Authorized         bool
 	Blocked            bool
 	QuotaExhausted     bool
+	ExhaustedModels    []string
 	Cut                bool
 	Priority           int // The caller's existing machine and preferred-account ordering, lower first.
 	Models             []AdvertisedModel
@@ -325,7 +326,7 @@ func (l *List) placementCheck(req Request, r Rung, p Placement) string {
 	if p.Blocked {
 		return "account_blocked"
 	}
-	if p.QuotaExhausted {
+	if p.QuotaExhausted || slices.Contains(p.ExhaustedModels, r.ModelID) {
 		return "quota_exhausted"
 	}
 	if p.RunMode != req.RunMode {
