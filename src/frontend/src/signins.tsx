@@ -14,6 +14,7 @@ import { CodeBox, Dialog, Empty, Menu, registerDialog, type MenuItem } from './u
 import { outputAddress, SignInPanel, usesAuthorizationCode, webAddress } from './live/signin';
 import { currentChoices, harnessMissing, retainedAgent } from './server/agent-records';
 import { captureSession, reason, type SessionScope } from './server/sync';
+import { copyText } from './secure-context';
 import { accountRestriction, clearAccountUsageRestriction, useAccountUsage, usageOffered, windowState,
   type AccountRestriction, type AccountView, type LimitView } from './server/usage';
 import {
@@ -742,12 +743,20 @@ function SubscriptionSecretField({ value, onInput, invalid, pending }: {
 function AttemptLine({ attempt }: { attempt: SignInAttempt }) {
   const word = ATTEMPT_WORD[attempt.state];
   if (!word) return null;
+  // A device sign-in shows a code to type on the provider's page. Copy puts it on the clipboard, and opening the page
+  // copies it too, so the person only pastes.
+  const copyCode = () => {
+    const code = attempt.userCode;
+    if (!code) return;
+    copyText(code).then(() => act.toast(t('signins.copied', { code })), () => {});
+  };
   const tone = attempt.state === SignInAttemptState.SIGNED_IN ? 'success-text' : attempt.state === SignInAttemptState.FAILED || attempt.state === SignInAttemptState.EXPIRED ? 'error-text' : 'muted';
   return <div class="col" style="gap:4px">
     <p role="status" class={tone}>{word}</p>
     {attempt.state === SignInAttemptState.FAILED && attempt.errorMessage && <p class={tone}>{attempt.errorMessage}</p>}
-    {attemptOpen(attempt) && attempt.verificationUrl?.startsWith('https://') && <p><a class="link" href={attempt.verificationUrl} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{attempt.verificationUrl}</a></p>}
-    {attemptOpen(attempt) && attempt.userCode && <p>{t('signins.code')} <b class="mono">{attempt.userCode}</b></p>}
+    {attemptOpen(attempt) && attempt.verificationUrl?.startsWith('https://') && <p><a class="link" href={attempt.verificationUrl} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" onClick={copyCode}>{attempt.verificationUrl}</a></p>}
+    {attemptOpen(attempt) && attempt.userCode && <p class="row" style="gap:8px;align-items:center">{t('signins.code')} <b class="mono">{attempt.userCode}</b>
+      <button type="button" class="btn sm ghost" aria-label={t('signins.copy_code_label', { code: attempt.userCode })} onClick={copyCode}><Icon name="copy" size={14} /><span>{t('signins.copy_code')}</span></button></p>}
   </div>;
 }
 
