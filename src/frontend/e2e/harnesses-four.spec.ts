@@ -237,6 +237,17 @@ harnessTest('Google sign-in and import belong to the chosen machine', async ({ p
   expect(rig.calls.replace).toEqual([]);
 });
 
+harnessTest('Antigravity still imports an existing sign-in when adding an account', async ({ page, rig }) => {
+  const dialog = await addAccount(page, 'Antigravity CLI', 'Imported Google account');
+  await dialog.getByLabel('Machine', exact).selectOption(office.id);
+  await dialog.getByRole('button', { name: 'Use my existing sign-in', ...exact }).click();
+  await expect.poll(() => rig.calls.start[0]).toMatchObject({
+    signInId: 'added', clientId: office.id, method: SignInMethod.EXISTING_FOLDER,
+  });
+  expect(rig.calls.start[0]!.loginFolder).toBeUndefined();
+  expect(rig.calls.add).toMatchObject([{ harness: 'antigravity', name: 'Imported Google account' }]);
+});
+
 harnessTest('Cursor adds and replaces a masked key', async ({ page, rig }) => {
   const dialog = await addAccount(page, 'Cursor', 'Cursor key account');
   await expect(dialog.getByText('agent login', exact)).toBeVisible();

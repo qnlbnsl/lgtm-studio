@@ -62,7 +62,8 @@ const keyWord = (harness: string): string => {
   if (harness === 'cursor') return t('signins.key.cursor');
   return t('signins.kind.key');
 };
-const usesLoginFolder = (harness: string): boolean => harness === 'claude' || harness === 'codex';
+// Claude Code folder sessions stay unavailable until renewal preserves the owner's sign-in (issue 2099).
+const usesLoginFolder = (harness: string): boolean => harness === 'codex';
 const hasPastedSubscription = (harness: string): boolean => harness === 'claude';
 
 function subscriptionSecret(harness: string, value: string): SignInSecret | undefined {
@@ -610,7 +611,7 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
   const machineWhy = !m ? t('signins.no_machine', { name: harnessName(harness) })
     : m.status !== 'online' ? t('service.add_subscription.name_is_offline', { name: m.name })
     : loginFolder && folder === 'advanced' && !home.trim().startsWith('/') ? t('service.add_subscription.use_an_absolute_login_folder') : '';
-  const pastes = subscription && harness === 'claude' && folder === 'separate';
+  const pastes = subscription && hasPastedSubscription(harness);
   const secret = pastes ? subscriptionSecret(harness, secretText) : undefined;
   const why = nameWhy || (subscription ? machineWhy : '');
   // A separate Codex sign-in has no secret to paste. Its session comes from the device sign-in on the chosen machine.
@@ -707,11 +708,12 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
         <input id="si-home" aria-label={t('service.add_subscription.absolute_login_folder')} class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
       </details>
     </fieldset>}
+    {harness === 'claude' && <p>{t('signins.claude_terminal_required')}</p>}
     <CodeBox text={COMMAND[harness] ?? ''} label={t('service.add_subscription.sign_in_command')} />
     {pastes && <SubscriptionSecretField value={secretText} onInput={setSecretText} invalid={!!secretText && !secret} pending={pending || attemptBusy} />}
     <div class="row" style="gap:8px;flex-wrap:wrap">
       <button type="button" class="btn primary" disabled={!!why || pending || attemptBusy} onClick={() => void startFromDialog()}>
-        {t('service.add_subscription.sign_in_here')}
+        {t(harness === 'claude' ? 'setup.agents.signin.terminal' : 'service.add_subscription.sign_in_here')}
       </button>
       {antigravity && <button type="button" class="btn" disabled={!!why || pending || attemptBusy} onClick={() => void startFromDialog(true)}>
         {t('service.add_subscription.use_my_existing_sign_in')}
@@ -808,7 +810,7 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
   };
   const where = d.thisComputer ? t('setup.agents.on_this_computer') : t('setup.agents.on_machine', { machine: m?.name ?? '' });
   // The sign-in on the computer is one account, so another account signs in anew. Claude Code's is left out until the
-  // client gives an agent the session of a login folder (issue 2099).
+  // client can give an agent the session without signing out the owner's login folder (issue 2099).
   const existing = !another && (harness === 'antigravity' || harness === 'codex');
   const way = (icon: string, title: string, detail: string, action: string, which: AgentWay) => <li class="gs-row">
     <span class="gs-tile"><Icon name={icon} size={15} /></span>
