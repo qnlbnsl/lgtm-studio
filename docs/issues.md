@@ -2031,6 +2031,21 @@ The old shared home stays on disk and is never imported or mounted by new launch
 The tests also cover separate harness conversations, shared credential renewal, client restart, temporary home cleanup and rejected directory links.
 Where: `HomeFolder` in `src/client/internal/sandbox/sandbox.go`; `NewPlan` in `src/client/internal/sandbox/plan.go`; `SeatbeltCommand` in `src/client/internal/sandbox/seatbelt_darwin.go`; `startLaunch` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`.
 
+## 2105. The Models design does not enumerate every provisional contract and migration cell
+
+Found on 2026-12-08 during Models stage 1. State: open, with a conservative release annotation.
+The initial-choice tables name the builder models and efforts.
+The design also requires the shipped list to preserve additional provisional marks from the evaluation sheet.
+It does not enumerate those marks for contracts and database migrations.
+The public design alone cannot establish which of those individual cells carry the marks.
+What must hold: the shipped evidence includes a public-safe mapping of the exact provisional cells.
+The initial list conservatively marks both areas provisional and records this limitation in their Guide details.
+The next evidence review should replace those broad annotations with the exact source mapping.
+The test `TestInitialBuilderMapping` checks the named models and efforts against the public tables.
+It also checks that the conservative provisional marks survive in every contract and migration seed.
+Removing those marks makes that test fail.
+Where: `docs/specs/2026-12-08-models-step-design.md`, under “The initial choices from the evaluation”, and `src/server/internal/teams/selection/registry.json`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
