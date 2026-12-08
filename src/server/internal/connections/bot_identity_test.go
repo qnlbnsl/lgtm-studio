@@ -71,7 +71,12 @@ func TestGitHubAppManifestTargetsTheChosenOrganization(t *testing.T) {
 		manifest.Permissions["emails"] != "read" || manifest.Permissions["git_signing_ssh_public_keys"] != "write" ||
 		manifest.Permissions["checks"] != "read" || manifest.Permissions["statuses"] != "read" ||
 		manifest.Permissions["actions"] != "write" || manifest.Permissions["issues"] != "write" ||
-		len(manifest.Permissions) != 10 {
+		manifest.Permissions["secrets"] != "write" || manifest.Permissions["actions_variables"] != "write" ||
+		manifest.Permissions["environments"] != "write" || manifest.Permissions["repository_creation"] != "write" ||
+		manifest.Permissions["administration"] != "read" || manifest.Permissions["deployments"] != "read" ||
+		manifest.Permissions["vulnerability_alerts"] != "read" || manifest.Permissions["security_events"] != "read" ||
+		manifest.Permissions["secret_scanning_alerts"] != "read" ||
+		len(manifest.Permissions) != 19 {
 		t.Fatalf("The manifest was %s.", reply.Msg.GetManifest())
 	}
 }

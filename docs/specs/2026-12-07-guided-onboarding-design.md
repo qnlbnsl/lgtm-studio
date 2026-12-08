@@ -238,6 +238,7 @@ The owner also decided that Studio's commits are signed.
   GitHub then shows Studio's commits as verified.
 - **App permissions this needs.** Besides contents, pull requests, workflows and metadata, the App needs two account permissions: "SSH signing keys" (read and write) and "Email addresses" (read).
 - **App permissions for checks and issues.** The owner decided on 2026-12-08 that the App also asks for "Checks" (read), "Commit statuses" (read), "Actions" (read and write) and "Issues" (read and write). Agents watch a pull request's checks, read the logs of its workflows, re-run its jobs, and work from issues. An App made before this change keeps its old permissions until its owner adds these in the App's settings on GitHub, and each installation then accepts them once.
+- **App permissions for repository settings.** The owner decided on 2026-12-08 that the App also asks for "Secrets", "Variables" and "Environments" (read and write), "Repository creation" (write), and "Administration", "Deployments", "Dependabot alerts", "Code scanning alerts" and "Secret scanning alerts" (read). GitHub never returns a secret's value, so an agent sees only the names of secrets. A secret's value comes from the owner or from the server's vault, and never passes through an agent. Overwriting or deleting a secret that exists waits for the owner. The general chat confirms a new repository's name and visibility before it creates it. Administration stays read-only, because its write level deletes repositories and changes branch protection.
 
 ## The App on GitHub
 
