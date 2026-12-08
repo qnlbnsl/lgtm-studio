@@ -3,7 +3,8 @@
 //
 // - The welcome shows before the connection screen, and "Pro, Team or Enterprise" is not offered yet.
 // - Welcome, Agents, Repositories and Done, and the first project from Done.
-// - Folders: the Studio folder is scanned, Select all and Select none, and a folder without repositories.
+// - Folders: the Studio folder is scanned with nothing selected, each folder counts its picks, Select all and Select none,
+//   a folder without repositories, and a folder of many repositories with a filter.
 // - GitHub: the device sign-in until it is signed in, a repository already on the machine, and a pick.
 // - Git link: the folder name follows the link until it is edited, a clash blocks the add, and another folder is hinted.
 // - Agents lists the agents found on the machine, then the rest of the ACP registry, then a custom ACP agent.
@@ -85,15 +86,16 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
   await page.getByRole('button', { name: 'Continue', ...exact }).click();
 
   await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
-  await expect(row(page, /^atlas-web/)).toHaveAttribute('aria-checked', 'true');
+  await expect(row(page, /^atlas-web/)).toHaveAttribute('aria-checked', 'false');
+  await row(page, /^atlas-web/).click();
   await page.getByRole('tab', { name: 'Git link', ...exact }).click();
   await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill('https://github.com/acme/infra.git');
-  await expect(primary(page)).toHaveText('Add 3 repositories');
+  await expect(primary(page)).toHaveText('Add 2 repositories');
   await primary(page).click();
 
-  await expect(page.getByRole('heading', { name: '3 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
   const done = page.getByRole('list', { name: 'Repositories', ...exact });
-  await expect(done.getByRole('listitem')).toHaveCount(3);
+  await expect(done.getByRole('listitem')).toHaveCount(2);
   await expect(done.getByRole('listitem').filter({ hasText: 'atlas-web' })).toContainText('Added');
   await expect(done.getByRole('listitem').filter({ hasText: 'infra' })).toContainText('~/projects/infra');
   await expect(done.getByRole('listitem').filter({ hasText: 'infra' })).toContainText('Cloned');
@@ -107,18 +109,28 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
   await expect(page).toHaveURL(/#\/p\//);
 });
 
-guidedTest('Folders scans the Studio folder, selects all or none, and refuses a folder without repositories', async ({ page, web }) => {
+guidedTest('Folders scans the Studio folder with nothing selected, selects all or none, and refuses a folder without repositories', async ({ page, web }) => {
   await repositories(page, web);
   await expect(page.getByText('In ~/projects', exact)).toBeVisible();
-  await expect(row(page, /^atlas-web/)).toHaveAttribute('aria-checked', 'true');
-  await expect(row(page, /^checkout-api/)).toHaveAttribute('aria-checked', 'true');
+  // A scanned folder selects nothing, so the person chooses each repository.
+  await expect(row(page, /^atlas-web/)).toHaveAttribute('aria-checked', 'false');
+  await expect(row(page, /^checkout-api/)).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByText('0 of 2 selected', exact)).toBeVisible();
+  await expect(primary(page)).toHaveText('Add repositories');
+  await expect(primary(page)).toBeDisabled();
   // A repository that Studio already has stays unselected and cannot be picked.
   const added = row(page, /^lgtm-studio/);
   await expect(added).toHaveAttribute('aria-disabled', 'true');
   await expect(added).toHaveAttribute('aria-checked', 'false');
   await expect(added).toContainText('~/projects/lgtm-studio · master · clean');
-  await expect(primary(page)).toHaveText('Add 2 repositories');
+  // A folder of three repositories shows no filter.
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
 
+  await page.getByRole('button', { name: 'Select all', ...exact }).click();
+  await expect(row(page, /^checkout-api/)).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('2 of 2 selected', exact)).toBeVisible();
+  await expect(primary(page)).toHaveText('Add 2 repositories');
+  await expect(page.getByRole('button', { name: 'Select all', ...exact })).toBeDisabled();
   await page.getByRole('button', { name: 'Select none', ...exact }).click();
   await expect(row(page, /^atlas-web/)).toHaveAttribute('aria-checked', 'false');
   await expect(primary(page)).toHaveText('Add repositories');
@@ -143,8 +155,50 @@ guidedTest('Folders scans the Studio folder, selects all or none, and refuses a 
   await expect(dialog).toBeHidden();
   await expect(page.getByText('In ~/code', exact)).toBeVisible();
   await expect(row(page, /^acme-portal/)).toContainText('~/code/clients/acme-portal');
-  await expect(row(page, /^mobile-app/)).toHaveAttribute('aria-checked', 'true');
-  await expect(primary(page)).toHaveText('Add 4 repositories');
+  // The new folder selects nothing either, and keeps the pick of the Studio folder.
+  await expect(row(page, /^mobile-app/)).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByText('0 of 3 selected', exact)).toBeVisible();
+  await expect(primary(page)).toHaveText('Add 1 repository');
+});
+
+guidedTest('Folders filters a folder of many repositories and adds the two that were picked', async ({ page, web }) => {
+  await repositories(page, web);
+  await page.getByRole('button', { name: 'Add folder', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add folder', ...exact });
+  await dialog.getByLabel('Folder on Workstation', exact).fill('~/archive');
+  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await expect(dialog).toBeHidden();
+  const archive = page.getByRole('group', { name: '~/archive', ...exact });
+  await expect(archive.getByRole('checkbox')).toHaveCount(12);
+  await expect(archive.locator('[aria-checked="true"]')).toHaveCount(0);
+  await expect(page.getByText('0 of 12 selected', exact)).toBeVisible();
+  await expect(primary(page)).toBeDisabled();
+
+  // The filter narrows the list by name or by path, and says when nothing matches.
+  const filter = page.getByRole('searchbox', { name: 'Filter the repositories in ~/archive', ...exact });
+  await filter.fill('site');
+  await expect(archive.getByRole('checkbox')).toHaveCount(2);
+  await filter.fill('~/archive/load');
+  await expect(archive.getByRole('checkbox')).toHaveCount(1);
+  await filter.fill('nothing-here');
+  await expect(page.getByText('No repository matches “nothing-here”.', exact)).toBeVisible();
+  // Select all takes only the repositories that the filter shows.
+  await filter.fill('site');
+  await page.getByRole('button', { name: 'Select all', ...exact }).last().click();
+  await expect(page.getByText('2 of 12 selected', exact)).toBeVisible();
+  await filter.fill('');
+  await expect(archive.getByRole('checkbox')).toHaveCount(12);
+  await expect(row(page, /^docs-site/)).toHaveAttribute('aria-checked', 'true');
+  await expect(row(page, /^marketing-site/)).toHaveAttribute('aria-checked', 'true');
+  await expect(row(page, /^billing-service/)).toHaveAttribute('aria-checked', 'false');
+  await expect(primary(page)).toHaveText('Add 2 repositories');
+  await primary(page).click();
+
+  await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
+  const done = page.getByRole('list', { name: 'Repositories', ...exact });
+  await expect(done.getByRole('listitem')).toHaveCount(2);
+  await expect(done.getByRole('listitem').filter({ hasText: 'docs-site' })).toContainText('Added');
+  await expect(done.getByRole('listitem').filter({ hasText: 'marketing-site' })).toContainText('Added');
 });
 
 guidedTest('GitHub signs in with a device code and lists the repositories of each account', async ({ page, web }) => {
@@ -171,9 +225,10 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
   await expect(page.getByRole('checkbox')).toHaveCount(1);
   await row(page, /^acme\/infra/).click();
   await expect(row(page, /^acme\/infra/)).toContainText('Private');
-  // The two GitHub picks join the two repositories that Folders selected.
-  await expect(primary(page)).toHaveText('Add 4 repositories');
+  // The two GitHub picks join the one repository picked in Folders, and the count follows Select none there.
   await page.getByRole('tab', { name: 'Folders', ...exact }).click();
+  await row(page, /^atlas-web/).click();
+  await expect(primary(page)).toHaveText('Add 3 repositories');
   await page.getByRole('button', { name: 'Select none', ...exact }).click();
   await expect(primary(page)).toHaveText('Add 2 repositories');
   await primary(page).click();
@@ -302,7 +357,6 @@ guidedTest('Agents lists the agents on the machine, then the rest of the ACP reg
 
 guidedTest('the sample clones a link without an agent, and Done says that its agent starts later', async ({ page, web }) => {
   await repositories(page, web);
-  await page.getByRole('button', { name: 'Select none', ...exact }).click();
   await row(page, /^atlas-web/).click();
   await page.getByRole('tab', { name: 'Git link', ...exact }).click();
   await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill('https://github.com/acme/infra.git');

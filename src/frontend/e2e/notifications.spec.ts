@@ -350,7 +350,8 @@ notificationsTest.describe('a fresh server', () => {
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
 
     // The step Repositories: ScanFolders lists the repositories of the Studio folder, and the add sends AddRepository.
-    await expect(page.getByRole('checkbox', { name: /^app/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('checkbox', { name: /^app/ })).toHaveAttribute('aria-checked', 'false');
+    await page.getByRole('checkbox', { name: /^app/ }).click();
     expect(site.server.callsOf('scanFolders').at(-1)!.body).toEqual({ clientId: machine.id, folders: ['~/projects'] });
     await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'app is ready', ...exact })).toBeVisible();

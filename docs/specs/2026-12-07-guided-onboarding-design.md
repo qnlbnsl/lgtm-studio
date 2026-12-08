@@ -52,6 +52,10 @@ Studio scans only folders the person names.
 It scans its own folder (`~/projects`) automatically.
 "Add folder", with a folder-plus icon, scans another folder the person picks.
 The tab shows a checklist of the Git repositories found, with each one's path, branch and state, and "Select all" or "Select none" for each folder.
+A scanned folder selects nothing, so the person chooses each repository. The owner decided this on 2026-12-07, after a folder of 149 repositories selected all of them.
+Each folder counts its picks, as "2 of 12 selected".
+A folder of more than 8 repositories shows a filter by name or path, and "Select all" takes only the repositories that the filter shows.
+The primary action names how many repositories it adds, as "Add 3 repositories", and is disabled while no tab has a pick.
 A picked folder with no repositories shows a short error, not an empty list.
 
 **GitHub.**

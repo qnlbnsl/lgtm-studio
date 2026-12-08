@@ -217,9 +217,8 @@ export function usePicker({ s, scope, machine, workspace, active }: {
       (reply) => {
         const result = reply.folders[0];
         if (!result) return setRoots([{ typed: workspace, loading: false, error: folderRejected }]);
+        // A scanned folder selects nothing, as the owner decided on 2026-12-07, so the person chooses each repository.
         setRoots([{ typed: workspace, loading: false, result, ...(result.refusal !== FolderScanRefusal.UNSPECIFIED && { error: folderScanRefusal(result.refusal, workspace, machineName) }) }]);
-        // The repositories of the Studio folder start selected, as the mock shows them.
-        selectFree(result);
       },
       (error) => setRoots([{ typed: workspace, loading: false, error: failed(error) }]),
     );
@@ -228,12 +227,6 @@ export function usePicker({ s, scope, machine, workspace, active }: {
   const toggle = (pick: RepoPick, on?: boolean) => setPicked((now) => {
     const next = new Map(now);
     if (on ?? !next.has(pick.key)) next.set(pick.key, pick); else next.delete(pick.key);
-    return next;
-  });
-  // Every repository of a scanned folder is selected, except the ones Studio already has.
-  const selectFree = (result: ScannedFolder) => setPicked((now) => {
-    const next = new Map(now);
-    for (const r of result.repositories) if (!inStudio(s, clientId, r)) { const p = folderRepoPick(r, result); next.set(p.key, p); }
     return next;
   });
   const addFolder = async (typed: string): Promise<string> => {
@@ -248,7 +241,6 @@ export function usePicker({ s, scope, machine, workspace, active }: {
       if (result.refusal !== FolderScanRefusal.UNSPECIFIED) return folderScanRefusal(result.refusal, path, machineName);
       if (!result.repositories.length) return t('setup.folders.none_found', { path });
       setRoots((now) => [...now, { typed: path, loading: false, result }]);
-      selectFree(result);
       return '';
     } catch (error) {
       return failed(error);
@@ -449,26 +441,42 @@ function PathDialog({ title, label, hint, action, onPick, onClose }: {
 
 const Check = () => <span class="gs-cb"><Icon name="check" size={12} /></span>;
 
+/** A folder with more repositories than this shows a filter above its list. */
+const FILTER_FROM = 8;
+
 function FoldersTab({ s, p, machine }: { s: State; p: Picker; machine: Machine | undefined }) {
   const [picking, setPicking] = useState(false);
+  const [filters, setFilters] = useState<Record<string, string>>({});
   const clientId = machine?.id ?? '';
   return <>
     {p.roots.map((root) => {
       const list = root.result?.repositories ?? [];
-      const free = root.result ? list.filter((r) => !inStudio(s, clientId, r)).map((r) => ({ r, pick: folderRepoPick(r, root.result!) })) : [];
-      const all = free.length > 0 && free.every(({ pick }) => p.picked.has(pick.key));
+      const filter = (filters[root.typed] ?? '').trim().toLowerCase();
+      const shown = filter ? list.filter((r) => (r.name + '\n' + shownPath(r.path, root.result!)).toLowerCase().includes(filter)) : list;
+      const free = root.result ? list.filter((r) => !inStudio(s, clientId, r)).map((r) => folderRepoPick(r, root.result!)) : [];
+      const visible = new Set(shown.map((r) => 'folder:' + r.path));
+      const freeShown = free.filter((pick) => visible.has(pick.key));
+      const chosen = free.filter((pick) => p.picked.has(pick.key)).length;
       return <div key={root.typed} class="gs-group">
         <div class="gs-pick-h">
           <p class="gs-sect">{t('setup.folders.in_folder', { path: <span class="mono">{root.typed}</span> })}</p>
-          {free.length > 0 && <button type="button" class="link sm" onClick={() => free.forEach(({ pick }) => p.toggle(pick, !all))}>
-            {all ? t('setup.folders.select_none') : t('setup.folders.select_all')}
-          </button>}
+          {free.length > 0 && <span class="gs-acts">
+            <span class="gs-count" aria-live="polite">{t('setup.folders.selected_count', { count: chosen, total: free.length })}</span>
+            <button type="button" class="link sm" disabled={freeShown.every((pick) => p.picked.has(pick.key))}
+              onClick={() => freeShown.forEach((pick) => p.toggle(pick, true))}>{t('setup.folders.select_all')}</button>
+            <button type="button" class="link sm" disabled={!freeShown.some((pick) => p.picked.has(pick.key))}
+              onClick={() => freeShown.forEach((pick) => p.toggle(pick, false))}>{t('setup.folders.select_none')}</button>
+          </span>}
         </div>
+        {list.length > FILTER_FROM && <input type="search" class="input gs-search" value={filters[root.typed] ?? ''} placeholder={t('setup.folders.filter')}
+          aria-label={t('setup.folders.filter_label', { path: root.typed })} spellcheck={false} autocapitalize="off" autocomplete="off"
+          onInput={(e) => { const text = e.currentTarget.value; setFilters((now) => ({ ...now, [root.typed]: text })); }} />}
         {root.loading ? <p class="gs-hint" role="status"><Spinner size={13} />{t('setup.folders.scanning', { path: root.typed })}</p>
           : root.error ? <p class="gs-hint err" role="alert"><Icon name="circle-alert" size={13} />{root.error}</p>
           : !list.length ? <p class="gs-hint">{t('setup.folders.none_found', { path: root.typed })}</p>
-          : <div class="gs-pick" role="group" aria-label={root.typed}>
-            {list.map((r) => {
+          : !shown.length ? <p class="gs-hint">{t('setup.folders.no_match', { text: filters[root.typed]!.trim() })}</p>
+          : <div class={cx('gs-pick', list.length > FILTER_FROM && 'long')} role="group" aria-label={root.typed}>
+            {shown.map((r) => {
               const pick = folderRepoPick(r, root.result!);
               const here = inStudio(s, clientId, r);
               const on = !here && p.picked.has(pick.key);

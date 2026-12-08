@@ -199,10 +199,14 @@ advances without a ready sign-in.
 The repository step, “Add repositories”, has the tabs Folders, GitHub and
 Git link, which add to one selection; the primary action counts it, as
 “Add 3 repositories”. The step can choose a machine when several are
-online. Folders scans the Studio folder at once and selects its
-repositories. Each row shows the name, the path, the branch and whether
-it is clean, and a repository that Studio has is disabled. “Select all”
-and “Select none” act on one folder. “Add folder” scans another folder,
+online. Folders scans the Studio folder at once. A scanned folder selects
+nothing, as the owner decided on 2026-12-07, so the person chooses each
+repository. Each row shows the name, the path, the branch and whether
+it is clean, and a repository that Studio has is disabled. Each folder
+counts its picks, as “2 of 12 selected”, and “Select all” and “Select
+none” act on one folder. A folder of more than 8 repositories shows a
+filter by name or path above a list that scrolls, and “Select all” then
+takes only the repositories that the filter shows. “Add folder” scans another folder,
 and a folder without repositories gets “No .git folder in it or the 3
 levels below”. GitHub signs in with GitHub’s device flow: the one-time
 code with “Copy code and open GitHub”, then “Signed in as” the login,

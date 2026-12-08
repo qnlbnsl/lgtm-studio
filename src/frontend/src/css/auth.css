@@ -230,6 +230,9 @@
 .gs-acts { display: flex; align-items: center; gap: 8px; }
 .gs-pick-foot .btn.sm, .gs-row > .btn.sm { height: var(--control); padding: 0 10px; }
 .gs-search { width: 100%; margin-bottom: 10px; }
+.gs-pick.long { max-height: 420px; overflow-y: auto; }
+.gs-count { font-size: var(--text-sm); color: var(--color-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gs-pick-h .link[disabled] { color: var(--color-faint); cursor: default; text-decoration: none; }
 
 /* The folder tree of a clone from a link. */
 .gs-tree, .gs-tree ul { list-style: none; margin: 0; padding: 0; }
@@ -271,6 +274,7 @@ button.gs-tree-row:focus-visible { outline: 2px solid var(--color-focus); outlin
   .gs-seg:not(.flat) { display: flex; }
   .gs-seg:not(.flat) button { flex: 1; justify-content: center; padding: 0 8px; }
   .gs-pick-foot { flex-wrap: wrap; }
+  .gs-pick-h { flex-wrap: wrap; }
   .guided .input, .gs-name { font-size: var(--text-input); }
 }
 @media (prefers-reduced-motion: reduce) { .gs-step { animation: none; } }
