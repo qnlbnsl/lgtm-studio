@@ -53,6 +53,15 @@ const (
 	// ConnectionServiceSearchGitHubRepositoriesProcedure is the fully-qualified name of the
 	// ConnectionService's SearchGitHubRepositories RPC.
 	ConnectionServiceSearchGitHubRepositoriesProcedure = "/lgtm.v1.ConnectionService/SearchGitHubRepositories"
+	// ConnectionServiceStartGitHubSignInProcedure is the fully-qualified name of the
+	// ConnectionService's StartGitHubSignIn RPC.
+	ConnectionServiceStartGitHubSignInProcedure = "/lgtm.v1.ConnectionService/StartGitHubSignIn"
+	// ConnectionServiceGetGitHubSignInProcedure is the fully-qualified name of the ConnectionService's
+	// GetGitHubSignIn RPC.
+	ConnectionServiceGetGitHubSignInProcedure = "/lgtm.v1.ConnectionService/GetGitHubSignIn"
+	// ConnectionServiceCancelGitHubSignInProcedure is the fully-qualified name of the
+	// ConnectionService's CancelGitHubSignIn RPC.
+	ConnectionServiceCancelGitHubSignInProcedure = "/lgtm.v1.ConnectionService/CancelGitHubSignIn"
 )
 
 // ConnectionServiceClient is a client for the lgtm.v1.ConnectionService service.
@@ -71,6 +80,19 @@ type ConnectionServiceClient interface {
 	// SearchGitHubRepositories searches the repositories that the connected accounts can reach. The
 	// server asks GitHub at the moment of the search, and keeps no copy.
 	SearchGitHubRepositories(context.Context, *connect.Request[v1.SearchGitHubRepositoriesRequest]) (*connect.Response[v1.SearchGitHubRepositoriesResponse], error)
+	// StartGitHubSignIn starts a sign-in to GitHub with GitHub's device flow and the shared LGTM
+	// Studio GitHub App, as the owner decided on 2026-12-07. The server asks GitHub for a code and
+	// then polls GitHub at the interval that GitHub gives. The website shows the code and the
+	// verification address, and never talks to GitHub itself. GitHub's refusal to start returns
+	// `unavailable`.
+	StartGitHubSignIn(context.Context, *connect.Request[v1.StartGitHubSignInRequest]) (*connect.Response[v1.StartGitHubSignInResponse], error)
+	// GetGitHubSignIn returns the state of a sign-in that StartGitHubSignIn started. The website asks
+	// again after each interval until the state is no longer waiting. A sign-in that this website
+	// session did not start, or that the server no longer holds, returns `not_found`.
+	GetGitHubSignIn(context.Context, *connect.Request[v1.GetGitHubSignInRequest]) (*connect.Response[v1.GetGitHubSignInResponse], error)
+	// CancelGitHubSignIn stops a waiting sign-in, and the server stops polling GitHub for it.
+	// Canceling a sign-in that already ended changes nothing. An unknown sign-in returns `not_found`.
+	CancelGitHubSignIn(context.Context, *connect.Request[v1.CancelGitHubSignInRequest]) (*connect.Response[v1.CancelGitHubSignInResponse], error)
 }
 
 // NewConnectionServiceClient constructs a client for the lgtm.v1.ConnectionService service. By
@@ -120,6 +142,24 @@ func NewConnectionServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(connectionServiceMethods.ByName("SearchGitHubRepositories")),
 			connect.WithClientOptions(opts...),
 		),
+		startGitHubSignIn: connect.NewClient[v1.StartGitHubSignInRequest, v1.StartGitHubSignInResponse](
+			httpClient,
+			baseURL+ConnectionServiceStartGitHubSignInProcedure,
+			connect.WithSchema(connectionServiceMethods.ByName("StartGitHubSignIn")),
+			connect.WithClientOptions(opts...),
+		),
+		getGitHubSignIn: connect.NewClient[v1.GetGitHubSignInRequest, v1.GetGitHubSignInResponse](
+			httpClient,
+			baseURL+ConnectionServiceGetGitHubSignInProcedure,
+			connect.WithSchema(connectionServiceMethods.ByName("GetGitHubSignIn")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelGitHubSignIn: connect.NewClient[v1.CancelGitHubSignInRequest, v1.CancelGitHubSignInResponse](
+			httpClient,
+			baseURL+ConnectionServiceCancelGitHubSignInProcedure,
+			connect.WithSchema(connectionServiceMethods.ByName("CancelGitHubSignIn")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -131,6 +171,9 @@ type connectionServiceClient struct {
 	authorizeGitHubApp       *connect.Client[v1.AuthorizeGitHubAppRequest, v1.AuthorizeGitHubAppResponse]
 	disconnectGitHub         *connect.Client[v1.DisconnectGitHubRequest, v1.DisconnectGitHubResponse]
 	searchGitHubRepositories *connect.Client[v1.SearchGitHubRepositoriesRequest, v1.SearchGitHubRepositoriesResponse]
+	startGitHubSignIn        *connect.Client[v1.StartGitHubSignInRequest, v1.StartGitHubSignInResponse]
+	getGitHubSignIn          *connect.Client[v1.GetGitHubSignInRequest, v1.GetGitHubSignInResponse]
+	cancelGitHubSignIn       *connect.Client[v1.CancelGitHubSignInRequest, v1.CancelGitHubSignInResponse]
 }
 
 // ListGitHubAccounts calls lgtm.v1.ConnectionService.ListGitHubAccounts.
@@ -163,6 +206,21 @@ func (c *connectionServiceClient) SearchGitHubRepositories(ctx context.Context, 
 	return c.searchGitHubRepositories.CallUnary(ctx, req)
 }
 
+// StartGitHubSignIn calls lgtm.v1.ConnectionService.StartGitHubSignIn.
+func (c *connectionServiceClient) StartGitHubSignIn(ctx context.Context, req *connect.Request[v1.StartGitHubSignInRequest]) (*connect.Response[v1.StartGitHubSignInResponse], error) {
+	return c.startGitHubSignIn.CallUnary(ctx, req)
+}
+
+// GetGitHubSignIn calls lgtm.v1.ConnectionService.GetGitHubSignIn.
+func (c *connectionServiceClient) GetGitHubSignIn(ctx context.Context, req *connect.Request[v1.GetGitHubSignInRequest]) (*connect.Response[v1.GetGitHubSignInResponse], error) {
+	return c.getGitHubSignIn.CallUnary(ctx, req)
+}
+
+// CancelGitHubSignIn calls lgtm.v1.ConnectionService.CancelGitHubSignIn.
+func (c *connectionServiceClient) CancelGitHubSignIn(ctx context.Context, req *connect.Request[v1.CancelGitHubSignInRequest]) (*connect.Response[v1.CancelGitHubSignInResponse], error) {
+	return c.cancelGitHubSignIn.CallUnary(ctx, req)
+}
+
 // ConnectionServiceHandler is an implementation of the lgtm.v1.ConnectionService service.
 type ConnectionServiceHandler interface {
 	// ListGitHubAccounts returns the connected accounts.
@@ -179,6 +237,19 @@ type ConnectionServiceHandler interface {
 	// SearchGitHubRepositories searches the repositories that the connected accounts can reach. The
 	// server asks GitHub at the moment of the search, and keeps no copy.
 	SearchGitHubRepositories(context.Context, *connect.Request[v1.SearchGitHubRepositoriesRequest]) (*connect.Response[v1.SearchGitHubRepositoriesResponse], error)
+	// StartGitHubSignIn starts a sign-in to GitHub with GitHub's device flow and the shared LGTM
+	// Studio GitHub App, as the owner decided on 2026-12-07. The server asks GitHub for a code and
+	// then polls GitHub at the interval that GitHub gives. The website shows the code and the
+	// verification address, and never talks to GitHub itself. GitHub's refusal to start returns
+	// `unavailable`.
+	StartGitHubSignIn(context.Context, *connect.Request[v1.StartGitHubSignInRequest]) (*connect.Response[v1.StartGitHubSignInResponse], error)
+	// GetGitHubSignIn returns the state of a sign-in that StartGitHubSignIn started. The website asks
+	// again after each interval until the state is no longer waiting. A sign-in that this website
+	// session did not start, or that the server no longer holds, returns `not_found`.
+	GetGitHubSignIn(context.Context, *connect.Request[v1.GetGitHubSignInRequest]) (*connect.Response[v1.GetGitHubSignInResponse], error)
+	// CancelGitHubSignIn stops a waiting sign-in, and the server stops polling GitHub for it.
+	// Canceling a sign-in that already ended changes nothing. An unknown sign-in returns `not_found`.
+	CancelGitHubSignIn(context.Context, *connect.Request[v1.CancelGitHubSignInRequest]) (*connect.Response[v1.CancelGitHubSignInResponse], error)
 }
 
 // NewConnectionServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -224,6 +295,24 @@ func NewConnectionServiceHandler(svc ConnectionServiceHandler, opts ...connect.H
 		connect.WithSchema(connectionServiceMethods.ByName("SearchGitHubRepositories")),
 		connect.WithHandlerOptions(opts...),
 	)
+	connectionServiceStartGitHubSignInHandler := connect.NewUnaryHandler(
+		ConnectionServiceStartGitHubSignInProcedure,
+		svc.StartGitHubSignIn,
+		connect.WithSchema(connectionServiceMethods.ByName("StartGitHubSignIn")),
+		connect.WithHandlerOptions(opts...),
+	)
+	connectionServiceGetGitHubSignInHandler := connect.NewUnaryHandler(
+		ConnectionServiceGetGitHubSignInProcedure,
+		svc.GetGitHubSignIn,
+		connect.WithSchema(connectionServiceMethods.ByName("GetGitHubSignIn")),
+		connect.WithHandlerOptions(opts...),
+	)
+	connectionServiceCancelGitHubSignInHandler := connect.NewUnaryHandler(
+		ConnectionServiceCancelGitHubSignInProcedure,
+		svc.CancelGitHubSignIn,
+		connect.WithSchema(connectionServiceMethods.ByName("CancelGitHubSignIn")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ConnectionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ConnectionServiceListGitHubAccountsProcedure:
@@ -238,6 +327,12 @@ func NewConnectionServiceHandler(svc ConnectionServiceHandler, opts ...connect.H
 			connectionServiceDisconnectGitHubHandler.ServeHTTP(w, r)
 		case ConnectionServiceSearchGitHubRepositoriesProcedure:
 			connectionServiceSearchGitHubRepositoriesHandler.ServeHTTP(w, r)
+		case ConnectionServiceStartGitHubSignInProcedure:
+			connectionServiceStartGitHubSignInHandler.ServeHTTP(w, r)
+		case ConnectionServiceGetGitHubSignInProcedure:
+			connectionServiceGetGitHubSignInHandler.ServeHTTP(w, r)
+		case ConnectionServiceCancelGitHubSignInProcedure:
+			connectionServiceCancelGitHubSignInHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -269,4 +364,16 @@ func (UnimplementedConnectionServiceHandler) DisconnectGitHub(context.Context, *
 
 func (UnimplementedConnectionServiceHandler) SearchGitHubRepositories(context.Context, *connect.Request[v1.SearchGitHubRepositoriesRequest]) (*connect.Response[v1.SearchGitHubRepositoriesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ConnectionService.SearchGitHubRepositories is not implemented"))
+}
+
+func (UnimplementedConnectionServiceHandler) StartGitHubSignIn(context.Context, *connect.Request[v1.StartGitHubSignInRequest]) (*connect.Response[v1.StartGitHubSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ConnectionService.StartGitHubSignIn is not implemented"))
+}
+
+func (UnimplementedConnectionServiceHandler) GetGitHubSignIn(context.Context, *connect.Request[v1.GetGitHubSignInRequest]) (*connect.Response[v1.GetGitHubSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ConnectionService.GetGitHubSignIn is not implemented"))
+}
+
+func (UnimplementedConnectionServiceHandler) CancelGitHubSignIn(context.Context, *connect.Request[v1.CancelGitHubSignInRequest]) (*connect.Response[v1.CancelGitHubSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ConnectionService.CancelGitHubSignIn is not implemented"))
 }

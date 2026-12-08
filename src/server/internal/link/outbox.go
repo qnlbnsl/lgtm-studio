@@ -216,8 +216,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		}
 		operationID := action.LookAtFolder.GetOperationId()
 		typedPath := action.LookAtFolder.GetPath()
-		if !runUUID.MatchString(operationID) || !validReportText(typedPath, 4096) ||
-			!(path.IsAbs(typedPath) || typedPath == "~" || strings.HasPrefix(typedPath, "~/")) {
+		if !runUUID.MatchString(operationID) || !validTypedFolderPath(typedPath) {
 			break
 		}
 		return string(CommandLookAtFolder), &linkv1.Command{
@@ -225,6 +224,29 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 				OperationId: operationID, Path: typedPath, SaveCheckout: action.LookAtFolder.GetSaveCheckout(),
 			}},
 		}, nil
+	case *linkv1.Command_ScanFolder:
+		scan := action.ScanFolder
+		if !runUUID.MatchString(scan.GetOperationId()) || !validTypedFolderPath(scan.GetPath()) {
+			break
+		}
+		return string(CommandScanFolder), &linkv1.Command{Action: &linkv1.Command_ScanFolder{
+			ScanFolder: &linkv1.ScanFolder{OperationId: scan.GetOperationId(), Path: scan.GetPath()},
+		}}, nil
+	case *linkv1.Command_ListChildren:
+		list := action.ListChildren
+		if !runUUID.MatchString(list.GetOperationId()) || !validTypedFolderPath(list.GetPath()) {
+			break
+		}
+		return string(CommandListChildren), &linkv1.Command{Action: &linkv1.Command_ListChildren{
+			ListChildren: &linkv1.ListChildren{OperationId: list.GetOperationId(), Path: list.GetPath()},
+		}}, nil
+	case *linkv1.Command_MakeSigningKey:
+		if action == nil || action.MakeSigningKey == nil {
+			break
+		}
+		return string(CommandMakeSigningKey), &linkv1.Command{Action: &linkv1.Command_MakeSigningKey{
+			MakeSigningKey: &linkv1.MakeSigningKey{},
+		}}, nil
 	default:
 		// The commands of test runs, stage 2, part 11.
 		if kind, clean, ok := testCommandAction(command); ok {
@@ -249,6 +271,13 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		return agentCommandAction(command)
 	}
 	return "", nil, ErrInvalidMessage
+}
+
+// validTypedFolderPath accepts the path of LookAtFolder, ScanFolder and ListChildren: valid text
+// of at most 4,096 bytes that is absolute or starts at the client user's home.
+func validTypedFolderPath(typedPath string) bool {
+	return validReportText(typedPath, 4096) &&
+		(path.IsAbs(typedPath) || typedPath == "~" || strings.HasPrefix(typedPath, "~/"))
 }
 
 func commandWithinBudget(command *linkv1.Command, id string, expiresAt time.Time) bool {

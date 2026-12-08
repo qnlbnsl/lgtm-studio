@@ -174,6 +174,12 @@ func TestGitHubGitPushUsesTheStandInAndBasicAuthorization(t *testing.T) {
 		if r.URL.Path != "/owner/repo.git/info/refs" {
 			t.Errorf("Unexpected Git transport request to %q.", r.URL.Path)
 		}
+		if r.Header.Get("Authorization") == "" {
+			// GitHub asks for a credential in this way, and Git then asks its credential helper.
+			w.Header().Set("WWW-Authenticate", `Basic realm="GitHub"`)
+			http.Error(w, "credential needed", http.StatusUnauthorized)
+			return
+		}
 		select {
 		case delivered <- r.Header.Get("Authorization"):
 		default:
@@ -292,5 +298,42 @@ func TestGitHubPublishesTheTreeAndMappedParents(t *testing.T) {
 				t.Fatalf("Publishing made %d requests, want %d.", len(requests), want)
 			}
 		})
+	}
+}
+
+// TestScopedCredentialStaysOutOfTheEnvironment checks the decision of 2026-12-07: a token reaches
+// only the Git command that reaches the remote, through a pipe, and never an argument, the
+// environment or the remote's address.
+func TestScopedCredentialStaysOutOfTheEnvironment(t *testing.T) {
+	checkout, _ := pushFixture(t)
+	fixtureGit(t, checkout, "remote", "set-url", "origin", "https://github.com/owner/repo.git")
+	const token = "ghu_scopedTokenForOnePush"
+	credentials := &linkv1.GetPushTokenResponse{
+		PushPath: linkv1.PushPath_PUSH_PATH_GIT, Repository: "owner/repo", Token: token,
+		ExpiresAt: timestamppb.New(time.Now().Add(time.Minute)),
+	}
+	repo := repository{dir: checkout, git: fixtureGitPath(t), env: environment()}
+	admitted, err := repo.remote(t.Context(), credentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(admitted.destination, token) {
+		t.Fatal("The remote's address holds the token.")
+	}
+	local := admitted.repo.gitCommand(t.Context(), "status")
+	network, release, err := admitted.repo.networkCommand(t.Context(), "ls-remote", "--", admitted.destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	for _, cmd := range []*exec.Cmd{local, network} {
+		for _, value := range append(append([]string(nil), cmd.Args...), cmd.Env...) {
+			if strings.Contains(value, token) || strings.Contains(value, BasicSecret(token)) {
+				t.Fatalf("A Git command carries the token in %q.", value)
+			}
+		}
+	}
+	if len(local.ExtraFiles) != 0 || len(network.ExtraFiles) != 1 {
+		t.Fatalf("The local command has %d lent descriptors and the network command %d.", len(local.ExtraFiles), len(network.ExtraFiles))
 	}
 }

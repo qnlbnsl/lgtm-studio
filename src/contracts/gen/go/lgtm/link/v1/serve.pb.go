@@ -4358,12 +4358,22 @@ func (*GitDone) Descriptor() ([]byte, []int) {
 }
 
 // GitIdentity is the name and address that Git records for a commit. Sprint B.
+//
+// The client sets the identity through the environment of the Git command, or of the agent's
+// processes for StartAgent, and never in the repository's own settings, so that a folder the person
+// added keeps its configuration. It sets GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and
+// GIT_COMMITTER_EMAIL, and, when sign is true, gpg.format ssh, user.signingkey and commit.gpgsign
+// true through GIT_CONFIG_COUNT.
 type GitIdentity struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name, 1 to 256 bytes.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The address, 3 to 254 bytes.
-	Email         string `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
+	Email string `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
+	// True when Git signs the commits with the machine's SSH signing key, which MakeSigningKey made.
+	// The owner decided on 2026-12-07 that Studio's commits are signed. False for the checkout's own
+	// signing setting.
+	Sign          bool `protobuf:"varint,3,opt,name=sign,proto3" json:"sign,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4410,6 +4420,13 @@ func (x *GitIdentity) GetEmail() string {
 		return x.Email
 	}
 	return ""
+}
+
+func (x *GitIdentity) GetSign() bool {
+	if x != nil {
+		return x.Sign
+	}
+	return false
 }
 
 // GitCommit commits the staged changes.
@@ -7727,10 +7744,11 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"GitDiscard\x12\x14\n" +
 	"\x05paths\x18\x01 \x03(\tR\x05paths\x12\x10\n" +
 	"\x03all\x18\x02 \x01(\bR\x03all\"\t\n" +
-	"\aGitDone\"7\n" +
+	"\aGitDone\"K\n" +
 	"\vGitIdentity\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05email\x18\x02 \x01(\tR\x05email\"\x8d\x01\n" +
+	"\x05email\x18\x02 \x01(\tR\x05email\x12\x12\n" +
+	"\x04sign\x18\x03 \x01(\bR\x04sign\"\x8d\x01\n" +
 	"\tGitCommit\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x1d\n" +
 	"\n" +

@@ -21,15 +21,16 @@ func TestProjectsMatchItsDescription(t *testing.T) {
 	if err != nil {
 		t.Fatal("the repository service has no generated projects.proto descriptor")
 	}
-	if file.Package() != "lgtm.v1" || file.Messages().Len() != 49 || file.Services().Len() != 1 {
-		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, forty-nine messages and one service",
+	if file.Package() != "lgtm.v1" || file.Messages().Len() != 56 || file.Services().Len() != 1 {
+		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, fifty-six messages and one service",
 			file.Package(), file.Messages().Len(), file.Services().Len())
 	}
 	// Issue 1885 added UpdateRepository, the owner's correction of a repository's main branch.
 	// Stage 2 added RestoreProject, DeleteProject and SetProjectSettings, and nine messages, of
-	// which sprint I of part 9 added LeadGrant.
-	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 18 {
-		t.Error("ProjectService must declare exactly eighteen methods, of which stage 1 added nine and stage 2 three")
+	// which sprint I of part 9 added LeadGrant. The guided first run of 2026-12-07 added ScanFolders
+	// and ListFolders, and seven messages.
+	if service := file.Services().ByName("ProjectService"); service == nil || service.Methods().Len() != 20 {
+		t.Error("ProjectService must declare exactly twenty methods, of which stage 1 added nine, stage 2 three and the guided first run two")
 	}
 }
 

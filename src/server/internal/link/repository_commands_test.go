@@ -237,7 +237,7 @@ func TestRepositoryReportShapes(t *testing.T) {
 		"a clone without a result":       cloned(func(c *linkv1.RepositoryCloned) { c.Result = nil }),
 		"a clone with a relative folder": cloned(func(c *linkv1.RepositoryCloned) { c.GetFacts().ResolvedPath = "fixture" }),
 		"a clone with an unknown refusal": cloned(func(c *linkv1.RepositoryCloned) {
-			c.Result = &linkv1.RepositoryCloned_Refusal{Refusal: linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT + 1}
+			c.Result = &linkv1.RepositoryCloned_Refusal{Refusal: linkv1.CloneRefusal_CLONE_REFUSAL_PARENT_NOT_WRITABLE + 1}
 		}),
 		"a clone with no refusal": cloned(func(c *linkv1.RepositoryCloned) {
 			c.Result = &linkv1.RepositoryCloned_Refusal{}

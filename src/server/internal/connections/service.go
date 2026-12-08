@@ -5,10 +5,12 @@
 package connections
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -54,6 +56,22 @@ type Options struct {
 	NotifyPushFailure func(context.Context, *store.Tx, string) error
 	// HTTP sends the requests to GitHub. Nil means a client of this package.
 	HTTP *http.Client
+	// SignInClientID and SignInSlug name the GitHub App of the device sign-in. Empty means the
+	// shared LGTM Studio App, DefaultSignInClientID and DefaultSignInSlug.
+	SignInClientID string
+	SignInSlug     string
+	// Life ends the polling of every device sign-in and the registration of signing keys when the
+	// server stops. Nil means a context that never ends.
+	Life context.Context
+	// Session returns the digest of the website session of a call, so that only the session that
+	// started a sign-in reads or cancels it. Nil binds every sign-in to no session.
+	Session func(context.Context) ([32]byte, bool)
+	// Logger records the steps of a sign-in. It never receives a token or a device code. Nil
+	// logs nothing.
+	Logger *slog.Logger
+	// PollUnit is the length of one second of GitHub's polling interval and of a code's life.
+	// Tests shorten it. Zero means a second.
+	PollUnit time.Duration
 }
 
 // Limits of the requests.
@@ -94,6 +112,15 @@ type Service struct {
 	notifyPushFailure func(context.Context, *store.Tx, string) error
 	cacheMu           sync.Mutex
 	installationCache map[installationCacheKey]pushCredential
+	// The device sign-in of the guided first run of 2026-12-07.
+	signInClientID string
+	signInSlug     string
+	life           context.Context
+	session        func(context.Context) ([32]byte, bool)
+	logger         *slog.Logger
+	pollUnit       time.Duration
+	signIns        signIns
+	signing        signingKeys
 }
 
 var _ lgtmv1connect.ConnectionServiceHandler = (*Service)(nil)
@@ -116,11 +143,30 @@ func NewService(s *store.Store, secrets Secrets, options Options) (*Service, err
 	if now == nil {
 		now = time.Now
 	}
+	clientID, slug := cmp.Or(options.SignInClientID, DefaultSignInClientID), cmp.Or(options.SignInSlug, DefaultSignInSlug)
+	if !ValidSignInClientID(clientID) || !ValidSignInSlug(slug) {
+		return nil, errors.New("The client identifier or the slug of the GitHub App is invalid.")
+	}
+	life := options.Life
+	if life == nil {
+		life = context.Background()
+	}
 	return &Service{
 		store: s, secrets: secrets, github: newGitHubClient(base, options.HTTP), web: newGitHubClient(web, options.HTTP),
 		publicAddress: strings.TrimRight(options.PublicAddress, "/"), pageOrigin: options.PageOrigin, now: now, notifyPushFailure: options.NotifyPushFailure,
 		installationCache: make(map[installationCacheKey]pushCredential),
+		signInClientID:    clientID, signInSlug: slug, life: life, session: options.Session, logger: options.Logger,
+		pollUnit: cmp.Or(options.PollUnit, time.Second),
+		signIns:  signIns{pending: map[string]*pendingSignIn{}},
+		signing:  signingKeys{poke: make(chan struct{}, 1)},
 	}, nil
+}
+
+// log records one step of a sign-in or of a signing key. The arguments never hold a secret.
+func (s *Service) log(message string, args ...any) {
+	if s.logger != nil {
+		s.logger.Info(message, args...)
+	}
 }
 
 // account is one row of github_accounts.
@@ -137,6 +183,8 @@ type account struct {
 	allRepositories bool
 	repositoryCount uint32
 	ownerAuthorized bool
+	// signInKey is the login of the person whose sign-in reaches an account of via "sign_in".
+	signInKey string
 }
 
 func (s *Service) accountMessage(a account) *lgtmv1.GitHubAccount {
@@ -162,6 +210,9 @@ func (s *Service) accountMessage(a account) *lgtmv1.GitHubAccount {
 		message.RepositoryCount = a.repositoryCount
 		message.OwnerAuthorized = a.ownerAuthorized
 	}
+	if a.via == "sign_in" {
+		s.signInAccountMessage(a, message)
+	}
 	return message
 }
 
@@ -169,7 +220,12 @@ func (s *Service) accountMessage(a account) *lgtmv1.GitHubAccount {
 func secretName(loginKey string) string { return "github/" + loginKey }
 
 // ListGitHubAccounts returns the connected accounts in the order of their logins.
+// The installations of a sign-in are listed again on GitHub first, so that the website sees an
+// installation that the person just made.
 func (s *Service) ListGitHubAccounts(ctx context.Context, _ *connect.Request[lgtmv1.ListGitHubAccountsRequest]) (*connect.Response[lgtmv1.ListGitHubAccountsResponse], error) {
+	if err := s.refreshSignInSoon(ctx); err != nil {
+		s.log("The installations of the GitHub sign-in could not be listed.")
+	}
 	accounts, mode, err := s.accounts(ctx, "", false)
 	if err != nil {
 		return nil, publicError(err)
@@ -296,6 +352,12 @@ func (s *Service) DisconnectGitHub(ctx context.Context, req *connect.Request[lgt
 	if !ok {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidLogin)
 	}
+	if via == "sign_in" {
+		if err := s.disconnectSignIn(ctx, key, loginKey); err != nil {
+			return nil, publicError(err)
+		}
+		return connect.NewResponse(&lgtmv1.DisconnectGitHubResponse{}), nil
+	}
 	fingerprint := loginKey
 	if via == "app" {
 		fingerprint += ":app"
@@ -355,6 +417,8 @@ func disconnectVia(mode lgtmv1.GithubMode) (string, bool) {
 		return "app", true
 	case lgtmv1.GithubMode_GITHUB_MODE_TOKEN, lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED:
 		return "token", true
+	case lgtmv1.GithubMode_GITHUB_MODE_SIGN_IN:
+		return "sign_in", true
 	default:
 		return "", false
 	}
@@ -446,8 +510,11 @@ func (s *Service) SearchGitHubRepositories(ctx context.Context, req *connect.Req
 
 // page reads one page of an account's repositories, and stores whether GitHub refused the token.
 func (s *Service) page(ctx context.Context, a account, page int) ([]gitHubRepo, bool, error) {
-	if a.via == "app" {
+	switch a.via {
+	case "app":
 		return s.appRepositoryPage(ctx, a, page)
+	case "sign_in":
+		return s.signInRepositoryPage(ctx, a, page)
 	}
 	token, found, err := s.secrets.ReadSecret(ctx, secretName(a.key))
 	defer clear(token)
@@ -498,6 +565,9 @@ func (s *Service) accounts(ctx context.Context, onlyKey string, activeOnly bool)
 				via = "app"
 			case lgtmv1.GithubMode_GITHUB_MODE_TOKEN:
 				via = "token"
+			case lgtmv1.GithubMode_GITHUB_MODE_SIGN_IN:
+				accounts, err = readSignInAccounts(ctx, tx, onlyKey)
+				return err
 			default:
 				return nil
 			}
@@ -507,7 +577,7 @@ SELECT a.login_key, a.login, a.connected_at, a.refused, a.via, a.kind,
     coalesce(g.app_id, 0), coalesce(g.slug, ''), coalesce(g.installation_id, 0),
     coalesce(g.all_repositories, false), coalesce(g.repository_count, 0), coalesce(g.owner_authorized, false)
 FROM github_accounts a LEFT JOIN github_apps g ON a.login_key = g.login_key AND a.via = g.via
-WHERE ($1 = '' OR a.login_key = $1) AND ($2 = '' OR a.via = $2)
+WHERE ($1 = '' OR a.login_key = $1) AND ($2 = '' OR a.via = $2) AND a.via <> 'sign_in'
     AND (a.via <> 'app' OR g.installation_id IS NOT NULL)
 ORDER BY a.login_key, a.via`, onlyKey, via)
 		if err != nil {
@@ -522,18 +592,45 @@ ORDER BY a.login_key, a.via`, onlyKey, via)
 			}
 			accounts = append(accounts, a)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		// The sign-in's installations join the accounts of the mode in use. A search leaves out an
+		// installation whose account the mode already lists, so that a page token names one account.
+		signedIn, err := readSignInAccounts(ctx, tx, onlyKey)
+		if err != nil {
+			return err
+		}
+		for _, a := range signedIn {
+			if !activeOnly || accountIndex(accounts, a.key) < 0 {
+				accounts = append(accounts, a)
+			}
+		}
+		return nil
 	})
 	return accounts, mode, err
 }
 
+// readMode returns the mode in use: the saved choice while connections of that kind exist, or else
+// the token, the App or the sign-in, in that order. Issue 2095.
 func readMode(ctx context.Context, q settings.Querier) (lgtmv1.GithubMode, error) {
-	app, token, err := settings.GitHubModes(ctx, q)
-	if err != nil || !app || !token {
-		return settings.EffectiveGitHubMode(lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED, app, token), err
+	app, token, signIn, err := settings.GitHubModes(ctx, q)
+	if err != nil {
+		return lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED, err
+	}
+	kinds := 0
+	for _, connected := range []bool{app, token, signIn} {
+		if connected {
+			kinds++
+		}
+	}
+	if kinds < 2 {
+		// The saved choice decides only between kinds that are both connected.
+		return settings.EffectiveGitHubMode(lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED, app, token, signIn), nil
 	}
 	current, err := settings.Read(ctx, q)
-	return settings.EffectiveGitHubMode(current.GetGithubMode(), app, token), err
+	return settings.EffectiveGitHubMode(current.GetGithubMode(), app, token, signIn), err
 }
 
 func accountIndex(accounts []account, loginKey string) int {

@@ -250,10 +250,9 @@ func observeCheckoutPush(ctx context.Context, target transfer, intent publicatio
 		// Restore only the publisher's bookkeeping after the remote confirms the write. Fetch
 		// objects without updating any refs. Later pushes need the mapping to preserve ancestry.
 		if _, err := target.local.output(ctx, "cat-file", "-e", intent.Tip+"^{commit}"); err != nil {
-			cmd := target.repo.gitCommand(ctx, "fetch", "--refmap=", "--no-tags", "--no-prune",
+			if _, err := target.repo.networkOutput(ctx, "fetch", "--refmap=", "--no-tags", "--no-prune",
 				"--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance",
-				"--no-write-commit-graph", "--", target.destination, intent.Tip)
-			if cmd.Run() != nil {
+				"--no-write-commit-graph", "--", target.destination, intent.Tip); err != nil {
 				return unknown
 			}
 		}

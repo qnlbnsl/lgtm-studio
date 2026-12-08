@@ -9,6 +9,7 @@ import { expect, type Page } from '@playwright/test';
 import {
   observeWebsite, procedure, serveRepositoryDiscovery, serveWebsite, startStandaloneMock, test,
 } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 const projectService = 'lgtm.v1.ProjectService';
 const otherService = 'lgtm.v1.FutureService';
@@ -59,6 +60,7 @@ async function activeIntervals(page: Page) {
 }
 
 async function connect(page: Page, origin: string) {
+  await passWelcome(page);
   await page.getByLabel('Server address', { exact: true }).fill(origin);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
 }
@@ -203,6 +205,7 @@ test.describe('discovery chooses the workspace and simulation', () => {
     try {
       const trace = await observeWebsite(page, [web.origin]);
       await page.goto(web.origin + '/#/home');
+      await passWelcome(page);
       await expect(page.getByLabel('Server address', { exact: true })).toBeVisible();
       expect.soft(await activeIntervals(page)).toBe(0);
       await page.evaluate((service) => {
@@ -276,6 +279,7 @@ test.describe('discovery chooses the workspace and simulation', () => {
           const trace = await observeWebsite(page, server ? [web.origin, server.origin] : [web.origin]);
           await page.addInitScript(() => localStorage.setItem('lgtm-mock:session', JSON.stringify('out')));
           await page.goto(web.origin + '/#/home');
+          await passWelcome(page);
           await expect(page.getByLabel('Server address', { exact: true })).toBeVisible();
           expect.soft(await workspaceCounts(page), 'The chooser starts without a workspace.').toEqual(emptyCounts());
 

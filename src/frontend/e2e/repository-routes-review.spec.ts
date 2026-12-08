@@ -6,6 +6,7 @@ import { expect, type Page } from '@playwright/test';
 import {
   observeWebsite, serveRepositoryDiscovery, serveRepositorySession, serveWebsite, sessionRegistry, test,
 } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 const exact = { exact: true };
 const check = { timeout: 1800 };
@@ -25,6 +26,7 @@ const reviewTest = test.extend<{ web: string }>({
 async function openMachines(page: Page, web: string, repositoryMode: boolean, address?: string) {
   await page.goto(web + '/#/home');
   if (address) {
+    await passWelcome(page);
     await page.getByLabel('Server address', exact).fill(address);
     await page.getByRole('button', { name: 'Connect', ...exact }).click();
     await page.getByLabel('Password', exact).fill('browser fixture input');

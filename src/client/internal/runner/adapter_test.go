@@ -56,6 +56,20 @@ func TestSprint5AdapterPin(t *testing.T) {
 			})
 		}
 
+		t.Run("install_into_a_new_state_folder", func(t *testing.T) {
+			// The pinned bubblewrap's cache sits in the adapter cache, which a new client has not
+			// made when its first probe installs the pinned copy.
+			f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
+			f.cache.root = filepath.Join(f.root, "adapter", "bubblewrap")
+			launch, err := f.cache.resolve(context.Background(), true)
+			if err != nil || launch.Program == "" {
+				t.Fatalf("installing into a state folder without its adapter cache failed: %v", err)
+			}
+			if f.fetches != 1 {
+				t.Fatalf("the install fetched the archive %d times, want one", f.fetches)
+			}
+		})
+
 		t.Run("start_does_not_fetch", func(t *testing.T) {
 			f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
 			f.requireMissing(t)

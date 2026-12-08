@@ -17,7 +17,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -547,6 +549,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 			spec.SSHAuthSocket = socket
 		}
 	}
+	spec.SigningKey = sandboxSigningKey(env, box.StateFolder)
 	plan, err := sandbox.NewPlan(spec)
 	if err != nil {
 		return nil, nil, err
@@ -578,9 +581,40 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 		name, _, _ := strings.Cut(entry, "=")
 		return name == "TMPDIR" || name == "TMP" || name == "TEMP"
 	})
-	env = append(env, plan.Env...)
+	env = sandboxGitSettings(env, plan.Env, spec.SigningKey)
 	cmd := &exec.Cmd{Path: command.Path, Args: command.Args, Env: env, ExtraFiles: command.ExtraFiles}
 	return cmd, plan, nil
+}
+
+// sandboxSigningKey returns the machine's signing key when the adapter's environment signs with it,
+// as withGitIdentity sets it for an identity that signs, and the key is ready. Only that one file
+// of the state folder is ever shown for signing.
+func sandboxSigningKey(env []string, stateFolder string) string {
+	key := signing.ReadyKey(stateFolder)
+	if key == "" {
+		return ""
+	}
+	named := ""
+	for _, setting := range gitenv.Settings(env) {
+		if strings.EqualFold(setting.Key, "user.signingKey") {
+			named = setting.Value
+		}
+	}
+	if named != key {
+		return ""
+	}
+	return key
+}
+
+// sandboxGitSettings returns the adapter's environment with the plan's variables. The settings of
+// Git keep one count: the adapter's own settings first, then the plan's, which turn off the
+// checkout's signing, and last the settings that sign with the machine's key when key names it.
+func sandboxGitSettings(env, planEnv []string, key string) []string {
+	settings := append(gitenv.Settings(env), gitenv.Settings(planEnv)...)
+	if key != "" {
+		settings = append(settings, signing.KeySettings(key)...)
+	}
+	return gitenv.AppendConfig(append(gitenv.WithoutConfig(env), gitenv.WithoutConfig(planEnv)...), settings...)
 }
 
 // removeSandboxTemp removes the temporary folder of a sandboxed launch after the guard proved its

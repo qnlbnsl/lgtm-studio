@@ -351,8 +351,9 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   signInId?: string | undefined;
 
   /**
-   * The name and address that Git records for the agent's commits. Absent for the checkout's own
-   * setting. Stage 2, part 9.
+   * The name and address that Git records for the agent's commits, and whether Git signs them.
+   * Absent for the checkout's own setting. Stage 2, part 9. The client sets it in the environment
+   * of the agent's processes, as GitIdentity describes.
    *
    * @generated from field: optional lgtm.link.v1.GitIdentity git_identity = 19;
    */

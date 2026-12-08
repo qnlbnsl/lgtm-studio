@@ -12,6 +12,7 @@ enum lgtm.v1.GithubMode
   0 GITHUB_MODE_UNSPECIFIED
   1 GITHUB_MODE_APP
   2 GITHUB_MODE_TOKEN
+  3 GITHUB_MODE_SIGN_IN
 enum lgtm.v1.GithubAccountKind
   0 GITHUB_ACCOUNT_KIND_UNSPECIFIED
   1 GITHUB_ACCOUNT_KIND_PERSONAL
@@ -79,3 +80,29 @@ message lgtm.v1.ServiceSettings
   15 site_port uint32 optional
   16 site_check_interval_seconds uint32 optional
   reserved 5-5
+rpc lgtm.v1.ConnectionService.StartGitHubSignIn lgtm.v1.StartGitHubSignInRequest lgtm.v1.StartGitHubSignInResponse
+rpc lgtm.v1.ConnectionService.GetGitHubSignIn lgtm.v1.GetGitHubSignInRequest lgtm.v1.GetGitHubSignInResponse
+rpc lgtm.v1.ConnectionService.CancelGitHubSignIn lgtm.v1.CancelGitHubSignInRequest lgtm.v1.CancelGitHubSignInResponse
+message lgtm.v1.StartGitHubSignInRequest
+message lgtm.v1.StartGitHubSignInResponse
+  1 sign_in_id string
+  2 user_code string
+  3 verification_uri string
+  4 expires_at google.protobuf.Timestamp
+  5 interval_seconds uint32
+  6 install_link string
+message lgtm.v1.GetGitHubSignInRequest
+  1 sign_in_id string
+message lgtm.v1.GetGitHubSignInResponse
+  1 state lgtm.v1.GithubSignInState
+  2 login string optional
+enum lgtm.v1.GithubSignInState
+  0 GITHUB_SIGN_IN_STATE_UNSPECIFIED
+  1 GITHUB_SIGN_IN_STATE_WAITING
+  2 GITHUB_SIGN_IN_STATE_SIGNED_IN
+  3 GITHUB_SIGN_IN_STATE_EXPIRED
+  4 GITHUB_SIGN_IN_STATE_DENIED
+  5 GITHUB_SIGN_IN_STATE_FAILED
+message lgtm.v1.CancelGitHubSignInRequest
+  1 sign_in_id string
+message lgtm.v1.CancelGitHubSignInResponse

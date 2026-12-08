@@ -40,6 +40,15 @@ func (s *Service) HandOutCheckoutGitCredential(ctx context.Context, tx *store.Tx
 	if err != nil {
 		return nil, err
 	}
+	if choice.Repository != "" {
+		reply, ok, err := s.signInCredential(ctx, tx, choice.Repository)
+		if err != nil {
+			return nil, s.credentialError(err)
+		}
+		if ok {
+			return reply, nil
+		}
+	}
 	if choice.Repository == "" || choice.Identity == nil ||
 		choice.Mode != webv1.GithubMode_GITHUB_MODE_TOKEN && choice.Mode != webv1.GithubMode_GITHUB_MODE_APP {
 		return &linkv1.GetPushTokenResponse{MachineCredentials: true, PushPath: linkv1.PushPath_PUSH_PATH_GIT}, nil
@@ -88,13 +97,26 @@ ORDER BY (p.branch = $2) DESC NULLS LAST, p.id LIMIT 1`, req.GetFolderId(), bran
 }
 
 func (s *Service) pushCredentials(ctx context.Context, tx *store.Tx, choice settings.GitChoice, commandID string) (*linkv1.GetPushTokenResponse, error) {
+	// The person's GitHub sign-in answers first for a repository that it covers, as the owner
+	// decided on 2026-12-07.
+	if choice.Repository != "" {
+		reply, ok, err := s.signInCredential(ctx, tx, choice.Repository)
+		if err != nil {
+			return nil, s.credentialError(err)
+		}
+		if ok {
+			return reply, nil
+		}
+	}
 	reply := &linkv1.GetPushTokenResponse{
 		PushPath: linkv1.PushPath_PUSH_PATH_GIT, Repository: choice.Repository, Identity: choice.Identity,
 	}
 	var credential pushCredential
 	var err error
 	switch {
-	case choice.Repository == "" || choice.Mode == webv1.GithubMode_GITHUB_MODE_UNSPECIFIED:
+	case choice.Repository == "" || choice.Mode != webv1.GithubMode_GITHUB_MODE_TOKEN && choice.Mode != webv1.GithubMode_GITHUB_MODE_APP:
+		// A repository that the sign-in does not cover uses the machine's own credentials in the
+		// sign-in mode.
 		reply.MachineCredentials = true
 	case choice.Mode == webv1.GithubMode_GITHUB_MODE_TOKEN:
 		credential, err = s.personalCredential(ctx, tx, choice.AccountKey)

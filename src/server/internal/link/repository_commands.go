@@ -25,15 +25,44 @@ const (
 
 // cleanCloneRepository returns a copy of a valid clone command with only its declared fields, or
 // nil. The link is text without spaces or control characters and holds no password. The name and
-// the root follow the rules of MakeRepository.
+// the root follow the rules of MakeRepository. A clone into a parent folder that the person chose,
+// which the guided first run of 2026-12-07 added, carries that folder and no root.
 func cleanCloneRepository(clone *linkv1.CloneRepository) *linkv1.CloneRepository {
 	if clone == nil || !runUUID.MatchString(clone.OperationId) || !validCloneLink(clone.CloneLink) ||
-		!validRepositoryName(clone.Name) || !ValidCreationRoot(clone.ExpectedRoot, clone.Name, clone.UseWorkspace) {
+		!validRepositoryName(clone.Name) {
+		return nil
+	}
+	if clone.ParentFolder != nil {
+		if !ValidCloneParent(clone.GetParentFolder(), clone.Name) || clone.ExpectedRoot != "" || clone.UseWorkspace {
+			return nil
+		}
+	} else if !ValidCreationRoot(clone.ExpectedRoot, clone.Name, clone.UseWorkspace) {
 		return nil
 	}
 	return &linkv1.CloneRepository{
 		OperationId: clone.OperationId, CloneLink: clone.CloneLink, Name: clone.Name, ExpectedRoot: clone.ExpectedRoot, UseWorkspace: clone.UseWorkspace,
+		ParentFolder: copyOptionalString(clone.ParentFolder),
 	}
+}
+
+// ValidCloneParent checks a parent folder that the person chose for a clone: clean text of at most
+// 4,096 bytes that is absolute or starts at the client user's home with "~/", and whose child of
+// the name stays inside it.
+func ValidCloneParent(parent, name string) bool {
+	if !validTypedFolderPath(parent) {
+		return false
+	}
+	if parent != "~" {
+		rest, home := strings.CutPrefix(parent, "~/")
+		if !home {
+			rest = parent
+		}
+		if rest == "" || path.Clean(rest) != rest || (home && path.IsAbs(rest)) {
+			return false
+		}
+	}
+	child := path.Join(parent, name)
+	return path.Dir(child) == parent && len(child) <= resolvedPathLimit
 }
 
 // ValidCreationRoot checks the root and its immediate child before queuing the command.
@@ -104,7 +133,7 @@ func copyGitIdentity(identity *linkv1.GitIdentity) *linkv1.GitIdentity {
 	if identity == nil {
 		return nil
 	}
-	return &linkv1.GitIdentity{Name: identity.GetName(), Email: identity.GetEmail()}
+	return &linkv1.GitIdentity{Name: identity.GetName(), Email: identity.GetEmail(), Sign: identity.GetSign()}
 }
 
 // cleanReadBranchLog returns a copy of a valid branch log command with only its declared fields, or
@@ -132,7 +161,7 @@ func validRepositoryCloned(report *linkv1.RepositoryCloned) bool {
 		return result != nil && validRepositoryMadeFacts(result.Facts)
 	case *linkv1.RepositoryCloned_Refusal:
 		return result != nil && result.Refusal >= linkv1.CloneRefusal_CLONE_REFUSAL_NAME_EXISTS &&
-			result.Refusal <= linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT
+			result.Refusal <= linkv1.CloneRefusal_CLONE_REFUSAL_PARENT_NOT_WRITABLE
 	default:
 		return false
 	}

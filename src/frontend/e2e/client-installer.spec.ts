@@ -4,6 +4,7 @@ import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/
 import { expect, type Page } from '@playwright/test';
 import { installCommand, probeLimit } from '../src/server/client-installer';
 import { controlledWatch, observeWebsite, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 // Step 1 of "Add machine" shows the installer that the server hands out, and a build from a
 // checkout when the server carries no client (issue 1661).
@@ -37,6 +38,7 @@ async function openAddMachine(page: Page, website: string, installer: Answer) {
         headers: { 'Access-Control-Allow-Origin': '*', ...installer.headers } });
     });
     await page.goto(web.origin + '/#/home');
+    await passWelcome(page);
     await page.getByLabel('Server address', exact).fill(server.origin);
     await page.getByRole('button', { name: 'Connect', ...exact }).click();
     await page.getByLabel('Password', exact).fill('browser fixture input');

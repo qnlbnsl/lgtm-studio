@@ -36,6 +36,9 @@ message lgtm.link.v1.Command
   60 push_branch lgtm.link.v1.PushBranch oneof=action
   61 push_checkout lgtm.link.v1.PushCheckout oneof=action
   62 close_when_idle lgtm.link.v1.CloseWhenIdle oneof=action
+  63 scan_folder lgtm.link.v1.ScanFolder oneof=action
+  64 list_children lgtm.link.v1.ListChildren oneof=action
+  65 make_signing_key lgtm.link.v1.MakeSigningKey oneof=action
 message lgtm.link.v1.CommandResult
   1 command_id string
   2 attempt uint32

@@ -24,6 +24,7 @@ import { stopWorkRecords } from './work-records';
 import { rolesOf, testsOffered } from './tests';
 import { serviceSettings } from './settings';
 import { t } from '../texts';
+import { passWelcome } from '../welcome';
 
 const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
   id: c.id, name: c.name, role: c.hostsServer ? 'master' : 'worker',
@@ -42,6 +43,7 @@ const toMachine = (c: Client, repositoryMode: boolean): Machine => ({
 });
 const toJoining = (c: Client): JoiningClient => ({
   id: c.id, host: c.name, address: c.address, os: c.os, cores: c.cores, ram: c.memoryGigabytes, tokenId: c.tokenId,
+  hostsServer: c.hostsServer,
 });
 const waits = (c: Client) => c.state === ClientState.WAITING_FOR_APPROVAL;
 
@@ -505,6 +507,8 @@ export function stop(): void {
 
 /** Forgets the server, and asks for an address again. */
 export function changeServer(): void {
+  // A person who changes the server has chosen "Studio server", so the connection screen opens without the welcome.
+  passWelcome('server');
   forgetSelection();
   rememberAddress(null);
   update((s) => {

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
@@ -787,9 +788,17 @@ func (c *Checkout) gitSigning(ctx context.Context, identity *linkv1.GitIdentity,
 	env := gitEnvironment()
 	prefix := append([]string(nil), gitSafety...)
 	var wanted bool
-	if signing.Bot(identity) {
+	key := ""
+	if identity.GetSign() && !signing.Bot(identity) {
+		key = signing.ReadyKey(c.stateDir)
+	}
+	switch {
+	case signing.Bot(identity):
 		prefix = append(prefix, "-c", "commit.gpgSign=false")
-	} else {
+	case key != "":
+		// The identity signs with the machine's key, through the environment (2026-12-07).
+		env, wanted = gitenv.AppendConfig(env, signing.KeySettings(key)...), true
+	default:
 		var err error
 		wanted, err = signing.Wanted(ctx, c.git, c.Path, env)
 		if err != nil {

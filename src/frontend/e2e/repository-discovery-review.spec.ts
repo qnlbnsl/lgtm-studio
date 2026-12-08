@@ -6,6 +6,7 @@ import {
   observeWebsite, procedure, serveRepositoryDiscovery, serveWebsite, test,
 } from './support/repository-server';
 import { serveRepositoryRemount } from './support/repository-remount';
+import { passWelcome } from './support/welcome';
 
 const workerId = 'review-worker';
 const watchedVersion = '1.2.3';
@@ -59,6 +60,7 @@ async function leaveServer(page: Page) {
 
 async function beginSwitch(page: Page, server: Awaited<ReturnType<typeof serveRepositoryDiscovery>>) {
   await leaveServer(page);
+  await passWelcome(page);
   await page.getByLabel('Server address', { exact: true }).fill(server.origin);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await server.discoveryRequested;
@@ -140,7 +142,7 @@ workspaceTest('sample setup signs Antigravity in through its two steps', async (
   await dialog.getByLabel('Code from that page', { exact: true }).fill('sample-google-code');
   await dialog.getByRole('button', { name: 'Finish sign-in', exact: true }).click();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(harness).toContainText('Signed in');
+  await expect(harness).toContainText('Ready');
 });
 
 for (const timing of ['before switching', 'while discovery is held'] as const) {

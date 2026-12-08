@@ -18,11 +18,13 @@ import (
 type pushTokenPeer struct {
 	fakeCallServer
 	folderID string
-	reply    *linkv1.GetPushTokenResponse
+	// cloneID is the clone_operation_id of the last request.
+	cloneID string
+	reply   *linkv1.GetPushTokenResponse
 }
 
 func (p *pushTokenPeer) GetPushToken(_ context.Context, req *connect.Request[linkv1.GetPushTokenRequest]) (*connect.Response[linkv1.GetPushTokenResponse], error) {
-	p.folderID = req.Msg.GetFolderId()
+	p.folderID, p.cloneID = req.Msg.GetFolderId(), req.Msg.GetCloneOperationId()
 	if err := p.record(req.Header().Get(linkTokenHeader)); err != nil {
 		return nil, err
 	}

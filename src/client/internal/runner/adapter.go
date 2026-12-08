@@ -307,6 +307,11 @@ func publishedAdapterMember(stat unix.Stat_t, size int64) bool {
 }
 
 func (c *adapterCache) prepareRoot() error {
+	// The cache of the pinned bubblewrap or of Codex is a folder of the adapter cache, which a new
+	// client has not made yet when its first probe finds no system bubblewrap (rule 7).
+	if err := os.Mkdir(filepath.Dir(c.root), 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
 	if err := os.Mkdir(c.root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}

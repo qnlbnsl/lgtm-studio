@@ -1,0 +1,251 @@
+# The guided first run: welcome, agents and repositories
+
+This design replaces the website's first run with the "Guided" version of the onboarding mock.
+The owner chose the Guided layout on 2026-12-07.
+The mock lives in the LGTM Studio Premium repository under `design/builds/onboarding-variants.src.html`.
+The owner approved its welcome, its agent step and its repository step over several rounds on 2026-12-07.
+
+## What the owner decided on 2026-12-07
+
+- **The layout is Guided.** One step fills the window, with a step list beside it on a wide screen.
+- **The welcome shows three cards.** They are Personal, "Pro, Team or Enterprise", and Studio server.
+- **Pro, Team and Enterprise are not built yet.** Their card stays on the welcome, but its button is disabled and marked "Coming soon".
+- **Personal has no separate link to a server.** The Studio server card is that path.
+- **The login stays on the website for now.** One computer needs no password, but the website cannot read the local secret by itself. The password goes away when the Electron desktop app exists and can hand the secret to the page.
+- **The default folder for repositories is `~/projects`.** The owner calls this name a placeholder.
+- **GitHub sign-in uses GitHub's device flow with one shared LGTM Studio GitHub App.** The owner registered the App on 2026-12-07. Its client identifier is `Iv23lifTdzOZ7AC781Q5`. A client identifier is public, and the device flow needs no client secret and no private key.
+
+## The screens
+
+### Welcome
+
+The welcome asks one question: where does Studio run?
+
+| Card | Button | What happens |
+|---|---|---|
+| Personal, free | Start (primary) | The website connects to the server that served it, signs in, and opens the agent step. |
+| Pro, Team or Enterprise | Coming soon (disabled) | Nothing yet. The card names the plans so people know they exist. |
+| Studio server | Connect | The existing connection screen asks for the server address, then the login. The agent step follows. |
+
+The welcome shows only while setup is not done, as the current first run does.
+`ServiceSettings.first_run_done` stays the flag.
+
+### Agents
+
+This step reuses the current harness step.
+It lists every agent of the Agent Client Protocol (ACP) registry and a custom command, not a fixed short list.
+Sign-in for each agent follows the agent's own sign-in methods.
+"Skip for now" stays.
+The agents found on the machine come first, then the rest of the registry, then a custom ACP agent.
+The registry list is the one that "Add harness" offers, in `src/frontend/src/screens/harness-catalog.tsx`.
+
+The step is drawn the same way on the sample and on a server, in `src/frontend/src/screens/agents-step.tsx`.
+On a server, each harness found on a machine shows its version from the machine's scan, its adapter from the harness description, and "Ready" or "Needs sign-in".
+A harness is ready when a sign-in of the server works on a machine, or when a machine described it as signed in.
+The server runs only Claude Code, Codex, Antigravity CLI and Cursor today.
+Its other registry agents and the custom ACP agent show "Coming soon" with a disabled "Add", and a lead harness that no machine has opens the server's installation.
+
+The server marks the computer that hosts it, from the token of the server's own command `lgtm-server join-token --hosts-server`.
+That computer still waits for approval, like every machine that joins.
+On the Personal path, the step approves it through the owner's session, with the name and roles that the approval card offers, so the card does not replace the agents.
+The step does so only when exactly one waiting machine is marked and no approved machine hosts the server.
+Any other machine that waits keeps its approval card, above the agents.
+
+A clone does not need a signed-in agent, as the owner decided on 2026-12-07.
+Without one, the clone goes ahead, and the repository's agent starts when the person chooses one on the repository page.
+
+### Repositories
+
+The step has three tabs.
+Every tab adds to one list, and "Add repositories" adds them all at once.
+
+**Folders.**
+Studio scans only folders the person names.
+It scans its own folder (`~/projects`) automatically.
+"Add folder", with a folder-plus icon, scans another folder the person picks.
+The tab shows a checklist of the Git repositories found, with each one's path, branch and state, and "Select all" or "Select none" for each folder.
+A scanned folder selects nothing, so the person chooses each repository. The owner decided this on 2026-12-07, after a folder of 149 repositories selected all of them.
+Each folder counts its picks, as "2 of 12 selected".
+A folder of more than 8 repositories shows a filter by name or path, and "Select all" takes only the repositories that the filter shows.
+The primary action names how many repositories it adds, as "Add 3 repositories", and is disabled while no tab has a pick.
+A picked folder with no repositories shows a short error, not an empty list.
+
+**GitHub.**
+1. "Sign in to GitHub" starts the device flow. The screen shows the code and a button that copies it and opens GitHub's device page.
+2. The screen waits while the person approves on GitHub.
+3. "Install on GitHub" opens the App's installation page, where the person picks repositories.
+4. The tab lists the repositories the App can reach, with account switching and search.
+5. Repositories already on this machine are disabled with an "In ~/projects" tag.
+6. Ticked repositories are cloned into the Studio folder.
+
+"Use the GitHub CLI's sign-in" stays as a second choice for people who already use `gh`.
+
+**Git link.**
+The person pastes an HTTPS or SSH link.
+A folder tree shows where the clone goes, in the way GitHub Desktop and GitKraken show a local path.
+The Studio folder is selected by default.
+The new folder's name follows the link and can be edited, like `git clone <link> ./other-name`.
+An empty name, a name with a slash, or a folder that already exists shows a red line and disables Clone.
+A destination outside the Studio folder shows a hint.
+
+### Done
+
+The last screen lists every repository that was added or cloned.
+Its primary button starts the first project, which is the current "First project" step.
+Its secondary button opens Home.
+
+## What changes in each part
+
+### Contracts
+
+- **ConnectionService gains a device sign-in.**
+  `StartGitHubSignIn` returns a sign-in identifier, the user code, GitHub's verification address, the expiry, the polling interval and the App's installation address.
+  `GetGitHubSignIn` returns its state: waiting, signed in (with the GitHub login), expired, denied or failed. The website asks again after each interval.
+  `GithubMode` gains a value for this sign-in.
+- **ProjectService gains folder scanning and browsing.**
+  `ScanFolders` takes a machine and folders and returns the Git repositories found, with path, name, branch, whether the work tree is clean, and whether Studio already has it.
+  `ListFolders` takes a machine and a folder and returns its child folders, marking which are repositories. The Git link tree uses it.
+- **`SetUpRepositoryRequest` gains a folder name and a parent folder.** Both are optional. Without them the clone keeps today's behaviour.
+- **The link to the client gains `ScanFolder` and `ListChildren`.** `CloneRepository` gains the parent folder.
+- **Git operations that reach GitHub use a short-lived token** when the person's GitHub sign-in covers the repository. No command carries the token. The client asks the existing call `GetPushToken` for each operation, and a clone asks it too.
+- **The link gains `MakeSigningKey`.** The client answers with the public key, and the server registers it on GitHub.
+
+### Server
+
+- A device-flow client asks GitHub for a code, then polls GitHub at the given interval and slows down when GitHub says so.
+- The GitHub address is configurable, so tests use a fake GitHub.
+- The client identifier is built in. A server setting can replace it for a self-hosted install that wants its own App.
+- The user's access token and refresh token go into OpenBao, like every other GitHub secret today.
+- No token reaches a log or a reply.
+- Tokens renew before they expire. A device-flow token renews without a client secret.
+- Repository listing uses the user's token: `/user/installations`, then each installation's repositories. This code exists for the per-install App and is reused.
+- The per-install App, made from a manifest, stays in Settings for anyone who wants a bot identity.
+
+### Client
+
+- `ScanFolder` walks a named folder to a depth of three.
+  It stops at each `.git` and skips hidden folders and dependency folders such as `node_modules`.
+  It leaves out a linked Git worktree, whose `.git` file names a folder in the `worktrees` folder of another repository's Git folder, and it counts the worktrees that it left out.
+  A separated Git folder and a submodule also have a `.git` file, and they stay repositories.
+  It returns at most 500 repositories and stops after a time limit.
+- `ListChildren` lists one folder's child folders.
+- A clone may go into a parent folder other than the Studio folder.
+  The parent must exist, be a folder the client user can write to, and not already hold the name.
+- The default for `repositories_folder` becomes `~/projects` for new installs. An existing setting is kept.
+- A Git command with a token runs with a one-command credential helper that reads the token from standard input.
+- The client makes and keeps the machine's SSH signing key, and sets signing and the author in each Studio repository.
+
+### Website
+
+- New hash routes cover the welcome and the three setup steps. They replace the steps "Harnesses", "Repository" and "First project" in `screens/auth.tsx`.
+- Texts go into `texts/en.json`, styles into `css/auth.css` and tokens from `css/tokens.css`.
+- New Lucide icons are folder-plus, folder-open, folder-git-2 and pencil.
+- The sample server (`src/mock-server`) answers the new calls, so "Use sample data" walks the whole flow.
+
+### Design contract
+
+- "The first run" in `design/DESIGN.md` is rewritten for these screens.
+- "Layout and density" gains a `Platforms:` line. It names the desktop website at a desk, the Electron desktop app later, and the phone website for review.
+
+## Contract details
+
+These names are the proposal that the contract change starts from.
+The implementer may adjust them to the contract's conventions and records each change here.
+
+The contract change landed on 2026-12-07.
+The names below are the ones in the contract, and the list "Changes from the proposal" records what differs from the first proposal.
+
+### The website contract, `lgtm.v1`
+
+- `ConnectionService.StartGitHubSignIn` takes no fields.
+  It answers `sign_in_id`, `user_code`, `verification_uri`, `expires_at`, `interval_seconds` and `install_link`.
+- `ConnectionService.GetGitHubSignIn` takes `sign_in_id`.
+  It answers `state` (waiting, signed in, expired, denied or failed) and, once signed in, `login`.
+  The website asks again after each interval. The server polls GitHub; the website never talks to GitHub.
+- `ConnectionService.CancelGitHubSignIn` takes `sign_in_id`.
+- `GithubMode` gains `GITHUB_MODE_SIGN_IN`.
+  `ListGitHubAccounts` and `SearchGitHubRepositories` answer for this mode with the person's installations.
+- `ProjectService.ScanFolders` takes `client_id` and `folders`.
+  It answers one result per folder: the folder as the machine resolved it, a fixed refusal or the repositories found, and `cut` when the cap stopped the scan.
+  Each repository has `path`, `name`, `branch`, `clean` and, when Studio already has it, `repository_id`.
+- `ProjectService.ListFolders` takes `client_id` and `path`.
+  It answers the resolved path, a fixed refusal or the child folders, each with `name` and `is_repository`.
+- `SetUpRepositoryRequest` gains `optional string name` and `optional string parent_folder`.
+- `SetUpRepositoryRequest.harness` became `optional string harness`, as the owner decided on 2026-12-07. A request without a harness clones the repository and starts no agent, and it carries no model, effort or permission level either. The repository's agent starts later with `CreateProject` of the kind repository, when the person chooses an agent.
+
+### The link, `lgtm.link.v1`
+
+The link stays at revision 4 and is amended in place with the same base, as the contract's README describes for earlier amendments.
+
+- `ScanFolder` and `ListChildren` follow the pattern of `LookAtFolder`.
+- `CloneRepository` gains `parent_folder`.
+- `GetPushTokenRequest` gains `clone_operation_id`, so that a clone asks `GetPushToken` for its token as fetches and pushes already do. No command carries a token.
+- `MakeSigningKey` asks the client for the machine's SSH signing key. The client makes the key once and answers with its public half.
+- `GitIdentity` holds the author's name, email and whether to sign. The commands that start an agent carry it.
+
+### Changes from the proposal
+
+- **The state of a sign-in is the enum `GithubSignInState`.** Its values are waiting, signed in, expired, denied and failed. The enum is spelled `Github`, like `GithubMode`, because the lint rule derives the prefix `GITHUB_` from the name.
+- **A folder refusal on the website is the enum `FolderScanRefusal`.** Its values are not a folder, not readable and path not usable. `ScannedFolder.refusal` and `ListFoldersResponse.refusal` use it, and the website chooses the sentence.
+- **`ScanFolders` takes from 1 through 16 folders.** Its result per folder is `ScannedFolder`, with `path`, `resolved_path`, `refusal`, `repositories` and `cut`.
+- **`ScannedFolder` and `FolderScanned` also carry `worktrees_left_out`.** The owner found on 2026-12-07 that a scan of a folder of projects reported each linked worktree as a repository. The scan leaves worktrees out, and the Folders tab says how many it left out.
+- **Each `ScannedRepository` also carries `remote`,** the credential-free origin, so that the GitHub tab can mark a repository that is already on the machine.
+- **`ListFoldersResponse` also carries `cut`.** The list holds at most 1,000 child folders, sorted by name, and includes hidden folders so that a taken name is visible.
+- **`ScanFolders` and `ListFolders` need no request key,** because they are read-only. The server waits for the machine under the clocks of `InspectFolder`.
+- **A clone into a chosen parent can fail in two new ways.** `CloneRefusal` in the link gained `CLONE_REFUSAL_PARENT_MISSING` and `CLONE_REFUSAL_PARENT_NOT_WRITABLE`, and `CloneFailureReason` on the website gained `CLONE_FAILURE_REASON_PARENT_MISSING` and `CLONE_FAILURE_REASON_PARENT_NOT_WRITABLE`.
+- **`ScanFolder` and `ListChildren` are commands, like `LookAtFolder`.** Their reports are `FolderScanned` and `ChildrenListed`, which come in pages so that each event fits the link's budget of 49,152 bytes. `Command` carries the commands as fields 63 and 64, and `Event` carries the reports as fields 62 and 63. A scan reaches a depth of three, reports at most 500 repositories and stops after 10 seconds.
+- **`MakeSigningKey` is a command with no fields.** Its report is `SigningKeyMade`, which holds the public key in the OpenSSH form or a `SigningKeyRefusal`. `Command` carries it as field 65, and `Event` carries the report as field 64. The key is an Ed25519 key.
+- **There is no `GitCredential` message.** The coordinator decided on 2026-12-07 that tokens never travel in commands, because the server stores commands and sends them again for up to 23 hours. The client asks `GetPushToken` for each Git operation that reaches GitHub instead: `MergeBranch`, `PushBranch`, `PushCheckout`, `GitRemote` and `RunAction` already do, and `CloneRepository` now does through the new field `GetPushTokenRequest.clone_operation_id`. The server answers with a fresh token from the person's GitHub sign-in when it covers the repository, or with `machine_credentials` set otherwise. `LookAtFolder` keeps its short lookup of the default branch with the machine's own keys.
+- **`GitIdentity` already existed,** with `name` and `email`, and `StartAgent` already carried it as `git_identity`. It gained `sign`.
+
+## Tests
+
+- **Go, server:** the device flow against a fake GitHub covers approval, waiting, slowing down, expiry, denial and renewal, and checks that no token appears in logs.
+- **Go, client:** scanning temporary folders covers nesting, the depth limit, skipped folders and the result cap. Cloning covers a chosen parent and a name that already exists.
+- **Browser, sample server, desktop and phone sizes:**
+  - Walk the welcome to the done screen.
+  - Check that the "Coming soon" button is disabled.
+  - Run the folder scan and its selection.
+  - Run the GitHub sign-in and install with a fake GitHub.
+  - In the Git link tab, rename the folder, try a name that clashes, and choose a destination outside the Studio folder.
+- **The real server:** one run of the browser walk against the Go server, with a fake GitHub.
+
+## Order of work
+
+1. Contracts.
+2. Server and client, in parallel.
+3. The sample server.
+4. The website.
+5. Browser tests and the design contract.
+
+Each part reaches `dev` through a pull request from the `onboarding-guided` branch.
+
+## Git credentials and signing, decided on 2026-12-07
+
+The owner decided that when the person's GitHub sign-in reaches a repository, Studio uses it for that repository's Git work.
+The owner also decided that Studio's commits are signed.
+
+- **Git credentials.** For a GitHub repository, the client asks the server for a short-lived token with the call `GetPushToken` before each Git operation that needs GitHub: clone, fetch and push. Tokens never travel in commands.
+  The client gives the token to Git through a credential helper that reads standard input, for that one command only.
+  The token is never written to disk, to the repository's settings, to the remote's address or to a log.
+  `GetPushToken` already hands a client a token for a connected App or a personal access token, and a GitHub sign-in uses the same call.
+  A repository with no GitHub sign-in keeps using the machine's own Git keys.
+- **Signing.** Each machine gets its own SSH signing key, made by the client and kept in the client's state folder.
+  The server registers the public key on the person's GitHub account with `POST /user/ssh_signing_keys`.
+  The client signs through the environment of the agent's processes, not through the repository's own settings, so a folder the person added keeps its configuration.
+  The environment sets `gpg.format ssh`, `user.signingkey` and `commit.gpgsign true` with `GIT_CONFIG_COUNT`, and the author with `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`.
+  The commit author is the person's GitHub name and a verified email from `GET /user/emails`.
+  GitHub then shows Studio's commits as verified.
+- **App permissions this needs.** Besides contents, pull requests, workflows and metadata, the App needs two account permissions: "SSH signing keys" (read and write) and "Email addresses" (read).
+
+## The App on GitHub
+
+The App's slug is `lgtm-studio`, so its installation address is `https://github.com/apps/lgtm-studio/installations/new`.
+On 2026-12-07 GitHub's public lookup of the slug answered "not found", which means the App is still private.
+It must be made public before any other account can install it.
+
+## Clones outside the Studio folder, decided on 2026-12-07
+
+The Studio folder is the single default place for clones, so nobody has to choose.
+A person who wants another place picks it, and the clone goes there.
+The client checks that the parent folder exists, can be written to, and does not already hold the name.

@@ -100,7 +100,7 @@ func (f *setupFixture) track(t *testing.T, link, key string) *webv1.Repository {
 func (f *setupFixture) setUp(t *testing.T, repository, key string) operationResult {
 	t.Helper()
 	return runProjectCall(t.Context(), f.service.SetUpRepository, &webv1.SetUpRepositoryRequest{
-		RepositoryId: repository, ClientId: f.machine, Harness: "claude", ModelId: new("model"),
+		RepositoryId: repository, ClientId: f.machine, Harness: new("claude"), ModelId: new("model"),
 	}, key)
 }
 
@@ -341,6 +341,76 @@ func TestSetUpRepositoryAgentRefused(t *testing.T) {
 	}
 }
 
+// TestSetUpRepositoryWithoutAnAgent checks the owner's decision of 2026-12-07 that a clone does not
+// need an agent. A set-up without a harness clones the repository, stores the folder and starts no
+// agent, and the repository's agent starts later on the folder with CreateProject of the kind
+// repository.
+func TestSetUpRepositoryWithoutAnAgent(t *testing.T) {
+	f := newSetupFixture(t)
+	repository := f.track(t, setupLink, "track-agentless").GetId()
+	bare := func(key string, edit func(*webv1.SetUpRepositoryRequest)) operationResult {
+		msg := &webv1.SetUpRepositoryRequest{RepositoryId: repository, ClientId: f.machine}
+		if edit != nil {
+			edit(msg)
+		}
+		return runProjectCall(t.Context(), f.service.SetUpRepository, msg, key)
+	}
+
+	// A choice of the agent without a harness, or an empty harness, is refused.
+	level := webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+	for key, edit := range map[string]func(*webv1.SetUpRepositoryRequest){
+		"setup-model-alone":  func(m *webv1.SetUpRepositoryRequest) { m.ModelId = new("model") },
+		"setup-effort-alone": func(m *webv1.SetUpRepositoryRequest) { m.EffortId = new("high") },
+		"setup-level-alone":  func(m *webv1.SetUpRepositoryRequest) { m.PermissionLevel = &level },
+		"setup-empty":        func(m *webv1.SetUpRepositoryRequest) { m.Harness = new("") },
+	} {
+		requireOperationRefusal(t, bare(key, edit), connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
+	}
+	if f.repository(t, repository).Setup != nil {
+		t.Fatal("A refused set-up must store no set-up.")
+	}
+
+	reply, ok := bare("setup-agentless", nil).reply.(*webv1.SetUpRepositoryResponse)
+	if !ok {
+		t.Fatal("SetUpRepository without a harness must return its operation at once.")
+	}
+	operation, command, clone := f.clone(t, repository)
+	if reply.GetOperationId() != operation || clone.GetName() != "tool" || clone.GetExpectedRoot() != setupRoot {
+		t.Error("A clone without an agent must name the operation, the folder name and the root, as any clone does.")
+	}
+	if again, ok := bare("setup-agentless", nil).reply.(*webv1.SetUpRepositoryResponse); !ok || again.GetOperationId() != operation {
+		t.Error("A replay of the set-up without an agent must return the same operation.")
+	}
+	if observeCreateProject[bool](t, f.createProjectFixture, `
+SELECT harness IS NOT NULL OR model_id IS NOT NULL OR effort_id IS NOT NULL OR permission_level IS NOT NULL
+FROM repository_setups WHERE repository_id = $1`, repository) {
+		t.Error("A set-up without an agent must store no harness, model, effort or level.")
+	}
+	if setup := f.repository(t, repository).GetSetup(); setup.GetState() != webv1.RepositorySetupState_REPOSITORY_SETUP_STATE_CLONING {
+		t.Error("The repository must show the state cloning while it clones.")
+	}
+
+	f.apply(t, clonedFacts(operation, command))
+	done := f.repository(t, repository)
+	if done.Setup != nil || len(done.GetFolders()) != 1 || done.GetFolders()[0].GetResolvedPath() != setupFolder || done.GetMainBranch() != "trunk" {
+		t.Fatalf("A clone without an agent must store its folder and end its set-up, got %v.", done.GetSetup())
+	}
+	if observeCreateProject[bool](t, f.createProjectFixture, "SELECT EXISTS (SELECT FROM projects WHERE repository_id = $1)", repository) {
+		t.Fatal("A clone without an agent must start no agent and make no project.")
+	}
+
+	// The person chooses an agent later, and it starts in the clone.
+	msg := createProjectRequest(f.machine, repository)
+	msg.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
+	requireCreatedProject(t, runCreateProject(t.Context(), f.service, msg, "start-agent-later"))
+	lead := observeCreateProject[string](t, f.createProjectFixture, `
+SELECT lead_agent_id FROM projects WHERE repository_id = $1 AND kind = 'repository' AND NOT archived`, repository)
+	if start := f.leadStart(t, lead); start.GetResolvedPath() != setupFolder || start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
+		t.Error("The repository agent that the person starts later must work in the clone.")
+	}
+	requireOperationRefusal(t, bare("setup-agentless-again", nil), connect.CodeAlreadyExists, setupFolderOnHost)
+}
+
 // TestTrackedRepositoryRemoval checks that a machine's removal keeps a tracked repository, fails
 // its running set-up, and archives the repository project of a main checkout on the machine.
 func TestTrackedRepositoryRemoval(t *testing.T) {
@@ -386,7 +456,7 @@ func TestSetUpRepositoryChecksTheLevelBeforeTheClone(t *testing.T) {
 	ask := webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
 	setUp := func(repository, key, harness string) operationResult {
 		return runProjectCall(t.Context(), f.service.SetUpRepository, &webv1.SetUpRepositoryRequest{
-			RepositoryId: repository, ClientId: f.machine, Harness: harness, ModelId: new("model"), PermissionLevel: &ask,
+			RepositoryId: repository, ClientId: f.machine, Harness: &harness, ModelId: new("model"), PermissionLevel: &ask,
 		}, key)
 	}
 

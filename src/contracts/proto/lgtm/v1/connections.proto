@@ -11,8 +11,9 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // a website session under the rules of AgentService. ConnectGitHub and DisconnectGitHub require
 // Lgtm-Request-Key under the rules of AgentService.
 //
-// The server keeps connected accounts' secrets in OpenBao. The website receives only account
-// metadata and setup information in replies. GetServer lists lgtm.v1.ConnectionService when
+// The server keeps connected accounts' secrets in OpenBao. The access token and the refresh
+// token of a device sign-in are kept there too, and no log or reply holds them. The website
+// receives only account metadata and setup information in replies. GetServer lists lgtm.v1.ConnectionService when
 // the server has it.
 service ConnectionService {
   // ListGitHubAccounts returns the connected accounts.
@@ -34,6 +35,22 @@ service ConnectionService {
   // SearchGitHubRepositories searches the repositories that the connected accounts can reach. The
   // server asks GitHub at the moment of the search, and keeps no copy.
   rpc SearchGitHubRepositories(SearchGitHubRepositoriesRequest) returns (SearchGitHubRepositoriesResponse);
+
+  // StartGitHubSignIn starts a sign-in to GitHub with GitHub's device flow and the shared LGTM
+  // Studio GitHub App, as the owner decided on 2026-12-07. The server asks GitHub for a code and
+  // then polls GitHub at the interval that GitHub gives. The website shows the code and the
+  // verification address, and never talks to GitHub itself. GitHub's refusal to start returns
+  // `unavailable`.
+  rpc StartGitHubSignIn(StartGitHubSignInRequest) returns (StartGitHubSignInResponse);
+
+  // GetGitHubSignIn returns the state of a sign-in that StartGitHubSignIn started. The website asks
+  // again after each interval until the state is no longer waiting. A sign-in that this website
+  // session did not start, or that the server no longer holds, returns `not_found`.
+  rpc GetGitHubSignIn(GetGitHubSignInRequest) returns (GetGitHubSignInResponse);
+
+  // CancelGitHubSignIn stops a waiting sign-in, and the server stops polling GitHub for it.
+  // Canceling a sign-in that already ended changes nothing. An unknown sign-in returns `not_found`.
+  rpc CancelGitHubSignIn(CancelGitHubSignInRequest) returns (CancelGitHubSignInResponse);
 }
 
 // ListGitHubAccountsRequest asks for the connected accounts.
@@ -54,6 +71,11 @@ enum GithubMode {
   GITHUB_MODE_APP = 1;
   // Use a personal access token.
   GITHUB_MODE_TOKEN = 2;
+  // Use the person's sign-in through the device flow of the shared LGTM Studio GitHub App, which
+  // StartGitHubSignIn starts. ListGitHubAccounts and SearchGitHubRepositories answer for this mode
+  // with the App's installations that the person can reach. DisconnectGitHub with this mode signs
+  // the person out and deletes the sign-in's tokens.
+  GITHUB_MODE_SIGN_IN = 3;
 }
 
 // GithubAccountKind identifies the type of account on GitHub.
@@ -179,3 +201,61 @@ message GitHubRepository {
   // The stored repository with an equal remote. Absent when none is stored.
   optional string repository_id = 9;
 }
+
+// StartGitHubSignInRequest asks for a new device sign-in. It carries nothing.
+message StartGitHubSignInRequest {}
+
+// StartGitHubSignInResponse gives the website what the person needs to approve the sign-in on
+// GitHub. It holds no token.
+message StartGitHubSignInResponse {
+  // The server's identifier of this sign-in, a lowercase UUID of 36 bytes.
+  string sign_in_id = 1;
+  // The code that the person types on GitHub's device page, such as "WDJB-MJHT".
+  string user_code = 2;
+  // The address of GitHub's device page, where the person types the code.
+  string verification_uri = 3;
+  // The server time after which the code no longer works.
+  google.protobuf.Timestamp expires_at = 4;
+  // The number of seconds that the website waits between two calls of GetGitHubSignIn.
+  uint32 interval_seconds = 5;
+  // The address of the App's installation page on GitHub, where the person picks repositories.
+  string install_link = 6;
+}
+
+// GetGitHubSignInRequest names a sign-in.
+message GetGitHubSignInRequest {
+  // The identifier from StartGitHubSignInResponse.
+  string sign_in_id = 1;
+}
+
+// GetGitHubSignInResponse holds the state of a sign-in.
+message GetGitHubSignInResponse {
+  // The state of the sign-in.
+  GithubSignInState state = 1;
+  // The person's GitHub login. Present only when the state is signed in.
+  optional string login = 2;
+}
+
+// GithubSignInState is the state of a device sign-in.
+enum GithubSignInState {
+  GITHUB_SIGN_IN_STATE_UNSPECIFIED = 0;
+  // GitHub waits for the person to type the code and approve.
+  GITHUB_SIGN_IN_STATE_WAITING = 1;
+  // The person approved, and the server holds the sign-in's tokens.
+  GITHUB_SIGN_IN_STATE_SIGNED_IN = 2;
+  // The code expired before the person approved.
+  GITHUB_SIGN_IN_STATE_EXPIRED = 3;
+  // The person denied the sign-in on GitHub.
+  GITHUB_SIGN_IN_STATE_DENIED = 4;
+  // The sign-in failed for another reason, or the website canceled it.
+  GITHUB_SIGN_IN_STATE_FAILED = 5;
+}
+
+// CancelGitHubSignInRequest names the sign-in to stop.
+message CancelGitHubSignInRequest {
+  // The identifier from StartGitHubSignInResponse.
+  string sign_in_id = 1;
+}
+
+// CancelGitHubSignInResponse is the empty receipt of the cancellation.
+message CancelGitHubSignInResponse {}

@@ -9,6 +9,7 @@ message lgtm.link.v1.CloneRepository
   3 name string
   4 expected_root string
   5 use_workspace bool
+  6 parent_folder string optional
 message lgtm.link.v1.RepositoryCloned
   1 operation_id string
   2 command_id string
@@ -69,6 +70,8 @@ enum lgtm.link.v1.CloneRefusal
   3 CLONE_REFUSAL_NOT_READABLE
   4 CLONE_REFUSAL_CLONE_FAILED
   5 CLONE_REFUSAL_TIMED_OUT
+  6 CLONE_REFUSAL_PARENT_MISSING
+  7 CLONE_REFUSAL_PARENT_NOT_WRITABLE
 enum lgtm.link.v1.MergeRefusal
   0 MERGE_REFUSAL_UNSPECIFIED
   1 MERGE_REFUSAL_FOLDER_MISSING

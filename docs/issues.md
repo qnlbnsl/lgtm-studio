@@ -1924,6 +1924,35 @@ The test should pass in the full parallel run.
 The test is in `src/frontend/e2e/thread-one-component.spec.ts`.
 It does not block the move.
 
+## 2099. A Claude Code sign-in taken from a login folder never reaches an agent
+
+Found on 2026-12-08 in a first run against a real server. State: open.
+"Use my existing sign-in" for Claude Code reads `.credentials.json` of the login folder, and the server stores it as the machine's session by rule 66 of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+The attempt ends as signed in.
+The client's `fetchHarnessSignIn` gives Claude Code only a token from `claude setup-token` or a key, so the session is never given to Claude Code.
+Every description of Claude Code with that sign-in therefore fails as signed out, and the sign-in shows as refused.
+Claude Code replaces its refresh token when it renews a session.
+A copy that renews on its own could therefore sign out the owner's own Claude Code on the same computer.
+What must hold: the client gives an agent the session of a Claude Code login folder and keeps the owner's own sign-in working, or "Use my existing sign-in" is not offered for Claude Code.
+The first run's sign-in screen no longer offers it for Claude Code.
+The "Add account" dialog of the Sign-ins page still offers it.
+Where: `fetchHarnessSignIn` in `src/client/internal/runner/harness_home.go`; `folderSignIn` in `src/client/internal/runner/signin_terminal.go`; `AddSignIn` and `AgentSignIn` in `src/frontend/src/signins.tsx`.
+It does not block the move.
+
+## 2100. A new client without a system bubblewrap never installs the pinned one
+
+Found on 2026-12-08 in a first run against a real server. State: fixed on 2026-12-08 on branch `onboarding-guided`.
+Rule 7 gives a machine without a trusted system bubblewrap the pinned copy from the Codex release.
+The cache of that copy is the folder `bubblewrap` in the client's adapter cache.
+A new client's first probe ran before any adapter was installed, so the adapter cache did not exist.
+The cache made only its own folder, so the install failed at once, and the machine reported its sandbox as missing.
+Every description, start and sign-in that runs under the guard was then refused, and a Codex sign-in failed without a reason.
+The fix makes the cache create the adapter cache first.
+A run with the system bubblewrap hidden installed the pinned copy, and the probe passed, the private network included.
+`install_into_a_new_state_folder` in `TestSprint5AdapterPin` fails without the fix.
+Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

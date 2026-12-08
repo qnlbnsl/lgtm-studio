@@ -294,14 +294,18 @@ const sprintFiveKeeperToolsSocket = `/.+/lgtm-k[0-9]+/t\.sock`
 // of the client's repositories folder, the design of stage 1, part 5 (s1-repo-S1 and s1-repo-S2:
 // a work project's lead works in a new worktree on the project's branch). Any other start works
 // in checkout. The repositories folder is the one of the client's settings, and otherwise the
-// client's default, the folder lgtm/repositories in the client's home.
+// client's default: the folder projects in the client's home, or lgtm/repositories when that
+// folder of an earlier install exists.
 func sprintFiveSessionFolder(checkout string, start *linkv1.StartAgent, opts clienttest.Options) string {
 	if start.WorktreeBranch == nil {
 		return checkout
 	}
 	var root string
 	if opts.Getenv != nil && filepath.IsAbs(opts.Getenv("HOME")) {
-		root = filepath.Join(opts.Getenv("HOME"), "lgtm", "repositories")
+		root = filepath.Join(opts.Getenv("HOME"), "projects")
+		if legacy := filepath.Join(opts.Getenv("HOME"), "lgtm", "repositories"); isFolder(legacy) {
+			root = legacy
+		}
 	}
 	body, err := os.ReadFile(filepath.Join(opts.StateDir, "settings.json"))
 	var settings struct {
@@ -2710,4 +2714,10 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 	}) {
 		t.Fatal("A late report revived the timed-out lead or changed its failure.")
 	}
+}
+
+// isFolder reports whether path names a folder.
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }

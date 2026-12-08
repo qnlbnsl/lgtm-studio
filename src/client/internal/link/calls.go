@@ -390,8 +390,19 @@ func (c *Calls) GetRemotePushToken(ctx context.Context, folderID, operationID st
 	return c.getPushToken(ctx, &linkv1.GetPushTokenRequest{FolderId: folderID, GitRemoteOperationId: operationID})
 }
 
+// GetClonePushToken asks for the credentials of a running CloneRepository, as the owner decided on
+// 2026-12-07. The request names the clone's operation and no folder, because the folder does not
+// exist yet. A reply with a token needs no identity, because a clone makes no commit.
+func (c *Calls) GetClonePushToken(ctx context.Context, operationID string) (*linkv1.GetPushTokenResponse, error) {
+	if !validLinkCommandID(operationID) {
+		return nil, fmt.Errorf("%w: the operation is not a canonical identifier", ErrCallRefused)
+	}
+	return c.getPushToken(ctx, &linkv1.GetPushTokenRequest{CloneOperationId: operationID})
+}
+
 func (c *Calls) getPushToken(ctx context.Context, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
-	if !validCommandID(request.GetFolderId()) {
+	clone := request.GetCloneOperationId() != ""
+	if clone && request.GetFolderId() != "" || !clone && !validCommandID(request.GetFolderId()) {
 		return nil, fmt.Errorf("%w: the folder is not a canonical identifier", ErrCallRefused)
 	}
 	response, err := call(ctx, c, request, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetPushTokenRequest]) (*connect.Response[linkv1.GetPushTokenResponse], error) {
@@ -410,7 +421,7 @@ func (c *Calls) getPushToken(ctx context.Context, request *linkv1.GetPushTokenRe
 	if response.GetMachineCredentials() || token == "" || len(token) > 8192 ||
 		strings.ContainsFunc(token, func(r rune) bool { return r < '!' || r > '~' }) ||
 		!expiry.IsValid() || !expiry.AsTime().After(now) || expiry.AsTime().After(now.Add(time.Hour)) ||
-		!folders.ValidIdentity(response.GetIdentity()) {
+		!clone && !folders.ValidIdentity(response.GetIdentity()) {
 		return nil, fmt.Errorf("%w: the push credentials break a value rule", ErrCallRefused)
 	}
 	c.mu.Lock()

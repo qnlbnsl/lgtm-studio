@@ -353,6 +353,10 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 			return ReportSignInCode
 		}
 	default:
+		// The reports of the guided first run of 2026-12-07.
+		if kind := firstRunReportKind(event); kind != "" {
+			return kind
+		}
 		// The reports of test runs, stage 2, part 11.
 		if kind := testReportKind(event); kind != "" {
 			return kind

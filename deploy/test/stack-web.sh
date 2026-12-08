@@ -223,9 +223,12 @@ web_address_publishes_on_the_network() {
     done
 }
 
-server_has_no_route_out() {
+server_reaches_out_only_through_outbound() {
     config | jq -e '
-        ((.services.server.networks // {}) | keys) == ["app", "data", "vault"]
+        ((.services.server.networks // {}) | keys) == ["app", "data", "outbound", "vault"]
+        # Only the server joins the network outbound, which is an ordinary bridge.
+        and ([.services | to_entries[] | select((.value.networks // {}) | has("outbound")) | .key] == ["server"])
+        and (.networks.outbound | type == "object" and .internal != true and (.driver // "bridge") == "bridge")
         and ((.services.web.networks // {}) | keys) == ["app", "display", "edge"]
         and ((.services.editor.networks // {}) | keys) == ["app"]
         and ([.networks.app, .networks.data, .networks.vault] | all(.[]; .internal == true))
@@ -429,7 +432,7 @@ example_settings_list_every_setting() {
 
 # The tests change only their fixture settings, and restore them between assertions.
 cp -- "$COMPOSE_ENV_FILES" "$web_folder/original.env" || exit 1
-for assertion in web_publishes_on_loopback_only web_address_publishes_on_the_network server_has_no_route_out server_settings_are_named \
+for assertion in web_publishes_on_loopback_only web_address_publishes_on_the_network server_reaches_out_only_through_outbound server_settings_are_named \
     password_follows_the_checks services_are_unprivileged server_mounts_are_read_only \
     web_keeps_its_authority_in_the_state server_waits_for_database_and_vault images_are_built_from_the_pinned_files example_settings_list_every_setting; do
     cp -- "$web_folder/original.env" "$COMPOSE_ENV_FILES" || exit 1

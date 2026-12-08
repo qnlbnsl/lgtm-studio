@@ -335,6 +335,11 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--color-
 .tree-row .state { margin-left: auto; font-size: var(--text-xs); white-space: nowrap; flex: none; color: var(--color-faint); padding-left: 6px; }
 .tree-row .state.warn { color: var(--color-warn); font-weight: var(--weight-medium); }
 .tree-row .state.error { color: var(--color-error); font-weight: var(--weight-medium); }
+/* The row after a long list of repositories shows all of them or fewer again. */
+button.tree-row.more { width: 100%; color: var(--color-muted); }
+button.tree-row.more .icon { margin-right: 3px; }
+button.tree-row.more .label { font-size: var(--text-sm); }
+button.tree-row.more:hover { color: var(--color-text); }
 .tree-row .hover-act { display: none; }
 .tree-row:hover .hover-act, .tree-row:focus-within .hover-act { display: inline-grid; }
 .tree-row:hover .hover-hide { display: none; }

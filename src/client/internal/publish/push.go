@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -30,6 +31,9 @@ type repository struct {
 	git     string
 	env     []string
 	options []string
+	// token is the scoped credential of a GitHub remote, and tokenAddress the address it is for.
+	// Only networkCommand lends it, to one Git command at a time (gitenv.LendToken).
+	token, tokenAddress string
 }
 
 type remote struct {
@@ -165,6 +169,33 @@ func (repo repository) output(ctx context.Context, args ...string) (string, erro
 	return strings.TrimSuffix(string(out), "\n"), err
 }
 
+// networkCommand is gitCommand for a command that reaches the remote. With a scoped credential it
+// lends the token to this one command, through a credential helper that reads it from a pipe, as
+// the owner decided on 2026-12-07; the caller runs release after the command ended. The token is
+// never in an argument, the environment, a file or the remote's address.
+func (repo repository) networkCommand(ctx context.Context, args ...string) (*exec.Cmd, func(), error) {
+	cmd := repo.gitCommand(ctx, args...)
+	if repo.token == "" {
+		return cmd, func() {}, nil
+	}
+	release, err := gitenv.LendToken(cmd, repo.tokenAddress, repo.token)
+	if err != nil {
+		return nil, nil, errGit
+	}
+	return cmd, release, nil
+}
+
+// networkOutput is output for a command that reaches the remote.
+func (repo repository) networkOutput(ctx context.Context, args ...string) (string, error) {
+	cmd, release, err := repo.networkCommand(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	out, err := cmd.Output()
+	return strings.TrimSuffix(string(out), "\n"), err
+}
+
 func (repo repository) validBranch(ctx context.Context, branch string) bool {
 	return branch != "" && len(branch) <= 255 && !strings.HasPrefix(branch, "-") && branch != "HEAD" &&
 		repo.gitCommand(ctx, "check-ref-format", "refs/heads/"+branch).Run() == nil
@@ -222,12 +253,12 @@ func (repo repository) remoteAt(ctx context.Context, address string, credentials
 	if err != nil || expanded != address {
 		return remote{}, errRemoteChange
 	}
-	repo.env = append(append([]string(nil), repo.env...),
-		"GIT_ALLOW_PROTOCOL=http:https", "GIT_CONFIG_COUNT=4",
-		"GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+BasicSecret(token),
-		"GIT_CONFIG_KEY_1=http.followRedirects", "GIT_CONFIG_VALUE_1=false",
-		"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=",
-		"GIT_CONFIG_KEY_3=core.askPass", "GIT_CONFIG_VALUE_3=")
+	// The token stays in memory. Each command that reaches the remote borrows it for its own run.
+	repo.env = gitenv.AppendConfig(append(append([]string(nil), repo.env...), "GIT_ALLOW_PROTOCOL=http:https"),
+		gitenv.Setting{Key: "http.followRedirects", Value: "false"},
+		gitenv.Setting{Key: "credential.helper", Value: ""},
+		gitenv.Setting{Key: "core.askPass", Value: ""})
+	repo.token, repo.tokenAddress = token, address
 	return remote{repo: repo, destination: address, github: true, expires: credentials.GetExpiresAt().AsTime()}, nil
 }
 
@@ -263,9 +294,13 @@ func (target transfer) push(ctx context.Context, tip, machine string) error {
 	if target.pushDestination != "" {
 		destination = target.pushDestination
 	}
-	cmd := target.repo.gitCommand(bounded, "-c", "push.followTags=false", "-c", "push.recurseSubmodules=no",
+	cmd, release, err := target.repo.networkCommand(bounded, "-c", "push.followTags=false", "-c", "push.recurseSubmodules=no",
 		"push", "--porcelain", "--no-verify", "--", destination, tip+":"+target.branch)
+	if err != nil {
+		return err
+	}
 	out, err := cmd.CombinedOutput()
+	release()
 	if err == nil {
 		if target.publication != nil {
 			target.publication.updated = true
@@ -320,7 +355,7 @@ func (target transfer) fetch(ctx context.Context) (string, error) {
 	if len(target.repo.options) != 0 {
 		args = append(args, "--refmap=", "--no-prune", "--no-auto-maintenance", "--no-write-commit-graph")
 	}
-	if _, err := target.repo.gitCommand(ctx, append(args, "--", target.destination, "+"+target.branch+":"+target.tracking)...).Output(); err != nil {
+	if _, err := target.repo.networkOutput(ctx, append(args, "--", target.destination, "+"+target.branch+":"+target.tracking)...); err != nil {
 		return "", target.gitFailure(err)
 	}
 	id, err = target.repo.output(ctx, "rev-parse", "--verify", target.tracking)
@@ -334,7 +369,7 @@ func (target transfer) remoteTip(ctx context.Context) (string, error) {
 	if target.expired() {
 		return "", errExpired
 	}
-	out, err := target.repo.output(ctx, "ls-remote", "--exit-code", "--refs", "--", target.destination, target.branch)
+	out, err := target.repo.networkOutput(ctx, "ls-remote", "--exit-code", "--refs", "--", target.destination, target.branch)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 2 {
 		return "", nil

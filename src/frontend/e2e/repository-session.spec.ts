@@ -5,6 +5,7 @@ import { expect, type Page } from '@playwright/test';
 import {
   observeRepositorySession, serveRepositorySession, serveWebsite, sessionProcedure, sessionRegistry, test,
 } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 const firstHost = 'first.lgtm.test';
 const otherHost = 'other.lgtm.test';
@@ -81,6 +82,7 @@ function startCookieWriter(page: Page, writer: 'signIn' | 'signOut') {
 
 async function chooseInLogin(page: Page, listener: Listener) {
   await page.getByRole('button', { name: /^Change the server\./ }).click();
+  await passWelcome(page);
   await page.getByLabel('Server address', { exact: true }).fill(listener.origin);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
 }
@@ -563,6 +565,7 @@ sessionTest.describe('session boundaries discard late replies from sample', () =
     }), first.origin);
     await response.ready();
     await page.evaluate(() => window.repositorySessionProbe.bridge!.remount());
+    await passWelcome(page);
     await page.getByLabel('Server address', { exact: true }).fill(next.origin);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await ready(page, next, 'out');

@@ -4,7 +4,7 @@ import { sha256Hex } from '../secure-context';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { createClient, type CallOptions, type Client } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
-import { ConnectionService, GithubMode, type GitHubAccount, type GitHubRepository } from '@lgtm/api/connections';
+import { ConnectionService, GithubMode, GithubSignInState, type GitHubAccount, type GitHubRepository } from '@lgtm/api/connections';
 import { SAMPLE } from './address';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
@@ -14,11 +14,15 @@ import { expireSession, type SessionScope } from './sync';
 /** True when the connected server has the connections to GitHub. */
 export function connectionsOffered(): boolean { return offers(ConnectionService.typeName); }
 
-// The typed clients in api.ts do not hold this service yet, so the client is made here, with the same transport as
-// api.ts makes for a real server: the session is a cookie of the server, so each call sends the server's cookies.
+// A real server's client is made here, with the same transport as api.ts makes for a real server: the session is a
+// cookie of the server, so each call sends the server's cookies. The sample inside the page answers only the
+// GitHub sign-in of the first run, through the clients of api.ts.
 const clients = new Map<string, Client<typeof ConnectionService>>();
-function connections(scope: SessionScope): Client<typeof ConnectionService> {
-  if (scope.url === SAMPLE) throw new Error(t('server.connections.labels.the_sample_has_no_connections'));
+function connections(scope: SessionScope, sample = false): Client<typeof ConnectionService> {
+  if (scope.url === SAMPLE) {
+    if (sample) return scope.clients.connections;
+    throw new Error(t('server.connections.labels.the_sample_has_no_connections'));
+  }
   let client = clients.get(scope.url);
   if (!client) {
     client = createClient(ConnectionService, createConnectTransport({
@@ -149,4 +153,47 @@ export async function searchGitHub(
   const reply = await call(scope, () => connections(scope).searchGitHubRepositories(
     { query, ...(login && { login }), ...(pageToken && { pageToken }) }, { signal: AbortSignal.any([scope.signal, signal]) }));
   return { repositories: reply.repositories.map(toRepository), ...(reply.nextPageToken && { next: reply.nextPageToken }) };
+}
+
+// ---- the GitHub sign-in of the first run, with GitHub's device flow ----------------------------------
+
+/** What the person needs to approve a device sign-in on GitHub. */
+export interface GitHubSignInStart {
+  id: string; userCode: string; verificationUri: string; expiresAt: number; intervalMs: number; installLink: string;
+}
+
+/** Starts a device sign-in. The sample inside the page answers it too. */
+export async function startGitHubSignIn(scope: SessionScope, signal: AbortSignal): Promise<GitHubSignInStart> {
+  const reply = await call(scope, () => connections(scope, true).startGitHubSignIn({}, { signal: AbortSignal.any([scope.signal, signal]) }));
+  return {
+    id: reply.signInId, userCode: reply.userCode, verificationUri: reply.verificationUri,
+    expiresAt: reply.expiresAt ? timestampMs(reply.expiresAt) : 0,
+    // GitHub asks for at least five seconds between polls. The sample asks for one.
+    intervalMs: Math.max(1, reply.intervalSeconds || 5) * 1000, installLink: reply.installLink,
+  };
+}
+
+/** The state of a device sign-in, and the login once it is signed in. */
+export async function getGitHubSignIn(scope: SessionScope, id: string, signal: AbortSignal): Promise<{ state: GithubSignInState; login?: string }> {
+  const reply = await call(scope, () => connections(scope, true).getGitHubSignIn({ signInId: id }, { signal: AbortSignal.any([scope.signal, signal]) }));
+  return { state: reply.state, ...(reply.login && { login: reply.login }) };
+}
+
+/** Stops a waiting device sign-in. */
+export async function cancelGitHubSignIn(scope: SessionScope, id: string): Promise<void> {
+  await call(scope, () => connections(scope, true).cancelGitHubSignIn({ signInId: id }, { signal: scope.signal }));
+}
+
+/** The accounts of the person's GitHub sign-in: the installations of the shared App that the person reaches. */
+export async function listSignInAccounts(scope: SessionScope, signal: AbortSignal): Promise<GitHubAccountRow[]> {
+  const reply = await call(scope, () => connections(scope, true).listGitHubAccounts({}, { signal: AbortSignal.any([scope.signal, signal]) }));
+  return reply.accounts.map(toAccount).filter((a) => a.connectedBy === GithubMode.SIGN_IN);
+}
+
+/** Searches the repositories of one account of the sign-in. */
+export async function searchSignInRepositories(
+  scope: SessionScope, login: string, query: string, signal: AbortSignal,
+): Promise<GitHubRepositoryRow[]> {
+  const reply = await call(scope, () => connections(scope, true).searchGitHubRepositories({ query, login }, { signal: AbortSignal.any([scope.signal, signal]) }));
+  return reply.repositories.map(toRepository);
 }

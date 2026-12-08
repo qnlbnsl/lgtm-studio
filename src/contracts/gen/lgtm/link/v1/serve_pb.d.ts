@@ -1863,6 +1863,12 @@ export declare const GitDoneSchema: GenMessage<GitDone>;
 /**
  * GitIdentity is the name and address that Git records for a commit. Sprint B.
  *
+ * The client sets the identity through the environment of the Git command, or of the agent's
+ * processes for StartAgent, and never in the repository's own settings, so that a folder the person
+ * added keeps its configuration. It sets GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and
+ * GIT_COMMITTER_EMAIL, and, when sign is true, gpg.format ssh, user.signingkey and commit.gpgsign
+ * true through GIT_CONFIG_COUNT.
+ *
  * @generated from message lgtm.link.v1.GitIdentity
  */
 export declare type GitIdentity = Message<"lgtm.link.v1.GitIdentity"> & {
@@ -1879,6 +1885,15 @@ export declare type GitIdentity = Message<"lgtm.link.v1.GitIdentity"> & {
    * @generated from field: string email = 2;
    */
   email: string;
+
+  /**
+   * True when Git signs the commits with the machine's SSH signing key, which MakeSigningKey made.
+   * The owner decided on 2026-12-07 that Studio's commits are signed. False for the checkout's own
+   * signing setting.
+   *
+   * @generated from field: bool sign = 3;
+   */
+  sign: boolean;
 };
 
 /**

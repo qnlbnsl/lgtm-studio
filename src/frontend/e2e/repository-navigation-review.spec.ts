@@ -3,6 +3,7 @@ import { ClientSchema, ClientState, type WatchClientsResponseSchema } from '@lgt
 import { ProjectService, RepositorySchema, type Repository, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
 import { controlledWatch, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
 type RepositoryWatch = ReturnType<typeof controlledWatch<RepositoryFrame>>['attempts'][number];
@@ -39,6 +40,7 @@ const reviewTest = test.extend<{
     try {
       await use(async (initial) => {
         await page.goto(web.origin + '/#/home');
+        await passWelcome(page);
         await page.getByLabel('Server address', exact).fill(server.origin);
         await page.getByRole('button', { name: 'Connect', ...exact }).click();
         await page.getByLabel('Password', exact).fill('browser fixture input');

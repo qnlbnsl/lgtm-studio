@@ -345,8 +345,13 @@ type GetPushTokenRequest struct {
 	MergeCommandId string `protobuf:"bytes,2,opt,name=merge_command_id,json=mergeCommandId,proto3" json:"merge_command_id,omitempty"`
 	// The active GitRemote or PushCheckout operation when it requests credentials.
 	GitRemoteOperationId string `protobuf:"bytes,3,opt,name=git_remote_operation_id,json=gitRemoteOperationId,proto3" json:"git_remote_operation_id,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The active CloneRepository operation when it requests credentials to clone. The server answers
+	// with a fresh token from the person's GitHub sign-in when it covers the repository, or with
+	// machine_credentials set to true otherwise. folder_id is empty, because the folder does not
+	// exist yet.
+	CloneOperationId string `protobuf:"bytes,4,opt,name=clone_operation_id,json=cloneOperationId,proto3" json:"clone_operation_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetPushTokenRequest) Reset() {
@@ -396,6 +401,13 @@ func (x *GetPushTokenRequest) GetMergeCommandId() string {
 func (x *GetPushTokenRequest) GetGitRemoteOperationId() string {
 	if x != nil {
 		return x.GitRemoteOperationId
+	}
+	return ""
+}
+
+func (x *GetPushTokenRequest) GetCloneOperationId() string {
+	if x != nil {
+		return x.CloneOperationId
 	}
 	return ""
 }
@@ -1656,11 +1668,12 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x06offset\x18\x04 \x01(\x04R\x06offset\"@\n" +
 	"\x16ReadAttachmentResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x12\n" +
-	"\x04size\x18\x02 \x01(\x04R\x04size\"\x93\x01\n" +
+	"\x04size\x18\x02 \x01(\x04R\x04size\"\xc1\x01\n" +
 	"\x13GetPushTokenRequest\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12(\n" +
 	"\x10merge_command_id\x18\x02 \x01(\tR\x0emergeCommandId\x125\n" +
-	"\x17git_remote_operation_id\x18\x03 \x01(\tR\x14gitRemoteOperationId\"\xbf\x02\n" +
+	"\x17git_remote_operation_id\x18\x03 \x01(\tR\x14gitRemoteOperationId\x12,\n" +
+	"\x12clone_operation_id\x18\x04 \x01(\tR\x10cloneOperationId\"\xbf\x02\n" +
 	"\x14GetPushTokenResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
 	"\n" +

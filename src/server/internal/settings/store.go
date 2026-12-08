@@ -275,21 +275,30 @@ func LockGitHubMode(ctx context.Context, tx *store.Tx) error {
 	return err
 }
 
-// GitHubModes returns which kinds are connected. An App is connected after installation.
-func GitHubModes(ctx context.Context, q Querier) (app, token bool, err error) {
+// GitHubModes returns which kinds are connected. An App is connected after installation, and the
+// person's sign-in to the shared LGTM Studio GitHub App is connected while the server holds it.
+func GitHubModes(ctx context.Context, q Querier) (app, token, signIn bool, err error) {
 	err = q.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM github_apps WHERE installation_id IS NOT NULL),
-       EXISTS (SELECT 1 FROM github_accounts WHERE via = 'token')`).Scan(&app, &token)
+       EXISTS (SELECT 1 FROM github_accounts WHERE via = 'token'),
+       EXISTS (SELECT 1 FROM github_accounts WHERE via = 'sign_in')`).Scan(&app, &token, &signIn)
 	return
 }
 
-// EffectiveGitHubMode keeps the saved choice while connections of that kind exist.
-func EffectiveGitHubMode(saved lgtmv1.GithubMode, app, token bool) lgtmv1.GithubMode {
+// EffectiveGitHubMode keeps the saved choice while connections of that kind exist. Without a
+// usable saved choice, the token comes first, then the App, then the sign-in. The sign-in answers
+// first for the repositories that it covers in every mode; the mode names the way that answers for
+// the other repositories, and in the sign-in mode they use the machine's own credentials.
+func EffectiveGitHubMode(saved lgtmv1.GithubMode, app, token, signIn bool) lgtmv1.GithubMode {
 	switch {
+	case signIn && saved == lgtmv1.GithubMode_GITHUB_MODE_SIGN_IN:
+		return lgtmv1.GithubMode_GITHUB_MODE_SIGN_IN
 	case app && (!token || saved == lgtmv1.GithubMode_GITHUB_MODE_APP):
 		return lgtmv1.GithubMode_GITHUB_MODE_APP
 	case token:
 		return lgtmv1.GithubMode_GITHUB_MODE_TOKEN
+	case signIn:
+		return lgtmv1.GithubMode_GITHUB_MODE_SIGN_IN
 	default:
 		return lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED
 	}
@@ -306,11 +315,11 @@ func ReconcileGitHubMode(ctx context.Context, tx *store.Tx) error {
 	if err != nil {
 		return err
 	}
-	app, token, err := GitHubModes(ctx, tx)
+	app, token, signIn, err := GitHubModes(ctx, tx)
 	if err != nil {
 		return err
 	}
-	mode := EffectiveGitHubMode(current.GetGithubMode(), app, token)
+	mode := EffectiveGitHubMode(current.GetGithubMode(), app, token, signIn)
 	if mode == current.GetGithubMode() {
 		return nil
 	}
@@ -324,10 +333,10 @@ func validateGitHubMode(ctx context.Context, tx *store.Tx, next *lgtmv1.ServiceS
 	if err := tx.QueryRow(ctx, "SELECT to_regclass('github_accounts') IS NOT NULL").Scan(&mounted); err != nil {
 		return err
 	}
-	var app, token bool
+	var app, token, signIn bool
 	if mounted {
 		var err error
-		app, token, err = GitHubModes(ctx, tx)
+		app, token, signIn, err = GitHubModes(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -341,13 +350,17 @@ func validateGitHubMode(ctx context.Context, tx *store.Tx, next *lgtmv1.ServiceS
 		if !token {
 			return errGitHubModeUnavailable
 		}
+	case lgtmv1.GithubMode_GITHUB_MODE_SIGN_IN:
+		if !signIn {
+			return errGitHubModeUnavailable
+		}
 	case lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED:
-		// Saves of other settings may omit the mode. Keep it when both kinds are connected.
+		// Saves of other settings may omit the mode. Keep it when several kinds are connected.
 		current, err := Read(ctx, tx)
 		if err != nil {
 			return err
 		}
-		next.GithubMode = EffectiveGitHubMode(current.GetGithubMode(), app, token)
+		next.GithubMode = EffectiveGitHubMode(current.GetGithubMode(), app, token, signIn)
 	default:
 		return errInvalid
 	}
@@ -442,11 +455,11 @@ WHERE p.id = $1`, projectID).Scan(&removeCredits, &as, &remote)
 	}
 	choice.Repository = owner + "/" + repository
 	if choice.Mode == lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED {
-		app, token, err := GitHubModes(ctx, q)
+		app, token, signIn, err := GitHubModes(ctx, q)
 		if err != nil {
 			return GitChoice{}, err
 		}
-		choice.Mode = EffectiveGitHubMode(choice.Mode, app, token)
+		choice.Mode = EffectiveGitHubMode(choice.Mode, app, token, signIn)
 	}
 	var login string
 	var id *int64

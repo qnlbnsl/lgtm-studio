@@ -65,6 +65,7 @@ message lgtm.link.v1.GetPushTokenRequest
   1 folder_id string
   2 merge_command_id string
   3 git_remote_operation_id string
+  4 clone_operation_id string
 message lgtm.link.v1.GetPushTokenResponse
   1 token string
   2 expires_at google.protobuf.Timestamp
@@ -531,6 +532,7 @@ message lgtm.link.v1.GitDone
 message lgtm.link.v1.GitIdentity
   1 name string
   2 email string
+  3 sign bool
 message lgtm.link.v1.GitCommit
   1 message string
   2 only_paths string repeated

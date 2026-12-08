@@ -73,3 +73,47 @@ enum lgtm.link.v1.PushFailureReason
   0 PUSH_FAILURE_REASON_UNSPECIFIED
   1 PUSH_FAILURE_REASON_GITHUB_APP_REFUSED
   2 PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK
+message lgtm.link.v1.ScanFolder
+  1 operation_id string
+  2 path string
+message lgtm.link.v1.FolderScanned
+  1 operation_id string
+  2 command_id string
+  3 page uint32
+  4 pages uint32
+  5 resolved_path string
+  6 refusal lgtm.link.v1.FolderRefusal
+  7 repositories lgtm.link.v1.ScannedRepository repeated
+  8 cut bool
+  9 worktrees_left_out uint32
+message lgtm.link.v1.ScannedRepository
+  1 path string
+  2 name string
+  3 branch string optional
+  4 clean bool
+  5 remote string optional
+message lgtm.link.v1.ListChildren
+  1 operation_id string
+  2 path string
+message lgtm.link.v1.ChildrenListed
+  1 operation_id string
+  2 command_id string
+  3 page uint32
+  4 pages uint32
+  5 resolved_path string
+  6 refusal lgtm.link.v1.FolderRefusal
+  7 folders lgtm.link.v1.ChildFolder repeated
+  8 cut bool
+message lgtm.link.v1.ChildFolder
+  1 name string
+  2 is_repository bool
+message lgtm.link.v1.MakeSigningKey
+message lgtm.link.v1.SigningKeyMade
+  1 command_id string
+  2 public_key string oneof=result
+  3 refusal lgtm.link.v1.SigningKeyRefusal oneof=result
+enum lgtm.link.v1.SigningKeyRefusal
+  0 SIGNING_KEY_REFUSAL_UNSPECIFIED
+  1 SIGNING_KEY_REFUSAL_NOT_WRITABLE
+  2 SIGNING_KEY_REFUSAL_NOT_READABLE
+  3 SIGNING_KEY_REFUSAL_FAILED

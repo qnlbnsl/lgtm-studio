@@ -352,14 +352,16 @@ export declare const RepositoryMadeSchema: GenMessage<RepositoryMade>;
 
 /**
  * CloneRepository clones a tracked repository into a folder named after it in the repository
- * folder, as MakeRepository uses that folder. Stage 1. It follows the clocks of a folder
- * operation, except that the client may run it for 30 minutes after it took it. Done means
- * RepositoryCloned was buffered.
+ * folder, as MakeRepository uses that folder, or in the parent folder that the person chose.
+ * Stage 1. It follows the clocks of a folder operation, except that the client may run it for 30
+ * minutes after it took it. Done means RepositoryCloned was buffered.
  *
  * The client clones into a temporary folder beside the target and renames it into place when the
  * clone is whole. It notes the temporary folder in its state folder, and removes that exact folder
  * at its next start when a clone was cut off. It clones with its own Git settings and keys, and Git
- * never asks a question. A clone that takes longer than 30 minutes is stopped and refused. Git's
+ * never asks a question. For a link on GitHub, the client first calls GetPushToken with this
+ * operation as clone_operation_id, and clones with the token that it returns, or with the machine's
+ * own keys when the reply sets machine_credentials. A clone that takes longer than 30 minutes is stopped and refused. Git's
  * standard error output stays on the machine. The outcomes without a report are those of
  * MakeRepository.
  *
@@ -400,6 +402,17 @@ export declare type CloneRepository = Message<"lgtm.link.v1.CloneRepository"> & 
    * @generated from field: bool use_workspace = 5;
    */
   useWorkspace: boolean;
+
+  /**
+   * The folder that the person chose for the clone, at most 4,096 bytes. It is absolute, or starts
+   * at the client user's home with "~/". When present, the client clones into it and ignores
+   * expected_root and use_workspace. The parent must exist, be a folder that the client's user can
+   * write to, and not already hold the name. Absent for the repository folder, as before. The owner
+   * decided on 2026-12-07 that a clone may go outside the repository folder.
+   *
+   * @generated from field: optional string parent_folder = 6;
+   */
+  parentFolder?: string | undefined;
 };
 
 /**
@@ -1019,6 +1032,370 @@ export declare type PushBranchResult = Message<"lgtm.link.v1.PushBranchResult"> 
 export declare const PushBranchResultSchema: GenMessage<PushBranchResult>;
 
 /**
+ * ScanFolder looks for Git repositories in one folder that the person named, as the owner decided
+ * on 2026-12-07. It follows the rules of LookAtFolder: it is read-only, runs no
+ * repository-controlled program, writes nothing and expires after 20 seconds. Its only Git access
+ * is local. Done means it buffered every page of FolderScanned.
+ *
+ * The client walks the folder to a depth of three. It stops at each folder that holds a .git entry,
+ * and skips hidden folders, whose names start with a dot, and dependency folders such as
+ * node_modules. A folder whose .git file names a folder in the worktrees folder of a Git folder is
+ * a linked worktree of another repository, which the client counts and does not report. It reports
+ * at most 500 repositories and stops after 10 seconds.
+ *
+ * @generated from message lgtm.link.v1.ScanFolder
+ */
+export declare type ScanFolder = Message<"lgtm.link.v1.ScanFolder"> & {
+  /**
+   * The server's version 7 UUID for the folder operation.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The folder under the rules of LookAtFolder.path.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ScanFolder.
+ * Use `create(ScanFolderSchema)` to create a new message.
+ */
+export declare const ScanFolderSchema: GenMessage<ScanFolder>;
+
+/**
+ * FolderScanned reports one page of the result of ScanFolder. The server checks the machine,
+ * operation and command as for FolderSeen. A refusal is a single page without repositories. Each
+ * page fits the event budget, and the client fills pages in the order of the sorted paths.
+ *
+ * @generated from message lgtm.link.v1.FolderScanned
+ */
+export declare type FolderScanned = Message<"lgtm.link.v1.FolderScanned"> & {
+  /**
+   * The operation identifier from ScanFolder.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The identifier of the specific Command that asked for this report.
+   *
+   * @generated from field: string command_id = 2;
+   */
+  commandId: string;
+
+  /**
+   * The page, from 0.
+   *
+   * @generated from field: uint32 page = 3;
+   */
+  page: number;
+
+  /**
+   * The number of pages, at least 1 and the same on every page.
+   *
+   * @generated from field: uint32 pages = 4;
+   */
+  pages: number;
+
+  /**
+   * The absolute folder that the client scanned, after following links, at most 8,192 bytes. The
+   * same on every page, and empty for a refusal.
+   *
+   * @generated from field: string resolved_path = 5;
+   */
+  resolvedPath: string;
+
+  /**
+   * The fixed reason that the folder could not be scanned. Unspecified when it was scanned. Only
+   * FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+   * valid.
+   *
+   * @generated from field: lgtm.link.v1.FolderRefusal refusal = 6;
+   */
+  refusal: FolderRefusal;
+
+  /**
+   * The repositories of this page, sorted by path.
+   *
+   * @generated from field: repeated lgtm.link.v1.ScannedRepository repositories = 7;
+   */
+  repositories: ScannedRepository[];
+
+  /**
+   * True when the cap of 500 repositories or the time limit stopped the scan. The same on every
+   * page.
+   *
+   * @generated from field: bool cut = 8;
+   */
+  cut: boolean;
+
+  /**
+   * The number of linked Git worktrees that the scan left out. The same on every page, and zero for
+   * a refusal.
+   *
+   * @generated from field: uint32 worktrees_left_out = 9;
+   */
+  worktreesLeftOut: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FolderScanned.
+ * Use `create(FolderScannedSchema)` to create a new message.
+ */
+export declare const FolderScannedSchema: GenMessage<FolderScanned>;
+
+/**
+ * ScannedRepository is one Git repository that ScanFolder found. A present optional string is
+ * nonempty. A repository whose path, name or branch the filter finds unsafe is left out.
+ *
+ * @generated from message lgtm.link.v1.ScannedRepository
+ */
+export declare type ScannedRepository = Message<"lgtm.link.v1.ScannedRepository"> & {
+  /**
+   * The absolute top of the working tree after following links, at most 8,192 bytes.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The last component of the path.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The checked-out branch, absent for a detached checkout.
+   *
+   * @generated from field: optional string branch = 3;
+   */
+  branch?: string | undefined;
+
+  /**
+   * True when the working tree has no uncommitted changes.
+   *
+   * @generated from field: bool clean = 4;
+   */
+  clean: boolean;
+
+  /**
+   * The credential-free origin under the rules of FolderFacts.remote, absent when unconfigured or
+   * withheld. Scanning makes no network call.
+   *
+   * @generated from field: optional string remote = 5;
+   */
+  remote?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ScannedRepository.
+ * Use `create(ScannedRepositorySchema)` to create a new message.
+ */
+export declare const ScannedRepositorySchema: GenMessage<ScannedRepository>;
+
+/**
+ * ListChildren lists the child folders of one folder, so that the person can choose where a clone
+ * goes. It follows the rules of LookAtFolder: it is read-only, writes nothing and expires after 20
+ * seconds. Done means it buffered every page of ChildrenListed.
+ *
+ * @generated from message lgtm.link.v1.ListChildren
+ */
+export declare type ListChildren = Message<"lgtm.link.v1.ListChildren"> & {
+  /**
+   * The server's version 7 UUID for the folder operation.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The folder under the rules of LookAtFolder.path.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ListChildren.
+ * Use `create(ListChildrenSchema)` to create a new message.
+ */
+export declare const ListChildrenSchema: GenMessage<ListChildren>;
+
+/**
+ * ChildrenListed reports one page of the result of ListChildren. The server checks the machine,
+ * operation and command as for FolderSeen. A refusal is a single page without folders. Each page
+ * fits the event budget.
+ *
+ * @generated from message lgtm.link.v1.ChildrenListed
+ */
+export declare type ChildrenListed = Message<"lgtm.link.v1.ChildrenListed"> & {
+  /**
+   * The operation identifier from ListChildren.
+   *
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+
+  /**
+   * The identifier of the specific Command that asked for this report.
+   *
+   * @generated from field: string command_id = 2;
+   */
+  commandId: string;
+
+  /**
+   * The page, from 0.
+   *
+   * @generated from field: uint32 page = 3;
+   */
+  page: number;
+
+  /**
+   * The number of pages, at least 1 and the same on every page.
+   *
+   * @generated from field: uint32 pages = 4;
+   */
+  pages: number;
+
+  /**
+   * The absolute folder that the client listed, after following links, at most 8,192 bytes. The
+   * same on every page, and empty for a refusal.
+   *
+   * @generated from field: string resolved_path = 5;
+   */
+  resolvedPath: string;
+
+  /**
+   * The fixed reason that the folder could not be listed. Unspecified when it was listed. Only
+   * FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+   * valid.
+   *
+   * @generated from field: lgtm.link.v1.FolderRefusal refusal = 6;
+   */
+  refusal: FolderRefusal;
+
+  /**
+   * The child folders of this page, sorted by name in byte order. Hidden folders are included. A
+   * link to a folder counts as a folder.
+   *
+   * @generated from field: repeated lgtm.link.v1.ChildFolder folders = 7;
+   */
+  folders: ChildFolder[];
+
+  /**
+   * True when the folder holds more than 1,000 child folders and the list was cut. The same on
+   * every page.
+   *
+   * @generated from field: bool cut = 8;
+   */
+  cut: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ChildrenListed.
+ * Use `create(ChildrenListedSchema)` to create a new message.
+ */
+export declare const ChildrenListedSchema: GenMessage<ChildrenListed>;
+
+/**
+ * ChildFolder is one child folder of a listed folder.
+ *
+ * @generated from message lgtm.link.v1.ChildFolder
+ */
+export declare type ChildFolder = Message<"lgtm.link.v1.ChildFolder"> & {
+  /**
+   * The folder's name, at most 255 bytes. A name that the filter finds unsafe is left out.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * True when the folder holds a .git entry.
+   *
+   * @generated from field: bool is_repository = 2;
+   */
+  isRepository: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ChildFolder.
+ * Use `create(ChildFolderSchema)` to create a new message.
+ */
+export declare const ChildFolderSchema: GenMessage<ChildFolder>;
+
+/**
+ * MakeSigningKey asks the client for the machine's SSH signing key, as the owner decided on
+ * 2026-12-07 that Studio's commits are signed. The client makes an Ed25519 key once and keeps it in
+ * its state folder, readable only by the client's user. Later commands answer with the same key.
+ * The private half never leaves the machine. The server registers the public half on the person's
+ * GitHub account. The command expires after 20 seconds. Done means SigningKeyMade was buffered.
+ *
+ * @generated from message lgtm.link.v1.MakeSigningKey
+ */
+export declare type MakeSigningKey = Message<"lgtm.link.v1.MakeSigningKey"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.MakeSigningKey.
+ * Use `create(MakeSigningKeySchema)` to create a new message.
+ */
+export declare const MakeSigningKeySchema: GenMessage<MakeSigningKey>;
+
+/**
+ * SigningKeyMade reports the machine's SSH signing key, or a fixed refusal. The server checks that
+ * the authenticated machine received the command before it applies the report.
+ *
+ * @generated from message lgtm.link.v1.SigningKeyMade
+ */
+export declare type SigningKeyMade = Message<"lgtm.link.v1.SigningKeyMade"> & {
+  /**
+   * The identifier of the specific Command that asked for this report.
+   *
+   * @generated from field: string command_id = 1;
+   */
+  commandId: string;
+
+  /**
+   * Exactly one arm gives the public key or the fixed refusal.
+   *
+   * @generated from oneof lgtm.link.v1.SigningKeyMade.result
+   */
+  result: {
+    /**
+     * The public half in the OpenSSH form "ssh-ed25519 <base64>", without a comment, at most 1,024
+     * bytes.
+     *
+     * @generated from field: string public_key = 2;
+     */
+    value: string;
+    case: "publicKey";
+  } | {
+    /**
+     * The fixed reason that the client could not make or read the key.
+     *
+     * @generated from field: lgtm.link.v1.SigningKeyRefusal refusal = 3;
+     */
+    value: SigningKeyRefusal;
+    case: "refusal";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lgtm.link.v1.SigningKeyMade.
+ * Use `create(SigningKeyMadeSchema)` to create a new message.
+ */
+export declare const SigningKeyMadeSchema: GenMessage<SigningKeyMade>;
+
+/**
  * FolderRefusal gives the server a reason to choose a fixed display sentence.
  *
  * @generated from enum lgtm.link.v1.FolderRefusal
@@ -1167,6 +1544,20 @@ export enum CloneRefusal {
    * @generated from enum value: CLONE_REFUSAL_TIMED_OUT = 5;
    */
   TIMED_OUT = 5,
+
+  /**
+   * The chosen parent folder does not exist or is not a folder.
+   *
+   * @generated from enum value: CLONE_REFUSAL_PARENT_MISSING = 6;
+   */
+  PARENT_MISSING = 6,
+
+  /**
+   * The client's user cannot write to the chosen parent folder.
+   *
+   * @generated from enum value: CLONE_REFUSAL_PARENT_NOT_WRITABLE = 7;
+   */
+  PARENT_NOT_WRITABLE = 7,
 }
 
 /**
@@ -1302,4 +1693,44 @@ export enum PushFailureReason {
  * Describes the enum lgtm.link.v1.PushFailureReason.
  */
 export declare const PushFailureReasonSchema: GenEnum<PushFailureReason>;
+
+/**
+ * SigningKeyRefusal gives the server a reason to choose a fixed display sentence.
+ *
+ * @generated from enum lgtm.link.v1.SigningKeyRefusal
+ */
+export enum SigningKeyRefusal {
+  /**
+   * An unspecified reason is invalid.
+   *
+   * @generated from enum value: SIGNING_KEY_REFUSAL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The client could not write the key into its state folder.
+   *
+   * @generated from enum value: SIGNING_KEY_REFUSAL_NOT_WRITABLE = 1;
+   */
+  NOT_WRITABLE = 1,
+
+  /**
+   * The key in the state folder cannot be read or is not a valid key.
+   *
+   * @generated from enum value: SIGNING_KEY_REFUSAL_NOT_READABLE = 2;
+   */
+  NOT_READABLE = 2,
+
+  /**
+   * The client could not make the key for another reason.
+   *
+   * @generated from enum value: SIGNING_KEY_REFUSAL_FAILED = 3;
+   */
+  FAILED = 3,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.SigningKeyRefusal.
+ */
+export declare const SigningKeyRefusalSchema: GenEnum<SigningKeyRefusal>;
 
