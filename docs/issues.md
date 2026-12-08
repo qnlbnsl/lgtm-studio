@@ -1947,6 +1947,7 @@ The first and additional Claude Code account tests in `src/frontend/e2e/sign-ins
 They check that no login folder is offered and that the terminal method starts on the chosen machine.
 `src/frontend/e2e/claude-sign-in-sample.spec.ts` checks the sample dialog.
 The browser tests also cover a pasted token, signing an account in again, the first run, and the unchanged folder imports of Codex and Antigravity.
+On 2026-12-08, server admission also refuses Claude Code folder imports with a failed-precondition explanation, covered by `TestClaudeExistingFolderAttemptIsRefused`, while the Codex session-storage and Antigravity admission tests preserve their imports.
 Where: `fetchHarnessSignIn` in `src/client/internal/runner/harness_home.go`; `folderSignIn` in `src/client/internal/runner/signin_terminal.go`; `AddSignIn` and `AgentSignIn` in `src/frontend/src/signins.tsx`.
 It does not block the move.
 

@@ -277,11 +277,11 @@ func TestTerminalAttemptStoresTheToken(t *testing.T) {
 // folder, and the document that the machine read becomes that machine's session.
 func TestExistingFolderAttemptStoresTheSession(t *testing.T) {
 	f := newAttemptFixture(t, "signins_attempt_folder")
-	studio := f.addMachine(t, "studio", HarnessClaude)
-	laptop := f.addMachine(t, "laptop", HarnessClaude)
+	studio := f.addMachine(t, "studio", HarnessCodex)
+	laptop := f.addMachine(t, "laptop", HarnessCodex)
 	f.link.online[studio] = true
-	signIn := f.add(t, HarnessClaude, "Folder", "")
-	folder := "/home/owner/.claude-work"
+	signIn := f.add(t, HarnessCodex, "Folder", "")
+	folder := "/logins/codex-work"
 
 	attempt, err := f.start(t, signIn.GetId(), studio, lgtmv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER, &folder)
 	if err != nil {
@@ -298,7 +298,7 @@ func TestExistingFolderAttemptStoresTheSession(t *testing.T) {
 	requireCode(t, err, connect.CodeFailedPrecondition)
 
 	attemptID := attempt.GetId()
-	document := []byte(`{"claudeAiOauth":{"accessToken":"sk-ant-oat01-folderAccessTokenOfTheOwner0001"}}`)
+	document := codexSession("folderAccessTokenOfTheOwner")
 	_, err = f.receive(t, studio, &linkv1.PutSignInRequest{SignInId: signIn.GetId(), AttemptId: &attemptID,
 		Document: &linkv1.PutSignInRequest_ClaudeToken{ClaudeToken: firstToken}})
 	requireCode(t, err, connect.CodeFailedPrecondition)
@@ -325,6 +325,37 @@ func TestExistingFolderAttemptStoresTheSession(t *testing.T) {
 	f.requireState(t, signIn.GetId(), lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_SIGNED_IN)
 	if strings.Contains(f.dump(t), "folderAccessToken") {
 		t.Fatal("A row of the database holds the session's token.")
+	}
+}
+
+func TestClaudeExistingFolderAttemptIsRefused(t *testing.T) {
+	f := newAttemptFixture(t, "signins_attempt_claude_folder")
+	studio := f.addMachine(t, "studio", HarnessClaude)
+	f.link.online[studio] = true
+	signIn := f.add(t, HarnessClaude, "Personal", "")
+	for _, folder := range []*string{nil, proto.String("/logins/claude")} {
+		_, err := f.start(t, signIn.GetId(), studio, lgtmv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER, folder)
+		requireCode(t, err, connect.CodeFailedPrecondition)
+		if !strings.Contains(err.Error(), "Claude Code") || !strings.Contains(err.Error(), "terminal") {
+			t.Fatalf("The refusal does not explain how to sign Claude Code in: %v", err)
+		}
+	}
+	if f.link.count() != 0 || f.attemptOf(t, signIn.GetId()) != nil {
+		t.Fatal("A refused folder import created an attempt or sent a command.")
+	}
+}
+
+func TestAntigravityExistingFolderAttemptIsOffered(t *testing.T) {
+	f := newAttemptFixture(t, "signins_attempt_antigravity_folder")
+	studio := f.addMachine(t, "studio", HarnessAntigravity)
+	f.link.online[studio] = true
+	signIn := f.add(t, HarnessAntigravity, "Personal", "")
+	if _, err := f.start(t, signIn.GetId(), studio, lgtmv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER, nil); err != nil {
+		t.Fatalf("The Antigravity folder import was refused: %v", err)
+	}
+	if got := f.link.last(t).command.GetBeginSignIn(); got.GetHarness() != HarnessAntigravity ||
+		got.GetMethod() != linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER {
+		t.Fatalf("The machine got %v, want an Antigravity folder import.", got)
 	}
 }
 
