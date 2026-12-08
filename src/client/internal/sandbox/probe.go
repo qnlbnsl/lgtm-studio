@@ -283,7 +283,7 @@ func runNetworkProbe(ctx context.Context, program string, opts ProbeOptions, pri
 	}
 	defer os.Remove(planted)
 	beside := agent + "-beside-" + nonce
-	defer removeBeside(beside, opts)
+	defer removeBeside(beside)
 	startID := "sandbox-probe-network-" + nonce
 	defer RemoveTempFolder(opts.StateFolder, startID)
 	plan, err := NewPlan(Spec{
@@ -333,7 +333,7 @@ func probeChecks(ctx context.Context, program string, opts ProbeOptions) error {
 		defer os.Remove(filepath.Join("/tmp", tempName))
 	}
 	beside := agent + "-beside-" + nonce
-	defer removeBeside(beside, opts)
+	defer removeBeside(beside)
 
 	startID := "sandbox-probe-" + nonce
 	defer RemoveTempFolder(opts.StateFolder, startID)
@@ -440,10 +440,15 @@ func runInSandbox(ctx context.Context, program string, plan *Plan, opts ProbeOpt
 	return out.Bytes(), err
 }
 
-// tempMountPoints lists the names in /tmp that rows of the plan make as their mount points.
+// tempMountPoints lists generated entries in the probe's temporary folder: its private home and
+// the names in /tmp that rows of the plan make as their mount points.
 func tempMountPoints(plan *Plan) []string {
 	seen := map[string]bool{}
 	var names []string
+	if plan.HomeFolder == filepath.Join(plan.TempFolder, "home") {
+		seen["home"] = true
+		names = append(names, "home")
+	}
 	for _, row := range plan.Rows {
 		rest, ok := strings.CutPrefix(row.Target, "/tmp/")
 		if !ok {
@@ -458,13 +463,10 @@ func tempMountPoints(plan *Plan) []string {
 	return names
 }
 
-// removeBeside removes the probe's write beside the agent's folder from the agent home, where a
-// working sandbox puts it, and from the machine, where a sandbox that does not confine puts it.
-func removeBeside(beside string, opts ProbeOptions) {
+// removeBeside removes the probe's write from the machine if the sandbox did not confine it.
+// A working sandbox puts it in the probe's temporary home, removed by RemoveTempFolder.
+func removeBeside(beside string) {
 	_ = os.Remove(beside)
-	if rel, err := filepath.Rel(opts.Home, beside); err == nil && !strings.HasPrefix(rel, "..") {
-		_ = os.Remove(filepath.Join(HomeFolder(opts.StateFolder), rel))
-	}
 }
 
 // emptyFolder makes the folder and removes everything inside it.

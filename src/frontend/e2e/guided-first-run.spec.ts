@@ -568,6 +568,23 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
       await expect(card.getByRole('button', { name: `Add ${name}, coming soon`, ...exact })).toBeDisabled();
       await expect(card).toContainText('Coming soon');
     }
+
+    // A later scan without Cursor offers its verified install on this machine.
+    clients.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+      ...host, harnesses: host.harnesses!.filter((harness) => harness.harness !== 'cursor'),
+    } } });
+    const addCursor = page.getByRole('button', { name: 'Add Cursor', ...exact });
+    await expect(addCursor).toBeEnabled();
+    await addCursor.click();
+    const installCursor = page.getByRole('dialog', { name: 'Install Cursor', ...exact });
+    await expect(installCursor).toContainText('Buildserver');
+    await expect(installCursor).toContainText('2026.12.02-5c6ebdc');
+    await expect(installCursor).toContainText('1c862771d9ca8e9a41c6837f72f442d829a3883b97432100b4615ea4495ee0a0');
+    await expect(installCursor.getByRole('button', { name: 'Install', ...exact })).toBeEnabled();
+    await installCursor.getByRole('button', { name: 'Cancel', ...exact }).click();
+    clients.attempts.at(-1)!.send({ change: { case: 'saved', value: host } });
+    await expect(cursor).toBeVisible();
+
     await expect(page.getByRole('button', { name: 'Custom ACP agent', ...exact })).toBeDisabled();
     await expect(page.locator('.gs-agents-foot')).toContainText('Coming soon');
 

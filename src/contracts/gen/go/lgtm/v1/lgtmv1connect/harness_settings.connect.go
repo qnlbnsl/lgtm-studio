@@ -85,7 +85,7 @@ type HarnessSettingsServiceClient interface {
 	// RefuseModelRow removes a row that a lead proposed.
 	RefuseModelRow(context.Context, *connect.Request[v1.RefuseModelRowRequest]) (*connect.Response[v1.RefuseModelRowResponse], error)
 	// InstallHarness installs the pinned parts of a harness on a machine. A harness other than
-	// claude or codex, an offline machine, or a harness that is installed gets
+	// claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
 	// `failed_precondition`.
 	InstallHarness(context.Context, *connect.Request[v1.InstallHarnessRequest]) (*connect.Response[v1.InstallHarnessResponse], error)
 	// FollowHarnessInstall sends the installation's retained output and state, then each change.
@@ -242,7 +242,7 @@ type HarnessSettingsServiceHandler interface {
 	// RefuseModelRow removes a row that a lead proposed.
 	RefuseModelRow(context.Context, *connect.Request[v1.RefuseModelRowRequest]) (*connect.Response[v1.RefuseModelRowResponse], error)
 	// InstallHarness installs the pinned parts of a harness on a machine. A harness other than
-	// claude or codex, an offline machine, or a harness that is installed gets
+	// claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
 	// `failed_precondition`.
 	InstallHarness(context.Context, *connect.Request[v1.InstallHarnessRequest]) (*connect.Response[v1.InstallHarnessResponse], error)
 	// FollowHarnessInstall sends the installation's retained output and state, then each change.

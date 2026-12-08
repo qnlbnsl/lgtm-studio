@@ -949,7 +949,7 @@ export declare const HarnessSettingsService: GenService<{
   },
   /**
    * InstallHarness installs the pinned parts of a harness on a machine. A harness other than
-   * claude or codex, an offline machine, or a harness that is installed gets
+   * claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
    * `failed_precondition`.
    *
    * @generated from rpc lgtm.v1.HarnessSettingsService.InstallHarness

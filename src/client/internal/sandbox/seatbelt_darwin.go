@@ -50,7 +50,7 @@ func SeatbeltCommand(program string, plan *Plan, argv []string) (Command, error)
 	if err := writeAgentGitConfig(plan); err != nil {
 		return Command{}, err
 	}
-	agentHome := HomeFolder(stateOf(plan))
+	agentHome := plan.HomeFolder
 	args := []string{program, "-p", profile, envProgram, "HOME=" + agentHome}
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		args = append(args, name+"="+plan.TempFolder)
@@ -71,7 +71,7 @@ func stateOf(plan *Plan) string {
 
 // homeOf returns the owner's home folder of a plan: the target of the row that shows the agent home.
 func homeOf(plan *Plan) (string, error) {
-	agentHome := HomeFolder(stateOf(plan))
+	agentHome := plan.HomeFolder
 	for _, row := range plan.Rows {
 		if row.Kind == RowBind && row.Source == agentHome && row.Target != agentHome {
 			return row.Target, nil
@@ -122,7 +122,7 @@ func seatbeltProfile(plan *Plan) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	agentHome, gitConfig := HomeFolder(state), GitConfigFile(state)
+	agentHome, gitConfig := plan.HomeFolder, GitConfigFile(state)
 	w := &profileWriter{}
 	w.line("(version 1)")
 	w.line("(allow default)")
@@ -252,7 +252,7 @@ func writeAgentGitConfig(plan *Plan) error {
 	if err != nil {
 		return err
 	}
-	agentHome := HomeFolder(state)
+	agentHome := plan.HomeFolder
 	target := filepath.Join(agentHome, ".gitconfig")
 	if info, err := os.Lstat(target); err == nil && info.IsDir() {
 		if err := os.RemoveAll(target); err != nil {
