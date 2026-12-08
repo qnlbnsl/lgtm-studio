@@ -6,9 +6,11 @@ import (
 	"sync"
 	"testing"
 
+	"connectrpc.com/connect"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
+	"google.golang.org/protobuf/proto"
 )
 
 func resolve(t *testing.T, s *Service, launch, attempt string) *v1.ModelResolution {
@@ -266,5 +268,103 @@ func TestResolutionAndAttentionRollbackTogether(t *testing.T) {
 	})
 	if e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestFallbackResolutionRacesBothSkippedAndReplacementEdits(t *testing.T) {
+	s, db := fixture(t)
+	lead := proto.CloneOf(view(t, s, serviceScope()).SuggestedUpdates[0])
+	save(t, s, "service", serviceScope(), &v1.ModelDefaultsEdit{Change: &v1.ModelDefaultsEdit_GroupSlot{GroupSlot: lead}})
+	save(t, s, "project", projectScope(), emptyLead())
+	save(t, s, "repository", repoScope(), emptyLead())
+	start := make(chan struct{})
+	errs := make(chan error, 3)
+	results := make(chan *v1.ModelResolution, 20)
+	go func() {
+		<-start
+		for i := 0; i < 20; i++ {
+			err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+				r, err := s.ResolveInTx(ctx, tx, ResolveRequest{LaunchID: fmt.Sprintf("racing-%d", i), AttemptID: "first", Request: md.Request{ProjectID: "project", RunMode: "acp", Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}}})
+				if err == nil {
+					results <- r
+				}
+				return err
+			})
+			if err != nil {
+				errs <- err
+				return
+			}
+		}
+		errs <- nil
+	}()
+	for _, target := range []*v1.ModelDefaultsScope{projectScope(), serviceScope()} {
+		go func() {
+			<-start
+			for i := 0; i < 10; {
+				var current *v1.ResolvedModelDefaults
+				err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+					var err error
+					current, err = s.View(ctx, tx, &v1.WatchModelDefaultsRequest{Scope: target})
+					return err
+				})
+				if err != nil {
+					errs <- err
+					return
+				}
+				edit := emptyLead()
+				if target.GetServiceId() != "" {
+					edit = &v1.ModelDefaultsEdit{Change: &v1.ModelDefaultsEdit_GroupSlot{GroupSlot: proto.CloneOf(lead)}}
+				}
+				r := connect.NewRequest(&v1.SetModelDefaultsRequest{Scope: target, BaseRevision: current.Local.Revision, PreviewSources: current.Sources, Edits: []*v1.ModelDefaultsEdit{edit}})
+				r.Header().Set(store.RequestKeyHeader, fmt.Sprintf("racing-edit-%s-%d", target.GetServiceId(), i))
+				_, err = s.SetModelDefaults(t.Context(), r)
+				if connect.CodeOf(err) == connect.CodeFailedPrecondition || connect.CodeOf(err) == connect.CodeAborted {
+					continue
+				}
+				if err != nil {
+					errs <- err
+					return
+				}
+				i++
+			}
+			errs <- nil
+		}()
+	}
+	close(start)
+	for i := 0; i < 3; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(results)
+	for r := range results {
+		if len(r.ScopeFallbacks) != 2 || r.WinningSource.ScopeRevision != r.Sources.ServiceRevision {
+			t.Fatalf("Resolution mixed scope revisions: %v", r)
+		}
+		for _, f := range r.ScopeFallbacks {
+			want := r.Sources.RepositoryRevision
+			if f.Source.Scope.GetProjectId() != "" {
+				want = r.Sources.ProjectRevision
+			}
+			if f.Source.ScopeRevision != want || f.Replacement.Source.ScopeRevision != r.Sources.ServiceRevision {
+				t.Fatalf("Fallback mixed skipped and replacement revisions: %v", f)
+			}
+			if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				var data []byte
+				if err := tx.QueryRow(ctx, `SELECT fallback FROM model_policy_attention_history WHERE id=$1`, f.HistoryEntryId).Scan(&data); err != nil {
+					return err
+				}
+				stored := &v1.ModelScopeFallback{}
+				if err := proto.Unmarshal(data, stored); err != nil {
+					return err
+				}
+				if !proto.Equal(stored, f) {
+					t.Fatal("Attention history changed the resolved revisions")
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
