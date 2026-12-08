@@ -85,6 +85,26 @@ type signIns struct {
 	// tokenMu serializes the renewals of the sign-in's token, because GitHub consumes a refresh
 	// token when it renews.
 	tokenMu sync.Mutex
+	// polls tracks the polling of each sign-in, so that the server waits for a sign-in that is
+	// finishing before it closes the store. Issue 2097.
+	polls sync.WaitGroup
+	// stopped says that RunSignIns waits for the polls, so no new sign-in starts. It changes under
+	// mu.
+	stopped bool
+}
+
+// errStopping says that the server is stopping and starts no sign-in.
+var errStopping = errors.New("The server is stopping. Sign in to GitHub again when it is back.")
+
+// RunSignIns waits for the end of the context, then for the sign-ins that are still polling or
+// storing their tokens. Composition runs it as one of the server's workers, so the store closes
+// only after a sign-in that GitHub approved has written.
+func (s *Service) RunSignIns(ctx context.Context) {
+	<-ctx.Done()
+	s.signIns.mu.Lock()
+	s.signIns.stopped = true
+	s.signIns.mu.Unlock()
+	s.signIns.polls.Wait()
 }
 
 // installLink is the address of the App's installation page.
@@ -92,7 +112,8 @@ func (s *Service) installLink() string {
 	return s.web.base + "/apps/" + s.signInSlug + "/installations/new"
 }
 
-// StartGitHubSignIn asks GitHub for a device code and polls GitHub in the background.
+// StartGitHubSignIn asks GitHub for a device code and polls GitHub in the background, in a poll
+// that RunSignIns waits for.
 func (s *Service) StartGitHubSignIn(ctx context.Context, _ *connect.Request[lgtmv1.StartGitHubSignInRequest]) (*connect.Response[lgtmv1.StartGitHubSignInResponse], error) {
 	var reply struct {
 		DeviceCode      string `json:"device_code"`
@@ -131,11 +152,17 @@ func (s *Service) StartGitHubSignIn(ctx context.Context, _ *connect.Request[lgtm
 		pending.session, pending.hasSession = s.session(ctx)
 	}
 	s.signIns.mu.Lock()
+	if s.signIns.stopped {
+		s.signIns.mu.Unlock()
+		cancel()
+		return nil, connect.NewError(connect.CodeUnavailable, errStopping)
+	}
 	s.pruneSignIns(now)
 	s.signIns.pending[id] = pending
+	// The poll is added under the lock that RunSignIns takes before it waits.
+	s.signIns.polls.Go(func() { s.pollSignIn(poll, id, pending, interval, reply.ExpiresIn) })
 	s.signIns.mu.Unlock()
 	s.log("A GitHub sign-in started.", "sign_in_id", id)
-	go s.pollSignIn(poll, id, pending, interval, reply.ExpiresIn)
 	return connect.NewResponse(&lgtmv1.StartGitHubSignInResponse{
 		SignInId: id, UserCode: reply.UserCode, VerificationUri: reply.VerificationURI,
 		ExpiresAt: timestamppb.New(now.Add(time.Duration(reply.ExpiresIn) * time.Second)), IntervalSeconds: uint32(interval),

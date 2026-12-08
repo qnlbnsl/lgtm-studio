@@ -2036,14 +2036,3 @@ So a server with a sign-in and a token shows the token as the mode in use, altho
 What must hold: Settings either accepts the sign-in as a mode and shows which way answers for a repository, or the website says that the sign-in always wins for the repositories that it covers.
 Where: `validateGitHubMode` and `EffectiveGitHubMode` in `src/server/internal/settings/`, and `readMode` in `src/server/internal/connections/service.go`.
 It does not block the move.
-
-## 2097. The polling of a GitHub sign-in is not part of the server's workers
-
-Found on 2026-12-07 by the builder of the server half of the guided first run. State: open.
-Each device sign-in polls GitHub in a goroutine of its own, which ends with the server's lifetime.
-The server waits for its workers before it closes the store, but it does not wait for these goroutines.
-A sign-in that GitHub approves while the server stops may write after the store closed, and the write then fails.
-The person sees a failed sign-in and signs in again, so nothing is lost.
-What must hold: the server waits for the sign-ins that are finishing before it closes the store.
-Where: `pollSignIn` in `src/server/internal/connections/signin.go` and the workers in `src/server/internal/app/start.go`.
-It does not block the move.

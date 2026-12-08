@@ -26795,6 +26795,17 @@ What must hold: signing out and removing a machine delete the keys that the serv
 Where: `disconnectSignIn` in `src/server/internal/connections/signin_store.go`, `RegisterSigningKeys` in `src/server/internal/connections/signing.go`, and the removal of a machine.
 It does not block the move.
 
+## 2097. The polling of a GitHub sign-in is not part of the server's workers
+
+Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; each poll is a tracked worker that `RunSignIns` waits for, so the server closes the store only after a sign-in that GitHub approved has written.
+Each device sign-in polls GitHub in a goroutine of its own, which ends with the server's lifetime.
+The server waits for its workers before it closes the store, but it does not wait for these goroutines.
+A sign-in that GitHub approves while the server stops may write after the store closed, and the write then fails.
+The person sees a failed sign-in and signs in again, so nothing is lost.
+What must hold: the server waits for the sign-ins that are finishing before it closes the store.
+Where: `pollSignIn` in `src/server/internal/connections/signin.go` and the workers in `src/server/internal/app/start.go`.
+It does not block the move.
+
 ## 2098. `go mod tidy -diff` asks for `golang.org/x/sync` as a direct dependency
 
 Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; `go.mod` lists the module as a direct dependency.

@@ -60,9 +60,24 @@ type deviceGitHub struct {
 	deleted   []int
 	// keepKey makes GitHub refuse the deletion of the key with this identifier.
 	keepKey int
+	// userReached and userRelease hold GET /user until the test releases it.
+	userReached chan struct{}
+	userRelease chan struct{}
 }
 
 func (g *deviceGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/user" {
+		g.mu.Lock()
+		reached, release := g.userReached, g.userRelease
+		g.mu.Unlock()
+		if release != nil {
+			select {
+			case reached <- struct{}{}:
+			default:
+			}
+			<-release
+		}
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -179,6 +194,8 @@ type signInFixture struct {
 	logMu   *sync.Mutex
 	clock   *testClock
 	asked   *[]string
+	life    context.Context
+	stop    context.CancelFunc
 }
 
 type testClock struct {
@@ -220,6 +237,7 @@ func newSignInFixture(t *testing.T, schema string) *signInFixture {
 		logs: &bytes.Buffer{}, logMu: &sync.Mutex{}, clock: &testClock{now: time.Now()}, asked: new([]string)}
 	life, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	f.life, f.stop = life, cancel
 	service, err := connections.NewService(db, f.secrets, connections.Options{
 		APIBase: server.URL, WebBase: server.URL, Now: f.clock.Now, SignInClientID: signInClient,
 		Life: life, PollUnit: 10 * time.Millisecond,
@@ -775,4 +793,49 @@ func keyFingerprint(t *testing.T, key string) string {
 	}
 	sum := sha256.Sum256(blob)
 	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
+// TestSignInFinishesBeforeStop checks that the server's worker of the sign-ins waits for a sign-in
+// that GitHub approved before the server stopped, and that no sign-in starts after the stop.
+func TestSignInFinishesBeforeStop(t *testing.T) {
+	f := newSignInFixture(t, "sign_in_finishes_before_stop")
+	reached, release := make(chan struct{}, 1), make(chan struct{})
+	f.github.locked(func() { f.github.userReached, f.github.userRelease = reached, release })
+	ctx := session(1)
+	started := f.start(t, ctx, "")
+	select {
+	case <-reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("The approved sign-in did not read the person's account.")
+	}
+	f.stop()
+	waited := make(chan struct{})
+	go func() {
+		f.service.RunSignIns(f.life)
+		close(waited)
+	}()
+	select {
+	case <-waited:
+		t.Fatal("The worker of the sign-ins returned while a sign-in was finishing.")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-waited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("The worker of the sign-ins did not return after the sign-in finished.")
+	}
+	var stored bool
+	if err := f.store.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM github_sign_ins)`).Scan(&stored)
+	}); err != nil || !stored {
+		t.Fatalf("The sign-in that finished during the stop was not stored: %v.", err)
+	}
+	reply, err := f.service.GetGitHubSignIn(ctx, connect.NewRequest(&webv1.GetGitHubSignInRequest{SignInId: started.GetSignInId()}))
+	if err != nil || reply.Msg.GetState() != webv1.GithubSignInState_GITHUB_SIGN_IN_STATE_SIGNED_IN {
+		t.Fatalf("The sign-in that finished during the stop is %v: %v.", reply, err)
+	}
+	if _, err := f.service.StartGitHubSignIn(ctx, connect.NewRequest(&webv1.StartGitHubSignInRequest{})); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Fatalf("A sign-in started after the stop: %v.", err)
+	}
 }
