@@ -9,6 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { InteractiveSupport, RunMode } from "./harness_settings_pb.js";
+import type { AgentModelSelection, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelEffort, ModelLaunchTier, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/v1/agents.proto.
@@ -373,6 +374,13 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: bool has_usage_held_messages = 38;
    */
   hasUsageHeldMessages: boolean;
+
+  /**
+   * The durable requested selection, observations and blocking discrepancy state.
+   *
+   * @generated from field: lgtm.v1.AgentModelSelection model_selection = 39;
+   */
+  modelSelection?: AgentModelSelection | undefined;
 };
 
 /**
@@ -1207,6 +1215,41 @@ export declare type HarnessModel = Message<"lgtm.v1.HarnessModel"> & {
    * @generated from field: repeated lgtm.v1.HarnessOption efforts = 3;
    */
   efforts: HarnessOption[];
+
+  /**
+   * The verified canonical identity. Missing metadata proves nothing.
+   *
+   * @generated from field: optional string canonical_model = 4;
+   */
+  canonicalModel?: string | undefined;
+
+  /**
+   * The verified provider, distinct from the reseller harness.
+   *
+   * @generated from field: optional string model_provider = 5;
+   */
+  modelProvider?: string | undefined;
+
+  /**
+   * The normalized effort when encoded in the model identifier.
+   *
+   * @generated from field: lgtm.v1.ModelEffort normalized_effort = 6;
+   */
+  normalizedEffort: ModelEffort;
+
+  /**
+   * The proven launch tiers for this model and adapter.
+   *
+   * @generated from field: repeated lgtm.v1.ModelLaunchTier launch_tiers = 7;
+   */
+  launchTiers: ModelLaunchTier[];
+
+  /**
+   * The verified effort ceiling for a fixed-effort model.
+   *
+   * @generated from field: lgtm.v1.ModelEffort fixed_effort_semantics = 8;
+   */
+  fixedEffortSemantics: ModelEffort;
 };
 
 /**
@@ -2631,6 +2674,26 @@ export declare const ToolStatusSchema: GenEnum<ToolStatus>;
  * @generated from service lgtm.v1.AgentService
  */
 export declare const AgentService: GenService<{
+  /**
+   * GrantModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
+   *
+   * @generated from rpc lgtm.v1.AgentService.GrantModelOverride
+   */
+  grantModelOverride: {
+    methodKind: "unary";
+    input: typeof GrantModelOverrideRequestSchema;
+    output: typeof GrantModelOverrideResponseSchema;
+  },
+  /**
+   * RevokeModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
+   *
+   * @generated from rpc lgtm.v1.AgentService.RevokeModelOverride
+   */
+  revokeModelOverride: {
+    methodKind: "unary";
+    input: typeof RevokeModelOverrideRequestSchema;
+    output: typeof RevokeModelOverrideResponseSchema;
+  },
   /**
    * WatchAgents sends every agent, then each change. An agent is retained after its machine is
    * removed.

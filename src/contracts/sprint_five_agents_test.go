@@ -34,18 +34,18 @@ func TestSprintFiveAgentService(t *testing.T) {
 	t.Run("procedures and records", func(t *testing.T) {
 		// Sprint 6 added ResumeAgent, ListThreadItems and GetToolOutput to the six of sprint 5, and stage 1 added SetAgentLevel.
 		// Stage 2 added SetAgentChoices and CompactAgent, and the interactive parity design added
-		// ChangeAgentRunMode.
-		if service.Methods().Len() != 13 {
-			t.Errorf("AgentService must declare thirteen procedures, found %d", service.Methods().Len())
+		// ChangeAgentRunMode. Models added GrantModelOverride and RevokeModelOverride.
+		if service.Methods().Len() != 15 {
+			t.Errorf("AgentService must declare fifteen procedures, found %d", service.Methods().Len())
 		}
 		imports := service.ParentFile().Imports()
 		paths := make(map[string]bool)
 		for i := 0; i < imports.Len(); i++ {
 			paths[imports.Get(i).Path()] = true
 		}
-		if imports.Len() != 3 || !paths["lgtm/v1/common.proto"] || !paths["google/protobuf/timestamp.proto"] ||
-			!paths["lgtm/v1/harness_settings.proto"] {
-			t.Error("agents.proto must import exactly common.proto, harness_settings.proto and the standard timestamp")
+		if imports.Len() != 4 || !paths["lgtm/v1/common.proto"] || !paths["google/protobuf/timestamp.proto"] ||
+			!paths["lgtm/v1/harness_settings.proto"] || !paths["lgtm/v1/model_defaults.proto"] {
+			t.Error("agents.proto must import exactly common.proto, harness_settings.proto, model_defaults.proto and the standard timestamp")
 		}
 		got, golden := describe(t, agentGolden)
 		want, routes, found := strings.Cut(golden, "\nconnect ")

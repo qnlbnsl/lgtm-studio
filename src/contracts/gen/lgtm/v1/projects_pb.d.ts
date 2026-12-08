@@ -10,6 +10,7 @@ import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { RunMode } from "./harness_settings_pb.js";
+import type { ModelResolution, ModelWorkArea, ScopedModelOverrides } from "./model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/v1/projects.proto.
@@ -191,6 +192,13 @@ export declare type Repository = Message<"lgtm.v1.Repository"> & {
    * @generated from field: string letters = 12;
    */
   letters: string;
+
+  /**
+   * The local model-policy revision. Legacy writes that omit model overrides preserve them.
+   *
+   * @generated from field: uint64 model_overrides_revision = 13;
+   */
+  modelOverridesRevision: bigint;
 };
 
 /**
@@ -754,6 +762,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: optional string removed_repository_name = 19;
    */
   removedRepositoryName?: string | undefined;
+
+  /**
+   * The local model-policy revision. Legacy writes that omit model overrides preserve them.
+   *
+   * @generated from field: uint64 model_overrides_revision = 20;
+   */
+  modelOverridesRevision: bigint;
 };
 
 /**
@@ -1106,6 +1121,20 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: optional lgtm.v1.RunMode run_mode = 12;
    */
   runMode?: RunMode | undefined;
+
+  /**
+   * The optional lead area. Unspecified means none.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 13;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * User-authenticated initial project policy, saved atomically before resolving the lead.
+   *
+   * @generated from field: lgtm.v1.ScopedModelOverrides model_overrides = 14;
+   */
+  modelOverrides?: ScopedModelOverrides | undefined;
 };
 
 /**
@@ -1133,6 +1162,13 @@ export declare type CreateProjectResponse = Message<"lgtm.v1.CreateProjectRespon
    * @generated from field: string lead_agent_id = 2;
    */
   leadAgentId: string;
+
+  /**
+   * The exact lead resolution stored with the command.
+   *
+   * @generated from field: lgtm.v1.ModelResolution model_resolution = 3;
+   */
+  modelResolution?: ModelResolution | undefined;
 };
 
 /**
@@ -1284,6 +1320,13 @@ export declare type SetUpRepositoryRequest = Message<"lgtm.v1.SetUpRepositoryReq
    * @generated from field: optional string parent_folder = 8;
    */
   parentFolder?: string | undefined;
+
+  /**
+   * The optional lead area. Unspecified means none.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 9;
+   */
+  workArea: ModelWorkArea;
 };
 
 /**
@@ -2140,6 +2183,13 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
    * @generated from field: lgtm.v1.LeadGrant lead_may_start = 13;
    */
   leadMayStart?: LeadGrant | undefined;
+
+  /**
+   * The local model-policy revision. Legacy writes that omit model overrides preserve them.
+   *
+   * @generated from field: uint64 model_overrides_revision = 14;
+   */
+  modelOverridesRevision: bigint;
 };
 
 /**

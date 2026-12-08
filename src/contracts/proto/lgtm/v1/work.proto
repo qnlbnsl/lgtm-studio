@@ -8,6 +8,8 @@ import "google/protobuf/timestamp.proto";
 import "lgtm/v1/agents.proto";
 import "lgtm/v1/common.proto";
 
+import "lgtm/v1/model_defaults.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
 // WorkService follows the work of projects and lets the owner act on it. Every call requires a
@@ -348,6 +350,20 @@ message Task {
   string project_code = 36;
   // The permanent letters of the task's repository.
   string repository_letters = 37;
+  // The riskiest changed surface.
+  ModelWorkArea work_area = 38;
+  // The one-sentence classification reason, at most 1024 bytes.
+  string complexity_reason = 39;
+  // The requirements derived from role and boundaries, at most six.
+  repeated ModelCapability required_capabilities = 40;
+  // The classification revision invalidates earlier assignments when changed.
+  uint64 classification_revision = 41;
+  // The intended paired build or test assignment.
+  string paired_assignment_id = 42;
+  // The exact reviewed subject.
+  string reviewed_subject_id = 43;
+  // The current governed assignment resolution.
+  ModelResolution model_resolution = 44;
 }
 
 // TaskEvent is one event in the history of a task.
@@ -520,6 +536,10 @@ message Post {
   optional google.protobuf.Timestamp answered_at = 16;
   // True when the owner purged the post's text.
   bool purged = 17;
+  // Each recipient has its own authority and refusal, at most 16. A subject task grants no wake authority.
+  repeated ModelWakeOutcome wake_outcomes = 18;
+  // The original author binding retained for automatic reply wakes.
+  ModelContinuationBinding author_continuation = 19;
 }
 
 // PostStatus is whether a post waits for a reply.
@@ -685,6 +705,18 @@ message TaskSpec {
   optional string plan_section = 9;
   // The tests task of a build task. Absent otherwise.
   optional string tests_task_id = 10;
+  // The riskiest changed surface.
+  ModelWorkArea work_area = 11;
+  // The one-sentence classification reason, at most 1024 bytes.
+  string complexity_reason = 12;
+  // The requirements derived from role and boundaries, at most six.
+  repeated ModelCapability required_capabilities = 13;
+  // The classification revision invalidates earlier assignments when changed.
+  uint64 classification_revision = 14;
+  // The intended paired build or test assignment.
+  string paired_assignment_id = 15;
+  // The exact reviewed subject.
+  string reviewed_subject_id = 16;
 }
 
 // GetWorkflowRequest names a project.

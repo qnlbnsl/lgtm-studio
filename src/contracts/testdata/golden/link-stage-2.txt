@@ -587,8 +587,10 @@ message lgtm.link.v1.GenerateText
   3 effort_id string optional
   4 prompt string
   5 sign_in_id string optional
+  6 launch_policy lgtm.v1.ModelLaunchPolicy
 message lgtm.link.v1.GenerateTextReply
   1 text string
+  2 observed_selection lgtm.v1.ModelObservedSelection
 message lgtm.link.v1.OpenTerminal
   1 terminal_id string
   2 cwd string

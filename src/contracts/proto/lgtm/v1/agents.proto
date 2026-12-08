@@ -7,6 +7,8 @@ import "google/protobuf/timestamp.proto";
 import "lgtm/v1/common.proto";
 import "lgtm/v1/harness_settings.proto";
 
+import "lgtm/v1/model_defaults.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
 // AgentService follows agents and their threads and lets the owner act on them.
@@ -32,6 +34,11 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // ListThreadItems and GetToolOutput only read, and take no request key.
 // From sprint 7 every call works for a worker as it does for a lead.
 service AgentService {
+  // GrantModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
+  rpc GrantModelOverride(GrantModelOverrideRequest) returns (GrantModelOverrideResponse);
+  // RevokeModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
+  rpc RevokeModelOverride(RevokeModelOverrideRequest) returns (RevokeModelOverrideResponse);
+
   // WatchAgents sends every agent, then each change. An agent is retained after its machine is
   // removed.
   rpc WatchAgents(WatchAgentsRequest) returns (stream WatchAgentsResponse);
@@ -276,6 +283,8 @@ message Agent {
   google.protobuf.Timestamp terminal_dialog_since = 37;
   // True when the idle agent has messages held in its current start's queue for usage.
   bool has_usage_held_messages = 38;
+  // The durable requested selection, observations and blocking discrepancy state.
+  AgentModelSelection model_selection = 39;
 }
 
 // ContextUse is the latest reading of how much of the context window a conversation uses.
@@ -748,6 +757,16 @@ message HarnessModel {
   string label = 2;
   // The explicit effort choices for this model.
   repeated HarnessOption efforts = 3;
+  // The verified canonical identity. Missing metadata proves nothing.
+  optional string canonical_model = 4;
+  // The verified provider, distinct from the reseller harness.
+  optional string model_provider = 5;
+  // The normalized effort when encoded in the model identifier.
+  ModelEffort normalized_effort = 6;
+  // The proven launch tiers for this model and adapter.
+  repeated ModelLaunchTier launch_tiers = 7;
+  // The verified effort ceiling for a fixed-effort model.
+  ModelEffort fixed_effort_semantics = 8;
 }
 
 // HarnessDescriptionFailure gives the fixed reason a choice is unavailable.

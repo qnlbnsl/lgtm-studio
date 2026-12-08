@@ -1,0 +1,713 @@
+// The shared model policy. These records do not activate policy enforcement by themselves.
+// A governed launch requires negotiated enforcement version 1 on its specific transport.
+// Legacy selection fields remain readable as history. A governed request refuses those fields
+// without an exact scoped user grant. Missing policy metadata never implies permission.
+syntax = "proto3";
+package lgtm.v1;
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/common.proto";
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// ModelWorkKind enumerates the supported policy values. Unspecified is never a permission.
+enum ModelWorkKind {
+  MODEL_WORK_KIND_UNSPECIFIED = 0;
+  MODEL_WORK_KIND_REPOSITORY_AGENT = 1;
+  MODEL_WORK_KIND_PROJECT_LEAD = 2;
+  MODEL_WORK_KIND_TEAM_LEAD = 3;
+  MODEL_WORK_KIND_BUILDER = 4;
+  MODEL_WORK_KIND_TEST_WRITER = 5;
+  MODEL_WORK_KIND_REVIEWER = 6;
+  MODEL_WORK_KIND_GIT_MESSAGES = 7;
+}
+
+// ModelWorkArea enumerates the supported policy values. Unspecified is never a permission.
+enum ModelWorkArea {
+  MODEL_WORK_AREA_UNSPECIFIED = 0;
+  MODEL_WORK_AREA_NONE = 1;
+  MODEL_WORK_AREA_ANY = 2;
+  MODEL_WORK_AREA_CONTRACTS = 3;
+  MODEL_WORK_AREA_BACKEND = 4;
+  MODEL_WORK_AREA_MIGRATIONS = 5;
+  MODEL_WORK_AREA_MOBILE_UI = 6;
+  MODEL_WORK_AREA_NATIVE_IOS = 7;
+  MODEL_WORK_AREA_DEBUGGING = 8;
+  MODEL_WORK_AREA_INFRA = 9;
+  MODEL_WORK_AREA_PLANNING = 10;
+  MODEL_WORK_AREA_DOCS_RESEARCH = 11;
+}
+
+// ModelComplexity enumerates the supported policy values. Unspecified is never a permission.
+enum ModelComplexity {
+  MODEL_COMPLEXITY_UNSPECIFIED = 0;
+  MODEL_COMPLEXITY_NONE = 1;
+  MODEL_COMPLEXITY_LOW = 2;
+  MODEL_COMPLEXITY_MEDIUM = 3;
+  MODEL_COMPLEXITY_HIGH = 4;
+}
+
+// ModelDefaultGroup enumerates the supported policy values. Unspecified is never a permission.
+enum ModelDefaultGroup {
+  MODEL_DEFAULT_GROUP_UNSPECIFIED = 0;
+  MODEL_DEFAULT_GROUP_LEADS = 1;
+  MODEL_DEFAULT_GROUP_BUILDERS = 2;
+  MODEL_DEFAULT_GROUP_TEST_WRITERS = 3;
+  MODEL_DEFAULT_GROUP_REVIEWERS = 4;
+  MODEL_DEFAULT_GROUP_SMALL_JOBS = 5;
+}
+
+// ModelCapability enumerates the supported policy values. Unspecified is never a permission.
+enum ModelCapability {
+  MODEL_CAPABILITY_UNSPECIFIED = 0;
+  MODEL_CAPABILITY_WRITES_CODE = 1;
+  MODEL_CAPABILITY_WRITES_TESTS = 2;
+  MODEL_CAPABILITY_WRITES_MESSAGES = 3;
+  MODEL_CAPABILITY_READ_ONLY_SCOUTING = 4;
+  MODEL_CAPABILITY_COORDINATES = 5;
+  MODEL_CAPABILITY_REVIEWS = 6;
+}
+
+// ModelOrigin enumerates the supported policy values. Unspecified is never a permission.
+enum ModelOrigin {
+  MODEL_ORIGIN_UNSPECIFIED = 0;
+  MODEL_ORIGIN_EVALUATION = 1;
+  MODEL_ORIGIN_OWNER_PREFERENCE = 2;
+  MODEL_ORIGIN_PROFILE = 3;
+  MODEL_ORIGIN_USER_EDIT = 4;
+  MODEL_ORIGIN_INITIAL_FILL = 5;
+}
+
+// ModelEffort enumerates the supported policy values. Unspecified is never a permission.
+enum ModelEffort {
+  MODEL_EFFORT_UNSPECIFIED = 0;
+  MODEL_EFFORT_LOW = 1;
+  MODEL_EFFORT_MEDIUM = 2;
+  MODEL_EFFORT_HIGH = 3;
+  MODEL_EFFORT_FIXED = 4;
+}
+
+// ModelLaunchTier enumerates the supported policy values. Unspecified is never a permission.
+enum ModelLaunchTier {
+  MODEL_LAUNCH_TIER_UNSPECIFIED = 0;
+  MODEL_LAUNCH_TIER_STANDARD = 1;
+  MODEL_LAUNCH_TIER_FAST = 2;
+  MODEL_LAUNCH_TIER_ULTRAFAST = 3;
+}
+
+// ModelGuideStatus enumerates the supported policy values. Unspecified is never a permission.
+enum ModelGuideStatus {
+  MODEL_GUIDE_STATUS_UNSPECIFIED = 0;
+  MODEL_GUIDE_STATUS_EVALUATED = 1;
+  MODEL_GUIDE_STATUS_EVALUATED_PROVISIONAL = 2;
+  MODEL_GUIDE_STATUS_NOT_EVALUATED = 3;
+}
+
+// ModelRejectionCode enumerates the supported policy values. Unspecified is never a permission.
+enum ModelRejectionCode {
+  MODEL_REJECTION_CODE_UNSPECIFIED = 0;
+  MODEL_REJECTION_CODE_NO_CONFIGURED_RUNGS = 1;
+  MODEL_REJECTION_CODE_NO_ELIGIBLE_RUNG = 2;
+  MODEL_REJECTION_CODE_NO_SIGN_IN = 3;
+  MODEL_REJECTION_CODE_MODEL_UNAVAILABLE = 4;
+  MODEL_REJECTION_CODE_INCOMPLETE_INVENTORY = 5;
+  MODEL_REJECTION_CODE_MISSING_CAPABILITY = 6;
+  MODEL_REJECTION_CODE_QUOTA_EXHAUSTED = 7;
+  MODEL_REJECTION_CODE_ACCOUNT_BLOCKED = 8;
+  MODEL_REJECTION_CODE_NO_ELIGIBLE_MACHINE = 9;
+  MODEL_REJECTION_CODE_PAIR_CONSTRAINT = 10;
+  MODEL_REJECTION_CODE_REVIEW_CONSTRAINT = 11;
+  MODEL_REJECTION_CODE_UNKNOWN_IDENTITY = 12;
+  MODEL_REJECTION_CODE_INVALID_EFFORT = 13;
+  MODEL_REJECTION_CODE_NONSTANDARD_TIER = 14;
+  MODEL_REJECTION_CODE_UNSUPPORTED_RUN_MODE = 15;
+  MODEL_REJECTION_CODE_UNAPPROVED_POLICY = 16;
+  MODEL_REJECTION_CODE_STALE_BINDING = 17;
+  MODEL_REJECTION_CODE_MODEL_DISCREPANCY = 18;
+  MODEL_REJECTION_CODE_MISSING_ADDITIONAL_REVIEWER = 19;
+}
+
+// ModelGrantSurface enumerates the supported policy values. Unspecified is never a permission.
+enum ModelGrantSurface {
+  MODEL_GRANT_SURFACE_UNSPECIFIED = 0;
+  MODEL_GRANT_SURFACE_USER_MESSAGE = 1;
+  MODEL_GRANT_SURFACE_TASK_MODEL_CARD = 2;
+}
+
+// ModelWorkKey is a bounded model-policy record.
+message ModelWorkKey {
+  // The exact execution kind.
+  ModelWorkKind work_kind = 1;
+  // The actual area. Any is allowed only in shared test and review defaults.
+  ModelWorkArea work_area = 2;
+  // None for leads and messages. Low, medium or high for complex work.
+  ModelComplexity complexity = 3;
+}
+
+// ModelSelection is a bounded model-policy record.
+message ModelSelection {
+  // The explicit harness slug, at most 32 bytes.
+  string harness = 1;
+  // The explicit launch identifier, at most 128 bytes.
+  string model_id = 2;
+  // The verified canonical identity, at most 128 bytes.
+  string canonical_model = 3;
+  // The normalized effort. Fixed requires verified ceiling semantics.
+  ModelEffort effort = 4;
+  // The adapter effort identifier, at most 128 bytes.
+  string effort_id = 5;
+  // A routine selection requires standard.
+  ModelLaunchTier launch_tier = 6;
+  // The approved model provider, never inferred from the harness.
+  string vendor = 7;
+}
+
+// ModelLadderRung is a bounded model-policy record.
+message ModelLadderRung {
+  // The stable identifier, at most 128 bytes.
+  string rung_id = 1;
+  // The concrete selection. Policy metadata remains authoritative.
+  ModelSelection selection = 2;
+  // The public-safe evidence identifiers, at most 16.
+  repeated string evidence_ids = 3;
+  // The source of the candidate.
+  ModelOrigin origin = 4;
+  // True when the recommendation is provisional.
+  bool provisional = 5;
+}
+
+// ModelLadder is a bounded model-policy record.
+message ModelLadder {
+  // The stable ordered rungs, at most 32. Empty is an explicit override.
+  repeated ModelLadderRung rungs = 1;
+  // The ladder revision.
+  uint64 revision = 2;
+  // Whether this was filled or explicitly edited.
+  ModelOrigin origin = 3;
+  // The immutable list that supplied the suggestion.
+  string source_list_version = 4;
+  // The initial inventory snapshot reference.
+  string sign_in_snapshot_id = 5;
+  // The server-assigned editing user.
+  string author_user_id = 6;
+  // The server-assigned save time.
+  google.protobuf.Timestamp saved_at = 7;
+}
+
+// ModelGroupSlot is a bounded model-policy record.
+message ModelGroupSlot {
+  // The default group.
+  ModelDefaultGroup group = 1;
+  // Any for leads, tests and reviews. None for messages.
+  ModelWorkArea work_area = 2;
+  // The group classification slot.
+  ModelComplexity complexity = 3;
+  // The whole ordered ladder.
+  ModelLadder ladder = 4;
+}
+
+// ModelWorkOverride is a bounded model-policy record.
+message ModelWorkOverride {
+  // The exact override key.
+  ModelWorkKey key = 1;
+  // The whole replacement ladder. It never merges with its group.
+  ModelLadder ladder = 2;
+}
+
+// ModelDefaultsScope names exactly one editing scope. The service identifier is the service's
+// stable identity. Shipped policy has no editing scope.
+message ModelDefaultsScope {
+  oneof target {
+    string service_id = 1;
+    string project_id = 2;
+    string repository_id = 3;
+  }
+}
+
+// ScopedModelOverrides is a bounded model-policy record.
+message ScopedModelOverrides {
+  // The one target scope.
+  ModelDefaultsScope scope = 1;
+  // The monotonic local revision.
+  uint64 revision = 2;
+  // The sparse unique classification slots, at most 35.
+  repeated ModelGroupSlot group_slots = 3;
+  // The sparse exact overrides, at most 64.
+  repeated ModelWorkOverride work_overrides = 4;
+  // The source list for this edit.
+  string source_list_version = 5;
+  // The server-assigned editor.
+  string author_user_id = 6;
+  // The server-assigned save time.
+  google.protobuf.Timestamp saved_at = 7;
+}
+
+// ModelDefaults is a bounded model-policy record.
+message ModelDefaults {
+  // The filled or edited service slots, at most 35.
+  repeated ModelGroupSlot group_slots = 1;
+  // The explicit service work overrides, at most 64.
+  repeated ModelWorkOverride work_overrides = 2;
+  // Acknowledgement changes no ladder.
+  string acknowledged_list_version = 3;
+  // The snapshot used by the one-time atomic fill.
+  string initial_sign_in_snapshot_id = 4;
+}
+
+// HarnessModelPolicy is a bounded model-policy record.
+message HarnessModelPolicy {
+  // The approved identity and launch mapping.
+  ModelSelection model = 1;
+  // The supported normalized efforts.
+  repeated ModelEffort efforts = 2;
+  // The proven supported tiers.
+  repeated ModelLaunchTier launch_tiers = 3;
+  // The positive permissions. Unknown values confer none.
+  repeated ModelCapability capabilities = 4;
+  // Shipped or user-approved profile provenance.
+  ModelOrigin tag_source = 5;
+  // The approved profile, if any.
+  string profile_id = 6;
+  // The approved profile revision.
+  uint64 profile_revision = 7;
+  // Aliases whose exact canonical identity is proven.
+  repeated string verified_aliases = 8;
+  // The verified ceiling of fixed effort.
+  ModelEffort fixed_effort_semantics = 9;
+  // Whether the launch slug encodes the effort.
+  bool effort_encoded_in_model_id = 10;
+  // Whether only the proven interactive mode is eligible.
+  bool requires_interactive = 11;
+  // The approved metadata revision.
+  string policy_revision = 12;
+  // Whether a whole-flow reviewer requires a separately reserved independent provider.
+  bool needs_independent_vendor_reviewer = 13;
+  // Whether this reviewer may only supplement a whole-flow panel.
+  bool supplementary_only = 14;
+}
+
+// ModelGuideCell is a bounded model-policy record.
+message ModelGuideCell {
+  // The signed-in harness column.
+  string harness = 1;
+  // The evaluated work key.
+  ModelWorkKey key = 2;
+  // Not evaluated requires an absent best choice.
+  ModelGuideStatus status = 3;
+  // The single evaluated best choice, absent when unevaluated.
+  ModelLadderRung best = 4;
+  // The public-safe evidence.
+  repeated string evidence_ids = 5;
+  // The evaluation limitation, at most 1024 bytes.
+  string limitation = 6;
+}
+
+// ModelEvaluationRanking is a bounded model-policy record.
+message ModelEvaluationRanking {
+  // The classification being ranked.
+  ModelWorkKey key = 1;
+  // The ordered evaluated candidates, at most 32.
+  repeated ModelLadderRung candidates = 2;
+  // Independent investigation and review seats remain separate requirements.
+  repeated string requirements = 3;
+}
+
+// ModelLadderSource is a bounded model-policy record.
+message ModelLadderSource {
+  // The source scope. Absent means shipped.
+  ModelDefaultsScope scope = 1;
+  // The source revision.
+  uint64 scope_revision = 2;
+  // Present for an exact work override.
+  ModelWorkKey work_override_key = 3;
+  // Present for a group source. Its ladder may be omitted.
+  ModelGroupSlot group_slot = 4;
+  // The selected ladder revision.
+  uint64 ladder_revision = 5;
+}
+
+// ModelSourceRevisions is a bounded model-policy record.
+message ModelSourceRevisions {
+  // The service settings revision.
+  uint64 service_revision = 1;
+  // The project policy revision.
+  uint64 project_revision = 2;
+  // The repository policy revision.
+  uint64 repository_revision = 3;
+  // The immutable shipped release.
+  string list_version = 4;
+  // The authoritative inventory snapshot.
+  string inventory_revision = 5;
+  // The approved profile identifiers and revisions.
+  repeated string profile_revisions = 6;
+}
+
+// ModelRungRejection is a bounded model-policy record.
+message ModelRungRejection {
+  // The rejected rung, absent for an empty ladder.
+  string rung_id = 1;
+  // The one-based rung rank.
+  uint32 rank = 2;
+  // The bounded machine-readable reason.
+  ModelRejectionCode code = 3;
+  // The attempted placement, when known.
+  string machine_id = 4;
+  // The exact account reference, when known.
+  string sign_in_id = 5;
+  // The public-safe explanation, at most 512 bytes.
+  string detail = 6;
+}
+
+// ModelPlacement is a bounded model-policy record.
+message ModelPlacement {
+  // The selected machine.
+  string machine_id = 1;
+  // The server sign-in or explicit machine-local identity.
+  string sign_in_id = 2;
+  // The exact credential revision.
+  uint64 credential_revision = 3;
+  // The unchanged requested run mode.
+  string run_mode = 4;
+  // The selected inventory revision.
+  string inventory_revision = 5;
+}
+
+// ModelReplacement is a bounded model-policy record.
+message ModelReplacement {
+  // The replacement scope and ladder source.
+  ModelLadderSource source = 1;
+  // The immutable resolution.
+  string resolution_id = 2;
+  // The immutable attempt.
+  string attempt_id = 3;
+  // The replacement rung.
+  string rung_id = 4;
+  // The selected model. Absence means nothing selected.
+  ModelSelection selection = 5;
+  // The selected placement.
+  ModelPlacement placement = 6;
+  // True only after a verified start.
+  bool launch_confirmed = 7;
+}
+
+// ModelScopeFallback is a bounded model-policy record.
+message ModelScopeFallback {
+  // The skipped saved scope, key and revision.
+  ModelLadderSource source = 1;
+  // The bounded reasons, at most 256.
+  repeated ModelRungRejection rejections = 2;
+  // The replacement selection, never an assertion that it ran.
+  ModelReplacement replacement = 3;
+  // The coalesced item keyed by scope, key and revision.
+  string attention_item_id = 4;
+  // The item occurrence, including reopening after recovery.
+  string occurrence_id = 5;
+  // The per-launch and attempt history entry.
+  string history_entry_id = 6;
+}
+
+// ModelResolution is a bounded model-policy record.
+message ModelResolution {
+  // The immutable resolution identifier.
+  string id = 1;
+  // The actual work key, including the subject area.
+  ModelWorkKey key = 2;
+  // The project derived from stored relationships.
+  string project_id = 3;
+  // The repository derived from stored relationships.
+  string repository_id = 4;
+  // All required permissions.
+  repeated ModelCapability required_capabilities = 5;
+  // The consistent source revisions.
+  ModelSourceRevisions sources = 6;
+  // The scope and group or exact override.
+  ModelLadderSource winning_source = 7;
+  // The selected stable rung.
+  string rung_id = 8;
+  // The one-based rank.
+  uint32 rung_rank = 9;
+  // Absent on refusal.
+  ModelSelection selection = 10;
+  // The exact selected account and machine.
+  ModelPlacement placement = 11;
+  // The selected rung provenance.
+  ModelOrigin origin = 12;
+  // The earlier-rung rejections, at most 256.
+  repeated ModelRungRejection rejections = 13;
+  // The ordered skipped saved levels, at most three.
+  repeated ModelScopeFallback scope_fallbacks = 14;
+  // The terminal refusal, absent on selection.
+  ModelRejectionCode failure = 15;
+  // The consumed grant reference, if any.
+  string user_model_grant_id = 16;
+  // The governed board task, if any.
+  string task_id = 17;
+  // The saved classification revision.
+  uint64 classification_revision = 18;
+  // The governed board or ad hoc assignment.
+  string assignment_id = 19;
+  // The related build or test seat.
+  string paired_assignment_id = 20;
+  // The exact reviewed subject.
+  string reviewed_subject_id = 21;
+  // The immutable launch attempt.
+  string attempt_id = 22;
+  // The policy used at resolution.
+  string approved_policy_revision = 23;
+}
+
+// ModelGrantScope is a bounded model-policy record.
+message ModelGrantScope {
+  // The scope requiring current model-policy write authority.
+  ModelDefaultsScope policy_scope = 1;
+  // The one task, when granting a task start.
+  string task_id = 2;
+  // The one project-start intent.
+  string project_start_id = 3;
+  // The new project repository, when applicable.
+  string repository_id = 4;
+  // The saved creation intent for a project not yet created.
+  string creation_intent_id = 5;
+  // The exact subject of a same-vendor exception.
+  string reviewed_subject_id = 6;
+}
+
+// ModelOverrideGrant is a bounded model-policy record.
+message ModelOverrideGrant {
+  // The server-issued opaque grant identifier.
+  string id = 1;
+  // The authenticated granting user.
+  string user_id = 2;
+  // The bounded scope with current write authority.
+  ModelGrantScope scope = 3;
+  // The exact selection. It never supplies a fallback ladder.
+  ModelSelection selection = 4;
+  // An exception limited to the recorded subject.
+  bool allow_same_vendor_review = 5;
+  // The authenticated control that issued the grant.
+  ModelGrantSurface authority_surface = 6;
+  // The thread containing the user instruction.
+  string thread_agent_id = 7;
+  // The actual user message, when present.
+  uint64 user_message_item = 8;
+  // The grant expiry.
+  google.protobuf.Timestamp expires_at = 9;
+  // The revocation time, if revoked.
+  google.protobuf.Timestamp revoked_at = 10;
+  // The one consuming resolution.
+  string consumed_resolution_id = 11;
+  // The server-assigned issue time.
+  google.protobuf.Timestamp issued_at = 12;
+}
+
+// ModelContinuationBinding is a bounded model-policy record.
+message ModelContinuationBinding {
+  // The recipient of this one binding.
+  string recipient_agent_id = 1;
+  // The still-active governed assignment.
+  string assignment_id = 2;
+  // The saved assignment classification.
+  uint64 classification_revision = 3;
+  // The original authority-bearing resolution.
+  string assignment_resolution_id = 4;
+  // The exact active launch.
+  string active_launch_id = 5;
+}
+
+// ModelContinuationValidation is a bounded model-policy record.
+message ModelContinuationValidation {
+  // The immutable validation evidence identifier.
+  string id = 1;
+  // The validated recipient and assignment.
+  ModelContinuationBinding binding = 2;
+  // The current hard-policy evidence, separate from original authority.
+  ModelSourceRevisions current_sources = 3;
+  // The consumed grant retained as authority, never consumed again.
+  string original_grant_id = 4;
+  // The original scoped review exception.
+  string review_exception_grant_id = 5;
+  // The actual process account and machine.
+  ModelPlacement actual_placement = 6;
+  // The validation time.
+  google.protobuf.Timestamp validated_at = 7;
+  // Any current hard-policy refusal.
+  repeated ModelRungRejection rejections = 8;
+}
+
+// ModelLaunchPolicy is shared by agent starts and text generation. Its encoded size is at most 2048 bytes.
+message ModelLaunchPolicy {
+  // Exactly 1 for this policy version.
+  uint32 version = 1;
+  // The immutable resolution reference, at most 128 bytes.
+  string resolution_id = 2;
+  // The verified identity, at most 128 bytes.
+  string canonical_model = 3;
+  // The required normalized effort.
+  ModelEffort normalized_effort = 4;
+  // Exactly standard.
+  ModelLaunchTier required_tier = 5;
+  // All required permissions, at most six.
+  repeated ModelCapability required_capabilities = 6;
+  // The approved metadata revision, at most 128 bytes.
+  string approved_policy_revision = 7;
+  // The exact machine, account, credential revision and mode.
+  ModelPlacement placement = 8;
+  // The immutable attempt, at most 128 bytes.
+  string attempt_id = 9;
+}
+
+// ModelObservedSelection is a bounded model-policy record.
+message ModelObservedSelection {
+  // The requested resolution.
+  string resolution_id = 1;
+  // The separately observed identity, effort and tier. Unknown remains unknown.
+  ModelSelection selection = 2;
+  // The observed account and machine.
+  ModelPlacement placement = 3;
+  // The observation time.
+  google.protobuf.Timestamp observed_at = 4;
+}
+
+// AgentModelSelection is a bounded model-policy record.
+message AgentModelSelection {
+  // The preserved requested resolution.
+  ModelResolution requested = 1;
+  // The requested and observed history remain distinct.
+  repeated ModelObservedSelection observations = 2;
+  // The durable blocking state.
+  bool model_discrepancy = 3;
+  // The public-safe reason, at most 1024 bytes.
+  string blocking_reason = 4;
+  // A verified new launch and rerun are required before restoring completion credit.
+  string recovery_resolution_id = 5;
+}
+
+// ModelLaunchPreview is a bounded model-policy record.
+message ModelLaunchPreview {
+  // The work being previewed.
+  ModelWorkKey key = 1;
+  // A selection preview, never evidence of a running process.
+  ModelResolution resolution = 2;
+}
+
+// ResolvedModelDefaults is a bounded model-policy record.
+message ResolvedModelDefaults {
+  // The editing scope.
+  ModelDefaultsScope scope = 1;
+  // The revisions to echo on write.
+  ModelSourceRevisions sources = 2;
+  // The Guide columns.
+  repeated string signed_in_harnesses = 3;
+  // The read-only evaluation cells.
+  repeated ModelGuideCell guide = 4;
+  // Only the target scope edits.
+  ScopedModelOverrides local = 5;
+  // The lower-priority sources.
+  repeated ScopedModelOverrides inherited = 6;
+  // The scope and rung fallback previews.
+  repeated ModelLaunchPreview previews = 7;
+  // The unapplied suggestions. Accepting a group preserves work overrides.
+  repeated ModelGroupSlot suggested_updates = 8;
+  // A labelled project preview within repository settings.
+  string preview_project_id = 9;
+}
+
+// WatchModelDefaultsRequest is a bounded model-policy record.
+message WatchModelDefaultsRequest {
+  // The one editing scope.
+  ModelDefaultsScope scope = 1;
+  // The optional constrained machine.
+  optional string target_machine_id = 2;
+  // A project belonging to the repository, for an explicit preview.
+  optional string preview_project_id = 3;
+  // An explicit preview account. It does not change preferences.
+  optional string sign_in_id = 4;
+}
+
+// WatchModelDefaultsResponse follows the existing snapshot and change-feed conventions.
+message WatchModelDefaultsResponse {
+  oneof change {
+    ResolvedModelDefaultsList all = 1;
+    ResolvedModelDefaults saved = 2;
+    string removed_id = 3;
+  }
+  FeedPosition position = 4;
+}
+
+// ResolvedModelDefaultsList is a bounded model-policy record.
+message ResolvedModelDefaultsList {
+  // The one scoped projection in the initial snapshot.
+  repeated ResolvedModelDefaults views = 1;
+}
+
+// ModelDefaultsEdit changes one whole ladder or resets one local override.
+message ModelDefaultsEdit {
+  oneof change {
+    ModelGroupSlot group_slot = 1;
+    ModelWorkOverride work_override = 2;
+    ModelGroupSlot reset_group = 3;
+    ModelWorkKey reset_work = 4;
+    bool reset_all = 5;
+  }
+}
+
+// SetModelDefaultsRequest is a bounded model-policy record.
+message SetModelDefaultsRequest {
+  // The one user-authorized target scope.
+  ModelDefaultsScope scope = 1;
+  // A stale target returns aborted.
+  uint64 base_revision = 2;
+  // Changed inherited, list, inventory or profile evidence returns failed_precondition with a fresh projection.
+  ModelSourceRevisions preview_sources = 3;
+  // The atomic batch, at most 128. A group edit preserves explicit work overrides.
+  repeated ModelDefaultsEdit edits = 4;
+  // An atomic fill records inventory once and cannot overwrite existing settings.
+  bool initial_fill = 5;
+  // Acknowledgement changes no ladder.
+  optional string acknowledged_list_version = 6;
+}
+
+// SetModelDefaultsResponse is a bounded model-policy record.
+message SetModelDefaultsResponse {
+  // The saved projection. An identical request-key replay returns this before mutable checks.
+  ResolvedModelDefaults view = 1;
+}
+
+// GrantModelOverrideRequest is a bounded model-policy record.
+message GrantModelOverrideRequest {
+  // The target requiring current write authority, including at consumption.
+  ModelGrantScope scope = 1;
+  // The exact choice, subject to all hard rules.
+  ModelSelection selection = 2;
+  // The explicit subject-scoped exception.
+  bool allow_same_vendor_review = 3;
+  // The authenticated authority surface.
+  ModelGrantSurface authority_surface = 4;
+  // The thread holding the instruction.
+  string thread_agent_id = 5;
+  // The actual user message, never a quote supplied by a lead.
+  uint64 user_message_item = 6;
+}
+
+// GrantModelOverrideResponse is a bounded model-policy record.
+message GrantModelOverrideResponse {
+  // The issued grant.
+  ModelOverrideGrant grant = 1;
+}
+
+// RevokeModelOverrideRequest is a bounded model-policy record.
+message RevokeModelOverrideRequest {
+  // The unused grant to revoke.
+  string grant_id = 1;
+}
+
+// RevokeModelOverrideResponse is a bounded model-policy record.
+message RevokeModelOverrideResponse {
+}
+
+// ModelWakeOutcome retains one recipient's continuation evidence or durable wake refusal.
+message ModelWakeOutcome {
+  ModelContinuationBinding binding = 1;
+  ModelContinuationValidation validation = 2;
+  ModelRejectionCode refusal = 3;
+  string post_id = 4;
+  string notice_id = 5;
+}

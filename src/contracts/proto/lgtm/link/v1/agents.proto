@@ -41,6 +41,8 @@ package lgtm.link.v1;
 import "lgtm/link/v1/serve.proto";
 import "lgtm/link/v1/usage.proto";
 
+import "lgtm/v1/model_defaults.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // AgentStarts is the complete snapshot of held starts. On each approved, usable Welcome, send
@@ -246,6 +248,8 @@ message StartAgent {
   // repository with AGENT_REPORT_REASON_FOLDER_CHANGED, each with the sentence of FolderTarget as
   // its error message. Issues 1718 and 2033.
   FolderTarget folder_target = 28;
+  // A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
+  lgtm.v1.ModelLaunchPolicy launch_policy = 29;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.
@@ -279,6 +283,8 @@ message AgentTerminalReport {
   AgentTerminalState state = 6;
   // The text of the dialog in the waiting state, up to 2048 bytes.
   string dialog_text = 7;
+  // The observation remains separate from the requested selection. A mismatch blocks completion.
+  lgtm.v1.ModelObservedSelection observed_selection = 8;
 }
 
 // AgentTerminalState is the observed state of the native program in an interactive keeper. The
@@ -667,6 +673,16 @@ message HarnessModel {
   string label = 2;
   // The efforts that may be selected for this model.
   repeated HarnessOption efforts = 3;
+  // The adapter-established identity. Omitted values prove no identity.
+  optional string canonical_model = 4;
+  // The adapter-established provider, distinct from the harness.
+  optional string model_provider = 5;
+  // The normalized effort encoded by the identifier, when known.
+  lgtm.v1.ModelEffort normalized_effort = 6;
+  // The proven standard or nonstandard launch tiers.
+  repeated lgtm.v1.ModelLaunchTier launch_tiers = 7;
+  // The verified effort ceiling for fixed effort.
+  lgtm.v1.ModelEffort fixed_effort_semantics = 8;
 }
 
 // HarnessDescriptionFailure gives the server a fixed reason for an unavailable description.
@@ -719,6 +735,8 @@ message AgentStarted {
   // unknown or none. The server records them when it knew
   // no roots for the folder, or when they share a root with the stored ones (issue 2033).
   repeated string root_commits = 12;
+  // The observation remains separate from the requested selection. A mismatch blocks completion.
+  lgtm.v1.ModelObservedSelection observed_selection = 13;
 }
 
 // RepositoryFile describes the instruction file of a repository and whether the agent got it.
@@ -825,6 +843,8 @@ message ThreadOutput {
   optional string observed_model_id = 14;
   optional string observed_effort_id = 15;
   optional string observed_mode_id = 16;
+  // The separately observed settings on progress, including while idle. A mismatch blocks completion.
+  lgtm.v1.ModelObservedSelection observed_selection = 17;
 }
 
 // OutputText appends one complete character sequence to an agent text item.

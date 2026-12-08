@@ -53,6 +53,7 @@ message lgtm.v1.Agent
   36 terminal_dialog string optional
   37 terminal_dialog_since google.protobuf.Timestamp
   38 has_usage_held_messages bool
+  39 model_selection lgtm.v1.AgentModelSelection
   reserved 32-32
   reserved 33-33
   reserved control
@@ -215,6 +216,11 @@ message lgtm.v1.HarnessModel
   1 id string
   2 label string
   3 efforts lgtm.v1.HarnessOption repeated
+  4 canonical_model string optional
+  5 model_provider string optional
+  6 normalized_effort lgtm.v1.ModelEffort
+  7 launch_tiers lgtm.v1.ModelLaunchTier repeated
+  8 fixed_effort_semantics lgtm.v1.ModelEffort
 enum lgtm.v1.HarnessDescriptionFailure
   0 HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED
   1 HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING
