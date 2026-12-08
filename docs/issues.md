@@ -2107,7 +2107,7 @@ The fix keeps the first code and placement and appends distinct later codes, as 
 Both tests check distinct codes, repeated refusals and the primary placement.
 Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
 
-## 2110. Model defaults have no durable scoped server policy
+## 2113. Model defaults have no durable scoped server policy
 
 Found on 2026-12-08 during the second Models implementation stage. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
 The pure model resolver has no durable service, project, or repository preferences.
