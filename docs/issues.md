@@ -1978,13 +1978,17 @@ A trusted system copy still takes precedence.
 The fix uses the signed podman-static v6.2.1 archives, which build passt `2026_10_02.cba3570`.
 The publisher, signature verification, archive hashes and executable hashes are recorded in `docs/specs/2026-12-08-pasta-pins.md`.
 The installer verifies both hashes and stores only the pasta executable.
-The probe and launch guard verify the selected cache copy before use.
+The probe and launch use a sealed memory snapshot of the selected cache copy.
+The snapshot is sealed before its digest is checked.
+Execution uses its descriptor with the executable name `pasta`.
+The launch guard also verifies the selected cache copy before use.
 Rule 54 and the deployment guide now describe this installation.
 The clean-machine client installed the pinned copy automatically.
 Its private network verification remains blocked by the missing kernel device in issue 2110.
 `TestPastaInstallUsesVerifiedArchive` covers a new cache and refuses changed archive and executable checksums.
 `TestProbeOfThePrivateNetworkWithPinnedPasta` checks the production probe with an installed copy.
 `TestIsolationInstallsPinnedPasta` checks automatic installation, cache reuse and the launch's verified copy.
+`TestPinnedPastaLaunchUsesVerifiedBytes` and `TestPinnedPastaProbeUsesVerifiedBytes` cover replacement and overwriting of the cache after verification.
 These tests fail without the fix.
 Where: `src/client/internal/runner/adapter_pins_pasta.go`; `probe` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`; `UsePinnedPrivateNetwork` and `probePrivateNetwork` in `src/client/internal/sandbox/network_linux.go`.
 It does not block the move.
@@ -2088,6 +2092,21 @@ The failing check is the production `sandbox.Probe` on the clean machine, when i
 The pinned-copy probe passes on a machine that exposes the device.
 Where: "What a machine needs to run agents in a sandbox" in `deploy/README.md`; `network.join` in `src/client/internal/sandbox/network_linux.go`.
 It does not block the move.
+
+## 2111. Pinned bubblewrap can change between the guard's check and execution
+
+Found on 2026-12-08 while reviewing the verification-to-execution gap in issue 2105. State: open.
+The guard opens and hashes the pinned bubblewrap as a launch member.
+Its final member check compares the pathname's metadata with the opened file before starting the command.
+The command still executes bubblewrap by pathname.
+A process that can change the cache can replace that pathname after the final check and before execution opens it.
+The replacement can therefore run outside the sandbox without matching the verified digest.
+What must hold: the bubblewrap that executes is exactly the immutable executable that the guard verified.
+The proposed fix executes a verified immutable snapshot through its descriptor.
+It must also preserve launches that use a systemd scope.
+The required regression replaces the cached bubblewrap after the last member check and before execution, and requires the verified bytes to run or the launch to fail closed.
+That regression has not been added, because this assignment limits the implementation to pasta.
+Where: `runGuardLeader`, `openGuardLaunchMembers` and `guardLaunchMembersMatch` in `src/client/internal/runner/guard.go`; `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`; `BubblewrapCommand` in `src/client/internal/sandbox/bubblewrap_linux.go`.
 
 ## Waits for the owner
 
