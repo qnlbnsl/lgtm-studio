@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -24,7 +26,7 @@ import (
 // address to the machine's loopback, so outbound connections leave through the machine's network as
 // connections of the owner's user, and the machine's loopback services stay unreachable.
 
-// SystemPasta is the pasta of the system. The client uses no other, and installs none (rule 54).
+// SystemPasta is preferred over the verified pasta in the adapter cache (rule 54).
 const SystemPasta = "/usr/bin/pasta"
 
 // DNSForward is the address that the sandbox's resolver file names. Pasta maps it to the first
@@ -66,6 +68,8 @@ var pastaArgs = PastaArgs
 // as --info-fd and --block-fd; the parent's ends stay with the join.
 type network struct {
 	pasta string
+	// pinned is the sealed, verified executable. The join owns it once it starts.
+	pinned *os.File
 	// info is read for the sandbox's first process, and block is written when pasta joined it.
 	info, block *os.File
 	// childInfo and childBlock are bubblewrap's ends. Close closes the parent's copies after the
@@ -85,6 +89,65 @@ func (p *Plan) UsePrivateNetwork(pasta string) error {
 	if !ok {
 		return errors.New("sandbox: pasta is missing or not trusted: " + pasta)
 	}
+	return p.usePrivateNetwork(program)
+}
+
+// UsePinnedPrivateNetwork executes a sealed snapshot only when its bytes match the pinned digest.
+// The runner also gives this digest to the launch guard. A system copy uses UsePrivateNetwork.
+func (p *Plan) UsePinnedPrivateNetwork(path string, digest [32]byte) error {
+	if p.net != nil {
+		return errors.New("sandbox: the plan already has a private network")
+	}
+	if !filepath.IsAbs(path) || digest == ([32]byte{}) {
+		return errors.New("sandbox: the pinned pasta is missing or not executable")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o100 == 0 {
+		return errors.New("sandbox: the pinned pasta is missing or not executable")
+	}
+	fd, err := unix.MemfdCreate("pasta", unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING)
+	if err != nil {
+		return err
+	}
+	snapshot := os.NewFile(uintptr(fd), "pasta")
+	// Ownership moves to the network only after all setup succeeds.
+	defer func() {
+		if snapshot != nil {
+			snapshot.Close()
+		}
+	}()
+	if _, err := io.Copy(snapshot, file); err != nil {
+		return err
+	}
+	if err := snapshot.Chmod(0o500); err != nil {
+		return err
+	}
+	// Seal before hashing, so neither a cache write nor a descriptor write can change
+	// the bytes that will execute after verification.
+	if _, err := unix.FcntlInt(snapshot.Fd(), unix.F_ADD_SEALS,
+		unix.F_SEAL_WRITE|unix.F_SEAL_GROW|unix.F_SEAL_SHRINK|unix.F_SEAL_SEAL); err != nil {
+		return err
+	}
+	if _, err := snapshot.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, snapshot); err != nil || [32]byte(hash.Sum(nil)) != digest {
+		return errors.New("sandbox: the pinned pasta checksum does not match")
+	}
+	if err := p.usePrivateNetwork(path); err != nil {
+		return err
+	}
+	p.net.pinned, snapshot = snapshot, nil
+	return nil
+}
+
+func (p *Plan) usePrivateNetwork(program string) error {
 	// The temporary folder is state/sandbox/tmp/<hash>, so the sandbox's folder is two above it.
 	source := filepath.Join(filepath.Dir(filepath.Dir(p.TempFolder)), resolvConfName)
 	if err := writeResolvConf(source, "/etc/resolv.conf"); err != nil {
@@ -127,6 +190,9 @@ func (p *Plan) JoinNetwork() <-chan error {
 func (n *network) join() error {
 	defer n.block.Close()
 	defer n.info.Close()
+	if n.pinned != nil {
+		defer n.pinned.Close()
+	}
 	var info struct {
 		ChildPID int `json:"child-pid"`
 	}
@@ -144,6 +210,12 @@ func (n *network) join() error {
 	defer cancel()
 	args := pastaArgs(n.pasta, info.ChildPID)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	if n.pinned != nil {
+		cmd.Path = "/proc/self/fd/3"
+		// Passt selects its pasta behavior from the executable name in argv[0].
+		cmd.Args[0] = "pasta"
+		cmd.ExtraFiles = []*os.File{n.pinned}
+	}
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
 	cmd.Dir = "/"
 	cmd.WaitDelay = time.Second
@@ -168,6 +240,9 @@ func (n *network) close() {
 	if !n.joined {
 		n.info.Close()
 		n.block.Close()
+		if n.pinned != nil {
+			n.pinned.Close()
+		}
 	}
 }
 
@@ -257,13 +332,21 @@ func resolvedTarget(path string) string {
 // address, and a name lookup succeeds (rule 56).
 func probePrivateNetwork(ctx context.Context, program string, opts ProbeOptions) (State, string) {
 	pasta, ok := ChoosePasta(opts.Pasta)
-	if !ok {
+	if ok {
+		if err := runNetworkProbe(ctx, program, opts, func(plan *Plan) error { return plan.UsePrivateNetwork(pasta) }); err != nil {
+			return StateRefused, ""
+		}
+		return StateWorks, pasta
+	}
+	if opts.PinnedPasta == "" {
 		return StateMissing, ""
 	}
-	if err := runNetworkProbe(ctx, program, opts, func(plan *Plan) error { return plan.UsePrivateNetwork(pasta) }); err != nil {
+	if err := runNetworkProbe(ctx, program, opts, func(plan *Plan) error {
+		return plan.UsePinnedPrivateNetwork(opts.PinnedPasta, opts.PinnedPastaSHA256)
+	}); err != nil {
 		return StateRefused, ""
 	}
-	return StateWorks, pasta
+	return StateWorks, opts.PinnedPasta
 }
 
 // gatewayAddresses returns the default gateways of the network namespace, from /proc/net/route.

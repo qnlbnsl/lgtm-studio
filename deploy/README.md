@@ -357,6 +357,20 @@ allows user namespaces, which is the default. The client checks its sandbox
 at each start and at each scan of the machine's harnesses, and a scan after a
 repair is enough.
 
+On 2026-12-08, the owner decided that the Linux client also installs pasta
+when a trusted system copy is absent. Pasta gives each agent a private network.
+The client prefers a trusted `/usr/bin/pasta` and otherwise installs a pinned
+static copy in its adapter cache without root or a system package manager.
+The client verifies the archive and executable checksums before use.
+The publisher and verification evidence are in
+[the pasta pins](../docs/specs/2026-12-08-pasta-pins.md).
+Pasta also needs the kernel's network tunnel (TUN) device at `/dev/net/tun`.
+A machine or container that does not expose that device cannot create the
+private network, even when pasta is installed.
+The probe checks that the machine's loopback services are unreachable and that
+a name lookup works. If installation or the probe fails, the machine reports
+its private network as unavailable, and launches share the machine's network.
+
 A Codex agent below "Full access" also needs Codex's own sandbox to start
 inside the client's. The machine's details name the harnesses whose own
 sandbox starts there. Where Codex's sandbox does not start, a Codex agent

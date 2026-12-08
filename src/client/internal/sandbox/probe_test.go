@@ -13,6 +13,12 @@ import (
 // TestMain lets the test program stand in for the client program: the probe starts it with the
 // role of the probe inside the sandbox.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "--pasta-snapshot-test" {
+		if err := os.WriteFile(os.Args[2], []byte(filepath.Base(os.Args[0])), 0o600); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == ProbeRole {
 		os.Exit(ProbeMain(os.Args[2:]))
 	}

@@ -64,6 +64,8 @@ type sandboxLaunch struct {
 	// Pasta gives the sandbox a private network joined by this pasta (sprint B, rule 52). Empty
 	// shares the machine's network, on a machine whose private network does not work (rule 57).
 	Pasta string `json:",omitempty"`
+	// PastaSHA256 checks a pinned copy that is not owned by root.
+	PastaSHA256 [32]byte `json:",omitempty"`
 }
 
 // sandboxScope is the command line of a systemd user scope in the agents' slice, which comes before
@@ -93,7 +95,7 @@ type IsolationOptions struct {
 	ClientProgram string
 	// SearchPath is the agents' search path.
 	SearchPath string
-	// AdapterCacheDir is the client's adapter cache, which holds the pinned bubblewrap and Codex.
+	// AdapterCacheDir is the client's adapter cache, which holds the pinned bubblewrap, pasta and Codex.
 	// Empty means that no pinned program exists.
 	AdapterCacheDir string
 	// SystemBubblewrap replaces the system's bubblewrap. Empty means sandbox.SystemBubblewrap.
@@ -123,6 +125,7 @@ type Isolation struct {
 	opts    IsolationOptions
 	hooks   adapterCacheHooks
 	codex   func(context.Context, bool) (adapterLaunch, error)
+	pasta   *adapterCache
 	limiter *sandbox.Limiter
 
 	probing sync.Mutex
@@ -139,6 +142,12 @@ func NewIsolation(ctx context.Context, opts IsolationOptions) *Isolation {
 	i.hooks, _ = ctx.Value(adapterCacheHooksKey{}).(adapterCacheHooks)
 	if opts.AdapterCacheDir != "" && filepath.IsAbs(opts.AdapterCacheDir) {
 		i.codex = newCodexResolver(ctx, filepath.Join(filepath.Clean(opts.AdapterCacheDir), codexHarness))
+		if part, ok := pastaPinForPlatform(hostAdapterPlatform()); ok {
+			i.pasta = newPastaCache(filepath.Clean(opts.AdapterCacheDir), part)
+			if i.hooks.openArchive != nil {
+				i.pasta.openArchive = i.hooks.openArchive
+			}
+		}
 	}
 	if opts.Limits && !opts.StandIn {
 		i.limiter = sandbox.NewLimiter()
@@ -205,11 +214,24 @@ func (i *Isolation) probe(ctx context.Context) sandbox.Result {
 	if options.Pinned == "" {
 		options.Pinned = i.pinnedBubblewrap(ctx, false)
 	}
+	if pinned, err := i.pasta.resolve(ctx, false); err == nil {
+		options.PinnedPasta = pinned.Program
+		options.PinnedPastaSHA256 = pinned.Members[pinned.Program]
+	}
 	result := sandbox.Probe(ctx, options)
 	if result.State == sandbox.StateMissing && i.opts.Bubblewrap == "" {
 		// Rule 7: a machine without a trusted system bubblewrap gets the pinned copy.
 		if pinned := i.pinnedBubblewrap(ctx, true); pinned != "" {
 			options.Pinned = pinned
+			result = sandbox.Probe(ctx, options)
+		}
+	}
+
+	if result.State == sandbox.StateWorks && result.PrivateNetwork == sandbox.StateMissing {
+		// Rule 54: a machine without trusted system pasta gets the pinned cache copy.
+		if pinned, err := i.pasta.resolve(ctx, true); err == nil {
+			options.PinnedPasta = pinned.Program
+			options.PinnedPastaSHA256 = pinned.Members[pinned.Program]
 			result = sandbox.Probe(ctx, options)
 		}
 	}
@@ -360,6 +382,10 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 	// Sprint B: a machine whose private network works gives each start its own (rules 52 and 57).
 	if result.PrivateNetwork == sandbox.StateWorks && result.Pasta != "" {
 		box.Pasta = result.Pasta
+		box.PastaSHA256 = result.PastaSHA256
+		if result.PastaSHA256 != ([32]byte{}) {
+			launch.Members[result.Pasta] = result.PastaSHA256
+		}
 	}
 	launch.Sandbox = box
 	// The sandbox shows this file as ~/.gitconfig. A start without it shows no Git settings.
@@ -478,6 +504,9 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 			return false
 		}
 	}
+	if box.PastaSHA256 != ([32]byte{}) && (box.Pasta == "" || launch.Members[box.Pasta] != box.PastaSHA256) {
+		return false
+	}
 	if box.Pasta != "" && !cleanSandboxPath(box.Pasta) {
 		return false
 	}
@@ -522,7 +551,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	}
 	var members []string
 	for path := range launch.Members {
-		if path != box.Program {
+		if path != box.Program && path != box.Pasta {
 			members = append(members, path)
 		}
 	}
@@ -560,7 +589,13 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	// Sprint B: the private network checks its pasta again, and the start fails rather than share
 	// the machine's network that the probe did not choose.
 	if box.Pasta != "" {
-		if err := plan.UsePrivateNetwork(box.Pasta); err != nil {
+		var err error
+		if box.PastaSHA256 != ([32]byte{}) {
+			err = plan.UsePinnedPrivateNetwork(box.Pasta, box.PastaSHA256)
+		} else {
+			err = plan.UsePrivateNetwork(box.Pasta)
+		}
+		if err != nil {
 			plan.Close()
 			return nil, nil, err
 		}
