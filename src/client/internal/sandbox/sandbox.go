@@ -65,6 +65,8 @@ type Result struct {
 	PrivateNetwork State
 	// Pasta is the pasta that joins each private network on Linux, when PrivateNetwork works.
 	Pasta string
+	// PastaSHA256 is nonzero for the pinned cache copy and follows it to the launch guard.
+	PastaSHA256 [32]byte
 }
 
 // The bounds of the contract's Isolation message.

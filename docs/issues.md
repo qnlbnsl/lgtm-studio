@@ -1965,22 +1965,32 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
-## 2105. The Linux sandbox setup omits the private network prerequisite
+## 2105. The Linux client does not install pasta for a private network
 
-Found on 2026-12-08 in the clean Debian 12 check of issue 2100. State: open.
+Found on 2026-12-08 in the clean Debian 12 check of issue 2100. State: fixed on 2026-12-08.
 The client installed the pinned bubblewrap without a system copy.
 The production sandbox probe returned `ISOLATION_STATE_WORKS`.
-Its private network result was `ISOLATION_STATE_MISSING`, because `/usr/bin/pasta` was absent.
-The client uses only a trusted system pasta and deliberately installs none, as rule 54 requires.
-The Linux sandbox prerequisites in the deployment guide describe bubblewrap and user namespaces but omit pasta.
-The clean-machine assignment therefore could not establish its required private network result.
-What must hold: the guide names the system pasta prerequisite for a private network and explains the shared network fallback when it is missing.
-The verification machine must have a compatible, trusted pasta before a check requires the private network to work.
-The fix is a prerequisite correction, rather than an automatic installation that contradicts rule 54.
-The failing check is the production `sandbox.Probe` on the clean machine, when its result is required to include `PrivateNetwork == StateWorks`.
-No harness description ran, because the machine had no supported harness on its search path.
-The scratch client was stopped, and its scratch directory was retained without installing dependencies.
-Where: "What a machine needs to run agents in a sandbox" in `deploy/README.md`; `ChoosePasta` and `probePrivateNetwork` in `src/client/internal/sandbox/network_linux.go`; rules 54 to 57 in `docs/specs/2026-12-02-isolation-of-agents-design.md`.
+Its private network result was `ISOLATION_STATE_MISSING`, because the system pasta was absent.
+Rule 54 previously left pasta to the machine setup.
+On 2026-12-08, the owner decided that Studio installs pasta itself on Linux when a trusted system copy is absent.
+What must hold: the client installs a pinned static pasta for Linux amd64 and arm64 in its adapter cache without root or a system package manager.
+A trusted system copy still takes precedence.
+The fix uses the signed podman-static v6.2.1 archives, which build passt `2026_10_02.cba3570`.
+The publisher, signature verification, archive hashes and executable hashes are recorded in `docs/specs/2026-12-08-pasta-pins.md`.
+The installer verifies both hashes and stores only the pasta executable.
+The probe and launch use a sealed memory snapshot of the selected cache copy.
+The snapshot is sealed before its digest is checked.
+Execution uses its descriptor with the executable name `pasta`.
+The launch guard also verifies the selected cache copy before use.
+Rule 54 and the deployment guide now describe this installation.
+The clean-machine client installed the pinned copy automatically.
+Its private network verification remains blocked by the missing kernel device in issue 2110.
+`TestPastaInstallUsesVerifiedArchive` covers a new cache and refuses changed archive and executable checksums.
+`TestProbeOfThePrivateNetworkWithPinnedPasta` checks the production probe with an installed copy.
+`TestIsolationInstallsPinnedPasta` checks automatic installation, cache reuse and the launch's verified copy.
+`TestPinnedPastaLaunchUsesVerifiedBytes` and `TestPinnedPastaProbeUsesVerifiedBytes` cover replacement and overwriting of the cache after verification.
+These tests fail without the fix.
+Where: `src/client/internal/runner/adapter_pins_pasta.go`; `probe` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`; `UsePinnedPrivateNetwork` and `probePrivateNetwork` in `src/client/internal/sandbox/network_linux.go`.
 It does not block the move.
 
 ## 2106. A join token from the Vite website can name the backend's loopback address
@@ -2066,6 +2076,37 @@ The old shared home stays on disk and is never imported or mounted by new launch
 The tests also cover separate harness conversations, shared credential renewal, client restart, temporary home cleanup and rejected directory links.
 Where: `HomeFolder` in `src/client/internal/sandbox/sandbox.go`; `NewPlan` in `src/client/internal/sandbox/plan.go`; `SeatbeltCommand` in `src/client/internal/sandbox/seatbelt_darwin.go`; `startLaunch` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`.
 
+## 2110. The clean Linux verification machine has no network tunnel device
+
+Found on 2026-12-08 during the clean Debian 12 check of issue 2105. State: open.
+The client automatically installed its pinned pasta without a system copy.
+The machine has no kernel network tunnel (TUN) device at `/dev/net/tun`.
+Pasta cannot create the sandbox's virtual network interface without that device.
+The production sandbox probe reports working isolation and a refused private network.
+Pasta reports that it cannot open the device and cannot set up the interface in the namespace.
+What must hold: a Linux machine used to verify a working private network exposes the kernel device to the client.
+The assignment allows no installation besides the scratch client and its automatically installed dependency.
+The device prerequisite therefore remains a host setup task.
+The deployment guide now names this prerequisite.
+The failing check is the production `sandbox.Probe` on the clean machine, when its result is required to include `PrivateNetwork == StateWorks`.
+The pinned-copy probe passes on a machine that exposes the device.
+Where: "What a machine needs to run agents in a sandbox" in `deploy/README.md`; `network.join` in `src/client/internal/sandbox/network_linux.go`.
+It does not block the move.
+
+## 2111. Pinned bubblewrap can change between the guard's check and execution
+
+Found on 2026-12-08 while reviewing the verification-to-execution gap in issue 2105. State: open.
+The guard opens and hashes the pinned bubblewrap as a launch member.
+Its final member check compares the pathname's metadata with the opened file before starting the command.
+The command still executes bubblewrap by pathname.
+A process that can change the cache can replace that pathname after the final check and before execution opens it.
+The replacement can therefore run outside the sandbox without matching the verified digest.
+What must hold: the bubblewrap that executes is exactly the immutable executable that the guard verified.
+The proposed fix executes a verified immutable snapshot through its descriptor.
+It must also preserve launches that use a systemd scope.
+The required regression replaces the cached bubblewrap after the last member check and before execution, and requires the verified bytes to run or the launch to fail closed.
+That regression has not been added, because this assignment limits the implementation to pasta.
+Where: `runGuardLeader`, `openGuardLaunchMembers` and `guardLaunchMembersMatch` in `src/client/internal/runner/guard.go`; `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`; `BubblewrapCommand` in `src/client/internal/sandbox/bubblewrap_linux.go`.
 ## 2107. The Models design does not enumerate every provisional contract and migration cell
 
 Found on 2026-12-08 during Models stage 1. State: open, with a conservative release annotation.

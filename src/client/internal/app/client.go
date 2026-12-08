@@ -74,7 +74,7 @@ type RunnerFixture struct {
 	// sandbox and confines nothing, for the paired checks that do not check isolation.
 	Bubblewrap string
 	// Pasta replaces the system's pasta of the private network (sprint B of part 12). Empty means
-	// the system's; a path where no pasta lies makes the private network "Missing".
+	// the system's. A missing system copy uses the pinned adapter cache copy.
 	Pasta string
 }
 
