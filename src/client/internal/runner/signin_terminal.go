@@ -601,48 +601,131 @@ func (o *signInRelay) sendOutput(ctx context.Context, text, address string) {
 	}
 }
 
-// claudeTokenScanner finds the token in the output of `claude setup-token`. It holds back the output
-// from the first byte that can begin a token until the token ends, so that the filter learns a whole
-// token before any of its bytes are screened. Output after the first token passes unheld.
+// claudeTokenScanner holds the token's entire display until setup-token prints its completion
+// message, or exits. Terminal wrapping inserts whitespace and control sequences inside the token.
+// Neither a terminal row nor a read boundary ends a credential. The formatted block is redacted
+// here because the output filter's exact token spelling cannot match its separated fragments.
 type claudeTokenScanner struct {
-	held  []byte
-	found bool
+	held    []byte
+	found   bool
+	discard bool
 }
 
-// push returns the output that may be screened now, and the token when it ended in this output. At
-// the end of the output, a token that reaches the end ends there.
 func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
-	output := append(s.held, piece...)
-	s.held = nil
-	if s.found {
-		return output, ""
+	if s.discard {
+		return nil, ""
 	}
+	output := append(s.held, piece...)
+	if len(s.held) != 0 && len(output) > signInOutputLimit {
+		s.held = nil
+		s.discard = true
+		return []byte("[redacted]"), ""
+	}
+	s.held = nil
 	prefix := []byte(claudeTokenPrefix)
-	if start := bytes.Index(output, prefix); start >= 0 {
-		end := start + len(prefix)
-		for end < len(output) && claudeTokenCharacter(output[end]) {
-			end++
+	plain, positions := claudeTokenDisplay(output)
+	if index := bytes.Index(plain, prefix); index >= 0 {
+		start := positions[index]
+		// Bound memory even when a program never completes its token display. Keep all later
+		// output private after this refusal, since it can contain more credential fragments.
+		if len(output)-start > signInOutputLimit {
+			s.discard = true
+			return append(output[:start], "[redacted]"...), ""
 		}
-		if end == len(output) && !final {
+		plain, offsets := claudeTokenDisplay(output[start:])
+		const completion = "Storethistokensecurely."
+		end := bytes.Index(plain, []byte(completion))
+		completed := end >= 0
+		if end < 0 && !final {
 			s.held = bytes.Clone(output[start:])
 			return output[:start], ""
 		}
-		token := string(output[start:end])
-		if len(token) >= claudeTokenShortest && validClaudeToken(token) {
-			s.found = true
-			return output, token
+		var suffix []byte
+		if end >= 0 {
+			suffix = bytes.Clone(output[start+offsets[end]:])
+		} else {
+			end = len(plain)
 		}
-		return output, ""
+		token := string(plain[:end])
+		valid := len(token) >= claudeTokenShortest && validClaudeToken(token)
+		// End of input can finish a plain token, but cannot prove that a formatted display
+		// was complete when the program was interrupted between terminal rows.
+		valid = valid && (completed || bytes.Equal(bytes.TrimSpace(output[start:]), plain))
+		for i := range len(token) {
+			valid = valid && claudeTokenCharacter(token[i])
+		}
+		redacted := append(output[:start], "[redacted]\r\n"...)
+		if !valid || s.found {
+			token = ""
+		} else {
+			s.found = true
+		}
+		// A terminal can redraw the completed display in the same read. Screen that suffix
+		// too, even after the credential has already been returned once.
+		tail, next := s.push(suffix, final)
+		redacted = append(redacted, tail...)
+		if token == "" {
+			token = next
+		}
+		return redacted, token
 	}
 	if !final {
-		for n := min(len(prefix)-1, len(output)); n > 0; n-- {
-			if bytes.HasSuffix(output, prefix[:n]) {
-				s.held = bytes.Clone(output[len(output)-n:])
-				return output[:len(output)-n], ""
+		for n := min(len(prefix)-1, len(plain)); n > 0; n-- {
+			if bytes.HasSuffix(plain, prefix[:n]) {
+				start := positions[len(plain)-n]
+				s.held = bytes.Clone(output[start:])
+				return output[:start], ""
 			}
 		}
 	}
 	return output, ""
+}
+
+// claudeTokenDisplay removes terminal formatting and wrapping, retaining each visible byte's
+// source offset so that the scanner can replace the whole raw token block. A partial escape
+// sequence contributes no bytes; the scanner holds the raw output until the display completes.
+func claudeTokenDisplay(raw []byte) (plain []byte, offsets []int) {
+	for i := 0; i < len(raw); {
+		if raw[i] == 0x1b {
+			i++
+			if i == len(raw) {
+				break
+			}
+			switch raw[i] {
+			case '[':
+				i++
+				for i < len(raw) {
+					ch := raw[i]
+					i++
+					if ch >= 0x40 && ch <= 0x7e {
+						break
+					}
+				}
+			case ']':
+				i++
+				for i < len(raw) {
+					ch := raw[i]
+					i++
+					if ch == '\a' {
+						break
+					}
+					if ch == 0x1b && i < len(raw) && raw[i] == '\\' {
+						i++
+						break
+					}
+				}
+			default:
+				i++
+			}
+			continue
+		}
+		if ch := raw[i]; ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n' {
+			plain = append(plain, ch)
+			offsets = append(offsets, i)
+		}
+		i++
+	}
+	return plain, offsets
 }
 
 // claudeTokenCharacter accepts the letters, digits, dashes and underscores of a token.

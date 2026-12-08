@@ -2291,6 +2291,44 @@ They preserve a 34-rung import, show its rejection, repair one work key, and cle
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
+## 2120. Terminal sign-in stores only the first displayed row of a Claude Code token
+
+Found on 2026-12-08 while retrying a repository agent with a stored Studio sign-in. State: fixed on 2026-12-08 on branch `wt/fix-claude-token`.
+The terminal attempt ended as signed in, and the server recorded the agent's selected sign-in at revision 1.
+The agent's Claude Code transcript recorded an authentication response with status 401 because the authorization token was invalid.
+The retained terminal output showed a masked first token row followed by an unmasked continuation row.
+The token scanner treated the first terminal formatting boundary as the end of the token.
+A regression test reproduced storage of 77 bytes from a 109-byte token.
+What must hold: terminal wrapping and color sequences cannot truncate a credential or expose its displayed fragments.
+The fix collects the token display through the pinned program's completion message.
+It removes whitespace and terminal control sequences before validating the complete token.
+It replaces the formatted credential block before relaying output.
+It also screens repeated redraws and bounds the retained display.
+An interrupted formatted display cannot become a stored partial token.
+`TestClaudeTokenScannerWrappedTerminalOutput` fails without the fix.
+It covers three terminal widths, control sequences split across reads, and repeated redraws.
+The wrapped-token case of `TestTerminalSignInStoresTheMaskedToken` verifies complete storage and redaction under the real guard.
+`TestClaudeTokenScannerRefusesIncompleteAndOversizedDisplays` verifies refusal without exposing fragments.
+The coordinator must rebuild and restart the client before the owner signs in again.
+The incomplete token already stored on the server cannot be repaired from the masked output.
+No server change is required.
+Where: `claudeTokenScanner` in `src/client/internal/runner/signin_terminal.go`; `src/client/internal/runner/signin_terminal_test.go`.
+It does not block the move.
+
+## 2121. Two client tool-contract tests fail before the Claude token correction
+
+Found on 2026-12-08 during the client race suite for issue 2120. State: open.
+`TestBoardToolResults` expects a task result without the newer model-classification fields.
+The encoded result includes those fields at their default values.
+`TestRepositoryToolSchemas` counts eight arguments for `start_project`, while its link request has ten fields.
+The new request fields are `work_area` and `user_model_grant_id`.
+Both failures also reproduce with the original sign-in files from commit `b5b54b5d`, applied through a temporary Go overlay.
+What must hold: the client tool schemas, encoded results, and tests agree with the current link contract.
+The next check must establish whether each new request field belongs in the agent's schema or is owned by the engine.
+The bounded correction for issue 2120 leaves these tests and tool schemas unchanged.
+Where: `TestBoardToolResults` in `src/client/internal/runner/tools_board_test.go`; `TestRepositoryToolSchemas` in `src/client/internal/runner/tools_repository_test.go`; `src/client/internal/runner/tools.go`; `src/contracts/proto/lgtm/link/v1/tools.proto`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
