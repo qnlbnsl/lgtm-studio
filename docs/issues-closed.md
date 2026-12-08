@@ -26784,6 +26784,17 @@ The image build used that default version for the client and disabled version-co
 The stack build now passes the first 12 characters of the source revision through Compose. `deploy/server.Dockerfile` stamps all three served clients as `0.0.0-<revision>`.
 The worker's run of `deploy/test/server-image.sh` passed all eight checks, including the version reported by the native Linux client in the image.
 
+## 2095. The owner cannot choose the GitHub sign-in as the mode in Settings
+
+Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; Settings accepts the sign-in as a saved mode and reports it as the mode in use when it is saved or the only connection, and the website offers it beside the App and the token with a hint that the sign-in answers first for the repositories that it covers.
+`GITHUB_MODE_SIGN_IN` is the mode in use only while neither a GitHub App nor a personal access token is connected.
+`validateGitHubMode` in the Settings part refuses the value, and `EffectiveGitHubMode` knows only the App and the token.
+The sign-in still answers first for every repository that it covers, whatever the saved mode says.
+So a server with a sign-in and a token shows the token as the mode in use, although the sign-in pushes to the covered repositories.
+What must hold: Settings either accepts the sign-in as a mode and shows which way answers for a repository, or the website says that the sign-in always wins for the repositories that it covers.
+Where: `validateGitHubMode` and `EffectiveGitHubMode` in `src/server/internal/settings/`, and `readMode` in `src/server/internal/connections/service.go`.
+It does not block the move.
+
 ## 2096. Signing out of GitHub leaves the machines' signing keys on the person's account
 
 Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; signing out and removing a machine delete the machines' signing keys on GitHub by the identifiers that the server now keeps, and a key that GitHub does not delete is logged with its fingerprint without stopping the sign-out.

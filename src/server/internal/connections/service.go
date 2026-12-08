@@ -612,24 +612,25 @@ ORDER BY a.login_key, a.via`, onlyKey, via)
 	return accounts, mode, err
 }
 
-// readMode returns the mode in use. The sign-in is the mode in use while neither an App nor a token
-// is connected.
+// readMode returns the mode in use: the saved choice while connections of that kind exist, or else
+// the token, the App or the sign-in, in that order. Issue 2095.
 func readMode(ctx context.Context, q settings.Querier) (lgtmv1.GithubMode, error) {
-	app, token, err := settings.GitHubModes(ctx, q)
-	if err == nil && !app && !token {
-		var signedIn bool
-		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM github_sign_ins)`).Scan(&signedIn); err != nil {
-			return lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED, err
-		}
-		if signedIn {
-			return lgtmv1.GithubMode_GITHUB_MODE_SIGN_IN, nil
+	app, token, signIn, err := settings.GitHubModes(ctx, q)
+	if err != nil {
+		return lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED, err
+	}
+	kinds := 0
+	for _, connected := range []bool{app, token, signIn} {
+		if connected {
+			kinds++
 		}
 	}
-	if err != nil || !app || !token {
-		return settings.EffectiveGitHubMode(lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED, app, token), err
+	if kinds < 2 {
+		// The saved choice decides only between kinds that are both connected.
+		return settings.EffectiveGitHubMode(lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED, app, token, signIn), nil
 	}
 	current, err := settings.Read(ctx, q)
-	return settings.EffectiveGitHubMode(current.GetGithubMode(), app, token), err
+	return settings.EffectiveGitHubMode(current.GetGithubMode(), app, token, signIn), err
 }
 
 func accountIndex(accounts []account, loginKey string) int {

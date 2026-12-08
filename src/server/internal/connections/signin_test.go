@@ -839,3 +839,75 @@ func TestSignInFinishesBeforeStop(t *testing.T) {
 		t.Fatalf("A sign-in started after the stop: %v.", err)
 	}
 }
+
+// TestSignInMode checks that the owner can save the sign-in as the mode while a token is connected,
+// that ListGitHubAccounts reports it, that a repository that the sign-in does not cover then uses
+// the machine's own credentials, and that a sign-out returns the mode to the token. Issue 2095.
+func TestSignInMode(t *testing.T) {
+	f := newSignInFixture(t, "sign_in_mode")
+	f.github.repos = []standInRepo{repo("Octo", "alpha", true, "")}
+	f.signIn(t)
+	ctx := session(1)
+	if err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO github_accounts (login_key, login, connected_at, refused, user_id, via) VALUES ('maya', 'Maya', now(), false, 2, 'token');
+INSERT INTO repositories (id, name, main_branch, remote, remote_omitted) VALUES ('repo', 'beta', 'main', 'https://github.com/Other/beta.git', false);
+INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path) VALUES ('folder', 'repo', 'machine', '/work/beta');`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	modeInUse := func() webv1.GithubMode {
+		t.Helper()
+		accounts, err := f.service.ListGitHubAccounts(ctx, connect.NewRequest(&webv1.ListGitHubAccountsRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return accounts.Msg.GetModeInUse()
+	}
+	if got := modeInUse(); got != webv1.GithubMode_GITHUB_MODE_TOKEN {
+		t.Fatalf("The mode in use with a sign-in and a token is %v, want the token.", got)
+	}
+	options := settings.NewService(f.store, nil, nil, t.Context(), settings.Options{})
+	if _, err := options.SetServiceSettings(t.Context(), setSettings("sign-in-mode", 1, &webv1.ServiceSettings{
+		GithubMode: webv1.GithubMode_GITHUB_MODE_SIGN_IN, GithubAs: webv1.GithubAs_GITHUB_AS_OWNER,
+	})); err != nil {
+		t.Fatalf("Saving the sign-in as the mode failed: %v", err)
+	}
+	if got := modeInUse(); got != webv1.GithubMode_GITHUB_MODE_SIGN_IN {
+		t.Fatalf("The mode in use after the owner chose the sign-in is %v.", got)
+	}
+	var reply *linkv1.GetPushTokenResponse
+	if err := f.store.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		reply, err = f.service.HandOutPushToken(ctx, tx, "machine", &linkv1.GetPushTokenRequest{FolderId: "folder"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !reply.GetMachineCredentials() || reply.GetToken() != "" {
+		t.Fatal("A repository that the sign-in does not cover must use the machine's own credentials in the sign-in mode.")
+	}
+	if _, err := f.service.DisconnectGitHub(ctx, keyed(&webv1.DisconnectGitHubRequest{Login: "Octo",
+		ConnectedBy: webv1.GithubMode_GITHUB_MODE_SIGN_IN}, "sign-out-mode")); err != nil {
+		t.Fatal(err)
+	}
+	if got := modeInUse(); got != webv1.GithubMode_GITHUB_MODE_TOKEN {
+		t.Fatalf("The mode in use after the sign-out is %v, want the token.", got)
+	}
+	var saved webv1.GithubMode
+	if err := f.store.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		current, err := settings.Read(ctx, tx)
+		saved = current.GetGithubMode()
+		return err
+	}); err != nil || saved != webv1.GithubMode_GITHUB_MODE_TOKEN {
+		t.Fatalf("The saved mode after the sign-out is %v, want the token: %v.", saved, err)
+	}
+}
+
+// setSettings returns a keyed request to replace the service settings from a base revision.
+func setSettings(key string, base uint64, next *webv1.ServiceSettings) *connect.Request[webv1.SetServiceSettingsRequest] {
+	req := connect.NewRequest(&webv1.SetServiceSettingsRequest{BaseRevision: base, Settings: next})
+	req.Header().Set(store.RequestKeyHeader, key)
+	return req
+}

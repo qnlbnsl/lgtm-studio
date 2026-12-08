@@ -160,6 +160,105 @@ UPDATE projects SET github_as = 1, remove_credits = false WHERE id = 'own';`)
 	}
 }
 
+// The owner can choose the GitHub sign-in as the mode while a sign-in exists. The sign-in is the
+// effective mode when it is saved or when it is the only connection, and a sign-out returns the
+// mode to the token. Issue 2095.
+func TestGitHubSignInMode(t *testing.T) {
+	signIn := lgtmv1.GithubMode_GITHUB_MODE_SIGN_IN
+	app, token := lgtmv1.GithubMode_GITHUB_MODE_APP, lgtmv1.GithubMode_GITHUB_MODE_TOKEN
+	none := lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED
+	for _, c := range []struct {
+		saved                lgtmv1.GithubMode
+		app, token, signedIn bool
+		want                 lgtmv1.GithubMode
+	}{
+		{none, false, false, true, signIn},
+		{signIn, true, true, true, signIn},
+		{signIn, true, true, false, token},
+		{signIn, false, true, false, token},
+		{token, false, true, true, token},
+		{none, true, true, true, token},
+		{app, true, true, true, app},
+		{token, false, false, true, signIn},
+		{none, false, false, false, none},
+	} {
+		if got := settings.EffectiveGitHubMode(c.saved, c.app, c.token, c.signedIn); got != c.want {
+			t.Errorf("The saved mode %v with app %v, token %v and sign-in %v is %v, want %v.", c.saved, c.app, c.token, c.signedIn, got, c.want)
+		}
+	}
+
+	db := migrated.NewStore(t, "settings_sign_in_mode", settings.Migrations(), projects.Migrations(), connections.Migrations())
+	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{})
+	ctx := t.Context()
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO github_accounts (login_key, login, connected_at, refused, user_id, via) VALUES
+    ('maya-okafor', 'Maya-Okafor', now(), false, 2, 'token');
+INSERT INTO repositories (id, name, main_branch, remote, remote_omitted) VALUES
+    ('repository', 'repo', 'main', 'https://github.com/Studio-Team/repo.git', false);
+INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal) VALUES
+    ('plain', 'repository', 'folder', 'machine', 'lead-1', 'Plain', 'goal');`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetServiceSettings(ctx, setRequest("key-early", 1, &lgtmv1.ServiceSettings{
+		GithubMode: signIn, GithubAs: lgtmv1.GithubAs_GITHUB_AS_OWNER,
+	})); err == nil {
+		t.Fatal("The sign-in was saved as the mode without a sign-in.")
+	}
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO github_accounts (login_key, login, connected_at, refused, user_id, via, kind) VALUES
+    ('octo', 'Octo', now(), false, 42, 'sign_in', 'personal');
+INSERT INTO github_sign_ins (login_key, author_name, author_email) VALUES ('octo', 'Octo Cat', 'octo@example.test');`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := service.SetServiceSettings(ctx, setRequest("key-sign-in", 1, &lgtmv1.ServiceSettings{
+		GithubMode: signIn, GithubAs: lgtmv1.GithubAs_GITHUB_AS_OWNER,
+	}))
+	if err != nil {
+		t.Fatalf("Saving the sign-in as the mode failed: %v", err)
+	}
+	if got := saved.Msg.GetSettings().GetGithubMode(); got != signIn {
+		t.Fatalf("The saved mode is %v, want the sign-in.", got)
+	}
+	var choice settings.GitChoice
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		choice, err = settings.Git(ctx, tx, "plain")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if choice.Mode != signIn || choice.Identity != nil || choice.Repository != "Studio-Team/repo" {
+		t.Fatalf("A project in the sign-in mode has %v.", choice)
+	}
+
+	// A sign-out returns the saved mode to the token that is still connected.
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := settings.LockGitHubMode(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM github_accounts WHERE via = 'sign_in'`); err != nil {
+			return err
+		}
+		return settings.ReconcileGitHubMode(ctx, tx)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var mode lgtmv1.GithubMode
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		current, err := settings.Read(ctx, tx)
+		mode = current.GetGithubMode()
+		return err
+	}); err != nil || mode != token {
+		t.Fatalf("The mode after the sign-out is %v, want the token: %v.", mode, err)
+	}
+}
+
 // The update check answers no source without LGTM_RELEASE_URL, newer for a newer release, and
 // unreadable for an answer that is not a release.
 func TestCheckForUpdate(t *testing.T) {

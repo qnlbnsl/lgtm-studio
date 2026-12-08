@@ -2025,14 +2025,3 @@ If it reads one of the files, an agent takes instructions from a file of the rep
 What must hold: one run of the pinned adapter, with an `AGENTS.md` in a checkout without `CLAUDE.md` and with a `CLAUDE.local.md`, shows that neither file is read under both lists, or the session options are changed so that neither is read.
 Where: `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`; the session options in `src/client/internal/runner/acp.go`; `prepareClaudeNative` in `src/client/internal/runner/interactive.go`.
 It does not block the move.
-
-## 2095. The owner cannot choose the GitHub sign-in as the mode in Settings
-
-Found on 2026-12-07 by the builder of the server half of the guided first run. State: open.
-`GITHUB_MODE_SIGN_IN` is the mode in use only while neither a GitHub App nor a personal access token is connected.
-`validateGitHubMode` in the Settings part refuses the value, and `EffectiveGitHubMode` knows only the App and the token.
-The sign-in still answers first for every repository that it covers, whatever the saved mode says.
-So a server with a sign-in and a token shows the token as the mode in use, although the sign-in pushes to the covered repositories.
-What must hold: Settings either accepts the sign-in as a mode and shows which way answers for a repository, or the website says that the sign-in always wins for the repositories that it covers.
-Where: `validateGitHubMode` and `EffectiveGitHubMode` in `src/server/internal/settings/`, and `readMode` in `src/server/internal/connections/service.go`.
-It does not block the move.

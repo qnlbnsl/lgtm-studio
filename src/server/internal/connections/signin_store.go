@@ -623,6 +623,10 @@ func (s *Service) disconnectSignIn(ctx context.Context, key, loginKey string) er
 		if _, err := tx.Exec(ctx, `DELETE FROM github_accounts WHERE login_key = $1 AND via = 'sign_in'`, found); err != nil {
 			return nil, err
 		}
+		// A saved sign-in mode falls back to a kind that is still connected. Issue 2095.
+		if err := settings.ReconcileGitHubMode(ctx, tx); err != nil {
+			return nil, err
+		}
 		return []byte{}, nil
 	})
 	if err == nil {

@@ -3288,15 +3288,20 @@ function Connections({ s }: ScreenProps) {
   </div>;
 }
 const githubModeLabel = (mode: GithubMode) =>
-  tx(mode === GithubMode.APP ? 'service.connections.github_app' : 'service.connections.personal_token');
+  tx(mode === GithubMode.APP ? 'service.connections.github_app' :
+    mode === GithubMode.SIGN_IN ? 'service.connections.github_sign_in' : 'service.connections.personal_token');
 const githubAccountKey = (a: GitHubAccountRow) => a.connectedBy + ':' + a.login.toLowerCase();
+const GITHUB_MODES = [GithubMode.APP, GithubMode.TOKEN, GithubMode.SIGN_IN];
 
-function GitHubConnectionMode({ mode, busy }: { mode: GithubMode; busy: boolean }) {
+// The sign-in answers first for the repositories that it covers in every mode, so the hint says so (issue 2095).
+function GitHubConnectionMode({ mode, choices, busy }: { mode: GithubMode; choices: GithubMode[]; busy: boolean }) {
   const { record, saving, save } = useServiceSettings();
   const label = tx('service.connections.github_uses');
-  return <Row label={label}>
+  const hint = mode === GithubMode.SIGN_IN ? tx('service.connections.sign_in_mode_other_repositories') :
+    choices.includes(GithubMode.SIGN_IN) ? tx('service.connections.sign_in_answers_first') : undefined;
+  return <Row label={label} hint={hint}>
     <div class="seg" role="group" aria-label={label} aria-busy={!record || saving}>
-      {[GithubMode.APP, GithubMode.TOKEN].map((choice) =>
+      {choices.map((choice) =>
         <button type="button" key={choice} aria-pressed={mode === choice} disabled={!record || saving || busy}
           onClick={() => { if (choice !== mode) void save((next) => { next.githubMode = choice; }); }}>
           {githubModeLabel(choice)}
@@ -3405,10 +3410,10 @@ function RealConnections({ s }: ScreenProps) {
   }, []);
   const list = snapshot?.accounts ?? [];
   const appConnected = list.some((a) => a.connectedBy === GithubMode.APP);
-  const tokenConnected = list.some((a) => a.connectedBy === GithubMode.TOKEN);
-  const both = appConnected && tokenConnected;
-  const mode = both ? (savedMode || snapshot?.modeInUse || GithubMode.UNSPECIFIED) :
-    appConnected ? GithubMode.APP : tokenConnected ? GithubMode.TOKEN : GithubMode.UNSPECIFIED;
+  const kinds = GITHUB_MODES.filter((kind) => list.some((a) => a.connectedBy === kind));
+  const both = kinds.length > 1;
+  const mode = both ? (savedMode && kinds.includes(savedMode) ? savedMode : snapshot?.modeInUse || GithubMode.UNSPECIFIED) :
+    kinds[0] ?? GithubMode.UNSPECIFIED;
   const busy = !!removing || !!authorizing;
   const current = () => !!scope?.isCurrent() && !lifetime.signal.aborted;
   const tracked = (login: string) => s.repos.filter((r) => githubRepositoryOwner(r.remote) === login.toLowerCase()).length;
@@ -3464,7 +3469,7 @@ function RealConnections({ s }: ScreenProps) {
       </div>
       {adding && scope && <ConnectGitHubDialog scope={scope} signal={lifetime.signal} onClose={() => setAdding(false)} onConnected={connected} />}
       {(callbackError || loadError) && <p class="error-text" role="alert" style="margin:0;overflow-wrap:anywhere">{callbackError || loadError}</p>}
-      {both && hasSettings && <GitHubConnectionMode mode={mode} busy={busy} />}
+      {both && hasSettings && <GitHubConnectionMode mode={mode} choices={kinds} busy={busy} />}
       <div style="overflow-x:auto">
         <table class="table cn-table">
           <thead><tr>
