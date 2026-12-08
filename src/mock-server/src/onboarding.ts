@@ -1,5 +1,5 @@
-// The sample answers of the guided first run: folder scans, the folder tree of a clone, and a GitHub
-// sign-in with GitHub's device flow. The records are invented, and no call leaves the engine.
+// The sample answers of the guided first run: folder scans, the folder tree of a clone, the tracking and set-up of a
+// clone, and a GitHub sign-in with GitHub's device flow. The records are invented, and no call leaves the engine.
 //
 // A sign-in becomes signed in after a few polls, so "Use sample data" walks the whole first run.
 import { create } from '@bufbuild/protobuf';
@@ -10,8 +10,9 @@ import {
   type GitHubRepository,
 } from '@lgtm/api/connections';
 import {
-  ChildFolderSchema, FolderScanRefusal, ListFoldersResponseSchema, ProjectService, ScanFoldersResponseSchema, ScannedFolderSchema,
-  ScannedRepositorySchema, type ListFoldersRequest, type ScanFoldersRequest,
+  ChildFolderSchema, FolderScanRefusal, ListFoldersResponseSchema, ProjectService, RepositorySchema, ScanFoldersResponseSchema,
+  ScannedFolderSchema, ScannedRepositorySchema, type ListFoldersRequest, type ScanFoldersRequest, type SetUpRepositoryRequest,
+  type SetUpRepositoryResponseSchema, type TrackRepositoryRequest, type TrackRepositoryResponseSchema,
 } from '@lgtm/api/projects';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { sampleRepositories } from './identifiers.ts';
@@ -85,6 +86,35 @@ export function listFolders(req: ListFoldersRequest): MessageInitShape<typeof Li
     resolvedPath: under ? `${HOME}/${under}` : HOME,
     folders: children.map(([name, isRepository]) => create(ChildFolderSchema, { name, isRepository })),
   };
+}
+
+// ---- tracking and setting up a clone -----------------------------------------------------------------
+/** The links of the sample: an HTTPS or SSH link to a repository, at most 2,048 bytes. */
+const usableLink = (link: string) => link.length <= 2048 && (/^https:\/\/[^/@\s]+\/\S+$/.test(link) || /^(ssh:\/\/)?[\w.-]+@[\w.-]+[:/]\S+$/.test(link));
+const linkName = (link: string) => (link.trim().replace(/\/+$/, '').split(/[/:]/).pop() || '').replace(/\.git$/, '');
+
+/** TrackRepository: the sample tracks a link as a repository without a folder, named after the link. */
+export function trackRepository(req: TrackRepositoryRequest): MessageInitShape<typeof TrackRepositoryResponseSchema> {
+  const link = req.link.trim();
+  if (!usableLink(link) || !linkName(link)) throw new ConnectError('The link is not an HTTPS or SSH link to a repository.', Code.InvalidArgument);
+  const name = linkName(link);
+  return { repository: create(RepositorySchema, { id: 'tracked-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, tracked: true, cloneLink: link }) };
+}
+
+/**
+ * SetUpRepository: the sample takes the clone and names its operation. A set-up without a harness clones without an agent,
+ * as the owner decided on 2026-12-07, so a model, effort or permission level without a harness is refused, as the server does.
+ */
+export function setUpRepository(req: SetUpRepositoryRequest): MessageInitShape<typeof SetUpRepositoryResponseSchema> {
+  const choice = req.harness === undefined
+    ? req.modelId === undefined && req.effortId === undefined && req.permissionLevel === undefined
+    : req.harness !== '' && new TextEncoder().encode(req.harness).length <= 32;
+  if (!req.repositoryId || !req.clientId || !choice) throw new ConnectError('The identifier, turn, or agent choice is invalid.', Code.InvalidArgument);
+  if (req.name !== undefined && (!req.name || /[\\/]/.test(req.name) || req.name === '.' || req.name === '..')) {
+    throw new ConnectError('The folder name is invalid.', Code.InvalidArgument);
+  }
+  if (req.parentFolder !== undefined && !usablePath(req.parentFolder)) throw new ConnectError('The parent folder is invalid.', Code.InvalidArgument);
+  return { operationId: crypto.randomUUID() };
 }
 
 // ---- GitHub ------------------------------------------------------------------------------------------
@@ -168,8 +198,10 @@ export function registerGitHubSignIn(router: ConnectRouter, needSession: (ctx: H
   });
 }
 
-/** Registers ScanFolders and ListFolders for an engine whose ProjectService has no block of its own. */
+/** Registers ScanFolders, ListFolders, TrackRepository and SetUpRepository for an engine whose ProjectService has no block of its own. */
 export function registerFolderCalls(router: ConnectRouter, needSession: (ctx: HandlerContext) => void): void {
   router.rpc(ProjectService.method.scanFolders, (req, ctx) => { needSession(ctx); return scanFolders(req); });
   router.rpc(ProjectService.method.listFolders, (req, ctx) => { needSession(ctx); return listFolders(req); });
+  router.rpc(ProjectService.method.trackRepository, (req, ctx) => { needSession(ctx); return trackRepository(req); });
+  router.rpc(ProjectService.method.setUpRepository, (req, ctx) => { needSession(ctx); return setUpRepository(req); });
 }
