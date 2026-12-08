@@ -24,6 +24,7 @@ export function FolderPickerDialog({ title, machine, initialPath, onPick, onClos
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const pathInput = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
   const request = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => { alive.current = false; request.current?.abort(); }, []);
@@ -46,6 +47,7 @@ export function FolderPickerDialog({ title, machine, initialPath, onPick, onClos
     return () => controller.abort();
   }, [scope, machine?.id, online, target, attempt]);
   const navigate = (path: string) => {
+    pathInput.current?.focus();
     request.current?.abort();
     setListing(undefined); setError(''); setLoading(true); setTarget(path); setTyped(path); setAttempt((n) => n + 1);
   };
@@ -73,7 +75,7 @@ export function FolderPickerDialog({ title, machine, initialPath, onPick, onClos
     <div class="field">
       <label for={id}>{t('setup.folders.folder_on', { machine: machine?.name ?? '' })}</label>
       <div class="folder-picker-path">
-        <input id={id} class="input mono" value={typed} spellcheck={false} autocapitalize="off" autocomplete="off" autofocus
+        <input ref={pathInput} id={id} class="input mono" value={typed} spellcheck={false} autocapitalize="off" autocomplete="off" autofocus
           onInput={(event) => setTyped(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); navigate(typed.trim()); } }} />
         <button type="button" class="btn" disabled={!typed.trim() || !online || busy} onClick={() => navigate(typed.trim())}>{t('folder_picker.go')}</button>
       </div>

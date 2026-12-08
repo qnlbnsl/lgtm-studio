@@ -25,9 +25,11 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
   await picker.getByLabel('Show hidden folders', exact).check();
   await expect(picker.getByRole('button', { name: 'Open .hidden', ...exact })).toBeVisible();
   await picker.getByRole('button', { name: 'Open nested', ...exact }).click();
+  await expect(path).toBeFocused();
   await expect(picker.getByText('Git repository', exact)).toBeVisible();
   await picker.getByRole('button', { name: 'Open picker-repository', ...exact }).click();
   await picker.getByRole('button', { name: 'Up', ...exact }).click();
+  await expect(path).toBeFocused();
   await picker.getByRole('navigation', { name: 'Folder breadcrumbs', ...exact }).getByRole('button', { name: 'picker-folders', ...exact }).click();
   for (const [suffix, message] of [
    ['/missing', `Nothing exists at ${root}/missing on Browser machine.`],
@@ -50,7 +52,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
 }
 
 test('the Go client picker shows a disconnected client plainly', async ({ page, request }) => {
- await page.setViewportSize({ width: 390, height: 844 });
+ await page.setViewportSize({ width: 1440, height: 900 });
  await signIn(page, '/setup');
   await startSetup(page);
  await page.getByRole('button', { name: 'Continue', ...exact }).click();
@@ -58,6 +60,9 @@ test('the Go client picker shows a disconnected client plainly', async ({ page, 
  const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
  await expect(picker.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
  expect((await request.post('/.harness/picker-disconnect')).status()).toBe(204);
- await expect(picker.getByRole('alert')).toHaveText('Browser machine is disconnected. Reconnect the machine to browse its folders.');
- await expect(picker.getByRole('button', { name: 'Add this folder', ...exact })).toBeDisabled();
+ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  await page.setViewportSize(viewport);
+  await expect(picker.getByRole('alert')).toHaveText('Browser machine is disconnected. Reconnect the machine to browse its folders.');
+  await expect(picker.getByRole('button', { name: 'Add this folder', ...exact })).toBeDisabled();
+ }
 });

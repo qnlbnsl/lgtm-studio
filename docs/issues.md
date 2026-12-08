@@ -2167,6 +2167,10 @@ The fix reuses one picker in the Folders tab, the clone destination, and the add
 It lists only the opened folder through `ProjectService.ListFolders`, which already marks repositories and bounds the result at 1,000 children.
 Adding a scan root still requires the person to select its repositories.
 The picker fills the phone screen and keeps the shared dialog's keyboard focus behavior.
+The review on 2026-12-08 found that opening a folder removed the focused button.
+Navigation now focuses the stable path input before replacing the listing.
+The keyboard case in `folder-picker.spec.ts` fails without that correction.
+It covers opening a child, going Up, following a breadcrumb, and closing with Escape at both widths.
 The contract gains missing-path values in `FolderRefusal` and `FolderScanRefusal`, because neither enum previously distinguished a missing path.
 The review on 2026-12-08 found that an older server discarded the new refusal value.
 The server now advertises support through `Welcome.missing_folder_refusal`.
@@ -2176,8 +2180,8 @@ The client chooses the wire value on every stream without changing retained repo
 It covers inspection, scanning, and listing across server upgrades and rollbacks.
 `TestPickerDistinguishesMissingPathFromFile` and `folder-picker.spec.ts` fail without the fix.
 The browser cases cover the sample server, machine choice, navigation, refusal messages, a cut list, and a disconnect at desktop and phone widths.
-The Go browser cases are prepared in `real-server/folder-picker.spec.ts`.
-Their execution remains unverified because the shared worker rules forbid Docker, which the required browser wrapper starts.
+The Go browser cases in `real-server/folder-picker.spec.ts` passed on 2026-12-08 through the authorized disposable test wrapper.
+They cover navigation, adding a folder, missing paths, files, keyboard focus, and a disconnect at desktop and phone widths.
 Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
 It does not block the move.
 

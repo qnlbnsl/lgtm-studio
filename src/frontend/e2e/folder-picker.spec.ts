@@ -126,3 +126,26 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
   await expect(repositoryDialog.getByRole('button', { name: 'Browse…', ...exact })).toBeFocused();
  } finally { await server.stop(); await served.stop(); }
 });
+
+test('folder navigation keeps keyboard focus and Escape closes the picker', async ({ page, website }) => {
+ const served = await serveWebsite(website);
+ try {
+  await page.goto(served.origin + '/#/setup');
+  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
+  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  for (const action of ['child', 'up', 'breadcrumb']) {
+   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
+   const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
+   await expect(picker.getByRole('button', { name: 'Open atlas-web', ...exact })).toBeVisible();
+   const control = action === 'child' ? picker.getByRole('button', { name: 'Open atlas-web', ...exact })
+    : action === 'up' ? picker.getByRole('button', { name: 'Up', ...exact })
+    : picker.getByRole('navigation', { name: 'Folder breadcrumbs', ...exact }).getByRole('button', { name: '/', ...exact });
+   await control.focus();
+   await page.keyboard.press('Enter');
+   await expect(picker.getByLabel('Folder on Workstation', exact)).toBeFocused();
+   await page.keyboard.press('Escape');
+   await expect(picker).toHaveCount(0);
+   await expect(page.getByRole('button', { name: 'Add folder', ...exact })).toBeFocused();
+  }
+ } finally { await served.stop(); }
+});
