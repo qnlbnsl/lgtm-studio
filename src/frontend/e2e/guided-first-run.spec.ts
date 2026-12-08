@@ -6,8 +6,18 @@
 // - Folders: the Studio folder is scanned, Select all and Select none, and a folder without repositories.
 // - GitHub: the device sign-in until it is signed in, a repository already on the machine, and a pick.
 // - Git link: the folder name follows the link until it is edited, a clash blocks the add, and another folder is hinted.
+// - Agents lists the agents found on the machine, then the rest of the ACP registry, then a custom ACP agent.
+// - A clone goes ahead without a signed-in agent, on the sample and on a server, and Done says that its agent starts later.
+import { AgentService } from '@lgtm/api/agents';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ProjectService, type SetUpRepositoryRequest } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { SettingsService } from '@lgtm/api/settings';
 import { expect, type Page } from '@playwright/test';
+import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { untilAborted } from './support/final-gaps-pages';
 import { serveWebsite, test } from './support/repository-server';
+import { startSetup } from './support/welcome';
 
 const exact = { exact: true };
 
@@ -17,6 +27,8 @@ const guidedTest = test.extend<{ web: string }>({
     try { await use(served.origin); } finally { await served.stop(); }
   },
 });
+// The server of the clone without an agent answers over TLS with a certificate of its own.
+guidedTest.use({ ignoreHTTPSErrors: true });
 
 /** Opens setup on the sample, past the welcome, at the repository step. */
 async function repositories(page: Page, web: string) {
@@ -218,4 +230,140 @@ guidedTest('Skip setup and Open Home leave the sample first run for Home', async
   await expect(page.getByRole('button', { name: 'Start your first project', ...exact })).toBeDisabled();
   await page.getByRole('button', { name: 'Open Home', ...exact }).click();
   await expect(page).toHaveURL(/#\/home/);
+});
+
+guidedTest('Agents lists the agents on the machine, then the rest of the ACP registry, then a custom ACP agent', async ({ page, web }) => {
+  await page.goto(web + '/#/setup');
+  await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
+  await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
+  await expect(page.getByText('Found on Workstation', exact)).toBeVisible();
+  // The step shows the three lists in this order, and no menu stands in for the registry.
+  const step = page.locator('.gs-step');
+  await expect(step.getByRole('list')).toHaveCount(3);
+  expect(await step.getByRole('list').evaluateAll((lists) => lists.map((l) => l.getAttribute('aria-label'))))
+    .toEqual(['Detected harnesses', 'More ACP agents', 'Your own agent']);
+  await expect(page.getByRole('button', { name: 'Add harness', ...exact })).toHaveCount(0);
+
+  const found = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem');
+  await expect(found).toHaveCount(2);
+  await expect(found.nth(0)).toContainText('Claude Code');
+  await expect(found.nth(1)).toContainText('Codex');
+  // Every agent of the registry that is not on the machine is listed, with how it installs and its licence.
+  const registry = page.getByRole('list', { name: 'More ACP agents', ...exact }).getByRole('listitem');
+  // The names are those of SUPPORTED in src/screens/harness-catalog.tsx, which "Add harness" offers too.
+  await expect(registry.locator('b')).toHaveText(['Antigravity CLI', 'Cursor', 'OpenCode', 'GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']);
+  await expect(registry.filter({ hasText: 'OpenCode' })).toContainText(/^OpenCodeDownload · [\d.]+ · MIT/);
+  await expect(registry.filter({ hasText: 'GitHub Copilot' })).toContainText(/npm package · [\d.]+ · Proprietary/);
+  await expect(page.getByText('The list comes from the public registry of the Agent Client Protocol (ACP).', exact)).toBeVisible();
+
+  // Adding a registry agent installs it, and it moves to the agents on the machine.
+  await page.getByRole('button', { name: 'Add OpenCode', ...exact }).click();
+  const install = page.getByRole('dialog', { name: 'Install OpenCode', ...exact });
+  await expect(install).toContainText('opencode acp');
+  await install.getByRole('button', { name: 'Install on Workstation', ...exact }).click();
+  await expect(found.filter({ hasText: 'OpenCode' })).toBeVisible();
+  await expect(found.filter({ hasText: 'OpenCode' }).getByRole('button', { name: 'Sign in', ...exact })).toBeVisible({ timeout: 5000 });
+  await expect(registry.filter({ hasText: 'OpenCode' })).toHaveCount(0);
+
+  // A custom ACP agent asks for a name and a command, and needs no sign-in.
+  await page.getByRole('list', { name: 'Your own agent', ...exact }).getByRole('button', { name: 'Add', ...exact }).click();
+  const custom = page.getByRole('dialog', { name: 'Add a custom ACP agent', ...exact });
+  await custom.getByRole('button', { name: 'Add agent', ...exact }).click();
+  await expect(custom.getByRole('alert')).toHaveText(['Enter a name.', 'Enter a command.']);
+  await custom.getByRole('textbox', { name: 'Name', ...exact }).fill('Atlas reviewer');
+  await custom.getByRole('textbox', { name: 'Command on Workstation', ...exact }).fill('/opt/atlas/bin/review-agent');
+  await custom.getByRole('textbox', { name: 'Arguments', ...exact }).fill('--acp');
+  await custom.getByRole('button', { name: 'Add agent', ...exact }).click();
+  await expect(custom).toBeHidden();
+  const atlas = found.filter({ hasText: 'Atlas reviewer' });
+  await expect(atlas).toContainText('Custom command · /opt/atlas/bin/review-agent --acp');
+  await expect(atlas).toContainText('Ready');
+  // A ready custom agent is enough to continue.
+  await page.getByRole('button', { name: 'Continue', ...exact }).click();
+  await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
+});
+
+guidedTest('the sample clones a link without an agent, and Done says that its agent starts later', async ({ page, web }) => {
+  await repositories(page, web);
+  await page.getByRole('button', { name: 'Select none', ...exact }).click();
+  await row(page, /^atlas-web/).click();
+  await page.getByRole('tab', { name: 'Git link', ...exact }).click();
+  await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill('https://github.com/acme/infra.git');
+  await primary(page).click();
+  await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
+  const done = page.getByRole('list', { name: 'Repositories', ...exact });
+  const infra = done.getByRole('listitem').filter({ hasText: 'infra' });
+  await expect(infra).toContainText('Cloned');
+  await expect(infra).toContainText('No agent yet. Choose one on the repository page to start it.');
+  await expect(done.getByRole('listitem').filter({ hasText: 'atlas-web' })).not.toContainText('No agent yet');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+guidedTest('on a server, a clone without a signed-in agent sends no agent choice and is cloned', async ({ page, web }) => {
+  const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, workspace: '~/projects' };
+  const tracked = { id: 'infra', name: 'infra', mainBranch: '', tracked: true, cloneLink: 'https://github.com/acme/infra.git', folders: [], letters: 'IN' };
+  const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
+  const setUps: SetUpRepositoryRequest[] = [];
+  const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+      services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName] }));
+    repositories.register(router);
+    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { clients: [machine] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { projects: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { agents: [] } } };
+      await untilAborted(signal);
+    });
+    // No harness of the machine is signed in.
+    router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { choices: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false } }] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(SettingsService.method.setServiceSettings, (body) => ({ settings: body.settings }));
+    router.rpc(ProjectService.method.scanFolders, ({ folders }) => ({ folders: folders.map((path) => ({ path, resolvedPath: '/work/projects' })) }));
+    router.rpc(ProjectService.method.listFolders, ({ path }) => ({ resolvedPath: path, folders: path === '~' ? [{ name: 'projects' }] : [] }));
+    router.rpc(ProjectService.method.trackRepository, () => ({ repository: tracked }));
+    router.rpc(ProjectService.method.setUpRepository, (body) => { setUps.push(body); return { operationId: 'clone-operation' }; });
+  } });
+  try {
+    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
+    await page.goto(web + '/#/setup');
+    await expect.poll(() => repositories.attempts.length).toBeGreaterThan(0);
+    repositories.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
+    await startSetup(page);
+    await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+    await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
+    await page.getByRole('tab', { name: 'Git link', ...exact }).click();
+    await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill(tracked.cloneLink);
+    await expect(primary(page)).toHaveText('Add 1 repository');
+    await primary(page).click();
+
+    const done = page.getByRole('list', { name: 'Repositories', ...exact });
+    const infra = done.getByRole('listitem').filter({ hasText: 'infra' });
+    await expect(infra).toContainText('Cloning');
+    await expect.poll(() => setUps.length).toBe(1);
+    const [sent] = setUps;
+    expect({ repositoryId: sent!.repositoryId, clientId: sent!.clientId }).toEqual({ repositoryId: tracked.id, clientId: machine.id });
+    expect({ harness: sent!.harness, modelId: sent!.modelId, effortId: sent!.effortId, permissionLevel: sent!.permissionLevel })
+      .toEqual({ harness: undefined, modelId: undefined, effortId: undefined, permissionLevel: undefined });
+
+    // The clone's folder arrives on the watch, and Done shows the repository cloned without an agent.
+    repositories.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...tracked, mainBranch: 'main',
+      folders: [{ id: 'infra-folder', clientId: machine.id, resolvedPath: '/work/projects/infra' }] } }, position: { value: 2n } });
+    await expect(infra).toContainText('Cloned');
+    await expect(infra).toContainText('No agent yet. Choose one on the repository page to start it.');
+    await expect(page.getByRole('heading', { name: 'infra is ready', ...exact })).toBeVisible();
+  } finally {
+    await server.stop();
+  }
 });
