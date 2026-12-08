@@ -24,11 +24,23 @@ service HarnessSettingsService {
   rpc WatchModels(WatchModelsRequest) returns (stream WatchModelsResponse);
   // SaveModelRow saves a row of models of a level. A row without choices removes the level's row.
   // The owner's own change of a row is approved at once. The change arrives through the watch.
-  rpc SaveModelRow(SaveModelRowRequest) returns (SaveModelRowResponse);
+  // Governed compatibility writes require a user session and translate to the new scope store.
+  // Lead proposals cannot become persistent defaults.
+  rpc SaveModelRow(SaveModelRowRequest) returns (SaveModelRowResponse) {
+    option deprecated = true;
+  }
   // ApproveModelRow makes a row that a lead proposed the project's row.
-  rpc ApproveModelRow(ApproveModelRowRequest) returns (ApproveModelRowResponse);
+  // Governed compatibility writes require a user session and translate to the new scope store.
+  // Lead proposals cannot become persistent defaults.
+  rpc ApproveModelRow(ApproveModelRowRequest) returns (ApproveModelRowResponse) {
+    option deprecated = true;
+  }
   // RefuseModelRow removes a row that a lead proposed.
-  rpc RefuseModelRow(RefuseModelRowRequest) returns (RefuseModelRowResponse);
+  // Governed compatibility writes require a user session and translate to the new scope store.
+  // Lead proposals cannot become persistent defaults.
+  rpc RefuseModelRow(RefuseModelRowRequest) returns (RefuseModelRowResponse) {
+    option deprecated = true;
+  }
   // InstallHarness installs the pinned parts of a harness on a machine. A harness other than
   // claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
   // `failed_precondition`.

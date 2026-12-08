@@ -231,8 +231,10 @@ type ServiceSettings struct {
 	SitePort *uint32 `protobuf:"varint,15,opt,name=site_port,json=sitePort,proto3,oneof" json:"site_port,omitempty"`
 	// The interval between browser checks while its watches are quiet, from 5 to 120 seconds.
 	SiteCheckIntervalSeconds *uint32 `protobuf:"varint,16,opt,name=site_check_interval_seconds,json=siteCheckIntervalSeconds,proto3,oneof" json:"site_check_interval_seconds,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// The saved model defaults. Older writes that omit this preserve it. Conflicting legacy Git-message writes are refused after migration.
+	ModelDefaults *ModelDefaults `protobuf:"bytes,17,opt,name=model_defaults,json=modelDefaults,proto3" json:"model_defaults,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ServiceSettings) Reset() {
@@ -368,6 +370,13 @@ func (x *ServiceSettings) GetSiteCheckIntervalSeconds() uint32 {
 		return *x.SiteCheckIntervalSeconds
 	}
 	return 0
+}
+
+func (x *ServiceSettings) GetModelDefaults() *ModelDefaults {
+	if x != nil {
+		return x.ModelDefaults
+	}
+	return nil
 }
 
 // GitMessagesModel is the model that writes commit messages.
@@ -1274,7 +1283,7 @@ var File_lgtm_v1_settings_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x19lgtm/v1/connections.proto\x1a\x16lgtm/v1/projects.proto\"\x92\x06\n" +
+	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x19lgtm/v1/connections.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\xd1\x06\n" +
 	"\x0fServiceSettings\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x120\n" +
 	"\x14remove_agent_credits\x18\x02 \x01(\bR\x12removeAgentCredits\x12%\n" +
@@ -1293,7 +1302,8 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"githubMode\x12&\n" +
 	"\fsite_enabled\x18\x0e \x01(\bH\x01R\vsiteEnabled\x88\x01\x01\x12 \n" +
 	"\tsite_port\x18\x0f \x01(\rH\x02R\bsitePort\x88\x01\x01\x12B\n" +
-	"\x1bsite_check_interval_seconds\x18\x10 \x01(\rH\x03R\x18siteCheckIntervalSeconds\x88\x01\x01B\x0f\n" +
+	"\x1bsite_check_interval_seconds\x18\x10 \x01(\rH\x03R\x18siteCheckIntervalSeconds\x88\x01\x01\x12=\n" +
+	"\x0emodel_defaults\x18\x11 \x01(\v2\x16.lgtm.v1.ModelDefaultsR\rmodelDefaultsB\x0f\n" +
 	"\r_git_messagesB\x0f\n" +
 	"\r_site_enabledB\f\n" +
 	"\n" +
@@ -1377,8 +1387,10 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x17UPDATE_CHECK_UP_TO_DATE\x10\x01\x12\x16\n" +
 	"\x12UPDATE_CHECK_NEWER\x10\x02\x12\x1a\n" +
 	"\x16UPDATE_CHECK_NO_SOURCE\x10\x03\x12\x1b\n" +
-	"\x17UPDATE_CHECK_UNREADABLE\x10\x042\xd0\x03\n" +
-	"\x0fSettingsService\x12e\n" +
+	"\x17UPDATE_CHECK_UNREADABLE\x10\x042\x8a\x05\n" +
+	"\x0fSettingsService\x12_\n" +
+	"\x12WatchModelDefaults\x12\".lgtm.v1.WatchModelDefaultsRequest\x1a#.lgtm.v1.WatchModelDefaultsResponse0\x01\x12W\n" +
+	"\x10SetModelDefaults\x12 .lgtm.v1.SetModelDefaultsRequest\x1a!.lgtm.v1.SetModelDefaultsResponse\x12e\n" +
 	"\x14WatchServiceSettings\x12$.lgtm.v1.WatchServiceSettingsRequest\x1a%.lgtm.v1.WatchServiceSettingsResponse0\x01\x12]\n" +
 	"\x12SetServiceSettings\x12\".lgtm.v1.SetServiceSettingsRequest\x1a#.lgtm.v1.SetServiceSettingsResponse\x12T\n" +
 	"\x0fGetServerStatus\x12\x1f.lgtm.v1.GetServerStatusRequest\x1a .lgtm.v1.GetServerStatusResponse\x12Q\n" +
@@ -1420,40 +1432,50 @@ var file_lgtm_v1_settings_proto_goTypes = []any{
 	(*RestartServerResponse)(nil),        // 17: lgtm.v1.RestartServerResponse
 	(GithubAs)(0),                        // 18: lgtm.v1.GithubAs
 	(GithubMode)(0),                      // 19: lgtm.v1.GithubMode
-	(*FeedPosition)(nil),                 // 20: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),        // 21: google.protobuf.Timestamp
+	(*ModelDefaults)(nil),                // 20: lgtm.v1.ModelDefaults
+	(*FeedPosition)(nil),                 // 21: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),        // 22: google.protobuf.Timestamp
+	(*WatchModelDefaultsRequest)(nil),    // 23: lgtm.v1.WatchModelDefaultsRequest
+	(*SetModelDefaultsRequest)(nil),      // 24: lgtm.v1.SetModelDefaultsRequest
+	(*WatchModelDefaultsResponse)(nil),   // 25: lgtm.v1.WatchModelDefaultsResponse
+	(*SetModelDefaultsResponse)(nil),     // 26: lgtm.v1.SetModelDefaultsResponse
 }
 var file_lgtm_v1_settings_proto_depIdxs = []int32{
 	18, // 0: lgtm.v1.ServiceSettings.github_as:type_name -> lgtm.v1.GithubAs
 	4,  // 1: lgtm.v1.ServiceSettings.git_messages:type_name -> lgtm.v1.GitMessagesModel
 	5,  // 2: lgtm.v1.ServiceSettings.stall:type_name -> lgtm.v1.StallWatch
 	19, // 3: lgtm.v1.ServiceSettings.github_mode:type_name -> lgtm.v1.GithubMode
-	3,  // 4: lgtm.v1.ServiceSettingsView.settings:type_name -> lgtm.v1.ServiceSettings
-	0,  // 5: lgtm.v1.ServiceSettingsView.site_apply_state:type_name -> lgtm.v1.SiteApplyState
-	9,  // 6: lgtm.v1.WatchServiceSettingsResponse.all:type_name -> lgtm.v1.ServiceSettingsViewList
-	6,  // 7: lgtm.v1.WatchServiceSettingsResponse.saved:type_name -> lgtm.v1.ServiceSettingsView
-	20, // 8: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
-	6,  // 9: lgtm.v1.ServiceSettingsViewList.views:type_name -> lgtm.v1.ServiceSettingsView
-	3,  // 10: lgtm.v1.SetServiceSettingsRequest.settings:type_name -> lgtm.v1.ServiceSettings
-	3,  // 11: lgtm.v1.SetServiceSettingsResponse.settings:type_name -> lgtm.v1.ServiceSettings
-	21, // 12: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	1,  // 13: lgtm.v1.GetServerStatusResponse.vault:type_name -> lgtm.v1.VaultState
-	2,  // 14: lgtm.v1.CheckForUpdateResponse.result:type_name -> lgtm.v1.UpdateCheck
-	7,  // 15: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
-	10, // 16: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
-	12, // 17: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
-	14, // 18: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
-	16, // 19: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
-	8,  // 20: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
-	11, // 21: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
-	13, // 22: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
-	15, // 23: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
-	17, // 24: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
-	20, // [20:25] is the sub-list for method output_type
-	15, // [15:20] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	20, // 4: lgtm.v1.ServiceSettings.model_defaults:type_name -> lgtm.v1.ModelDefaults
+	3,  // 5: lgtm.v1.ServiceSettingsView.settings:type_name -> lgtm.v1.ServiceSettings
+	0,  // 6: lgtm.v1.ServiceSettingsView.site_apply_state:type_name -> lgtm.v1.SiteApplyState
+	9,  // 7: lgtm.v1.WatchServiceSettingsResponse.all:type_name -> lgtm.v1.ServiceSettingsViewList
+	6,  // 8: lgtm.v1.WatchServiceSettingsResponse.saved:type_name -> lgtm.v1.ServiceSettingsView
+	21, // 9: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	6,  // 10: lgtm.v1.ServiceSettingsViewList.views:type_name -> lgtm.v1.ServiceSettingsView
+	3,  // 11: lgtm.v1.SetServiceSettingsRequest.settings:type_name -> lgtm.v1.ServiceSettings
+	3,  // 12: lgtm.v1.SetServiceSettingsResponse.settings:type_name -> lgtm.v1.ServiceSettings
+	22, // 13: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	1,  // 14: lgtm.v1.GetServerStatusResponse.vault:type_name -> lgtm.v1.VaultState
+	2,  // 15: lgtm.v1.CheckForUpdateResponse.result:type_name -> lgtm.v1.UpdateCheck
+	23, // 16: lgtm.v1.SettingsService.WatchModelDefaults:input_type -> lgtm.v1.WatchModelDefaultsRequest
+	24, // 17: lgtm.v1.SettingsService.SetModelDefaults:input_type -> lgtm.v1.SetModelDefaultsRequest
+	7,  // 18: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
+	10, // 19: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
+	12, // 20: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
+	14, // 21: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
+	16, // 22: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
+	25, // 23: lgtm.v1.SettingsService.WatchModelDefaults:output_type -> lgtm.v1.WatchModelDefaultsResponse
+	26, // 24: lgtm.v1.SettingsService.SetModelDefaults:output_type -> lgtm.v1.SetModelDefaultsResponse
+	8,  // 25: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
+	11, // 26: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
+	13, // 27: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
+	15, // 28: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
+	17, // 29: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
+	23, // [23:30] is the sub-list for method output_type
+	16, // [16:23] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_settings_proto_init() }
@@ -1464,6 +1486,7 @@ func file_lgtm_v1_settings_proto_init() {
 	file_lgtm_v1_common_proto_init()
 	file_lgtm_v1_connections_proto_init()
 	file_lgtm_v1_projects_proto_init()
+	file_lgtm_v1_model_defaults_proto_init()
 	file_lgtm_v1_settings_proto_msgTypes[0].OneofWrappers = []any{}
 	file_lgtm_v1_settings_proto_msgTypes[1].OneofWrappers = []any{}
 	file_lgtm_v1_settings_proto_msgTypes[5].OneofWrappers = []any{

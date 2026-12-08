@@ -40,6 +40,7 @@ import "lgtm/link/v1/signins.proto";
 import "lgtm/link/v1/tests.proto";
 import "lgtm/link/v1/tools.proto";
 
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // LinkService is what a machine calls on the server.
@@ -557,6 +558,10 @@ message Hello {
   uint64 acknowledged_event_number = 6;
   // The next number minus one. An empty retained queue can have nonzero counters.
   uint64 last_event_number = 7;
+  // The maximum supported agent launch-policy version. Zero means unsupported.
+  uint32 start_agent_model_policy_version = 8;
+  // The separately negotiated text-generation policy version. Zero means unsupported.
+  uint32 generate_text_model_policy_version = 9;
 }
 
 // Challenge proves the server and gives the machine a value to sign.

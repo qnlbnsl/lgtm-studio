@@ -79,6 +79,7 @@ message lgtm.v1.ServiceSettings
   14 site_enabled bool optional
   15 site_port uint32 optional
   16 site_check_interval_seconds uint32 optional
+  17 model_defaults lgtm.v1.ModelDefaults
   reserved 5-5
 rpc lgtm.v1.ConnectionService.StartGitHubSignIn lgtm.v1.StartGitHubSignInRequest lgtm.v1.StartGitHubSignInResponse
 rpc lgtm.v1.ConnectionService.GetGitHubSignIn lgtm.v1.GetGitHubSignInRequest lgtm.v1.GetGitHubSignInResponse

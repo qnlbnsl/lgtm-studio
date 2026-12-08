@@ -751,6 +751,20 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: uint64 last_event_number = 7;
    */
   lastEventNumber: bigint;
+
+  /**
+   * The maximum supported agent launch-policy version. Zero means unsupported.
+   *
+   * @generated from field: uint32 start_agent_model_policy_version = 8;
+   */
+  startAgentModelPolicyVersion: number;
+
+  /**
+   * The separately negotiated text-generation policy version. Zero means unsupported.
+   *
+   * @generated from field: uint32 generate_text_model_policy_version = 9;
+   */
+  generateTextModelPolicyVersion: number;
 };
 
 /**

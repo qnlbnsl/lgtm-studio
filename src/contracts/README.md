@@ -123,3 +123,27 @@ and the frame `EndNow` keep their numbers in every version.
 ## Not here yet
 
 Most of the website's records are not in the contract yet. Issue 1613 lists them.
+
+## The staged Models contract
+
+On 2026-12-08, Models stage 1 added the shared model-policy records and additive transport fields.
+Revision 4 retains the existing development amendment baseline.
+Existing field numbers and names remain unchanged.
+Legacy direct choices are deprecated for governed requests.
+Their removal must reserve both their numbers and names.
+
+A new policy does not activate enforcement by its presence in generated bindings.
+The server must negotiate version 1 separately for agent starts and text generation.
+A client advertising only one capability cannot receive the other governed transport.
+A governed selection requires an explicit model, effort, standard tier and exact credential binding.
+A legacy text-only reply cannot satisfy a governed generation request.
+Each encoded launch policy is limited to 2,048 bytes.
+The full existing command and machine-call limits still apply.
+
+The scoped settings and grant procedures are declarations for later stages.
+They remain unimplemented in this stage.
+Older settings writes must preserve absent model defaults after storage is implemented.
+Legacy model-row writes must translate into the new scope store after migration.
+They must not continue writing an independent preference.
+A matching request-key replay returns its original result after current disclosure-access checks.
+Atomic grant consumption, attention history, continuation validation and discrepancy recovery require later storage and enforcement work.
