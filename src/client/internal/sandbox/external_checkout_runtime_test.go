@@ -72,7 +72,7 @@ git commit -m 'The worker committed its file.'
 `
 	insideHome := home
 	if runtime.GOOS == "darwin" {
-		insideHome = HomeFolder(state)
+		insideHome = plan.HomeFolder
 	}
 	command, err := wrapCommand(program, plan, []string{
 		"/bin/sh", "-c", script, "sh", mainFile, safeFile, insideHome,
@@ -90,7 +90,7 @@ git commit -m 'The worker committed its file.'
 	if got := git(worktree, "show", "HEAD:worker.txt"); got != "worktree write\n" {
 		t.Errorf("The worktree committed %q, want the worker's file.", got)
 	}
-	if data, err := os.ReadFile(filepath.Join(HomeFolder(state), "home-write")); err != nil || string(data) != "agent home write\n" {
+	if data, err := os.ReadFile(filepath.Join(plan.HomeFolder, "home-write")); err != nil || string(data) != "agent home write\n" {
 		t.Errorf("The agent home write read back as %q, %v.", data, err)
 	}
 	if _, err := os.Lstat(filepath.Join(home, "home-write")); !os.IsNotExist(err) {

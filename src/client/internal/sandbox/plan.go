@@ -22,6 +22,9 @@ type Spec struct {
 	Home string
 	// StartID names the start. Its temporary folder is TempFolder(StateFolder, StartID).
 	StartID string
+	// AgentID selects a persistent home for an agent. Other work leaves it empty and gets a home
+	// inside the start's temporary folder, removed by the existing start cleanup.
+	AgentID string
 	// AgentFolder is the checkout that the start opens. It is the only writable checkout.
 	AgentFolder string
 	// AgentFolderFile is the open descriptor of AgentFolder that the start checked. When it is nil,
@@ -98,6 +101,8 @@ type Plan struct {
 	Dir string
 	// TempFolder is the host folder that the sandbox shows as /tmp.
 	TempFolder string
+	// HomeFolder is this agent's general home on the host, distinct from its harness folder.
+	HomeFolder string
 	// Env names the sandbox's temporary folder and prevents the checkout from enabling signing. The
 	// runner puts its own settings before these, and the settings of a start that signs with the
 	// machine's key after them.
@@ -164,13 +169,22 @@ func NewPlan(spec Spec) (*Plan, error) {
 			plan.Close()
 		}
 	}()
-	for _, folder := range []string{Folder(spec.StateFolder), HomeFolder(spec.StateFolder)} {
-		if err := prepareFolder(folder); err != nil {
-			return nil, err
-		}
+	if err := prepareFolder(Folder(spec.StateFolder)); err != nil {
+		return nil, err
 	}
 	if err := prepareTempFolder(spec.StateFolder, plan.TempFolder); err != nil {
 		return nil, err
+	}
+	if spec.AgentID != "" {
+		plan.HomeFolder = HomeFolder(spec.StateFolder, spec.AgentID)
+		if err := preparePrivateFolder(spec.StateFolder, homesName, plan.HomeFolder); err != nil {
+			return nil, err
+		}
+	} else {
+		plan.HomeFolder = filepath.Join(plan.TempFolder, "home")
+		if err := prepareFolder(plan.HomeFolder); err != nil {
+			return nil, err
+		}
 	}
 	for _, path := range systemPaths {
 		plan.addHostPath(path)
@@ -180,7 +194,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 		Row{Kind: RowDev, Target: "/dev", Writable: true},
 		Row{Kind: RowBind, Target: "/tmp", Source: plan.TempFolder, Writable: true},
 		Row{Kind: RowSymlink, Target: "/var/tmp", Source: "/tmp"},
-		Row{Kind: RowBind, Target: spec.Home, Source: HomeFolder(spec.StateFolder), Writable: true},
+		Row{Kind: RowBind, Target: spec.Home, Source: plan.HomeFolder, Writable: true},
 	)
 	// The main checkout of a worktree shows as an empty read-only folder that holds only the Git
 	// folder, so that a write into the main checkout fails instead of landing in the agent home.

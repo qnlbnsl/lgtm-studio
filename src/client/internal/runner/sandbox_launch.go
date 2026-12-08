@@ -39,6 +39,8 @@ type sandboxLaunch struct {
 	Home        string
 	// StartID names the start's temporary folder.
 	StartID string
+	// AgentID keeps an agent's sandbox home stable across starts. Other work leaves it empty.
+	AgentID string `json:",omitempty"`
 	// AgentFolder is the path of the folder that the start opens.
 	AgentFolder string
 	// GitFolder is the common Git folder of the agent's folder, when the client trusts it.
@@ -296,6 +298,7 @@ func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, tool
 	if err != nil {
 		return adapterLaunch{}, err
 	}
+	launch.Sandbox.AgentID = request.GetAgentId()
 	// The session opens after the adapter started, so the folder of the agent's files is made now.
 	if folder, err := privateAttachmentFolders(AttachmentsRoot(i.opts.StateFolder), request.GetAgentId()); err == nil {
 		launch.Sandbox.AttachmentsFolder = folder
@@ -525,7 +528,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	}
 	slices.Sort(members)
 	spec := sandbox.Spec{
-		StateFolder: box.StateFolder, Home: box.Home, StartID: box.StartID,
+		StateFolder: box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
 		SearchPath: environmentValue(env, "PATH"), Members: members,
 		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,

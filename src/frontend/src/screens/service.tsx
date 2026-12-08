@@ -1709,7 +1709,7 @@ function AddSubscription({ s, d }: DialogProps) {
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [account, setAccount] = useState<Subscription | null>(null);
   const antigravity = harness === 'antigravity';
   const separateSupported = ['claude', 'codex'].includes(harness);
-  const [folder, setFolder] = useState(separateSupported && s.subscriptions.some(x => x.harness === harness && !x.home) ? 'separate' : 'existing');
+  const [folder, setFolder] = useState(harness === 'claude' || separateSupported && s.subscriptions.some(x => x.harness === harness && !x.home) ? 'separate' : 'existing');
   const terminal = signInUi.useSignIn();
   const close = () => { terminal.stop(); act.closeDialog(); };
   useEffect(() => { if (live.on && step === 'install') liveGit.harnessRecipe(harness).then(setRecipe).catch((e) => setError(errorText(e))); }, [harness]);
@@ -1776,7 +1776,7 @@ function AddSubscription({ s, d }: DialogProps) {
           {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? (" " + tx('service.add_subscription.offline')) : ''}</option>)}
         </select>
       </div>}
-        {!antigravity && <fieldset class="signin-folders" disabled={!!account || pending}>
+        {!antigravity && harness !== 'claude' && <fieldset class="signin-folders" disabled={!!account || pending}>
           <legend>{tx('service.add_subscription.login_folder')}</legend>
           <label>
             <input type="radio" name="as-folder" value="existing" checked={folder === 'existing'} onChange={() => setFolder('existing')} />
@@ -1795,9 +1795,10 @@ function AddSubscription({ s, d }: DialogProps) {
             <input id="as-home" aria-label={tx('service.add_subscription.absolute_login_folder')} class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
           </details>
         </fieldset>}
+        {harness === 'claude' && <p>{tx('signins.claude_terminal_required')}</p>}
         <CodeBox text={h.signInCommand || h.recipe?.signInCommand || 'Use the harness’s own sign-in command.'} label={tx('service.add_subscription.sign_in_command')} />
         <button type="button" class="btn primary" disabled={!!why || pending || terminal.pending || terminal.running} onClick={() => add(true)}>
-          {tx('service.add_subscription.sign_in_here')}
+          {tx(harness === 'claude' ? 'setup.agents.signin.terminal' : 'service.add_subscription.sign_in_here')}
         </button>
         {h.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">{tx('service.add_subscription.official_sign_in_documentation')}</a></p>}
       </>}
