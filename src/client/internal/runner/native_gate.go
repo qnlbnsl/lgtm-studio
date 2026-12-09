@@ -536,6 +536,20 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		// (finding 5 of the review of x8). The program asks the owner in its own dialog then.
 		return "", nil, false
 	}
+	if s.policy != nil {
+		var observed nativeTranscriptHook
+		if json.Unmarshal(input, &observed) != nil {
+			return stopBlockOutput("The model observation is invalid."), nil, false
+		}
+		err := s.recordModelPolicy(observed.Model, observed.Effort.Level)
+		if err == nil && head.Event != "SessionStart" {
+			err = s.checkModelPolicy()
+		}
+		if err != nil {
+			s.endAgent(linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
+			return stopBlockOutput("The observed model differs from this assignment. Start a newly resolved session."), nil, false
+		}
+	}
 	switch head.Event {
 	case "PermissionRequest", "PostToolUse", "PostToolUseFailure":
 		// A hook of a tool call after an unblocked Stop belongs to the turn that the program

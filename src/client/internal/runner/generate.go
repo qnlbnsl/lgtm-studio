@@ -2,8 +2,11 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -11,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // SetAgentLimit applies the owner's limit of agents from the machine's standing (stage 2, part 9,
@@ -55,7 +59,7 @@ const (
 // reply or after 60 seconds. A generation never installs an adapter, and nothing of it is counted
 // as an agent's work.
 func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError) {
-	if !knownHarness(request.GetHarness()) || !acpIdentifier(request.GetModelId(), 128) ||
+	if request.GetLaunchPolicy() != nil && (r.opts.MachineID == "" || r.opts.MachineID != request.LaunchPolicy.Placement.GetMachineId()) || validateGenerationPolicy(request) != nil || !knownHarness(request.GetHarness()) || !acpIdentifier(request.GetModelId(), 128) ||
 		request.EffortId != nil && !acpIdentifier(request.GetEffortId(), 128) ||
 		request.GetPrompt() == "" || len(request.GetPrompt()) > generatePromptLimit || !utf8.ValidString(request.GetPrompt()) {
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, generateInvalid)
@@ -87,10 +91,19 @@ func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText)
 	case r.resolver(d.harness) != nil:
 		d.resolve = r.resolver(d.harness)
 	}
-	text, err := d.generate(ctx, request)
+	if request.LaunchPolicy != nil {
+		d.guardJournal = generationGuardJournal(d.stateDir, request)
+	}
+	text, observed, err := d.generateObserved(ctx, request)
 	switch {
 	case err == nil:
-		return &linkv1.GenerateTextReply{Text: text}, nil
+		return &linkv1.GenerateTextReply{Text: text, ObservedSelection: observed}, nil
+	case errors.Is(err, errGuardUnproved):
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN, "The generation cleanup remains uncertain.")
+	case errors.Is(err, acpQuotaExhausted):
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED, "The provider refused this attempt because its quota is exhausted.")
+	case errors.Is(err, acpAccountBlocked):
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED, "The provider blocked this attempt's account.")
 	case errors.Is(err, errGenerateUnavailable), errors.Is(err, acpChoiceRefused), errors.Is(err, errGuardAdapter):
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, generateUnavailable)
 	case errors.Is(err, context.DeadlineExceeded):
@@ -112,8 +125,16 @@ var (
 // generate runs the generation on the description's session: the same guard, the same new harness
 // folder and the same temporary folder, which go with the work.
 func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) (string, error) {
+	text, _, err := d.generateObserved(ctx, request)
+	return text, err
+}
+func (d *describer) generateObserved(ctx context.Context, request *linkv1.GenerateText) (string, *v1.ModelObservedSelection, error) {
+	if err := validateGenerationPolicy(request); err != nil {
+		return "", nil, err
+	}
+	var observed *v1.ModelObservedSelection
 	if d.resolve == nil {
-		return "", errGenerateUnavailable
+		return "", nil, errGenerateUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, generateLimit)
 	defer cancel()
@@ -121,16 +142,19 @@ func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) 
 	launch, err := d.resolve(ctx, false)
 	if err != nil {
 		if errors.Is(err, errGuardAdapter) || errors.Is(err, os.ErrNotExist) {
-			return "", errGenerateUnavailable
+			return "", nil, errGenerateUnavailable
 		}
-		return "", err
+		return "", nil, err
 	}
 	if signInHarness(d.harness) && request.SignInId != nil {
 		signIn, err := fetchHarnessSignIn(ctx, d.signIns, d.stateDir, d.harness, request.GetSignInId())
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		launch.SignIn = signIn
+	}
+	if err := validatePolicyCredentials(generationStart(request), launch.SignIn); err != nil {
+		return "", nil, err
 	}
 	var text generatedText
 	err = d.guarded(ctx, launch, generateLimit, func(ctx context.Context, process *guardProcess, dir *os.File) error {
@@ -140,11 +164,15 @@ func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) 
 		}
 		session.filter = d.filter
 		session.builtins = adapterBuiltinsForVersion(launch.Version)
-		model := request.GetModelId()
-		if _, err := session.configure(ctx, &linkv1.StartAgent{
-			Harness: d.harness, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
-			ModelId: &model, EffortId: request.EffortId,
-		}); err != nil {
+		choices, err := session.configure(ctx, generationStart(request))
+		if err != nil {
+			return err
+		}
+		observed, err = observeModelPolicy(generationStart(request), choices)
+		if err != nil {
+			return err
+		}
+		if err := session.setModelPolicy(generationStart(request)); err != nil {
 			return err
 		}
 		turn, err := session.prompt(ctx, request.GetPrompt(), OutputOptions{
@@ -162,16 +190,17 @@ func (d *describer) generate(ctx context.Context, request *linkv1.GenerateText) 
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		return nil
+		observed = session.modelObservation()
+		return session.checkModelPolicy()
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	result := strings.TrimSpace(text.String())
 	if result == "" {
-		return "", errGenerateNoText
+		return "", nil, errGenerateNoText
 	}
-	return result[:outputPrefix([]byte(result), generateReplyLimit)], nil
+	return result[:outputPrefix([]byte(result), generateReplyLimit)], observed, nil
 }
 
 // generatedText gathers the agent's screened text of a generation. Notes and tools are left out.
@@ -219,4 +248,27 @@ func (g *Generator) GenerateText(ctx context.Context, request *linkv1.GenerateTe
 		return nil, nil
 	}
 	return r.GenerateText(ctx, request)
+}
+
+func generationGuardJournal(stateDir string, request *linkv1.GenerateText) string {
+	digest := sha256.Sum256([]byte(request.GetLaunchPolicy().GetResolutionId()))
+	return filepath.Join(stateDir, "generation-guards", hex.EncodeToString(digest[:])+".json")
+}
+
+// ReconcileGeneration checks the exact guard journal before declaring an interrupted attempt ended.
+func (g *Generator) ReconcileGeneration(ctx context.Context, request *linkv1.GenerateText) *linkv1.CallError {
+	r := g.current.Load()
+	if r == nil || request.GetLaunchPolicy() == nil || r.opts.MachineID == "" || request.LaunchPolicy.Placement.GetMachineId() != r.opts.MachineID {
+		return nil
+	}
+	path := generationGuardJournal(r.opts.StateDir, request)
+	if _, err := os.Lstat(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if _, err := os.Lstat(path); err == nil {
+		if recoverGuard(ctx, path, nil) != nil {
+			return nil
+		}
+	}
+	return generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, "The interrupted generation ended without a verified result.")
 }

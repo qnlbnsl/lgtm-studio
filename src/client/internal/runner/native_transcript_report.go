@@ -260,7 +260,7 @@ func (s *nativeSession) transcriptNote(turn *nativeTurn, note linkv1.OutputNoteK
 
 func (s *nativeSession) transcriptTurnEnd(turn *nativeTurn, outcome linkv1.TurnOutcome) *linkv1.TurnEnded {
 	report := &linkv1.TurnEnded{AgentId: s.l.agent, StartId: s.l.id, RunId: s.l.run,
-		Turn: turn.t.number, Outcome: outcome}
+		Turn: turn.t.number, Outcome: outcome, ObservedSelection: s.modelObservation()}
 	if turn.transcript.terminalID != "" {
 		report.TerminalTurnId = proto.String(turn.transcript.terminalID)
 	}

@@ -500,6 +500,9 @@ func (s *gitService) GenerateCommitMessage(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
+	if s.modelPolicy != nil {
+		return s.governedCommitMessage(ctx, c)
+	}
 	model, err := s.messageModel(ctx, c.machineID)
 	if err != nil {
 		return nil, err

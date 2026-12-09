@@ -1638,6 +1638,13 @@ export declare type AgentStartFailed = Message<"lgtm.link.v1.AgentStartFailed"> 
    * @generated from field: string adapter_refusal = 8;
    */
   adapterRefusal: string;
+
+  /**
+   * The last observed selection, retaining the first discrepancy when present.
+   *
+   * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 9;
+   */
+  observedSelection?: ModelObservedSelection | undefined;
 };
 
 /**
@@ -2027,6 +2034,13 @@ export declare type TurnEnded = Message<"lgtm.link.v1.TurnEnded"> & {
    * @generated from field: optional string terminal_turn_id = 8;
    */
   terminalTurnId?: string | undefined;
+
+  /**
+   * The last observed selection, retaining the first discrepancy when present.
+   *
+   * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 9;
+   */
+  observedSelection?: ModelObservedSelection | undefined;
 };
 
 /**
@@ -2092,6 +2106,13 @@ export declare type AgentEnded = Message<"lgtm.link.v1.AgentEnded"> & {
    * @generated from field: bool worktree_removed = 6;
    */
   worktreeRemoved: boolean;
+
+  /**
+   * The last observed selection, retaining the first discrepancy when present.
+   *
+   * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 7;
+   */
+  observedSelection?: ModelObservedSelection | undefined;
 };
 
 /**
@@ -2768,6 +2789,23 @@ export enum AgentReportReason {
    * @generated from enum value: AGENT_REPORT_REASON_START_REPORT_REFUSED = 20;
    */
   START_REPORT_REFUSED = 20,
+
+  /**
+   * A structured provider quota refusal before startup completed. AgentStartFailed also
+   * proves the attempt's processes were cleaned up. It permits a newly resolved attempt.
+   * Send this value only when Welcome.model_attempt_refusals is true.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_QUOTA_EXHAUSTED = 21;
+   */
+  QUOTA_EXHAUSTED = 21,
+
+  /**
+   * A structured provider account block with the same cleanup requirement.
+   * Send this value only when Welcome.model_attempt_refusals is true.
+   *
+   * @generated from enum value: AGENT_REPORT_REASON_ACCOUNT_BLOCKED = 22;
+   */
+  ACCOUNT_BLOCKED = 22,
 }
 
 /**

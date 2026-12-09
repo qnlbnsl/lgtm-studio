@@ -45,62 +45,82 @@ func WithSelectedLeadChoice(ctx context.Context) context.Context {
 // it is set, and otherwise in the saved run mode of the harness (rule 7 of the interactive parity
 // design). The interactive mode needs a machine that proves it (rule 8).
 func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps) error {
-	if !leadHarness(lead.GetHarness()) {
-		return projects.ErrLeadChoiceUnavailable
-	}
-	signIn, err := s.chooseLeadSignIn(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.SignInId)
-	if err != nil {
-		return err
-	}
-	lead.SignInId = startSignInID(signIn)
-	description, err := readStartHarnessDescription(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.GetSignInId())
-	if err != nil {
-		return err
-	}
-	if !supportsLeadSelection(lead.GetHarness(), description, "", "") {
-		return projects.ErrLeadChoiceUnavailable
-	}
-	defaults, err := harnesssettings.Defaults(ctx, tx, lead.GetHarness())
-	if err != nil {
-		return err
-	}
-	candidates := []selection.Candidate{{Harness: lead.GetHarness(), Model: lead.GetModelId(), Effort: lead.GetEffortId()}}
-	if ctx.Value(leadChoiceSelected{}) == nil {
-		registry, err := selection.ForProject(ctx, tx, lead.GetProjectId())
+	var err error
+	var signInRevision *int64
+	var mode webv1.RunMode
+	if s.modelPolicy != nil {
+		r := lead.GetModelSelection().GetRequested()
+		if r.GetSelection() == nil {
+			return projects.ErrLeadChoiceUnavailable
+		}
+		mode = modeACP
+		if r.Placement.RunMode == "interactive" {
+			mode = modeInteractive
+		}
+		if lead.SignInId != nil {
+			revision := int64(r.Placement.CredentialRevision)
+			signInRevision = &revision
+		}
+	} else {
+		if !leadHarness(lead.GetHarness()) {
+			return projects.ErrLeadChoiceUnavailable
+		}
+		signIn, err := s.chooseLeadSignIn(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.SignInId)
 		if err != nil {
 			return err
 		}
-		candidates = registry.StartCandidates(lead.GetHarness(), "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, lead.ModelId, lead.EffortId)
-	}
-	supports := func(model, effort string) bool {
-		return supportsLeadSelection(lead.GetHarness(), description, model, effort)
-	}
-	signInModelID := ""
-	if signIn != nil {
-		signInModelID = signIn.DefaultModel
-	}
-	found := false
-	for _, candidate := range candidates {
-		choice := resolveLaunchDefaults(candidate, signInModelID, defaults, description, supports)
-		if supports(choice.Model, choice.Effort) {
-			lead.ModelId, lead.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
-			found = true
-			break
+		if lead.GetHarness() == "claude" && signIn == nil {
+			return projects.ErrLeadChoiceUnavailable
 		}
-	}
-	if !found {
-		return projects.ErrLeadChoiceUnavailable
-	}
-	var signInRevision *int64
-	if signIn != nil {
-		signInRevision = &signIn.Revision
-	}
-	mode, err := leadRunMode(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.GetRunMode())
-	if err != nil {
-		if errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
-			return projects.ErrLeadInteractiveUnavailable
+		lead.SignInId = startSignInID(signIn)
+		description, err := readStartHarnessDescription(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.GetSignInId())
+		if err != nil {
+			return err
 		}
-		return err
+		if !supportsLeadSelection(lead.GetHarness(), description, "", "") {
+			return projects.ErrLeadChoiceUnavailable
+		}
+		defaults, err := harnesssettings.Defaults(ctx, tx, lead.GetHarness())
+		if err != nil {
+			return err
+		}
+		candidates := []selection.Candidate{{Harness: lead.GetHarness(), Model: lead.GetModelId(), Effort: lead.GetEffortId()}}
+		if ctx.Value(leadChoiceSelected{}) == nil {
+			registry, err := selection.ForProject(ctx, tx, lead.GetProjectId())
+			if err != nil {
+				return err
+			}
+			candidates = registry.StartCandidates(lead.GetHarness(), "lead", linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, lead.ModelId, lead.EffortId)
+		}
+		supports := func(model, effort string) bool {
+			return supportsLeadSelection(lead.GetHarness(), description, model, effort)
+		}
+		signInModelID := ""
+		if signIn != nil {
+			signInModelID = signIn.DefaultModel
+		}
+		found := false
+		for _, candidate := range candidates {
+			choice := resolveLaunchDefaults(candidate, signInModelID, defaults, description, supports)
+			if supports(choice.Model, choice.Effort) {
+				lead.ModelId, lead.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return projects.ErrLeadChoiceUnavailable
+		}
+		if signIn != nil {
+			signInRevision = &signIn.Revision
+		}
+		mode, err = leadRunMode(ctx, tx, lead.GetClientId(), lead.GetHarness(), lead.GetRunMode())
+		if err != nil {
+			if errors.Is(err, harnesssettings.ErrInteractiveUnavailable) {
+				return projects.ErrLeadInteractiveUnavailable
+			}
+			return err
+		}
 	}
 	lead.RunMode = webv1.RunMode_RUN_MODE_UNSPECIFIED
 	if mode == modeInteractive {
@@ -118,6 +138,15 @@ INSERT INTO agents (
 		lead.SignInId, signInRevision)
 	if err != nil {
 		return err
+	}
+	if lead.ModelSelection != nil {
+		data, e := proto.Marshal(lead.ModelSelection)
+		if e != nil {
+			return e
+		}
+		if _, e = tx.Exec(ctx, "UPDATE agents SET model_selection=$2 WHERE id=$1", lead.Id, data); e != nil {
+			return e
+		}
 	}
 	if err := saveInitialRunMode(ctx, tx, lead.GetId(), mode); err != nil {
 		return err
@@ -140,6 +169,27 @@ WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
 	if tag.RowsAffected() != 1 {
 		return errLeadStartBinding
 	}
+	if s.modelPolicy != nil {
+		var data []byte
+		if err := tx.QueryRow(ctx, "SELECT model_selection FROM agents WHERE id=$1", agentID).Scan(&data); err != nil {
+			return err
+		}
+		if len(data) > 0 {
+			selection := &webv1.AgentModelSelection{}
+			if err := proto.Unmarshal(data, selection); err != nil {
+				return err
+			}
+			var exists bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM model_policy_assignments WHERE agent_id=$1 AND start_id=$2)", agentID, startID).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				if err := s.modelPolicy.BindAssignment(ctx, tx, agentID, startID, selection.Requested); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	// The goal that opens the agent's first turn belongs to its first start, as every later message
 	// belongs to the start that it was sent to, so that only that start's receipt marks it as begun.
 	_, err = tx.Exec(ctx, `
@@ -150,6 +200,9 @@ UPDATE thread_items SET start_id = $2 WHERE agent_id = $1 AND number = 1 AND kin
 // readStartHarnessDescription uses the selected Antigravity account's checked
 // choices. The machine's public harness description tracks only the preferred account.
 func readStartHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness, signInID string) (*webv1.HarnessDescription, error) {
+	if harness == "claude" && signInID == "" {
+		return nil, nil
+	}
 	if harness != "antigravity" || signInID == "" {
 		return readLeadHarnessDescription(ctx, q, machineID, harness)
 	}

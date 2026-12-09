@@ -3,6 +3,7 @@ package projects
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"path"
@@ -127,9 +128,12 @@ type agentStartReadiness interface {
 // in a new worktree on the project's own branch, and a repository project reserves its checkout.
 func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.CreateProjectRequest]) (*connect.Response[webv1.CreateProjectResponse], error) {
 	msg := req.Msg
+	governed, _ := s.agents.(interface{ ModelPolicyEnabled() bool })
+	defaultsAvailable := governed != nil && governed.ModelPolicyEnabled()
 	permission := msg.GetPermissionLevel()
 	if msg == nil || !projectID.MatchString(msg.ClientId) || !projectID.MatchString(msg.RepositoryId) ||
-		len(msg.Harness) > 32 || !validFolderFactText(msg.Harness) ||
+		(msg.Harness == "" && !defaultsAvailable) ||
+		len(msg.Harness) > 32 || (msg.Harness != "" && !validFolderFactText(msg.Harness)) ||
 		!validOptionalProjectText(msg.ModelId, maxProjectChoiceBytes) ||
 		!validOptionalProjectText(msg.EffortId, maxProjectChoiceBytes) ||
 		(msg.PermissionLevel != nil && !validProjectPermission(permission)) ||
@@ -148,7 +152,10 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 	if len(keys) != 1 || keys[0] == "" {
 		return nil, folderOperationError(store.ErrInvalidRequestKey)
 	}
-	receipt := createProjectReceipt(msg, keys[0])
+	receipt, err := createProjectReceipt(msg, keys[0])
+	if err != nil {
+		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
+	}
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		// A request that names no level gives the lead the settings' lead level.
 		level := permission
@@ -221,7 +228,7 @@ func validProjectPermission(value webv1.PermissionLevel) bool {
 	}
 }
 
-func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) store.Request {
+func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Request, error) {
 	// An empty field encodes absence. Validation excludes empty supplied choices and permission zero.
 	permission := ""
 	if msg.PermissionLevel != nil {
@@ -247,11 +254,27 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) store.Req
 		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(field)))
 		fingerprint = append(fingerprint, field...)
 	}
-	const version = 1
-	return store.Request{
-		Key: key, Caller: "owner", Procedure: lgtmv1connect.ProjectServiceCreateProjectProcedure,
-		ReceiptSafe: true, FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
+	wire, err := proto.Marshal(msg)
+	if err != nil {
+		return store.Request{}, err
 	}
+	known := &webv1.CreateProjectRequest{}
+	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(wire, known); err != nil {
+		return store.Request{}, err
+	}
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(known)
+	if err != nil {
+		return store.Request{}, err
+	}
+	digest := sha256.Sum256(data)
+	// Keep the shared receipt version so another procedure still detects a reused key.
+	// A new policy input has its own framed marker; omitted metadata preserves legacy replay.
+	if msg.WorkArea != 0 || msg.ModelOverrides != nil {
+		marker := append([]byte("model_policy="), digest[:]...)
+		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(marker)))
+		fingerprint = append(fingerprint, marker...)
+	}
+	return store.Request{Key: key, Caller: "owner", Procedure: lgtmv1connect.ProjectServiceCreateProjectProcedure, ReceiptSafe: true, FingerprintVersion: 1, Fingerprints: map[int16][]byte{1: fingerprint}}, nil
 }
 
 func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel) ([]byte, error) {
@@ -318,16 +341,18 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if held >= min(facts.GetAgentLimit(), maxProjectAgentLimit) {
 		return nil, errProjectAgentLimit
 	}
-	if !projectHarness(msg.Harness) {
-		return nil, errProjectHarnessUnsupported
-	}
-	// A lead starts only at a level that its harness offers, also when the level is the settings'
-	// lead level. The start is refused rather than moved to another level (issue 272).
-	// The harness's description on the machine names its levels.
-	if offered, err := s.agents.OfferedLevels(ctx, tx, machine.ID, msg.Harness); err != nil {
-		return nil, err
-	} else if !offered.Offers(permission) {
-		return nil, selection.ErrLevelNotOffered
+	if governed, ok := s.agents.(interface{ ModelPolicyEnabled() bool }); !ok || !governed.ModelPolicyEnabled() {
+		if !projectHarness(msg.Harness) {
+			return nil, errProjectHarnessUnsupported
+		}
+		// A lead starts only at a level that its harness offers, also when the level is the settings'
+		// lead level. The start is refused rather than moved to another level (issue 272).
+		// The harness's description on the machine names its levels.
+		if offered, err := s.agents.OfferedLevels(ctx, tx, machine.ID, msg.Harness); err != nil {
+			return nil, err
+		} else if !offered.Offers(permission) {
+			return nil, selection.ErrLevelNotOffered
+		}
 	}
 	// A machine whose last reported probe of its sandbox is absent or not "Works" runs no agent.
 	// Stage 2, part 12, rule 38.
@@ -489,6 +514,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		HoldsFolder: true, Harness: msg.Harness, ModelId: msg.ModelId, EffortId: msg.EffortId,
 		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId, RunMode: msg.GetRunMode(),
 	}
+	if governed, ok := s.agents.(interface {
+		ResolveLeadModels(context.Context, *store.Tx, *webv1.Agent, *webv1.CreateProjectRequest) error
+		LeadLaunchPolicy(*webv1.Agent) (*webv1.ModelLaunchPolicy, error)
+	}); ok {
+		if err := governed.ResolveLeadModels(ctx, tx, lead, msg); err != nil {
+			return nil, err
+		}
+	}
 	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
 	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal, leadSteps); err != nil {
 		if errors.Is(err, ErrLeadChoiceUnavailable) {
@@ -500,7 +533,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		return nil, err
 	}
 	start := &linkv1.StartAgent{
-		AgentId: leadID, Harness: msg.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
+		AgentId: leadID, Harness: lead.Harness, ResolvedPath: folder.resolvedPath, FirstCommit: folder.firstCommit,
 		FolderTarget: foldertarget.Attached(folder.id, folder.roots),
 		Goal:         prompt, ModelId: lead.ModelId, EffortId: lead.EffortId, SignInId: lead.SignInId,
 		PermissionLevel: linkv1.PermissionLevel(linkv1.PermissionLevel_value[permission.String()]),
@@ -511,6 +544,19 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		ToolSet: toolSet,
 		// A work project's lead opens the folder without claiming it, and works in a new worktree.
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
+	}
+	if governed, ok := s.agents.(interface {
+		LeadLaunchPolicy(*webv1.Agent) (*webv1.ModelLaunchPolicy, error)
+	}); ok {
+		start.LaunchPolicy, err = governed.LeadLaunchPolicy(lead)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if offered, err := s.agents.OfferedLevels(ctx, tx, msg.ClientId, lead.Harness); err != nil {
+		return nil, err
+	} else if !offered.Offers(permission) {
+		return nil, selection.ErrLevelNotOffered
 	}
 	if lead.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE {
 		start.RunMode = linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE
@@ -528,7 +574,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		// With the part of agent files, the lead's instructions carry the owner's text of its role
 		// and the guardrail text of its project, and its start the hash of its agent files. Stage 2,
 		// part 10.
-		if instructions, plan, err = s.roles.ComposeStart(ctx, tx, role, lead.Name, id, msg.Harness, start); err != nil {
+		if instructions, plan, err = s.roles.ComposeStart(ctx, tx, role, lead.Name, id, lead.Harness, start); err != nil {
 			return nil, err
 		}
 	}
@@ -591,7 +637,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
 		return nil, err
 	}
-	return proto.Marshal(&webv1.CreateProjectResponse{ProjectId: id, LeadAgentId: leadID})
+	return proto.Marshal(&webv1.CreateProjectResponse{ProjectId: id, LeadAgentId: leadID, ModelResolution: lead.GetModelSelection().GetRequested()})
 }
 
 var projectGoalParagraphBreak = regexp.MustCompile(`\r?\n[\t ]*\r?\n`)
@@ -670,6 +716,9 @@ func isIsolationUnavailable(err error) bool {
 }
 
 func createProjectError(err error) error {
+	if errors.Is(err, ErrLeadChoiceUnavailable) {
+		return connect.NewError(connect.CodeFailedPrecondition, ErrLeadChoiceUnavailable)
+	}
 	if isIsolationUnavailable(err) {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}

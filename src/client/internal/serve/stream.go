@@ -54,6 +54,10 @@ type Screen func(text []byte) ([]byte, error)
 
 // Options configure a Server.
 type Options struct {
+	// GenerationStateDir holds private, durable governed generation receipts.
+	GenerationStateDir string
+	// ReconcileGeneration proves cleanup of a generation interrupted by a client restart.
+	ReconcileGeneration func(context.Context, *linkv1.GenerateText) *linkv1.CallError
 	// Locator finds the checkouts that the client knows.
 	Locator checkout.Locator
 	// RemoteCredentials requests a scoped credential for GitHub checkout operations.

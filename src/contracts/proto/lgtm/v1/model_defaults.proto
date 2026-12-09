@@ -253,6 +253,14 @@ message ModelDefaults {
   string initial_sign_in_snapshot_id = 4;
 }
 
+// ModelAdapterAlias binds a launch alias to one adapter release.
+message ModelAdapterAlias {
+  // The adapter release whose mapping was verified.
+  string adapter_version = 1;
+  // The exact model option advertised by that release.
+  string model_id = 2;
+}
+
 // HarnessModelPolicy is a bounded model-policy record.
 message HarnessModelPolicy {
   // The approved identity and launch mapping.
@@ -279,6 +287,8 @@ message HarnessModelPolicy {
   bool requires_interactive = 11;
   // The approved metadata revision.
   string policy_revision = 12;
+  // Version-specific aliases of the approved model.
+  repeated ModelAdapterAlias adapter_aliases = 15;
   // Whether a whole-flow reviewer requires a separately reserved independent provider.
   bool needs_independent_vendor_reviewer = 13;
   // Whether this reviewer may only supplement a whole-flow panel.
@@ -479,6 +489,22 @@ message ModelGrantScope {
   string reviewed_subject_id = 6;
 }
 
+// CreateModelProjectIntentRequest binds a future project grant to the exact requested work.
+message CreateModelProjectIntentRequest {
+  // The repository requiring current policy write authority.
+  string repository_id = 1;
+  // The exact project goal, at most 32,768 bytes.
+  string goal = 2;
+  // The lead's work area. Unspecified means none.
+  ModelWorkArea work_area = 3;
+}
+
+// CreateModelProjectIntentResponse supplies the server-issued identifier used in both grant scope fields.
+message CreateModelProjectIntentResponse {
+  // The saved intent, which expires after one hour and authorizes only one launch.
+  string intent_id = 1;
+}
+
 // ModelOverrideGrant is a bounded model-policy record.
 message ModelOverrideGrant {
   // The server-issued opaque grant identifier.
@@ -561,6 +587,8 @@ message ModelLaunchPolicy {
   ModelPlacement placement = 8;
   // The immutable attempt, at most 128 bytes.
   string attempt_id = 9;
+  // The server-approved capability and identity mapping. Runtime inventory cannot widen it.
+  HarnessModelPolicy approved_model = 10;
 }
 
 // ModelObservedSelection is a bounded model-policy record.
@@ -573,6 +601,8 @@ message ModelObservedSelection {
   ModelPlacement placement = 3;
   // The observation time.
   google.protobuf.Timestamp observed_at = 4;
+  // The adapter release that establishes a version-specific alias identity.
+  string adapter_version = 5;
 }
 
 // AgentModelSelection is a bounded model-policy record.

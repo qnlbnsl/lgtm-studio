@@ -9,8 +9,8 @@ import (
 )
 
 // start_worker passes the lead's ordered fallback harnesses to the server, refuses a list that is
-// not text before the link, offers the list in its schema, and its answer names the harness that
-// the worker starts on.
+// not text before the link, hides the deprecated list from new agents, and names the actual
+// harness in its answer. The server still checks authority on compatibility requests.
 func TestStartWorkerFallbackHarnesses(t *testing.T) {
 	request, refusal := toolRequest("start_worker", json.RawMessage(
 		`{"role":"builder","task":"Build it.","harness":"claude","fallback_harnesses":["codex","claude-next"]}`))
@@ -47,9 +47,8 @@ func TestStartWorkerFallbackHarnesses(t *testing.T) {
 	if err := json.Unmarshal(data, &schema); err != nil {
 		t.Fatal(err)
 	}
-	fallbacks := schema.InputSchema.Properties["fallback_harnesses"]
-	if fallbacks.Type != "array" || fallbacks.Items.Type != "string" || fallbacks.MaxItems != 8 {
-		t.Fatalf("The schema of start_worker offers the fallbacks %+v.", fallbacks)
+	if _, offered := schema.InputSchema.Properties["fallback_harnesses"]; offered {
+		t.Fatal("The schema of start_worker offers deprecated model-selection authority.")
 	}
 
 	reply := toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{

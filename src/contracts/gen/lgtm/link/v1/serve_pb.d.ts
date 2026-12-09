@@ -486,6 +486,14 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: GitRemote;
     case: "gitRemote";
+  } | {
+    /**
+     * Read or fence an earlier governed generation without executing its prompt.
+     *
+     * @generated from field: lgtm.link.v1.GenerationOutcome generation_outcome = 44;
+     */
+    value: GenerationOutcome;
+    case: "generationOutcome";
   } | { case: undefined; value?: undefined };
 };
 
@@ -2381,7 +2389,7 @@ export declare type GenerateText = Message<"lgtm.link.v1.GenerateText"> & {
   signInId?: string | undefined;
 
   /**
-   * A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
+   * Governed generation requires negotiated enforcement version 2, including durable outcome reconciliation. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
    *
    * @generated from field: lgtm.v1.ModelLaunchPolicy launch_policy = 6;
    */
@@ -3503,6 +3511,35 @@ export declare type FolderTarget = Message<"lgtm.link.v1.FolderTarget"> & {
 export declare const FolderTargetSchema: GenMessage<FolderTarget>;
 
 /**
+ * GenerationOutcome reconciles one original immutable call on its original machine.
+ * A missing receipt is durably fenced before the client reports that it did not execute.
+ * The server sends it only to a client advertising Hello.generate_text_model_policy_version 2.
+ *
+ * @generated from message lgtm.link.v1.GenerationOutcome
+ */
+export declare type GenerationOutcome = Message<"lgtm.link.v1.GenerationOutcome"> & {
+  /**
+   * The identifier of the original governed GenerateText call on this machine.
+   *
+   * @generated from field: string original_call_id = 1;
+   */
+  originalCallId: string;
+
+  /**
+   * The exact original request, including its saved launch policy.
+   *
+   * @generated from field: lgtm.link.v1.GenerateText original_request = 2;
+   */
+  originalRequest?: GenerateText | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GenerationOutcome.
+ * Use `create(GenerationOutcomeSchema)` to create a new message.
+ */
+export declare const GenerationOutcomeSchema: GenMessage<GenerationOutcome>;
+
+/**
  * CallErrorKind is the fixed kind of a failed call.
  *
  * @generated from enum lgtm.link.v1.CallErrorKind
@@ -3603,6 +3640,31 @@ export enum CallErrorKind {
    * @generated from enum value: CALL_ERROR_KIND_FOLDER_CHANGED = 13;
    */
   FOLDER_CHANGED = 13,
+
+  /**
+   * Governed GenerateText received a structured quota refusal and cleaned up its processes.
+   * A legacy request without launch_policy receives OTHER instead.
+   *
+   * @generated from enum value: CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED = 14;
+   */
+  MODEL_QUOTA_EXHAUSTED = 14,
+
+  /**
+   * Governed GenerateText received a structured account block and cleaned up its processes.
+   * A legacy request without launch_policy receives OTHER instead.
+   *
+   * @generated from enum value: CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED = 15;
+   */
+  MODEL_ACCOUNT_BLOCKED = 15,
+
+  /**
+   * Cleanup or the recorded generation outcome remains uncertain. Do not start another attempt.
+   * Only governed generation, negotiated through Hello.generate_text_model_policy_version 2,
+   * sends this value. A legacy request without launch_policy receives OTHER instead.
+   *
+   * @generated from enum value: CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN = 16;
+   */
+  MODEL_OUTCOME_UNCERTAIN = 16,
 }
 
 /**

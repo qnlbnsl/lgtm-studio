@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
@@ -119,6 +120,9 @@ FOR UPDATE`, principal[:], req.Key).Scan(&version, &saved, &savedReply)
 			return err
 		}
 
+		digestForIdentity := requestDigest(req.FingerprintVersion, req.Caller, req.Procedure, current)
+		identity := sha256.Sum256(append(digestForIdentity[:], []byte(req.Key)...))
+		ctx = context.WithValue(ctx, requestIdentityKey{}, hex.EncodeToString(identity[:]))
 		result, err := write(ctx, tx)
 		if tx.err != nil {
 			return tx.err

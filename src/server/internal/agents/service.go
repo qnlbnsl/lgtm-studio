@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -46,6 +47,7 @@ type Limits struct {
 
 // Service owns lead, thread, and harness choice records.
 type Service struct {
+	modelPolicy *modelpolicy.Service
 	// Calls of the contract that no part answers yet answer unimplemented, until their items of sprints 6 and 7 land.
 	lgtmv1connect.UnimplementedAgentServiceHandler
 	store         *store.Store
@@ -201,3 +203,11 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 		projects: projects, follower: follower, watchShutdown: shutdown, limits: configured,
 	}
 }
+
+func (s *Service) SetModelPolicy(p *modelpolicy.Service) {
+	s.modelPolicy = p
+	if p != nil {
+		p.SetAppliedNote(s.appliedModelNote)
+	}
+}
+func (s *Service) ModelPolicyEnabled() bool { return s.modelPolicy != nil }

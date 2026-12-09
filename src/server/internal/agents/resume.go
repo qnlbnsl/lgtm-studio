@@ -131,6 +131,7 @@ func (s *Service) resumeAgent(ctx context.Context, tx *store.Tx, agentID, messag
 
 // resumeRequest says how a final agent resumes.
 type resumeRequest struct {
+	modelRetry *webv1.ModelResolution
 	// message is the owner's message. It is empty for the carry-on message of LGTM Studio.
 	message string
 	// automatic is a resume that LGTM Studio begins by itself after a restart of the machine or
@@ -160,6 +161,15 @@ type carriedMessage struct {
 // resumeLocked starts a final agent again in a write that holds the machine's lock. Every refusal
 // comes before the first write, so a refused automatic resume leaves the write unchanged.
 func (s *Service) resumeLocked(ctx context.Context, tx *store.Tx, machineID, agentID string, req resumeRequest) (int64, error) {
+	var turn int64
+	err := tx.Savepoint(ctx, func(child *store.Tx) error {
+		var err error
+		turn, err = s.resumeGoverned(ctx, child, machineID, agentID, req)
+		return err
+	})
+	return turn, err
+}
+func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, agentID string, req resumeRequest) (int64, error) {
 	message := req.message
 	var lead resumeLead
 	var machine machines.Machine
@@ -197,6 +207,38 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 			return 0, errModeSession
 		}
 		mode = *req.handoffMode
+	}
+	var resolution *webv1.ModelResolution
+	if s.modelPolicy != nil {
+		var err error
+		previous, err := s.modelPolicy.Selection(ctx, tx, agentID, "")
+		if err != nil {
+			return 0, err
+		}
+		resolution = req.modelRetry
+		if resolution == nil {
+			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode)
+		}
+		if err != nil {
+			return 0, err
+		}
+		c := resolution.Selection
+		if req.modelRetry != nil {
+			mode = modeACP
+			if resolution.Placement.RunMode == "interactive" {
+				mode = modeInteractive
+			}
+		}
+		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(previous.GetRequested().GetPlacement(), resolution.Placement))
+		if changedAuthority || c.Harness != lead.harness || c.ModelId != valueOrBlank(lead.modelID) || c.EffortId != valueOrBlank(lead.effortID) {
+			if handoff {
+				return 0, errModeSession
+			}
+			lead.sessionID = nil
+		}
+		lead.harness = c.Harness
+		lead.modelID = proto.String(c.ModelId)
+		lead.effortID = proto.String(c.EffortId)
 	}
 	if mode == modeInteractive && harnesssettings.Support(lead.harness, machine.Harnesses) != webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE {
 		return 0, harnesssettings.ErrInteractiveUnavailable
@@ -256,10 +298,16 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
 	// the preferred sign-in, which the agent's record then names (rule 45). Stage 2, part 6.
-	signIn, err := s.chooseResumeSignIn(ctx, tx, machineID, agentID, lead.harness)
-	if err != nil {
-		return 0, err
+	var signIn *SignInChoice
+	if resolution != nil {
+		signIn = resolvedSignIn(resolution)
+	} else {
+		signIn, err = s.chooseResumeSignIn(ctx, tx, machineID, agentID, lead.harness)
+		if err != nil {
+			return 0, err
+		}
 	}
+
 	start.SignInId = startSignInID(signIn)
 	if (handoff || mode == modeInteractive && lead.sessionID != nil) && start.GetSignInId() != savedSignIn {
 		return 0, errResumeSignedOut
@@ -270,7 +318,7 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	// Descriptions also run inside isolation. A failed probe takes precedence over a missing
 	// signed-in description, so the client can report the isolation failure to the thread.
-	if !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
+	if lead.harness == "claude" && signIn == nil || !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
 		return 0, errResumeSignedOut
 	}
 	if start.ModelId == nil || start.EffortId == nil {
@@ -301,6 +349,11 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	// session's first input holds the goal, the steps when there are any, and the message.
 	var opening string
 	var openingSteps *webv1.PhaseSteps
+	if resolution != nil {
+		if err := s.retireGovernedWaiting(ctx, tx, agentID); err != nil {
+			return 0, err
+		}
+	}
 	start.Goal = message
 	switch {
 	case !handoff && lead.resumeOpensNewSession():
@@ -336,7 +389,9 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		// message while they fit, and then each as a message of its own.
 		start.ResumeSessionId = lead.sessionID
 		message = restartMessage
-		carried, resent, err = readCarriedMessages(ctx, tx, agentID)
+		if resolution == nil {
+			carried, resent, err = readCarriedMessages(ctx, tx, agentID)
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -385,6 +440,12 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	binding, binds := s.commands.(accountStartBinding)
 	if binds {
 		if err := binding.PrepareAgentStart(ctx, tx, machineID, start); err != nil {
+			return 0, err
+		}
+	}
+	if resolution != nil {
+		start.LaunchPolicy, err = s.modelPolicy.LaunchPolicy(resolution)
+		if err != nil {
 			return 0, err
 		}
 	}
@@ -444,6 +505,17 @@ UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL,
 WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.ResumeSessionId == nil, withoutTurn, start.ModelId, start.EffortId, mode, writerRevision, terminalID, handoff).Scan(&turn, &revision)
 	if err != nil {
 		return 0, err
+	}
+	if resolution != nil {
+		if _, err = tx.Exec(ctx, "UPDATE agents SET harness=$2 WHERE id=$1", agentID, resolution.Selection.Harness); err != nil {
+			return 0, err
+		}
+		if err = s.modelPolicy.BindAssignment(ctx, tx, agentID, startID, resolution); err != nil {
+			return 0, err
+		}
+		if err = s.syncModelSelection(ctx, tx, agentID, startID); err != nil {
+			return 0, err
+		}
 	}
 	// The messages that wait for the account's reset stay held, and they move with their files
 	// to the new start, whose release at the reset sends them. Issue 134, review round 1.
@@ -736,4 +808,11 @@ func resumeWriteError(err error) error {
 	default:
 		return agentActionWriteError(err)
 	}
+}
+
+func valueOrBlank(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

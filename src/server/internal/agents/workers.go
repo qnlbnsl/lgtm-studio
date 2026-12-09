@@ -18,10 +18,12 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
 
 const (
@@ -89,6 +91,11 @@ const maxStartPointBytes = 255
 
 // WorkerStart is a lead's request for a worker, which StartWorker stores.
 type WorkerStart struct {
+	TaskID, PairedAssignmentID, ReviewedSubjectID, UserModelGrantID string
+	ReadOnlyBoundary                                                bool
+	WorkArea                                                        webv1.ModelWorkArea
+	ComplexityReason                                                string
+	RequiredCapabilities                                            []webv1.ModelCapability
 	// LeadID is the calling agent. StartWorker checks that it is a working lead of the machine.
 	LeadID string
 	// Role is builder, test writer or reviewer.
@@ -134,6 +141,7 @@ type ReviewChoice struct {
 
 // StartedWorker names the worker that StartWorker stored and the start it queued.
 type StartedWorker struct {
+	Resolution                   *webv1.ModelResolution
 	ID, Name, StartID, ProjectID string
 	// Branch is the branch of the worker's worktree, whether the lead named it or the server
 	// chose it. It is absent for a worker in its lead's checkout.
@@ -154,6 +162,16 @@ type StartedWorker struct {
 // A request that breaks a rule returns a *WorkerRefusal before anything is written.
 // link.ErrAgentStartsNotReady means that the machine's start gate is closed for a moment.
 func (s *Service) StartWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (StartedWorker, error) {
+	var out StartedWorker
+	err := tx.Savepoint(ctx, func(child *store.Tx) error {
+		var err error
+		out, err = s.startWorker(ctx, child, machineID, request)
+		return err
+	})
+	return out, err
+}
+
+func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID string, request WorkerStart) (StartedWorker, error) {
 	roleText, label, ok := workerRole(request.Role)
 	if !ok {
 		return StartedWorker{}, errWorkerRole
@@ -319,33 +337,127 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if teamLead {
 		choiceRole = "lead"
 	}
-	registry, err := selection.ForProject(ctx, tx, lead.projectID)
+	workerID, err := store.NewID()
 	if err != nil {
 		return StartedWorker{}, err
 	}
+	var resolution *webv1.ModelResolution
 	var launch workerLaunch
 	var accountID string
 	var sameVendor bool
-	if serverChoosesReviewer {
-		launch, accountID, sameVendor, err = s.chooseReviewLaunch(ctx, tx, machineID, registry, request, choiceRole, lead.harness)
-	} else {
-		if request.Harness == "" {
-			request.Harness = lead.harness
-			if !selection.ValidFallbacks(request.Harness, request.FallbackHarnesses, leadHarness,
-				request.ModelID != nil || request.EffortID != nil) {
-				return StartedWorker{}, errWorkerFallbacks
+	if s.modelPolicy != nil {
+		if err = modelpolicy.CheckClient(ctx, tx, machineID, false); err != nil {
+			return StartedWorker{}, errWorkerChoice
+		}
+		req, e := modelpolicy.WorkRequest(request.Role, request.WorkArea, request.Complexity, request.RequiredCapabilities)
+		if e != nil && request.TaskID == "" {
+			return StartedWorker{}, errWorkerComplexity
+		}
+		r := modelpolicy.ResolveRequest{Request: req, TaskID: request.TaskID, AssignmentID: workerID, LaunchID: workerID, PairedAssignmentID: request.PairedAssignmentID, ReviewedSubjectID: request.ReviewedSubjectID, ComplexityReason: request.ComplexityReason, ClassificationRevision: 1}
+		if request.TaskID != "" {
+			saved, e := s.modelPolicy.TaskRequest(ctx, tx, request.TaskID)
+			if e != nil {
+				return StartedWorker{}, errWorkerChoice
+			}
+			if saved.Request.ProjectID != lead.projectID {
+				return StartedWorker{}, errWorkerChoice
+			}
+			if req.Key.Kind != saved.Request.Key.Kind || request.ComplexityReason != "" && request.ComplexityReason != saved.ComplexityReason || request.ReviewedSubjectID != "" && request.ReviewedSubjectID != saved.ReviewedSubjectID || request.ReadOnlyBoundary && !saved.Request.ReadOnly {
+				return StartedWorker{}, errWorkerComplexity
+			}
+			if len(request.RequiredCapabilities) > 0 {
+				if len(req.Required) != len(saved.Request.Required) {
+					return StartedWorker{}, errWorkerComplexity
+				}
+				for _, c := range req.Required {
+					if !slices.Contains(saved.Request.Required, c) {
+						return StartedWorker{}, errWorkerComplexity
+					}
+				}
+			}
+			if request.WorkArea != 0 && request.WorkArea != savedKeyArea(saved.Request.Key.Area) || request.Complexity != 0 && request.Complexity.String() != "WORKER_COMPLEXITY_"+strings.ToUpper(string(saved.Request.Key.Complexity)) {
+				return StartedWorker{}, errWorkerComplexity
+			}
+			saved.AssignmentID = workerID
+			saved.LaunchID = workerID
+			r = saved
+		} else if !teamLead && (strings.TrimSpace(request.ComplexityReason) == "" || len(request.ComplexityReason) > 1024 || !utf8.ValidString(request.ComplexityReason) || strings.ContainsRune(request.ComplexityReason, 0)) {
+			return StartedWorker{}, errWorkerComplexity
+		}
+		if request.TaskID == "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+			r.Request.ProjectID = lead.projectID
+			r.Request.ReviewedSubjectID = request.ReviewedSubjectID
+			if err = s.modelPolicy.ReviewContext(ctx, tx, &r.Request, ""); err != nil {
+				return StartedWorker{}, err
 			}
 		}
-		launch, accountID, err = s.chooseWorkerLaunch(ctx, tx, machineID, registry, request, choiceRole)
-		if err == nil && request.Review != nil {
-			sameVendor, err = s.checkNamedReviewer(ctx, tx, machineID, registry, request, choiceRole, launch.Candidate)
+		if request.TaskID == "" && request.ReadOnlyBoundary {
+			if request.Role != webv1.AgentRole_AGENT_ROLE_BUILDER || !slices.Contains(request.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING) || slices.Contains(request.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE) {
+				return StartedWorker{}, errWorkerChoice
+			}
+			r.Request.ReadOnly = true
 		}
-	}
-	if err != nil {
-		return StartedWorker{}, err
+		if r.Request.ReadOnly && permission != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			return StartedWorker{}, errWorkerLevelTooHigh
+		}
+		r.Request.ProjectID = lead.projectID
+		r.Request.TargetMachine = machineID
+		r.Request.RunMode = "acp"
+		if request.Harness != "" || request.ModelID != nil || request.EffortID != nil || len(request.FallbackHarnesses) > 0 {
+			if request.UserModelGrantID == "" {
+				return StartedWorker{}, errWorkerChoice
+			}
+		}
+		if request.UserModelGrantID != "" {
+			resolution, err = s.modelPolicy.ResolveGranted(ctx, tx, r, request.UserModelGrantID)
+		} else {
+			resolution, err = s.modelPolicy.ResolveInTx(ctx, tx, r)
+		}
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if resolution.GetSelection() == nil {
+			return StartedWorker{}, s.modelPolicy.RefusedStart(ctx, tx, resolution, errWorkerChoice)
+		}
+		c := resolution.Selection
+		p := resolution.Placement
+		if request.Harness != "" && request.Harness != c.Harness || request.ModelID != nil && *request.ModelID != c.ModelId || request.EffortID != nil && *request.EffortID != c.EffortId || len(request.FallbackHarnesses) != 0 {
+			return StartedWorker{}, errWorkerChoice
+		}
+		launch.Candidate = selection.Candidate{Harness: c.Harness, Model: c.ModelId, Effort: c.EffortId}
+		if !strings.HasPrefix(p.SignInId, "local:") {
+			launch.SignInID = p.SignInId
+			launch.SignInRevision = int64(p.CredentialRevision)
+		}
+	} else {
+		registry, err := selection.ForProject(ctx, tx, lead.projectID)
+		if err != nil {
+			return StartedWorker{}, err
+		}
+		if serverChoosesReviewer {
+			launch, accountID, sameVendor, err = s.chooseReviewLaunch(ctx, tx, machineID, registry, request, choiceRole, lead.harness)
+		} else {
+			if request.Harness == "" {
+				request.Harness = lead.harness
+				if !selection.ValidFallbacks(request.Harness, request.FallbackHarnesses, leadHarness,
+					request.ModelID != nil || request.EffortID != nil) {
+					return StartedWorker{}, errWorkerFallbacks
+				}
+			}
+			launch, accountID, err = s.chooseWorkerLaunch(ctx, tx, machineID, registry, request, choiceRole)
+			if err == nil && request.Review != nil {
+				sameVendor, err = s.checkNamedReviewer(ctx, tx, machineID, registry, request, choiceRole, launch.Candidate)
+			}
+		}
+		if err != nil {
+			return StartedWorker{}, err
+		}
 	}
 	// A worker starts only at a level that its harness offers. The start is refused rather than
 	// moved to another level, so it never runs with more permission than was asked (issue 272).
+	if !selection.IsolationAllows(launch.Harness, permission == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation()) {
+		return StartedWorker{}, errWorkerLevelNotOffered
+	}
 	if offered, err := selection.OfferedLevels(ctx, tx, machineID, launch.Harness); err != nil {
 		return StartedWorker{}, err
 	} else if !offered.Offers(permission) {
@@ -383,12 +495,8 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		lead.projectID, roleText).Scan(&sameRole); err != nil {
 		return StartedWorker{}, err
 	}
-	workerID, err := store.NewID()
-	if err != nil {
-		return StartedWorker{}, err
-	}
 	worker := StartedWorker{
-		ID: workerID, Name: label + " " + strconv.Itoa(sameRole+1), ProjectID: lead.projectID, Branch: request.Branch,
+		Resolution: resolution, ID: workerID, Name: label + " " + strconv.Itoa(sameRole+1), ProjectID: lead.projectID, Branch: request.Branch,
 		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness, SameVendor: sameVendor,
 	}
 	if !request.InLeadCheckout {
@@ -457,6 +565,12 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		signInID, signInRevision = proto.String(launch.SignInID), &launch.SignInRevision
 		start.SignInId = signInID
 	}
+	if resolution != nil {
+		start.LaunchPolicy, err = s.modelPolicy.LaunchPolicy(resolution)
+		if err != nil {
+			return StartedWorker{}, err
+		}
+	}
 	binding, binds := s.commands.(accountStartBinding)
 
 	const firstTurn, firstRevision int64 = 1, 1
@@ -476,6 +590,14 @@ INSERT INTO agents (
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	worker.StartID, err = s.commands.EnqueueCommand(ctx, tx, machineID, command, workerStartTTL)
 	if err != nil {
+		return StartedWorker{}, err
+	}
+	if resolution != nil {
+		if err = s.modelPolicy.BindAssignment(ctx, tx, workerID, worker.StartID, resolution); err != nil {
+			return StartedWorker{}, err
+		}
+	}
+	if err := s.syncModelSelection(ctx, tx, workerID, worker.StartID); err != nil {
 		return StartedWorker{}, err
 	}
 	if err := s.BindLeadStart(ctx, tx, workerID, worker.StartID); err != nil {
@@ -609,6 +731,9 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 		// The harness's starts receive a sign-in of the server, and the usage of each sign-in's
 		// account filters it. Stage 2, part 6.
 		return s.launchWithSignIn(ctx, tx, machineID, harness, description, choices, now)
+	}
+	if harness == "claude" {
+		return workerLaunch{}, "", selection.Unavailable, nil
 	}
 	resolved, offered := choices(description, "")
 	launch, outcome := selection.Choose(resolved, now, offered, limits)
@@ -1246,4 +1371,8 @@ func (f resumedFolder) reserve(ctx context.Context, tx *store.Tx, agentID, start
 	default:
 		return projects.ReserveLeadFolderBeside(ctx, tx, f.id, agentID, startID, f.beside)
 	}
+}
+
+func savedKeyArea(a md.Area) webv1.ModelWorkArea {
+	return webv1.ModelWorkArea(webv1.ModelWorkArea_value["MODEL_WORK_AREA_"+strings.ToUpper(strings.ReplaceAll(string(a), "-", "_"))])
 }

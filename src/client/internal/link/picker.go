@@ -20,3 +20,17 @@ func folderRefusalForServer(event *linkv1.Event, supportsMissing bool) {
 		listed.Refusal = fallback
 	}
 }
+
+// modelRefusalForServer keeps precise refusals in storage and negotiates each decoded replay.
+func modelRefusalForServer(event *linkv1.Event, supportsModelRefusals bool) {
+	if supportsModelRefusals {
+		return
+	}
+	if failed := event.GetAgentStartFailed(); failed != nil {
+		switch failed.Reason {
+		case linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED,
+			linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED:
+			failed.Reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER
+		}
+	}
+}

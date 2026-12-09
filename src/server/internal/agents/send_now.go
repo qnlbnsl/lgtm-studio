@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -47,21 +48,40 @@ UPDATE agent_waiting_messages SET usage_held = true WHERE agent_id = $1 AND star
 		}
 	}
 	var item int64
-	var text, machineID string
+	var text, machineID, origin string
 	var references []string
 	var repeat bool
 	err := tx.QueryRow(ctx, `
-SELECT w.item, t.text, a.machine_id, t.message_references, w.sends > 0
+SELECT w.item, t.text, a.machine_id, t.message_references, w.sends > 0, t.origin
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 JOIN agents a ON a.id = w.agent_id
 WHERE w.agent_id = $1 AND w.start_id = $2 AND w.item <> $3 AND NOT w.dispatched AND a.handoff_mode IS NULL
-ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references, &repeat)
+ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references, &repeat, &origin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
+	}
+
+	if s.modelPolicy != nil && origin != "owner" {
+		binding, err := s.modelPolicy.MessageBinding(ctx, tx, agentID, uint64(item))
+		if err == nil {
+			_, err = s.modelPolicy.ValidateContinuation(ctx, tx, binding)
+		}
+		if errors.Is(err, modelpolicy.ErrAssignment) {
+			if err = s.refuseQueuedWake(ctx, tx, agentID, item); err != nil {
+				return false, err
+			}
+			if _, _, err = settleWaitingMessage(ctx, tx, agentID, startID, item, "not_delivered", false); err != nil {
+				return false, err
+			}
+			return s.releaseWaiting(ctx, tx, agentID, startID, ended, usageDecided)
+		}
+		if err != nil {
+			return false, err
+		}
 	}
 
 	var files []*linkv1.MessageAttachment

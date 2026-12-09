@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"strings"
@@ -40,14 +41,45 @@ func TestInteractiveServerAdvertisesOnlyTheProvenKeeper(t *testing.T) {
 	}
 	machineID := joined.Msg.GetMachineId()
 	approve(t, clients, machineID, "Interactive fixture")
-	settings := lgtmv1connect.NewHarnessSettingsServiceClient(copyProjectHTTPClient(server.HTTPClient), server.URL)
+	httpClient := copyProjectHTTPClient(server.HTTPClient)
+	settings := lgtmv1connect.NewHarnessSettingsServiceClient(httpClient, server.URL)
+	models := lgtmv1connect.NewSettingsServiceClient(httpClient, server.URL)
+	scope := &webv1.ModelDefaultsScope{Target: &webv1.ModelDefaultsScope_ServiceId{ServiceId: "service"}}
+	readModels := func() *webv1.ResolvedModelDefaults {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		watch, err := models.WatchModelDefaults(ctx, connect.NewRequest(&webv1.WatchModelDefaultsRequest{Scope: scope}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer watch.Close()
+		if !watch.Receive() {
+			t.Fatalf("The Models settings snapshot was not received: %v", watch.Err())
+		}
+		views := watch.Msg().GetAll().GetViews()
+		if len(views) != 1 {
+			t.Fatalf("The Models settings snapshot has %d views, want one.", len(views))
+		}
+		return views[0]
+	}
+	before := readModels()
+	// Before inventory arrives, Models records empty default ladders without inventing a model.
+	savedModels, err := models.SetModelDefaults(t.Context(), keyed(&webv1.SetModelDefaultsRequest{
+		Scope: scope, BaseRevision: before.GetLocal().GetRevision(), PreviewSources: before.GetSources(), InitialFill: true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if savedModels.Msg.GetView().GetLocal().GetRevision() != before.GetLocal().GetRevision()+1 {
+		t.Fatal("The Models settings did not record the initial defaults.")
+	}
 
 	save := func(harness string) (*webv1.HarnessDefault, error) {
 		t.Helper()
 		res, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{
 			Settings: &webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{{
 				Harness: harness, RunMode: webv1.RunMode_RUN_MODE_INTERACTIVE,
-				ModelId: proto.String("fixture-model"), EffortId: proto.String("high"),
 			}}},
 		}))
 		if err != nil {
@@ -78,10 +110,13 @@ func TestInteractiveServerAdvertisesOnlyTheProvenKeeper(t *testing.T) {
 	}
 	row, err = save("claude")
 	if err != nil || row.GetInteractiveSupport() != webv1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE ||
-		row.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE || row.GetModelId() != "fixture-model" || row.GetEffortId() != "high" {
+		row.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE {
 		t.Fatalf("The admitted inventory did not enable Claude's saved default: %v, %v", row, err)
 	}
 	if _, err := save("codex"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("The server accepted a machine's claim for unproven Codex: %v", err)
+	}
+	if !proto.Equal(readModels().GetLocal(), savedModels.Msg.GetView().GetLocal()) {
+		t.Fatal("The run-mode and inventory updates changed the saved Models defaults.")
 	}
 }

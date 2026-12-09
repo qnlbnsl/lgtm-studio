@@ -52,6 +52,41 @@ type Tx struct {
 	err      error
 }
 
+// Savepoint keeps a refused operation's SQL and feed references out of the enclosing write.
+// A caller may then store the refusal receipt in the enclosing transaction.
+func (tx *Tx) Savepoint(ctx context.Context, write func(*Tx) error) error {
+	nested, err := tx.tx.Begin(ctx)
+	if err != nil {
+		return sanitizeError(ctx, err)
+	}
+	defer nested.Rollback(ctx)
+	child := &Tx{tx: nested}
+	err = write(child)
+	if child.err != nil {
+		err = child.err
+	}
+	if err != nil {
+		if evidence := retainedRefusal(err); evidence != nil {
+			if rollbackErr := nested.Rollback(ctx); rollbackErr != nil {
+				return sanitizeError(ctx, rollbackErr)
+			}
+			if retainErr := evidence.RetainRefusal(ctx, tx); retainErr != nil {
+				return retainErr
+			}
+		}
+		return err
+	}
+	if len(tx.changes)+len(child.changes) > MaxWriteChanges {
+		return ErrTooManyChanges
+	}
+	if err := nested.Commit(ctx); err != nil {
+		return sanitizeError(ctx, err)
+	}
+	tx.changes = append(tx.changes, child.changes...)
+	tx.removals = append(tx.removals, child.removals...)
+	return nil
+}
+
 func (tx *Tx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	tag, err := tx.tx.Exec(ctx, sql, args...)
 	return tag, sanitizeError(ctx, err)
@@ -138,24 +173,45 @@ func (s *Store) Write(ctx context.Context, write func(context.Context, *Tx) erro
 // writeFeed runs write and flushes its recorded changes before commit.
 // WriteOnce inserts its receipt inside write, so the receipt precedes the feed rows.
 func (s *Store) writeFeed(ctx context.Context, write func(context.Context, *Tx) error) error {
-	return s.withWrite(ctx, func(ctx context.Context, ptx pgx.Tx) error {
-		tx := &Tx{tx: ptx}
-		err := write(ctx, tx)
+	finish := func(ctx context.Context, tx *Tx) error {
 		if tx.err != nil {
 			return tx.err
 		}
-		if err != nil {
-			return err
-		}
-		hooks, _ := ptx.Conn().Config().Tracer.(feedTestHooks)
-		if err := flushFeed(ctx, ptx, tx.changes, tx.removals, hooks); err != nil {
+		hooks, _ := tx.tx.Conn().Config().Tracer.(feedTestHooks)
+		if err := flushFeed(ctx, tx.tx, tx.changes, tx.removals, hooks); err != nil {
 			return err
 		}
 		if hooks != nil {
-			return hooks.beforeCommit(ctx, ptx)
+			return hooks.beforeCommit(ctx, tx.tx)
 		}
 		return nil
+	}
+	var refusal error
+	err := s.withWrite(ctx, func(ctx context.Context, ptx pgx.Tx) error {
+		tx := &Tx{tx: ptx}
+		if err := write(ctx, tx); err != nil {
+			if retainedRefusal(err) != nil {
+				refusal = err
+			}
+			return err
+		}
+		return finish(ctx, tx)
 	})
+	if evidence := retainedRefusal(refusal); evidence != nil {
+		// The failed operation has fully rolled back. Retain only its bounded audit
+		// evidence in a separate transaction, without changing ordinary write semantics.
+		if retainErr := s.withWrite(context.WithoutCancel(ctx), func(ctx context.Context, ptx pgx.Tx) error {
+			tx := &Tx{tx: ptx}
+			if err := evidence.RetainRefusal(ctx, tx); err != nil {
+				return err
+			}
+			return finish(ctx, tx)
+		}); retainErr != nil {
+			return retainErr
+		}
+		return refusal
+	}
+	return err
 }
 
 // flushFeed allocates feed positions under a transaction-level advisory lock.

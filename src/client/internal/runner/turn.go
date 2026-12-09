@@ -402,6 +402,7 @@ func (r *Runner) publishTerminal(l *lead, t *runnerTurn, outcome linkv1.TurnOutc
 	}}
 	r.mu.Lock()
 	event.GetTurnEnded().Usage = t.usage
+	event.GetTurnEnded().ObservedSelection = l.session.modelObservation()
 	t.report = event
 	session := l.session
 	r.mu.Unlock()

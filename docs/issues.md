@@ -2246,6 +2246,23 @@ The browser tests for a machine Claude login, enabled Studio sign-ins, the serve
 `TestRepositoryAgentSignInNotificationPointsToStudio` fails without the notification fix.
 Where: `src/frontend/src/server/harness-signin.ts`, `src/frontend/src/harnesses.tsx`, `src/frontend/src/screens/agents-step.tsx`, `src/frontend/src/project-lead.tsx`, and `src/server/internal/notify/notifier.go`.
 
+### The server also requires the Studio sign-in
+
+Found on 2026-12-08. State: Fixed.
+
+A machine-only Claude Code login enabled Resume and allowed server launch paths to queue a start without Studio credentials.
+The client gives such a start a private home without those credentials.
+Claude Code must have a usable Studio sign-in before a new start or a resume is queued.
+The readiness predicate now requires that association.
+The lead, worker, and resume paths refuse a missing Studio account.
+The model-policy inventory also excludes machine-only Claude accounts.
+Codex and Antigravity keep their existing login behavior.
+The machine-only launch and resume regression tests fail without these guards.
+The positive fixtures now supply Studio accounts explicitly.
+
+Where: `src/server/internal/agents/collection_watch.go`, `lead.go`, `workers.go`, `resume.go`, and `src/server/internal/modelpolicy/inventory.go`.
+
+
 ## 2119. Login from the Terminal is disabled
 
 Found on 2026-12-08 in the Add account dialog for Claude Code. State: fixed on 2026-12-08.
@@ -2335,6 +2352,61 @@ The editor permits unchanged invalid imports while enforcing shape limits on new
 They preserve a 34-rung import, show its rejection, repair one work key, and clear the remaining imports with Reset.
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
+
+## 2122. Agent launches and generated Git messages do not enforce the resolved model policy
+
+Found on 2026-12-08 during Models stage 3. State: fixed on 2026-12-08 on branch `wt/models-build-3`.
+The shared contract describes a resolved launch policy.
+The runner ignored that policy before opening a process.
+Text generation returned only text, so its caller could not verify the observed model or account.
+What must hold: a governed launch validates its explicit selection, approved capabilities, tier, effort, and exact account binding before sending a prompt.
+A generated message must carry a matching observation before it can be used.
+The runner now validates the policy and reports its observation separately.
+The server resolves starts and Git messages, saves assignment authority, validates executable continuations at enqueue and dispatch, and blocks discrepant completion credit.
+Structured user grants are checked at issuance, consumption, and replay.
+Unused task grants are bound to their saved classification revision.
+Board replies retain the original author's assignment binding.
+`TestModelPolicyRejectsBeforeLaunch` and `TestModelPolicyObservationsAreSeparate` fail without the runner validation.
+`TestGovernedWorkerContinuationAndDriftStop` covers real worker starts, continuation delivery, requested-value preservation, and discrepancy stop requests.
+`TestGeneratedCommitMessageRequiresVerifiedPolicyObservation` refuses unverifiable generated text through the Git service.
+`TestGovernedPostValidatesEachRecipientAndKeepsOriginalReplyAuthority` exercises per-recipient wakes and a reply after the original author changes assignments.
+The website task responses preserve classifications and blocked assignment resolutions.
+Discrepancy-driven task changes publish through the board feed.
+Governed Claude Code native launches verify their observed model and effort before sending the goal.
+Ad hoc test writers reserve a distinct model against a verified saved builder assignment.
+`TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder` exercises actual worker starts and blocks both seats after builder drift.
+`TestGovernedPublicStartUsesConfiguredNativeMode` checks the authenticated public request and executable native command.
+The application installs launch policy before starting its agent sweep.
+Definitive quota and account refusals automatically resolve immutable attempts under the same launch.
+The link admits both bounded failure report types before dispatching them to the agent service.
+Uncertain attempts remain durable across restarts and cannot advance without reconciliation.
+Generated text uses durable client receipts and a nonexecuting outcome query.
+A missing original call is fenced before a late transport replay can execute it.
+A refused public start retains only its failure resolution and attention after the operation rolls back.
+`TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce` fails without automatic agent retries.
+`TestGeneratedCommitMessageRetriesOnlyDefinitiveRefusals` fails without generation retry and reconciliation.
+`TestRefusedPublicProjectStartKeepsFailureHistoryWithoutPartialWork` fails without durable refusal evidence.
+`TestFinishTaskAndObservedDriftSerializeWithoutCompletionCredit` races completion and drift in both orders and checks a queued dependent.
+The queue regression retires stale recipient wakes with their refusal evidence.
+The client receipt regressions prove replay after restart, cleanup gating, and late-call fencing.
+Where: `src/client/internal/runner/model_policy.go`; `src/client/internal/runner/generate.go`; `src/server/internal/modelpolicy/`.
+
+## 2123. Repository and board tool fixtures omit the model classification contract
+
+Found on 2026-12-08. State: Fixed.
+
+The board task summary gained classification fields in the shared contract.
+The expected tool result omitted their emitted defaults.
+The project-start request also gained a work area and a user model grant identifier.
+Its handwritten tool schema omitted both arguments.
+The tool schema must describe every supported request field.
+Deprecated model-selection fields are omitted from the advertised schema.
+The result fixture must include the classification that reaches the agent.
+The schema now exposes both project-start arguments with bounded values.
+The request test also checks that both arguments reach the server request.
+`TestBoardToolResults` and `TestRepositoryToolSchemas` fail without these updates.
+
+Where: `src/client/internal/runner/tools.go`, `tools_board_test.go`, and `tools_repository_test.go`.
 
 ## 2136. The development desktop cannot ship its normal output to a coordinator
 
@@ -2476,6 +2548,67 @@ Studio follows a `CLAUDE.md` link only when it resolves to a regular file inside
 The checks must also cover a linked `CLAUDE.md`, a link that leaves the working folder, and a checkout without symbolic links.
 Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
+
+## 2134. Claude adapter aliases cannot satisfy canonical model defaults
+
+Found on 2026-12-08 during the Models stage 3 review. State: fixed on 2026-12-08.
+The pinned Claude adapter advertises `opus`, `sonnet`, and `haiku`.
+The shipped policy requires the corresponding canonical 5.5 identifiers.
+A signed-in Claude-only machine therefore cannot start a project without saved defaults.
+What must hold: the approved identity bridge connects each alias to its canonical model only for the verified adapter release.
+Exact approved identifiers remain usable.
+An unknown alias mapping is refused with a clear explanation.
+The registry now records the mappings for adapter 0.113.0.
+The registry package documentation records their pinned sources and the Codex and Antigravity checks.
+The inventory normalizes verified availability without widening model permissions.
+The launch contract carries versioned aliases.
+The client selects the advertised alias and reports its raw identity with the adapter version.
+The server checks the same mapping when it validates the observation.
+Native launches retain the canonical identifier.
+The behavior is the same in every deployment mode.
+`TestReviewClaudeAdvertisedAliasesLaunch` fails without the fix.
+It covers the public project start in both run modes, an exact identifier, and the explained refusal of an unknown adapter version.
+`TestGovernedClaudeAliasConfiguration` checks the executable adapter requests and their observations.
+`TestVersionedAdapterIdentity` and `TestVersionedAliasObservation` cover version and harness boundaries.
+The full contract suite also found stale link freeze hashes and a stage 2 descriptor snapshot.
+The stage 3 changes caused these failures on this branch.
+The revision 4 record and the affected descriptor snapshots now include the additive Models fields.
+The new agent refusal values require the server's `Welcome.model_attempt_refusals` capability.
+Every stream adapts a retained refusal to `OTHER` for an older server without changing its durable report.
+Legacy text generation also receives `OTHER` instead of the new model refusal values.
+Governed generation and outcome reconciliation require the client's version 2 text capability.
+`TestModelAttemptRefusalsNegotiateOnReplay` and `TestLegacyGenerationUsesCompatibleRefusals` fail without these compatibility fixes.
+`TestInteractiveServerAdvertisesOnlyTheProvenKeeper` also used the retired harness model-preference writer.
+It now saves defaults through Models settings and changes only run modes through Harness settings.
+It checks that the saved defaults survive the inventory update while retaining the Claude and Codex capability assertions.
+Where: `src/server/internal/teams/selection/registry.json`; `src/server/modeldefaults/identity.go`; `src/server/modeldefaults/README.md`; `src/server/internal/modelpolicy/inventory.go`; `src/server/internal/modelpolicy/runtime.go`; `src/client/internal/runner/acp.go`; `src/client/internal/link/picker.go`; `src/client/internal/link/replay.go`; `src/client/internal/serve/dispatch.go`; `src/contracts/proto/lgtm/v1/model_defaults.proto`; `src/contracts/README.md`; `src/contracts/testdata/link-frozen.json`.
+
+## 2135. Model enforcement rejects owner messages and review-only grants
+
+Found on 2026-12-08 during the Models stage 3 review. State: fixed on 2026-12-08.
+An upgrade enables model enforcement for existing agents without assignment bindings.
+Dispatch then settles their queued owner messages as not delivered.
+What must hold: an owner message requires no model binding at enqueue or dispatch.
+The stored message origin now exempts owner messages from enqueue, queued release, and transport checks.
+The transport exemption matches the recipient, start, and user item.
+Agent-origin messages retain their continuation checks.
+`TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement` fails without the queued-release exemption.
+`TestOwnerMessagesDoNotValidateModelBinding` checks the production transport guard for both Prompt and Steer, with and without a model selection.
+`TestReviewHealthyOwnerMessageDispatch` fails without the transport exemption for a healthy governed worker.
+That test also checks that lead and worker messages without bindings remain refused for both commands.
+A model discrepancy still stops the process through its existing report path.
+
+The grant endpoint also accepts a same-vendor review exception without an exact selection.
+The resolver previously rejected that grant when it was consumed.
+What must hold: a scoped review exception can authorize the normal default ladder.
+The resolver now accepts a grant reference without an exact selection only when its review exception matches the same grant and reviewed subject.
+Consumption derives the choice and exception exclusively from the saved grant.
+The resulting resolution records the review exception separately from an exact-model grant.
+The original launch can replay its consumed grant.
+Another launch cannot reuse it.
+`TestReviewSameVendorOnlyGrant` fails without the fix.
+Both corrections behave the same in every deployment mode.
+Where: `src/server/internal/agents/send_now.go`; `src/server/internal/agents/steer.go`; `src/server/internal/agents/model_dispatch.go`; `src/server/internal/agents/model_integration_test.go`; `src/server/internal/modelpolicy/grants.go`; `src/server/internal/modelpolicy/resolve.go`; `src/server/modeldefaults/resolve.go`.
 
 ## Waits for the owner
 

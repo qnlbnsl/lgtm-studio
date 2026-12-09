@@ -371,6 +371,9 @@ func TestHandshakeOpensStream(t *testing.T) {
 	if !waiting.GetMissingFolderRefusal() {
 		t.Error("The server must advertise support for missing-folder refusals, including to older clients.")
 	}
+	if !waiting.GetModelAttemptRefusals() {
+		t.Error("The server must advertise support for model-attempt refusals, including to older clients.")
+	}
 	end := storetest.Scalar[time.Time](t, f.obs, "SELECT clock_timestamp()")
 	if waiting.GetLinkRevision() != LinkRevision || waiting.GetLastEventNumber() != 0 ||
 		!proto.Equal(waiting.GetState(), &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1}) ||

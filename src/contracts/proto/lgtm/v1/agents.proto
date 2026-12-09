@@ -34,6 +34,9 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // ListThreadItems and GetToolOutput only read, and take no request key.
 // From sprint 7 every call works for a worker as it does for a lead.
 service AgentService {
+  // Saves one user-authorized creation intent before a grant for a new project.
+  // Requires Lgtm-Request-Key and repository model-policy write authority.
+  rpc CreateModelProjectIntent(CreateModelProjectIntentRequest) returns (CreateModelProjectIntentResponse);
   // GrantModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
   rpc GrantModelOverride(GrantModelOverrideRequest) returns (GrantModelOverrideResponse);
   // RevokeModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
@@ -608,6 +611,10 @@ message ThreadNote {
   ThreadNoteKind kind = 1;
   // The screened subject of the note, such as a refused request or an adapter error.
   optional string subject = 2;
+  // The immutable selection applied by a scoped user override.
+  ModelResolution model_resolution = 3;
+  // The authenticated authority consumed with this note and the launch command.
+  ModelOverrideGrant model_grant = 4;
 }
 
 // ThreadItemKind distinguishes the text, tool and note content.

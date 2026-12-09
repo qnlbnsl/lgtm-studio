@@ -242,6 +242,9 @@ func harnessChoiceResult(harness string, report *linkv1.HarnessDescribed) *webv1
 			}
 			translated.Models = append(translated.Models, &webv1.HarnessModel{
 				Id: model.GetId(), Label: model.GetLabel(), Efforts: translateHarnessOptions(model.GetEfforts()),
+				CanonicalModel: model.CanonicalModel, ModelProvider: model.ModelProvider,
+				NormalizedEffort: model.NormalizedEffort, FixedEffortSemantics: model.FixedEffortSemantics,
+				LaunchTiers: append([]webv1.ModelLaunchTier(nil), model.LaunchTiers...),
 			})
 		}
 		if harness == "antigravity" && len(description.GetModels()) > 0 && len(translated.Models) == 0 {

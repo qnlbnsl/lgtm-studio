@@ -780,6 +780,8 @@ message AgentStartFailed {
   // The guard's fixed diagnostic when it refused the launch for an account check.
   // This is only used with reason OTHER and is at most 1,024 bytes.
   string adapter_refusal = 8;
+  // The last observed selection, retaining the first discrepancy when present.
+  lgtm.v1.ModelObservedSelection observed_selection = 9;
 }
 
 // ThreadOutput is a text append, tool update or fixed note for a matching known turn.
@@ -969,6 +971,8 @@ message TurnEnded {
   string error_message = 7;
   // The terminal turn's identifier when the server did not send its prompt. Turn is zero.
   optional string terminal_turn_id = 8;
+  // The last observed selection, retaining the first discrepancy when present.
+  lgtm.v1.ModelObservedSelection observed_selection = 9;
 }
 
 // TurnOutcome gives the observed end of a turn.
@@ -1012,6 +1016,8 @@ message AgentEnded {
   // True when the runner removed the worktree of this start's agent before this report. False when
   // the start had no worktree of its own, or when the worktree was kept.
   bool worktree_removed = 6;
+  // The last observed selection, retaining the first discrepancy when present.
+  lgtm.v1.ModelObservedSelection observed_selection = 7;
 }
 
 // AgentReportReason contains client observations. The server keeps its own state reasons.
@@ -1070,6 +1076,13 @@ enum AgentReportReason {
   AGENT_REPORT_REASON_MEMORY_LIMIT = 19;
   // The adapter reported an unexpected tool server, plugin, or skill.
   AGENT_REPORT_REASON_START_REPORT_REFUSED = 20;
+  // A structured provider quota refusal before startup completed. AgentStartFailed also
+  // proves the attempt's processes were cleaned up. It permits a newly resolved attempt.
+  // Send this value only when Welcome.model_attempt_refusals is true.
+  AGENT_REPORT_REASON_QUOTA_EXHAUSTED = 21;
+  // A structured provider account block with the same cleanup requirement.
+  // Send this value only when Welcome.model_attempt_refusals is true.
+  AGENT_REPORT_REASON_ACCOUNT_BLOCKED = 22;
 }
 
 // PermissionLevel is the server's resolved permission choice for the harness.

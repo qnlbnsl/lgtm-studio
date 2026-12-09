@@ -99,22 +99,29 @@ type Model struct {
 	Aliases   []string `json:"verified_aliases,omitempty"`
 }
 
+// AdapterAlias is a verified launch option for exactly one adapter release.
+type AdapterAlias struct {
+	AdapterVersion string `json:"adapter_version"`
+	ModelID        string `json:"model_id"`
+}
+
 type HarnessModel struct {
-	Harness                        string       `json:"harness"`
-	ModelID                        string       `json:"model_id"`
-	Canonical                      string       `json:"canonical_model"`
-	Efforts                        []string     `json:"efforts"`
-	Tiers                          []string     `json:"launch_tiers"`
-	Tags                           []Capability `json:"capability_tags"`
-	TagSource                      string       `json:"tag_source"`
-	PolicyRevision                 string       `json:"policy_revision"`
-	ProfileID                      string       `json:"profile_id,omitempty"`
-	ProfileRevision                uint64       `json:"profile_revision,omitempty"`
-	EncodedEffort                  string       `json:"encoded_effort,omitempty"`
-	FixedSemantics                 string       `json:"fixed_effort_semantics,omitempty"`
-	RequiresInteractive            bool         `json:"requires_interactive,omitempty"`
-	SupplementaryOnly              bool         `json:"supplementary_only,omitempty"`
-	NeedsIndependentVendorReviewer bool         `json:"needs_independent_vendor_reviewer,omitempty"`
+	AdapterAliases                 []AdapterAlias `json:"adapter_aliases,omitempty"`
+	Harness                        string         `json:"harness"`
+	ModelID                        string         `json:"model_id"`
+	Canonical                      string         `json:"canonical_model"`
+	Efforts                        []string       `json:"efforts"`
+	Tiers                          []string       `json:"launch_tiers"`
+	Tags                           []Capability   `json:"capability_tags"`
+	TagSource                      string         `json:"tag_source"`
+	PolicyRevision                 string         `json:"policy_revision"`
+	ProfileID                      string         `json:"profile_id,omitempty"`
+	ProfileRevision                uint64         `json:"profile_revision,omitempty"`
+	EncodedEffort                  string         `json:"encoded_effort,omitempty"`
+	FixedSemantics                 string         `json:"fixed_effort_semantics,omitempty"`
+	RequiresInteractive            bool           `json:"requires_interactive,omitempty"`
+	SupplementaryOnly              bool           `json:"supplementary_only,omitempty"`
+	NeedsIndependentVendorReviewer bool           `json:"needs_independent_vendor_reviewer,omitempty"`
 }
 
 type Rung struct {

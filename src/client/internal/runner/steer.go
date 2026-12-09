@@ -92,6 +92,9 @@ func (r *acpSteerReply) read(d *acpDecoder, key string) error {
 // steer asks the adapter to put the message's blocks into the running turn. With the option
 // idleBehavior set to promptRequired, an adapter whose turn has ended leaves them unwritten and says so.
 func (s *acpSession) steer(ctx context.Context, blocks []map[string]string) acpSteerOutcome {
+	if s.checkModelPolicy() != nil {
+		return steerRefused
+	}
 	if !s.capabilities.Steering {
 		return steerRefused
 	}

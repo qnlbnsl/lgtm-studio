@@ -25,7 +25,7 @@ func fixture(t *testing.T) (*Service, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(Options{Store: db, ServiceID: "service", Authorize: func(context.Context, Querier, *v1.ModelDefaultsScope, bool) (string, error) { return "owner", nil }, Inventory: func(context.Context, Querier) (Inventory, error) {
+	s := New(Options{ProcessBinding: func(context.Context, Querier, string, string, *v1.ModelResolution) error { return nil }, Store: db, ServiceID: "service", Authorize: func(context.Context, Querier, *v1.ModelDefaultsScope, bool) (string, error) { return "owner", nil }, Inventory: func(context.Context, Querier) (Inventory, error) {
 		return Inventory{Revision: "snapshot", Placements: []md.Placement{{MachineID: "machine", SignInID: "local", CredentialRevision: 1, Harness: "codex", RunMode: "acp", InventoryRevision: "snapshot", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}}}, nil
 	}})
 	return s, db

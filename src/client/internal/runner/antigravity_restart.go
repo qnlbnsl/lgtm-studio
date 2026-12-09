@@ -44,6 +44,9 @@ func (r *Runner) setAntigravityLevel(ctx context.Context, l *lead, s *acpSession
 // restartAntigravity reopens the same conversation only after the old group is
 // gone. The guard reads the managed settings once for each process.
 func (r *Runner) restartAntigravity(ctx context.Context, l *lead, previous *acpSession, level linkv1.PermissionLevel, refresh func() error) error {
+	if err := previous.checkModelPolicy(); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	if l.endReason != 0 || l.session != previous || l.agyRequest == nil || r.closing {
 		r.mu.Unlock()
@@ -97,6 +100,9 @@ func (r *Runner) restartAntigravity(ctx context.Context, l *lead, previous *acpS
 	r.mu.Unlock()
 	session, _, err := r.openStart(ctx, l, request)
 	if err != nil {
+		return err
+	}
+	if err := session.setModelPolicy(request); err != nil {
 		return err
 	}
 	session.requests.continueAfter(requestNumber)

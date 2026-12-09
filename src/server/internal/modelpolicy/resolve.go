@@ -15,21 +15,21 @@ import (
 )
 
 // ResolveRequest is supplied by trusted server assignment code, never decoded from agent input.
-// Task and project relationships are reloaded before policy selection. Pair context remains the
-// assignment caller's responsibility until the next stage integrates its reservation transaction.
+// Task and project relationships are reloaded before policy selection. Saved task classifications
+// and pair reservations are derived by TaskRequest and the assignment integration.
 type ResolveRequest struct {
+	RetryOf                                                     string
 	Request                                                     md.Request
 	LaunchID, AttemptID                                         string
 	TaskID, AssignmentID, PairedAssignmentID, ReviewedSubjectID string
 	ClassificationRevision                                      uint64
+	PairedTaskID                                                string
+	ComplexityReason                                            string
 }
 
 // ResolveInTx persists one immutable selection or refusal and its fallback attention history.
 // The caller can queue its command in this same transaction. This method never queues work.
 func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveRequest) (*v1.ModelResolution, error) {
-	if r.Request.UseConfiguredRunModes {
-		return nil, invalid
-	}
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -65,6 +65,13 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
+	var unreconciled bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_resolutions r JOIN model_policy_attempts a ON a.resolution_id=r.id WHERE r.launch_id=$1 AND a.state IN ('prepared','uncertain','started'))`, r.LaunchID).Scan(&unreconciled); err != nil {
+		return nil, err
+	}
+	if unreconciled {
+		return nil, ErrAssignment
+	}
 	if err = s.lockInventory(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -83,7 +90,18 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	if err != nil {
 		return nil, err
 	}
-	result, err := s.list.Resolve(req)
+	if err = s.applyAttemptRefusals(ctx, tx, r.LaunchID, &req); err != nil {
+		return nil, err
+	}
+	var result md.Result
+	var pairID string
+	if r.TaskID != "" && r.PairedTaskID != "" && (req.Key.Kind == md.Builder || req.Key.Kind == md.TestWriter) {
+		result, pairID, err = s.resolveTaskPair(ctx, tx, r, req)
+	} else if r.TaskID == "" && req.Key.Kind == md.TestWriter && r.PairedAssignmentID != "" {
+		result, pairID, err = s.resolveAdHocPair(ctx, tx, r, req)
+	} else {
+		result, err = s.list.Resolve(req)
+	}
 	if err != nil {
 		return nil, invalid
 	}
@@ -92,10 +110,19 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	if err != nil {
 		return nil, err
 	}
+	if req.ExactChoice != nil {
+		out.UserModelGrantId = req.GrantID
+	}
+	if req.ReviewException != nil {
+		out.ReviewExceptionGrantId = req.ReviewException.GrantID
+	}
 	out.AttemptId = r.AttemptID
 	out.TaskId = r.TaskID
 	out.AssignmentId = r.AssignmentID
 	out.PairedAssignmentId = r.PairedAssignmentID
+	if pairID != "" {
+		out.PairedAssignmentId = pairID
+	}
 	out.ClassificationRevision = r.ClassificationRevision
 	out.ReviewedSubjectId = req.ReviewedSubjectID
 	out.RequiredCapabilities = capabilitiesPB(req)
@@ -110,6 +137,13 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 		return nil, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO model_policy_resolutions(id,launch_id,attempt_id,request,resolution) VALUES($1,$2,$3,$4,$5)`, out.Id, r.LaunchID, r.AttemptID, fingerprint, data); err != nil {
+		return nil, err
+	}
+	state := "prepared"
+	if out.Selection == nil {
+		state = "exhausted"
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO model_policy_attempts(resolution_id,state) VALUES($1,$2)`, out.Id, state); err != nil {
 		return nil, err
 	}
 	contextData, err := json.Marshal(r)
@@ -148,6 +182,18 @@ func (s *Service) request(ctx context.Context, q Querier, req md.Request) (md.Re
 		req.Scopes = append(req.Scopes, scope(v))
 	}
 	req.Inventory = inv.Placements
+	if s.options.RequireClientPolicy {
+		req.Inventory = slices.Clone(req.Inventory)
+		supported := map[string]bool{}
+		checked := map[string]bool{}
+		for i, p := range req.Inventory {
+			if !checked[p.MachineID] {
+				supported[p.MachineID] = CheckClient(ctx, q, p.MachineID, req.Key.Kind == md.GitMessages) == nil
+				checked[p.MachineID] = true
+			}
+			req.Inventory[i].EligibleMachine = req.Inventory[i].EligibleMachine && supported[p.MachineID]
+		}
+	}
 	req.InventoryRevision = inv.Revision
 	return req, sources(scopes, inv, s.list.ListVersion), nil
 }

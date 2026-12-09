@@ -139,6 +139,8 @@ message MachineCall {
     ReadOwnSettings read_own_settings = 42;
     // Fetch, fast-forward, or reconcile an earlier remote operation.
     GitRemote git_remote = 43;
+    // Read or fence an earlier governed generation without executing its prompt.
+    GenerationOutcome generation_outcome = 44;
   }
 }
 
@@ -258,6 +260,16 @@ enum CallErrorKind {
   CALL_ERROR_KIND_EXISTS = 12;
   // The folder changed since the page showed it.
   CALL_ERROR_KIND_FOLDER_CHANGED = 13;
+  // Governed GenerateText received a structured quota refusal and cleaned up its processes.
+  // A legacy request without launch_policy receives OTHER instead.
+  CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED = 14;
+  // Governed GenerateText received a structured account block and cleaned up its processes.
+  // A legacy request without launch_policy receives OTHER instead.
+  CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED = 15;
+  // Cleanup or the recorded generation outcome remains uncertain. Do not start another attempt.
+  // Only governed generation, negotiated through Hello.generate_text_model_policy_version 2,
+  // sends this value. A legacy request without launch_policy receives OTHER instead.
+  CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN = 16;
 }
 
 // CallBytes is a piece of a call's bytes.
@@ -825,7 +837,7 @@ message GenerateText {
   string prompt = 4;
   // The sign-in of stage 2, part 6. Absent for the preferred sign-in.
   optional string sign_in_id = 5;
-  // A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
+  // Governed generation requires negotiated enforcement version 2, including durable outcome reconciliation. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
   lgtm.v1.ModelLaunchPolicy launch_policy = 6;
 }
 
@@ -1194,4 +1206,12 @@ enum FolderTargetKind {
   // checks that the folder resolves to its configured workspace.
   FOLDER_TARGET_KIND_WORKSPACE = 4;
 }
-
+// GenerationOutcome reconciles one original immutable call on its original machine.
+// A missing receipt is durably fenced before the client reports that it did not execute.
+// The server sends it only to a client advertising Hello.generate_text_model_policy_version 2.
+message GenerationOutcome {
+  // The identifier of the original governed GenerateText call on this machine.
+  string original_call_id = 1;
+  // The exact original request, including its saved launch policy.
+  GenerateText original_request = 2;
+}

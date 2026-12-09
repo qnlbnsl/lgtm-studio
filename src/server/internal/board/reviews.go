@@ -171,7 +171,7 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 	}
 	spec := &linkv1.TaskSpec{
 		Title: "Review " + subject.label(), Brief: brief, Kind: linkv1.TaskKind_TASK_KIND_REVIEW, DoneWhen: reviewDoneWhen,
-		Complexity: subject.Complexity,
+		Complexity: subject.Complexity, WorkArea: subject.WorkArea, ComplexityReason: "Review of the saved subject classification.",
 	}
 	id, _, err := insertTask(ctx, tx, subject.ProjectID, subject.SprintID, spec, nil, false)
 	if err != nil {

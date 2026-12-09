@@ -592,6 +592,7 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	checkout, roots := l.checkout, l.roots
 	r.mu.Unlock()
 	handoff := keeperHandoff{
+		MachineID: r.opts.MachineID,
 		ParentPID: os.Getpid(), JournalPath: path, Dir: dir, Request: encoded, StartID: l.id,
 		Launch: launch, Env: r.opts.Env, RunID: l.run, Workspace: r.opts.Workspace,
 		Checkout: checkout.Path, Branch: checkout.Branch, Unborn: checkout.Unborn, Roots: roots,

@@ -307,7 +307,8 @@ func (r *clientRun) startRunner() error {
 		root = prepareRepositoryRoot(configured)
 	}
 	runtime := runner.Runtime{
-		RunID: r.announcement.id, Emit: r.emitKept, SpaceAvailable: r.store.spaceAvailable,
+		MachineID: r.opts.Server.MachineID,
+		RunID:     r.announcement.id, Emit: r.emitKept, SpaceAvailable: r.store.spaceAvailable,
 		Workspace: root, KeeperTaken: r.store,
 	}
 	if r.opts.Calls != nil {
@@ -1064,6 +1065,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 	}
 	sendEvent := func(event *linkv1.Event) {
 		folderRefusalForServer(event, s.welcome.GetMissingFolderRefusal())
+		modelRefusalForServer(event, s.welcome.GetModelAttemptRefusals())
 		timingMu.Lock()
 		send <- &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: event}}
 		handedThrough = event.GetNumber()

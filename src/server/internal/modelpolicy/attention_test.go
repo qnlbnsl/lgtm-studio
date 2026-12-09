@@ -70,12 +70,18 @@ func TestAttentionCoalescingAttemptsConfirmationAndRemoval(t *testing.T) {
 	if got := summary(t, s, id); got.LaunchCount != 101 || got.State != "open" {
 		t.Fatalf("Wrong coalescing: %+v", got)
 	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		return s.RefuseAttempt(ctx, tx, first.Id, "quota_exhausted")
+	}); err != nil {
+		t.Fatal(err)
+	}
 	retry := resolve(t, s, "one", "second")
+	confirmed := resolve(t, s, "parallel-0", "attempt")
 	if retry.Id == first.Id || summary(t, s, id).LaunchCount != 101 {
 		t.Fatal("Attempt retry lost history or counted another launch")
 	}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		return s.ConfirmAttempt(ctx, tx, first.Id, first.AttemptId)
+		return s.ConfirmAttempt(ctx, tx, confirmed.Id, confirmed.AttemptId)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +101,7 @@ func TestAttentionCoalescingAttemptsConfirmationAndRemoval(t *testing.T) {
 			t.Fatalf("Lost older history: %d", len(older))
 		}
 		for _, h := range append(history, older...) {
-			if h.Fallback.Replacement.LaunchConfirmed != (h.ResolutionID == first.Id) {
+			if h.Fallback.GetReplacement().GetLaunchConfirmed() != (h.ResolutionID == confirmed.Id) {
 				t.Fatal("Confirmation changed another attempt")
 			}
 		}

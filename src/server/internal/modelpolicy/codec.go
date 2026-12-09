@@ -119,12 +119,18 @@ func placementPB(p md.Placement) *v1.ModelPlacement {
 	return &v1.ModelPlacement{MachineId: p.MachineID, SignInId: p.SignInID, CredentialRevision: p.CredentialRevision, RunMode: p.RunMode, InventoryRevision: p.InventoryRevision}
 }
 func rejectionCode(s string) v1.ModelRejectionCode {
+	if s == "unknown_alias_mapping" {
+		return v1.ModelRejectionCode_MODEL_REJECTION_CODE_UNKNOWN_IDENTITY
+	}
 	return v1.ModelRejectionCode(v1.ModelRejectionCode_value["MODEL_REJECTION_CODE_"+strings.ToUpper(s)])
 }
 func rejectionsPB(rs []md.Rejection) []*v1.ModelRungRejection {
 	var out []*v1.ModelRungRejection
 	for _, r := range rs {
 		p := &v1.ModelRungRejection{RungId: r.RungID, Rank: uint32(r.Rank), MachineId: r.MachineID, SignInId: r.SignInID, Code: rejectionCode(r.Code)}
+		if r.Code == "unknown_alias_mapping" {
+			p.Detail = "An advertised model alias has no verified identity mapping for this adapter version. Refresh the supported adapter description or use an exact approved model identifier."
+		}
 		for _, c := range r.AdditionalCodes {
 			p.AdditionalCodes = append(p.AdditionalCodes, rejectionCode(c))
 		}

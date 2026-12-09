@@ -110,6 +110,7 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-07, the guided first run amended revision 4 in place again with the same base. `folders.proto` gained the commands `ScanFolder`, `ListChildren` and `MakeSigningKey`, their reports `FolderScanned`, `ChildrenListed` and `SigningKeyMade`, the messages `ScannedRepository` and `ChildFolder`, and the enum `SigningKeyRefusal`. `Command` and `Event` carry them in new arms. `CloneRepository` gained `parent_folder`, and `CloneRefusal` gained two values for a parent folder that is missing or cannot be written to.
 - On 2026-12-07, the same amendment gave `GetPushTokenRequest` the field `clone_operation_id`, so that a clone of a repository on GitHub asks `GetPushToken` for its token. The comment of `GetPushToken` says that the token may come from the person's device sign-in to the shared LGTM Studio GitHub App, and that no command carries a token. The comment in `signins.proto` names `GetPushTokenResponse` among the messages that hold a secret. `GitIdentity` gained `sign`, and the comments of `GitIdentity` and `StartAgent.git_identity` say that the client sets the author and signing through the environment of the agent's processes.
 - On 2026-12-07, a fix to the guided first run amended revision 4 in place again with the same base. `FolderScanned` gained `worktrees_left_out`, the number of linked Git worktrees that a scan found and did not report, and the comment of `ScanFolder` says how the client tells a linked worktree. The public `ScannedFolder` gained the same field, so that the website can say how many worktrees it left out.
+- On 2026-12-08, Models stage 3 amended revision 4 in place with the same base. The amendment adds assignment boundaries, continuation bindings, observed selections, and generation outcome reconciliation. Existing field numbers and types remain unchanged. The new agent quota and account refusal values require `Welcome.model_attempt_refusals`. Every stream sends `OTHER` to an older server, including during replay, while the durable report retains its precise reason. Legacy text generation sends `OTHER` for the new model error values. Governed text generation and `GenerationOutcome` require the client's version 2 text capability, checked again at dispatch. A client without the agent policy capability cannot receive a governed start. These rules apply in every deployment mode.
 - Every message, field and call has a comment that says what it is for.
 
 On 2026-12-08, issue 2112 amended revision 4 in place with the same base.
@@ -137,7 +138,8 @@ Legacy direct choices are deprecated for governed requests.
 Their removal must reserve both their numbers and names.
 
 A new policy does not activate enforcement by its presence in generated bindings.
-The server must negotiate version 1 separately for agent starts and text generation.
+The server must negotiate version 1 for agent starts and version 2 for text generation.
+Text version 2 includes durable outcome reconciliation and structured model errors.
 A client advertising only one capability cannot receive the other governed transport.
 A governed selection requires an explicit model, effort, standard tier and exact credential binding.
 A legacy text-only reply cannot satisfy a governed generation request.

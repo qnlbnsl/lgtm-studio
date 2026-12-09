@@ -16,6 +16,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -58,28 +59,35 @@ const maxClaimCandidates = 64
 
 // taskRow is a task as the Board's rules read it.
 type taskRow struct {
-	ID           string
-	ProjectID    string
-	SprintID     string
-	SprintNumber int
-	SprintName   string
-	Number       int
-	Title        string
-	Brief        string
-	Kind         linkv1.TaskKind
-	Files        []string
-	DependsOn    []string
-	DoneWhen     string
-	Complexity   linkv1.WorkerComplexity
-	PlanSection  *string
-	State        string
-	Holder       *string
-	HolderName   string
-	HolderEnded  bool
-	Outcome      *int32
-	Summary      string
-	Commit       *string
-	HandoffNote  string
+	ReadOnlyBoundary       bool
+	WholeFlowReview        bool
+	WorkArea               webv1.ModelWorkArea
+	ComplexityReason       string
+	RequiredCapabilities   []int32
+	ClassificationRevision uint64
+	PairedBuildID          *string
+	ID                     string
+	ProjectID              string
+	SprintID               string
+	SprintNumber           int
+	SprintName             string
+	Number                 int
+	Title                  string
+	Brief                  string
+	Kind                   linkv1.TaskKind
+	Files                  []string
+	DependsOn              []string
+	DoneWhen               string
+	Complexity             linkv1.WorkerComplexity
+	PlanSection            *string
+	State                  string
+	Holder                 *string
+	HolderName             string
+	HolderEnded            bool
+	Outcome                *int32
+	Summary                string
+	Commit                 *string
+	HandoffNote            string
 	// TestsTaskID is the tests task of a build task, and SubjectID the task that a review task
 	// that the server added reviews.
 	TestsTaskID *string
@@ -92,7 +100,7 @@ const taskRowSelect = `
 SELECT t.id, t.project_id, t.sprint_id, s.number, s.name, t.number, t.title, t.brief, t.kind, t.files,
     t.depends_on, t.done_when, t.complexity, t.plan_section, t.state, t.holder_agent_id,
     coalesce(a.name, ''), coalesce(a.state IN ('stopped', 'failed'), false),
-    t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id
+    t.outcome, t.summary, t.commit, t.handoff_note, t.tests_task_id, t.subject_task_id, t.work_area,t.complexity_reason,t.required_capabilities,t.classification_revision,t.paired_build_task_id,t.read_only_boundary,t.whole_flow_review
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id LEFT JOIN agents a ON a.id = t.holder_agent_id`
 
 func scanTaskRow(row pgx.Row) (taskRow, error) {
@@ -100,7 +108,7 @@ func scanTaskRow(row pgx.Row) (taskRow, error) {
 	var kind, complexity int32
 	err := row.Scan(&t.ID, &t.ProjectID, &t.SprintID, &t.SprintNumber, &t.SprintName, &t.Number, &t.Title, &t.Brief,
 		&kind, &t.Files, &t.DependsOn, &t.DoneWhen, &complexity, &t.PlanSection, &t.State, &t.Holder, &t.HolderName,
-		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID)
+		&t.HolderEnded, &t.Outcome, &t.Summary, &t.Commit, &t.HandoffNote, &t.TestsTaskID, &t.SubjectID, &t.WorkArea, &t.ComplexityReason, &t.RequiredCapabilities, &t.ClassificationRevision, &t.PairedBuildID, &t.ReadOnlyBoundary, &t.WholeFlowReview)
 	t.Kind, t.Complexity = linkv1.TaskKind(kind), linkv1.WorkerComplexity(complexity)
 	return t, err
 }
@@ -118,7 +126,16 @@ func readTask(ctx context.Context, q querier, projectID, taskID string) (taskRow
 }
 
 func (t taskRow) summary() *linkv1.TaskSummary {
+	caps := make([]webv1.ModelCapability, 0, len(t.RequiredCapabilities))
+	for _, c := range t.RequiredCapabilities {
+		caps = append(caps, webv1.ModelCapability(c))
+	}
+	paired := derefTaskID(t.TestsTaskID)
+	if paired == "" {
+		paired = derefTaskID(t.PairedBuildID)
+	}
 	return &linkv1.TaskSummary{
+		ReadOnlyBoundary: t.ReadOnlyBoundary, WholeFlowReview: t.WholeFlowReview, WorkArea: t.WorkArea, ComplexityReason: t.ComplexityReason, RequiredCapabilities: caps, ClassificationRevision: t.ClassificationRevision, PairedAssignmentId: paired, ReviewedSubjectId: derefTaskID(t.SubjectID),
 		TaskId: t.ID, Label: t.label(), Title: t.Title, Kind: t.Kind, State: stateValues[t.State],
 		HolderAgentId: t.Holder, HolderName: t.HolderName, HolderEnded: t.HolderEnded, Complexity: t.Complexity,
 	}
@@ -201,6 +218,28 @@ func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.Ta
 		return checked, invalid("A task's complexity must be low, medium or high.")
 	case spec.PlanSection != nil && !validText(spec.GetPlanSection(), maxPlanSectionBytes):
 		return checked, invalid("A task's section of the plan must be at most 256 bytes.")
+	}
+	if subject := spec.ReviewedSubjectId; subject != "" {
+		if spec.Kind != linkv1.TaskKind_TASK_KIND_REVIEW {
+			return checked, invalid("Only a review task names a reviewed subject.")
+		}
+		if _, found, err := readTask(ctx, q, projectID, subject); err != nil {
+			return checked, err
+		} else if !found {
+			return checked, errTaskUnknown
+		}
+	}
+	if paired := spec.PairedAssignmentId; paired != "" {
+		if spec.Kind != linkv1.TaskKind_TASK_KIND_TESTS {
+			return checked, invalid("Only a tests task names its paired build task.")
+		}
+		build, found, err := readTask(ctx, q, projectID, paired)
+		if err != nil {
+			return checked, err
+		}
+		if !found || build.Kind != linkv1.TaskKind_TASK_KIND_BUILD {
+			return checked, invalid("The paired build task must belong to this project.")
+		}
 	}
 	if err := checkFiles(spec.GetFiles()); err != nil {
 		return checked, err
@@ -314,11 +353,11 @@ func insertTask(ctx context.Context, tx *store.Tx, projectID, sprintID string, s
 	}
 	_, err = tx.Exec(ctx, `
 INSERT INTO tasks (id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when,
-    complexity, plan_section, state, added_by_owner)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'queued', $13)`,
+    complexity, plan_section, state, added_by_owner,work_area,complexity_reason,required_capabilities,paired_build_task_id,read_only_boundary,whole_flow_review,subject_task_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'queued', $13,$14,$15,$16,$17,$18,$19,$20)`,
 		id, projectID, sprintID, number, spec.GetTitle(), spec.GetBrief(), int32(spec.GetKind()), nonNil(spec.GetFiles()),
 		nonNil(dependsOn), spec.GetDoneWhen(), int32(spec.GetComplexity()), emptyNil(spec.PlanSection),
-		byOwner)
+		byOwner, spec.GetWorkArea(), spec.GetComplexityReason(), capabilityNumbers(spec.RequiredCapabilities), emptyTaskID(spec.GetPairedAssignmentId()), spec.ReadOnlyBoundary, spec.WholeFlowReview, emptyTaskID(spec.ReviewedSubjectId))
 	return id, number, err
 }
 
@@ -326,6 +365,11 @@ var errSprintDone = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, 
 
 // AddTasks is the lead's tool add_tasks: up to 16 tasks of at most 61,440 bytes together.
 func (b *Board) AddTasks(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.AddTasksRequest) (*linkv1.AddTasksResult, error) {
+	if b.modelPolicy != nil {
+		if err := modelpolicy.Lock(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	lead, p, err := b.callerLead(ctx, tx, callerID)
 	if err != nil {
 		return nil, err
@@ -350,6 +394,11 @@ func (b *Board) AddTasks(ctx context.Context, tx *store.Tx, callerID string, req
 	}
 	checked := make([]taskSpec, len(specs))
 	for i, spec := range specs {
+		if b.modelPolicy != nil {
+			if err := validateTaskClassification(spec); err != nil {
+				return nil, err
+			}
+		}
 		if checked[i], err = checkSpec(ctx, tx, p.ID, spec, i+1); err != nil {
 			return nil, err
 		}
@@ -390,6 +439,11 @@ func (b *Board) AddTasks(ctx context.Context, tx *store.Tx, callerID string, req
 // task that is done or dropped does not change, and a task is dropped only while it is queued or
 // blocked.
 func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.UpdateTaskRequest) (*linkv1.UpdateTaskResult, error) {
+	if b.modelPolicy != nil {
+		if err := modelpolicy.Lock(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	lead, p, err := b.callerLead(ctx, tx, callerID)
 	if err != nil {
 		return nil, err
@@ -423,6 +477,28 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	spec := &linkv1.TaskSpec{
 		Title: task.Title, Brief: task.Brief, Kind: task.Kind, Files: task.Files, DoneWhen: task.DoneWhen,
 		Complexity: task.Complexity, PlanSection: task.PlanSection, TestsTaskId: task.TestsTaskID,
+		ReadOnlyBoundary: task.ReadOnlyBoundary, WholeFlowReview: task.WholeFlowReview, WorkArea: task.WorkArea, ComplexityReason: task.ComplexityReason, RequiredCapabilities: task.summary().RequiredCapabilities, PairedAssignmentId: derefTaskID(task.PairedBuildID), ReviewedSubjectId: derefTaskID(task.SubjectID),
+	}
+	if req.ReadOnlyBoundary != nil {
+		spec.ReadOnlyBoundary = *req.ReadOnlyBoundary
+	}
+	if req.WholeFlowReview != nil {
+		spec.WholeFlowReview = *req.WholeFlowReview
+	}
+	if req.WorkArea != 0 {
+		spec.WorkArea = req.WorkArea
+	}
+	if req.ComplexityReason != "" {
+		spec.ComplexityReason = req.ComplexityReason
+	}
+	if len(req.RequiredCapabilities) > 0 {
+		spec.RequiredCapabilities = req.RequiredCapabilities
+	}
+	if req.PairedAssignmentId != "" {
+		spec.PairedAssignmentId = req.PairedAssignmentId
+	}
+	if req.ReviewedSubjectId != "" && req.ReviewedSubjectId != derefTaskID(task.SubjectID) {
+		return nil, invalid("A reviewed subject is set by the review workflow.")
 	}
 	if req.Title != nil {
 		spec.Title = req.GetTitle()
@@ -468,13 +544,27 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 		}
 		checked.dependsOn = dependsOn
 	}
+	changedClass := spec.ReadOnlyBoundary != task.ReadOnlyBoundary || spec.WholeFlowReview != task.WholeFlowReview || spec.WorkArea != task.WorkArea || spec.Complexity != task.Complexity || spec.ComplexityReason != task.ComplexityReason || !slices.Equal(capabilityNumbers(spec.RequiredCapabilities), task.RequiredCapabilities) || !slices.Equal(spec.Files, task.Files) || spec.PairedAssignmentId != derefTaskID(task.PairedBuildID) || derefTaskID(spec.TestsTaskId) != derefTaskID(task.TestsTaskID)
+	if req.ClassificationRevision != 0 && req.ClassificationRevision != task.ClassificationRevision {
+		return nil, invalid("The task classification changed. Read it again.")
+	}
+	if b.modelPolicy != nil {
+		if err := validateTaskClassification(spec); err != nil {
+			return nil, err
+		}
+	}
 	_, err = tx.Exec(ctx, `
 UPDATE tasks SET title = $2, brief = $3, done_when = $4, complexity = $5, plan_section = $6,
-    files = $7, depends_on = $8
+    files = $7, depends_on = $8,work_area=$9,complexity_reason=$10,required_capabilities=$11,paired_build_task_id=$12,read_only_boundary=$14,whole_flow_review=$15,classification_revision=classification_revision+CASE WHEN $13 THEN 1 ELSE 0 END
 WHERE id = $1`, task.ID, spec.GetTitle(), spec.GetBrief(), spec.GetDoneWhen(),
-		int32(spec.GetComplexity()), emptyNil(spec.PlanSection), nonNil(spec.GetFiles()), nonNil(checked.dependsOn))
+		int32(spec.GetComplexity()), emptyNil(spec.PlanSection), nonNil(spec.GetFiles()), nonNil(checked.dependsOn), spec.WorkArea, spec.ComplexityReason, capabilityNumbers(spec.RequiredCapabilities), emptyTaskID(spec.PairedAssignmentId), changedClass, spec.ReadOnlyBoundary, spec.WholeFlowReview)
 	if err != nil {
 		return nil, err
+	}
+	if changedClass && b.modelPolicy != nil {
+		if err := b.modelPolicy.InvalidateTask(ctx, tx, task.ID); err != nil {
+			return nil, err
+		}
 	}
 	if err := setTestsTask(ctx, tx, task.ID, spec.TestsTaskId); err != nil {
 		return nil, err
@@ -708,6 +798,11 @@ func hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind we
 // of its lead's sprints whose kind matches its role. A task whose holder ended is taken only when
 // it is named.
 func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.ClaimTaskRequest) (*linkv1.ClaimTaskResult, error) {
+	if b.modelPolicy != nil {
+		if err := modelpolicy.Lock(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	worker, err := ReadAgent(ctx, tx, callerID)
 	if err != nil {
 		return nil, err
@@ -771,6 +866,15 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 			if err != nil {
 				return nil, err
 			}
+			if b.modelPolicy != nil {
+				if _, err := b.modelPolicy.Assign(ctx, tx, worker.ID, candidate.ID); err != nil {
+					if errors.Is(err, modelpolicy.ErrAssignment) {
+						first = cmp.Or(first, err)
+						continue
+					}
+					return nil, err
+				}
+			}
 			task = candidate
 			break
 		}
@@ -779,6 +883,13 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 				return nil, first
 			}
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TASK_READY, "No ready task matches the worker's role.")
+		}
+	}
+	var resolution *webv1.ModelResolution
+	if b.modelPolicy != nil {
+		resolution, err = b.modelPolicy.Assign(ctx, tx, worker.ID, task.ID)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if err := hold(ctx, tx, task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED, nil); err != nil {
@@ -792,7 +903,7 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 	if err != nil {
 		return nil, err
 	}
-	return &linkv1.ClaimTaskResult{Task: result}, nil
+	return &linkv1.ClaimTaskResult{Task: result, ModelResolution: resolution}, nil
 }
 
 // assignment is a task that a lead may give to one of its workers.
@@ -886,9 +997,21 @@ func (b *Board) checkAssignWorker(ctx context.Context, tx *store.Tx, leadID stri
 // and returns the brief that the Teams part delivers to the worker as a message. It also gives a
 // task to a worker that start_worker has just made.
 func (b *Board) AssignTask(ctx context.Context, tx *store.Tx, leadID string, req *linkv1.AssignTaskRequest) (Assigned, error) {
+	if b.modelPolicy != nil {
+		if err := modelpolicy.Lock(ctx, tx); err != nil {
+			return Assigned{}, err
+		}
+	}
 	a, worker, err := b.checkAssignWorker(ctx, tx, leadID, req)
 	if err != nil {
 		return Assigned{}, err
+	}
+	var resolution *webv1.ModelResolution
+	if b.modelPolicy != nil {
+		resolution, err = b.modelPolicy.Assign(ctx, tx, worker.ID, a.task.ID)
+		if err != nil {
+			return Assigned{}, err
+		}
 	}
 	if err := hold(ctx, tx, a.task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED, &a.lead); err != nil {
 		return Assigned{}, err
@@ -897,13 +1020,14 @@ func (b *Board) AssignTask(ctx context.Context, tx *store.Tx, leadID string, req
 	if err != nil {
 		return Assigned{}, err
 	}
-	return Assigned{TaskID: a.task.ID, Label: a.task.label(), Brief: brief}, nil
+	return Assigned{TaskID: a.task.ID, Label: a.task.label(), Brief: brief, Resolution: resolution}, nil
 }
 
 // Assigned is a task given to a worker.
 type Assigned struct {
-	TaskID string
-	Label  string
+	Resolution *webv1.ModelResolution
+	TaskID     string
+	Label      string
 	// Brief is the composed brief that the worker receives as a message.
 	Brief string
 }
@@ -983,6 +1107,11 @@ func kindWord(kind linkv1.TaskKind) string {
 // blocked, and the holder keeps it. "Handoff" returns it to queued with the summary as the note
 // for the next holder, and the holder releases it.
 func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.FinishTaskRequest) (*linkv1.FinishTaskResult, error) {
+	if b.modelPolicy != nil {
+		if err := modelpolicy.Lock(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	worker, err := ReadAgent(ctx, tx, callerID)
 	if err != nil {
 		return nil, err
@@ -1034,6 +1163,11 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		state = stateQueued
 	default:
 		return nil, invalid("The outcome must be complete, blocked or handoff.")
+	}
+	if state == stateDone && b.modelPolicy != nil {
+		if err := b.modelPolicy.CompleteAssignment(ctx, tx, worker.ID, task.ID); err != nil {
+			return nil, err
+		}
 	}
 	var tested *taskTestEvidence
 	if state == stateDone && task.Kind == linkv1.TaskKind_TASK_KIND_BUILD {
@@ -1235,6 +1369,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 		Title: spec.GetTitle(), Brief: spec.GetBrief(), Kind: linkv1.TaskKind(spec.GetKind()), Files: spec.GetFiles(),
 		DependsOn: spec.GetDependsOn(), DoneWhen: spec.GetDoneWhen(),
 		Complexity: linkv1.WorkerComplexity(spec.GetComplexity()), PlanSection: spec.PlanSection, TestsTaskId: spec.TestsTaskId,
+		WorkArea: spec.WorkArea, ComplexityReason: spec.ComplexityReason, RequiredCapabilities: spec.RequiredCapabilities, PairedAssignmentId: spec.PairedAssignmentId, ReviewedSubjectId: spec.ReviewedSubjectId,
 	}
 	checked, err := checkSpec(ctx, tx, p.ID, linkSpec, 0)
 	var refusal *Refusal
@@ -1273,7 +1408,8 @@ SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.
     t.handoff_note, t.added_by_owner, t.tests_task_id, t.subject_task_id,
     array(SELECT r.id FROM tasks r WHERE r.subject_task_id = t.id ORDER BY r.created_at, r.number),
     t.verdict, t.grade, t.flags, t.same_vendor, coalesce(a.harness, ''), coalesce(a.model_id, ''), t.series_id, t.round,
-    p.code, r.letters
+    p.code, r.letters, t.work_area, t.complexity_reason, t.required_capabilities, t.classification_revision,
+    coalesce(t.tests_task_id,t.paired_build_task_id,''), coalesce(t.subject_task_id,'')
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id
 JOIN projects p ON p.id = t.project_id AND NOT p.deleted
 JOIN repositories r ON r.id = p.repository_id
@@ -1290,12 +1426,15 @@ func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*we
 		var number, sprintNumber, kind, complexity int32
 		var state, harness, model string
 		var outcome, verdict, grade, round *int32
-		var flags []int32
+		var flags, capabilities []int32
 		err := row.Scan(&t.Id, &t.ProjectId, &t.SprintId, &number, &sprintNumber, &t.Title, &t.Brief, &kind, &t.Files,
 			&t.DependsOnTaskIds, &t.DoneWhen, &complexity, &t.PlanSection, &state, &t.HolderAgentId,
 			&t.HolderEnded, &outcome, &t.Summary, &t.Commit, &t.FilesChanged, &t.HandoffNote, &t.AddedByOwner,
 			&t.TestsTaskId, &t.SubjectTaskId, &t.ReviewTaskIds, &verdict, &grade, &flags, &t.SameVendor, &harness, &model,
-			&t.SeriesId, &round, &t.ProjectCode, &t.RepositoryLetters)
+			&t.SeriesId, &round, &t.ProjectCode, &t.RepositoryLetters, &t.WorkArea, &t.ComplexityReason, &capabilities, &t.ClassificationRevision, &t.PairedAssignmentId, &t.ReviewedSubjectId)
+		for _, c := range capabilities {
+			t.RequiredCapabilities = append(t.RequiredCapabilities, webv1.ModelCapability(c))
+		}
 		if round != nil {
 			t.Round = proto.Uint32(uint32(*round))
 		}
@@ -1385,4 +1524,56 @@ func addTaskTestRuns(ctx context.Context, q querier, ids []string, tasks map[str
 		tasks[taskID].TestRunId = &runID
 	}
 	return rows.Err()
+}
+
+func derefTaskID(id *string) string {
+	if id == nil {
+		return ""
+	}
+	return *id
+}
+func emptyTaskID(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+func capabilityNumbers(caps []webv1.ModelCapability) []int32 {
+	out := make([]int32, 0, len(caps))
+	for _, c := range caps {
+		out = append(out, int32(c))
+	}
+	return out
+}
+func validateTaskClassification(spec *linkv1.TaskSpec) error {
+	if spec.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && spec.ReviewedSubjectId == "" {
+		return invalid("A review needs its exact saved subject.")
+	}
+	if spec.ReadOnlyBoundary && (len(spec.Files) > 0 || spec.Kind != linkv1.TaskKind_TASK_KIND_BUILD || !slices.Contains(spec.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING) || slices.Contains(spec.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE)) {
+		return invalid("A read-only boundary must forbid editable files and production code changes.")
+	}
+	if spec.WholeFlowReview && spec.Kind != linkv1.TaskKind_TASK_KIND_REVIEW {
+		return invalid("Only a review task can gate the whole flow.")
+	}
+	role := webv1.AgentRole_AGENT_ROLE_BUILDER
+	if spec.Kind == linkv1.TaskKind_TASK_KIND_TESTS {
+		role = webv1.AgentRole_AGENT_ROLE_TEST_WRITER
+	}
+	if spec.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+		role = webv1.AgentRole_AGENT_ROLE_REVIEWER
+	}
+	if _, err := modelpolicy.WorkRequest(role, spec.WorkArea, spec.Complexity, spec.RequiredCapabilities); err != nil {
+		return invalid("A task needs an approved work area and explicit complexity.")
+	}
+	if blank(spec.ComplexityReason) || !validText(spec.ComplexityReason, 1024) || len(spec.RequiredCapabilities) > 6 {
+		return invalid("A task needs a classification reason and at most six capability requirements.")
+	}
+	seen := map[webv1.ModelCapability]bool{}
+	for _, c := range spec.RequiredCapabilities {
+		if c < 1 || c > 6 || seen[c] {
+			return invalid("A task has invalid capability requirements.")
+		}
+		seen[c] = true
+	}
+	return nil
 }

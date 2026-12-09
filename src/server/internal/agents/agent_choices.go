@@ -154,6 +154,15 @@ func (s *Service) setAgentChoices(ctx context.Context, tx *store.Tx, agentID, mo
 // setAgentChoicesAndSignIn applies the owner's model, effort and sign-in in one write under the
 // lock of the agent's machine. A nil sign-in keeps the agent's sign-in.
 func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, agentID, model string, effort, signInID *string) error {
+	if s.modelPolicy != nil {
+		selection, err := s.modelPolicy.Selection(ctx, tx, agentID, "")
+		if err != nil {
+			return err
+		}
+		if selection != nil {
+			return errChoiceUnavailable
+		}
+	}
 	var machineID string
 	err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -171,12 +180,19 @@ func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, ag
 		return err
 	}
 	chosenSignIn := signInID
-	if chosenSignIn == nil && agent.harness == "antigravity" {
+	if chosenSignIn == nil && (agent.harness == "antigravity" || agent.harness == "claude") {
 		if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&chosenSignIn); err != nil {
 			return err
 		}
 	}
-	description, err := readStartHarnessDescription(ctx, tx, machineID, agent.harness, deref(chosenSignIn))
+	var description *webv1.HarnessDescription
+	if agent.harness == "claude" && chosenSignIn == nil {
+		// Editing retained legacy choices does not launch a process. CreateLead, worker starts,
+		// and Resume independently require a Studio credential before a Claude launch.
+		description, err = readLeadHarnessDescription(ctx, tx, machineID, agent.harness)
+	} else {
+		description, err = readStartHarnessDescription(ctx, tx, machineID, agent.harness, deref(chosenSignIn))
+	}
 	if err != nil {
 		return err
 	}
