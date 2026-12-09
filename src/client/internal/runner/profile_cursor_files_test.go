@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -44,6 +45,15 @@ func TestCursorLaunchMergesTheComposedAgentFiles(t *testing.T) {
 	}
 	if len(mcp.MCPServers) != 2 || mcp.MCPServers["owner-docs"] == nil || mcp.MCPServers[string(alias)] == nil {
 		t.Fatalf("mcp.json does not hold the owner's server beside LGTM Studio's alone: %v.", mcp.MCPServers)
+	}
+	var fixed struct {
+		Attribution map[string]bool
+		Permissions struct{ Allow []string }
+	}
+	readJSON(t, filepath.Join(home, cursorConfigName), &fixed)
+	if len(fixed.Attribution) != 2 || fixed.Attribution["attributeCommitsToAgent"] || fixed.Attribution["attributePRsToAgent"] ||
+		!slices.Contains(fixed.Permissions.Allow, "Mcp("+string(alias)+":*)") {
+		t.Fatal("The composed Cursor launch lost LGTM Studio's attribution settings or its tool server's allow rule.")
 	}
 
 	// A start without tools keeps the owner's server where the pinned loader reads it.

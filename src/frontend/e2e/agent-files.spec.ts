@@ -7,11 +7,11 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import {
   AgentFilesService, LevelMode, RepositoryFileDecision,
   type LevelSchema, type RepositoryFileApprovalSchema, type SaveDocumentRequest, type SaveRoleTextRequest, type SaveSkillRequest,
-  type SaveTextRequest, type RestoreLevelRevisionRequest, type SetToolSecretRequest, type ApproveRepositoryFileRequest,
+  type SaveTextRequest, type RestoreLevelRevisionRequest, type SetToolSecretRequest, type ApproveRepositoryFileRequest, type RefuseRepositoryFileRequest,
 } from '@lgtm/api/agent_files';
 import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind, ThreadNoteKind, type AgentSchema, type ThreadItemSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { ProjectService } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
@@ -63,6 +63,9 @@ const waitingFile: ApprovalInit = {
 const levelId = (body: { projectId?: string | undefined; repositoryId?: string | undefined }) =>
   body.projectId ? 'p:' + body.projectId : body.repositoryId ? 'r:' + body.repositoryId : 'global';
 
+const repositoryProject = { ...project, id: 'af-repository-project', kind: ProjectKind.REPOSITORY, leadAgentId: 'af-repository-agent' };
+const repositoryAgent: Agent = { ...lead, id: repositoryProject.leadAgentId, projectId: repositoryProject.id, role: AgentRole.REPOSITORY_AGENT };
+
 interface Recorded<T> { body: T; key: string | null }
 async function peer(pageOrigin: string) {
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -70,7 +73,7 @@ async function peer(pageOrigin: string) {
   const levels = new Map<string, LevelInit>([['global', globalLevel], ['p:' + project.id, projectLevel], ['r:' + repository.id, repositoryLevel]]);
   const streams = new Map<string, Set<(level: LevelInit) => void>>();
   const publish = (id: string, level: LevelInit) => { levels.set(id, level); for (const push of streams.get(id) ?? []) push(level); };
-  const fileRows: ApprovalInit[] = [approvedFile, waitingFile];
+  const fileRows: ApprovalInit[] = [{ ...approvedFile }, { ...waitingFile }];
   const refusals = { document: [] as Code[] };
   const history = [
     { revision: 3n, changedAt: ts(NOW - 5 * MIN), changed: ['text'] },
@@ -85,7 +88,7 @@ async function peer(pageOrigin: string) {
   const calls = {
     text: [] as Recorded<SaveTextRequest>[], document: [] as Recorded<SaveDocumentRequest>[], skill: [] as Recorded<SaveSkillRequest>[],
     secret: [] as Recorded<SetToolSecretRequest>[], role: [] as Recorded<SaveRoleTextRequest>[], restore: [] as Recorded<RestoreLevelRevisionRequest>[],
-    restart: [] as Recorded<unknown>[], approve: [] as Recorded<ApproveRepositoryFileRequest>[], list: [] as string[], setup: [] as string[],
+    restart: [] as Recorded<unknown>[], approve: [] as Recorded<ApproveRepositoryFileRequest>[], refuse: [] as Recorded<RefuseRepositoryFileRequest>[], list: [] as string[], setup: [] as string[],
   };
   const key = (header: Headers) => header.get('Lgtm-Request-Key');
   const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -113,7 +116,7 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { projects: [project] } } };
+        yield { change: { case: 'all', value: { projects: [project, repositoryProject] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
@@ -197,6 +200,12 @@ async function peer(pageOrigin: string) {
         if (row) Object.assign(row, { decision: RepositoryFileDecision.APPROVED, decidedAt: ts(NOW) });
         return {};
       });
+      router.rpc(AgentFilesService.method.refuseRepositoryFile, (body, context) => {
+        calls.refuse.push({ body, key: key(context.requestHeader) });
+        const row = fileRows.find((r) => r.sha256 && Buffer.from(r.sha256).equals(Buffer.from(body.sha256)));
+        if (row) Object.assign(row, { decision: RepositoryFileDecision.REFUSED, decidedAt: ts(NOW) });
+        return {};
+      });
       router.rpc(AgentFilesService.method.getAgentSetup, (body) => {
         calls.setup.push(body.agentId);
         return {
@@ -208,7 +217,7 @@ async function peer(pageOrigin: string) {
       });
     },
   });
-  return { origin: server.origin, close: server.stop, agents, thread, calls, publish, refusals };
+  return { origin: server.origin, close: server.stop, agents, thread, calls, publish, refusals, fileRows };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { websiteOrigin: string };
@@ -387,7 +396,7 @@ filesTest('a project\'s page adds to or replaces its repository, and a waiting r
   const bell = page.getByRole('button', { name: /1 repository file waits for approval/ });
   await expect(bell).toBeVisible();
   await bell.click();
-  await page.getByRole('menuitem', { name: /AGENTS\.md of Guard repository waits for approval/ }).click();
+  await page.getByRole('menuitem', { name: /Let agents use this repository.s instructions file\?/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/r/${repository.id}/settings$`));
   const repoFiles = part(page, 'Repository file');
   await expect(repoFiles.getByRole('group', { name: 'AGENTS.md 020202020202', ...exact })).toContainText('Waiting');
@@ -443,4 +452,72 @@ filesTest('"Setup" in a thread shows what the start received with LGTM Studio\'s
   await expect(dialog.getByRole('region', { name: 'Repository file', ...exact })).toContainText('CLAUDE.md · 40,000 bytes · Not given: too large');
   await expect(dialog.getByLabel('skills/review/SKILL.md', exact)).toContainText('name: review');
   await expect(dialog.getByRole('region', { name: 'LGTM Studio\'s keys', ...exact }).getByLabel('LGTM Studio\'s keys of settings.json', exact)).toContainText('"disableRemoteControl": true');
+});
+
+const permission = "Let agents use this repository's instructions file?";
+async function showRepositoryConversation(page: Page) {
+  const show = page.getByRole('button', { name: 'Show the conversation with the repository agent', ...exact });
+  if (await show.count()) await show.click();
+}
+
+filesTest('the repository conversation opens the file without approving and shares approval with the fallback', async ({ page, rig }) => {
+  await enter(page, rig, `/r/${repository.id}/center`);
+  rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [repositoryAgent] } } });
+  await showRepositoryConversation(page);
+  const conversation = page.getByRole('group', { name: permission, ...exact });
+  await expect(conversation).toContainText('This repository has an instructions file, AGENTS.md.');
+  await expect(conversation.getByRole('button', { name: 'Approve', ...exact })).toBeVisible();
+  await expect(conversation.getByRole('button', { name: 'Refuse', ...exact })).toBeVisible();
+  await expect(conversation.locator('pre')).toHaveCount(0);
+  await conversation.getByRole('button', { name: 'Open file', ...exact }).click();
+  await expect(conversation.locator('pre').first()).toHaveText(waitingFile.text!);
+  expect(rig.calls.approve).toHaveLength(0);
+  expect(rig.calls.refuse).toHaveLength(0);
+  await conversation.getByRole('button', { name: 'Approve', ...exact }).click();
+  const approved = await recorded(rig.calls.approve, 0, 'The conversation approves the existing content.');
+  expect(approved.body.repositoryId).toBe(repository.id);
+  expect(Buffer.from(approved.body.sha256)).toEqual(Buffer.from(sha(2)));
+  await expect(conversation).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /repository file waits for approval/ })).toHaveCount(0);
+  // Changed text produces a fresh request, even after the earlier content was approved.
+  rig.fileRows.push({ ...waitingFile, sha256: sha(3), text: 'Run the changed tests.' });
+  await expect(conversation).toBeVisible({ timeout: 10_000 });
+  await page.goto(`${rig.websiteOrigin}/#/home`);
+  const fallback = page.getByRole('row').filter({ hasText: permission });
+  await fallback.getByRole('button', { name: `Show ${permission}`, ...exact }).click();
+  await page.getByRole('button', { name: 'Refuse', ...exact }).click();
+  expect((await recorded(rig.calls.refuse, 0, 'The fallback refuses the changed content.')).body.sha256).toEqual(sha(3));
+  await page.goto(`${rig.websiteOrigin}/#/r/${repository.id}/center`);
+  await expect(conversation).toHaveCount(0);
+});
+
+filesTest('an instructions request appears when the repository agent starts later and refusal clears the fallback', async ({ page, rig }) => {
+  rig.fileRows.splice(0);
+  await enter(page, rig, `/r/${repository.id}/center`);
+  await showRepositoryConversation(page);
+  const conversation = page.getByRole('group', { name: permission, ...exact });
+  await expect(conversation).toHaveCount(0);
+  // Import completed without a signed-in harness. The first agent's report later supplies the file.
+  rig.fileRows.push({ ...waitingFile });
+  rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [repositoryAgent] } } });
+  await expect(conversation).toBeVisible({ timeout: 10_000 });
+  await conversation.getByRole('button', { name: 'Refuse', ...exact }).click();
+  expect((await recorded(rig.calls.refuse, 0, 'The conversation refuses the existing content.')).body.sha256).toEqual(sha(2));
+  await expect(conversation).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /repository file waits for approval/ })).toHaveCount(0);
+  await page.goto(`${rig.websiteOrigin}/#/home`);
+  await expect(page.getByRole('row').filter({ hasText: permission })).toHaveCount(0);
+});
+
+filesTest('Home search finds an instructions permission by its filename and repository', async ({ page, rig }) => {
+  await enter(page, rig, '/home');
+  const row = page.getByRole('row').filter({ hasText: permission });
+  await expect(row).toHaveCount(1);
+  const search = page.getByRole('textbox', { name: 'Search requests', ...exact });
+  for (const term of [waitingFile.name!, repository.name]) {
+    await search.fill(term);
+    await expect(row).toHaveCount(1);
+  }
+  await search.fill('no such request');
+  await expect(row).toHaveCount(0);
 });

@@ -116,6 +116,7 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
 }
 
 function RepositoryFileRow({ file, ex, toggle }: { file: RepositoryFileBellEntry; ex: boolean; toggle: () => void }) {
+  const now = useNow(30_000);
   return <>
     <tr class={cx('click rq s-warn', ex && 'expanded')} aria-expanded={ex} onClick={toggle}>
       <td class="state-cell rq-title">
@@ -129,7 +130,7 @@ function RepositoryFileRow({ file, ex, toggle }: { file: RepositoryFileBellEntry
       <td class="rq-project" />
       <td />
       <td />
-      <td class="num rq-wait">{file.hint}</td>
+      <td class="num rq-wait">{file.seenAt ? ago(file.seenAt, now) : ''}</td>
     </tr>
     {ex && <tr class="rq-detail"><td colspan={COLS.length}>
       <ul class="af-approvals">
@@ -158,7 +159,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
   const filesInScope = (skip?: string) => files.filter((file) => !f.project
     && (skip === 'kind' || !kind || kind === REPOSITORY_FILE)
     && (skip === 'repo' || !f.repo || file.repositoryId === f.repo)
-    && (!q || `${file.label} ${fileKind}`.toLowerCase().includes(q.toLowerCase())));
+    && (!q || `${file.label} ${file.row.name} ${file.repositoryName} ${fileKind}`.toLowerCase().includes(q.toLowerCase())));
   const inScope = (r: Request, skip?: string) => {
     const p = projectOf(s, r.project);
     if (skip !== 'kind' && kind && r.kind !== kind) return false;

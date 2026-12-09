@@ -22,7 +22,7 @@ const asked = timestampFromMs(Date.now());
 const question = 'Should the board remember the active filter?';
 const fallback = 'Should the filter match partial names?';
 const unrelated = 'What name should the board use?';
-const pendingFile = 'AGENTS.md of Board tools waits for approval';
+const pendingFile = "Let agents use this repository's instructions file?";
 const root = `/p/${project.id}`;
 const exact = { exact: true };
 
@@ -67,7 +67,7 @@ const webTest = test.extend<{ fixture: { url: (path: string) => string; decision
         request('leftovers-unrelated', unrelated),
       ] } } }));
       router.rpc(AgentFilesService.method.listRepositoryFileApprovals, () => ({ approvals: [
-        { name: 'AGENTS.md', sha256: sha(1), text: 'Run the unit tests.', decision: RepositoryFileDecision.APPROVED, decidedAt: asked },
+        { name: 'CLAUDE.md', sha256: sha(1), text: 'Run the unit tests.', decision: RepositoryFileDecision.APPROVED, decidedAt: asked },
         { name: 'AGENTS.md', sha256: sha(2), text: 'Run the browser tests.', decision: waiting ? RepositoryFileDecision.WAITING : RepositoryFileDecision.APPROVED, seenAt: asked },
       ] }));
       router.rpc(AgentFilesService.method.approveRepositoryFile, (body) => {

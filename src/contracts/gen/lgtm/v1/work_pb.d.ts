@@ -1505,6 +1505,14 @@ export declare type CreatePostRequest = Message<"lgtm.v1.CreatePostRequest"> & {
    * @generated from field: optional string task_id = 8;
    */
   taskId?: string | undefined;
+
+  /**
+   * The exact watched assignment and launch for each recipient, at most 16.
+   * A missing or stale binding preserves the post and refuses that recipient's wake.
+   *
+   * @generated from field: repeated lgtm.v1.ModelContinuationBinding continuations = 9;
+   */
+  continuations: ModelContinuationBinding[];
 };
 
 /**

@@ -6,8 +6,8 @@ export function waitingRepositoryFiles(rows: readonly RepositoryFileApproval[]):
   return rows.filter((row) => row.decision === RepositoryFileDecision.WAITING);
 }
 
-/** The last approved version supplies the previous text for the review's difference. */
-export function lastApproved(rows: readonly RepositoryFileApproval[], name: string): RepositoryFileApproval | undefined {
-  return rows.filter((r) => r.decision === RepositoryFileDecision.APPROVED && r.name === name)
+/** Approval belongs to the repository content, so a filename change keeps the previous text. */
+export function lastApproved(rows: readonly RepositoryFileApproval[]): RepositoryFileApproval | undefined {
+  return rows.filter((r) => r.decision === RepositoryFileDecision.APPROVED)
     .sort((x, y) => (y.decidedAt ? timestampMs(y.decidedAt) : 0) - (x.decidedAt ? timestampMs(x.decidedAt) : 0))[0];
 }

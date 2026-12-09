@@ -2535,41 +2535,47 @@ Where: `TestBoardToolResults` in `src/client/internal/runner/tools_board_test.go
 
 ## 2124. The repository instructions approval reads like an edit awaiting review
 
-Found on 2026-12-08 during the owner's first-run review. State: open.
+Found on 2026-12-08 during the owner's first-run review. State: fixed on 2026-12-09.
 The approval request felt like an edit waiting for review.
 The owner decided on 2026-12-08 that the repository agent introduces the file in the conversation after import.
 What must hold: the agent says that the file exists and summarises what it says.
 It asks the owner to let agents use it, with "Approve", "Refuse" and "Open file".
-The required change connects this conversation to the existing exact-text approval request.
+The conversation now uses the existing exact-text approval request.
 The bell and Needs attention remain the fallback, labelled "Let agents use this repository's instructions file?".
 Opening the file does not approve it.
 An agent starts without the unapproved instructions.
 An import without a signed-in harness gets the conversation when the repository agent starts later.
 The approval requirement and the need to approve changed text remain unchanged.
-No new implementation test was run for this documentation change.
-The required browser checks must fail without the conversation, the fallback wording and a shared decision across both surfaces.
-They must cover opening without approval, refusal, changed text and an agent that starts after import.
+The repository role and the import message now ask for a summary of the file as material awaiting approval.
+The conversation offers the three choices directly.
+The browser cases in `agent-files.spec.ts` fail without the conversation, permission wording and shared decision.
+They cover opening without approval, approval, refusal, changed text and an agent that starts after import.
+`TestRepositoryInstructionsWalkthrough` checks the shipped role instructions.
+These rules are identical in all four deployment modes.
 Where: [the guided onboarding design](specs/2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08); rules 34a to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
 
 ## 2125. The repository instructions selection differs by harness
 
-Found on 2026-12-08 while recording the owner's decisions. State: open.
+Found on 2026-12-08 while recording the owner's decisions. State: fixed on 2026-12-09.
 Rule 30 of the guardrail design selected `CLAUDE.md` first for Claude Code and `AGENTS.md` first for Codex.
 The owner decided on 2026-12-08 that one repository file applies equally to every harness.
 What must hold: Studio selects `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
 Every harness receives the same selected text after the existing one-level `@` import replacement and exact-text approval.
-The required change replaces the per-harness file choice with this shared selection.
+The runner now uses this shared selection in both automatic and interactive starts.
 The approval gate and the import restriction to regular files inside the working folder remain unchanged.
-No new implementation test was run for this documentation change.
-The required client checks must fail if harnesses select different files when both files exist.
-They must also cover the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
+`TestRepositoryFileSharedSelection` fails if any of the four harnesses selects different text.
+It also covers the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
 The owner added on 2026-12-08 that the repository agent recommends one real file.
 With only `CLAUDE.md`, it recommends renaming it to `AGENTS.md` and linking `CLAUDE.md` to it.
 With two different files, it shows the difference and recommends merging them into `AGENTS.md`.
 It changes files only after the owner agrees, through the repository's normal route to its base branch.
 Studio follows a `CLAUDE.md` link only when it resolves to a regular file inside the working folder.
-The checks must also cover a linked `CLAUDE.md`, a link that leaves the working folder, and a checkout without symbolic links.
+`TestRepositoryFileClaudeLink` covers an in-folder link, a link that leaves the folder, and a link to a directory.
+The shared-selection check covers a checkout that uses the import line without symbolic links.
+The repository role recommends the rename, merge or optional link and requires a separate agreement before changing files.
+The first-run report changes no file.
+These rules are identical in all four deployment modes.
 Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
 
@@ -2734,19 +2740,102 @@ Where: `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/server/m
 
 ## 2138. The Settings permission browser checks cannot create their project
 
-Found on 2026-12-08 during Models stage 4. State: open.
+Found on 2026-12-08 during Models stage 4. State: fixed on 2026-12-09.
 The permission checks fill the new-project goal and click Create project.
 That button remains disabled before the tests reach their Settings assertions.
 The fixture check fails at both desktop and phone widths.
 The real-server permission check fails at the same step.
 Both failures also reproduce with the unchanged website from base commit `7db74ded`.
 What must hold: each test supplies the readiness evidence that allows its project to start before it checks permission settings.
-The cause still needs investigation.
-No production readiness rule was relaxed for these checks.
-`permission-settings.spec.ts` and `real-server/permissions.spec.ts` reproduce the failure.
-This prevents those checks from verifying Settings permissions during this assignment.
-The touched Settings fixture suites and the real-server first-run folder checks run separately.
-Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; the new-project form in `src/frontend/src/dialogs.tsx`.
+The startup gates were fixed on 2026-12-09.
+The browser fixtures advertised a machine login for Claude Code without a Studio account.
+The paired fixtures also lacked approved model identities, medium effort, and the initial Models save.
+The fix supplies a Studio account through the sign-in service and completes the initial Models save through the settings service.
+The scripted permission servers now publish a working Studio account and its account-specific harness choice.
+The permission-level fixture uses encrypted transport so its long watches do not exhaust the browser's connection limit.
+The real-server permission walk now runs at desktop and phone widths.
+Each walk resets the standing-rules switch and uses distinct stand-in markers.
+The paired worker calls now classify their work and let Models select the harness.
+The interactive stand-in reports the selected model and effort through its hooks and transcript.
+No production readiness rule was relaxed.
+The broader checks exposed a product defect in a first device sign-in.
+Its machine session was stored successfully, but its account credential revision remained zero.
+Models correctly refused that credential.
+The fix establishes a positive account revision on the first stored session.
+A replacement still advances the revision and refreshes living agents.
+A migration repairs existing stored credentials without changing Antigravity's machine-specific revisions.
+`TestDeviceCodeAttemptStoresTheSession` fails without the revision fix.
+`TestSessionCredentialMigrationRepairsOnlyStoredCredentials` checks the repair and its idempotence.
+The fixture permission suites pass with 21 checks and seven existing skips.
+The real-server permission walk passes at both widths.
+The real-server Models first-run checks and agent-files setup check also pass.
+`TestAgentFilesRepositoryFileNeedsApproval` now reaches and passes its approval assertions.
+Issue 2148 is not present on this base, so its startup findings are recorded here.
+The remaining acceptance failures kept this issue open during the follow-up investigation.
+The follow-up investigation on 2026-12-09 reproduced all four paired failures and the roster failure before changing them.
+The two mode-change failures were product defects.
+The session comparison treated the requested run-mode change as a change of authority.
+It also rejected a fresh inventory revision when the resolved machine, account, credential, model, and effort remained the same.
+The fix compares the concrete session authority after Models resolves the requested mode against current eligibility.
+`TestGovernedModeChangePreservesSessionAuthority` fails without these fixes in both directions.
+It also checks that a changed credential still refuses the saved session.
+The worker-post failure was a test defect.
+The scripted worker omitted the continuation binding returned by its tools.
+The test now reads and returns that binding and waits for an idle lead before checking delivery through its input box.
+The stand-in also let a long answer preview wrap and move the editor away from its fixed cursor row.
+`TestNativeScreenLongAnswerKeepsTheEditorAtItsCursor` fails without the preview clipping fix.
+The roster's missing screen decision was a test defect.
+The stand-in now records the required decision after the owner agrees to the end result.
+Its worker request supplies the work area and lets Models choose the harness.
+Its model assertion now checks the refusal of a legacy edit to a governed assignment.
+The resumed roster test exposed a product defect in the website's Nudge action.
+The website omitted the exact continuation binding needed to wake its recipient.
+The contract and agent watch now expose that binding, and owner posts return it for validation before enqueue and delivery.
+The browser retry retains the original binding with the original request body.
+The roster's lost-receipt check fails without the binding.
+The server checks valid, missing, duplicate, and stale owner bindings and preserves refused posts and their wake outcomes.
+The review on 2026-12-09 found that a retained agent could still have a projection written before the continuation field existed.
+The kept-process inventory did not refresh that projection after a server restart.
+The agent watch now reads the active assignment binding in the same read transaction as each snapshot or saved record.
+A completed assignment clears any binding left in the stored projection.
+`TestKeptGovernedAgentWatchRestoresContinuationAfterRestart` fails without the watch fix.
+It reconciles an idle kept worker with its old projection, opens a fresh watch service, and uses the watched binding to wake the worker.
+The review also found that the contract description omitted field 9 of `CreatePostRequest`.
+`TestOwnerPostContinuationDescriptionAndOlderWebsite` fails without the golden description update.
+It also checks that an older website can omit the binding in binary and JavaScript Object Notation requests.
+An older binary peer preserves the added field when it forwards the request.
+The website contract stays at revision 1, and the link source hashes do not change.
+The fixture permission suites pass with 21 checks and seven existing skips.
+The real-server permission, agent-files setup, Models, and roster suites pass with seven browser checks.
+The prior paired run passed 29 cases.
+Its only remaining failure was the Cursor case.
+`TestAgentFilesCursorDocumentReachesTheAgent` was the final failing case.
+This is a test defect because it requests an unsupported Cursor lead.
+The recorded adapter offers the approved Grok choice only as a fast variant in Agent Client Protocol (ACP) mode.
+The approved policy requires a proven non-fast interactive Cursor launch.
+It has no evaluated Cursor lead default, and the client has no proven interactive Cursor path.
+The decision on 2026-12-09 moves Cursor file composition to client-level coverage.
+The paired case now asserts the unsupported-start refusal.
+`TestAgentFilesCursorLeadIsRefused` checks the exact unavailable-choice reason that the website displays.
+It also checks that the refused start never reaches the client.
+The reserved-key rejection remains covered.
+`TestCursorLaunchReceivesTheApprovedRepositoryInstructions` checks the first prompt of a complete client launch.
+It covers AGENTS.md precedence, the CLAUDE.md fallback, imports from both files, missing approval, and an import changed after approval.
+It compares the selected text and approval report with the other harnesses.
+`TestCursorLaunchMergesTheComposedAgentFiles` preserves the Cursor settings and tool-server composition assertions.
+The optional `TestCursorLiveReadsTheComposedInstructionsFile` composes approved imports into a temporary AGENTS.md and asks the installed Cursor command for a nonce found only in that file.
+It uses a read-only request with fast mode disabled.
+It skips when the command is absent or its sign-in is unusable.
+It never reads, copies, or prints credentials.
+The live attempt on 2026-12-09 found a local login, but the read-only request required authentication.
+The live check therefore skipped with that reason.
+This check establishes neither a Cursor lead policy nor an interactive launch.
+The Models policy and production code are unchanged.
+The final disposable PostgreSQL run passes all 15 paired agent-files cases with a fresh website build.
+The runner test pool completes 507 tests with zero failures.
+The private-information check and the diff check against the development base pass.
+The account and Models readiness requirements are the same in every deployment mode.
+Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/sprint-ten-permission.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; `deploy/test/realserver/realserver_test.go`; `src/linktest/model_policy_fixture_test.go`; `src/linktest/agent_files_fixture_test.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0006_session_credential_revision.sql`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_mode_change_test.go`; `src/linktest/run_mode_change_test.go`; `src/linktest/testdata/stand-in/native_screen.go`; `src/frontend/e2e/real-server/agent-roster.spec.ts`; `src/frontend/src/server/work-records.ts`; `src/server/internal/board/model_posts_test.go`; `src/contracts/proto/lgtm/v1/work.proto`; `src/server/internal/agents/collection_watch.go`; `src/server/internal/agents/model_restart_watch_test.go`; `src/contracts/testdata/golden/work.txt`; `src/contracts/post_continuation_test.go`; `src/contracts/README.md`; `src/linktest/agent_files_cursor_test.go`; `src/linktest/agent_files_test.go`; `src/client/internal/runner/profile_cursor_files_test.go`; `src/client/internal/runner/profile_cursor_instructions_test.go`; `src/client/internal/runner/profile_cursor_live_test.go`.
 
 ## 2139. Models can replay an uncertain save as a second write and lose an open ladder edit
 
@@ -2973,6 +3062,46 @@ The next investigation should identify the rejected project precondition and com
 The debug shipping assignment does not change those fixtures or project admission.
 Where: `src/server/servertest/limits_test.go`; `src/server/servertest/link_v3_test.go`.
 It does not block the move.
+
+## 2147. The instructions permission loses its difference when the selected filename changes
+
+Found on 2026-12-09 while implementing the shared repository instructions selection. State: fixed on 2026-12-09.
+The website looked for an approved version with the same filename as the pending file.
+A repository moving from `CLAUDE.md` to `AGENTS.md` therefore lost the difference from its approved text.
+What must hold: the pending permission compares with the repository's last approved text, even when the filename changes.
+The fix selects the most recent approved content across both filenames.
+The Home permission case in `stage-two-leftovers.spec.ts` now starts with approved `CLAUDE.md` text and pending `AGENTS.md` text.
+Its difference assertion fails without the fix.
+These rules are identical in all four deployment modes.
+Where: `src/frontend/src/repository-file-approvals.ts`; `src/frontend/src/agent-files.tsx`; `src/frontend/e2e/stage-two-leftovers.spec.ts`.
+
+## 2148. The instructions approval acceptance fixtures cannot start their first lead
+
+Found on 2026-12-09 while checking issues 2124 and 2125. State: fixed on 2026-12-09.
+The real-server instructions browser check leaves Create project disabled after its goal is filled.
+It stops before the repository-file assertions.
+The paired client and server check also stops at its first project creation.
+The server refuses that check with the selected agent choice unavailable on the machine.
+What must hold: these fixtures provide an available lead choice before checking repository instructions.
+The acceptance startup fixes for issue 2138 supply the Studio account and the initial Models save.
+The verification on 2026-12-09 also reproduced a phone fixture failure after project creation.
+The navigation drawer remained open and covered the agent controls.
+The shared helper now closes that drawer through its scrim before returning the project.
+The phone check then exposed a bell assertion with a timeout equal to the approval polling interval.
+The assertion now allows another poll and the server's reply.
+The phone case in `agent-files-setup.spec.ts` reproduced both failures before these fixture corrections.
+No production readiness rule was relaxed for these checks.
+The real-server browser check now passes its repository-file assertions at desktop and phone widths.
+`TestAgentFilesRepositoryFileNeedsApproval` now passes through the disposable PostgreSQL wrapper.
+It checks the shared filename, withheld text, exact-text approval, changed imported text, and oversized-file refusal.
+The paired `TestAgentFiles*` run passes 14 cases with a fresh website build.
+The runner sweep passes all 505 tests.
+The agent-files and stage-two-leftovers browser suites pass all 24 checks across both widths.
+The frontend typecheck, the private-details check, and the difference whitespace check pass.
+`TestAgentFilesCursorDocumentReachesTheAgent` still reaches the known unsupported-start refusal recorded in issue 2138.
+That case remains unchanged while the owner decision is pending.
+These fixture rules are identical in all four deployment modes.
+Where: `src/frontend/e2e/real-server/agent-files-setup.spec.ts`; `src/frontend/e2e/real-server/agent-files.ts`; `src/linktest/agent_files_test.go`; `src/linktest/agent_files_fixture_test.go`.
 
 ## Waits for the owner
 
