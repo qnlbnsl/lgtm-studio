@@ -143,6 +143,27 @@ func TestServerDebugStalledCollectorBoundsAttributeMemory(t *testing.T) {
 	}
 }
 
+func TestServerDebugLargeStringAttributeHasBoundedCallerCost(t *testing.T) {
+	value := strings.Repeat("x", 128<<20)
+	logger := slog.New(&debugServerHandler{normal: discardDebugHandler{}})
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	begin := time.Now()
+	logger.Warn("large string attribute", "payload", value)
+	elapsed := time.Since(begin)
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(value)
+	allocated := after.TotalAlloc - before.TotalAlloc
+	t.Logf("capture returned in %v and allocated %d bytes", elapsed, allocated)
+	if elapsed > 250*time.Millisecond {
+		t.Errorf("capture exceeded the logging heartbeat: %v", elapsed)
+	}
+	if allocated > 4*debuglog.CaptureBytes {
+		t.Errorf("capture allocated %d bytes for a %d-byte limit", allocated, debuglog.CaptureBytes)
+	}
+}
+
 func TestServerDebugDeepGroupsUseSlogFormatting(t *testing.T) {
 	p := stalledServerDebugProducer(t)
 	var calls atomic.Int64

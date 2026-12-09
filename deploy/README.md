@@ -838,7 +838,10 @@ Clock disagreement does not change sequence ordering within a process.
 Reassemble messages by process identifier, message identifier, and fragment index.
 A missing fragment identifies an incomplete message.
 
-Each producer retains at most 8 mebibytes or 10,000 encoded records.
+Each producer retains at most 8 mebibytes in total or 10,000 encoded records.
+The server and client process producers split that byte budget evenly between the raw input queue and the encoded queue.
+The server capture shortens native string values to 311,296 bytes before JavaScript Object Notation (JSON) formatting.
+For errors, stringers, maps, structs, and other opaque values, capture formatting has the same standard structured-logger cost that the server's normal handler pays for the same record.
 Matcher suffixes share a 64-kibibyte limit.
 The source and process tables each have 256 entries.
 Every fragment expires after sixty seconds.

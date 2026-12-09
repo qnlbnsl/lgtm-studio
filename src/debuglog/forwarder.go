@@ -89,6 +89,7 @@ type Forwarder struct {
 	generation                        uint64
 	queue                             []*Queued
 	bytes, highBytes, highRecords     int
+	queueBytes                        int
 	sources                           [256]sourceState
 	stats                             ForwardStats
 	revoked                           bool
@@ -108,7 +109,11 @@ func RandomID() string {
 	return hex.EncodeToString(v[:])
 }
 func NewForwarder(session, build string) *Forwarder {
-	return &Forwarder{session: session, build: build, summaryProcess: RandomID(), generation: 1, queue: make([]*Queued, 0, QueueRecords)}
+	return newForwarder(session, build, QueueBytes)
+}
+
+func newForwarder(session, build string, queueBytes int) *Forwarder {
+	return &Forwarder{session: session, build: build, summaryProcess: RandomID(), generation: 1, queue: make([]*Queued, 0, QueueRecords), queueBytes: queueBytes}
 }
 
 // TryRegister fails closed when screening cannot be updated without waiting.
@@ -503,7 +508,7 @@ func (f *Forwarder) admit(q *Queued) {
 		return
 	}
 	f.expire(time.Now())
-	for len(f.queue) >= QueueRecords || f.bytes+len(q.Encoded) > QueueBytes {
+	for len(f.queue) >= QueueRecords || f.bytes+len(q.Encoded) > f.queueBytes {
 		index := -1
 		for i, old := range f.queue {
 			if !old.pinned && old.Record.Level < debugv1.Level_LEVEL_WARN {

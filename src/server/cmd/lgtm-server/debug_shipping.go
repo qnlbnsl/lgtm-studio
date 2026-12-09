@@ -10,6 +10,7 @@ import (
 	"log"
 	"log/slog"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
 )
@@ -85,7 +86,23 @@ func (h *debugServerHandler) jsonHandler() slog.Handler {
 	if h.json != nil {
 		return h.json
 	}
-	return slog.NewJSONHandler(debugServerWriter{p: h.p}, &slog.HandlerOptions{Level: slog.LevelDebug})
+	return slog.NewJSONHandler(debugServerWriter{p: h.p}, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: boundDebugString})
+}
+
+func boundDebugString(_ []string, attr slog.Attr) slog.Attr {
+	if attr.Value.Kind() != slog.KindString {
+		return attr
+	}
+	value := attr.Value.String()
+	if len(value) <= debuglog.CaptureBytes {
+		return attr
+	}
+	end := debuglog.CaptureBytes
+	for end > 0 && !utf8.RuneStart(value[end]) {
+		end--
+	}
+	attr.Value = slog.StringValue(value[:end])
+	return attr
 }
 
 func (h *debugServerHandler) Enabled(ctx context.Context, level slog.Level) bool {

@@ -19,6 +19,8 @@ import (
 // starts before InputBytes, including an escaped spelling at that boundary.
 const MaxSecretBytes = 16 << 10
 const CaptureBytes = InputBytes + 3*MaxSecretBytes
+const processRawQueueBytes = QueueBytes / 2
+const processEncodedQueueBytes = QueueBytes - processRawQueueBytes
 
 // ProcessConfig is immutable and scoped to one foreground invocation.
 type ProcessConfig struct{ HelperConfig }
@@ -101,7 +103,7 @@ func StartProcess(cfg *ProcessConfig, secrets []string) (*ProcessProducer, error
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	workCtx, stopWork := context.WithCancel(context.Background())
-	p := &ProcessProducer{f: NewForwarder(cfg.Session, cfg.Build), process: RandomID(), cancel: cancel, done: make(chan struct{}), input: make(chan processInput, 256), stopWork: stopWork}
+	p := &ProcessProducer{f: newForwarder(cfg.Session, cfg.Build, processEncodedQueueBytes), process: RandomID(), cancel: cancel, done: make(chan struct{}), input: make(chan processInput, 256), stopWork: stopWork}
 	p.f.stop = workCtx.Done()
 	p.f.Register(append(secrets, credential))
 	go func() {
@@ -266,7 +268,7 @@ func (p *ProcessProducer) enqueue(size int, copyInput func() processInput) bool 
 		return false
 	}
 	defer p.inputMu.Unlock()
-	if p.closed || size < 0 || size > QueueBytes || p.inputBytes.Load()+int64(size) > QueueBytes || len(p.input) == cap(p.input) {
+	if p.closed || size < 0 || size > processRawQueueBytes || p.inputBytes.Load()+int64(size) > processRawQueueBytes || len(p.input) == cap(p.input) {
 		p.lost(size)
 		return false
 	}

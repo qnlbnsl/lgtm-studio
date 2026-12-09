@@ -233,7 +233,7 @@ func TestProcessInputQueueBoundsAndCopies(t *testing.T) {
 	if s := p.Stats(); s.InputChunks != 1 || s.InputDropBytes != 7 {
 		t.Fatalf("uncounted overflow: %+v", s)
 	}
-	p.inputBytes.Store(QueueBytes)
+	p.inputBytes.Store(processRawQueueBytes)
 	p.Capture("agent", "", "", "byte cap")
 	if p.Stats().InputChunks != 2 {
 		t.Fatal("byte cap did not count loss")

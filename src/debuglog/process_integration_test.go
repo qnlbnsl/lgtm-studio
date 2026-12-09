@@ -131,6 +131,50 @@ func TestProcessStalledCollectorDoesNotBlockLoggingOrQuit(t *testing.T) {
 	}
 }
 
+func TestProcessStalledWorkerSharesRawAndEncodedByteBudget(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	cfg, _ := processFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	p, err := StartProcess(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		close(release)
+		p.Close()
+	})
+	message := strings.Repeat("e", 128<<10)
+	for range 96 {
+		p.f.Capture(Input{Process: pid, Component: "client", MessageID: RandomID(), Message: message, Final: true})
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("sender never stalled with the encoded queue retained")
+	}
+	for range 96 {
+		p.Capture("agent", "", "", message)
+	}
+	encoded := p.Stats().Bytes
+	raw := int(p.inputBytes.Load())
+	if encoded == 0 || raw == 0 {
+		t.Fatalf("the stalled worker did not retain both queues: encoded %d, raw %d", encoded, raw)
+	}
+	if encoded+raw > QueueBytes {
+		t.Fatalf("the process retained %d encoded bytes plus %d raw bytes against a %d-byte budget", encoded, raw, QueueBytes)
+	}
+}
+
 func TestProcessUnavailableSnapshotCountsLossAtShutdown(t *testing.T) {
 	c := collector(t)
 	cfg, _ := processFixture(t, c)

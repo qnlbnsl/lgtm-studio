@@ -2874,7 +2874,7 @@ It never refreshes credential files from the debug path.
 The producer copies raw input into a bounded queue that stays inside the process.
 The background worker screens text and correlation fields before admission to the encoded shipping queue.
 The local input queue holds at most 256 waiting entries.
-Its byte budget is eight mebibytes, including the input being processed.
+The raw and encoded queues share one eight-mebibyte budget, including the input being processed.
 The producer counts rejected input in the loss summary.
 The server also mirrors its default structured logger while shipping is enabled.
 Closing the attachment restores the original default logger.
@@ -2946,6 +2946,13 @@ It compares the caller's formatting with the standard logger's traversal of the 
 It includes an escaped secret at the registry's maximum accepted length.
 `TestProcessLargeRegistryDoesNotDelayCaller` also checks admission of formatted logs with 2,000 registered secrets.
 `TestServerDebugSnapshotsAttrsBeforeNormalHandlerConsumesThem` continues to protect the attribute snapshot.
+The fourth review on 2026-12-09 found that the structured capture still formatted a complete 128-mebibyte string before retaining its bounded prefix.
+The same review found that the raw input queue and encoded queue each retained an independent eight-mebibyte allowance.
+The final correction gives the capture JSON handler a replacement hook that clips native string values before formatting.
+Opaque maps, structs, errors, and stringers retain the standard structured logger's formatting cost.
+The process producer now splits one eight-mebibyte budget evenly between its raw and encoded queues.
+`TestServerDebugLargeStringAttributeHasBoundedCallerCost` fails when the capture materializes the complete string.
+`TestProcessStalledWorkerSharesRawAndEncodedByteBudget` fails when a stalled worker can retain both full queue allowances.
 Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`; `src/server/cmd/lgtm-server/debug_shipping.go`; `src/server/cmd/lgtm-server/debug_shipping_test.go`; `src/debuglog/process.go`; `src/debuglog/forwarder.go`; `src/debuglog/process_test.go`.
 It does not block the move.
 
