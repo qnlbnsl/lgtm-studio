@@ -80,6 +80,8 @@ func (e acpStartError) Error() string {
 }
 
 const (
+	acpQuotaExhausted     = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED)
+	acpAccountBlocked     = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED)
 	acpFolderChanged      = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED)
 	acpStartReportRefused = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED)
 	acpChoiceRefused      = acpStartError(linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
@@ -196,11 +198,12 @@ type sessionChoices struct {
 }
 
 type acpReply struct {
-	code    int
-	message string
-	result  json.RawMessage
-	turn    acpTurnResult
-	credit  acpFrameSink
+	providerStatus int
+	code           int
+	message        string
+	result         json.RawMessage
+	turn           acpTurnResult
+	credit         acpFrameSink
 }
 
 func (r *acpReply) release() {
@@ -541,6 +544,9 @@ func (s *acpSession) call(ctx context.Context, method string, params, result any
 		return ctx.Err()
 	case reply := <-pending.reply:
 		defer reply.release()
+		if refusal := reply.eligibilityRefusal(); refusal != nil {
+			return refusal
+		}
 		if reply.code == acpAuthRequired {
 			return reply.failure(acpSignedOut)
 		}
@@ -981,4 +987,18 @@ func (s *acpSession) signedIn() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return !s.signedOut
+}
+
+// Only structured provider status establishes an eligibility refusal. Adapter prose is diagnostic.
+func (r acpReply) eligibilityRefusal() error {
+	if r.code == 0 {
+		return nil
+	}
+	switch r.providerStatus {
+	case 429:
+		return r.failure(acpQuotaExhausted)
+	case 403:
+		return r.failure(acpAccountBlocked)
+	}
+	return nil
 }

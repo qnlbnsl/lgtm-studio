@@ -58,6 +58,10 @@ func sprintA(machineCall *linkv1.MachineCall) bool {
 // dispatch runs one call and sends its result.
 func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 	id := machineCall.GetCallId()
+	if query := machineCall.GetGenerationOutcome(); query != nil {
+		s.generationOutcome(c, id, query)
+		return
+	}
 	if remote := machineCall.GetGitRemote(); remote != nil {
 		s.gitRemoteCall(c, machineCall.GetCheckoutPath(), remote)
 		return
@@ -255,10 +259,17 @@ func archiveError(err error) *linkv1.CallError {
 	return checkout.AsCallError(err)
 }
 
-// generate answers GenerateText (stage 2, part 9). It reads no checkout and changes nothing, so it
-// keeps no receipt. The harness's text leaves the machine screened, and a runner that is not ready
-// answers unsupported.
+// generate answers GenerateText without a checkout. Governed calls retain durable outcome
+// receipts. The harness's text leaves the machine screened, with its observation preserved.
 func (s *Server) generate(c *call, id string, request *linkv1.GenerateText) {
+	if request.LaunchPolicy != nil {
+		s.generateGoverned(c, id, request)
+		return
+	}
+	s.generateReply(c, id, request, nil)
+}
+
+func (s *Server) generateReply(c *call, id string, request *linkv1.GenerateText, save func(*linkv1.CallReply) bool) {
 	written, refusal := s.opts.Generate(c.ctx, request)
 	if refusal == nil && written == nil {
 		refusal = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, Detail: detailUnsupported}
@@ -268,14 +279,20 @@ func (s *Server) generate(c *call, id string, request *linkv1.GenerateText) {
 		if err != nil {
 			refusal = checkout.AsCallError(err)
 		} else {
-			written = &linkv1.GenerateTextReply{Text: string(text)}
+			written = proto.CloneOf(written)
+			written.Text = string(text)
 		}
 	}
+	answer := &linkv1.CallReply{CallId: id}
 	if refusal != nil {
-		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}))
+		answer.Result = &linkv1.CallReply_Error{Error: refusal}
+	} else {
+		answer.Result = &linkv1.CallReply_GenerateText{GenerateText: written}
+	}
+	if save != nil && !save(answer) {
 		return
 	}
-	_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_GenerateText{GenerateText: written}}))
+	_ = c.session.send(reply(answer))
 }
 
 // repeat answers a changing call that ran before with its first reply, after that call ended.

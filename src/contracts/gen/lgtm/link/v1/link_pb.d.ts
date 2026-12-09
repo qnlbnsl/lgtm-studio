@@ -760,7 +760,7 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   startAgentModelPolicyVersion: number;
 
   /**
-   * The separately negotiated text-generation policy version. Zero means unsupported.
+   * The separately negotiated text-generation policy version. Zero means unsupported. Version 2 includes durable outcome reconciliation.
    *
    * @generated from field: uint32 generate_text_model_policy_version = 9;
    */

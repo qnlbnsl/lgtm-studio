@@ -2,8 +2,11 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -88,10 +91,19 @@ func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText)
 	case r.resolver(d.harness) != nil:
 		d.resolve = r.resolver(d.harness)
 	}
+	if request.LaunchPolicy != nil {
+		d.guardJournal = generationGuardJournal(d.stateDir, request)
+	}
 	text, observed, err := d.generateObserved(ctx, request)
 	switch {
 	case err == nil:
 		return &linkv1.GenerateTextReply{Text: text, ObservedSelection: observed}, nil
+	case errors.Is(err, errGuardUnproved):
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN, "The generation cleanup remains uncertain.")
+	case errors.Is(err, acpQuotaExhausted):
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED, "The provider refused this attempt because its quota is exhausted.")
+	case errors.Is(err, acpAccountBlocked):
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED, "The provider blocked this attempt's account.")
 	case errors.Is(err, errGenerateUnavailable), errors.Is(err, acpChoiceRefused), errors.Is(err, errGuardAdapter):
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, generateUnavailable)
 	case errors.Is(err, context.DeadlineExceeded):
@@ -236,4 +248,27 @@ func (g *Generator) GenerateText(ctx context.Context, request *linkv1.GenerateTe
 		return nil, nil
 	}
 	return r.GenerateText(ctx, request)
+}
+
+func generationGuardJournal(stateDir string, request *linkv1.GenerateText) string {
+	digest := sha256.Sum256([]byte(request.GetLaunchPolicy().GetResolutionId()))
+	return filepath.Join(stateDir, "generation-guards", hex.EncodeToString(digest[:])+".json")
+}
+
+// ReconcileGeneration checks the exact guard journal before declaring an interrupted attempt ended.
+func (g *Generator) ReconcileGeneration(ctx context.Context, request *linkv1.GenerateText) *linkv1.CallError {
+	r := g.current.Load()
+	if r == nil || request.GetLaunchPolicy() == nil || r.opts.MachineID == "" || request.LaunchPolicy.Placement.GetMachineId() != r.opts.MachineID {
+		return nil
+	}
+	path := generationGuardJournal(r.opts.StateDir, request)
+	if _, err := os.Lstat(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if _, err := os.Lstat(path); err == nil {
+		if recoverGuard(ctx, path, nil) != nil {
+			return nil
+		}
+	}
+	return generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, "The interrupted generation ended without a verified result.")
 }

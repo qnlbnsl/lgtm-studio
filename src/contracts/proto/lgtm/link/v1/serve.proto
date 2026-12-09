@@ -139,6 +139,8 @@ message MachineCall {
     ReadOwnSettings read_own_settings = 42;
     // Fetch, fast-forward, or reconcile an earlier remote operation.
     GitRemote git_remote = 43;
+    // Read or fence an earlier governed generation without executing its prompt.
+    GenerationOutcome generation_outcome = 44;
   }
 }
 
@@ -258,6 +260,12 @@ enum CallErrorKind {
   CALL_ERROR_KIND_EXISTS = 12;
   // The folder changed since the page showed it.
   CALL_ERROR_KIND_FOLDER_CHANGED = 13;
+  // GenerateText received a structured quota refusal and cleaned up its processes.
+  CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED = 14;
+  // GenerateText received a structured account block and cleaned up its processes.
+  CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED = 15;
+  // Cleanup or the recorded generation outcome remains uncertain. Do not start another attempt.
+  CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN = 16;
 }
 
 // CallBytes is a piece of a call's bytes.
@@ -825,7 +833,7 @@ message GenerateText {
   string prompt = 4;
   // The sign-in of stage 2, part 6. Absent for the preferred sign-in.
   optional string sign_in_id = 5;
-  // A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
+  // Governed generation requires negotiated enforcement version 2, including durable outcome reconciliation. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
   lgtm.v1.ModelLaunchPolicy launch_policy = 6;
 }
 
@@ -1195,3 +1203,10 @@ enum FolderTargetKind {
   FOLDER_TARGET_KIND_WORKSPACE = 4;
 }
 
+
+// GenerationOutcome reconciles one original immutable call on its original machine.
+// A missing receipt is durably fenced before the client reports that it did not execute.
+message GenerationOutcome {
+  string original_call_id = 1;
+  GenerateText original_request = 2;
+}

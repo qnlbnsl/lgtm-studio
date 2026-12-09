@@ -560,7 +560,7 @@ message Hello {
   uint64 last_event_number = 7;
   // The maximum supported agent launch-policy version. Zero means unsupported.
   uint32 start_agent_model_policy_version = 8;
-  // The separately negotiated text-generation policy version. Zero means unsupported.
+  // The separately negotiated text-generation policy version. Zero means unsupported. Version 2 includes durable outcome reconciliation.
   uint32 generate_text_model_policy_version = 9;
 }
 

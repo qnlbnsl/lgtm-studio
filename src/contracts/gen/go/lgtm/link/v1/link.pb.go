@@ -1377,7 +1377,7 @@ type Hello struct {
 	LastEventNumber uint64 `protobuf:"varint,7,opt,name=last_event_number,json=lastEventNumber,proto3" json:"last_event_number,omitempty"`
 	// The maximum supported agent launch-policy version. Zero means unsupported.
 	StartAgentModelPolicyVersion uint32 `protobuf:"varint,8,opt,name=start_agent_model_policy_version,json=startAgentModelPolicyVersion,proto3" json:"start_agent_model_policy_version,omitempty"`
-	// The separately negotiated text-generation policy version. Zero means unsupported.
+	// The separately negotiated text-generation policy version. Zero means unsupported. Version 2 includes durable outcome reconciliation.
 	GenerateTextModelPolicyVersion uint32 `protobuf:"varint,9,opt,name=generate_text_model_policy_version,json=generateTextModelPolicyVersion,proto3" json:"generate_text_model_policy_version,omitempty"`
 	unknownFields                  protoimpl.UnknownFields
 	sizeCache                      protoimpl.SizeCache

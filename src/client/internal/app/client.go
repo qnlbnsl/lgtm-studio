@@ -258,14 +258,16 @@ func Run(ctx context.Context, opts Options) (status int) {
 		Busy: generator.CheckoutBusy}
 	linkOptions.GitRemoteLocator = &remoteLocator
 	services := serve.New(serve.Options{
-		Locator:           remoteLocator,
-		RemoteCredentials: linkOptions.Calls.GetRemotePushToken,
-		Screen:            filter.ScreenServeText,
-		Generate:          generator.GenerateText,
-		Previews:          previewRunner,
-		ActionLogs:        actions.LogsRoot(paths.Dir),
-		Terminals:         terminals,
-		Archive:           fileLabels,
+		Locator:             remoteLocator,
+		RemoteCredentials:   linkOptions.Calls.GetRemotePushToken,
+		Screen:              filter.ScreenServeText,
+		Generate:            generator.GenerateText,
+		GenerationStateDir:  filepath.Join(paths.Dir, "generation-receipts"),
+		ReconcileGeneration: generator.ReconcileGeneration,
+		Previews:            previewRunner,
+		ActionLogs:          actions.LogsRoot(paths.Dir),
+		Terminals:           terminals,
+		Archive:             fileLabels,
 	})
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).

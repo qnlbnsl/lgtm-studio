@@ -787,6 +787,11 @@ const (
 	AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT AgentReportReason = 19
 	// The adapter reported an unexpected tool server, plugin, or skill.
 	AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED AgentReportReason = 20
+	// A structured provider quota refusal before startup completed. AgentStartFailed also
+	// proves the attempt's processes were cleaned up. It permits a newly resolved attempt.
+	AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED AgentReportReason = 21
+	// A structured provider account block with the same cleanup requirement.
+	AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED AgentReportReason = 22
 )
 
 // Enum value maps for AgentReportReason.
@@ -813,6 +818,8 @@ var (
 		18: "AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE",
 		19: "AGENT_REPORT_REASON_MEMORY_LIMIT",
 		20: "AGENT_REPORT_REASON_START_REPORT_REFUSED",
+		21: "AGENT_REPORT_REASON_QUOTA_EXHAUSTED",
+		22: "AGENT_REPORT_REASON_ACCOUNT_BLOCKED",
 	}
 	AgentReportReason_value = map[string]int32{
 		"AGENT_REPORT_REASON_UNSPECIFIED":           0,
@@ -836,6 +843,8 @@ var (
 		"AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE": 18,
 		"AGENT_REPORT_REASON_MEMORY_LIMIT":          19,
 		"AGENT_REPORT_REASON_START_REPORT_REFUSED":  20,
+		"AGENT_REPORT_REASON_QUOTA_EXHAUSTED":       21,
+		"AGENT_REPORT_REASON_ACCOUNT_BLOCKED":       22,
 	}
 )
 
@@ -4604,7 +4613,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x14TURN_OUTCOME_REFUSED\x10\x03\x12\x1e\n" +
 	"\x1aTURN_OUTCOME_NO_USAGE_LEFT\x10\x04\x12\x1b\n" +
 	"\x17TURN_OUTCOME_SIGNED_OUT\x10\x05\x12\x17\n" +
-	"\x13TURN_OUTCOME_FAILED\x10\x06*\xdf\x06\n" +
+	"\x13TURN_OUTCOME_FAILED\x10\x06*\xb1\a\n" +
 	"\x11AgentReportReason\x12#\n" +
 	"\x1fAGENT_REPORT_REASON_UNSPECIFIED\x10\x00\x12'\n" +
 	"#AGENT_REPORT_REASON_ADAPTER_MISSING\x10\x01\x12\"\n" +
@@ -4627,7 +4636,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"#AGENT_REPORT_REASON_ACCOUNT_CHANGED\x10\x11\x12-\n" +
 	")AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE\x10\x12\x12$\n" +
 	" AGENT_REPORT_REASON_MEMORY_LIMIT\x10\x13\x12,\n" +
-	"(AGENT_REPORT_REASON_START_REPORT_REFUSED\x10\x14*\xf4\x01\n" +
+	"(AGENT_REPORT_REASON_START_REPORT_REFUSED\x10\x14\x12'\n" +
+	"#AGENT_REPORT_REASON_QUOTA_EXHAUSTED\x10\x15\x12'\n" +
+	"#AGENT_REPORT_REASON_ACCOUNT_BLOCKED\x10\x16*\xf4\x01\n" +
 	"\x0fPermissionLevel\x12 \n" +
 	"\x1cPERMISSION_LEVEL_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aPERMISSION_LEVEL_READ_ONLY\x10\x01\x12,\n" +

@@ -25,6 +25,7 @@ type describer struct {
 	// harness names the described harness. Empty means Claude Code.
 	harness      string
 	stateDir     string
+	guardJournal string
 	helper       string
 	env          []string
 	filter       OutputFilter
@@ -139,6 +140,9 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 	}
 	startID := filepath.Base(path)
 	journal := filepath.Join(d.stateDir, "runner", startID+".json")
+	if d.guardJournal != "" {
+		journal = d.guardJournal
+	}
 	remove := true
 	defer func() {
 		if remove {

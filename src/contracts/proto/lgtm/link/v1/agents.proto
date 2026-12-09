@@ -1076,6 +1076,11 @@ enum AgentReportReason {
   AGENT_REPORT_REASON_MEMORY_LIMIT = 19;
   // The adapter reported an unexpected tool server, plugin, or skill.
   AGENT_REPORT_REASON_START_REPORT_REFUSED = 20;
+  // A structured provider quota refusal before startup completed. AgentStartFailed also
+  // proves the attempt's processes were cleaned up. It permits a newly resolved attempt.
+  AGENT_REPORT_REASON_QUOTA_EXHAUSTED = 21;
+  // A structured provider account block with the same cleanup requirement.
+  AGENT_REPORT_REASON_ACCOUNT_BLOCKED = 22;
 }
 
 // PermissionLevel is the server's resolved permission choice for the harness.

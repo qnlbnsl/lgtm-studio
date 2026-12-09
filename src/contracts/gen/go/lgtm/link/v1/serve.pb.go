@@ -63,6 +63,12 @@ const (
 	CallErrorKind_CALL_ERROR_KIND_EXISTS CallErrorKind = 12
 	// The folder changed since the page showed it.
 	CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED CallErrorKind = 13
+	// GenerateText received a structured quota refusal and cleaned up its processes.
+	CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED CallErrorKind = 14
+	// GenerateText received a structured account block and cleaned up its processes.
+	CallErrorKind_CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED CallErrorKind = 15
+	// Cleanup or the recorded generation outcome remains uncertain. Do not start another attempt.
+	CallErrorKind_CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN CallErrorKind = 16
 )
 
 // Enum value maps for CallErrorKind.
@@ -82,22 +88,28 @@ var (
 		11: "CALL_ERROR_KIND_OTHER",
 		12: "CALL_ERROR_KIND_EXISTS",
 		13: "CALL_ERROR_KIND_FOLDER_CHANGED",
+		14: "CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED",
+		15: "CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED",
+		16: "CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN",
 	}
 	CallErrorKind_value = map[string]int32{
-		"CALL_ERROR_KIND_UNSPECIFIED":    0,
-		"CALL_ERROR_KIND_NOT_FOUND":      1,
-		"CALL_ERROR_KIND_OUTSIDE":        2,
-		"CALL_ERROR_KIND_READ_ONLY":      3,
-		"CALL_ERROR_KIND_CHANGED":        4,
-		"CALL_ERROR_KIND_TOO_LARGE":      5,
-		"CALL_ERROR_KIND_DIRTY":          6,
-		"CALL_ERROR_KIND_NO_MERGE":       7,
-		"CALL_ERROR_KIND_GIT_FAILED":     8,
-		"CALL_ERROR_KIND_UNSUPPORTED":    9,
-		"CALL_ERROR_KIND_BUSY":           10,
-		"CALL_ERROR_KIND_OTHER":          11,
-		"CALL_ERROR_KIND_EXISTS":         12,
-		"CALL_ERROR_KIND_FOLDER_CHANGED": 13,
+		"CALL_ERROR_KIND_UNSPECIFIED":             0,
+		"CALL_ERROR_KIND_NOT_FOUND":               1,
+		"CALL_ERROR_KIND_OUTSIDE":                 2,
+		"CALL_ERROR_KIND_READ_ONLY":               3,
+		"CALL_ERROR_KIND_CHANGED":                 4,
+		"CALL_ERROR_KIND_TOO_LARGE":               5,
+		"CALL_ERROR_KIND_DIRTY":                   6,
+		"CALL_ERROR_KIND_NO_MERGE":                7,
+		"CALL_ERROR_KIND_GIT_FAILED":              8,
+		"CALL_ERROR_KIND_UNSUPPORTED":             9,
+		"CALL_ERROR_KIND_BUSY":                    10,
+		"CALL_ERROR_KIND_OTHER":                   11,
+		"CALL_ERROR_KIND_EXISTS":                  12,
+		"CALL_ERROR_KIND_FOLDER_CHANGED":          13,
+		"CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED":   14,
+		"CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED":   15,
+		"CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN": 16,
 	}
 )
 
@@ -1102,6 +1114,7 @@ type MachineCall struct {
 	//	*MachineCall_RestoreArchived
 	//	*MachineCall_ReadOwnSettings
 	//	*MachineCall_GitRemote
+	//	*MachineCall_GenerationOutcome
 	Kind          isMachineCall_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1471,6 +1484,15 @@ func (x *MachineCall) GetGitRemote() *GitRemote {
 	return nil
 }
 
+func (x *MachineCall) GetGenerationOutcome() *GenerationOutcome {
+	if x != nil {
+		if x, ok := x.Kind.(*MachineCall_GenerationOutcome); ok {
+			return x.GenerationOutcome
+		}
+	}
+	return nil
+}
+
 type isMachineCall_Kind interface {
 	isMachineCall_Kind()
 }
@@ -1645,6 +1667,11 @@ type MachineCall_GitRemote struct {
 	GitRemote *GitRemote `protobuf:"bytes,43,opt,name=git_remote,json=gitRemote,proto3,oneof"`
 }
 
+type MachineCall_GenerationOutcome struct {
+	// Read or fence an earlier governed generation without executing its prompt.
+	GenerationOutcome *GenerationOutcome `protobuf:"bytes,44,opt,name=generation_outcome,json=generationOutcome,proto3,oneof"`
+}
+
 func (*MachineCall_ListFolder) isMachineCall_Kind() {}
 
 func (*MachineCall_SearchFiles) isMachineCall_Kind() {}
@@ -1712,6 +1739,8 @@ func (*MachineCall_RestoreArchived) isMachineCall_Kind() {}
 func (*MachineCall_ReadOwnSettings) isMachineCall_Kind() {}
 
 func (*MachineCall_GitRemote) isMachineCall_Kind() {}
+
+func (*MachineCall_GenerationOutcome) isMachineCall_Kind() {}
 
 // CallReply heads the result of a call. A reply arm has the number of its call's arm.
 type CallReply struct {
@@ -5327,7 +5356,7 @@ type GenerateText struct {
 	Prompt string `protobuf:"bytes,4,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	// The sign-in of stage 2, part 6. Absent for the preferred sign-in.
 	SignInId *string `protobuf:"bytes,5,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
-	// A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
+	// Governed generation requires negotiated enforcement version 2, including durable outcome reconciliation. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
 	LaunchPolicy  *v1.ModelLaunchPolicy `protobuf:"bytes,6,opt,name=launch_policy,json=launchPolicy,proto3" json:"launch_policy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7493,6 +7522,60 @@ func (x *FolderTarget) GetRootCommits() []string {
 	return nil
 }
 
+// GenerationOutcome reconciles one original immutable call on its original machine.
+// A missing receipt is durably fenced before the client reports that it did not execute.
+type GenerationOutcome struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	OriginalCallId  string                 `protobuf:"bytes,1,opt,name=original_call_id,json=originalCallId,proto3" json:"original_call_id,omitempty"`
+	OriginalRequest *GenerateText          `protobuf:"bytes,2,opt,name=original_request,json=originalRequest,proto3" json:"original_request,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GenerationOutcome) Reset() {
+	*x = GenerationOutcome{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[86]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GenerationOutcome) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GenerationOutcome) ProtoMessage() {}
+
+func (x *GenerationOutcome) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[86]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GenerationOutcome.ProtoReflect.Descriptor instead.
+func (*GenerationOutcome) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{86}
+}
+
+func (x *GenerationOutcome) GetOriginalCallId() string {
+	if x != nil {
+		return x.OriginalCallId
+	}
+	return ""
+}
+
+func (x *GenerationOutcome) GetOriginalRequest() *GenerateText {
+	if x != nil {
+		return x.OriginalRequest
+	}
+	return nil
+}
+
 var File_lgtm_link_v1_serve_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_serve_proto_rawDesc = "" +
@@ -7517,7 +7600,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x06credit\x18\x05 \x01(\v2\x18.lgtm.link.v1.CallCreditH\x00R\x06creditB\x06\n" +
 	"\x04down\"\f\n" +
 	"\n" +
-	"ServeReady\"\xe1\x11\n" +
+	"ServeReady\"\xb3\x12\n" +
 	"\vMachineCall\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x18\n" +
 	"\achanges\x18\x02 \x01(\bR\achanges\x12#\n" +
@@ -7564,7 +7647,8 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x10restore_archived\x18) \x01(\v2\x1d.lgtm.link.v1.RestoreArchivedH\x00R\x0frestoreArchived\x12K\n" +
 	"\x11read_own_settings\x18* \x01(\v2\x1d.lgtm.link.v1.ReadOwnSettingsH\x00R\x0freadOwnSettings\x128\n" +
 	"\n" +
-	"git_remote\x18+ \x01(\v2\x17.lgtm.link.v1.GitRemoteH\x00R\tgitRemoteB\x06\n" +
+	"git_remote\x18+ \x01(\v2\x17.lgtm.link.v1.GitRemoteH\x00R\tgitRemote\x12P\n" +
+	"\x12generation_outcome\x18, \x01(\v2\x1f.lgtm.link.v1.GenerationOutcomeH\x00R\x11generationOutcomeB\x06\n" +
 	"\x04kind\"\xfc\x11\n" +
 	"\tCallReply\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12/\n" +
@@ -7980,7 +8064,10 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\fFolderTarget\x122\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1e.lgtm.link.v1.FolderTargetKindR\x04kind\x12\x1b\n" +
 	"\tfolder_id\x18\x03 \x01(\tR\bfolderId\x12!\n" +
-	"\froot_commits\x18\x04 \x03(\tR\vrootCommitsJ\x04\b\x02\x10\x03R\x0fattachment_mark*\xb6\x03\n" +
+	"\froot_commits\x18\x04 \x03(\tR\vrootCommitsJ\x04\b\x02\x10\x03R\x0fattachment_mark\"\x84\x01\n" +
+	"\x11GenerationOutcome\x12(\n" +
+	"\x10original_call_id\x18\x01 \x01(\tR\x0eoriginalCallId\x12E\n" +
+	"\x10original_request\x18\x02 \x01(\v2\x1a.lgtm.link.v1.GenerateTextR\x0foriginalRequest*\xb9\x04\n" +
 	"\rCallErrorKind\x12\x1f\n" +
 	"\x1bCALL_ERROR_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CALL_ERROR_KIND_NOT_FOUND\x10\x01\x12\x1b\n" +
@@ -7996,7 +8083,10 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x12\x19\n" +
 	"\x15CALL_ERROR_KIND_OTHER\x10\v\x12\x1a\n" +
 	"\x16CALL_ERROR_KIND_EXISTS\x10\f\x12\"\n" +
-	"\x1eCALL_ERROR_KIND_FOLDER_CHANGED\x10\r*~\n" +
+	"\x1eCALL_ERROR_KIND_FOLDER_CHANGED\x10\r\x12)\n" +
+	"%CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED\x10\x0e\x12)\n" +
+	"%CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED\x10\x0f\x12+\n" +
+	"'CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN\x10\x10*~\n" +
 	"\tEntryKind\x12\x1a\n" +
 	"\x16ENTRY_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fENTRY_KIND_FILE\x10\x01\x12\x15\n" +
@@ -8071,7 +8161,7 @@ func file_lgtm_link_v1_serve_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_serve_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 86)
+var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 87)
 var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(CallErrorKind)(0),                // 0: lgtm.link.v1.CallErrorKind
 	(EntryKind)(0),                    // 1: lgtm.link.v1.EntryKind
@@ -8169,10 +8259,11 @@ var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(*ReadOwnSettings)(nil),           // 93: lgtm.link.v1.ReadOwnSettings
 	(*OwnSettings)(nil),               // 94: lgtm.link.v1.OwnSettings
 	(*FolderTarget)(nil),              // 95: lgtm.link.v1.FolderTarget
-	(*timestamppb.Timestamp)(nil),     // 96: google.protobuf.Timestamp
-	(*v1.ModelLaunchPolicy)(nil),      // 97: lgtm.v1.ModelLaunchPolicy
-	(*v1.ModelObservedSelection)(nil), // 98: lgtm.v1.ModelObservedSelection
-	(*structpb.Value)(nil),            // 99: google.protobuf.Value
+	(*GenerationOutcome)(nil),         // 96: lgtm.link.v1.GenerationOutcome
+	(*timestamppb.Timestamp)(nil),     // 97: google.protobuf.Timestamp
+	(*v1.ModelLaunchPolicy)(nil),      // 98: lgtm.v1.ModelLaunchPolicy
+	(*v1.ModelObservedSelection)(nil), // 99: lgtm.v1.ModelObservedSelection
+	(*structpb.Value)(nil),            // 100: google.protobuf.Value
 }
 var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	11,  // 0: lgtm.link.v1.ServeRequest.open:type_name -> lgtm.link.v1.ServeOpen
@@ -8220,91 +8311,93 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	92,  // 42: lgtm.link.v1.MachineCall.restore_archived:type_name -> lgtm.link.v1.RestoreArchived
 	93,  // 43: lgtm.link.v1.MachineCall.read_own_settings:type_name -> lgtm.link.v1.ReadOwnSettings
 	33,  // 44: lgtm.link.v1.MachineCall.git_remote:type_name -> lgtm.link.v1.GitRemote
-	16,  // 45: lgtm.link.v1.CallReply.error:type_name -> lgtm.link.v1.CallError
-	21,  // 46: lgtm.link.v1.CallReply.list_folder:type_name -> lgtm.link.v1.ListFolderReply
-	24,  // 47: lgtm.link.v1.CallReply.search_files:type_name -> lgtm.link.v1.SearchFilesReply
-	26,  // 48: lgtm.link.v1.CallReply.read_file:type_name -> lgtm.link.v1.FileInfo
-	28,  // 49: lgtm.link.v1.CallReply.write_file:type_name -> lgtm.link.v1.WriteFileReply
-	30,  // 50: lgtm.link.v1.CallReply.git_status:type_name -> lgtm.link.v1.GitStatusReply
-	38,  // 51: lgtm.link.v1.CallReply.git_diff:type_name -> lgtm.link.v1.GitDiffReply
-	40,  // 52: lgtm.link.v1.CallReply.git_log:type_name -> lgtm.link.v1.GitLogReply
-	43,  // 53: lgtm.link.v1.CallReply.git_show_commit:type_name -> lgtm.link.v1.GitShowCommitReply
-	46,  // 54: lgtm.link.v1.CallReply.git_stage:type_name -> lgtm.link.v1.GitDone
-	46,  // 55: lgtm.link.v1.CallReply.git_discard:type_name -> lgtm.link.v1.GitDone
-	49,  // 56: lgtm.link.v1.CallReply.git_commit:type_name -> lgtm.link.v1.GitCommitReply
-	51,  // 57: lgtm.link.v1.CallReply.git_merge_ref:type_name -> lgtm.link.v1.GitMergeReply
-	53,  // 58: lgtm.link.v1.CallReply.git_conflict:type_name -> lgtm.link.v1.GitConflictReply
-	46,  // 59: lgtm.link.v1.CallReply.git_resolve:type_name -> lgtm.link.v1.GitDone
-	49,  // 60: lgtm.link.v1.CallReply.git_finish_merge:type_name -> lgtm.link.v1.GitCommitReply
-	64,  // 61: lgtm.link.v1.CallReply.generate_text:type_name -> lgtm.link.v1.GenerateTextReply
-	67,  // 62: lgtm.link.v1.CallReply.open_terminal:type_name -> lgtm.link.v1.TerminalOpened
-	67,  // 63: lgtm.link.v1.CallReply.attach_terminal:type_name -> lgtm.link.v1.TerminalOpened
-	46,  // 64: lgtm.link.v1.CallReply.resize_terminal:type_name -> lgtm.link.v1.GitDone
-	46,  // 65: lgtm.link.v1.CallReply.close_terminal:type_name -> lgtm.link.v1.GitDone
-	72,  // 66: lgtm.link.v1.CallReply.list_actions:type_name -> lgtm.link.v1.ListActionsReply
-	26,  // 67: lgtm.link.v1.CallReply.read_action_log:type_name -> lgtm.link.v1.FileInfo
-	79,  // 68: lgtm.link.v1.CallReply.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStatReply
-	81,  // 69: lgtm.link.v1.CallReply.http_exchange:type_name -> lgtm.link.v1.HttpResponseHead
-	84,  // 70: lgtm.link.v1.CallReply.stat_map:type_name -> lgtm.link.v1.MapStat
-	87,  // 71: lgtm.link.v1.CallReply.resolve_objects:type_name -> lgtm.link.v1.ResolvedObjects
-	26,  // 72: lgtm.link.v1.CallReply.stat_file:type_name -> lgtm.link.v1.FileInfo
-	62,  // 73: lgtm.link.v1.CallReply.create_entry:type_name -> lgtm.link.v1.EntryDone
-	62,  // 74: lgtm.link.v1.CallReply.move_entry:type_name -> lgtm.link.v1.EntryDone
-	62,  // 75: lgtm.link.v1.CallReply.delete_entry:type_name -> lgtm.link.v1.EntryDone
-	90,  // 76: lgtm.link.v1.CallReply.list_archive:type_name -> lgtm.link.v1.ListArchiveReply
-	62,  // 77: lgtm.link.v1.CallReply.restore_archived:type_name -> lgtm.link.v1.EntryDone
-	94,  // 78: lgtm.link.v1.CallReply.read_own_settings:type_name -> lgtm.link.v1.OwnSettings
-	34,  // 79: lgtm.link.v1.CallReply.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
-	0,   // 80: lgtm.link.v1.CallError.kind:type_name -> lgtm.link.v1.CallErrorKind
-	16,  // 81: lgtm.link.v1.CallEnd.error:type_name -> lgtm.link.v1.CallError
-	22,  // 82: lgtm.link.v1.ListFolderReply.entries:type_name -> lgtm.link.v1.FolderEntry
-	1,   // 83: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
-	2,   // 84: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
-	3,   // 85: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
-	96,  // 86: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
-	35,  // 87: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
-	36,  // 88: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
-	31,  // 89: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
-	31,  // 90: lgtm.link.v1.GitRemoteSpec.upstream:type_name -> lgtm.link.v1.GitUpstream
-	4,   // 91: lgtm.link.v1.GitRemote.operation:type_name -> lgtm.link.v1.GitRemoteOperation
-	32,  // 92: lgtm.link.v1.GitRemote.spec:type_name -> lgtm.link.v1.GitRemoteSpec
-	5,   // 93: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
-	6,   // 94: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
-	41,  // 95: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
-	96,  // 96: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
-	41,  // 97: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
-	35,  // 98: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
-	47,  // 99: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
-	47,  // 100: lgtm.link.v1.GitMergeRef.identity:type_name -> lgtm.link.v1.GitIdentity
-	7,   // 101: lgtm.link.v1.GitMergeReply.outcome:type_name -> lgtm.link.v1.GitMergeOutcome
-	54,  // 102: lgtm.link.v1.GitConflictReply.parts:type_name -> lgtm.link.v1.ConflictPart
-	55,  // 103: lgtm.link.v1.ConflictPart.agreed:type_name -> lgtm.link.v1.ConflictLines
-	56,  // 104: lgtm.link.v1.ConflictPart.block:type_name -> lgtm.link.v1.ConflictBlock
-	8,   // 105: lgtm.link.v1.GitResolve.choices:type_name -> lgtm.link.v1.ConflictChoice
-	1,   // 106: lgtm.link.v1.CreateEntry.kind:type_name -> lgtm.link.v1.EntryKind
-	97,  // 107: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
-	98,  // 108: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	95,  // 109: lgtm.link.v1.OpenTerminal.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	73,  // 110: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
-	75,  // 111: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
-	74,  // 112: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
-	99,  // 113: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
-	76,  // 114: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
-	82,  // 115: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
-	82,  // 116: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
-	96,  // 117: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
-	85,  // 118: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
-	96,  // 119: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
-	95,  // 120: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	91,  // 121: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
-	96,  // 122: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
-	95,  // 123: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	9,   // 124: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
-	125, // [125:125] is the sub-list for method output_type
-	125, // [125:125] is the sub-list for method input_type
-	125, // [125:125] is the sub-list for extension type_name
-	125, // [125:125] is the sub-list for extension extendee
-	0,   // [0:125] is the sub-list for field type_name
+	96,  // 45: lgtm.link.v1.MachineCall.generation_outcome:type_name -> lgtm.link.v1.GenerationOutcome
+	16,  // 46: lgtm.link.v1.CallReply.error:type_name -> lgtm.link.v1.CallError
+	21,  // 47: lgtm.link.v1.CallReply.list_folder:type_name -> lgtm.link.v1.ListFolderReply
+	24,  // 48: lgtm.link.v1.CallReply.search_files:type_name -> lgtm.link.v1.SearchFilesReply
+	26,  // 49: lgtm.link.v1.CallReply.read_file:type_name -> lgtm.link.v1.FileInfo
+	28,  // 50: lgtm.link.v1.CallReply.write_file:type_name -> lgtm.link.v1.WriteFileReply
+	30,  // 51: lgtm.link.v1.CallReply.git_status:type_name -> lgtm.link.v1.GitStatusReply
+	38,  // 52: lgtm.link.v1.CallReply.git_diff:type_name -> lgtm.link.v1.GitDiffReply
+	40,  // 53: lgtm.link.v1.CallReply.git_log:type_name -> lgtm.link.v1.GitLogReply
+	43,  // 54: lgtm.link.v1.CallReply.git_show_commit:type_name -> lgtm.link.v1.GitShowCommitReply
+	46,  // 55: lgtm.link.v1.CallReply.git_stage:type_name -> lgtm.link.v1.GitDone
+	46,  // 56: lgtm.link.v1.CallReply.git_discard:type_name -> lgtm.link.v1.GitDone
+	49,  // 57: lgtm.link.v1.CallReply.git_commit:type_name -> lgtm.link.v1.GitCommitReply
+	51,  // 58: lgtm.link.v1.CallReply.git_merge_ref:type_name -> lgtm.link.v1.GitMergeReply
+	53,  // 59: lgtm.link.v1.CallReply.git_conflict:type_name -> lgtm.link.v1.GitConflictReply
+	46,  // 60: lgtm.link.v1.CallReply.git_resolve:type_name -> lgtm.link.v1.GitDone
+	49,  // 61: lgtm.link.v1.CallReply.git_finish_merge:type_name -> lgtm.link.v1.GitCommitReply
+	64,  // 62: lgtm.link.v1.CallReply.generate_text:type_name -> lgtm.link.v1.GenerateTextReply
+	67,  // 63: lgtm.link.v1.CallReply.open_terminal:type_name -> lgtm.link.v1.TerminalOpened
+	67,  // 64: lgtm.link.v1.CallReply.attach_terminal:type_name -> lgtm.link.v1.TerminalOpened
+	46,  // 65: lgtm.link.v1.CallReply.resize_terminal:type_name -> lgtm.link.v1.GitDone
+	46,  // 66: lgtm.link.v1.CallReply.close_terminal:type_name -> lgtm.link.v1.GitDone
+	72,  // 67: lgtm.link.v1.CallReply.list_actions:type_name -> lgtm.link.v1.ListActionsReply
+	26,  // 68: lgtm.link.v1.CallReply.read_action_log:type_name -> lgtm.link.v1.FileInfo
+	79,  // 69: lgtm.link.v1.CallReply.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStatReply
+	81,  // 70: lgtm.link.v1.CallReply.http_exchange:type_name -> lgtm.link.v1.HttpResponseHead
+	84,  // 71: lgtm.link.v1.CallReply.stat_map:type_name -> lgtm.link.v1.MapStat
+	87,  // 72: lgtm.link.v1.CallReply.resolve_objects:type_name -> lgtm.link.v1.ResolvedObjects
+	26,  // 73: lgtm.link.v1.CallReply.stat_file:type_name -> lgtm.link.v1.FileInfo
+	62,  // 74: lgtm.link.v1.CallReply.create_entry:type_name -> lgtm.link.v1.EntryDone
+	62,  // 75: lgtm.link.v1.CallReply.move_entry:type_name -> lgtm.link.v1.EntryDone
+	62,  // 76: lgtm.link.v1.CallReply.delete_entry:type_name -> lgtm.link.v1.EntryDone
+	90,  // 77: lgtm.link.v1.CallReply.list_archive:type_name -> lgtm.link.v1.ListArchiveReply
+	62,  // 78: lgtm.link.v1.CallReply.restore_archived:type_name -> lgtm.link.v1.EntryDone
+	94,  // 79: lgtm.link.v1.CallReply.read_own_settings:type_name -> lgtm.link.v1.OwnSettings
+	34,  // 80: lgtm.link.v1.CallReply.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
+	0,   // 81: lgtm.link.v1.CallError.kind:type_name -> lgtm.link.v1.CallErrorKind
+	16,  // 82: lgtm.link.v1.CallEnd.error:type_name -> lgtm.link.v1.CallError
+	22,  // 83: lgtm.link.v1.ListFolderReply.entries:type_name -> lgtm.link.v1.FolderEntry
+	1,   // 84: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
+	2,   // 85: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
+	3,   // 86: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
+	97,  // 87: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
+	35,  // 88: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
+	36,  // 89: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
+	31,  // 90: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
+	31,  // 91: lgtm.link.v1.GitRemoteSpec.upstream:type_name -> lgtm.link.v1.GitUpstream
+	4,   // 92: lgtm.link.v1.GitRemote.operation:type_name -> lgtm.link.v1.GitRemoteOperation
+	32,  // 93: lgtm.link.v1.GitRemote.spec:type_name -> lgtm.link.v1.GitRemoteSpec
+	5,   // 94: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
+	6,   // 95: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
+	41,  // 96: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
+	97,  // 97: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	41,  // 98: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
+	35,  // 99: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
+	47,  // 100: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
+	47,  // 101: lgtm.link.v1.GitMergeRef.identity:type_name -> lgtm.link.v1.GitIdentity
+	7,   // 102: lgtm.link.v1.GitMergeReply.outcome:type_name -> lgtm.link.v1.GitMergeOutcome
+	54,  // 103: lgtm.link.v1.GitConflictReply.parts:type_name -> lgtm.link.v1.ConflictPart
+	55,  // 104: lgtm.link.v1.ConflictPart.agreed:type_name -> lgtm.link.v1.ConflictLines
+	56,  // 105: lgtm.link.v1.ConflictPart.block:type_name -> lgtm.link.v1.ConflictBlock
+	8,   // 106: lgtm.link.v1.GitResolve.choices:type_name -> lgtm.link.v1.ConflictChoice
+	1,   // 107: lgtm.link.v1.CreateEntry.kind:type_name -> lgtm.link.v1.EntryKind
+	98,  // 108: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
+	99,  // 109: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	95,  // 110: lgtm.link.v1.OpenTerminal.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	73,  // 111: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
+	75,  // 112: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
+	74,  // 113: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
+	100, // 114: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
+	76,  // 115: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
+	82,  // 116: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
+	82,  // 117: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
+	97,  // 118: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
+	85,  // 119: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
+	97,  // 120: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
+	95,  // 121: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	91,  // 122: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
+	97,  // 123: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	95,  // 124: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	9,   // 125: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
+	63,  // 126: lgtm.link.v1.GenerationOutcome.original_request:type_name -> lgtm.link.v1.GenerateText
+	127, // [127:127] is the sub-list for method output_type
+	127, // [127:127] is the sub-list for method input_type
+	127, // [127:127] is the sub-list for extension type_name
+	127, // [127:127] is the sub-list for extension extendee
+	0,   // [0:127] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_serve_proto_init() }
@@ -8362,6 +8455,7 @@ func file_lgtm_link_v1_serve_proto_init() {
 		(*MachineCall_RestoreArchived)(nil),
 		(*MachineCall_ReadOwnSettings)(nil),
 		(*MachineCall_GitRemote)(nil),
+		(*MachineCall_GenerationOutcome)(nil),
 	}
 	file_lgtm_link_v1_serve_proto_msgTypes[5].OneofWrappers = []any{
 		(*CallReply_Error)(nil),
@@ -8429,7 +8523,7 @@ func file_lgtm_link_v1_serve_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_serve_proto_rawDesc), len(file_lgtm_link_v1_serve_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   86,
+			NumMessages:   87,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
