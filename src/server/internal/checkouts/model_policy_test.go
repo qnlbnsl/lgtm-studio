@@ -1,0 +1,78 @@
+package checkouts
+
+import (
+	"context"
+	"testing"
+
+	"connectrpc.com/connect"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestGeneratedCommitMessageRequiresVerifiedPolicyObservation(t *testing.T) {
+	for _, observation := range []string{"matching", "missing", "different"} {
+		t.Run(observation, func(t *testing.T) {
+			f := newFixture(t)
+			f.exec("ALTER TABLE repositories ADD COLUMN removed boolean NOT NULL DEFAULT false; CREATE TABLE link_connections(machine_id text PRIMARY KEY,start_agent_policy_version integer,generate_text_policy_version integer)")
+			f.exec("INSERT INTO link_connections VALUES($1,0,1)", machine)
+			if err := f.db.Migrate(t.Context(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+				t.Fatal(err)
+			}
+			p := modelpolicy.New(modelpolicy.Options{Store: f.db, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+				return modelpolicy.Inventory{Revision: "inventory", Placements: []md.Placement{{MachineID: machine, SignInID: "local:" + machine + ":codex", CredentialRevision: 1, Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "gpt-6-luna", Canonical: "gpt-6-luna", Efforts: []string{"high"}, Tiers: []string{"standard"}}}}}}, nil
+			}})
+			f.git.SetModelPolicy(p)
+			f.machines.answer = func(c machineCall) (machinecalls.Result, error) {
+				result := &linkv1.CallReply{}
+				switch {
+				case c.req.Call.GetGitStatus() != nil:
+					result.Result = &linkv1.CallReply_GitStatus{GitStatus: &linkv1.GitStatusReply{Changes: []*linkv1.GitChange{{Path: "parser.go", Index: "M", Worktree: " "}}}}
+				case c.req.Call.GetGitDiff() != nil:
+					result.Result = &linkv1.CallReply_GitDiff{GitDiff: &linkv1.GitDiffReply{Binary: true}}
+				case c.req.Call.GetGenerateText() != nil:
+					q := c.req.Call.GetGenerateText()
+					if q.LaunchPolicy == nil || q.ModelId != "gpt-6-luna" || q.GetEffortId() != "high" {
+						t.Fatalf("The Git call did not carry its resolved selection: %v", q)
+					}
+					o := &v1.ModelObservedSelection{ResolutionId: q.LaunchPolicy.ResolutionId, Selection: proto.CloneOf(q.LaunchPolicy.ApprovedModel.Model), Placement: proto.CloneOf(q.LaunchPolicy.Placement)}
+					if observation == "missing" {
+						o = nil
+					} else if observation == "different" {
+						o.Selection.CanonicalModel = "gpt-6.1-sol"
+						o.Selection.ModelId = "gpt-6.1-sol"
+					}
+					result.Result = &linkv1.CallReply_GenerateText{GenerateText: &linkv1.GenerateTextReply{Text: "Update the parser.", ObservedSelection: o}}
+				default:
+					t.Fatalf("Unexpected generation call: %v", c.req.Call)
+				}
+				return machinecalls.Result{Reply: result}, nil
+			}
+			response, err := f.git.GenerateCommitMessage(t.Context(), connect.NewRequest(&v1.GenerateCommitMessageRequest{Checkout: agentRef(lead)}))
+			if observation == "matching" {
+				if err != nil || response.Msg.Message != "Update the parser" || response.Msg.ModelResolution == nil {
+					t.Fatalf("A verified message was not returned: %v, %v", response, err)
+				}
+			} else if connect.CodeOf(err) != connect.CodeFailedPrecondition || response != nil {
+				t.Fatalf("An unverifiable generated message escaped: %v, %v", response, err)
+			}
+			if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				var blocked bool
+				if err := tx.QueryRow(ctx, "SELECT blocked FROM model_policy_generations").Scan(&blocked); err != nil {
+					return err
+				}
+				if blocked != (observation != "matching") {
+					t.Fatal("The generation outcome lost its discrepancy evidence.")
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

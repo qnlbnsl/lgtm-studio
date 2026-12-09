@@ -860,7 +860,32 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
 	})
 	st.restarter = settings.NewRestarter(func() { st.cancel(errRestart) }, os.Exit)
-	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: machineCalls.Online})
+	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
+	agentService.SetModelPolicy(modelPolicy)
+	work.SetModelPolicy(modelPolicy)
+	checkoutService.SetModelPolicy(modelPolicy)
+	state.SetCommandPolicy(agentService.CheckCommandModel)
+	machineCalls.SetDispatch(func(ctx context.Context, machine, stream string, call *linkv1.MachineCall, send func() error) error {
+		if call.GetGenerateText() == nil {
+			return send()
+		}
+		return s.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := registry.Lock(ctx, tx, machine); err != nil {
+				return err
+			}
+			var current string
+			if err := tx.QueryRow(ctx, "SELECT stream_id FROM link_connections WHERE machine_id=$1", machine).Scan(&current); err != nil {
+				return err
+			}
+			if current != stream {
+				return modelpolicy.ErrAssignment
+			}
+			if err := modelPolicy.ValidateGeneration(ctx, tx, machine, call); err != nil {
+				return err
+			}
+			return send()
+		})
+	})
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
 		ModelDefaults:    modelPolicy,
 		FallbackAddress:  cfg.PublicURL,

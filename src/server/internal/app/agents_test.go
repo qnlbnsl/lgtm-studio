@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"google.golang.org/protobuf/proto"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,7 +43,7 @@ func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1co
 		t.Fatal("The application peer could not generate its challenge nonce.")
 	}
 	hello := &linkv1.Hello{
-		MachineId: machine.ID, LinkRevision: SprintFiveAppRevision, MachineNonce: nonce,
+		MachineId: machine.ID, LinkRevision: SprintFiveAppRevision, MachineNonce: nonce, StartAgentModelPolicyVersion: 1, GenerateTextModelPolicyVersion: 1,
 		RunId: machine.RunID, FirstEventNumber: machine.FirstEventNumber,
 		AcknowledgedEventNumber: machine.AcknowledgedEventNumber, LastEventNumber: machine.LastEventNumber,
 	}
@@ -123,7 +124,7 @@ func TestAgentAppRegistration(t *testing.T) {
 				t.Fatal("A typed description report did not update the protected choices watch.")
 			}
 			saved := choices.Msg().GetSaved()
-			if saved.GetClientId() == machine.ID && saved.GetHarness() == "claude" &&
+			if saved.GetClientId() == machine.ID && saved.GetHarness() == "codex" &&
 				saved.GetDescription().GetAdapterVersion() == "fixture-adapter" {
 				return
 			}
@@ -203,7 +204,7 @@ func describeAppHarness(t *testing.T, f *projectApp, peer *projectPeer, machineI
 	number := peer.mark + 1
 	peer.send(t, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
 		Number: number, Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
-			Harnesses: []*linkv1.Harness{{Name: "claude", Version: &version}},
+			Harnesses: []*linkv1.Harness{{Name: "codex", Version: &version}},
 		}},
 	}}})
 	var command *linkv1.Command
@@ -223,14 +224,15 @@ func describeAppHarness(t *testing.T, f *projectApp, peer *projectPeer, machineI
 			t.Fatal("The link sent an unexpected frame while discovering the installed harness.")
 		}
 	}
-	if command.GetId() == "" || command.GetDescribeHarness().GetHarness() != "claude" {
+	if command.GetId() == "" || command.GetDescribeHarness().GetHarness() != "codex" {
 		t.Fatal("The installed harness report did not queue its description command.")
 	}
 	peer.event(t, &linkv1.Event{Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: &linkv1.HarnessDescribed{
-		CommandId: command.GetId(), Harness: "claude",
+		CommandId: command.GetId(), Harness: "codex",
 		Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{
 			AdapterVersion: "fixture-adapter", SignedIn: true,
-			Modes: []*linkv1.HarnessOption{{Id: "auto", Label: "Auto"}},
+			Models: []*linkv1.HarnessModel{{Id: "gpt-6.1-sol", Label: "Sol", CanonicalModel: proto.String("gpt-6.1-sol"), LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, Efforts: []*linkv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}}}},
+			Modes:  []*linkv1.HarnessOption{{Id: "agent", Label: "Automatic review"}},
 		}},
 	}}})
 	peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
@@ -340,7 +342,7 @@ func PrepareSprintFiveAppRelease(t *testing.T, cfg config.Config, obs *pgx.Conn,
 	message.Goal = "Preserve the lead and checkout across an aborted release."
 	reply, err := f.web.CreateProject(t.Context(), projectRequest(message, "integrated-release-rollback"))
 	if err != nil || reply == nil {
-		t.Fatal("The protected create did not bind an exact start for the release fixture.")
+		t.Fatalf("The protected create did not bind an exact start for the release fixture: %v", err)
 	}
 	start := requireAppLeadStart(t, f, peer, reply.Msg, message.Goal)
 	return SprintFiveAppReleaseFixture{Machine: machine, Stream: peer.stream, Mark: peer.mark, AgentID: reply.Msg.GetLeadAgentId(), StartID: start}
@@ -357,12 +359,12 @@ func TestAgentAppMachineRemoval(t *testing.T) {
 	message.Goal = "Keep the conversation after the machine is removed."
 	reply, err := f.web.CreateProject(t.Context(), projectRequest(message, "integrated-removal-working-lead"))
 	if err != nil || reply == nil {
-		t.Fatal("The protected create did not start the lead for the removal check.")
+		t.Fatalf("The protected create did not start the lead for the removal check: %v", err)
 	}
 	agentID, projectID := reply.Msg.GetLeadAgentId(), reply.Msg.GetProjectId()
 	start := requireAppLeadStart(t, f, peer, reply.Msg, message.Goal)
 	peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
-		AgentId: agentID, StartId: start, RunId: machine.RunID, SessionId: "integrated-removal-session",
+		AgentId: agentID, StartId: start, RunId: machine.RunID, SessionId: "integrated-removal-session", ObservedSelection: &webv1.ModelObservedSelection{ResolutionId: reply.Msg.ModelResolution.Id, Selection: proto.CloneOf(reply.Msg.ModelResolution.Selection), Placement: proto.CloneOf(reply.Msg.ModelResolution.Placement)},
 	}}})
 	peer.result(t, &linkv1.Command{Id: start, Attempt: 1}, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
 	storetest.Poll(t, "the start settling before the removal", func() bool {
