@@ -9,6 +9,7 @@ import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
 import { serveWebsite, test } from './support/repository-server';
+import { startSetup } from './support/welcome';
 
 test.use({ ignoreHTTPSErrors: true });
 
@@ -64,6 +65,9 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
     router.rpc(SettingsService.method.setServiceSettings, (body) => ({ settings: body.settings }));
     router.rpc(ProjectService.method.inspectFolder, () => ({
       facts: { name: repository.name, resolvedPath: folder.resolvedPath, mainBranch: 'main', clean: true },
+    }));
+    router.rpc(ProjectService.method.scanFolders, ({ folders }) => ({
+      folders: folders.map((path) => ({ path, resolvedPath: '/fixture', repositories: [{ path: folder.resolvedPath, name: 'repository', branch: 'main', clean: true }] })),
     }));
     router.rpc(ProjectService.method.addRepository, () => {
       folders.attempts.at(-1)!.send({ change: { case: 'saved', value: repository }, position: { value: 2n } });
@@ -150,9 +154,14 @@ test('the last step of adding a folder shows a newly reported approval', async (
 test('first run shows an approval on its final step after creating the project', async ({ page, website }) => {
   const site = await open(page, website, 'setup');
   try {
-    await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-    await page.getByRole('textbox', { name: 'Repository folder on Build machine', ...exact }).fill(folder.resolvedPath);
+    await startSetup(page);
+    // The machine describes Claude Code as signed in, so the agent step is ready and continues.
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
+    await expect(page.getByRole('checkbox', { name: /^repository/ })).toHaveAttribute('aria-checked', 'false');
+    await page.getByRole('checkbox', { name: /^repository/ }).click();
+    await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
+    await expect(page.getByRole('heading', { name: 'repository is ready', ...exact })).toBeVisible();
+    await page.getByRole('button', { name: 'Start your first project', ...exact }).click();
     await page.getByRole('textbox', { name: 'Goal', ...exact }).fill('Read the repository.');
     await page.getByRole('button', { name: 'Create project', ...exact }).click();
     await expect(page.getByText(waiting, exact)).toBeVisible({ timeout: 10_000 });

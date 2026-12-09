@@ -38,6 +38,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/maps"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -286,7 +287,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations())
+	if err == nil {
+		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
+	}
 	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
 		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
@@ -509,11 +513,49 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	reviewService := reviews.NewService(rounds, sessions, follower, st.life)
 	// The Connections part keeps the owner's GitHub accounts, with each token in OpenBao.
+	// The person's device sign-in to the shared LGTM Studio GitHub App, or to the App that
+	// LGTM_GITHUB_APP_CLIENT_ID and LGTM_GITHUB_APP_SLUG name, belongs to the website session that
+	// started it. The guided first run of 2026-12-07.
 	connectionService, err := connections.NewService(s, client, connections.Options{
 		APIBase: seams.GitHubAPI, WebBase: seams.GitHubWeb, Now: seams.GitHubNow,
 		PublicAddress: cfg.PublicURL, PageOrigin: api.PlainPageOrigin, NotifyPushFailure: notify.RecordGitHubPushFailure,
+		SignInClientID: cfg.GitHubAppClientID, SignInSlug: cfg.GitHubAppSlug, Life: st.life, Logger: log,
+		Session: func(ctx context.Context) ([32]byte, bool) {
+			verifier, ok := api.SessionVerifier(ctx)
+			return [32]byte(verifier), ok
+		},
 	})
 	if err != nil {
+		return nil, []string{err.Error()}
+	}
+	// Each machine that runs agents makes its own SSH signing key, which the server registers on
+	// the person's GitHub account while the sign-in exists.
+	connectionService.SetSigningCommands(connections.SigningCommands{
+		Online: func(ctx context.Context, tx *store.Tx) ([]string, error) {
+			return signingMachines(ctx, tx, state)
+		},
+		Ask: func(ctx context.Context, tx *store.Tx, machineID string) (string, bool, error) {
+			machine, err := registry.Lock(ctx, tx, machineID)
+			if err != nil || machine.Approval != machines.ApprovalApproved || !machine.RunsAgents {
+				return "", false, err
+			}
+			id, err := state.EnqueueCommand(ctx, tx, machineID,
+				&linkv1.Command{Action: &linkv1.Command_MakeSigningKey{MakeSigningKey: &linkv1.MakeSigningKey{}}}, signingKeyTTL)
+			return id, err == nil, err
+		},
+	})
+	if err := state.RegisterPart(link.PartHooks{
+		ReportApplied: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
+			link.ReportSigningKeyMade: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return connectionService.ApplySigningKeyMade(ctx, tx, machineID, event.GetSigningKeyMade())
+			},
+		},
+		StreamAdmitted: func(ctx context.Context, tx *store.Tx, admission link.Admission) error {
+			return connectionService.SigningKeyAdmitted(ctx, tx, admission.MachineID)
+		},
+		// The worker deletes a removed machine's signing key on GitHub. Issue 2096.
+		MachineRemoved: connectionService.MachineRemoved,
+	}); err != nil {
 		return nil, []string{err.Error()}
 	}
 	if err := state.RegisterPart(link.PartHooks{
@@ -706,6 +748,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		s.RunPruner(st.life, report)
 	}()
 	st.workers.Go(func() { projectService.RunRetirement(st.life, report) })
+	st.workers.Go(func() { connectionService.RunSigningKeys(st.life) })
+	// The server waits for the GitHub sign-ins that are storing their tokens. Issue 2097.
+	st.workers.Go(func() { connectionService.RunSignIns(st.life) })
 	st.workers.Go(func() { testService.RunSweep(st.life) })
 	st.workers.Go(func() { usageService.RunQuotaSweep(st.life, report) })
 	// The Attachments part keeps the files that the owner attaches to a message, hands them to the
@@ -762,6 +807,15 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			}
 			return connectionService.HandOutCheckoutGitCredential(ctx, tx, projectID, commandID)
 		}
+		// A clone asks for the token of the link that its dispatched command names. The guided
+		// first run of 2026-12-07.
+		if id := request.GetCloneOperationId(); id != "" {
+			cloneLink, err := link.PendingClone(ctx, tx, machineID, id)
+			if err != nil {
+				return nil, err
+			}
+			return connectionService.HandOutCloneCredential(ctx, tx, cloneLink)
+		}
 		if id := request.GetMergeCommandId(); id != "" {
 			branch, repository, err := link.PendingMergeSync(ctx, tx, machineID, request.GetFolderId(), id)
 			if err != nil {
@@ -785,8 +839,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// the merges and the owner's Git calls; the model for Git messages writes commit messages; a
 	// new team takes need-to-know from them; and a new goal reaches the lead. Stage 2, part 9,
 	// sprint B.
+	// The person's GitHub sign-in, when it covers the repository, gives the author and turns
+	// signing on, as the owner decided on 2026-12-07.
 	gitChoice := func(ctx context.Context, q settings.Querier, projectID string) (settings.GitChoice, error) {
-		return settings.Git(ctx, q, projectID)
+		choice, err := settings.Git(ctx, q, projectID)
+		if err != nil {
+			return choice, err
+		}
+		return connections.SignInIdentity(ctx, q, choice)
 	}
 	projectService.SetGitChoice(gitChoice)
 	agentService.SetStartGit(gitChoice)
@@ -800,7 +860,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
 	})
 	st.restarter = settings.NewRestarter(func() { st.cancel(errRestart) }, os.Exit)
+	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: machineCalls.Online})
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
+		ModelDefaults:    modelPolicy,
 		FallbackAddress:  cfg.PublicURL,
 		WebsiteAddress:   cfg.WebsiteAddress,
 		WebsiteHTTPSPort: cfg.WebsiteHTTPSPort,
@@ -859,7 +921,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	clients := machines.NewService(s, sessions, registry, tokens).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
 	harnessSettingsService := harnesssettings.New(harnesssettings.Options{
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
+		ModelPolicy: modelPolicy,
+		Store:       s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
 		ImportDocuments: agentfiles.ImportDocuments{},
 		Install: func(ctx context.Context, tx *store.Tx, machineID, harness string) (string, error) {
 			if err := clients.CheckHarnessInstall(ctx, tx, machineID, harness); err != nil {

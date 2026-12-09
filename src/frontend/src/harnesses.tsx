@@ -9,12 +9,13 @@ import { Icon, cx, parseRoute, store } from './lib';
 import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
 import { currentChoices, currentMachine, harnessMissing } from './server/agent-records';
+import { choiceSignedIn, machineOnlySignIn } from './server/harness-signin';
 import { agentFilesOffered, saveDocument, staleSave } from './server/agent-files';
 import { followHarnessInstall, harnessSettingsOffered, installHarness, readOwnSettings, useHarnessSettings } from './server/harness-settings';
 import { interactiveSupportText } from './server/interactive';
 import * as server from './server/sync';
 import type { Agent, DialogState, Machine, State } from './types';
-import { AddSignInButton, SignInsSeg, signInsOffered } from './signins';
+import { AddSignInButton, SignInsSeg, signInsOffered, useSignIns, workingOn } from './signins';
 import { HarnessDefaults, ModelsOfWork, useSaveHarnessDefaults } from './models';
 import { CodeBox, Dialog, registerDialog } from './ui';
 import { t } from './texts';
@@ -22,6 +23,9 @@ import { SUPPORTED } from './screens/harness-catalog';
 
 /** The harnesses that can run a lead today, in the order the website offers them. */
 export const LEAD_HARNESSES = HARNESS_ORDER;
+
+/** The harnesses whose pinned downloads the client can install. */
+const INSTALLABLE_HARNESSES: readonly string[] = ['claude', 'codex', 'antigravity', 'cursor'];
 
 export const harnessName = (id: string): string => HARNESSES[id]?.name ?? id;
 
@@ -36,11 +40,13 @@ function choiceOf(list: readonly HarnessChoice[], clientId: string, harness: str
 }
 
 /** The state of one harness on one machine, as a word and a tone. */
-export function signInState(choice: HarnessChoice | undefined, missing: boolean): { word: string; tone: 'success' | 'warn' | 'error' | null } {
+export function signInState(choice: HarnessChoice | undefined, missing: boolean, works = false): { word: string; tone: 'success' | 'warn' | 'error' | null } {
   if (missing) return { word: t('signins.state.not_checked'), tone: null };
+  if (works) return { word: t('harnesses.state.signed_in'), tone: 'success' };
   const result = choice?.result;
   if (result?.case === 'description') {
-    return result.value.signedIn ? { word: t('harnesses.state.signed_in'), tone: 'success' } : { word: t('harnesses.state.signed_out'), tone: 'warn' };
+    if (machineOnlySignIn(choice)) return { word: t('signins.machine_only'), tone: 'warn' };
+    return choiceSignedIn(choice) ? { word: t('harnesses.state.signed_in'), tone: 'success' } : { word: t('harnesses.state.signed_out'), tone: 'warn' };
   }
   if (result?.case === 'failure') {
     if (result.value === HarnessDescriptionFailure.SIGNED_OUT) return { word: t('harnesses.state.signed_out'), tone: 'warn' };
@@ -180,9 +186,9 @@ export async function rescanHarnesses(machine: Machine): Promise<void> {
 
 const joined = (list: readonly HarnessOption[]) => list.map((o) => o.label || o.id).join(', ');
 
-function MachineHarness({ machine, harness, choice, install }: { machine: Machine; harness: string; choice: HarnessChoice | undefined; install: boolean }) {
+function MachineHarness({ machine, harness, choice, install, works }: { machine: Machine; harness: string; choice: HarnessChoice | undefined; install: boolean; works: boolean }) {
   const missing = harnessMissing(machine, harness, !!choice);
-  const state = signInState(choice, missing);
+  const state = signInState(choice, missing, works);
   const scope = server.captureSession();
   const program = scope && currentMachine(scope, machine.id)?.harnesses.find((item) => item.harness === harness);
   const version = program?.version ?? machine.harnesses?.[harness];
@@ -193,6 +199,13 @@ function MachineHarness({ machine, harness, choice, install }: { machine: Machin
       <dt>{t('harnesses.machine.sign_in')}</dt>
       <dd class={cx(state.tone === 'success' && 'success-text', state.tone === 'warn' && 'warn-text', state.tone === 'error' && 'error-text')}>
         {state.word}{!missing && choice?.adapterRefusal && <> · {choice.adapterRefusal}</>}
+        {!missing && !works && machineOnlySignIn(choice) && signInsOffered() && <div>
+          <button type="button" class="btn sm" disabled={machine.status !== 'online'}
+            onClick={() => act.openDialog({ type: 'sign-in-add', harness, machine: machine.id })}>
+            {t('setup.agents.signin.terminal')}
+          </button>
+          {machine.status !== 'online' && <span>{t('service.add_subscription.name_is_offline', { name: machine.name })}</span>}
+        </div>}
       </dd>
       <dt>{t('harnesses.machine.version')}</dt>
       <dd>{missing ? <span class="muted">{t('service.add_subscription.name_is_not_installed_on_this', { name: harnessName(harness) })}</span>
@@ -241,6 +254,7 @@ export function RealHarnesses({ s }: { s: State }) {
   const list = choices();
   const offered = harnessSettingsOffered();
   const scope = server.captureSession();
+  const signIns = useSignIns(scope).rows;
   const settings = useHarnessSettings(scope);
   const saving = useSaveHarnessDefaults(settings);
   const ids = ordered([
@@ -268,7 +282,7 @@ export function RealHarnesses({ s }: { s: State }) {
           const machines = s.machines.filter((m) => reportedHarnesses(m).includes(harness) || installable.includes(m));
           const signedIn = machines.filter((m) => {
             const choice = choiceOf(list, m.id, harness);
-            return signInState(choice, harnessMissing(m, harness, !!choice)).tone === 'success';
+            return signInState(choice, harnessMissing(m, harness, !!choice), workingOn(signIns, harness, m.id) > 0).tone === 'success';
           }).length;
           return <section key={harness} id={'harness-' + harness} class="svc-harness svc-card" aria-label={harnessName(harness)}>
             <div class="section-head svc-card-head">
@@ -282,7 +296,7 @@ export function RealHarnesses({ s }: { s: State }) {
                 : <AddSignInButton harness={harness} />}
             </div>
             {offered && <HarnessDefaults listed={ids} choices={list} settings={settings} harness={harness} {...saving} />}
-            {machines.map((m) => <MachineHarness key={m.id} machine={m} harness={harness} choice={choiceOf(list, m.id, harness)} install={installable.includes(m)} />)}
+            {machines.map((m) => <MachineHarness key={m.id} machine={m} harness={harness} choice={choiceOf(list, m.id, harness)} install={installable.includes(m)} works={workingOn(signIns, harness, m.id) > 0} />)}
             {machines.length === 0 && <div class="svc-seg"><p class="muted">{t('harnesses.card.on_no_machine')}</p></div>}
             <SignInsSeg s={s} harness={harness} />
           </section>;
@@ -293,8 +307,9 @@ export function RealHarnesses({ s }: { s: State }) {
   </div>;
 }
 
-function canInstall(machine: Machine, harness: string): boolean {
-  return LEAD_HARNESSES.includes(harness) && machine.status === 'online' &&
+/** True when Studio can install a pinned harness that the online machine's scan did not find. */
+export function canInstall(machine: Machine, harness: string): boolean {
+  return INSTALLABLE_HARNESSES.includes(harness) && machine.status === 'online' &&
     harnessMissing(machine, harness, false);
 }
 
@@ -454,9 +469,13 @@ const pinFacts = {
   bwrap: ['bubblewrap', '0.172.0 (Codex release)', 'https://github.com/containers/bubblewrap', 'LGPL-2.0-or-later', codexRelease + '/download/rust-v0.172.0/'],
   node: [t('harnesses.pin_display.node_js'), '26.13.1', 'https://nodejs.org/dist/v26.13.1/', 'MIT', 'https://nodejs.org/dist/v26.13.1/'],
   ripgrep: ['ripgrep', '15.2.0', ripgrepRelease + '/tag/15.2.0', 'MIT / Unlicense', ripgrepRelease + '/download/15.2.0/'],
+  cursor: ['Cursor', '2026.12.02-5c6ebdc', 'https://cursor.com/docs/cli/installation', 'Cursor terms', 'https://downloads.cursor.com/lab/2026.12.02-5c6ebdc/'],
 } as const;
 
-const installPins: readonly (readonly [string, string, keyof typeof pinFacts, string, string])[] = [
+const installPins: readonly (readonly [string, string, keyof typeof pinFacts, string, string, string?])[] = [
+  ['cursor', 'linux-amd64', 'cursor', 'agent-cli-package.tar.gz', '1c862771d9ca8e9a41c6837f72f442d829a3883b97432100b4615ea4495ee0a0', 'linux/x64/'],
+  ['cursor', 'linux-arm64', 'cursor', 'agent-cli-package.tar.gz', '5b1ec6f3b3653ff71e69e4ad835bbee44dac839ec229e6160c97687bbb38e2ff', 'linux/arm64/'],
+  ['cursor', 'darwin-arm64', 'cursor', 'agent-cli-package.tar.gz', '6b96bc56d27652673462397e17c977db6560405646c226335e1c2a4d3694cfb9', 'darwin/arm64/'],
   ['codex', '', 'codexAdapter', 'codex-acp-2.12.1.tgz', 'eb0823ed12856193624dd1aeaf293f4fe63d4d44ef82666a35a4567923986cce'],
   ['claude', 'darwin-arm64', 'claudeBundle', 'claude-agent-acp-darwin-arm64.zip', '68064a101b35cb4b671861270909435c083fdcd35701043394d6e376b192b482'],
   ['claude', 'darwin-amd64', 'claudeBundle', 'claude-agent-acp-darwin-x64.zip', '3ecfe12daa3171bc9a2dbdb07b616ac053e360aa548f69c61f051b8450d9078b'],
@@ -504,10 +523,10 @@ function InstallRecipe({ harness, os, arch }: { harness: string; os?: string; ar
           <dt>{t('harness_catalog.install_harness.publisher_s_page')}</dt><dd><a class="link" href={publisher} target="_blank" rel="noreferrer">{name}</a></dd>
           <dt>{t('harness_catalog.install_harness.licence')}</dt><dd>{licence}</dd>
         </dl>
-        {relevant.filter((pin) => pin[2] === part).map(([, , , archive, checksum], index, variants) => {
+        {relevant.filter((pin) => pin[2] === part).map(([, target, , archive, checksum, folder = ''], index, variants) => {
           const extract = archive.endsWith('.zip') ? 'unzip ' + archive : 'tar -xf ' + archive;
           const commands = [
-            'curl --fail --location --output ' + archive + ' ' + source + archive,
+            'curl --fail --location --output ' + archive + ' ' + source + folder + archive,
             'echo "' + checksum + '  ' + archive + '" | sha256sum --check',
             extract,
           ].join(' &&\n');
@@ -515,8 +534,9 @@ function InstallRecipe({ harness, os, arch }: { harness: string; os?: string; ar
             <p>{t('harness_catalog.install_harness.checksum')} <code style={{ overflowWrap: 'anywhere' }}>{checksum}</code></p>
             <CodeBox label={t('harness_catalog.install_harness.install_commands')} text={commands} />
           </>;
-          return variants.length === 1 ? <div key={archive}>{content}</div>
-            : <details key={archive} open={index === 0}><summary>{archive}</summary>{content}</details>;
+          const key = target + '/' + archive;
+          return variants.length === 1 ? <div key={key}>{content}</div>
+            : <details key={key} open={index === 0}><summary>{folder ? target + '/' : ''}{archive}</summary>{content}</details>;
         })}
       </div>;
     })}

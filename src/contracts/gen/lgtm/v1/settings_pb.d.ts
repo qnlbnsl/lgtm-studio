@@ -8,6 +8,7 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { GithubAs } from "./projects_pb.js";
 import type { GithubMode } from "./connections_pb.js";
+import type { ModelDefaults, SetModelDefaultsRequestSchema, SetModelDefaultsResponseSchema, WatchModelDefaultsRequestSchema, WatchModelDefaultsResponseSchema } from "./model_defaults_pb.js";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
@@ -128,6 +129,13 @@ export declare type ServiceSettings = Message<"lgtm.v1.ServiceSettings"> & {
    * @generated from field: optional uint32 site_check_interval_seconds = 16;
    */
   siteCheckIntervalSeconds?: number | undefined;
+
+  /**
+   * The saved model defaults. Older writes that omit this preserve it. Conflicting legacy Git-message writes are refused after migration.
+   *
+   * @generated from field: lgtm.v1.ModelDefaults model_defaults = 17;
+   */
+  modelDefaults?: ModelDefaults | undefined;
 };
 
 /**
@@ -728,6 +736,26 @@ export declare const UpdateCheckSchema: GenEnum<UpdateCheck>;
  * @generated from service lgtm.v1.SettingsService
  */
 export declare const SettingsService: GenService<{
+  /**
+   * WatchModelDefaults Reads one scoped projection and its dependent changes. It never returns secrets.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.WatchModelDefaults
+   */
+  watchModelDefaults: {
+    methodKind: "server_streaming";
+    input: typeof WatchModelDefaultsRequestSchema;
+    output: typeof WatchModelDefaultsResponseSchema;
+  },
+  /**
+   * SetModelDefaults Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.SetModelDefaults
+   */
+  setModelDefaults: {
+    methodKind: "unary";
+    input: typeof SetModelDefaultsRequestSchema;
+    output: typeof SetModelDefaultsResponseSchema;
+  },
   /**
    * WatchServiceSettings sends the settings, then each change. It only reads.
    *

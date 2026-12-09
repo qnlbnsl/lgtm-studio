@@ -23,6 +23,7 @@ const accountPersonalApp = {
   login: 'owner', connectedBy: GithubMode.APP, kind: GithubAccountKind.PERSONAL,
   botName: 'owner-app[bot]', allRepositories: true, ownerAuthorized: true,
 };
+const accountSignIn = { login: 'octo', connectedBy: GithubMode.SIGN_IN, kind: GithubAccountKind.PERSONAL };
 const machine = { id: 'host', name: 'Fixture host', state: ClientState.ONLINE };
 const repositories = [
   { id: 'github', remote: 'github.com/Studio/tool' },
@@ -41,7 +42,7 @@ async function* snapshot<T>(value: T, signal: AbortSignal) {
 }
 
 async function fixture(pageOrigin: string) {
-  const accounts = [accountApp, accountToken, accountPersonalApp];
+  const accounts: { login: string; connectedBy: GithubMode; kind: GithubAccountKind }[] = [accountApp, accountToken, accountPersonalApp];
   let settings = { githubMode: GithubMode.APP, githubAs: GithubAs.OWNER, revision: 1n };
   const starts: (string | undefined)[] = [];
   const authorizations: string[] = [];
@@ -102,7 +103,7 @@ async function fixture(pageOrigin: string) {
       });
     },
   });
-  return { ...server, starts, authorizations, removals, saves };
+  return { ...server, accounts, starts, authorizations, removals, saves };
 }
 
 const githubTest = test.extend<{ site: Awaited<ReturnType<typeof fixture>> & { web: string } }>({
@@ -215,6 +216,25 @@ githubTest('the server mode hides both identity choices and preserves their valu
   await expect(picker).toHaveCount(0);
   await expect(service.getByRole('button', { name: 'Me' })).toHaveAttribute('aria-pressed', 'true');
   expect(site.removals).toEqual([{ login: 'studio', connectedBy: GithubMode.TOKEN }]);
+});
+
+githubTest('the owner can choose the GitHub sign-in as the mode', async ({ page, site }) => {
+  site.accounts.push(accountSignIn);
+  await page.goto(site.web + connectionSection);
+  const picker = page.getByRole('group', { name: 'GitHub uses' });
+  const chooseSignIn = picker.getByRole('button', { name: 'GitHub sign-in' });
+  await expect(picker.getByRole('button')).toHaveText(['GitHub App', 'Personal token', 'GitHub sign-in']);
+  await expect(picker.getByRole('button', { name: 'GitHub App' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Your GitHub sign-in answers first for the repositories that it covers.')).toBeVisible();
+  const signIn = page.getByRole('row').filter({ hasText: 'octo' });
+  await expect(signIn.getByText('GitHub sign-in', { exact: true })).toBeVisible();
+  await chooseSignIn.click();
+  await expect(chooseSignIn).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText("Other repositories use each machine's own Git credentials.", { exact: false })).toBeVisible();
+  await expect(page.getByRole('group', { name: identity })).toHaveCount(0);
+  expect(site.saves.map(({ githubMode, githubAs }) => ({ githubMode, githubAs }))).toEqual([
+    { githubMode: GithubMode.SIGN_IN, githubAs: GithubAs.OWNER },
+  ]);
 });
 
 githubTest('Connections displays an error from the App callback', async ({ page, site }) => {

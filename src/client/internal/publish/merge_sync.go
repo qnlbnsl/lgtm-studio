@@ -28,8 +28,8 @@ func FastForwardGitHubMerge(ctx context.Context, dir, target string, sync *linkv
 	if err != nil {
 		return failed
 	}
-	if err := remote.repo.gitCommand(ctx, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
-		"--", remote.destination, commit).Run(); err != nil {
+	if _, err := remote.repo.networkOutput(ctx, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+		"--", remote.destination, commit); err != nil {
 		return failed
 	}
 	branch, err := repo.output(ctx, "symbolic-ref", "--quiet", "HEAD")

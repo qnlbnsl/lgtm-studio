@@ -197,14 +197,14 @@ func mergeAll(ctx context.Context, q Querier, _ time.Time) ([]candidate, error) 
 }
 
 const agentSelect = `SELECT a.id, a.name, coalesce(a.failure_reason, ''), coalesce(a.start_id, ''), a.created_at, a.project_id,
-    coalesce(p.kind, ''), coalesce(p.repository_id, '')
+    coalesce(p.kind, ''), coalesce(p.repository_id, ''), a.harness
 FROM agents a LEFT JOIN projects p ON p.id = a.project_id WHERE a.state = 'failed' `
 
 func scanAgent(row pgx.CollectableRow) (candidate, error) {
-	var id, name, reason, startID string
+	var id, name, reason, startID, harness string
 	var created time.Time
 	var at place
-	if err := row.Scan(&id, &name, &reason, &startID, &created, &at.projectID, &at.kind, &at.repositoryID); err != nil {
+	if err := row.Scan(&id, &name, &reason, &startID, &created, &at.projectID, &at.kind, &at.repositoryID, &harness); err != nil {
 		return candidate{}, err
 	}
 	// An agent fails at most once in each start, and a resume makes a new start.
@@ -212,13 +212,18 @@ func scanAgent(row pgx.CollectableRow) (candidate, error) {
 	if attempt == "" {
 		attempt = created.UTC().Format(time.RFC3339Nano)
 	}
+	route := at.route("/conversation/" + id)
+	if reason == "signed_out" && harness == "claude" {
+		reason = "Claude Code needs a Studio sign-in. Open Settings → Harnesses → Claude Code and choose Log in from the terminal."
+		route = "/harnesses?harness=claude"
+	}
 	title := name + " errored"
 	if reason = firstLine(reason); reason != "" {
 		title += ": " + reason
 	}
 	return candidate{
 		event: lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED, sourceID: id + "/" + attempt, sourceKey: id,
-		title: title, route: at.route("/conversation/" + id),
+		title: title, route: route,
 	}, nil
 }
 

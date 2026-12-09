@@ -1,5 +1,41 @@
 # Run the LGTM Studio stack
 
+## Run this repository's checks by hand
+
+Open **Actions** in LGTM Studio, select a workflow and a machine, and start
+the run. Each workflow uses `workflow_dispatch` as its sole trigger on LGTM
+Studio and GitHub. LGTM Studio runs the committed workflow on the selected
+machine, so commit the workflow files before testing them there.
+
+| Workflow | What it checks |
+| --- | --- |
+| [Go formatting and vet](../.github/workflows/go-quality.yml) | It checks Go formatting and vet diagnostics across the module. It also vets the client for macOS from the same machine. |
+| [Client tests](../.github/workflows/client-tests.yml) | It runs the Go client test pool with the race detector. The `packages` input can select one package pattern. |
+| [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
+| [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
+| [Website checks and build](../.github/workflows/website.yml) | It checks the website and mock server types, verifies the text catalog, and uploads the built website. |
+| [Website browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
+| [Paired server and client checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the client-server link. |
+| [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, workflow folder, startup, test ports and recovery policy with disposable fixtures. |
+| [Private details check](../.github/workflows/private-details.yml) | It checks tracked files for private details. |
+
+Use a Linux machine for the full set. Put Go 1.26.11, Node.js 26.13.0 and pnpm
+12.16.1 on the client's search path. The test pools use GNU command-line
+tools and a C compiler for the race detector. The server and paired checks
+use Docker to run the disposable database. The deployment script checks use
+the Docker Compose command and `jq`.
+
+Browser checks need Chromium's system libraries, a writable browser cache,
+`ip` and permission to create a network namespace. The paired checks need
+a private runtime or cache directory for their test clients. Each parent of
+that directory must be writable only by its owner. The full paired run also
+uses Bubblewrap for the agent isolation tests.
+
+GitHub restores its dependency caches in the relevant jobs. LGTM Studio
+reuses its cache of published actions and the package stores on the machine.
+The local runner can receive uploads during the run and records browser test
+counts from the reports. GitHub keeps the uploads on the run page.
+
 ## Running it every day
 
 On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
@@ -289,8 +325,9 @@ The program is installed at `$HOME/.local/bin/lgtm-client`. The state folder
 defaults to `$HOME/.local/state/lgtm-client`. To use another folder, set
 `LGTM_CLIENT_STATE_DIR` to an absolute path on the first install.
 A later install uses the folder recorded in the installed service.
-Working checkouts default to `~/lgtm/repositories`, outside the default
-state folder. To use another location, pass `--repositories-folder PATH`
+Working checkouts default to `~/projects`, outside the default state
+folder, as the owner decided on 2026-12-07. An earlier install whose
+`~/lgtm/repositories` folder exists keeps that folder. To use another location, pass `--repositories-folder PATH`
 with an absolute path or a path that starts with `~/`. Create the custom
 folder before installing. Later installs keep the saved location unless
 you pass a new one.
@@ -319,6 +356,20 @@ there. On other distributions, the installed copy works when the kernel
 allows user namespaces, which is the default. The client checks its sandbox
 at each start and at each scan of the machine's harnesses, and a scan after a
 repair is enough.
+
+On 2026-12-08, the owner decided that the Linux client also installs pasta
+when a trusted system copy is absent. Pasta gives each agent a private network.
+The client prefers a trusted `/usr/bin/pasta` and otherwise installs a pinned
+static copy in its adapter cache without root or a system package manager.
+The client verifies the archive and executable checksums before use.
+The publisher and verification evidence are in
+[the pasta pins](../docs/specs/2026-12-08-pasta-pins.md).
+Pasta also needs the kernel's network tunnel (TUN) device at `/dev/net/tun`.
+A machine or container that does not expose that device cannot create the
+private network, even when pasta is installed.
+The probe checks that the machine's loopback services are unreachable and that
+a name lookup works. If installation or the probe fails, the machine reports
+its private network as unavailable, and launches share the machine's network.
 
 A Codex agent below "Full access" also needs Codex's own sandbox to start
 inside the client's. The machine's details name the harnesses whose own

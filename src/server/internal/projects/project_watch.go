@@ -61,6 +61,11 @@ func listProjects(ctx context.Context, tx *store.ReadTx) ([]*webv1.Project, erro
 	if err != nil {
 		return nil, err
 	}
+	for _, p := range projects {
+		if err := attachModelRevision(ctx, tx, p); err != nil {
+			return nil, err
+		}
+	}
 	// Stage 1, part 5: each project carries its merge.
 	return projects, attachProjectMerges(ctx, tx, projects)
 }
@@ -69,6 +74,9 @@ func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Proje
 	project, err := scanProject(tx.QueryRow(ctx, projectSelect+" WHERE id = $1", id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
+	}
+	if err == nil {
+		err = attachModelRevision(ctx, tx, project)
 	}
 	if err == nil {
 		err = withProjectMerge(ctx, tx, project)

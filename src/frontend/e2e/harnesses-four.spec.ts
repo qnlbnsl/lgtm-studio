@@ -165,7 +165,8 @@ harnessTest('the harnesses appear in order on the page, in New project, on a mac
   }, desk.id);
   const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
   await dialog.getByRole('button', { name: /\(Harness\)$/ }).click();
-  await expect(page.getByRole('menuitemradio')).toHaveText(names);
+  // Claude Code's machine login is visible on Settings, but cannot launch a lead.
+  await expect(page.getByRole('menuitemradio')).toHaveText(names.slice(1));
   await page.getByRole('menuitemradio', { name: 'Antigravity CLI', ...exact }).click();
   await dialog.getByRole('button', { name: /\(Model\)$/ }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen', ...exact })).toBeVisible();
@@ -235,6 +236,17 @@ harnessTest('Google sign-in and import belong to the chosen machine', async ({ p
   expect(rig.calls.add).toMatchObject([{ harness: 'antigravity', name: 'Google account', secret: { case: undefined } }]);
   expect(rig.calls.start[1]).toMatchObject({ signInId: 'added', clientId: office.id, method: SignInMethod.TERMINAL });
   expect(rig.calls.replace).toEqual([]);
+});
+
+harnessTest('Antigravity still imports an existing sign-in when adding an account', async ({ page, rig }) => {
+  const dialog = await addAccount(page, 'Antigravity CLI', 'Imported Google account');
+  await dialog.getByLabel('Machine', exact).selectOption(office.id);
+  await dialog.getByRole('button', { name: 'Use my existing sign-in', ...exact }).click();
+  await expect.poll(() => rig.calls.start[0]).toMatchObject({
+    signInId: 'added', clientId: office.id, method: SignInMethod.EXISTING_FOLDER,
+  });
+  expect(rig.calls.start[0]!.loginFolder).toBeUndefined();
+  expect(rig.calls.add).toMatchObject([{ harness: 'antigravity', name: 'Imported Google account' }]);
 });
 
 harnessTest('Cursor adds and replaces a masked key', async ({ page, rig }) => {

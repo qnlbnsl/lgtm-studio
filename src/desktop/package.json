@@ -1,0 +1,15 @@
+{
+  "name": "@lgtm/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "The desktop app of LGTM Studio. It opens the website in a window of its own and signs in without a typed password. It installs on its own with npm, outside the pnpm workspace.",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.4.1"
+  }
+}

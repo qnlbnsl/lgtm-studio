@@ -145,32 +145,91 @@ The project form keeps its draft when that dialog returns.
 
 ## The first run
 
-### Server connection and login
+The guided first run was set on 2026-12-07. The design is
+`docs/specs/2026-12-07-guided-onboarding-design.md`, and the mock is the
+“Guided” variant of `design/builds/onboarding-variants.src.html`.
+
+### Welcome, server connection and login
+
+While no server is chosen, the welcome asks “How do you want to use
+Studio?” with three cards. “Personal” is free and starts at once: the
+website connects to the server that served it, asks the owner secret
+when the server needs it, and opens the agent step. “Pro, Team or
+Enterprise” shows a disabled “Coming soon”. “Studio server” opens the
+connection screen. “Use sample data” stays at the foot of the welcome.
+The tab remembers the choice, and “Change server” opens the connection
+screen without the welcome.
 
 The connection screen accepts a server address. Its actions are “Connect”
 and “Use sample data”. The login screen has an owner secret field and a
 visibility toggle. It exposes connection, rejection, and loading states.
 
-### Harnesses, repository, and first project
+### Agents, repositories and done
 
 First run opens after sign-in on a newly synchronized server with no
-repository when setup has not been marked complete. The three steps are
-“Harnesses”, “Repository”, and “First project”. The step indicator shows
-which step is current. The phone layout hides the words for inactive
-steps.
+repository when setup has not been marked complete. A wide screen shows a
+step rail with “Agents”, “Repositories” and “Done” beside one content
+column of 540 pixels, with Back and the step’s actions in a foot bar. The
+rail opens any step already reached and ends with “Skip setup”. A phone
+hides the rail and shows “Step N of 3” with “Skip setup” above the step,
+and the primary action spans the foot. The welcome opens as the step
+before Agents when the tab has not passed it.
 
-The harness step shows sign-ins and their status on the available machines.
-“Skip for now” can advance without a ready sign-in. The repository step
-can choose a machine when multiple machines are online. It inspects the
-folder and displays the repository information it finds. The first project
-step takes a goal and shows the repository, machine, and lead in its
-summary. It includes the supported run-mode and Git message choices.
-Repository file approval can appear when the server offers it.
+The agent step, “Choose your agents”, is drawn the same way on the sample
+and on a server. A desk shows the path and the step above the title, as
+“Personal · step 1 of 3”. It lists every agent of the Agent Client
+Protocol (ACP) registry, as the owner decided on 2026-12-07. The agents
+found on the machine come first, under a line such as “On this computer ·
+2 ready · 1 needs a sign-in”. Each row has the agent's mark, its name, a
+line such as “Through the claude-agent-acp adapter 0.113.0” or “Version
+0.172.0”, and either “Ready” or “Needs sign-in” with “Sign in”. On a
+server, a harness is ready when a sign-in of the server works on a machine
+or when a machine described it as signed in. “Add more agents” follows as
+a grid of cards with how each one installs and “Add”, then “Custom ACP
+agent”. A custom agent takes a name, a command and arguments, and it is
+ready without a sign-in. A server runs only Claude Code, Codex,
+Antigravity CLI and Cursor today, so its other registry agents and the
+custom agent show “Coming soon” with a disabled “Add”, as the hosted plans
+do on the welcome. On the Personal path, the step approves the computer
+that hosts the server, which the server marks from the token of its own
+command, under the name that the approval card offers; any other machine
+that waits shows its approval card above the agents. “Skip for now”
+advances without a ready sign-in.
 
-Back returns to an earlier step. “Skip setup” records completion and
-opens Home. Creating the first project opens its “End result”, with an
-“Open project” action when the setup flow first presents repository file
-approvals.
+The repository step, “Add repositories”, has the tabs Folders, GitHub and
+Git link, which add to one selection; the primary action counts it, as
+“Add 3 repositories”. The step can choose a machine when several are
+online. Folders scans the Studio folder at once. A scanned folder selects
+nothing, as the owner decided on 2026-12-07, so the person chooses each
+repository. Each row shows the name, the path, the branch and whether
+it is clean, and a repository that Studio has is disabled. Each folder
+counts its picks, as “2 of 12 selected”, and “Select all” and “Select
+none” act on one folder. A folder of more than 8 repositories shows a
+filter by name or path above a list that scrolls, and “Select all” then
+takes only the repositories that the filter shows. “Add folder” opens the shared client folder picker and scans its chosen folder,
+and a folder without repositories gets “No .git folder in it or the 3
+levels below”. GitHub signs in with GitHub’s device flow: the one-time
+code with “Copy code and open GitHub”, then “Signed in as” the login,
+“Install on GitHub”, the accounts, a search, and the repositories, where
+one that is on the machine is disabled with its folder. An expired,
+declined or failed sign-in offers “Try again”. Git link takes a
+repository link and shows the chosen clone destination with an editable folder name. A new row for the clone follows the link’s name until the
+name is edited. The path line shows the folder and the name. “Choose…”
+picks another folder, which is hinted as outside the Studio folder. An
+empty name, a path or a name that the folder has already turns the line
+red and disables the add.
+
+Done lists each repository with its folder and its state: adding,
+cloning, added, cloned or failed, with the reason of a failed clone. A
+clone goes ahead without a signed-in agent, and its row says that the
+agent starts when the person chooses one on the repository page.
+“Start your first project” opens the first project, which takes a goal
+and shows the repository, machine, and lead in its summary. It includes
+the supported run-mode and Git message choices. Repository file approval
+can appear when the server offers it. “Open Home” and “Skip setup”
+record completion and open Home. Creating the first project opens its
+“End result”, with an “Open project” action when the setup flow first
+presents repository file approvals.
 
 ## Visual foundations, set on 2026-11-08
 
@@ -234,6 +293,15 @@ A row uses the density’s minimum row height and can grow for wrapped
 names. Expandable rows have a 20-pixel disclosure target. Leads have
 their own row. An open request count or stage can appear on a project
 row. Archived projects are hidden from the repository tree.
+
+A tree of more than nine repositories lists the open repository and at
+most eight others with open requests, projects, or a working repository
+agent, those with requests first and then the most recent. They keep
+the tree's order. "All repositories (N)" follows them and shows every
+repository, and "Show fewer repositories" folds the list again. Eight
+rows fit with an open project on a laptop screen and in the phone's
+drawer. The rule dates from 2026-12-07, when 149 added repositories
+filled the sidebar.
 
 ### The top bar and the titles
 
@@ -576,6 +644,9 @@ and the selected project view.
 
 ## Layout and density, set on 2026-11-10
 
+Platforms: desktop website at a desk; Electron desktop app later; phone
+website for review.
+
 The website starts in Compact. A row is 30 pixels high. A control is
 28 pixels high. A region inset is 10 pixels. A group gap is 20 pixels.
 A large control is 34 pixels high. Regular changes those values to 36,
@@ -786,3 +857,20 @@ On a connected server, Machines also has a “Worktrees” section. Its
 table has Machine, Agent, Project, Branch, and Worktree. An agent link
 opens its project conversation or repository. Each expanded machine
 row covers its own worktrees and agents.
+
+## The shared client folder picker, set on 2026-12-08
+
+“Add folder”, the clone destination, and the add-repository dialogs use one folder picker.
+It browses the selected client's machine from its workspace or home folder.
+Personal needs no choice of machine when only one is available.
+A server installation offers the machines that the person may use.
+The chosen machine stays selected when it disconnects.
+
+The picker shows breadcrumbs, “Up”, and each child folder with a Git marker when appropriate.
+Hidden folders start off and have a toggle.
+A typed path navigates with “Go” or Enter.
+“Add this folder” chooses the opened folder after its listing succeeds.
+A cut list explains the 1,000-folder limit.
+Refusals and disconnects have visible explanations.
+A missing path says that nothing exists there, and a file says that it is not a folder.
+The picker fills the phone screen.

@@ -1,3 +1,4 @@
+import { FolderPickerDialog } from '../folder-picker';
 import { errorText } from '../live/reads';
 import { copyText } from '../secure-context';
 import { AddHarness, SUPPORTED, installCommands } from './harness-catalog';
@@ -29,6 +30,7 @@ import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { agentChoicesPending, agentLevelPending, permissionSettingsPending, setAgentChoicesOnServer, setPermissionSettingsOnServer } from '../server/agent-actions';
 import { agentChoiceMenus, currentChoices, currentMachine, repositoryAgentOf, retainedAgent } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
+import { choiceSignedIn, suggestSignInName } from '../server/harness-signin';
 import {
   authorizeGitHubApp, connectGitHub as connectAccount, connectionsOffered, disconnectGitHub, githubRepositoryOwner,
   githubWebAddress, listGitHubAccounts, QUERY_BYTES, readGitHubConnections, searchGitHub, startGitHubApp, TOKEN_BYTES,
@@ -557,14 +559,16 @@ export function Machines({ s }: ScreenProps) {
 }
 
 // The first part of the host's name is offered as the machine's name.
-const offeredName = (host: string) => host.split('.')[0]!.replace(/^./, (c) => c.toUpperCase());
+/** The name that an approval offers for a host: its first label, capitalized. */
+export const offeredName = (host: string) => host.split('.')[0]!.replace(/^./, (c) => c.toUpperCase());
 
 // Every machine that waits for approval, whatever made its token: the installer's token is not the dialog's.
-export function WaitingMachines({ s }: ScreenProps) {
+/** The machines that wait for approval, each with its name, its roles, Approve and Remove. */
+export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { joining?: JoiningClient[] }) {
   return <section class="svc-section" aria-labelledby="waiting-machines" style="max-width:none">
     <div class="section-head"><h2 id="waiting-machines">{tx('service.machines.waiting_for_approval')}</h2></div>
     <ul style="display:grid;gap:6px;padding-top:6px">
-      {s.joining.map((j) => <WaitingMachine key={j.id} s={s} j={j} />)}
+      {joining.map((j) => <WaitingMachine key={j.id} s={s} j={j} />)}
     </ul>
   </section>;
 }
@@ -745,6 +749,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     return { clientId, path: machine?.workspace && known ? `${machine.workspace}/${known.name}` : '' };
   });
   const { clientId, path } = input;
+  const [browsing, setBrowsing] = useState(false);
   const m = byId(s.machines, clientId);
   const online = m?.status === 'online';
   const valid = path.startsWith('/') || path === '~' || path.startsWith('~/');
@@ -976,6 +981,9 @@ function WatchedAddRepository({ s, d }: DialogProps) {
       <input id="ar-path" class="input mono" value={path} onInput={(e) => edit({ clientId, path: e.currentTarget.value })}
         placeholder={m ? tx('service.watched_add_repository.workspace_my_repository', { workspace: m.workspace }) : undefined} autofocus spellcheck={false} />
     </div>
+    <button type="button" class="btn" onClick={() => setBrowsing(true)}>{tx('folder_picker.browse')}</button>
+    {browsing && <FolderPickerDialog title={tx('folder_picker.browse')} machine={m} scope={scope} initialPath={path || m?.workspace}
+      onPick={(path) => { edit({ clientId, path }); return ''; }} onClose={() => setBrowsing(false)} />}
     <dl class="dl svc-detected">
       <dt>{tx('service.watched_add_repository.base_branch')}</dt>
       <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.mainBranch || '—' : pendingFact}</dd>
@@ -993,6 +1001,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
 }
 
 function CompatibilityAddRepository({ s, d }: DialogProps) {
+  const [browsing, setBrowsing] = useState(false);
   const known = d.repo ? byId(s.repos, d.repo) : null;
   const [machine, setMachine] = useState(live.on ? 'local' : d.machine || 'studio'); const m = machineOf(s, machine);
   const [path, setPath] = useState(() => `${machineOf(s, live.on ? 'local' : d.machine || 'studio').workspace}/${known ? known.name : ''}`);
@@ -1039,6 +1048,9 @@ function CompatibilityAddRepository({ s, d }: DialogProps) {
       <label for="ar-path">{tx('service.compatibility_add_repository.folder_on_name', { name: m.name })}</label>
       <input id="ar-path" class="input mono" value={path} onInput={(e) => setPath(e.currentTarget.value)} placeholder={tx('service.compatibility_add_repository.workspace_my_repository', { workspace: m.workspace })} autofocus spellcheck={'false' as unknown as boolean} />
     </div>
+    <button type="button" class="btn" onClick={() => setBrowsing(true)}>{tx('folder_picker.browse')}</button>
+    {browsing && <FolderPickerDialog title={tx('folder_picker.browse')} machine={m} initialPath={path || m?.workspace}
+      onPick={(path) => { setPath(path); return ''; }} onClose={() => setBrowsing(false)} />}
     <dl class="dl svc-detected">
       <dt>{tx('service.compatibility_add_repository.base_branch')}</dt>
       <dd class="mono">{found ? found.main : <span class="faint">{live.on ? '' : valid ? tx('service.compatibility_add_repository.detecting') : '—'}</span>}</dd>
@@ -1336,6 +1348,8 @@ export function cloneFailure(reason: CloneFailureReason, name: string, machine: 
     case CloneFailureReason.NOT_TAKEN: return tx('repositories.tracking.clone_not_taken', { machine });
     case CloneFailureReason.MACHINE_REMOVED: return tx('repositories.tracking.clone_machine_removed');
     case CloneFailureReason.AGENT_REFUSED: return tx('repositories.tracking.clone_agent_refused', { machine });
+    case CloneFailureReason.PARENT_MISSING: return tx('repositories.tracking.clone_parent_missing', { machine });
+    case CloneFailureReason.PARENT_NOT_WRITABLE: return tx('repositories.tracking.clone_parent_not_writable', { machine });
     default: return tx('repositories.tracking.clone_unspecified', { machine });
   }
 }
@@ -1700,12 +1714,12 @@ export const Subscriptions = Harnesses;
 interface InstallResult { state: string; installation?: { installed?: boolean; version?: string }; output?: string; reason?: string }
 function AddSubscription({ s, d }: DialogProps) {
   const harness: string = d.harness || Object.keys(HARNESSES)[0], h = HARNESSES[harness]!;
-  const [name, setName] = useState(''), [home, setHome] = useState(''), [machine, setMachine] = useState('studio');
+  const [name, setName] = useState(() => suggestSignInName(harness, s.subscriptions)), [home, setHome] = useState(''), [machine, setMachine] = useState('studio');
   const [recipe, setRecipe] = useState<HarnessRecipe | null | undefined>(live.on ? null : h.recipe), [result, setResult] = useState<InstallResult | null>(null), [step, setStep] = useState(h.installed ? 'account' : 'install');
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [account, setAccount] = useState<Subscription | null>(null);
   const antigravity = harness === 'antigravity';
   const separateSupported = ['claude', 'codex'].includes(harness);
-  const [folder, setFolder] = useState(separateSupported && s.subscriptions.some(x => x.harness === harness && !x.home) ? 'separate' : 'existing');
+  const [folder, setFolder] = useState(harness === 'claude' || separateSupported && s.subscriptions.some(x => x.harness === harness && !x.home) ? 'separate' : 'existing');
   const terminal = signInUi.useSignIn();
   const close = () => { terminal.stop(); act.closeDialog(); };
   useEffect(() => { if (live.on && step === 'install') liveGit.harnessRecipe(harness).then(setRecipe).catch((e) => setError(errorText(e))); }, [harness]);
@@ -1726,6 +1740,8 @@ function AddSubscription({ s, d }: DialogProps) {
   const dup = s.subscriptions.some((x) => x.id !== account?.id && x.harness === harness && (live.on || x.machine === machine) && x.name.toLowerCase() === name.trim().toLowerCase());
   const selectedMachine = machineOf(s, machine);
   const why = !live.on && selectedMachine?.status !== 'online' ? selectedMachine?.name ? tx('service.add_subscription.name_is_offline', { name: selectedMachine?.name }) : tx('service.add_subscription.this_machine_is_offline') : !live.on && !selectedMachine?.harnesses?.[harness] ? selectedMachine?.name ? tx('service.add_subscription.name_is_not_installed_on_name', { name: h.name, name_2: selectedMachine?.name }) : tx('service.add_subscription.name_is_not_installed_on_this', { name: h.name }) : !name.trim() ? tx('service.add_subscription.give_the_account_a_name') : dup ? tx('service.add_subscription.this_harness_already_has_an_account') : folder === 'advanced' && !home.startsWith('/') ? tx('service.add_subscription.use_an_absolute_login_folder') : '';
+  const terminalWhy = why || (pending || terminal.pending ? tx('signins.saving') : terminal.running ? tx('signins.attempt_in_progress') : '');
+  const submitWhy = why || (pending ? tx('signins.saving') : account ? tx('signins.account_added') : '');
   const add = async (run = false) => { if (why || step !== 'account' || pending) return; setPending(true); setError('');
     const scope = server.captureSession();
     const current = () => store.state === s && s.dialog === d && (scope?.isCurrent() ?? true);
@@ -1743,7 +1759,10 @@ function AddSubscription({ s, d }: DialogProps) {
         <button type="button" class="btn primary" disabled={pending || !recipe?.automatic} onClick={install}>
           {pending ? tx('service.add_subscription.installing') : tx('service.add_subscription.install')}
         </button>
-      </> : !terminal.session && !terminal.error && <button type="submit" class="btn primary" disabled={!!why || pending || !!account}>{tx('service.add_subscription.add_account')}</button>}
+      </> : !terminal.session && !terminal.error && <>
+        {submitWhy && <span id="as-submit-why">{submitWhy}</span>}
+        <button type="submit" class="btn primary" disabled={!!submitWhy} aria-describedby={submitWhy ? 'as-submit-why' : undefined}>{tx('service.add_subscription.add_account')}</button>
+      </>}
     </>}>
     {step === 'install' ? <>
       {antigravity ? <p>{tx('harness_catalog.install_harness.version')} <span class="num">{SUPPORTED.antigravity!.version}</span></p>
@@ -1764,7 +1783,7 @@ function AddSubscription({ s, d }: DialogProps) {
         <div class="field">
           <label for="as-name">{tx('service.add_subscription.name')}</label>
           <input id="as-name" class="input" disabled={!!account} value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus />
-          {name && why && <span class="error">{why}</span>}
+          {why && <span class="error">{why}</span>}
         </div>
         {!live.on && <div class="field">
         <label for="as-machine">{tx('service.add_subscription.machine')}</label>
@@ -1772,7 +1791,7 @@ function AddSubscription({ s, d }: DialogProps) {
           {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? (" " + tx('service.add_subscription.offline')) : ''}</option>)}
         </select>
       </div>}
-        {!antigravity && <fieldset class="signin-folders" disabled={!!account || pending}>
+        {!antigravity && harness !== 'claude' && <fieldset class="signin-folders" disabled={!!account || pending}>
           <legend>{tx('service.add_subscription.login_folder')}</legend>
           <label>
             <input type="radio" name="as-folder" value="existing" checked={folder === 'existing'} onChange={() => setFolder('existing')} />
@@ -1791,10 +1810,12 @@ function AddSubscription({ s, d }: DialogProps) {
             <input id="as-home" aria-label={tx('service.add_subscription.absolute_login_folder')} class="input mono" value={home} onInput={(e) => { setFolder('advanced'); setHome(e.currentTarget.value); }} />
           </details>
         </fieldset>}
+        {harness === 'claude' && <p>{tx('signins.claude_terminal_required')}</p>}
         <CodeBox text={h.signInCommand || h.recipe?.signInCommand || 'Use the harness’s own sign-in command.'} label={tx('service.add_subscription.sign_in_command')} />
-        <button type="button" class="btn primary" disabled={!!why || pending || terminal.pending || terminal.running} onClick={() => add(true)}>
-          {tx('service.add_subscription.sign_in_here')}
+        <button type="button" class="btn primary" disabled={!!terminalWhy} aria-describedby={terminalWhy ? 'as-terminal-why' : undefined} onClick={() => add(true)}>
+          {tx(harness === 'claude' ? 'setup.agents.signin.terminal' : 'service.add_subscription.sign_in_here')}
         </button>
+        {terminalWhy && <span id="as-terminal-why">{terminalWhy}</span>}
         {h.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">{tx('service.add_subscription.official_sign_in_documentation')}</a></p>}
       </>}
     <signInUi.LocalSignInPanel terminal={terminal} harness={harness} account={account?.name || name.trim()} retry={() => void add(true)} />
@@ -2716,7 +2737,7 @@ function describedModels(): { harness: string; signedIn: boolean; models: { id: 
     if (choice.result.case !== 'description') continue;
     const d = choice.result.value;
     const entry = byHarness.get(choice.harness) ?? { harness: choice.harness, signedIn: false, models: new Map() };
-    entry.signedIn ||= d.signedIn;
+    entry.signedIn ||= choiceSignedIn(choice);
     for (const m of d.models) entry.models.set(m.id, { id: m.id, label: m.label || m.id, efforts: m.efforts.map((e) => ({ id: e.id, label: e.label || e.id })) });
     byHarness.set(choice.harness, entry);
   }
@@ -3286,15 +3307,20 @@ function Connections({ s }: ScreenProps) {
   </div>;
 }
 const githubModeLabel = (mode: GithubMode) =>
-  tx(mode === GithubMode.APP ? 'service.connections.github_app' : 'service.connections.personal_token');
+  tx(mode === GithubMode.APP ? 'service.connections.github_app' :
+    mode === GithubMode.SIGN_IN ? 'service.connections.github_sign_in' : 'service.connections.personal_token');
 const githubAccountKey = (a: GitHubAccountRow) => a.connectedBy + ':' + a.login.toLowerCase();
+const GITHUB_MODES = [GithubMode.APP, GithubMode.TOKEN, GithubMode.SIGN_IN];
 
-function GitHubConnectionMode({ mode, busy }: { mode: GithubMode; busy: boolean }) {
+// The sign-in answers first for the repositories that it covers in every mode, so the hint says so (issue 2095).
+function GitHubConnectionMode({ mode, choices, busy }: { mode: GithubMode; choices: GithubMode[]; busy: boolean }) {
   const { record, saving, save } = useServiceSettings();
   const label = tx('service.connections.github_uses');
-  return <Row label={label}>
+  const hint = mode === GithubMode.SIGN_IN ? tx('service.connections.sign_in_mode_other_repositories') :
+    choices.includes(GithubMode.SIGN_IN) ? tx('service.connections.sign_in_answers_first') : undefined;
+  return <Row label={label} hint={hint}>
     <div class="seg" role="group" aria-label={label} aria-busy={!record || saving}>
-      {[GithubMode.APP, GithubMode.TOKEN].map((choice) =>
+      {choices.map((choice) =>
         <button type="button" key={choice} aria-pressed={mode === choice} disabled={!record || saving || busy}
           onClick={() => { if (choice !== mode) void save((next) => { next.githubMode = choice; }); }}>
           {githubModeLabel(choice)}
@@ -3403,10 +3429,10 @@ function RealConnections({ s }: ScreenProps) {
   }, []);
   const list = snapshot?.accounts ?? [];
   const appConnected = list.some((a) => a.connectedBy === GithubMode.APP);
-  const tokenConnected = list.some((a) => a.connectedBy === GithubMode.TOKEN);
-  const both = appConnected && tokenConnected;
-  const mode = both ? (savedMode || snapshot?.modeInUse || GithubMode.UNSPECIFIED) :
-    appConnected ? GithubMode.APP : tokenConnected ? GithubMode.TOKEN : GithubMode.UNSPECIFIED;
+  const kinds = GITHUB_MODES.filter((kind) => list.some((a) => a.connectedBy === kind));
+  const both = kinds.length > 1;
+  const mode = both ? (savedMode && kinds.includes(savedMode) ? savedMode : snapshot?.modeInUse || GithubMode.UNSPECIFIED) :
+    kinds[0] ?? GithubMode.UNSPECIFIED;
   const busy = !!removing || !!authorizing;
   const current = () => !!scope?.isCurrent() && !lifetime.signal.aborted;
   const tracked = (login: string) => s.repos.filter((r) => githubRepositoryOwner(r.remote) === login.toLowerCase()).length;
@@ -3462,7 +3488,7 @@ function RealConnections({ s }: ScreenProps) {
       </div>
       {adding && scope && <ConnectGitHubDialog scope={scope} signal={lifetime.signal} onClose={() => setAdding(false)} onConnected={connected} />}
       {(callbackError || loadError) && <p class="error-text" role="alert" style="margin:0;overflow-wrap:anywhere">{callbackError || loadError}</p>}
-      {both && hasSettings && <GitHubConnectionMode mode={mode} busy={busy} />}
+      {both && hasSettings && <GitHubConnectionMode mode={mode} choices={kinds} busy={busy} />}
       <div style="overflow-x:auto">
         <table class="table cn-table">
           <thead><tr>

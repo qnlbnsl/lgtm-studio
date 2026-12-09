@@ -1,0 +1,69 @@
+# This workflow starts only by hand through workflow_dispatch.
+name: Website browser tests
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    name: Browser tests (${{ matrix.project }})
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop, phone]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: ${{ !env.ACT }}
+        with:
+          node-version: '26.13.0'
+      - name: Install pnpm on GitHub
+        if: ${{ !env.ACT }}
+        shell: bash
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/lgtm-pnpm" pnpm@12.16.1
+          printf '%s\n' "$RUNNER_TEMP/lgtm-pnpm/bin" >> "$GITHUB_PATH"
+      - name: Install website and browser-test dependencies
+        shell: bash
+        run: |
+          test "$(node --version)" = v26.13.0
+          test "$(pnpm --version)" = 12.16.1
+          pnpm --filter lgtm-studio --filter @lgtm/frontend... install --frozen-lockfile
+      - name: Install Chromium and system libraries on GitHub
+        if: ${{ !env.ACT }}
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium on the local runner
+        if: ${{ env.ACT }}
+        run: pnpm exec playwright install chromium
+      - name: Run Playwright
+        shell: bash
+        env:
+          PROJECT: ${{ matrix.project }}
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: playwright-report/results-${{ matrix.project }}.xml
+        run: |
+          unshare -rn bash -euc '
+            ip link set lo up
+            exec pnpm exec playwright test --config src/frontend/playwright.config.ts \
+              --project "$PROJECT" --workers=4 --output "playwright-results/$PROJECT" --reporter=line,junit
+          '
+      - name: Record test counts in LGTM Studio
+        if: ${{ !cancelled() && env.ACT }}
+        shell: bash
+        env:
+          REPORT: playwright-report/results-${{ matrix.project }}.xml
+        run: |
+          if [[ -f "$REPORT" ]]; then
+            cp -- "$REPORT" "$LGTM_TEST_REPORTS/"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-${{ matrix.project }}
+          path: |
+            playwright-report/results-${{ matrix.project }}.xml
+            playwright-results/${{ matrix.project }}/

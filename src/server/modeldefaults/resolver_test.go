@@ -1,0 +1,656 @@
+package modeldefaults
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"testing"
+)
+
+func shipped(t *testing.T) *List {
+	t.Helper()
+	data, err := os.ReadFile("../internal/teams/selection/registry.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := Load(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+func TestShippedSeparationAndCoverage(t *testing.T) {
+	l := shipped(t)
+	if l.SchemaVersion != 2 || l.ListVersion != "2026-12-08.1" {
+		t.Fatal("wrong release")
+	}
+	if len(l.Guide) != 4*64 || len(l.GroupDefaults) != 35 {
+		t.Fatalf("incomplete coverage: %d cells, %d slots", len(l.Guide), len(l.GroupDefaults))
+	}
+	key := Key{RepositoryAgent, None, ComplexityNone}
+	cell := l.GuideCell("claude", key)
+	if cell.Best.Effort != "high" {
+		t.Fatal("Guide must retain evaluated Opus high")
+	}
+	seed := l.Seed(key)
+	if seed.Rungs[0].Effort != "medium" || seed.Rungs[1].Harness != "codex" {
+		t.Fatal("owner preference must stay separate")
+	}
+	for _, h := range []string{"claude", "codex", "cursor", "antigravity"} {
+		c := l.GuideCell(h, Key{GitMessages, None, ComplexityNone})
+		if c.Status != "not_evaluated" || c.Best != nil {
+			t.Fatal("messages have no evaluated winner")
+		}
+	}
+}
+
+func TestUnknownSchemaRejected(t *testing.T) {
+	if _, err := Load([]byte(`{"schema_version":99}`)); err == nil {
+		t.Fatal("unknown schema accepted")
+	}
+}
+
+func inventory(l *List) []Placement {
+	var result []Placement
+	for _, h := range []string{"claude", "codex", "cursor", "antigravity"} {
+		p := Placement{MachineID: "machine", SignInID: h + "-account", CredentialRevision: 1, Harness: h, RunMode: "acp", InventoryRevision: "inventory-1", EligibleMachine: true, SignedIn: true, Authorized: true}
+		for _, m := range l.HarnessModels {
+			if m.Harness == h {
+				p.Models = append(p.Models, AdvertisedModel{ModelID: m.ModelID, Canonical: m.Canonical, Efforts: m.Efforts, Tiers: m.Tiers, NormalizedEffort: m.EncodedEffort, FixedSemantics: m.FixedSemantics})
+			}
+		}
+		result = append(result, p)
+	}
+	return result
+}
+func request(l *List, k Key) Request {
+	return Request{Key: k, ProjectID: "project", RepositoryID: "repository", ServiceID: "service", RunMode: "acp", Inventory: inventory(l)}
+}
+func groupScope(kind string, k Key, ladder Ladder) Scope {
+	slot := slotKey(k)
+	slot.Ladder = ladder
+	return Scope{Kind: kind, ID: kind, Revision: 7, Groups: []Slot{slot}}
+}
+func workScope(kind string, k Key, ladder Ladder) Scope {
+	return Scope{Kind: kind, ID: kind, Revision: 7, Work: []WorkOverride{{Key: defaultKey(k), Ladder: ladder}}}
+}
+func resolve(t *testing.T, l *List, req Request) Result {
+	t.Helper()
+	r, err := l.Resolve(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+func hasReason(result Result, code string) bool {
+	all := append([]Rejection(nil), result.Rejections...)
+	all = append(all, result.UnavailableSuggestions...)
+	for _, fallback := range result.Fallbacks {
+		all = append(all, fallback.Rejections...)
+	}
+	for _, r := range all {
+		if r.Code == code || slices.Contains(r.AdditionalCodes, code) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestScopePrecedenceFallbackAndPreservation(t *testing.T) {
+	l := shipped(t)
+	key := Key{Builder, "backend", Medium}
+	seed := l.Seed(key)
+	claude := Ladder{Rungs: []Rung{seed.Rungs[1]}}
+	codex := Ladder{Rungs: []Rung{seed.Rungs[0]}}
+	req := request(l, key)
+	req.Scopes = []Scope{workScope("service", key, codex), workScope("repository", key, codex), groupScope("project", key, claude)}
+	r := resolve(t, l, req)
+	if r.Selection.Source.Kind != "project" || r.Selection.Rung.Harness != "claude" {
+		t.Fatal("scope must precede specificity")
+	}
+	// A same-scope exact override masks its group even when empty.
+	req.Scopes[2].Work = []WorkOverride{{Key: key, Ladder: Ladder{}}}
+	r = resolve(t, l, req)
+	if r.Selection.Source.Kind != "repository" || len(r.Fallbacks) != 1 || r.Fallbacks[0].Source.WorkOverride == nil || r.Fallbacks[0].Rejections[0].Code != "no_configured_rungs" {
+		t.Fatalf("wrong exact override fallback: %+v", r)
+	}
+	if len(req.Scopes[2].Work) != 1 || len(req.Scopes[2].Work[0].Ladder.Rungs) != 0 {
+		t.Fatal("resolver mutated saved override")
+	}
+	// Every empty scope remains an explicit, revisioned fallback.
+	for i := range req.Scopes {
+		req.Scopes[i] = workScope(req.Scopes[i].Kind, key, Ladder{})
+	}
+	r = resolve(t, l, req)
+	if r.Selection.Source.Kind != "shipped" || len(r.Fallbacks) != 3 {
+		t.Fatal("must exhaust project, repository, service")
+	}
+	for i, kind := range []string{"project", "repository", "service"} {
+		if r.Fallbacks[i].Source.Kind != kind || r.Fallbacks[i].Source.Revision != 7 || r.Fallbacks[i].Replacement == nil {
+			t.Fatal("missing ordered durable fallback data")
+		}
+	}
+	// Removal resumes inheritance one level at a time.
+	req.Scopes = []Scope{workScope("project", key, claude), workScope("repository", key, claude), workScope("service", key, claude)}
+	for _, kind := range []string{"project", "repository", "service", "shipped"} {
+		r = resolve(t, l, req)
+		if r.Selection.Source.Kind != kind {
+			t.Fatalf("wanted %s, got %s", kind, r.Selection.Source.Kind)
+		}
+		if len(req.Scopes) > 0 {
+			req.Scopes = req.Scopes[1:]
+		}
+	}
+}
+
+func TestFallbackExhaustsRungsAndPlacementsThenRestartsAtTop(t *testing.T) {
+	l := shipped(t)
+	k := Key{ProjectLead, None, ComplexityNone}
+	seed := l.Seed(k)
+	req := request(l, k)
+	req.Scopes = []Scope{workScope("project", k, seed), workScope("repository", k, seed)}
+	req.Inventory[0].QuotaExhausted = true
+	good := req.Inventory[0]
+	good.SignInID = "second-account"
+	good.QuotaExhausted = false
+	good.Priority = 1
+	req.Inventory = append(req.Inventory, good)
+	r := resolve(t, l, req)
+	if r.Selection.Rank != 1 || r.Selection.Placement.SignInID != "second-account" || len(r.Fallbacks) != 0 {
+		t.Fatal("later placement of earlier rung must win")
+	}
+	req.Inventory = req.Inventory[:len(req.Inventory)-1]
+	r = resolve(t, l, req)
+	if r.Selection.Rank != 2 || r.Selection.Source.Kind != "project" || !hasReason(r, "quota_exhausted") {
+		t.Fatal("later rung of same scope must win")
+	}
+	for i := range req.Inventory {
+		req.Inventory[i].QuotaExhausted = true
+	}
+	r = resolve(t, l, req)
+	if r.Selection != nil || r.Failure != "no_eligible_rung" || len(r.Fallbacks) != 2 {
+		t.Fatal("full refusal must retain every saved level")
+	}
+	req.Inventory[0].QuotaExhausted = false
+	r = resolve(t, l, req)
+	if r.Selection.Source.Kind != "project" || r.Selection.Rank != 1 {
+		t.Fatal("fresh assignment must restart at project scope")
+	}
+}
+
+func shippedPlacementRefusals(l *List) Request {
+	req := request(l, Key{ProjectLead, None, ComplexityNone})
+	req.Inventory[0].QuotaExhausted = true
+	blocked := req.Inventory[0]
+	blocked.SignInID = "blocked-account"
+	blocked.QuotaExhausted = false
+	blocked.Blocked = true
+	blocked.Priority = 1
+	duplicate := blocked
+	duplicate.SignInID = "also-blocked-account"
+	duplicate.Priority = 2
+	// Include a repeated refusal and unordered input to exercise distinct, ordered reasons.
+	req.Inventory = append([]Placement{duplicate, blocked}, req.Inventory...)
+	return req
+}
+
+func assertShippedPlacementRefusals(t *testing.T, l *List, req Request, result Result) {
+	t.Helper()
+	first := l.Seed(req.Key).Rungs[0]
+	var refusals []Rejection
+	for _, rejection := range result.UnavailableSuggestions {
+		if rejection.RungID == first.ID {
+			refusals = append(refusals, rejection)
+		}
+	}
+	if len(refusals) != 1 {
+		t.Fatalf("wanted one skipped suggestion for the first shipped rung, got %+v", refusals)
+	}
+	rejection := refusals[0]
+	if rejection.Code != "quota_exhausted" || !slices.Equal(rejection.AdditionalCodes, []string{"account_blocked"}) {
+		t.Errorf("distinct placement reasons were lost or duplicated: %+v", rejection)
+	}
+	if rejection.Rank != 1 || rejection.MachineID != "machine" || rejection.SignInID != "claude-account" {
+		t.Errorf("primary refusal no longer identifies the first ordered placement: %+v", rejection)
+	}
+}
+
+func TestReviewAllRefusalReasonsSurviveSuccessfulShippedFallback(t *testing.T) {
+	l := shipped(t)
+	req := shippedPlacementRefusals(l)
+	result := resolve(t, l, req)
+	if result.Selection == nil || result.Selection.Source.Kind != "shipped" || result.Selection.Rung.Harness != "codex" {
+		t.Fatalf("expected the available shipped Codex fallback: %+v", result)
+	}
+	if len(result.UnavailableSuggestions) != 1 {
+		t.Errorf("unexpected skipped suggestions: %+v", result.UnavailableSuggestions)
+	}
+	assertShippedPlacementRefusals(t, l, req, result)
+}
+
+func TestReviewShippedFailurePreservesPlacementReasons(t *testing.T) {
+	l := shipped(t)
+	req := shippedPlacementRefusals(l)
+	for i := range req.Inventory {
+		if req.Inventory[i].Harness == "codex" {
+			req.Inventory[i].SignedIn = false
+		}
+	}
+	result := resolve(t, l, req)
+	if result.Selection != nil || result.Failure == "" || len(result.UnavailableSuggestions) != 2 {
+		t.Fatalf("expected every shipped suggestion to be unavailable: %+v", result)
+	}
+	assertShippedPlacementRefusals(t, l, req, result)
+	if !hasReason(result, "no_sign_in") {
+		t.Error("the later shipped rung's refusal was lost")
+	}
+}
+
+func TestPlacementReasonsAndNoInventoryUnion(t *testing.T) {
+	cases := []struct {
+		name, reason string
+		change       func(*Request)
+	}{
+		{"signed out", "no_sign_in", func(r *Request) { r.Inventory[0].SignedIn = false }},
+		{"blocked", "account_blocked", func(r *Request) { r.Inventory[0].Blocked = true }},
+		{"quota", "quota_exhausted", func(r *Request) { r.Inventory[0].QuotaExhausted = true }},
+		{"missing model", "model_unavailable", func(r *Request) { r.Inventory[0].Models = nil }},
+		{"cut inventory", "incomplete_inventory", func(r *Request) { r.Inventory[0].Models = nil; r.Inventory[0].Cut = true }},
+		{"offline machine", "no_eligible_machine", func(r *Request) { r.Inventory[0].EligibleMachine = false }},
+		{"target machine", "no_eligible_machine", func(r *Request) { r.TargetMachine = "another-machine" }},
+		{"wrong mode", "unsupported_run_mode", func(r *Request) { r.Inventory[0].RunMode = "interactive" }},
+		{"unknown identity", "unknown_identity", func(r *Request) {
+			for i := range r.Inventory[0].Models {
+				r.Inventory[0].Models[i].Canonical = ""
+			}
+		}},
+		{"runtime fast tier", "nonstandard_tier", func(r *Request) {
+			for i := range r.Inventory[0].Models {
+				r.Inventory[0].Models[i].Tiers = []string{"fast"}
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			l := shipped(t)
+			k := Key{ProjectLead, None, ComplexityNone}
+			req := request(l, k)
+			tc.change(&req)
+			r := resolve(t, l, req)
+			if !hasReason(r, tc.reason) {
+				t.Fatalf("missing %s: %+v", tc.reason, r.Rejections)
+			}
+		})
+	}
+	l := shipped(t)
+	req := request(l, Key{ProjectLead, None, ComplexityNone})
+	req.TargetSignIn = "claude-account"
+	req.Inventory[0].Models = nil
+	other := req.Inventory[0]
+	other.SignInID = "other-account"
+	other.Models = inventory(l)[0].Models
+	req.Inventory = append(req.Inventory, other)
+	r := resolve(t, l, req)
+	if r.Selection != nil {
+		t.Fatal("target account cannot borrow another account inventory")
+	}
+}
+
+func TestLeadAreasAndGroupEditsKeepExactOverrides(t *testing.T) {
+	l := shipped(t)
+	for _, kind := range []Kind{RepositoryAgent, ProjectLead, TeamLead} {
+		for _, area := range []Area{"infra", "mobile-ui"} {
+			key := Key{kind, area, ComplexityNone}
+			req := request(l, key)
+			ladder := l.Seed(key)
+			scope := groupScope("project", key, ladder)
+			scope.Work = []WorkOverride{{Key: key, Ladder: cloneLadder(ladder)}}
+			changed := cloneLadder(ladder)
+			changed.Rungs = changed.Rungs[1:]
+			updated := WithGroup(scope, Slot{Group: Leads, Area: Any, Complexity: ComplexityNone, Ladder: changed})
+			req.Scopes = []Scope{updated}
+			r := resolve(t, l, req)
+			if r.Selection.Rung.Harness != "claude" || r.Selection.Source.WorkOverride == nil {
+				t.Fatal("group update overwrote an explicit equal override")
+			}
+			req.Scopes = []Scope{WithoutWork(updated, key)}
+			r = resolve(t, l, req)
+			if r.Selection.Rung.Harness != "codex" || r.Selection.Source.Group == nil {
+				t.Fatal("removal must use current group without merging")
+			}
+			if l.GuideCell("claude", key).Best != nil {
+				t.Fatal("area inheritance must not invent evaluation")
+			}
+		}
+	}
+}
+
+func TestPrefillAndGuideRemainIndependent(t *testing.T) {
+	l := shipped(t)
+	k := Key{ProjectLead, None, ComplexityNone}
+	req := request(l, k)
+	ladder, _, err := l.Prefill(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ladder.Rungs) != 2 || ladder.Rungs[0].Harness != "claude" || ladder.Rungs[0].Effort != "medium" {
+		t.Fatal("owner-preferred lead order lost")
+	}
+	req.Inventory[0].SignedIn = false
+	ladder, _, err = l.Prefill(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ladder.Rungs) != 1 || ladder.Rungs[0].Harness != "codex" {
+		t.Fatal("prefill must only include signed-in advertised choices")
+	}
+	req.Inventory = nil
+	ladder, _, err = l.Prefill(req)
+	if err != nil || len(ladder.Rungs) != 0 {
+		t.Fatal("empty inventory must have empty fill")
+	}
+	if l.GuideCell("claude", Key{RepositoryAgent, None, ComplexityNone}).Best.Effort != "high" {
+		t.Fatal("availability changed Guide winner")
+	}
+}
+
+func TestPairSelectionAndCanonicalSeparation(t *testing.T) {
+	l := shipped(t)
+	build := request(l, Key{Builder, "backend", Medium})
+	tests := request(l, Key{TestWriter, "backend", Medium})
+	build.Inventory = build.Inventory[1:2]
+	tests.Inventory = tests.Inventory[1:2]
+	pair, err := l.ResolvePair(build, tests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Builder.Selection.Canonical != "gpt-6.1-sol" || pair.Tests.Selection.Canonical != "gpt-6-luna" {
+		t.Fatal("Codex pair must skip reserved builder identity")
+	}
+	// First builder cannot consume the only test identity: skip it and find a viable pair.
+	k := Key{Builder, "contracts", Low}
+	build = request(l, k)
+	tests = request(l, Key{TestWriter, "contracts", Low})
+	tests.Scopes = []Scope{workScope("project", tests.Key, Ladder{Rungs: []Rung{l.Seed(k).Rungs[0]}})}
+	tests.ExactChoice = &tests.Scopes[0].Work[0].Ladder.Rungs[0]
+	tests.GrantID = "validated-test-grant"
+	pair, err = l.ResolvePair(build, tests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Builder.Selection.Canonical == pair.Tests.Selection.Canonical || !hasReason(pair.Builder, "pair_constraint") {
+		t.Fatal("builder must advance for a possible pair")
+	}
+	// A later builder change must be checked against the reserved test identity.
+	if err := l.CheckPair(pair.Tests.Selection.Rung, pair.Tests.Selection.Rung, k, tests.Key); err == nil {
+		t.Fatal("same canonical model accepted")
+	}
+}
+
+func TestReviewVendorExceptionAndPanels(t *testing.T) {
+	l := shipped(t)
+	req := request(l, Key{Reviewer, "backend", Low})
+	req.ReviewedSubjectID = "subject"
+	req.AuthorVendors = []string{"anthropic"}
+	r := resolve(t, l, req)
+	if r.Selection.Vendor != "openai" || !hasReason(r, "review_constraint") {
+		t.Fatal("reseller harness cannot substitute for provider distinction")
+	}
+	req.ReviewException = &ReviewException{GrantID: "grant", ProjectID: req.ProjectID, RepositoryID: req.RepositoryID, SubjectID: "subject"}
+	r = resolve(t, l, req)
+	if r.Selection.Vendor != "anthropic" {
+		t.Fatal("valid scoped exception ignored")
+	}
+	req.ReviewException.SubjectID = "different-subject"
+	r = resolve(t, l, req)
+	if r.Selection.Vendor != "openai" {
+		t.Fatal("exception leaked to another subject")
+	}
+	req.AuthorVendors = []string{""}
+	r = resolve(t, l, req)
+	if r.Selection != nil || !hasReason(r, "unknown_identity") {
+		t.Fatal("unknown provider cannot establish independent review")
+	}
+	req.AuthorVendors = []string{"anthropic"}
+	req.WholeFlow = true
+	req.Key.Complexity = High
+	r = resolve(t, l, req)
+	if r.Selection != nil || !hasReason(r, "missing_additional_reviewer") {
+		t.Fatal("Codex whole-flow review needs independent vendor")
+	}
+	req.AdditionalReviewerVendors = []string{"xai"}
+	r = resolve(t, l, req)
+	if r.Selection == nil || r.Selection.Rung.Effort != "high" {
+		t.Fatal("complete panel failed")
+	}
+	req.Key.Complexity = Low
+	r = resolve(t, l, req)
+	if r.Selection == nil || r.Selection.Rung.Effort != "high" {
+		t.Fatal("whole-flow must select high-complexity choices")
+	}
+}
+
+func TestScopeContextAndExactGrant(t *testing.T) {
+	l := shipped(t)
+	k := Key{ProjectLead, None, ComplexityNone}
+	req := request(l, k)
+	bad := groupScope("project", k, l.Seed(k))
+	bad.ID = "unrelated"
+	req.Scopes = []Scope{bad}
+	if _, err := l.Resolve(req); err == nil {
+		t.Fatal("unrelated scope accepted")
+	}
+	req.Scopes = nil
+	choice := l.Seed(k).Rungs[0]
+	req.ExactChoice = &choice
+	req.GrantID = "validated-grant"
+	req.Inventory[0].Blocked = true
+	r := resolve(t, l, req)
+	if r.Selection != nil || len(r.Fallbacks) != 0 {
+		t.Fatal("exact grant must not fall through")
+	}
+	req.GrantID = ""
+	if _, err := l.Resolve(req); err == nil {
+		t.Fatal("unreferenced exact selection accepted")
+	}
+}
+
+func TestSharedTestOverrideRetainsActualArea(t *testing.T) {
+	l := shipped(t)
+	key := Key{TestWriter, "infra", Low}
+	req := request(l, key)
+	req.BuilderModel = "claude-sonnet-5-5"
+	ladder := l.Seed(key)
+	ladder.Rungs = ladder.Rungs[2:3]
+	req.Scopes = []Scope{workScope("project", Key{TestWriter, Any, Low}, ladder)}
+	r := resolve(t, l, req)
+	if r.Selection.Source.Kind != "project" || r.Key.Area != "infra" || r.Selection.Source.WorkOverride.Area != Any {
+		t.Fatal("shared test override did not preserve subject classification")
+	}
+}
+
+func TestWholeFlowSelectsHighClassificationAndUnknownVendorFails(t *testing.T) {
+	l := shipped(t)
+	req := request(l, Key{Reviewer, "backend", Low})
+	req.ReviewedSubjectID = "subject"
+	req.AuthorVendors = []string{"anthropic"}
+	req.WholeFlow = true
+	req.AdditionalReviewerVendors = []string{"xai"}
+	r := resolve(t, l, req)
+	if r.Selection == nil || r.Key.Complexity != High || r.Selection.Rung.Effort != "high" {
+		t.Fatal("whole-flow review must derive high classification")
+	}
+	req.WholeFlow = false
+	req.AuthorVendors = []string{"unknown-provider"}
+	r = resolve(t, l, req)
+	if r.Selection != nil || !hasReason(r, "unknown_identity") {
+		t.Fatal("unknown author provider cannot prove cross-vendor coverage")
+	}
+}
+
+func TestEmptyLevelsAndLowerScopeHardRules(t *testing.T) {
+	l := shipped(t)
+	key := Key{Builder, "backend", Low}
+	req := request(l, key)
+	small := l.Seed(Key{GitMessages, None, ComplexityNone})
+	req.Scopes = []Scope{workScope("project", key, Ladder{}), workScope("repository", key, small), workScope("service", key, Ladder{})}
+	req.Inventory = nil
+	r := resolve(t, l, req)
+	if r.Selection != nil || r.Failure != "no_eligible_rung" || len(r.Fallbacks) != 3 || !hasReason(r, "missing_capability") {
+		t.Fatal("lower-level rungs must retain all hard checks")
+	}
+	l.GroupDefaults = nil
+	req.Scopes = []Scope{workScope("project", key, Ladder{}), workScope("repository", key, Ladder{}), workScope("service", key, Ladder{})}
+	r = resolve(t, l, req)
+	if r.Failure != "no_configured_rungs" || len(r.Fallbacks) != 3 {
+		t.Fatal("all empty levels must have a distinct terminal reason")
+	}
+	for _, fallback := range r.Fallbacks {
+		if fallback.Replacement != nil {
+			t.Fatal("refusal invented a running replacement")
+		}
+	}
+}
+
+func TestRepositoryGroupMasksServiceWorkAndUnavailableFallsBack(t *testing.T) {
+	l := shipped(t)
+	key := Key{ProjectLead, None, ComplexityNone}
+	seed := l.Seed(key)
+	a := Ladder{Rungs: []Rung{seed.Rungs[0]}}
+	b := Ladder{Rungs: []Rung{seed.Rungs[1]}}
+	req := request(l, key)
+	service := workScope("service", key, a)
+	req.Scopes = []Scope{service, groupScope("repository", key, b)}
+	r := resolve(t, l, req)
+	if r.Selection.Source.Kind != "repository" || r.Selection.Rung.Harness != "codex" {
+		t.Fatal("repository group must mask service work")
+	}
+	req.Inventory[1].Blocked = true
+	r = resolve(t, l, req)
+	if r.Selection.Source.Kind != "service" || len(r.Fallbacks) != 1 || r.Fallbacks[0].Source.Kind != "repository" {
+		t.Fatal("unavailable repository must fall to saved service work")
+	}
+	if req.Scopes[0].Work[0].Ladder.Rungs[0].Harness != "claude" {
+		t.Fatal("masked service setting changed")
+	}
+}
+
+func TestIndependentWorkflowSeatsAndCursorMode(t *testing.T) {
+	l := shipped(t)
+	for area, requirement := range map[Area]string{"debugging": "two_independent_vendor_investigations", "planning": "independent_sol_high_plan_review"} {
+		req := request(l, Key{Builder, area, High})
+		r := resolve(t, l, req)
+		if r.Selection == nil || len(r.Requirements) != 1 || r.Requirements[0] != requirement {
+			t.Fatal("single seat lost independent workflow requirement")
+		}
+	}
+	req := request(l, Key{Reviewer, "backend", High})
+	req.AuthorVendors = []string{"anthropic"}
+	req.ReviewedSubjectID = "subject"
+	guide := l.GuideCell("cursor", req.Key)
+	req.ExactChoice = guide.Best
+	req.GrantID = "validated-cursor-choice"
+	r := resolve(t, l, req)
+	if r.Selection != nil || !hasReason(r, "unsupported_run_mode") {
+		t.Fatal("Cursor cannot silently change run mode")
+	}
+	req.RunMode = "interactive"
+	req.Inventory[2].RunMode = "interactive"
+	r = resolve(t, l, req)
+	if r.Selection == nil {
+		t.Fatal("proven standard interactive Cursor should be available for supplementary review")
+	}
+	req.WholeFlow = true
+	r = resolve(t, l, req)
+	if r.Selection != nil || !hasReason(r, "missing_additional_reviewer") {
+		t.Fatal("supplementary Cursor cannot complete whole-flow panel alone")
+	}
+	req.AdditionalReviewerVendors = []string{"openai"}
+	r = resolve(t, l, req)
+	if r.Selection == nil {
+		t.Fatal("supplementary reviewer with independent gate should work")
+	}
+}
+
+func TestAllGroupsCanPrefillBeforeAssignmentsExist(t *testing.T) {
+	l := shipped(t)
+	for _, key := range []Key{{ProjectLead, None, ComplexityNone}, {Builder, "backend", Low}, {TestWriter, Any, Medium}, {Reviewer, Any, High}, {GitMessages, None, ComplexityNone}} {
+		ladder, _, err := l.Prefill(request(l, key))
+		if err != nil || len(ladder.Rungs) == 0 {
+			t.Fatalf("%+v cannot prefill: %v", key, err)
+		}
+	}
+}
+
+func TestFailedPairRetainsTestRefusal(t *testing.T) {
+	l := shipped(t)
+	build := request(l, Key{Builder, "backend", Low})
+	tests := request(l, Key{TestWriter, "backend", Low})
+	tests.Inventory = nil
+	pair, err := l.ResolvePair(build, tests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Builder.Selection != nil || pair.Builder.Failure != "no_eligible_rung" || pair.Tests.Failure == "" || len(pair.Tests.Rejections) == 0 {
+		t.Fatal("failed pair must explain the test seat refusal")
+	}
+}
+
+func TestLargeInventoryRetainsEveryRungReason(t *testing.T) {
+	l := shipped(t)
+	key := Key{ProjectLead, None, ComplexityNone}
+	req := request(l, key)
+	first := req.Inventory[0]
+	first.Blocked = true
+	req.Inventory = nil
+	for i := 0; i < 256; i++ {
+		p := first
+		p.SignInID = fmt.Sprintf("account-%03d", i)
+		req.Inventory = append(req.Inventory, p)
+	}
+	req.Scopes = []Scope{workScope("project", key, l.Seed(key))}
+	r := resolve(t, l, req)
+	second := false
+	for _, reason := range r.Fallbacks[0].Rejections {
+		if reason.Rank == 2 {
+			second = true
+		}
+	}
+	if !second {
+		t.Fatal("repeated placement failures crowded out the next rung reason")
+	}
+}
+
+func TestShippedResolutionUsesProjectedSeed(t *testing.T) {
+	l := shipped(t)
+	key := Key{ProjectLead, None, ComplexityNone}
+	req := request(l, key)
+	req.Inventory[0].SignedIn = false
+	r := resolve(t, l, req)
+	if r.Selection == nil || r.Selection.Rank != 1 || r.Selection.Rung.Harness != "codex" {
+		t.Fatal("shipped resolution must use the inventory-projected ladder")
+	}
+}
+
+func TestSettingsProjectionUsesConfiguredRunModes(t *testing.T) {
+	l := shipped(t)
+	req := request(l, Key{ProjectLead, None, ComplexityNone})
+	req.Inventory[0].RunMode = "interactive"
+	req.RunMode = ""
+	req.UseConfiguredRunModes = true
+	seed, _, err := l.Prefill(req)
+	if err != nil || len(seed.Rungs) < 2 || seed.Rungs[0].Harness != "claude" {
+		t.Fatalf("The settings fill omitted a signed-in configured harness: %v", err)
+	}
+	result := resolve(t, l, req)
+	if result.Selection == nil || result.Selection.Placement.RunMode != "interactive" {
+		t.Fatal("The preview changed the selected harness's configured mode")
+	}
+	req.UseConfiguredRunModes = false
+	req.RunMode = "acp"
+	result = resolve(t, l, req)
+	if result.Selection == nil || result.Selection.Rung.Harness != "codex" {
+		t.Fatal("An explicit launch mode was changed as fallback")
+	}
+}

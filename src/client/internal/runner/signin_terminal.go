@@ -63,10 +63,12 @@ const (
 	claudeCredentialsName = ".credentials.json"
 	// claudeSessionLimit is the largest session document of a login folder.
 	claudeSessionLimit = 32768
-	// claudeTokenPrefix starts every token that `claude setup-token` prints, and claudeTokenShortest
-	// is the shortest text after which a token is believed.
-	claudeTokenPrefix   = "sk-ant-oat"
-	claudeTokenShortest = 40
+	// Terminal credentials use this versioned prefix and at least 78 printable bytes.
+	// A completion message and an intact rendered word are also required.
+	claudeTokenPrefix         = "sk-ant-"
+	claudeTerminalTokenPrefix = "sk-ant-oat01-"
+	claudeTokenShortest       = 78
+	claudeTerminalUnreadable  = "This terminal output could not be read safely. Use Paste a setup token instead."
 )
 
 // errSignInCancelled is the cause of an attempt that CancelSignIn ended.
@@ -287,12 +289,14 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	case request.GetHarness() == codexHarness:
 		outcome, message = r.codexSignIn(ctx, limit, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
-		outcome = r.terminalSignIn(ctx, limit, attempt, request, emit)
-		switch outcome {
-		case linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING:
-			message = "The sign-in program is unavailable on this machine."
-		case linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER:
-			message = "The sign-in program ended before it could save the sign-in."
+		outcome, message = r.terminalSignIn(ctx, limit, attempt, request, emit)
+		if message == "" {
+			switch outcome {
+			case linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING:
+				message = "The sign-in program is unavailable on this machine."
+			case linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER:
+				message = "The sign-in program ended before it could save the sign-in."
+			}
 		}
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
 		if request.GetHarness() == antigravityHarness {
@@ -318,7 +322,7 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 // terminalSignIn runs the harness's login command under the guard in a pseudo-terminal and a new
 // harness folder. The description work folder and journal allow recovery to prove that the group
 // is gone after a crash.
-func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) linkv1.SignInOutcome {
+func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
 	env := r.signInEnvironment()
 	harness := request.GetHarness()
 	var launch adapterLaunch
@@ -331,13 +335,13 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 			launch, err = resolve(ctx, false)
 		}
 		if err != nil || launch.Program == "" {
-			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 		}
 		launch.Harness = harness
 		if harness == antigravityHarness {
 			required := antigravityGoogleFiles | antigravityGoogleTerminal
 			if launch.AntigravityAuth&required != required {
-				return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+				return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 			}
 			launch.Args = []string{"acp", "--login", "--disable-telemetry"}
 		} else {
@@ -347,17 +351,17 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 		var ok bool
 		launch, ok = signInProgramLaunch(env)
 		if !ok {
-			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 		}
 	}
 	master, terminal, err := pty.Open()
 	if err != nil {
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, ""
 	}
 	defer terminal.Close()
 	if harness == antigravityHarness && disableAntigravityEcho(terminal) != nil {
 		_ = master.Close()
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, ""
 	}
 	// The slave's size is the terminal's size. Setting it on the master would make the master's
 	// reads blocking for good.
@@ -404,9 +408,12 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 		outcome = r.verifyAntigravitySignIn(ctx, request, captured)
 	}
 	if errors.Is(err, errGuardAdapter) {
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 	}
-	return outcome
+	if conversation.captureRefused {
+		return outcome, claudeTerminalUnreadable
+	}
+	return outcome, ""
 }
 
 // signInConversation is the client's side of the terminal of one attempt.
@@ -418,9 +425,11 @@ type signInConversation struct {
 	relay   signInRelay
 	code    keeperFilter
 
-	readStarted bool
-	readDone    chan struct{}
-	stopWrite   chan struct{}
+	readStarted    bool
+	readDone       chan struct{}
+	stopWrite      chan struct{}
+	claudeScreen   *claudeTokenScanner
+	captureRefused bool
 }
 
 func (c *signInConversation) startIO(ctx context.Context) <-chan []byte {
@@ -452,9 +461,12 @@ func (c *signInConversation) startIO(ctx context.Context) <-chan []byte {
 // run reads the program's output until the program ends, the attempt ends, or the grace after the
 // stored token runs out. It returns the outcome of the program.
 func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
+	c.claudeScreen = new(claudeTokenScanner)
+	refused := c.claudeScreen.failure()
+	defer c.claudeScreen.close()
 	pieces := c.startIO(ctx)
 	stream := c.runner.opts.Filter.NewText()
-	var scanner claudeTokenScanner
+	scanner := c.claudeScreen
 	var address claudeSignInAddress
 	code := keeperText{filter: &c.code}
 	outcome := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
@@ -467,10 +479,19 @@ func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
 			return outcome
 		case <-grace:
 			return outcome
+		case <-refused:
+			c.captureRefused = true
+			return outcome
 		case piece, open = <-pieces:
 		}
 		final := !open
 		relayed, token := scanner.push(piece, final)
+		select {
+		case <-refused:
+			c.captureRefused = true
+			return outcome
+		default:
+		}
 		if token != "" {
 			// The filter learns the token before any output that holds it is screened (rule 74).
 			c.runner.opts.SignInStore.MaskSignIn(token)
@@ -487,7 +508,9 @@ func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
 		if final {
 			text += code.Flush()
 		}
-		c.relay.sendOutput(ctx, text, address.push(text))
+		linkFilter := c.runner.opts.Filter.NewText()
+		linkText := linkFilter.Push([]byte(scanner.hyperlink())) + linkFilter.Flush()
+		c.relay.sendOutput(ctx, text, address.push(c.code.mask(linkText, true)))
 		if final {
 			return outcome
 		}
@@ -523,6 +546,9 @@ func (c *signInConversation) write() {
 
 // resize changes the window without taking the terminal reader out of Go's poller.
 func (c *signInConversation) resize(cols, rows uint32) {
+	if c.claudeScreen != nil {
+		c.claudeScreen.resize(int(cols), int(rows))
+	}
 	conn, err := c.master.SyscallConn()
 	if err == nil {
 		_ = conn.Control(func(fd uintptr) {
@@ -599,50 +625,6 @@ func (o *signInRelay) sendOutput(ctx context.Context, text, address string) {
 		o.offset += uint64(len(piece))
 		data = data[len(piece):]
 	}
-}
-
-// claudeTokenScanner finds the token in the output of `claude setup-token`. It holds back the output
-// from the first byte that can begin a token until the token ends, so that the filter learns a whole
-// token before any of its bytes are screened. Output after the first token passes unheld.
-type claudeTokenScanner struct {
-	held  []byte
-	found bool
-}
-
-// push returns the output that may be screened now, and the token when it ended in this output. At
-// the end of the output, a token that reaches the end ends there.
-func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
-	output := append(s.held, piece...)
-	s.held = nil
-	if s.found {
-		return output, ""
-	}
-	prefix := []byte(claudeTokenPrefix)
-	if start := bytes.Index(output, prefix); start >= 0 {
-		end := start + len(prefix)
-		for end < len(output) && claudeTokenCharacter(output[end]) {
-			end++
-		}
-		if end == len(output) && !final {
-			s.held = bytes.Clone(output[start:])
-			return output[:start], ""
-		}
-		token := string(output[start:end])
-		if len(token) >= claudeTokenShortest && validClaudeToken(token) {
-			s.found = true
-			return output, token
-		}
-		return output, ""
-	}
-	if !final {
-		for n := min(len(prefix)-1, len(output)); n > 0; n-- {
-			if bytes.HasSuffix(output, prefix[:n]) {
-				s.held = bytes.Clone(output[len(output)-n:])
-				return output[:len(output)-n], ""
-			}
-		}
-	}
-	return output, ""
 }
 
 // claudeTokenCharacter accepts the letters, digits, dashes and underscores of a token.

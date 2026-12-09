@@ -952,6 +952,8 @@ folderTest.describe('add refusal and expiry preserve or clear the form', () => {
     }), 'The dialog, its body, and the document fit the viewport.').toBe(true);
     const cancel = form(page).getByRole('button', { name: 'Cancel', ...exact });
     await page.keyboard.press('Tab');
+    await expect(form(page).getByRole('button', { name: 'Browse…', ...exact })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(cancel).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(submit(page)).toBeFocused();

@@ -31,6 +31,7 @@ const (
 	maxMetadataBytes       = 128 << 20
 	maxGitOutputBytes      = 16 << 20
 
+	folderNotFound      = linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND
 	folderOK            = linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED
 	folderNotDirectory  = linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER
 	folderNotRepository = linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY
@@ -70,7 +71,9 @@ func readCheckout(ctx context.Context, path, home string) (checkoutPaths, *linkv
 		switch {
 		case errors.Is(err, syscall.ELOOP), errors.Is(err, syscall.ENAMETOOLONG):
 			return checkoutPaths{}, nil, folderPathNotUsable
-		case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		case errors.Is(err, fs.ErrNotExist):
+			return checkoutPaths{}, nil, folderNotFound
+		case errors.Is(err, syscall.ENOTDIR):
 			return checkoutPaths{}, nil, folderNotDirectory
 		default:
 			return checkoutPaths{}, nil, folderNotReadable
@@ -86,6 +89,12 @@ func readCheckout(ctx context.Context, path, home string) (checkoutPaths, *linkv
 // readResolvedCheckout is the part of discovery after the typed path is resolved.
 // The physical path is the resolved typed directory, which bounds a configured worktree.
 func readResolvedCheckout(ctx context.Context, paths checkoutPaths, physical string) (checkoutPaths, *linkv1.FolderFacts, linkv1.FolderRefusal) {
+	return readResolvedCheckoutWith(ctx, paths, physical, true)
+}
+
+// readResolvedCheckoutWith is readResolvedCheckout. Without askRemote it makes no network call:
+// the main branch then comes from local evidence alone.
+func readResolvedCheckoutWith(ctx context.Context, paths checkoutPaths, physical string, askRemote bool) (checkoutPaths, *linkv1.FolderFacts, linkv1.FolderRefusal) {
 	if !validFolderPath(paths.root, maxResolvedFolderBytes) {
 		return checkoutPaths{}, nil, folderPathNotUsable
 	}
@@ -113,7 +122,7 @@ func readResolvedCheckout(ctx context.Context, paths checkoutPaths, physical str
 	if err := view.prepare(); err != nil {
 		return checkoutPaths{}, nil, folderNotReadable
 	}
-	view.askRemote = true
+	view.askRemote = askRemote
 	facts, err := view.facts(paths.root)
 	if errors.Is(err, errFolderUnusable) {
 		return checkoutPaths{}, nil, folderPathNotUsable

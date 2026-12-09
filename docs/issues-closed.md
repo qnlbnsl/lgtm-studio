@@ -25821,6 +25821,8 @@ It does not block the move.
 State: closed on 2026-12-05 as fixed, in commits `78eb2aa8`, `5922b5e4` and `61264ffe`. The server's image carries the client for linux/amd64, linux/arm64 and darwin/arm64 and the pinned Actions runner, and the server hands them out under `/install/` without a sign-in, with `deploy/install-client.sh` as the installer. The server writes the SHA-256 digest of each file into the installer that it hands out, and the installer refuses a download that does not match. Step 1 of "Add machine" shows one command that fetches the installer from the server's address into a temporary file and runs it only after a complete download with status 200. The command is shown only for an address on Hypertext Transfer Protocol Secure (HTTPS) or on loopback. The installer downloads the program for its platform, installs the user service or the launch agent, and leaves the join to step 2. The service starts with `run --wait-for-join` and takes no lock of the state folder before the join. A server without the client, such as a development run, still shows the build from a checkout, and so does a server that skipped a required file at its start. The checks are `src/server/internal/clientinstall/clientinstall_test.go`, `src/client/internal/app/wait_join_test.go`, `deploy/test/installer-served.sh` and `src/frontend/e2e/client-installer.spec.ts`. Two checks have not run: the whole image build check `deploy/test/server-image.sh`, and an install from a served line on another machine. Issue 1950 holds both. Issues 1945 to 1949 hold what the two reviews left.
 Added on 2026-12-06: the owner decided on that day that a server on the local network over plain HTTP is a normal way to host. Step 1 of "Add a machine" now shows the served installer on every address and scheme, as the usual pipe into the shell: `curl -fsSL --globoff` of the installer piped into `bash -s -- --server` with the server's address, both addresses quoted for the shell. The installer takes the address as it is given and has no allow-list of addresses. It keeps its checks of the downloaded files. The website's probe follows a redirect on the server's own origin, as the line's curl does. This was done in the commits `5baca82a`, `a5eeaf4c` and `ece945b5`, which the merge commit `7f73feea` brought into the trial branch. Issue 1950 still holds the run on a second machine and the whole image check.
 
+Later on 2026-12-06, one install from the served line on Linux and one on macOS each ended with a joined, approved and online client. Issue 1950 now holds the whole image check on the host.
+
 ## 1667. A replaced stream can end with `unavailable` instead of `aborted`
 
 Found on 2026-11-27 in the fifth review of the built server stream. State: waits for the owner.
@@ -26764,3 +26766,63 @@ State: closed on 2026-12-06 in commits `2883b823` and `05855dee`.
 The interactive terminal pauses before the final Return of a text batch, including when an edit key follows the text.
 A bare Return and Returns inside bracketed paste keep their own handling.
 Where: `batchedReturn` in `src/client/internal/terminal/agent.go`.
+
+## 2084. The Linux installer exits with an error when linger is refused
+
+Found on 2026-12-06 during the served install on a second Linux machine. State: closed on 2026-12-06 in commit `86b4f92b`.
+The installer installed and started the user service before trying to enable linger for the current user.
+When `loginctl enable-linger` was refused, the installer warned about startup at login and exited with status 1.
+After a direct refusal, the installer now retries with `sudo` when it is available and can prompt on a terminal. If linger still cannot be enabled, the installer prints the command to run and explains that the client stops at logout. An otherwise successful install exits successfully.
+The checks in `deploy/test/installer.sh` cover retry order, a successful and a refused retry, and the fallback without a terminal or without `sudo`. The worker's run passed 418 assertions across 41 scenarios.
+The retry is in `enable_linger` in `deploy/install-client.sh`.
+
+## 2085. The served client version omits the build revision
+
+Found on 2026-12-06 during the served install on a second Linux machine. State: closed on 2026-12-06 in commit `86b4f92b`.
+The installed client reported `0.0.0-image`.
+The image build used that default version for the client and disabled version-control stamping.
+The stack build now passes the first 12 characters of the source revision through Compose. `deploy/server.Dockerfile` stamps all three served clients as `0.0.0-<revision>`.
+The worker's run of `deploy/test/server-image.sh` passed all eight checks, including the version reported by the native Linux client in the image.
+
+## 2095. The owner cannot choose the GitHub sign-in as the mode in Settings
+
+Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; Settings accepts the sign-in as a saved mode and reports it as the mode in use when it is saved or the only connection, and the website offers it beside the App and the token with a hint that the sign-in answers first for the repositories that it covers.
+`GITHUB_MODE_SIGN_IN` is the mode in use only while neither a GitHub App nor a personal access token is connected.
+`validateGitHubMode` in the Settings part refuses the value, and `EffectiveGitHubMode` knows only the App and the token.
+The sign-in still answers first for every repository that it covers, whatever the saved mode says.
+So a server with a sign-in and a token shows the token as the mode in use, although the sign-in pushes to the covered repositories.
+What must hold: Settings either accepts the sign-in as a mode and shows which way answers for a repository, or the website says that the sign-in always wins for the repositories that it covers.
+Where: `validateGitHubMode` and `EffectiveGitHubMode` in `src/server/internal/settings/`, and `readMode` in `src/server/internal/connections/service.go`.
+It does not block the move.
+
+## 2096. Signing out of GitHub leaves the machines' signing keys on the person's account
+
+Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; signing out and removing a machine delete the machines' signing keys on GitHub by the identifiers that the server now keeps, and a key that GitHub does not delete is logged with its fingerprint without stopping the sign-out.
+The server registers each machine's SSH signing key on the person's GitHub account with `POST /user/ssh_signing_keys`.
+Signing out with `DisconnectGitHub` deletes the tokens and the server's rows, and removing a machine deletes nothing on GitHub.
+The keys stay on the account until the person deletes them by hand.
+A key of a machine that the owner removed can still sign commits that GitHub shows as verified.
+What must hold: signing out and removing a machine delete the keys that the server registered, while the token still works, or the website tells the person which keys to delete.
+Where: `disconnectSignIn` in `src/server/internal/connections/signin_store.go`, `RegisterSigningKeys` in `src/server/internal/connections/signing.go`, and the removal of a machine.
+It does not block the move.
+
+## 2097. The polling of a GitHub sign-in is not part of the server's workers
+
+Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; each poll is a tracked worker that `RunSignIns` waits for, so the server closes the store only after a sign-in that GitHub approved has written.
+Each device sign-in polls GitHub in a goroutine of its own, which ends with the server's lifetime.
+The server waits for its workers before it closes the store, but it does not wait for these goroutines.
+A sign-in that GitHub approves while the server stops may write after the store closed, and the write then fails.
+The person sees a failed sign-in and signs in again, so nothing is lost.
+What must hold: the server waits for the sign-ins that are finishing before it closes the store.
+Where: `pollSignIn` in `src/server/internal/connections/signin.go` and the workers in `src/server/internal/app/start.go`.
+It does not block the move.
+
+## 2098. `go mod tidy -diff` asks for `golang.org/x/sync` as a direct dependency
+
+Found on 2026-12-07 by the builder of the server half of the guided first run. State: fixed on 2026-12-07; `go.mod` lists the module as a direct dependency.
+`src/client/internal/publish/github_api.go` imports `golang.org/x/sync`, and `go.mod` lists the module as indirect.
+`go mod tidy -diff` therefore reports a difference on the base branch already.
+What must hold: `go.mod` lists the module as a direct dependency, so that the check of `scripts/check-go.sh` passes.
+Where: `go.mod`.
+It does not block the move.
+

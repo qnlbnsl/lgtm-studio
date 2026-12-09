@@ -8,6 +8,8 @@ import "lgtm/v1/agents.proto";
 import "lgtm/v1/common.proto";
 import "lgtm/v1/harness_settings.proto";
 
+import "lgtm/v1/model_defaults.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
 // ProjectService follows stored projects and repositories, creates them and inspects folders.
@@ -66,6 +68,7 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // | Same key for a different request | already_exists | That request key was already used for a different request. |
 // | Unknown machine | not_found | The machine was not found. |
 // | Unknown explicit repository at attachment, even if the folder is already saved elsewhere | not_found | The repository was not found. |
+// | FOLDER_REFUSAL_NOT_FOUND | failed_precondition | Nothing exists at this path. |
 // | FOLDER_REFUSAL_NOT_A_FOLDER | failed_precondition | The path is not a folder. |
 // | FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY | failed_precondition | The folder is not a Git repository. |
 // | FOLDER_REFUSAL_NOT_READABLE | failed_precondition | The folder cannot be read. |
@@ -245,9 +248,28 @@ service ProjectService {
 
   // SetUpRepository clones a tracked repository on a machine and starts its agent there. It
   // stores an operation and the command CloneRepository under the machine lock and returns at once.
-  // A repository with a folder on the machine, or with an agent, returns `already_exists`. A
-  // machine without a repository folder returns `failed_precondition`.
+  // A request without a harness clones the repository and starts no agent. A repository with a
+  // folder on the machine, or with an agent, returns `already_exists`. A request without a parent
+  // folder, for a machine without a repository folder, returns `failed_precondition`. An invalid
+  // name or parent folder, or a model, effort or permission level without a harness, returns
+  // `invalid_argument`.
   rpc SetUpRepository(SetUpRepositoryRequest) returns (SetUpRepositoryResponse);
+
+  // ScanFolders looks for Git repositories in the folders that the person names on one machine,
+  // as the owner decided on 2026-12-07. Studio scans no folder that nobody named. The call is
+  // read-only and needs no Lgtm-Request-Key. The server sends the command ScanFolder for each
+  // folder and waits for its reports under the clocks of InspectFolder. A request with no folder or
+  // more than 16 folders, or with an invalid path, returns `invalid_argument`. An unknown machine
+  // returns `not_found`, and a disconnected machine returns `unavailable`. A folder that cannot be
+  // scanned is a refusal in its own result, and the other folders still answer.
+  rpc ScanFolders(ScanFoldersRequest) returns (ScanFoldersResponse);
+
+  // ListFolders lists the child folders of one folder on a machine, so that the website can show a
+  // folder tree when the person chooses where a clone goes. The call is read-only and needs no
+  // Lgtm-Request-Key. The server sends the command ListChildren and waits under the clocks of
+  // InspectFolder. An invalid path returns `invalid_argument`. An unknown machine returns
+  // `not_found`, and a disconnected machine returns `unavailable`.
+  rpc ListFolders(ListFoldersRequest) returns (ListFoldersResponse);
 
   // UpdateProject changes a project's merge target. An invalid branch name returns
   // `invalid_argument`.
@@ -341,6 +363,8 @@ message Repository {
   repeated PlanGoal plan = 11;
   // The permanent identifier letters assigned by the server, unique across repositories.
   string letters = 12;
+  // The local model-policy revision. Legacy writes that omit model overrides preserve them.
+  uint64 model_overrides_revision = 13;
 }
 
 // RepositorySetup is the state of a set-up of a tracked repository.
@@ -386,6 +410,10 @@ enum CloneFailureReason {
   // The clone succeeded and its folder is stored, but the repository agent could not start on it:
   // the machine's limit of agents, a start gate that is not open, or a choice that is not available.
   CLONE_FAILURE_REASON_AGENT_REFUSED = 9;
+  // The chosen parent folder does not exist or is not a folder.
+  CLONE_FAILURE_REASON_PARENT_MISSING = 10;
+  // The client's user cannot write to the chosen parent folder.
+  CLONE_FAILURE_REASON_PARENT_NOT_WRITABLE = 11;
 }
 
 // PlanGoal is one line of a repository's plan.
@@ -559,6 +587,8 @@ message Project {
   string code = 18;
   // The local repository's display name after removal. Its archived projects still show the name.
   optional string removed_repository_name = 19;
+  // The local model-policy revision. Legacy writes that omit model overrides preserve them.
+  uint64 model_overrides_revision = 20;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
@@ -723,6 +753,10 @@ message CreateProjectRequest {
   // `failed_precondition` with "Interactive is not available on this machine." The interactive
   // parity design, rule 7.
   optional RunMode run_mode = 12;
+  // The optional lead area. Unspecified means none.
+  ModelWorkArea work_area = 13;
+  // User-authenticated initial project policy, saved atomically before resolving the lead.
+  ScopedModelOverrides model_overrides = 14;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -731,6 +765,8 @@ message CreateProjectResponse {
   string project_id = 1;
   // The lead's identifier in WatchAgents.
   string lead_agent_id = 2;
+  // The exact lead resolution stored with the command.
+  ModelResolution model_resolution = 3;
 }
 
 // TrackRepositoryRequest names the link of a repository to track.
@@ -754,14 +790,18 @@ message UntrackRepositoryRequest {
 // UntrackRepositoryResponse is the empty receipt of the removal.
 message UntrackRepositoryResponse {}
 
-// SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent.
+// SetUpRepositoryRequest names a tracked repository, a machine, and the choices of its agent. The
+// owner decided on 2026-12-07 that a clone does not need an agent: a request without a harness
+// clones the repository and starts no agent, and the repository's agent starts later, when the
+// person chooses one with CreateProject of the kind repository.
 message SetUpRepositoryRequest {
   // The identifier of the repository.
   string repository_id = 1;
   // The Client.id of the machine that clones it.
   string client_id = 2;
-  // The harness of the repository's agent, up to 32 bytes.
-  string harness = 3;
+  // The harness of the repository's agent, from 1 through 32 bytes. Absent for a clone without an
+  // agent, and then model_id, effort_id and permission_level are absent too.
+  optional string harness = 3;
   // The model of the repository's agent. Absent for the adapter's default.
   optional string model_id = 4;
   // The effort of the repository's agent. Absent for the adapter's default.
@@ -769,6 +809,108 @@ message SetUpRepositoryRequest {
   // The permission level of the repository's agent. Absent for the lead level of the permission
   // settings.
   optional PermissionLevel permission_level = 6;
+  // The name of the new folder, under the rules of the link's MakeRepository.name. Absent for the
+  // repository's own name, as before.
+  optional string name = 7;
+  // The folder in which the clone's folder is made, under the rules of InspectFolderRequest.path.
+  // Absent for the machine's repository folder, as before. The machine checks that it exists, that
+  // the client's user can write to it, and that it does not already hold the name.
+  optional string parent_folder = 8;
+  // The optional lead area. Unspecified means none.
+  ModelWorkArea work_area = 9;
+}
+
+// ScanFoldersRequest names a machine and the folders to scan.
+message ScanFoldersRequest {
+  // The Client.id of the machine that scans the folders.
+  string client_id = 1;
+  // The folders, from 1 through 16, each under the rules of InspectFolderRequest.path.
+  repeated string folders = 2;
+}
+
+// ScanFoldersResponse holds one result for each requested folder, in the order of the request.
+message ScanFoldersResponse {
+  // The results, one for each folder of the request.
+  repeated ScannedFolder folders = 1;
+}
+
+// ScannedFolder is the result of the scan of one folder. A refused folder has no repositories.
+message ScannedFolder {
+  // The folder as the request typed it.
+  string path = 1;
+  // The absolute folder that the machine scanned, after following links. Empty for a refusal.
+  string resolved_path = 2;
+  // The fixed reason that the folder could not be scanned. Unspecified when it was scanned.
+  FolderScanRefusal refusal = 3;
+  // The Git repositories found, at most 500, sorted by path. Empty when the folder holds none.
+  repeated ScannedRepository repositories = 4;
+  // True when the cap of 500 repositories or the machine's time limit stopped the scan, so that the
+  // folder may hold more repositories than the list.
+  bool cut = 5;
+  // The number of linked Git worktrees that the machine found and left out, because each is a
+  // second working tree of a repository. Zero for a refusal.
+  uint32 worktrees_left_out = 6;
+}
+
+// ScannedRepository is one Git repository that a scan found.
+message ScannedRepository {
+  // The absolute top of the working tree after following links.
+  string path = 1;
+  // The last component of the path.
+  string name = 2;
+  // The checked-out branch, absent for a detached checkout.
+  optional string branch = 3;
+  // True when the working tree has no uncommitted changes.
+  bool clean = 4;
+  // The credential-free origin under the rules of FolderFacts.remote, absent when unconfigured or
+  // withheld. The GitHub tab uses it to mark a repository that is already on the machine.
+  optional string remote = 5;
+  // The saved repository whose folder on this machine is at path. Absent when Studio does not
+  // have it yet.
+  optional string repository_id = 6;
+}
+
+// FolderScanRefusal is the fixed reason that a folder could not be scanned or listed. The website
+// chooses the sentence.
+enum FolderScanRefusal {
+  FOLDER_SCAN_REFUSAL_UNSPECIFIED = 0;
+  // The path does not name a folder.
+  FOLDER_SCAN_REFUSAL_NOT_A_FOLDER = 1;
+  // The folder cannot be read.
+  FOLDER_SCAN_REFUSAL_NOT_READABLE = 2;
+  // The path or the result cannot be used or reported.
+  FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE = 3;
+  // Nothing exists at the path.
+  FOLDER_SCAN_REFUSAL_NOT_FOUND = 4;
+}
+
+// ListFoldersRequest names a machine and a folder.
+message ListFoldersRequest {
+  // The Client.id of the machine that lists the folder.
+  string client_id = 1;
+  // The folder, under the rules of InspectFolderRequest.path.
+  string path = 2;
+}
+
+// ListFoldersResponse holds the child folders of one folder, or a fixed refusal.
+message ListFoldersResponse {
+  // The absolute folder that the machine listed, after following links. Empty for a refusal.
+  string resolved_path = 1;
+  // The fixed reason that the folder could not be listed. Unspecified when it was listed.
+  FolderScanRefusal refusal = 2;
+  // The child folders, at most 1,000, sorted by name. Hidden folders, whose names start with a dot,
+  // are included, so that the website can tell that a name is taken.
+  repeated ChildFolder folders = 3;
+  // True when the folder holds more than 1,000 child folders and the list was cut.
+  bool cut = 4;
+}
+
+// ChildFolder is one child folder of a listed folder.
+message ChildFolder {
+  // The folder's name.
+  string name = 1;
+  // True when the folder is the top of a Git working tree.
+  bool is_repository = 2;
 }
 
 // SetUpRepositoryResponse names the operation of the clone.
@@ -951,6 +1093,8 @@ message ProjectSettings {
   LeadGrant lead_may_plan = 12;
   // Whether the lead may start workers, "Lead may start work". From sprint I.
   LeadGrant lead_may_start = 13;
+  // The local model-policy revision. Legacy writes that omit model overrides preserve them.
+  uint64 model_overrides_revision = 14;
 }
 
 // LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted

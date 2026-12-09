@@ -35,6 +35,7 @@ message lgtm.link.v1.StartAgent
   26 writer_fence uint64
   27 keep_checkout bool
   28 folder_target lgtm.link.v1.FolderTarget
+  29 launch_policy lgtm.v1.ModelLaunchPolicy
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt
@@ -80,6 +81,11 @@ message lgtm.link.v1.HarnessModel
   1 id string
   2 label string
   3 efforts lgtm.link.v1.HarnessOption repeated
+  4 canonical_model string optional
+  5 model_provider string optional
+  6 normalized_effort lgtm.v1.ModelEffort
+  7 launch_tiers lgtm.v1.ModelLaunchTier repeated
+  8 fixed_effort_semantics lgtm.v1.ModelEffort
 enum lgtm.link.v1.HarnessDescriptionFailure
   0 HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED
   1 HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING
@@ -98,6 +104,7 @@ message lgtm.link.v1.AgentStarted
   10 repository_file lgtm.link.v1.RepositoryFile optional
   11 skipped_read_only_folders string repeated
   12 root_commits string repeated
+  13 observed_selection lgtm.v1.ModelObservedSelection
 message lgtm.link.v1.AgentStartFailed
   1 agent_id string
   2 start_id string
@@ -124,6 +131,7 @@ message lgtm.link.v1.ThreadOutput
   14 observed_model_id string optional
   15 observed_effort_id string optional
   16 observed_mode_id string optional
+  17 observed_selection lgtm.v1.ModelObservedSelection
 message lgtm.link.v1.OutputText
   1 position uint32
   2 text string
@@ -217,6 +225,7 @@ message lgtm.link.v1.AgentTerminalReport
   5 writer_fence uint64
   6 state lgtm.link.v1.AgentTerminalState
   7 dialog_text string
+  8 observed_selection lgtm.v1.ModelObservedSelection
 enum lgtm.link.v1.AgentRunMode
   0 AGENT_RUN_MODE_UNSPECIFIED
   1 AGENT_RUN_MODE_ACP

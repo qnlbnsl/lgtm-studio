@@ -30,6 +30,13 @@ func registerProjectHooks(state *link.State, service *projects.Service) error {
 			link.ReportBranchLogSeen: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 				return service.ApplyBranchLogSeen(ctx, tx, machineID, event.GetBranchLogSeen())
 			},
+			// The folder scan and the folder tree of the guided first run of 2026-12-07.
+			link.ReportFolderScanned: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyFolderScanned(ctx, tx, machineID, event.GetFolderScanned())
+			},
+			link.ReportChildrenListed: func(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+				return service.ApplyChildrenListed(ctx, tx, machineID, event.GetChildrenListed())
+			},
 		},
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandLookAtFolder:    service.SettleRepositoryCommand,
@@ -37,6 +44,8 @@ func registerProjectHooks(state *link.State, service *projects.Service) error {
 			link.CommandCloneRepository: service.SettleCloneCommand,
 			link.CommandMergeBranch:     service.SettleRepositoryCommand,
 			link.CommandReadBranchLog:   service.SettleRepositoryCommand,
+			link.CommandScanFolder:      service.SettleFolderScan,
+			link.CommandListChildren:    service.SettleFolderScan,
 		},
 		MachineRemoved:     service.RemoveMachine,
 		AgentStartsApplied: service.AgentStartsApplied,

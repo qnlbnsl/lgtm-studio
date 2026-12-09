@@ -289,8 +289,9 @@ func validFolderReport(seen *linkv1.FolderSeen) bool {
 	case *linkv1.FolderSeen_Facts:
 		return result != nil && validFolderFacts(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
-		return result != nil && result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
-			result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE
+		return result != nil && (result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND ||
+			result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
+				result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE)
 	default:
 		return false
 	}
@@ -440,6 +441,9 @@ func validAgentReport(event *linkv1.Event) bool {
 		return report != nil && report.HarnessDescribed != nil && validHarnessDescribed(report.HarnessDescribed)
 	case *linkv1.Event_RepositoryCloned, *linkv1.Event_BranchMerged, *linkv1.Event_BranchLogSeen:
 		_, valid := validFolderOperationReport(event)
+		return valid
+	case *linkv1.Event_FolderScanned, *linkv1.Event_ChildrenListed, *linkv1.Event_SigningKeyMade:
+		_, valid := validOnboardingReport(event)
 		return valid
 	case *linkv1.Event_TestToolsFound, *linkv1.Event_TestsListed, *linkv1.Event_TestResults, *linkv1.Event_TestPartEnded:
 		return validTestReport(event)

@@ -41,8 +41,9 @@ const project = {
   id: 'sign-in-project', name: 'Sign-in project', goal: 'Show the sign-ins.', leadAgentId: 'sign-in-lead',
   repositoryId: repository.id, folderId: folder.id, clientId: desk.id,
 };
-const description = (clientId: string): MessageInitShape<typeof HarnessChoiceSchema> => ({
+const description = (clientId: string, studioSignIn: boolean): MessageInitShape<typeof HarnessChoiceSchema> => ({
   id: clientId + '-claude', clientId, harness: 'claude',
+  signInId: studioSignIn ? MAX : undefined,
   result: { case: 'description', value: { signedIn: true, adapterVersion: '0.31.0', modes: [{ id: 'auto', label: 'Auto' }], defaultModelEfforts: [], models: [{ id: 'opus', label: 'Opus 5.5', efforts: [] }] } },
 });
 
@@ -86,7 +87,7 @@ async function peer(pageOrigin: string) {
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const signIns = controlledWatch<MessageInitShape<typeof WatchSignInsResponseSchema>>();
   const output = controlledWatch<{ offset: bigint; data: Uint8Array; authorizationUrl?: string }>();
-  const replies = { update: Promise.resolve() };
+  const replies = { update: Promise.resolve(), studioSignIn: false };
   const calls = {
     add: [] as Recorded<AddSignInRequest>[], update: [] as Recorded<unknown>[], remove: [] as Recorded<unknown>[],
     preferred: [] as Recorded<unknown>[], start: [] as Recorded<StartMachineSignInRequest>[], input: [] as Recorded<SendSignInInputRequest>[],
@@ -112,7 +113,7 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [description(desk.id), description(laptop.id)] } } };
+        yield { change: { case: 'all', value: { choices: [description(desk.id, replies.studioSignIn), description(laptop.id, replies.studioSignIn)] } } };
         await untilAborted(signal);
       });
       for (const endpoint of [agents, thread]) endpoint.register(router);
@@ -187,6 +188,91 @@ async function recorded<T>(list: readonly T[], index: number, label: string): Pr
 const claudeCard = (page: Page) => page.getByRole('region', { name: 'Claude Code', ...exact });
 const row = (page: Page, name: string) => claudeCard(page).getByRole('group', { name, ...exact });
 
+signInTest('a new account has a unique name and disabled sign-in buttons explain why', async ({ page, rig }) => {
+  await enter(page, rig, '/harnesses', [], [
+    { ...max, name: 'Personal' }, { ...team, name: 'Personal 2' },
+  ]);
+  await claudeCard(page).getByRole('button', { name: 'Add account', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add account · Claude Code', ...exact });
+  const name = dialog.getByRole('textbox', { name: 'Name', ...exact });
+  const terminal = dialog.getByRole('button', { name: 'Log in from the terminal', ...exact });
+  const add = dialog.getByRole('button', { name: 'Add account', ...exact });
+  await expect(name).toHaveValue('Personal 3');
+  await expect(terminal).toBeEnabled();
+  await expect(add).toBeDisabled();
+  await expect(add).toHaveAccessibleDescription('Paste a token to add the account, or log in from the terminal.');
+  await name.fill('');
+  await expect(terminal).toBeDisabled();
+  await expect(terminal).toHaveAccessibleDescription('Give the account a name.');
+  await expect(add).toHaveAccessibleDescription('Give the account a name.');
+  await expect(dialog.getByText('Give the account a name.', exact).first()).toBeVisible();
+  await name.fill('Personal');
+  await expect(terminal).toHaveAccessibleDescription('This harness already has an account with that name.');
+});
+
+signInTest('a machine Claude login needs a Studio sign-in beside the machine row', async ({ page, rig }) => {
+  await enter(page, rig, '/harnesses', [], []);
+  const card = claudeCard(page);
+  await expect(card.locator('.badge').first()).toHaveText('Signed in on 0 machines');
+  const machine = card.getByRole('group', { name: desk.name, ...exact });
+  await expect(machine).toContainText('Signed in on this machine. Studio needs its own sign-in to run agents.');
+  await machine.getByRole('button', { name: 'Log in from the terminal', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add account · Claude Code', ...exact });
+  await expect(dialog.getByLabel('Name', exact)).toHaveValue('Personal');
+  await expect(dialog.getByLabel('Machine', exact)).toHaveValue(desk.id);
+  await dialog.getByRole('button', { name: 'Log in from the terminal', ...exact }).click();
+  expect((await recorded(rig.calls.start, 0, 'The machine row leads to terminal sign-in.')).body)
+    .toMatchObject({ clientId: desk.id, method: SignInMethod.TERMINAL });
+});
+
+signInTest('a late account list updates the suggested name and preserves an edited name', async ({ page, rig }) => {
+  await enter(page, rig, '/harnesses', [], null);
+  await claudeCard(page).getByRole('button', { name: 'Add account', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add account · Claude Code', ...exact });
+  const name = dialog.getByLabel('Name', exact);
+  const terminal = dialog.getByRole('button', { name: 'Log in from the terminal', ...exact });
+  await expect(name).toHaveValue('Personal');
+  await expect(terminal).toBeDisabled();
+  await expect(terminal).toHaveAccessibleDescription('Loading accounts…');
+  await answerSignIns(rig, [{ ...max, name: 'Personal' }]);
+  await expect(name).toHaveValue('Personal 2');
+  await expect(terminal).toBeEnabled();
+  await name.fill('My account');
+  await answerSignIns(rig, [{ ...max, name: 'Personal' }, { ...team, name: 'Personal 2' }]);
+  await expect(name).toHaveValue('My account');
+});
+
+signInTest('Settings counts enabled Studio sign-ins that work on the machine', async ({ page, rig }) => {
+  await enter(page, rig, '/harnesses', [], [max]);
+  const card = claudeCard(page);
+  await expect(card.locator('.badge').first()).toHaveText('Signed in on 1 machine');
+  await expect(card.getByRole('group', { name: desk.name, ...exact }).getByText('Signed in', exact)).toBeVisible();
+  await answerSignIns(rig, [{ ...max, enabled: false }]);
+  await expect(card.locator('.badge').first()).toHaveText('Signed in on 0 machines');
+  await expect(card.getByRole('group', { name: desk.name, ...exact })).toContainText('Studio needs its own sign-in');
+});
+
+for (const first of [true, false]) {
+  signInTest(`Claude Code ${first ? 'first' : 'additional'} account offers terminal sign-in without a login folder`, async ({ page, rig }) => {
+    await enter(page, rig, '/harnesses', [], first ? [] : [max]);
+    await claudeCard(page).getByRole('button', { name: 'Add account', ...exact }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add account · Claude Code', ...exact });
+    await expect(dialog.locator('.signin-folders')).toHaveCount(0);
+    await expect(dialog.getByRole('radio', { name: 'Use my existing sign-in', ...exact })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Use my existing sign-in', ...exact })).toHaveCount(0);
+    await expect(dialog.getByText('Advanced login folder', exact)).toHaveCount(0);
+    await expect(dialog.getByText('Use “Log in from the terminal” for Claude Code. Existing login folders cannot be used safely.', exact)).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Name', ...exact }).fill('Terminal account');
+    await dialog.getByRole('combobox', { name: 'Machine', ...exact }).selectOption(laptop.id);
+    await dialog.getByRole('button', { name: 'Log in from the terminal', ...exact }).click();
+    const start = await recorded(rig.calls.start, 0, 'Claude Code terminal sign-in');
+    expect(start.body).toMatchObject({ clientId: laptop.id, method: SignInMethod.TERMINAL });
+    expect(start.body.loginFolder).toBeUndefined();
+    expect(rig.calls.add).toHaveLength(1);
+    expect(rig.calls.add[0]!.body.secret.case).toBeUndefined();
+  });
+}
+
 signInTest('a late sign-in rename leaves the newer dialog open', async ({ page, rig }) => {
   await enter(page, rig, '/harnesses');
   let releaseReply!: () => void;
@@ -233,7 +319,7 @@ signInTest('the Harnesses page lists each sign-in with its machines, and a paste
   await claudeCard(page).getByRole('button', { name: 'Add account', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Add account · Claude Code', ...exact });
   await dialog.getByRole('textbox', { name: 'Name', ...exact }).fill('Home');
-  await dialog.getByRole('radio', { name: 'A separate sign-in', ...exact }).check();
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
   const token = 'sk-ant-oat01-fixture-token';
   await dialog.getByLabel('Token', exact).fill('has a space');
   await expect(dialog.getByText('A token is printable characters without spaces, at most 4,096 bytes.', exact)).toBeVisible();
@@ -298,6 +384,7 @@ signInTest('Claude Code has two sign-in steps and submits a pasted code once', a
   await enter(page, rig, '/harnesses');
   await row(page, 'Team').getByRole('button', { name: 'Sign in', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
+  await expect(dialog.getByRole('button', { name: 'Use my existing sign-in', ...exact })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
   const start = await recorded(rig.calls.start, 0, 'StartMachineSignIn reached the server.');
   expect(start.body).toMatchObject({ signInId: TEAM, clientId: desk.id, method: SignInMethod.TERMINAL });
@@ -371,6 +458,7 @@ signInTest('Claude Code opens the real terminal on demand and sends its keys', a
 });
 
 signInTest('New project chooses the preferred sign-in, and a refused start names its sign-in in the thread', async ({ page, rig }) => {
+  rig.replies.studioSignIn = true;
   const refused: Agent = { ...lead, state: AgentState.FAILED, threadRevision: 2n, failure: { beforeStart: true, reason: AgentFailureReason.SIGNED_OUT } };
   await enter(page, rig, `/p/${project.id}/conversation/${lead.id}`, [refused], null);
   await expect.poll(() => rig.thread.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);

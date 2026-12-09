@@ -144,6 +144,12 @@ message lgtm.link.v1.StartWorkerRequest
   10 task_id string optional
   11 sprint_id string optional
   12 fallback_harnesses string repeated
+  13 work_area lgtm.v1.ModelWorkArea
+  14 complexity_reason string
+  15 required_capabilities lgtm.v1.ModelCapability repeated
+  16 paired_assignment_id string
+  17 reviewed_subject_id string
+  18 user_model_grant_id string optional
 message lgtm.link.v1.StartWorkerResult
   1 worker_id string
   2 name string
@@ -153,12 +159,15 @@ message lgtm.link.v1.StartWorkerResult
   6 task_label string optional
   7 harness string
   8 same_vendor bool
+  9 model_resolution lgtm.v1.ModelResolution
 message lgtm.link.v1.MessageWorkerRequest
   1 worker_id string
   2 text string
+  3 continuation lgtm.v1.ModelContinuationBinding
 message lgtm.link.v1.MessageWorkerResult
   1 delivery lgtm.link.v1.MessageWorkerDelivery
   2 turn uint64
+  3 continuation_validation lgtm.v1.ModelContinuationValidation
 enum lgtm.link.v1.MessageWorkerDelivery
   0 MESSAGE_WORKER_DELIVERY_UNSPECIFIED
   1 MESSAGE_WORKER_DELIVERY_STEERED

@@ -280,6 +280,21 @@ INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level,
 VALUES ($1, 'project', 'machine', 'Builder 1', 'claude', 3, 'failed', $1 || '-start', 1, false, 'harness process died', 1, 1, 1)`, id)
 }
 
+func TestRepositoryAgentSignInNotificationPointsToStudio(t *testing.T) {
+	f := newFixture(t, "notify_claude_sign_in", true)
+	f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED}, nil)
+	f.exec(nil, `UPDATE projects SET kind = 'repository' WHERE id = 'project'`)
+	f.exec([]store.ChangeRef{{Topic: "agents", Key: "repository-agent", Change: store.Saved}}, `
+INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, start_id, last_turn,
+    holds_folder, failure_reason, last_item_number, thread_revision, state_thread_revision)
+VALUES ('repository-agent', 'project', 'machine', 'Repository agent', 'claude', 3, 'failed', 'repository-start', 1, false, 'signed_out', 1, 1, 1)`)
+	list := f.waitFor("The Claude sign-in notification", inState(lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED, lgtmv1.DeliveryState_DELIVERY_STATE_SENT))
+	n := find(list, lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED)
+	if n.GetRoute() != "/harnesses?harness=claude" || n.GetTitle() != "Repository agent errored: Claude Code needs a Studio sign-in. Open Settings → Harnesses → Claude Code and choose Log in from the terminal." {
+		t.Fatalf("The notification does not point to the Studio sign-in: %v", n)
+	}
+}
+
 // finishSprint records a sprint in the lane Done.
 func (f *fixture) finishSprint(id string) {
 	f.t.Helper()

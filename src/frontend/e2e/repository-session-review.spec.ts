@@ -3,6 +3,7 @@ import { ClientSchema, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
 import { observeRepositorySession, observeWebsite, serveRepositoryDiscovery, serveWebsite, test } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 const watchedWorker = (id: string, version?: string) => create(ClientSchema, {
   id, name: id, state: ClientState.ONLINE, agentLimit: 2, harnessesScanned: true,
@@ -15,6 +16,7 @@ function navigate(page: Page, route: string) {
 }
 
 async function selectServer(page: Page, server: Discovery) {
+  await passWelcome(page);
   await page.getByLabel('Server address', { exact: true }).fill(server.origin);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await server.discoveryRequested;

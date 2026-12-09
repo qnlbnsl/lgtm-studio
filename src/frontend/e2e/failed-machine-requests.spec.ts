@@ -11,6 +11,7 @@ import {
   controlledWatch, observeRepositorySession, observeWebsite, serveRepositorySession, serveWebsite,
   procedure, sessionProcedure, sessionRegistry, startStandaloneMock, test,
 } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 type MachineFrame = MessageInitShape<typeof WatchClientsResponseSchema>;
 type RepositoryFrame = MessageInitShape<typeof WatchRepositoriesResponseSchema>;
@@ -71,6 +72,7 @@ function saved(client: Client, position: bigint): MachineFrame {
 }
 
 async function connect(page: Page, origin: string) {
+  await passWelcome(page);
   await page.getByLabel('Server address', exact).fill(origin);
   await page.getByRole('button', { name: 'Connect', ...exact }).click();
 }

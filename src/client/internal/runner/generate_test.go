@@ -18,7 +18,7 @@ import (
 func TestGitIdentityInTheAgentsEnvironment(t *testing.T) {
 	identity := &linkv1.GitIdentity{Name: "Maya Okafor", Email: "1+maya@users.noreply.github.com"}
 	env := []string{"PATH=/usr/bin", "GIT_AUTHOR_NAME=Owner's own", "EDITOR=vi", AgentEnvironmentVariable + "=EDITOR GIT_AUTHOR_NAME"}
-	got, ok := guardEnvironment(withGitIdentity(env, identity), adapterLaunch{})
+	got, ok := guardEnvironment(withGitIdentity(env, identity, ""), adapterLaunch{})
 	if !ok {
 		t.Fatal("the guard refused the environment")
 	}
@@ -33,13 +33,13 @@ func TestGitIdentityInTheAgentsEnvironment(t *testing.T) {
 	if slices.Contains(got, "GIT_AUTHOR_NAME=Owner's own") {
 		t.Error("the owner's own author stayed beside the account's")
 	}
-	if !slices.Equal(withGitIdentity(env, nil), env) {
+	if !slices.Equal(withGitIdentity(env, nil, ""), env) {
 		t.Error("a start without an identity changed the environment")
 	}
 
 	// A runner without a chosen environment passes the client's own, with the identity.
 	t.Setenv("LGTM_TEST_IDENTITY_MARK", "kept")
-	own, ok := guardEnvironment(withGitIdentity(nil, identity), adapterLaunch{})
+	own, ok := guardEnvironment(withGitIdentity(nil, identity, ""), adapterLaunch{})
 	if !ok || !slices.Contains(own, "GIT_COMMITTER_EMAIL=1+maya@users.noreply.github.com") ||
 		!slices.Contains(own, "PATH="+os.Getenv("PATH")) {
 		t.Fatalf("the client's own environment did not carry the identity: %q", own)

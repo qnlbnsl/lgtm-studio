@@ -345,8 +345,13 @@ type GetPushTokenRequest struct {
 	MergeCommandId string `protobuf:"bytes,2,opt,name=merge_command_id,json=mergeCommandId,proto3" json:"merge_command_id,omitempty"`
 	// The active GitRemote or PushCheckout operation when it requests credentials.
 	GitRemoteOperationId string `protobuf:"bytes,3,opt,name=git_remote_operation_id,json=gitRemoteOperationId,proto3" json:"git_remote_operation_id,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The active CloneRepository operation when it requests credentials to clone. The server answers
+	// with a fresh token from the person's GitHub sign-in when it covers the repository, or with
+	// machine_credentials set to true otherwise. folder_id is empty, because the folder does not
+	// exist yet.
+	CloneOperationId string `protobuf:"bytes,4,opt,name=clone_operation_id,json=cloneOperationId,proto3" json:"clone_operation_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetPushTokenRequest) Reset() {
@@ -396,6 +401,13 @@ func (x *GetPushTokenRequest) GetMergeCommandId() string {
 func (x *GetPushTokenRequest) GetGitRemoteOperationId() string {
 	if x != nil {
 		return x.GitRemoteOperationId
+	}
+	return ""
+}
+
+func (x *GetPushTokenRequest) GetCloneOperationId() string {
+	if x != nil {
+		return x.CloneOperationId
 	}
 	return ""
 }
@@ -1363,8 +1375,12 @@ type Hello struct {
 	AcknowledgedEventNumber uint64 `protobuf:"varint,6,opt,name=acknowledged_event_number,json=acknowledgedEventNumber,proto3" json:"acknowledged_event_number,omitempty"`
 	// The next number minus one. An empty retained queue can have nonzero counters.
 	LastEventNumber uint64 `protobuf:"varint,7,opt,name=last_event_number,json=lastEventNumber,proto3" json:"last_event_number,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The maximum supported agent launch-policy version. Zero means unsupported.
+	StartAgentModelPolicyVersion uint32 `protobuf:"varint,8,opt,name=start_agent_model_policy_version,json=startAgentModelPolicyVersion,proto3" json:"start_agent_model_policy_version,omitempty"`
+	// The separately negotiated text-generation policy version. Zero means unsupported.
+	GenerateTextModelPolicyVersion uint32 `protobuf:"varint,9,opt,name=generate_text_model_policy_version,json=generateTextModelPolicyVersion,proto3" json:"generate_text_model_policy_version,omitempty"`
+	unknownFields                  protoimpl.UnknownFields
+	sizeCache                      protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -1442,6 +1458,20 @@ func (x *Hello) GetAcknowledgedEventNumber() uint64 {
 func (x *Hello) GetLastEventNumber() uint64 {
 	if x != nil {
 		return x.LastEventNumber
+	}
+	return 0
+}
+
+func (x *Hello) GetStartAgentModelPolicyVersion() uint32 {
+	if x != nil {
+		return x.StartAgentModelPolicyVersion
+	}
+	return 0
+}
+
+func (x *Hello) GetGenerateTextModelPolicyVersion() uint32 {
+	if x != nil {
+		return x.GenerateTextModelPolicyVersion
 	}
 	return 0
 }
@@ -1569,9 +1599,14 @@ type Welcome struct {
 	// says how the machine uses it.
 	ServerTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
 	// The revision of this package that the server speaks, which is 4.
-	LinkRevision  uint32 `protobuf:"varint,5,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	LinkRevision uint32 `protobuf:"varint,5,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
+	// True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
+	// 2026-12-08. An absent or false value requires the client to send the older
+	// FOLDER_REFUSAL_NOT_A_FOLDER instead. This applies at handoff on every stream, including
+	// replay, without rewriting the retained report. Older clients ignore this capability.
+	MissingFolderRefusal bool `protobuf:"varint,6,opt,name=missing_folder_refusal,json=missingFolderRefusal,proto3" json:"missing_folder_refusal,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Welcome) Reset() {
@@ -1639,6 +1674,13 @@ func (x *Welcome) GetLinkRevision() uint32 {
 	return 0
 }
 
+func (x *Welcome) GetMissingFolderRefusal() bool {
+	if x != nil {
+		return x.MissingFolderRefusal
+	}
+	return false
+}
+
 var File_lgtm_link_v1_link_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_link_proto_rawDesc = "" +
@@ -1656,11 +1698,12 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x06offset\x18\x04 \x01(\x04R\x06offset\"@\n" +
 	"\x16ReadAttachmentResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x12\n" +
-	"\x04size\x18\x02 \x01(\x04R\x04size\"\x93\x01\n" +
+	"\x04size\x18\x02 \x01(\x04R\x04size\"\xc1\x01\n" +
 	"\x13GetPushTokenRequest\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12(\n" +
 	"\x10merge_command_id\x18\x02 \x01(\tR\x0emergeCommandId\x125\n" +
-	"\x17git_remote_operation_id\x18\x03 \x01(\tR\x14gitRemoteOperationId\"\xbf\x02\n" +
+	"\x17git_remote_operation_id\x18\x03 \x01(\tR\x14gitRemoteOperationId\x12,\n" +
+	"\x12clone_operation_id\x18\x04 \x01(\tR\x10cloneOperationId\"\xbf\x02\n" +
 	"\x14GetPushTokenResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
 	"\n" +
@@ -1719,7 +1762,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rheartbeat_ack\x18\x03 \x01(\v2\x1a.lgtm.link.v1.HeartbeatAckH\x00R\fheartbeatAck\x125\n" +
 	"\tevent_ack\x18\x04 \x01(\v2\x16.lgtm.link.v1.EventAckH\x00R\beventAck\x121\n" +
 	"\acommand\x18\x05 \x01(\v2\x15.lgtm.link.v1.CommandH\x00R\acommandB\x06\n" +
-	"\x04kind\"\x9d\x02\n" +
+	"\x04kind\"\xb1\x03\n" +
 	"\x05Hello\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12#\n" +
@@ -1728,19 +1771,22 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x06run_id\x18\x04 \x01(\tR\x05runId\x12,\n" +
 	"\x12first_event_number\x18\x05 \x01(\x04R\x10firstEventNumber\x12:\n" +
 	"\x19acknowledged_event_number\x18\x06 \x01(\x04R\x17acknowledgedEventNumber\x12*\n" +
-	"\x11last_event_number\x18\a \x01(\x04R\x0flastEventNumber\"Y\n" +
+	"\x11last_event_number\x18\a \x01(\x04R\x0flastEventNumber\x12F\n" +
+	" start_agent_model_policy_version\x18\b \x01(\rR\x1cstartAgentModelPolicyVersion\x12J\n" +
+	"\"generate_text_model_policy_version\x18\t \x01(\rR\x1egenerateTextModelPolicyVersion\"Y\n" +
 	"\tChallenge\x12!\n" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +
 	"\x05Proof\x12+\n" +
-	"\x11machine_signature\x18\x01 \x01(\fR\x10machineSignature\"\xf4\x01\n" +
+	"\x11machine_signature\x18\x01 \x01(\fR\x10machineSignature\"\xaa\x02\n" +
 	"\aWelcome\x12)\n" +
 	"\x10connection_token\x18\x01 \x01(\tR\x0fconnectionToken\x120\n" +
 	"\x05state\x18\x02 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\x12*\n" +
 	"\x11last_event_number\x18\x03 \x01(\x04R\x0flastEventNumber\x12;\n" +
 	"\vserver_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\x12#\n" +
-	"\rlink_revision\x18\x05 \x01(\rR\flinkRevision*R\n" +
+	"\rlink_revision\x18\x05 \x01(\rR\flinkRevision\x124\n" +
+	"\x16missing_folder_refusal\x18\x06 \x01(\bR\x14missingFolderRefusal*R\n" +
 	"\bPushPath\x12\x19\n" +
 	"\x15PUSH_PATH_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rPUSH_PATH_GIT\x10\x01\x12\x18\n" +

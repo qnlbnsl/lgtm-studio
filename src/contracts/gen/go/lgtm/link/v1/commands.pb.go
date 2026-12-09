@@ -272,6 +272,9 @@ type Command struct {
 	//	*Command_PushBranch
 	//	*Command_PushCheckout
 	//	*Command_CloseWhenIdle
+	//	*Command_ScanFolder
+	//	*Command_ListChildren
+	//	*Command_MakeSigningKey
 	Action        isCommand_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -641,6 +644,33 @@ func (x *Command) GetCloseWhenIdle() *CloseWhenIdle {
 	return nil
 }
 
+func (x *Command) GetScanFolder() *ScanFolder {
+	if x != nil {
+		if x, ok := x.Action.(*Command_ScanFolder); ok {
+			return x.ScanFolder
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetListChildren() *ListChildren {
+	if x != nil {
+		if x, ok := x.Action.(*Command_ListChildren); ok {
+			return x.ListChildren
+		}
+	}
+	return nil
+}
+
+func (x *Command) GetMakeSigningKey() *MakeSigningKey {
+	if x != nil {
+		if x, ok := x.Action.(*Command_MakeSigningKey); ok {
+			return x.MakeSigningKey
+		}
+	}
+	return nil
+}
+
 type isCommand_Action interface {
 	isCommand_Action()
 }
@@ -815,6 +845,21 @@ type Command_CloseWhenIdle struct {
 	CloseWhenIdle *CloseWhenIdle `protobuf:"bytes,62,opt,name=close_when_idle,json=closeWhenIdle,proto3,oneof"`
 }
 
+type Command_ScanFolder struct {
+	// Look for Git repositories in a folder that the person named. The guided first run.
+	ScanFolder *ScanFolder `protobuf:"bytes,63,opt,name=scan_folder,json=scanFolder,proto3,oneof"`
+}
+
+type Command_ListChildren struct {
+	// List the child folders of a folder. The guided first run.
+	ListChildren *ListChildren `protobuf:"bytes,64,opt,name=list_children,json=listChildren,proto3,oneof"`
+}
+
+type Command_MakeSigningKey struct {
+	// Make or read the machine's SSH signing key. The guided first run.
+	MakeSigningKey *MakeSigningKey `protobuf:"bytes,65,opt,name=make_signing_key,json=makeSigningKey,proto3,oneof"`
+}
+
 func (*Command_ScanHarnesses) isCommand_Action() {}
 
 func (*Command_SetState) isCommand_Action() {}
@@ -882,6 +927,12 @@ func (*Command_PushBranch) isCommand_Action() {}
 func (*Command_PushCheckout) isCommand_Action() {}
 
 func (*Command_CloseWhenIdle) isCommand_Action() {}
+
+func (*Command_ScanFolder) isCommand_Action() {}
+
+func (*Command_ListChildren) isCommand_Action() {}
+
+func (*Command_MakeSigningKey) isCommand_Action() {}
 
 // CommandResult answers one attempt of a command.
 //
@@ -1218,7 +1269,7 @@ var File_lgtm_link_v1_commands_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x19lgtm/link/v1/labels.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\"\x93\x12\n" +
+	"\x1blgtm/link/v1/commands.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1algtm/link/v1/folders.proto\x1a\x19lgtm/link/v1/labels.proto\x1a\x1blgtm/link/v1/previews.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x1algtm/link/v1/signins.proto\x1a\x18lgtm/link/v1/tests.proto\"\xdd\x13\n" +
 	"\aCommand\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\rR\aattempt\x129\n" +
@@ -1267,7 +1318,11 @@ const file_lgtm_link_v1_commands_proto_rawDesc = "" +
 	"\vpush_branch\x18< \x01(\v2\x18.lgtm.link.v1.PushBranchH\x00R\n" +
 	"pushBranch\x12A\n" +
 	"\rpush_checkout\x18= \x01(\v2\x1a.lgtm.link.v1.PushCheckoutH\x00R\fpushCheckout\x12E\n" +
-	"\x0fclose_when_idle\x18> \x01(\v2\x1b.lgtm.link.v1.CloseWhenIdleH\x00R\rcloseWhenIdleB\b\n" +
+	"\x0fclose_when_idle\x18> \x01(\v2\x1b.lgtm.link.v1.CloseWhenIdleH\x00R\rcloseWhenIdle\x12;\n" +
+	"\vscan_folder\x18? \x01(\v2\x18.lgtm.link.v1.ScanFolderH\x00R\n" +
+	"scanFolder\x12A\n" +
+	"\rlist_children\x18@ \x01(\v2\x1a.lgtm.link.v1.ListChildrenH\x00R\flistChildren\x12H\n" +
+	"\x10make_signing_key\x18A \x01(\v2\x1c.lgtm.link.v1.MakeSigningKeyH\x00R\x0emakeSigningKeyB\b\n" +
 	"\x06action\"\xfc\x01\n" +
 	"\rCommandResult\x12\x1d\n" +
 	"\n" +
@@ -1362,7 +1417,10 @@ var file_lgtm_link_v1_commands_proto_goTypes = []any{
 	(*PushBranch)(nil),              // 37: lgtm.link.v1.PushBranch
 	(*PushCheckout)(nil),            // 38: lgtm.link.v1.PushCheckout
 	(*CloseWhenIdle)(nil),           // 39: lgtm.link.v1.CloseWhenIdle
-	(*PushBranchResult)(nil),        // 40: lgtm.link.v1.PushBranchResult
+	(*ScanFolder)(nil),              // 40: lgtm.link.v1.ScanFolder
+	(*ListChildren)(nil),            // 41: lgtm.link.v1.ListChildren
+	(*MakeSigningKey)(nil),          // 42: lgtm.link.v1.MakeSigningKey
+	(*PushBranchResult)(nil),        // 43: lgtm.link.v1.PushBranchResult
 }
 var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	8,  // 0: lgtm.link.v1.Command.expires_at:type_name -> google.protobuf.Timestamp
@@ -1400,15 +1458,18 @@ var file_lgtm_link_v1_commands_proto_depIdxs = []int32{
 	37, // 32: lgtm.link.v1.Command.push_branch:type_name -> lgtm.link.v1.PushBranch
 	38, // 33: lgtm.link.v1.Command.push_checkout:type_name -> lgtm.link.v1.PushCheckout
 	39, // 34: lgtm.link.v1.Command.close_when_idle:type_name -> lgtm.link.v1.CloseWhenIdle
-	0,  // 35: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
-	40, // 36: lgtm.link.v1.CommandResult.push_branch:type_name -> lgtm.link.v1.PushBranchResult
-	7,  // 37: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
-	1,  // 38: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
-	39, // [39:39] is the sub-list for method output_type
-	39, // [39:39] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	40, // 35: lgtm.link.v1.Command.scan_folder:type_name -> lgtm.link.v1.ScanFolder
+	41, // 36: lgtm.link.v1.Command.list_children:type_name -> lgtm.link.v1.ListChildren
+	42, // 37: lgtm.link.v1.Command.make_signing_key:type_name -> lgtm.link.v1.MakeSigningKey
+	0,  // 38: lgtm.link.v1.CommandResult.outcome:type_name -> lgtm.link.v1.CommandOutcome
+	43, // 39: lgtm.link.v1.CommandResult.push_branch:type_name -> lgtm.link.v1.PushBranchResult
+	7,  // 40: lgtm.link.v1.SetState.state:type_name -> lgtm.link.v1.MachineState
+	1,  // 41: lgtm.link.v1.MachineState.approval:type_name -> lgtm.link.v1.Approval
+	42, // [42:42] is the sub-list for method output_type
+	42, // [42:42] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_commands_proto_init() }
@@ -1459,6 +1520,9 @@ func file_lgtm_link_v1_commands_proto_init() {
 		(*Command_PushBranch)(nil),
 		(*Command_PushCheckout)(nil),
 		(*Command_CloseWhenIdle)(nil),
+		(*Command_ScanFolder)(nil),
+		(*Command_ListChildren)(nil),
+		(*Command_MakeSigningKey)(nil),
 	}
 	file_lgtm_link_v1_commands_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}

@@ -62,6 +62,12 @@ const (
 	// ProjectServiceSetUpRepositoryProcedure is the fully-qualified name of the ProjectService's
 	// SetUpRepository RPC.
 	ProjectServiceSetUpRepositoryProcedure = "/lgtm.v1.ProjectService/SetUpRepository"
+	// ProjectServiceScanFoldersProcedure is the fully-qualified name of the ProjectService's
+	// ScanFolders RPC.
+	ProjectServiceScanFoldersProcedure = "/lgtm.v1.ProjectService/ScanFolders"
+	// ProjectServiceListFoldersProcedure is the fully-qualified name of the ProjectService's
+	// ListFolders RPC.
+	ProjectServiceListFoldersProcedure = "/lgtm.v1.ProjectService/ListFolders"
 	// ProjectServiceUpdateProjectProcedure is the fully-qualified name of the ProjectService's
 	// UpdateProject RPC.
 	ProjectServiceUpdateProjectProcedure = "/lgtm.v1.ProjectService/UpdateProject"
@@ -240,9 +246,26 @@ type ProjectServiceClient interface {
 	UntrackRepository(context.Context, *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error)
 	// SetUpRepository clones a tracked repository on a machine and starts its agent there. It
 	// stores an operation and the command CloneRepository under the machine lock and returns at once.
-	// A repository with a folder on the machine, or with an agent, returns `already_exists`. A
-	// machine without a repository folder returns `failed_precondition`.
+	// A request without a harness clones the repository and starts no agent. A repository with a
+	// folder on the machine, or with an agent, returns `already_exists`. A request without a parent
+	// folder, for a machine without a repository folder, returns `failed_precondition`. An invalid
+	// name or parent folder, or a model, effort or permission level without a harness, returns
+	// `invalid_argument`.
 	SetUpRepository(context.Context, *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error)
+	// ScanFolders looks for Git repositories in the folders that the person names on one machine,
+	// as the owner decided on 2026-12-07. Studio scans no folder that nobody named. The call is
+	// read-only and needs no Lgtm-Request-Key. The server sends the command ScanFolder for each
+	// folder and waits for its reports under the clocks of InspectFolder. A request with no folder or
+	// more than 16 folders, or with an invalid path, returns `invalid_argument`. An unknown machine
+	// returns `not_found`, and a disconnected machine returns `unavailable`. A folder that cannot be
+	// scanned is a refusal in its own result, and the other folders still answer.
+	ScanFolders(context.Context, *connect.Request[v1.ScanFoldersRequest]) (*connect.Response[v1.ScanFoldersResponse], error)
+	// ListFolders lists the child folders of one folder on a machine, so that the website can show a
+	// folder tree when the person chooses where a clone goes. The call is read-only and needs no
+	// Lgtm-Request-Key. The server sends the command ListChildren and waits under the clocks of
+	// InspectFolder. An invalid path returns `invalid_argument`. An unknown machine returns
+	// `not_found`, and a disconnected machine returns `unavailable`.
+	ListFolders(context.Context, *connect.Request[v1.ListFoldersRequest]) (*connect.Response[v1.ListFoldersResponse], error)
 	// UpdateProject changes a project's merge target. An invalid branch name returns
 	// `invalid_argument`.
 	UpdateProject(context.Context, *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.UpdateProjectResponse], error)
@@ -341,6 +364,18 @@ func NewProjectServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(projectServiceMethods.ByName("SetUpRepository")),
 			connect.WithClientOptions(opts...),
 		),
+		scanFolders: connect.NewClient[v1.ScanFoldersRequest, v1.ScanFoldersResponse](
+			httpClient,
+			baseURL+ProjectServiceScanFoldersProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("ScanFolders")),
+			connect.WithClientOptions(opts...),
+		),
+		listFolders: connect.NewClient[v1.ListFoldersRequest, v1.ListFoldersResponse](
+			httpClient,
+			baseURL+ProjectServiceListFoldersProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("ListFolders")),
+			connect.WithClientOptions(opts...),
+		),
 		updateProject: connect.NewClient[v1.UpdateProjectRequest, v1.UpdateProjectResponse](
 			httpClient,
 			baseURL+ProjectServiceUpdateProjectProcedure,
@@ -409,6 +444,8 @@ type projectServiceClient struct {
 	trackRepository    *connect.Client[v1.TrackRepositoryRequest, v1.TrackRepositoryResponse]
 	untrackRepository  *connect.Client[v1.UntrackRepositoryRequest, v1.UntrackRepositoryResponse]
 	setUpRepository    *connect.Client[v1.SetUpRepositoryRequest, v1.SetUpRepositoryResponse]
+	scanFolders        *connect.Client[v1.ScanFoldersRequest, v1.ScanFoldersResponse]
+	listFolders        *connect.Client[v1.ListFoldersRequest, v1.ListFoldersResponse]
 	updateProject      *connect.Client[v1.UpdateProjectRequest, v1.UpdateProjectResponse]
 	archiveProject     *connect.Client[v1.ArchiveProjectRequest, v1.ArchiveProjectResponse]
 	approveMerge       *connect.Client[v1.ApproveMergeRequest, v1.ApproveMergeResponse]
@@ -463,6 +500,16 @@ func (c *projectServiceClient) UntrackRepository(ctx context.Context, req *conne
 // SetUpRepository calls lgtm.v1.ProjectService.SetUpRepository.
 func (c *projectServiceClient) SetUpRepository(ctx context.Context, req *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error) {
 	return c.setUpRepository.CallUnary(ctx, req)
+}
+
+// ScanFolders calls lgtm.v1.ProjectService.ScanFolders.
+func (c *projectServiceClient) ScanFolders(ctx context.Context, req *connect.Request[v1.ScanFoldersRequest]) (*connect.Response[v1.ScanFoldersResponse], error) {
+	return c.scanFolders.CallUnary(ctx, req)
+}
+
+// ListFolders calls lgtm.v1.ProjectService.ListFolders.
+func (c *projectServiceClient) ListFolders(ctx context.Context, req *connect.Request[v1.ListFoldersRequest]) (*connect.Response[v1.ListFoldersResponse], error) {
+	return c.listFolders.CallUnary(ctx, req)
 }
 
 // UpdateProject calls lgtm.v1.ProjectService.UpdateProject.
@@ -659,9 +706,26 @@ type ProjectServiceHandler interface {
 	UntrackRepository(context.Context, *connect.Request[v1.UntrackRepositoryRequest]) (*connect.Response[v1.UntrackRepositoryResponse], error)
 	// SetUpRepository clones a tracked repository on a machine and starts its agent there. It
 	// stores an operation and the command CloneRepository under the machine lock and returns at once.
-	// A repository with a folder on the machine, or with an agent, returns `already_exists`. A
-	// machine without a repository folder returns `failed_precondition`.
+	// A request without a harness clones the repository and starts no agent. A repository with a
+	// folder on the machine, or with an agent, returns `already_exists`. A request without a parent
+	// folder, for a machine without a repository folder, returns `failed_precondition`. An invalid
+	// name or parent folder, or a model, effort or permission level without a harness, returns
+	// `invalid_argument`.
 	SetUpRepository(context.Context, *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error)
+	// ScanFolders looks for Git repositories in the folders that the person names on one machine,
+	// as the owner decided on 2026-12-07. Studio scans no folder that nobody named. The call is
+	// read-only and needs no Lgtm-Request-Key. The server sends the command ScanFolder for each
+	// folder and waits for its reports under the clocks of InspectFolder. A request with no folder or
+	// more than 16 folders, or with an invalid path, returns `invalid_argument`. An unknown machine
+	// returns `not_found`, and a disconnected machine returns `unavailable`. A folder that cannot be
+	// scanned is a refusal in its own result, and the other folders still answer.
+	ScanFolders(context.Context, *connect.Request[v1.ScanFoldersRequest]) (*connect.Response[v1.ScanFoldersResponse], error)
+	// ListFolders lists the child folders of one folder on a machine, so that the website can show a
+	// folder tree when the person chooses where a clone goes. The call is read-only and needs no
+	// Lgtm-Request-Key. The server sends the command ListChildren and waits under the clocks of
+	// InspectFolder. An invalid path returns `invalid_argument`. An unknown machine returns
+	// `not_found`, and a disconnected machine returns `unavailable`.
+	ListFolders(context.Context, *connect.Request[v1.ListFoldersRequest]) (*connect.Response[v1.ListFoldersResponse], error)
 	// UpdateProject changes a project's merge target. An invalid branch name returns
 	// `invalid_argument`.
 	UpdateProject(context.Context, *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.UpdateProjectResponse], error)
@@ -756,6 +820,18 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 		connect.WithSchema(projectServiceMethods.ByName("SetUpRepository")),
 		connect.WithHandlerOptions(opts...),
 	)
+	projectServiceScanFoldersHandler := connect.NewUnaryHandler(
+		ProjectServiceScanFoldersProcedure,
+		svc.ScanFolders,
+		connect.WithSchema(projectServiceMethods.ByName("ScanFolders")),
+		connect.WithHandlerOptions(opts...),
+	)
+	projectServiceListFoldersHandler := connect.NewUnaryHandler(
+		ProjectServiceListFoldersProcedure,
+		svc.ListFolders,
+		connect.WithSchema(projectServiceMethods.ByName("ListFolders")),
+		connect.WithHandlerOptions(opts...),
+	)
 	projectServiceUpdateProjectHandler := connect.NewUnaryHandler(
 		ProjectServiceUpdateProjectProcedure,
 		svc.UpdateProject,
@@ -830,6 +906,10 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 			projectServiceUntrackRepositoryHandler.ServeHTTP(w, r)
 		case ProjectServiceSetUpRepositoryProcedure:
 			projectServiceSetUpRepositoryHandler.ServeHTTP(w, r)
+		case ProjectServiceScanFoldersProcedure:
+			projectServiceScanFoldersHandler.ServeHTTP(w, r)
+		case ProjectServiceListFoldersProcedure:
+			projectServiceListFoldersHandler.ServeHTTP(w, r)
 		case ProjectServiceUpdateProjectProcedure:
 			projectServiceUpdateProjectHandler.ServeHTTP(w, r)
 		case ProjectServiceArchiveProjectProcedure:
@@ -891,6 +971,14 @@ func (UnimplementedProjectServiceHandler) UntrackRepository(context.Context, *co
 
 func (UnimplementedProjectServiceHandler) SetUpRepository(context.Context, *connect.Request[v1.SetUpRepositoryRequest]) (*connect.Response[v1.SetUpRepositoryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.SetUpRepository is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) ScanFolders(context.Context, *connect.Request[v1.ScanFoldersRequest]) (*connect.Response[v1.ScanFoldersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ScanFolders is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) ListFolders(context.Context, *connect.Request[v1.ListFoldersRequest]) (*connect.Response[v1.ListFoldersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ListFolders is not implemented"))
 }
 
 func (UnimplementedProjectServiceHandler) UpdateProject(context.Context, *connect.Request[v1.UpdateProjectRequest]) (*connect.Response[v1.UpdateProjectResponse], error) {

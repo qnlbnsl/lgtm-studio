@@ -353,6 +353,10 @@ func ordinaryReportKind(event *linkv1.Event) ReportKind {
 			return ReportSignInCode
 		}
 	default:
+		// The reports of the guided first run of 2026-12-07.
+		if kind := firstRunReportKind(event); kind != "" {
+			return kind
+		}
 		// The reports of test runs, stage 2, part 11.
 		if kind := testReportKind(event); kind != "" {
 			return kind
@@ -836,8 +840,9 @@ func validFolderSeen(seen *linkv1.FolderSeen) bool {
 	case *linkv1.FolderSeen_Facts:
 		return result != nil && validFolderFacts(result.Facts)
 	case *linkv1.FolderSeen_Refusal:
-		return result != nil && result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
-			result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE
+		return result != nil && (result.Refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND ||
+			result.Refusal >= linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER &&
+				result.Refusal <= linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE)
 	default:
 		return false
 	}

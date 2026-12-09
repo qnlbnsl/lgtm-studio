@@ -137,6 +137,11 @@ func (c *gitHubClient) get(ctx context.Context, token, path string, query url.Va
 	return c.do(ctx, http.MethodGet, token, path, "", nil, limit, out)
 }
 
+// delete sends a DELETE and reads no reply.
+func (c *gitHubClient) delete(ctx context.Context, token, path string) error {
+	return c.do(ctx, http.MethodDelete, token, path, "", nil, 0, nil)
+}
+
 func (c *gitHubClient) post(ctx context.Context, token, path string, in, out any) error {
 	body, err := json.Marshal(in)
 	if err != nil {
@@ -176,6 +181,10 @@ func (c *gitHubClient) do(ctx context.Context, method, token, path, contentType 
 			code: res.StatusCode, retryAfter: res.Header.Get("Retry-After"),
 			reset: res.Header.Get("X-RateLimit-Reset"), remaining: res.Header.Get("X-RateLimit-Remaining"),
 		}
+	}
+	if out == nil {
+		// The caller needs only the status, as for a deletion that GitHub answers with 204.
+		return nil
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {

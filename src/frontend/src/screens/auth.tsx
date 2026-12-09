@@ -4,11 +4,12 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { Icon, cx, update, go, href, live, refuse, FRAMED } from '../lib';
 import { usableSubscription, HARNESSES, machineOf } from '../data';
 import * as act from '../actions';
-import { AddHarness, SUPPORTED } from './harness-catalog';
+import { SUPPORTED, addable } from './harness-catalog';
+import { AgentsStep, ServerAgents, agentsWhere, installLine, serverAgents, type AgentRowView } from './agents-step';
 import { WaitingRepositoryFiles, agentFilesOffered } from '../agent-files';
-import { WaitingMachines } from './service';
+import { runsAgents } from '../server/tests';
 import { captureSession, changeServer } from '../server/sync';
-import { FirstRunSignIns, SIGN_IN_STEP_HARNESSES, useSignIns, workingAnywhere } from '../signins';
+import { useSignIns } from '../signins';
 import { emptyHarnessesText } from '../auth-copy';
 import { create } from '@bufbuild/protobuf';
 import type { FolderFacts } from '@lgtm/api/projects';
@@ -26,9 +27,15 @@ import { LeadRunModeField, realLeadChoiceOptions } from '../project-lead';
 import { harnessName } from '../harnesses';
 import * as board from '../live/board';
 import * as alertsLive from '../live/alerts';
-import type { TargetedEvent } from 'preact';
+import type { ComponentChildren, TargetedEvent } from 'preact';
 import type { Loose, State } from '../types';
 import { t } from '../texts';
+import { choiceSignedIn } from '../server/harness-signin';
+import {
+  DoneList, Guided, RepositoriesStep, Welcome, addLabel, doneTitle, sampleHome, useAdding, useGuidedSteps, usePicker,
+  type AddRow, type GuidedStep, type Picker,
+} from './setup';
+import { welcomePassed } from '../welcome';
 
 interface ScreenProps { s: State }
 // `null!` keeps a null the source passes where the attribute types want undefined. Preact 11
@@ -136,60 +143,70 @@ export function Login({ s }: ScreenProps) {
 }
 
 // ---- first run ------------------------------------------------------------------
-const STEPS = [t('auth.steps.harnesses'), t('auth.steps.repository'), t('auth.steps.first_project')];
+// The guided first run of 2026-12-07: the welcome, Agents, Repositories and Done, and the first project from Done.
+// The frame and the repository step live in setup.tsx. This file drives the steps for the sample and for a server.
 const PLANS: Record<string, string> = { claude: t('auth.sample_plans.max'), codex: t('auth.sample_plans.pro') };
 const CODES: Record<string, string> = { claude: 'WXKP-3QHD', codex: 'R7MN-42TC' };
-
-function Steps({ step, go: goTo, reach, locked }: { step: number; go: (i: number) => unknown; reach: number; locked?: boolean }) {
-  return <ol class="auth-steps" aria-label={t('auth.steps.setup_steps')}>
-    {STEPS.map((label, i) => <li key={label} class={cx(i < step && 'done', i === step && 'now')} aria-current={i === step ? 'step' : undefined}>
-      <button type="button" disabled={locked || i > reach} onClick={() => goTo(i)}>
-        <span class="mark">{i < step ? <Icon name="check" size={11} /> : i + 1}</span>
-        <span class="word">{label}</span>
-      </button>
-    </li>)}
-  </ol>;
-}
-
-/** The result of checking a repository folder in the first run. */
-interface PathCheck { error?: string; name?: string; repo?: string | null; branch?: string; remote?: string | null | undefined; commits?: string; path?: string }
-function checkPath(raw: string, s: State): PathCheck {
-  const path = raw.trim().replace(/\/+$/, '');
-  if (!path) return { error: t('auth.check_path.enter_the_folder_that_holds_the') };
-  if (!/^(~|\/)/.test(path)) return { error: t('auth.check_path.use_a_full_path_such_as') };
-  const name = path.split('/').pop();
-  if (!name || name === '~' || path.split('/').length < 3) return { error: t('auth.check_path.that_is_a_folder_of_projects') };
-  if (/\s/.test(name)) return { error: t('auth.check_path.no_git_repository_was_found_there') };
-  const known = s.repos.find((r) => Object.values(r.folders).includes(path)) || s.repos.find((r) => r.name === name);
-  return known
-    ? { name: known.name, repo: known.id, branch: known.main, remote: known.remote, commits: known.id === 'lgtm' ? '1,204' : '386', path }
-    : { name, repo: null, branch: 'main', remote: null, commits: '57', path };
-}
+const firstStep = (): GuidedStep => welcomePassed() ? 'agents' : 'welcome';
 
 export function FirstRun({ s }: ScreenProps) {
   if (live.on) return <LiveFirstRun s={s} />;
   if (s.server.repositoryMode) return <ServerFirstRun s={s} />;
+  return <SampleFirstRun s={s} />;
+}
+
+/** The foot of the repository step: Back, Skip for now, and the button that adds every pick. */
+function repositoriesFoot(p: Picker, { back, skip, add }: { back: () => void; skip: () => void; add: () => void }) {
+  const count = p.picked.size + (p.link.trim() ? 1 : 0);
+  const blocked = !!p.link.trim() && !!p.nameError;
+  return <>
+    <button type="button" class="btn ghost" onClick={back}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>
+    <span class="grow" />
+    {blocked && p.tab !== 'link' && <span class="gs-why error-text">{t('setup.repositories.fix_name')}</span>}
+    <button type="button" class="btn ghost" onClick={skip}>{t('auth.first_run.skip_for_now')}</button>
+    <button type="button" class="btn primary" disabled={!count || blocked} onClick={add}>{addLabel(count)}</button>
+  </>;
+}
+
+/** The repository that the first project starts in, chosen among the added ones. */
+function ProjectRepository({ rows, value, onChange }: { rows: AddRow[]; value: string; onChange: (key: string) => void }) {
+  if (rows.length < 2) return null;
+  return <div class="field">
+    <label for="setup-repository">{t('auth.first_run.repository')}</label>
+    <select id="setup-repository" class="select" value={value} onChange={(e) => onChange(e.currentTarget.value)}>
+      {rows.map((r) => <option key={r.pick.key} value={r.pick.key}>{r.pick.name}</option>)}
+    </select>
+  </div>;
+}
+const succeeded = (rows: AddRow[]) => rows.filter((r) => (r.phase === 'added' || r.phase === 'cloned') && r.repositoryId);
+
+function SampleFirstRun({ s }: ScreenProps) {
   const master = s.machines.find((m) => m.role === 'master') || s.machines[0];
-  const [step, setStep] = useState(0);
-  const [reach, setReach] = useState(0);
+  const { step, reach, to } = useGuidedSteps(firstStep);
   const installing = (s.ui.installing as string | null) || null;
   const [signin, setSignin] = useState<Record<string, string>>({}); // harness -> 'waiting' | 'done'
-  const [path, setPath] = useState(master.workspace + '/');
-  const [checked, setChecked] = useState<PathCheck | null>(null); // result of the folder check
-  const [checking, setChecking] = useState(false);
   const [gitModel, setGitModel] = useState(s.settings.gitModel || t('auth.model_names.haiku_5_5'));
   const [goal, setGoal] = useState('');
   const [tried, setTried] = useState(false);
+  const [project, setProject] = useState(false);
+  const [repoKey, setRepoKey] = useState('');
   // A server that holds the sign-ins signs a harness in through its own dialog (stage 2, part 6).
   const serverSignIns = useSignIns(s.server.agentMode ? captureSession() : null).rows;
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
+  const [scope] = useState(captureSession);
+  const workspace = master?.workspace || '~/projects';
+  const picker = usePicker({ s, scope, machine: master, workspace, active: step === 'repositories' });
+  const move = (next: GuidedStep) => { setTried(false); to(next); };
 
-  const to = (i: number) => { setTried(false); setStep(i); setReach((r) => Math.max(r, i)); };
   const antigravitySignedIn = s.subscriptions.some((account) => account.harness === 'antigravity' && account.enabled && account.signedIn);
-  const connected = s.server.agentMode ? SIGN_IN_STEP_HARNESSES.filter((h) => workingAnywhere(s, serverSignIns, h))
-    : [...Object.keys(signin).filter((h) => signin[h] === 'done'), ...(antigravitySignedIn ? ['antigravity'] : [])];
+  // A custom ACP agent needs no sign-in, so it is ready once it is added.
+  const customReady = Object.entries(s.harnessCatalog).filter(([, h]) => h.custom && h.installed).map(([id]) => id);
+  const connected = s.server.agentMode ? serverAgents(s, captureSession(), serverSignIns).ready
+    : [...Object.keys(signin).filter((h) => signin[h] === 'done'), ...(antigravitySignedIn ? ['antigravity'] : []), ...customReady];
+  // A clone without a signed-in agent starts no agent, and Done says so.
+  const adding = useAdding({ s, scope, machine: master, workspace, sampleHarness: connected[0] });
   const startSignin = (h: string) => {
     if (h === 'antigravity') {
       act.openDialog({ type: 'add-subscription', harness: h });
@@ -203,104 +220,80 @@ export function FirstRun({ s }: ScreenProps) {
   if (installing) detected.push([installing, { name: SUPPORTED[installing]!.name }]);
   const emptyHarnesses = emptyHarnessesText(detected.length);
   const cancelSignin = (h: string) => setSignin((v) => { const n = { ...v }; delete n[h]; return n; });
+  const waiting = step === 'agents' && Object.values(signin).includes('waiting');
 
-  // The folder is checked a moment after typing stops.
-  useEffect(() => {
-    if (step !== 1) return;
-    setChecking(true); setChecked(null);
-    const t = setTimeout(() => { setChecking(false); setChecked(checkPath(path, s)); }, 550);
-    return () => clearTimeout(t);
-  }, [path, step]);
-  const found = checked && !checked.error ? checked : null;
-  const suggestions = s.repos.filter((r) => r.folders[master.id]).map((r) => r.folders[master.id]);
+  const ok = succeeded(adding.rows);
+  const chosen = ok.find((r) => r.pick.key === repoKey) ?? ok[0];
   const goalError = !goal.trim() ? t('auth.first_run.write_the_goal') : null;
-
   const finish = () => {
     setTried(true);
-    if (goalError || !found) return;
+    if (goalError || !chosen || !master) return;
     const sub = s.subscriptions.find((x) => x.harness === connected[0] && usableSubscription(x)) || s.subscriptions[0];
     act.setSession('in');
     update((st) => { st.session.firstRun = false; st.settings.gitModel = gitModel; });
-    act.createProject({ repo: found.repo!, newRepo: found.repo ? null : found.name, goal: goal.trim(), machine: master.id, subscription: sub!.id });
-  };
-  const next = (e?: SubmitEvent) => {
-    e?.preventDefault();
-    setTried(true);
-    if (step === 0 && connected.length) to(1);
-    else if (step === 1 && found) to(2);
-    else if (step === 2) finish();
+    act.createProject({ repo: chosen.repositoryId!, newRepo: null, goal: goal.trim(), machine: master.id, subscription: sub!.id });
   };
   const skipAll = () => { act.setSession('in'); go('/home'); };
 
-  let body;
-  if (step === 0 && s.server.agentMode) {
-    body = <FirstRunSignIns s={s} />;
-  } else if (step === 0) {
+  if (step === 'welcome') return <Welcome s={s} onPersonal={() => move('agents')} />;
+  let body: ComponentChildren, foot: ComponentChildren;
+  if (step === 'agents') {
     body = <>
-      <h2>{t('auth.first_run.harnesses')}</h2>
-      <ul class="auth-options auth-harnesses" aria-label={t('auth.first_run.detected_harnesses')}>
-        {detected.map(([id, h]) => {
-          const state = id === 'antigravity' && antigravitySignedIn ? 'done' : signin[id];
-          return <li key={id} class={cx('auth-option', state === 'done' && 'done')}>
-            <div class="auth-h">
-              <span class="grow"><b>{h.name}</b>{installing === id ? <small>{t('auth.first_run.installing')}</small> : h.version && <small class="num">{t('auth.first_run.version', { version: h.version })}</small>}</span>
-              {installing === id ? <Spinner />
-                : state === 'done' ? <span class="success-text auth-ok"><Icon name="circle-check" size={14} />{PLANS[id] ? (" " + t('auth.first_run.signed_in_plans', { plans: PLANS[id] })) : (" " + t('auth.first_run.signed_in'))}</span>
-                : state === 'waiting' ? <button type="button" class="btn sm ghost" onClick={() => cancelSignin(id)}>{t('auth.first_run.cancel')}</button>
-                : <button type="button" class="btn sm" onClick={() => startSignin(id)}><Icon name="log-in" size={14} /><span>{t('auth.first_run.sign_in')}</span></button>}
-            </div>
-            {state === 'waiting' && <div class="auth-option-body">
+      <h1 class="gs-title">{t('setup.agents.title')}</h1>
+      <p class="gs-lede">{t('setup.agents.lede')}</p>
+      {s.server.agentMode ? <ServerAgents s={s} /> : <AgentsStep where={agentsWhere(master ? [master] : [])} busy={!!installing}
+        rows={detected.map(([id, h]): AgentRowView => {
+          const custom = s.harnessCatalog[id]?.custom;
+          const state = (id === 'antigravity' && antigravitySignedIn) || custom ? 'done' : signin[id];
+          return {
+            id, name: h.name,
+            line: installing === id ? undefined : custom ? t('harness_catalog.custom.custom_command', { command: [custom.command, custom.args].filter(Boolean).join(' ') })
+              : h.version ? t('auth.first_run.version', { version: h.version }) : undefined,
+            mono: !!custom,
+            state: installing === id ? 'installing' : state === 'done' ? 'ready' : state === 'waiting' ? 'waiting' : 'signin',
+            onSignIn: () => startSignin(id), onCancel: () => cancelSignin(id),
+            body: state === 'waiting' && <>
               <p>{t('auth.first_run.a_sign_in_page_opened_in')}</p>
               <div class="auth-code" aria-label={t('auth.first_run.sign_in_code')}>{CODES[id] || 'K4TZ-9PLW'}</div>
               <div class="row" style="gap:8px"><Spinner /><span class="muted grow">{t('auth.first_run.waiting_for_you_to_approve')}</span></div>
-            </div>}
-          </li>;
+            </>,
+          };
         })}
-        {emptyHarnesses && <li class="auth-h muted" data-empty>{emptyHarnesses}</li>}
-      </ul>
-      <div><AddHarness s={s} /></div>
+        registry={addable(s).map(([id, x]) => ({ id, name: x.name, ...installLine(x), onAdd: () => act.openDialog({ type: 'install-harness', id }) }))}
+        onCustom={() => act.openDialog({ type: 'custom-acp-agent' })} empty={emptyHarnesses} />}
       {tried && !connected.length && <p class="error-text auth-need" role="alert">{t('auth.first_run.sign_in_to_one_harness_to')}</p>}
     </>;
-  } else if (step === 1) {
+    foot = <>
+      <button type="button" class="btn ghost" onClick={() => move('welcome')}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>
+      <span class="grow" />
+      {!connected.length && <button type="button" class="btn ghost" disabled={waiting} onClick={() => move('repositories')}>{t('auth.first_run.skip_for_now')}</button>}
+      <button type="button" class="btn primary" disabled={waiting} onClick={() => { setTried(true); if (connected.length) move('repositories'); }}>{t('auth.first_run.continue')}</button>
+    </>;
+  } else if (step === 'repositories') {
+    body = <RepositoriesStep s={s} p={picker} machine={master} workspace={workspace} />;
+    foot = repositoriesFoot(picker, {
+      back: () => move('agents'), skip: () => { adding.reset(); move('done'); },
+      add: () => { adding.add(picker.picks()); picker.clear(); setProject(false); move('done'); },
+    });
+  } else if (!project) {
     body = <>
-      <h2>{t('auth.first_run.add_a_repository')}</h2>
-      <div class="field">
-        <label for="setup-path">{t('auth.first_run.repository_folder_on_name', { name: master.name })}</label>
-        <input id="setup-path" class={cx('input lg mono', tried && checked?.error && 'invalid')} value={path} spellcheck={false} autocapitalize="off" autocomplete="off" onInput={(e) => setPath(e.currentTarget.value)} autofocus />
-        <div class="auth-check" aria-live="polite">
-          {checking ? <><Spinner size={13} /><span class="muted">{t('auth.first_run.looking_in_the_folder')}</span></>
-            : found ? <>
-              <Icon name="circle-check" size={14} class="success-text" />
-              <span>
-                <b>{t('auth.first_run.git_repository_found')}</b>
-                {found.remote ? <>{" "}{t('auth.first_run.branch_commits_remote', { branch: <span class="mono">{found.branch}</span>, commits: found.commits, remote: <span class="mono">{found.remote}</span> })}</> : <>{" "}{t('auth.first_run.branch_commits_no_remote', { branch: <span class="mono">{found.branch}</span>, commits: found.commits })}</>}
-              </span>
-            </>
-            : checked?.error ? <>
-              <Icon name="circle-alert" size={14} class={tried ? 'error-text' : 'faint'} />
-              <span class={tried ? 'error-text' : 'muted'}>{checked.error}</span>
-            </> : null}
-        </div>
-      </div>
-      <div class="auth-suggest">
-        <span class="label">{t('auth.first_run.found_in_workspace', { workspace: <span class="mono">{master.workspace}</span> })}</span>
-        <ul>
-          {suggestions.map((p) => <li key={p}>
-          <button type="button" class={cx('auth-pick', path.replace(/\/+$/, '') === p && 'on')} onClick={() => setPath(p)}>
-            <Icon name="folder-git-2" size={14} />
-            <span class="mono truncate">{p}</span>
-          </button>
-        </li>)}
-        </ul>
-      </div>
+      <h1 class="gs-title">{doneTitle(adding.rows, adding.running)}</h1>
+      <DoneList rows={adding.rows} machine={master} />
+    </>;
+    foot = <>
+      {!adding.running && <button type="button" class="btn ghost" onClick={() => move('repositories')}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
+      <span class="grow" />
+      <button type="button" class="btn ghost" onClick={sampleHome}>{t('setup.done.open_home')}</button>
+      <button type="button" class="btn primary" disabled={adding.running || !ok.length} onClick={() => { setTried(false); setProject(true); }}>{t('setup.done.start_project')}</button>
     </>;
   } else {
     const harness = connected[0];
     const name = harness ? HARNESSES[harness]!.name : null;
     const plan = harness && PLANS[harness];
     const sub = name && plan ? t('auth.first_run.harness_and_plan', { name, plan }) : name;
-    body = <>
-      <h2>{t('auth.first_run.start_the_first_project')}</h2>
+    body = <div class="gs-stack">
+      <h1 class="gs-title">{t('auth.first_run.start_the_first_project')}</h1>
+      <ProjectRepository rows={ok} value={chosen?.pick.key ?? ''} onChange={setRepoKey} />
       <div class="field">
         <label for="setup-goal">{t('auth.first_run.goal')}</label>
         <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder={t('auth.first_run.make_a_mock_for_the_lgtm')} onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
@@ -309,51 +302,34 @@ export function FirstRun({ s }: ScreenProps) {
       <div class="field">
         <label for="setup-git">{t('auth.first_run.model_for_commit_and_pull_request')}</label>
         <select id="setup-git" class="select" value={gitModel} onChange={(e) => setGitModel(e.currentTarget.value)}>
-          {Object.entries(HARNESSES).map(([id, h]) => <optgroup label={h.name}>{h.models.map((m) => <option value={m}>{m}</option>)}</optgroup>)}
+          {Object.entries(HARNESSES).map(([id, h]) => <optgroup key={id} label={h.name}>{h.models.map((m) => <option key={m} value={m}>{m}</option>)}</optgroup>)}
         </select>
       </div>
       <dl class="dl auth-summary">
         <dt>{t('auth.first_run.repository')}</dt>
-        <dd>
-          {found ? <>{t('auth.first_run.path_on_branch', { path: <span class="mono">{found.path}</span>, span: (children) => <span class="muted">{children}</span>, branch: found.branch })}</> : <button type="button" class="link" onClick={() => to(1)}>{t('auth.first_run.add_a_repository_first')}</button>}
-        </dd>
+        <dd>{chosen && t('auth.first_run.path_on_branch', { path: <span class="mono">{chosen.path}</span>, span: (children) => <span class="muted">{children}</span>, branch: chosen.branch ?? 'main' })}</dd>
         <dt>{t('auth.first_run.project_lead')}</dt>
-        <dd>
-          {sub || <>
-          <span class="warn-text">{t('auth.first_run.no_subscription')}</span>
-        </>}
-        </dd>
+        <dd>{sub || <span class="warn-text">{t('auth.first_run.no_subscription')}</span>}</dd>
         <dt>{t('auth.first_run.machine')}</dt>
-        <dd>{t('auth.first_run.name_this_computer', { name: master.name, span: (children) => <span class="muted">{children}</span> })}</dd>
+        <dd>{t('auth.first_run.name_this_computer', { name: master?.name ?? '', span: (children) => <span class="muted">{children}</span> })}</dd>
       </dl>
-      {tried && !found && <p class="error-text auth-need" role="alert">{t('auth.first_run.a_project_needs_a_repository')}</p>}
+    </div>;
+    foot = <>
+      <button type="button" class="btn ghost" onClick={() => setProject(false)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>
+      <span class="grow" />
+      <button type="button" class="btn primary" onClick={finish}>{t('auth.first_run.create_project')}</button>
     </>;
   }
-
-  const waiting = step === 0 && Object.values(signin).includes('waiting');
-  return <main class="auth setup">
-    <header class="auth-top"><Brand /><button type="button" class="btn ghost" onClick={skipAll}>{t('auth.first_run.skip_setup')}</button></header>
-    <form class="auth-card wide" onSubmit={next} novalidate>
-      <Steps step={step} reach={reach} go={to} />
-      <div class="auth-step" key={step}>{body}</div>
-      <div class="auth-actions">
-        {step > 0 && <button type="button" class="btn lg" onClick={() => to(step - 1)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
-        <span class="grow" />
-        {step === 0 && !connected.length && <button type="button" class="btn lg ghost" disabled={waiting} onClick={() => to(1)}>{t('auth.first_run.skip_for_now')}</button>}
-        <button type="submit" class="btn primary lg" disabled={(step === 0 && waiting) || (step === 1 && checking)}>
-          <span>{step === 2 ? t('auth.first_run.create_project') : t('auth.first_run.continue')}</span>
-          {step < 2 && <Icon name="arrow-right" size={14} />}
-        </button>
-      </div>
-    </form>
-    <p class="auth-under">{t('auth.first_run.step_of_3', { step: step + 1 })}</p>
-  </main>;
+  return <Guided step={step} reach={reach} onStep={move} locked={adding.running} onSkip={skipAll} foot={foot}>
+    <div class="gs-step" key={step + (project ? ':project' : '')}>{body}</div>
+  </Guided>;
 }
 
 // ---- the first run on a server (sprint E of the rest of the website) ------------------------------------------------
-// The first run opens on a server with no repository whose first run is not done. The step Harnesses is part 6's. The
-// step Repository inspects a folder of an online machine and adds it, and the step First project stores the model for
-// Git messages and creates the project with the defaults of New project. Finishing or skipping marks the run done.
+// The first run opens on a server with no repository whose first run is not done. The agent step is part 6's sign-ins.
+// The repository step scans folders, signs in to GitHub and clones links on an online machine, and the first project
+// stores the model for Git messages and creates the project with the defaults of New project. Finishing or skipping
+// marks the run done.
 
 /** True when the server keeps the mark of the first run and the run is not done. Undefined until the settings arrive. */
 export function serverFirstRunPending(): boolean | undefined {
@@ -370,7 +346,7 @@ export const serverFirstRunOpens = (s: State): boolean => s.server.repositoryMod
 function gitModels(scope: SessionScope | null): { harness: string; models: { id: string; label: string }[] }[] {
   const byHarness = new Map<string, Map<string, string>>();
   for (const choice of (scope && currentChoices(scope)) || []) {
-    if (choice.result.case !== 'description' || !choice.result.value.signedIn) continue;
+    if (choice.result.case !== 'description' || !choiceSignedIn(choice)) continue;
     const models = byHarness.get(choice.harness) ?? new Map<string, string>();
     for (const m of choice.result.value.models) models.set(m.id, m.label || m.id);
     byHarness.set(choice.harness, models);
@@ -382,77 +358,34 @@ const modelKey = (harness: string, id: string) => harness + '\n' + id;
 function ServerFirstRun({ s }: ScreenProps) {
   const [scope] = useState(captureSession);
   const defaults = useHarnessSettings(scope);
-  const [step, setStep] = useState(0);
-  const [reach, setReach] = useState(0);
+  const { step, reach, to } = useGuidedSteps(firstStep);
   const [tried, setTried] = useState(false);
   const signIns = useSignIns(scope).rows;
-  const connected = SIGN_IN_STEP_HARNESSES.filter((h) => workingAnywhere(s, signIns, h));
-  const to = (i: number) => { setTried(false); setStep(i); setReach((r) => Math.max(r, i)); };
+  // A harness is ready when a server sign-in works, or its description names a login Studio can use.
+  const connected = serverAgents(s, scope, signIns).ready;
   const isCurrent = () => !!scope?.isCurrent();
+  const move = (next: GuidedStep) => { setTried(false); to(next); };
 
-  // The step Repository.
-  const online = s.machines.filter((m) => m.status === 'online');
-  const [chosen, setChosen] = useState('');
-  const clientId = online.some((m) => m.id === chosen) ? chosen : defaultFolderMachine(s.machines);
+  // The machine of the repository step.
+  const allowedMachines = s.machines.filter(runsAgents);
+  const [chosenMachine, setChosenMachine] = useState('');
+  const clientId = allowedMachines.some((m) => m.id === chosenMachine) ? chosenMachine : defaultFolderMachine(allowedMachines);
+  useEffect(() => { if (clientId !== chosenMachine) setChosenMachine(clientId); }, [clientId, chosenMachine]);
   const machine = s.machines.find((m) => m.id === clientId);
-  const [path, setPath] = useState('');
-  const [checking, setChecking] = useState(false);
-  const [facts, setFacts] = useState<{ clientId: string; path: string; value: FolderFacts } | null>(null);
-  const [folderError, setFolderError] = useState('');
-  const [added, setAdded] = useState<{ clientId: string; path: string; repositoryId: string; branch: string } | null>(null);
-  const [working, setWorking] = useState(false);
-  const addition = useRef<FolderIntent | null>(null);
-  const trimmed = path.trim().replace(/(.)\/+$/, '$1');
-  const pathError = !trimmed ? t('auth.check_path.enter_the_folder_that_holds_the') : !/^(~|\/)/.test(trimmed) ? t('auth.check_path.use_a_full_path_such_as') : '';
-  const found = facts && facts.clientId === clientId && facts.path === trimmed ? facts.value : null;
-  useEffect(() => {
-    setFacts(null); setFolderError('');
-    if (step !== 1 || !scope || !clientId || pathError) { setChecking(false); return; }
-    const controller = new AbortController();
-    const intent = folderIntent({ procedure: 'inspect', clientId, path: trimmed });
-    const current = () => !controller.signal.aborted && isCurrent();
-    setChecking(true);
-    const timer = setTimeout(async () => {
-      try {
-        const reply = await inspectFolder(intent, { client: scope.clients.projects, signal: AbortSignal.any([controller.signal, scope.signal]), isCurrent: current });
-        if (!reply || !current()) return;
-        if (reply.facts) setFacts({ clientId, path: trimmed, value: reply.facts });
-        else setFolderError(folderRejected);
-      } catch (error) {
-        if (!current() || expireSession(scope, error)) return;
-        setFolderError(folderFailure(error).text);
-      }
-      setChecking(false);
-    }, 550);
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [step, clientId, trimmed]);
-  const addFolder = async () => {
-    if (!scope || !found) return;
-    if (added?.clientId === clientId && added.path === trimmed) return to(2);
-    const known = addition.current;
-    const intent = known && known.clientId === clientId && known.path === trimmed ? known : folderIntent({ procedure: 'add', clientId, path: trimmed });
-    addition.current = intent;
-    setWorking(true); setFolderError('');
-    try {
-      const reply = await addRepository(intent, { client: scope.clients.projects, signal: scope.signal, isCurrent });
-      if (!reply) return;
-      if (!reply.repository?.id) { setFolderError(folderRejected); return; }
-      addition.current = null;
-      setAdded({ clientId, path: trimmed, repositoryId: reply.repository.id, branch: found.checkedOutBranch ?? found.mainBranch });
-      to(2);
-    } catch (error) {
-      if (expireSession(scope, error)) return;
-      const failure = folderFailure(error);
-      if (!failure.retry) addition.current = null;
-      setFolderError(failure.text);
-    } finally {
-      setWorking(false);
-    }
-  };
+  // Match the server's default clone root when no parent folder is requested.
+  const workspace = serviceSettings()?.settings.workspaceFolder || machine?.workspace || '~/projects';
+  const picker = usePicker({ s, scope, machine, workspace, active: step === 'repositories' });
+  const adding = useAdding({ s, scope, machine, workspace });
+  const [project, setProject] = useState(false);
+  const [repoKey, setRepoKey] = useState('');
+  const ok = succeeded(adding.rows);
+  const chosen = ok.find((r) => r.pick.key === repoKey) ?? ok[0];
+  const added = chosen && { clientId, path: chosen.path, repositoryId: chosen.repositoryId!, branch: chosen.branch ?? '' };
 
-  // The step First project.
+  // The first project.
   const [goal, setGoal] = useState('');
   const [createdProject, setCreatedProject] = useState('');
+  const [working, setWorking] = useState(false);
   const models = gitModels(scope);
   const first = models.flatMap((g) => g.models.map((m) => ({ harness: g.harness, ...m })));
   const preferred = first.find((m) => /haiku/i.test(m.label)) ?? first[0];
@@ -501,121 +434,108 @@ function ServerFirstRun({ s }: ScreenProps) {
     }
   };
   const skipAll = async () => {
-    const saved = await markDone();
+    setWorking(true);
+    const saved = await markDone().finally(() => setWorking(false));
     if (saved.refused) { act.toast(saved.refused, 'error'); return; }
     go('/home');
   };
 
-  const next = (e?: SubmitEvent) => {
-    e?.preventDefault();
-    setTried(true);
-    if (step === 0 && connected.length) to(1);
-    else if (step === 1 && found) void addFolder();
-    else if (step === 2) void finish();
-  };
-
-  let body;
-  if (step === 0) body = <>
-    <FirstRunSignIns s={s} waitingMachines={s.joining.length ? <WaitingMachines s={s} /> : undefined} />
-    {tried && !connected.length && <p class="error-text auth-need" role="alert">{t('auth.first_run.no_harness_signed_in')}</p>}
-  </>;
-  else if (step === 1) {
-    const branch = found ? found.checkedOutBranch ?? found.mainBranch : '';
-    const saved = s.repos.flatMap((r) => (r.folderRecords ?? []).filter((x) => x.clientId === clientId).map((x) => x.resolvedPath));
+  if (step === 'welcome') return <Welcome s={s} onPersonal={() => move('agents')} />;
+  let body: ComponentChildren, foot: ComponentChildren;
+  if (step === 'agents') {
     body = <>
-      <h2>{t('auth.first_run.add_a_repository')}</h2>
-      {online.length > 1 && <div class="field">
-        <label for="setup-machine">{t('auth.first_run.machine')}</label>
-        <select id="setup-machine" class="select" value={clientId} onChange={(e) => setChosen(e.currentTarget.value)}>
-          {online.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>
-      </div>}
-      <div class="field">
-        <label for="setup-path">{t('auth.first_run.repository_folder_on_name', { name: machine?.name ?? '' })}</label>
-        <input id="setup-path" class={cx('input lg mono', tried && (pathError || folderError) && 'invalid')} value={path} spellcheck={false} autocapitalize="off" autocomplete="off" onInput={(e) => setPath(e.currentTarget.value)} autofocus />
-        <div class="auth-check" aria-live="polite">
-          {checking ? <><Spinner size={13} /><span class="muted">{t('auth.first_run.looking_in_the_folder')}</span></>
-            : found ? <>
-              <Icon name="circle-check" size={14} class="success-text" />
-              <span>
-                <b>{t('auth.first_run.git_repository_found')}</b>
-                {found.remote ? <>{" "}{t('auth.first_run.branch_remote', { branch: <span class="mono">{branch}</span>, remote: <span class="mono">{found.remote}</span> })}</>
-                  : <>{" "}{t('auth.first_run.branch_no_remote', { branch: <span class="mono">{branch}</span> })}</>}
-              </span>
-            </>
-            : folderError || (tried && pathError) ? <>
-              <Icon name="circle-alert" size={14} class={tried ? 'error-text' : 'faint'} />
-              <span class={tried ? 'error-text' : 'muted'}>{folderError || pathError}</span>
-            </> : null}
-        </div>
-      </div>
-      {saved.length > 0 && <div class="auth-suggest">
-        <ul>
-          {saved.map((p) => <li key={p}>
-            <button type="button" class={cx('auth-pick', trimmed === p && 'on')} onClick={() => setPath(p)}>
-              <Icon name="folder-git-2" size={14} />
-              <span class="mono truncate">{p}</span>
-            </button>
-          </li>)}
-        </ul>
-      </div>}
+      <h1 class="gs-title">{t('setup.agents.title')}</h1>
+      <p class="gs-lede">{t('setup.agents.lede')}</p>
+      <ServerAgents s={s} />
+      {tried && !connected.length && <p class="error-text auth-need" role="alert">{t('auth.first_run.no_harness_signed_in')}</p>}
+    </>;
+    foot = <>
+      <button type="button" class="btn ghost" onClick={() => move('welcome')}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>
+      <span class="grow" />
+      {!connected.length && <button type="button" class="btn ghost" onClick={() => move('repositories')}>{t('auth.first_run.skip_for_now')}</button>}
+      <button type="button" class="btn primary" onClick={() => { setTried(true); if (connected.length) move('repositories'); }}>{t('auth.first_run.continue')}</button>
+    </>;
+  } else if (step === 'repositories') {
+    const machines = allowedMachines.length > 1 && <div class="field gs-machine">
+      <label for="setup-machine">{t('auth.first_run.machine')}</label>
+      <select id="setup-machine" class="select" value={clientId} onChange={(e) => setChosenMachine(e.currentTarget.value)}>
+        {allowedMachines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}{m.status !== 'online' ? ' · Offline' : ''}</option>)}
+      </select>
+    </div>;
+    body = <RepositoriesStep s={s} p={picker} machine={machine} workspace={workspace} machines={machines} />;
+    foot = repositoriesFoot(picker, {
+      back: () => move('agents'), skip: () => { adding.reset(); move('done'); },
+      add: () => { adding.add(picker.picks()); picker.clear(); setProject(false); move('done'); },
+    });
+  } else if (!project) {
+    body = <>
+      <h1 class="gs-title">{doneTitle(adding.rows, adding.running)}</h1>
+      <DoneList rows={adding.rows} machine={machine} />
+    </>;
+    foot = <>
+      {!adding.running && <button type="button" class="btn ghost" onClick={() => move('repositories')}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
+      <span class="grow" />
+      <button type="button" class="btn ghost" disabled={working} onClick={() => void skipAll()}>{t('setup.done.open_home')}</button>
+      <button type="button" class="btn primary" disabled={adding.running || !ok.length} onClick={() => { setTried(false); setProject(true); }}>{t('setup.done.start_project')}</button>
     </>;
   } else {
-    body = <>
-      <h2>{t(createdProject ? 'auth.first_run.first_project_created' : 'auth.first_run.start_the_first_project')}</h2>
+    body = <div class="gs-stack">
+      <h1 class="gs-title">{t(createdProject ? 'auth.first_run.first_project_created' : 'auth.first_run.start_the_first_project')}</h1>
       {added && <WaitingRepositoryFiles key={added.repositoryId} repositoryId={added.repositoryId} />}
-      {!createdProject && <><div class="field">
-        <label for="setup-goal">{t('auth.first_run.goal')}</label>
-        <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder={t('auth.first_run.make_a_mock_for_the_lgtm')} onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
-        {tried && goalError && <span class="error" role="alert">{goalError}</span>}
-      </div>
-      <LeadRunModeField id="setup-run-mode" support={lead?.interactiveSupport} value={runMode} onChange={setPickedMode} />
-      <div class="field">
-        <label for="setup-git">{t('auth.first_run.model_for_commit_and_pull_request')}</label>
-        <select id="setup-git" class="select" value={model} onChange={(e) => setGitModel(e.currentTarget.value)}>
-          {!first.length && <option value="">{t('settings.git.not_chosen')}</option>}
-          {models.map((g) => <optgroup key={g.harness} label={harnessName(g.harness)}>
-            {g.models.map((m) => <option key={m.id} value={modelKey(g.harness, m.id)}>{m.label}</option>)}
-          </optgroup>)}
-        </select>
-      </div>
-      <dl class="dl auth-summary">
-        <dt>{t('auth.first_run.repository')}</dt>
-        <dd>
-          {added ? t('auth.first_run.path_on_branch', { path: <span class="mono">{added.path}</span>, span: (children) => <span class="muted">{children}</span>, branch: added.branch })
-            : <button type="button" class="link" onClick={() => to(1)}>{t('auth.first_run.add_a_repository_first')}</button>}
-        </dd>
-        <dt>{t('auth.first_run.project_lead')}</dt>
-        <dd>{lead ? harnessName(lead.harness) : <span class="warn-text">{t('auth.first_run.no_subscription')}</span>}</dd>
-        <dt>{t('auth.first_run.machine')}</dt>
-        <dd>{machine?.name}</dd>
-      </dl>
-      {tried && !added && <p class="error-text auth-need" role="alert">{t('auth.first_run.a_project_needs_a_repository')}</p>}
-      {feedback && <p class="error-text auth-need" role="alert">{feedback}</p>}
+      {!createdProject && <>
+        <ProjectRepository rows={ok} value={chosen?.pick.key ?? ''} onChange={setRepoKey} />
+        <div class="field">
+          <label for="setup-goal">{t('auth.first_run.goal')}</label>
+          <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder={t('auth.first_run.make_a_mock_for_the_lgtm')} onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
+          {tried && goalError && <span class="error" role="alert">{goalError}</span>}
+        </div>
+        <LeadRunModeField id="setup-run-mode" support={lead?.interactiveSupport} value={runMode} onChange={setPickedMode} />
+        <div class="field">
+          <label for="setup-git">{t('auth.first_run.model_for_commit_and_pull_request')}</label>
+          <select id="setup-git" class="select" value={model} onChange={(e) => setGitModel(e.currentTarget.value)}>
+            {!first.length && <option value="">{t('settings.git.not_chosen')}</option>}
+            {models.map((g) => <optgroup key={g.harness} label={harnessName(g.harness)}>
+              {g.models.map((m) => <option key={m.id} value={modelKey(g.harness, m.id)}>{m.label}</option>)}
+            </optgroup>)}
+          </select>
+        </div>
+        <dl class="dl auth-summary">
+          <dt>{t('auth.first_run.repository')}</dt>
+          <dd>{added && t('auth.first_run.path_on_branch', { path: <span class="mono">{added.path}</span>, span: (children) => <span class="muted">{children}</span>, branch: added.branch })}</dd>
+          <dt>{t('auth.first_run.project_lead')}</dt>
+          <dd>{lead ? harnessName(lead.harness) : <span class="warn-text">{t('auth.first_run.no_subscription')}</span>}</dd>
+          <dt>{t('auth.first_run.machine')}</dt>
+          <dd>{machine?.name}</dd>
+        </dl>
+        {feedback && <p class="error-text auth-need" role="alert">{feedback}</p>}
       </>}
+    </div>;
+    foot = <>
+      {!createdProject && <button type="button" class="btn ghost" disabled={working} onClick={() => setProject(false)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
+      <span class="grow" />
+      <button type="button" class="btn primary" disabled={working} aria-busy={working} onClick={() => void finish()}>
+        {createdProject ? t('app.project_view.open_project') : t('auth.first_run.create_project')}
+      </button>
     </>;
   }
+  return <Guided step={step} reach={reach} onStep={move} locked={adding.running || working || !!createdProject} onSkip={createdProject ? undefined : () => void skipAll()} skipping={working} foot={foot}>
+    <div class="gs-step" key={step + (project ? ':project' : '')}>{body}</div>
+  </Guided>;
+}
 
-  // The approval rows have their own forms. The remaining steps share the setup form.
-  const Card = step === 0 ? 'div' : 'form';
-  return <main class="auth setup">
-    <header class="auth-top"><Brand />{!createdProject && <button type="button" class="btn ghost" disabled={working} onClick={() => void skipAll()}>{t('auth.first_run.skip_setup')}</button>}</header>
-    <Card class="auth-card wide" {...(step > 0 ? { onSubmit: next, noValidate: true } : {})}>
-      <Steps step={step} reach={reach} go={to} locked={!!createdProject || working} />
-      <div class="auth-step" key={step}>{body}</div>
-      <div class="auth-actions">
-        {step > 0 && !createdProject && <button type="button" class="btn lg" disabled={working} onClick={() => to(step - 1)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
-        <span class="grow" />
-        {step === 0 && !connected.length && <button type="button" class="btn lg ghost" onClick={() => to(1)}>{t('auth.first_run.skip_for_now')}</button>}
-        <button type={step === 0 ? 'button' : 'submit'} onClick={step === 0 ? () => next() : undefined}
-          class="btn primary lg" disabled={working || (step === 1 && (checking || !found))} aria-busy={working}>
-          <span>{createdProject ? t('app.project_view.open_project') : step === 2 ? t('auth.first_run.create_project') : t('auth.first_run.continue')}</span>
-          {step < 2 && <Icon name="arrow-right" size={14} />}
-        </button>
-      </div>
-    </Card>
-    <p class="auth-under">{t('auth.first_run.step_of_3', { step: step + 1 })}</p>
-  </main>;
+
+// ---- the saved engine's first run ------------------------------------------------------------------
+// The live website of the old engine keeps its three steps.
+const STEPS = [t('auth.steps.harnesses'), t('auth.steps.repository'), t('auth.steps.first_project')];
+function Steps({ step, go: goTo, reach, locked }: { step: number; go: (i: number) => unknown; reach: number; locked?: boolean }) {
+  return <ol class="auth-steps" aria-label={t('auth.steps.setup_steps')}>
+    {STEPS.map((label, i) => <li key={label} class={cx(i < step && 'done', i === step && 'now')} aria-current={i === step ? 'step' : undefined}>
+      <button type="button" disabled={locked || i > reach} onClick={() => goTo(i)}>
+        <span class="mark">{i < step ? <Icon name="check" size={11} /> : i + 1}</span>
+        <span class="word">{label}</span>
+      </button>
+    </li>)}
+  </ol>;
 }
 
 export function seedAuth() {}

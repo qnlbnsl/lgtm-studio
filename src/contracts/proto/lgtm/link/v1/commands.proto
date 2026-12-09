@@ -165,9 +165,16 @@ message Command {
     PushCheckout push_checkout = 61;
     // Close an interactive program at its next idle moment. The interactive parity design.
     CloseWhenIdle close_when_idle = 62;
+    // Look for Git repositories in a folder that the person named. The guided first run.
+    ScanFolder scan_folder = 63;
+    // List the child folders of a folder. The guided first run.
+    ListChildren list_children = 64;
+    // Make or read the machine's SSH signing key. The guided first run.
+    MakeSigningKey make_signing_key = 65;
 
     // Leave 14–15, 22–23 and 25–39 unassigned. Revision 4 used 24 for steering. Stage 1 used 40
-    // to 44. Stage 2 uses 45 to 61. The interactive parity design uses 62. Leave 63 onward open.
+    // to 44. Stage 2 uses 45 to 61. The interactive parity design uses 62. The guided first run
+    // uses 63 to 65. Leave 66 onward open.
   }
 }
 

@@ -10,6 +10,7 @@ import { controlledAgentUnary, holdDelivery, serveAgentProbe, serveAgentServer }
 import {
   controlledWatch, observeWebsite, procedure, serveRepositorySession, serveWebsite, sessionRegistry, test,
 } from './support/repository-server';
+import { passWelcome } from './support/welcome';
 
 const projectService = 'lgtm.v1.ProjectService';
 const agentService = 'lgtm.v1.AgentService';
@@ -45,6 +46,7 @@ test.describe('discovery opens agents only with both real services', () => {
         try {
           const trace = await observeWebsite(page, [web.origin, server.origin]);
           await page.goto(web.origin + '/#/home');
+          await passWelcome(page);
           await page.getByLabel('Server address', { exact: true }).fill(server.origin);
           await page.getByRole('button', { name: 'Connect', exact: true }).click();
           const signIn = page.getByRole('button', { name: 'Sign in', exact: true });

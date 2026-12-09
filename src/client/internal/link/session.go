@@ -187,6 +187,7 @@ func Run(ctx context.Context, opts RunOptions) (RunOutcome, error) {
 		r.commands.pushTokens = opts.Calls
 		r.commands.remoteLocator = opts.GitRemoteLocator
 		r.commands.remoteTokens = opts.Calls.GetRemotePushToken
+		r.commands.cloneTokens = opts.Calls.GetClonePushToken
 	}
 	if opts.NewRunner != nil {
 		if err := r.startRunner(); err != nil {
@@ -297,10 +298,12 @@ func (r *clientRun) startRunner() error {
 	r.holdNumbering()
 	r.runnerFault = make(chan error, 1)
 	var err error
-	defaultRoot := config.DefaultSettings(r.opts.ScanOptions.Home).RepositoriesFolder
+	home := r.opts.ScanOptions.Home
+	defaultRoot := config.DefaultSettings(home).RepositoriesFolder
 	configured := filepath.Clean(r.opts.Settings.RepositoriesFolder)
 	root := r.opts.Settings.RepositoriesFolder
-	if configured == defaultRoot || configured == r.opts.Folder.Paths().Repositories {
+	if configured == defaultRoot || configured == config.LegacyRepositoriesFolder(home) ||
+		configured == r.opts.Folder.Paths().Repositories {
 		root = prepareRepositoryRoot(configured)
 	}
 	runtime := runner.Runtime{
@@ -1060,6 +1063,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		return (l.approved() || retained) && haveEvents && handedThrough-ackedThrough < maxUnackedEvents
 	}
 	sendEvent := func(event *linkv1.Event) {
+		folderRefusalForServer(event, s.welcome.GetMissingFolderRefusal())
 		timingMu.Lock()
 		send <- &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: event}}
 		handedThrough = event.GetNumber()

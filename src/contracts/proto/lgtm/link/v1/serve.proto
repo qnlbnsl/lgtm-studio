@@ -12,6 +12,8 @@ package lgtm.link.v1;
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
+import "lgtm/v1/model_defaults.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // ServeRequest is one frame from the client on the service stream.
@@ -644,11 +646,21 @@ message GitDiscard {
 message GitDone {}
 
 // GitIdentity is the name and address that Git records for a commit. Sprint B.
+//
+// The client sets the identity through the environment of the Git command, or of the agent's
+// processes for StartAgent, and never in the repository's own settings, so that a folder the person
+// added keeps its configuration. It sets GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and
+// GIT_COMMITTER_EMAIL, and, when sign is true, gpg.format ssh, user.signingkey and commit.gpgsign
+// true through GIT_CONFIG_COUNT.
 message GitIdentity {
   // The name, 1 to 256 bytes.
   string name = 1;
   // The address, 3 to 254 bytes.
   string email = 2;
+  // True when Git signs the commits with the machine's SSH signing key, which MakeSigningKey made.
+  // The owner decided on 2026-12-07 that Studio's commits are signed. False for the checkout's own
+  // signing setting.
+  bool sign = 3;
 }
 
 // GitCommit commits the staged changes.
@@ -813,12 +825,16 @@ message GenerateText {
   string prompt = 4;
   // The sign-in of stage 2, part 6. Absent for the preferred sign-in.
   optional string sign_in_id = 5;
+  // A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
+  lgtm.v1.ModelLaunchPolicy launch_policy = 6;
 }
 
 // GenerateTextReply holds the text that the harness wrote.
 message GenerateTextReply {
   // The text, at most 4 KiB.
   string text = 1;
+  // The observed resolution, model, effort, tier and exact placement. A legacy text-only reply cannot satisfy a governed call.
+  lgtm.v1.ModelObservedSelection observed_selection = 2;
 }
 
 // OpenTerminal opens a terminal. The call stays open while the terminal lives. The client sends

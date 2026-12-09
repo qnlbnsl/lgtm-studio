@@ -191,6 +191,16 @@ export declare type GetPushTokenRequest = Message<"lgtm.link.v1.GetPushTokenRequ
    * @generated from field: string git_remote_operation_id = 3;
    */
   gitRemoteOperationId: string;
+
+  /**
+   * The active CloneRepository operation when it requests credentials to clone. The server answers
+   * with a fresh token from the person's GitHub sign-in when it covers the repository, or with
+   * machine_credentials set to true otherwise. folder_id is empty, because the folder does not
+   * exist yet.
+   *
+   * @generated from field: string clone_operation_id = 4;
+   */
+  cloneOperationId: string;
 };
 
 /**
@@ -741,6 +751,20 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: uint64 last_event_number = 7;
    */
   lastEventNumber: bigint;
+
+  /**
+   * The maximum supported agent launch-policy version. Zero means unsupported.
+   *
+   * @generated from field: uint32 start_agent_model_policy_version = 8;
+   */
+  startAgentModelPolicyVersion: number;
+
+  /**
+   * The separately negotiated text-generation policy version. Zero means unsupported.
+   *
+   * @generated from field: uint32 generate_text_model_policy_version = 9;
+   */
+  generateTextModelPolicyVersion: number;
 };
 
 /**
@@ -846,6 +870,16 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
    * @generated from field: uint32 link_revision = 5;
    */
   linkRevision: number;
+
+  /**
+   * True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
+   * 2026-12-08. An absent or false value requires the client to send the older
+   * FOLDER_REFUSAL_NOT_A_FOLDER instead. This applies at handoff on every stream, including
+   * replay, without rewriting the retained report. Older clients ignore this capability.
+   *
+   * @generated from field: bool missing_folder_refusal = 6;
+   */
+  missingFolderRefusal: boolean;
 };
 
 /**
@@ -1200,6 +1234,11 @@ export declare const LinkService: GenService<{
   /**
    * GetPushToken returns the credentials and push method for a repository under the rules of
    * GetSignIn. A GitHub token is valid for at most one hour. The reply is never stored or logged.
+   * The token comes from a connected GitHub App, a personal access token, or, from 2026-12-07, the
+   * person's sign-in through the device flow of the shared LGTM Studio GitHub App, whose user token
+   * the server holds. The client asks for each Git operation that reaches GitHub, including the
+   * clone of a new repository, and gives the token to Git through a credential helper that reads
+   * standard input, for that one Git command only. No command carries a token.
    *
    * @generated from rpc lgtm.link.v1.LinkService.GetPushToken
    */

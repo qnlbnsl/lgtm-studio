@@ -20,6 +20,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -907,7 +908,13 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		}
 	}
 	// The agent's commits carry the account that pushes for the project (stage 2, part 9).
-	env = withGitIdentity(env, request.GetGitIdentity())
+	// When the identity asks for signing, the commits are signed with the machine's key
+	// (2026-12-07). Without the key, the commits stay unsigned.
+	signingKey := ""
+	if request.GetGitIdentity().GetSign() {
+		signingKey = signing.ReadyKey(r.opts.StateDir)
+	}
+	env = withGitIdentity(env, request.GetGitIdentity(), signingKey)
 	if request.GetHarness() == antigravityHarness {
 		if launch.SignIn == nil || launch.SignIn.Home == "" {
 			return nil, sessionChoices{}, acpSetupFailed

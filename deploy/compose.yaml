@@ -219,7 +219,10 @@ services:
         target: /etc/lgtm/workflows
         bind:
           create_host_path: false
-    networks: [app, data, vault]
+    # The network outbound is the server's only route out of the stack. The server reaches GitHub
+    # through it, for the sign-in, the App and the pushes. PostgreSQL, OpenBao and the editor keep
+    # no route out.
+    networks: [app, data, vault, outbound]
     # The start period covers a first start that migrates the database.
     healthcheck:
       test: ["CMD", "/usr/local/bin/lgtm-server", "health"]
@@ -347,6 +350,8 @@ networks:
   display:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
+  # The server's route out of the stack, to GitHub. Only the server joins it, and it publishes no port.
+  outbound: {}
 
 volumes:
   pgdata:

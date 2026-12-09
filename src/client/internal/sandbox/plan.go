@@ -22,6 +22,9 @@ type Spec struct {
 	Home string
 	// StartID names the start. Its temporary folder is TempFolder(StateFolder, StartID).
 	StartID string
+	// AgentID selects a persistent home for an agent. Other work leaves it empty and gets a home
+	// inside the start's temporary folder, removed by the existing start cleanup.
+	AgentID string
 	// AgentFolder is the checkout that the start opens. It is the only writable checkout.
 	AgentFolder string
 	// AgentFolderFile is the open descriptor of AgentFolder that the start checked. When it is nil,
@@ -49,6 +52,9 @@ type Spec struct {
 	CodexSessionFolder string
 	// CloudCredentialsFile is the one credential file the agent may read.
 	CloudCredentialsFile string
+	// SigningKey is the machine's SSH signing key in the state folder, shown read-only when the
+	// start signs its commits (2026-12-07), or empty.
+	SigningKey string
 	// SSHAuthSocket is the socket of SSH_AUTH_SOCK, only when the owner lists it in agent_environment.
 	SSHAuthSocket string
 	// ReadOnlyFolders are the read-only folders of the agent's project (rules 51a to 51d). A path
@@ -95,7 +101,11 @@ type Plan struct {
 	Dir string
 	// TempFolder is the host folder that the sandbox shows as /tmp.
 	TempFolder string
-	// Env names the sandbox's temporary folder and prevents the checkout from enabling signing.
+	// HomeFolder is this agent's general home on the host, distinct from its harness folder.
+	HomeFolder string
+	// Env names the sandbox's temporary folder and prevents the checkout from enabling signing. The
+	// runner puts its own settings before these, and the settings of a start that signs with the
+	// machine's key after them.
 	Env []string
 	// Skipped names each read-only folder that does not exist on the machine (rule 51c).
 	Skipped []string
@@ -163,13 +173,22 @@ func NewPlan(spec Spec) (*Plan, error) {
 			plan.Close()
 		}
 	}()
-	for _, folder := range []string{Folder(spec.StateFolder), HomeFolder(spec.StateFolder)} {
-		if err := prepareFolder(folder); err != nil {
-			return nil, err
-		}
+	if err := prepareFolder(Folder(spec.StateFolder)); err != nil {
+		return nil, err
 	}
 	if err := prepareTempFolder(spec.StateFolder, plan.TempFolder); err != nil {
 		return nil, err
+	}
+	if spec.AgentID != "" {
+		plan.HomeFolder = HomeFolder(spec.StateFolder, spec.AgentID)
+		if err := preparePrivateFolder(spec.StateFolder, homesName, plan.HomeFolder); err != nil {
+			return nil, err
+		}
+	} else {
+		plan.HomeFolder = filepath.Join(plan.TempFolder, "home")
+		if err := prepareFolder(plan.HomeFolder); err != nil {
+			return nil, err
+		}
 	}
 	for _, path := range systemPaths {
 		plan.addHostPath(path)
@@ -179,7 +198,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 		Row{Kind: RowDev, Target: "/dev", Writable: true},
 		Row{Kind: RowBind, Target: "/tmp", Source: plan.TempFolder, Writable: true},
 		Row{Kind: RowSymlink, Target: "/var/tmp", Source: "/tmp"},
-		Row{Kind: RowBind, Target: spec.Home, Source: HomeFolder(spec.StateFolder), Writable: true},
+		Row{Kind: RowBind, Target: spec.Home, Source: plan.HomeFolder, Writable: true},
 	)
 	// The main checkout of a worktree shows as an empty read-only folder that holds only the Git
 	// folder, so that a write into the main checkout fails instead of landing in the agent home.
@@ -215,7 +234,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}{
 		{spec.ClientProgram, false}, {spec.ToolSocket, true}, {spec.RelaySocket, true}, {spec.HookSocket, true}, {spec.HarnessFolder, true},
 		{spec.CodexSessionFolder, true}, {spec.SSHAuthSocket, true},
-		{spec.CloudCredentialsFile, false},
+		{spec.CloudCredentialsFile, false}, {spec.SigningKey, false},
 	} {
 		if row.path == "" {
 			continue

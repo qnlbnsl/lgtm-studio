@@ -132,6 +132,26 @@ async function enter(page: Page, rig: Rig) {
   rig.signIns.attempts.at(-1)!.send({ change: { case: 'all', value: { signIns: [work] } } });
 }
 const save = (rig: Rig, value: SignInInit) => rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value } });
+
+for (const advanced of [false, true]) {
+  codexTest(`Codex still imports ${advanced ? 'an advanced' : 'the existing'} login folder`, async ({ page, rig }) => {
+    await enter(page, rig);
+    await codexCard(page).getByRole('button', { name: 'Add account', ...exact }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add account · Codex', ...exact });
+    await dialog.getByRole('textbox', { name: 'Name', ...exact }).fill('Imported account');
+    await dialog.getByRole('combobox', { name: 'Machine', ...exact }).selectOption(laptop.id);
+    if (advanced) {
+      await dialog.getByText('Advanced login folder', exact).click();
+      await dialog.getByRole('textbox', { name: 'Absolute login folder', ...exact }).fill('/fixture/codex-login');
+    } else {
+      await dialog.getByRole('radio', { name: 'Use my existing sign-in', ...exact }).check();
+    }
+    await dialog.getByRole('button', { name: 'Add account', ...exact }).click();
+    const start = await recorded(rig.calls.start, 0, 'Codex folder import');
+    expect(start.body).toMatchObject({ clientId: laptop.id, method: SignInMethod.EXISTING_FOLDER });
+    expect(start.body.loginFolder).toBe(advanced ? '/fixture/codex-login' : undefined);
+  });
+}
 async function recorded<T>(list: readonly T[], index: number, label: string): Promise<T> {
   await expect.poll(() => list.length, { message: label }).toBeGreaterThan(index);
   return list[index]!;

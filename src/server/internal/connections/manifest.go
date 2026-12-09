@@ -81,8 +81,31 @@ ORDER BY connected_at, login_key LIMIT 1), 'personal')`).Scan(&account)
 		RedirectURL: address + createdPath, SetupURL: address + installedPath,
 		CallbackURLs:  []string{address + authorizedPath},
 		SetupOnUpdate: true, RequestOAuthOnInstall: true,
-		Permissions: map[string]string{"contents": "write", "pull_requests": "write", "workflows": "write", "metadata": "read"},
-		Events:      []string{},
+		// The account permissions "Email addresses" (read) and "SSH signing keys" (read and write)
+		// let the sign-in read the author's verified address and register the machines' signing
+		// keys. GitHub names them emails and git_signing_ssh_public_keys, as GET /apps/{slug}
+		// reports them, although the OpenAPI description lists email_addresses.
+		//
+		// Agents also watch a pull request's checks and re-run its workflows, and they work from
+		// issues: "Checks" and "Commit statuses" (read) show the checks, "Actions" (read and write)
+		// reads logs and re-runs jobs, and "Issues" (read and write) reads, links and closes issues.
+		//
+		// The owner decided on 2026-12-08 that agents also manage a repository's settings for its
+		// workflows: "Secrets", "Variables" and "Environments" (read and write). GitHub never returns
+		// a secret's value, so an agent sees only names. "Repository creation" (write) lets the
+		// general chat create repositories and fork them. "Administration", "Deployments" and the
+		// three kinds of security alert (read) explain refused pushes, deploys and alerts. GitHub
+		// names the Variables and Repository creation permissions actions_variables and
+		// repository_creation, as GET /apps/{slug} reports them; the OpenAPI description lists neither.
+		Permissions: map[string]string{
+			"contents": "write", "pull_requests": "write", "workflows": "write", "metadata": "read",
+			"emails": "read", "git_signing_ssh_public_keys": "write",
+			"checks": "read", "statuses": "read", "actions": "write", "issues": "write",
+			"secrets": "write", "actions_variables": "write", "environments": "write",
+			"repository_creation": "write", "administration": "read", "deployments": "read",
+			"vulnerability_alerts": "read", "security_events": "read", "secret_scanning_alerts": "read",
+		},
+		Events: []string{},
 	})
 	if err != nil {
 		return nil, publicError(err)

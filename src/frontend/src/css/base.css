@@ -335,6 +335,11 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--color-
 .tree-row .state { margin-left: auto; font-size: var(--text-xs); white-space: nowrap; flex: none; color: var(--color-faint); padding-left: 6px; }
 .tree-row .state.warn { color: var(--color-warn); font-weight: var(--weight-medium); }
 .tree-row .state.error { color: var(--color-error); font-weight: var(--weight-medium); }
+/* The row after a long list of repositories shows all of them or fewer again. */
+button.tree-row.more { width: 100%; color: var(--color-muted); }
+button.tree-row.more .icon { margin-right: 3px; }
+button.tree-row.more .label { font-size: var(--text-sm); }
+button.tree-row.more:hover { color: var(--color-text); }
 .tree-row .hover-act { display: none; }
 .tree-row:hover .hover-act, .tree-row:focus-within .hover-act { display: inline-grid; }
 .tree-row:hover .hover-hide { display: none; }
@@ -710,3 +715,20 @@ button.resizer.edge { cursor: pointer; }
 .wf-nav .wf-back { height: 24px; margin-right: var(--space-2); }
 /* On a page with a title, Back has a line of its own above the title. */
 .page-back { margin-bottom: var(--space-2); }
+
+/* The shared folder picker uses the dialog's focus trap and the current palette. */
+.folder-picker { width: min(640px, calc(100vw - var(--space-6))); }
+.folder-picker-path { display: flex; gap: var(--space-2); }
+.folder-picker-path .input { min-width: 0; flex: 1; }
+.folder-picker-crumbs { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.folder-picker-list { list-style: none; padding: 0; margin: 0; max-height: 42dvh; overflow: auto; border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.folder-picker-list .btn { width: 100%; justify-content: start; text-align: start; min-height: var(--control); height: auto; }
+.folder-picker-list .mono { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folder-picker-list small { color: var(--color-muted); }
+.folder-picker-list > li + li { border-top: 1px solid var(--color-line); }
+@media (max-width: 600px) {
+  .dialog.folder-picker { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; }
+  .folder-picker .dialog-body { flex: 1; min-height: 0; }
+  .folder-picker .input { font-size: var(--text-input); }
+  .folder-picker-list { max-height: none; }
+}

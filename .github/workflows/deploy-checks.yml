@@ -1,0 +1,30 @@
+# This workflow starts only by hand through workflow_dispatch.
+name: Deployment script checks
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Check installer and Actions runner provisioning
+        run: |
+          # The fixture creates its own terminal for cases that need one.
+          setsid --wait bash deploy/test/installer.sh </dev/null
+          bash deploy/test/install-act.sh
+      - name: Check the Compose model and workflow folder
+        run: |
+          bash deploy/test/stack-web.sh --model
+          bash deploy/test/workflows-folder.sh
+      - name: Check startup, port allocation and recovery policy
+        run: |
+          bash deploy/test/stack-up-overrides.sh
+          bash deploy/test/website-start-test.sh
+          bash deploy/test/test-ports-test.sh
+          bash deploy/test/restore-policy.sh

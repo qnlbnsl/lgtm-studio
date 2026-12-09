@@ -237,14 +237,20 @@ func (s *Service) GetSignIn(ctx context.Context, req *connect.Request[linkv1.Get
 }
 
 // GetPushToken hands push credentials to the machine of the current stream. The provider
-// checks which folders the machine may request. The reply is kept out of logs and storage.
+// checks which folders the machine may request. The reply is kept out of logs and storage. A clone
+// names its operation and no folder, because the folder does not exist yet.
 func (s *Service) GetPushToken(ctx context.Context, req *connect.Request[linkv1.GetPushTokenRequest]) (*connect.Response[linkv1.GetPushTokenResponse], error) {
 	msg := req.Msg
+	clone := msg.GetCloneOperationId() != ""
+	valid := runUUID.MatchString(msg.GetFolderId()) &&
+		(msg.GetMergeCommandId() == "" || runUUID.MatchString(msg.GetMergeCommandId())) &&
+		(msg.GetGitRemoteOperationId() == "" || msg.GetMergeCommandId() == "" && runUUID.MatchString(msg.GetGitRemoteOperationId()))
+	if clone {
+		valid = msg.GetFolderId() == "" && msg.GetMergeCommandId() == "" && msg.GetGitRemoteOperationId() == "" &&
+			runUUID.MatchString(msg.GetCloneOperationId())
+	}
 	response, err := serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader),
-		runUUID.MatchString(msg.GetFolderId()) &&
-			(msg.GetMergeCommandId() == "" || runUUID.MatchString(msg.GetMergeCommandId())) &&
-			(msg.GetGitRemoteOperationId() == "" || msg.GetMergeCommandId() == "" && runUUID.MatchString(msg.GetGitRemoteOperationId())) &&
-			proto.Size(msg) <= unaryLinkLimit,
+		valid && proto.Size(msg) <= unaryLinkLimit,
 		func(ctx context.Context, tx *store.Tx, _ *State, machineID, _ string) (*linkv1.GetPushTokenResponse, error) {
 			if s.getPushToken == nil {
 				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers requests for push credentials."))

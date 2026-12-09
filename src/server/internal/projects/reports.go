@@ -131,6 +131,8 @@ WHERE machine_id = $1 AND command_id = $2 AND state = 'open'
 
 func folderReportFailure(refusal linkv1.FolderRefusal) string {
 	switch refusal {
+	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND:
+		return "not_found"
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER:
 		return "not_a_folder"
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY:

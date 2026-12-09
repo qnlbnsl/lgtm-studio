@@ -9,6 +9,7 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { ModelCapability, ModelContinuationBinding, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "./model_defaults_pb.js";
 import type { AgentRole } from "./agents_pb.js";
 
 /**
@@ -824,6 +825,55 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
    * @generated from field: string repository_letters = 37;
    */
   repositoryLetters: string;
+
+  /**
+   * The riskiest changed surface.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 38;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The one-sentence classification reason, at most 1024 bytes.
+   *
+   * @generated from field: string complexity_reason = 39;
+   */
+  complexityReason: string;
+
+  /**
+   * The requirements derived from role and boundaries, at most six.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 40;
+   */
+  requiredCapabilities: ModelCapability[];
+
+  /**
+   * The classification revision invalidates earlier assignments when changed.
+   *
+   * @generated from field: uint64 classification_revision = 41;
+   */
+  classificationRevision: bigint;
+
+  /**
+   * The intended paired build or test assignment.
+   *
+   * @generated from field: string paired_assignment_id = 42;
+   */
+  pairedAssignmentId: string;
+
+  /**
+   * The exact reviewed subject.
+   *
+   * @generated from field: string reviewed_subject_id = 43;
+   */
+  reviewedSubjectId: string;
+
+  /**
+   * The current governed assignment resolution.
+   *
+   * @generated from field: lgtm.v1.ModelResolution model_resolution = 44;
+   */
+  modelResolution?: ModelResolution | undefined;
 };
 
 /**
@@ -1304,6 +1354,20 @@ export declare type Post = Message<"lgtm.v1.Post"> & {
    * @generated from field: bool purged = 17;
    */
   purged: boolean;
+
+  /**
+   * Each recipient has its own authority and refusal, at most 16. A subject task grants no wake authority.
+   *
+   * @generated from field: repeated lgtm.v1.ModelWakeOutcome wake_outcomes = 18;
+   */
+  wakeOutcomes: ModelWakeOutcome[];
+
+  /**
+   * The original author binding retained for automatic reply wakes.
+   *
+   * @generated from field: lgtm.v1.ModelContinuationBinding author_continuation = 19;
+   */
+  authorContinuation?: ModelContinuationBinding | undefined;
 };
 
 /**
@@ -1813,6 +1877,48 @@ export declare type TaskSpec = Message<"lgtm.v1.TaskSpec"> & {
    * @generated from field: optional string tests_task_id = 10;
    */
   testsTaskId?: string | undefined;
+
+  /**
+   * The riskiest changed surface.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 11;
+   */
+  workArea: ModelWorkArea;
+
+  /**
+   * The one-sentence classification reason, at most 1024 bytes.
+   *
+   * @generated from field: string complexity_reason = 12;
+   */
+  complexityReason: string;
+
+  /**
+   * The requirements derived from role and boundaries, at most six.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability required_capabilities = 13;
+   */
+  requiredCapabilities: ModelCapability[];
+
+  /**
+   * The classification revision invalidates earlier assignments when changed.
+   *
+   * @generated from field: uint64 classification_revision = 14;
+   */
+  classificationRevision: bigint;
+
+  /**
+   * The intended paired build or test assignment.
+   *
+   * @generated from field: string paired_assignment_id = 15;
+   */
+  pairedAssignmentId: string;
+
+  /**
+   * The exact reviewed subject.
+   *
+   * @generated from field: string reviewed_subject_id = 16;
+   */
+  reviewedSubjectId: string;
 };
 
 /**

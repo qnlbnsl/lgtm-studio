@@ -50,13 +50,23 @@ type CloneOptions struct {
 	Limit time.Duration
 	// Git is the Git program. Empty means the one on the client's search path.
 	Git string
+	// Credentials asks the server for the credentials of a clone of a link on GitHub, with
+	// GetPushToken and the operation as clone_operation_id. Nil, a failed call or a reply with
+	// machine_credentials clone with the machine's own keys, as before 2026-12-07.
+	Credentials func(context.Context) (*linkv1.GetPushTokenResponse, error)
 }
 
 // CloneNoteFolder returns the folder of the notes of clones in the client's state folder.
 func CloneNoteFolder(stateDir string) string { return filepath.Join(stateDir, cloneNotesFolder) }
 
 // CloneRepository clones the command's link into the folder named after the repository in the
-// configured repository folder, as MakeRepository uses that folder.
+// configured repository folder, as MakeRepository uses that folder, or in the command's parent
+// folder when it names one. A parent folder must exist, be a folder the client's user can write
+// to, and not hold the name already; the owner decided on 2026-12-07 that a clone may go there.
+//
+// For a link on GitHub the clone first asks opts.Credentials. A token that it returns reaches Git
+// through gitenv.LendToken, for the one clone command, and the origin of the clone is the
+// command's link, which holds no token.
 //
 // Git clones into a temporary folder beside the target, with the client's own Git settings and
 // keys, and the folder is renamed into place when the clone is whole. The temporary folder is noted
@@ -70,12 +80,13 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 	*linkv1.FolderFacts, linkv1.CloneRefusal, error,
 ) {
 	const (
-		none       = linkv1.CloneRefusal_CLONE_REFUSAL_UNSPECIFIED
-		nameExists = linkv1.CloneRefusal_CLONE_REFUSAL_NAME_EXISTS
-		pathRefuse = linkv1.CloneRefusal_CLONE_REFUSAL_PATH_NOT_USABLE
-		readRefuse = linkv1.CloneRefusal_CLONE_REFUSAL_NOT_READABLE
-		failed     = linkv1.CloneRefusal_CLONE_REFUSAL_CLONE_FAILED
-		timedOut   = linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT
+		none        = linkv1.CloneRefusal_CLONE_REFUSAL_UNSPECIFIED
+		nameExists  = linkv1.CloneRefusal_CLONE_REFUSAL_NAME_EXISTS
+		pathRefuse  = linkv1.CloneRefusal_CLONE_REFUSAL_PATH_NOT_USABLE
+		readRefuse  = linkv1.CloneRefusal_CLONE_REFUSAL_NOT_READABLE
+		failed      = linkv1.CloneRefusal_CLONE_REFUSAL_CLONE_FAILED
+		timedOut    = linkv1.CloneRefusal_CLONE_REFUSAL_TIMED_OUT
+		notWritable = linkv1.CloneRefusal_CLONE_REFUSAL_PARENT_NOT_WRITABLE
 	)
 	name := command.GetName()
 	if !validRepositoryName(name) || opts.SafeKey == nil || !opts.SafeKey(name) {
@@ -85,13 +96,25 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 	if !validCloneLink(link) || opts.StateDir == "" {
 		return nil, failed, nil
 	}
-	configured, expected := repositoryRootFor(configured, command.GetExpectedRoot(), command.GetUseWorkspace())
-	root, canonical, err := OpenRepositoryRoot(ctx, configured)
-	if err != nil {
-		if errors.Is(err, errFolderUnreadable) {
-			return nil, readRefuse, nil
+	var root *os.File
+	var canonical, expected string
+	if command.ParentFolder != nil {
+		var refusal linkv1.CloneRefusal
+		configured, root, canonical, refusal = openCloneParent(ctx, command.GetParentFolder(), opts.Home)
+		if refusal != none {
+			return nil, refusal, nil
 		}
-		return nil, pathRefuse, nil
+		expected = canonical
+	} else {
+		configured, expected = repositoryRootFor(configured, command.GetExpectedRoot(), command.GetUseWorkspace())
+		var err error
+		root, canonical, err = OpenRepositoryRoot(ctx, configured)
+		if err != nil {
+			if errors.Is(err, errFolderUnreadable) {
+				return nil, readRefuse, nil
+			}
+			return nil, pathRefuse, nil
+		}
 	}
 	defer root.Close()
 	path := filepath.Join(canonical, name)
@@ -129,6 +152,9 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 	}
 	if err := unix.Mkdirat(rootFD, stageName, 0o700); err != nil {
 		_ = os.Remove(note)
+		if command.ParentFolder != nil && (errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EROFS)) {
+			return nil, notWritable, nil
+		}
 		return nil, readRefuse, nil
 	}
 
@@ -137,8 +163,17 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 		limit = CloneLimit
 	}
 	cloneCtx, cancel := context.WithTimeout(ctx, limit)
-	_, code, err := runRepositoryGit(cloneCtx, git, canonical, true, nil,
-		"-c", "protocol.ext.allow=never", "clone", "--quiet", "--", link, stage)
+	source, lend, ok := cloneSource(cloneCtx, link, opts.Credentials)
+	var code int
+	var err error
+	if ok {
+		_, code, err = runRepositoryGitWith(cloneCtx, git, canonical, true, nil, lend,
+			"-c", "protocol.ext.allow=never", "clone", "--quiet", "--", source, stage)
+		if err == nil && code == 0 && source != link {
+			// The clone came from the HTTPS address of the link. Its origin is the link itself.
+			_, code, err = runRepositoryGit(cloneCtx, git, stage, false, nil, "remote", "set-url", "origin", "--", link)
+		}
+	}
 	expired := cloneCtx.Err() != nil
 	cancel()
 	switch {
@@ -148,7 +183,7 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 	case expired:
 		retire()
 		return nil, timedOut, nil
-	case err != nil || code != 0:
+	case !ok || err != nil || code != 0:
 		retire()
 		return nil, failed, nil
 	}
@@ -397,12 +432,25 @@ var errRepositoryGitOutput = errors.New("Git wrote more output than the client r
 // The error is the context's error when the context ended, and another error when Git could not run
 // or wrote too much. A nonzero exit status is returned with a nil error.
 func runRepositoryGit(ctx context.Context, git, dir string, own bool, stdin []byte, args ...string) (string, int, error) {
+	return runRepositoryGitWith(ctx, git, dir, own, stdin, nil, args...)
+}
+
+// runRepositoryGitWith is runRepositoryGit with lend, which may give the command a credential
+// through gitenv.LendToken before it starts. Nil lends nothing.
+func runRepositoryGitWith(ctx context.Context, git, dir string, own bool, stdin []byte, lend lender, args ...string) (string, int, error) {
 	prefix := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}
 	cmd := exec.CommandContext(ctx, git, append(prefix, args...)...)
 	cmd.Dir = dir
 	cmd.Env = repositoryGitEnvironment(own)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	if lend != nil {
+		release, err := lend(cmd)
+		if err != nil {
+			return "", -1, err
+		}
+		defer release()
 	}
 	var stdout limitedGitOutput
 	cmd.Stdout = &stdout
