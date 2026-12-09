@@ -184,7 +184,7 @@ settingsTest('project agent settings choose an eligible subscription with the di
   await expect(subscription).toHaveValue('spare');
 });
 
-settingsTest('workflow and Git message settings show the saved folder, precedence, and example', async ({ page, site }) => {
+settingsTest('workflow settings retain their folder and Git messages links to Models', async ({ page, site }) => {
   await page.goto(`${site.website}/#/settings?section=workflow`);
   const workflowFolder = page.getByRole('textbox', { name: 'Your overrides', ...exact });
   await expect(workflowFolder).toHaveValue('/initial/workflows');
@@ -200,8 +200,6 @@ settingsTest('workflow and Git message settings show the saved folder, precedenc
   await page.reload();
   await expect(workflowFolder).toHaveValue('/saved/workflows');
   await page.goto(`${site.website}/#/settings?section=git`);
-  await page.getByRole('combobox', { name: 'Model', ...exact }).selectOption({ label: 'Opus' });
-  await expect.poll(() => site.settings()?.gitMessages?.modelId).toBe('opus');
-  await expect(page.getByText('feat(shell): update Sidebar and NavRail', exact)).toBeVisible();
-  await expect(page.getByText('72characters at most', exact)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Small jobs ladder', ...exact })).toHaveAttribute('href', '#/settings?section=models');
+  await expect(page.getByRole('combobox', { name: 'Model', ...exact })).toHaveCount(0);
 });

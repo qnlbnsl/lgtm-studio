@@ -48,6 +48,7 @@ var (
 
 // nativeSession is the native program of one interactive start, held by the start's keeper.
 type nativeSession struct {
+	policy   *nativeModelPolicy
 	r        *Runner
 	l        *lead
 	adapter  *nativeAdapter
@@ -472,9 +473,14 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 		s.abort()
 		return r.finishStartup(ctx, l, startupReason(err))
 	}
+	if err = s.awaitModelPolicy(setupCtx); err != nil {
+		s.abort()
+		return r.finishStartupFailure(ctx, l, err)
+	}
 	started := &linkv1.AgentStarted{
 		AgentId: l.agent, StartId: l.id, RunId: l.run, SessionId: s.id,
 		ModelId: r.optionalKey(request.GetModelId(), 128), ModeId: r.optionalKey(harnessPermissionMode(request.GetHarness(), request.GetPermissionLevel()), 128),
+		ObservedSelection: s.modelObservation(), EffortId: request.EffortId,
 		RepositoryFile: repositoryFile, SkippedReadOnlyFolders: s.process.skippedReadOnlyFolders,
 	}
 	if l.checkout.Branch != nil {
@@ -586,7 +592,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	// The program's side holds the size. Setting it on the master would make its reads blocking.
 	_ = pty.Setsize(program, &pty.Winsize{Cols: nativeColumns, Rows: nativeRows})
 	s := &nativeSession{
-		r: r, l: l, adapter: adapter, id: plan.session, terminal: request.GetTerminalId(),
+		r: r, l: l, adapter: adapter, policy: newNativeModelPolicy(request), id: plan.session, terminal: request.GetTerminalId(),
 		fence: request.GetWriterFence(), master: master,
 		ready: make(chan struct{}), exited: make(chan struct{}), drained: make(chan struct{}),
 		served: make(chan struct{}), hooksDone: make(chan struct{}),
@@ -605,7 +611,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	l.spawnAttempted, l.spawnCancel = true, cancelSpawn
 	r.mu.Unlock()
 	process, err := r.opts.StartGuard(spawnCtx, guardSpec{
-		Helper: r.opts.HelperExecutable, Launch: plan.launch, Directory: l.checkout.Dir, Env: plan.hook.environment(r.opts.Env),
+		Helper: r.opts.HelperExecutable, Launch: plan.launch, Directory: l.checkout.Dir, Env: nativePolicyEnvironment(plan.hook.environment(r.opts.Env), request),
 		JournalPath: r.journalPath(l.id), StartupLimit: r.opts.GuardStartupLimit, Terminal: program,
 	})
 	cancelSpawn()

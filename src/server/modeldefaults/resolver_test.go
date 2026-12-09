@@ -654,3 +654,22 @@ func TestSettingsProjectionUsesConfiguredRunModes(t *testing.T) {
 		t.Fatal("An explicit launch mode was changed as fallback")
 	}
 }
+
+func TestConfiguredNativeModeCannotSilentlyBecomeACP(t *testing.T) {
+	l := shipped(t)
+	req := request(l, Key{Kind: ProjectLead, Area: None, Complexity: ComplexityNone})
+	req.RunMode = ""
+	req.UseConfiguredRunModes = true
+	for i := range req.Inventory {
+		req.Inventory[i].ConfiguredRunMode = "interactive"
+		// No native placements are available on this machine.
+		req.Inventory[i].RunMode = "acp"
+	}
+	result, err := l.Resolve(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Selection != nil {
+		t.Fatal("a configured native start silently launched through ACP")
+	}
+}

@@ -94,3 +94,47 @@ It must persist pair reservations, immutable resolutions, fallback attention his
 It must negotiate client enforcement separately for agent starts and text generation.
 It must persist and revalidate continuation bindings at enqueue and dispatch.
 Those operations belong to the later stages.
+
+## The verified adapter identity bridge
+
+The correction dated 2026-12-08 keeps canonical policy identifiers separate from adapter launch options.
+The shipped registry records each alias under its harness model with an exact `adapter_version`.
+The mappings for Claude Agent Client Protocol (ACP) adapter 0.113.0 are as follows.
+
+| Adapter option | Canonical policy identifier |
+|---|---|
+| `opus` | `claude-opus-5-5` |
+| `sonnet` | `claude-sonnet-5-5` |
+| `haiku` | `claude-haiku-5-5` |
+
+The source is the [recorded exchange of the verified pinned adapter and its companion](../../client/internal/runner/testdata/interactive/claude/acp.jsonl).
+Its initialization identifies adapter 0.113.0.
+Its model options identify all three 5.5 families.
+Its usage reports retain the concrete Opus and Haiku identifiers.
+The [preflight record](../../client/internal/runner/testdata/interactive/README.md) identifies the verified archive and Claude Code companion 2.1.331.
+The upstream release documents the [alias and full-identifier interface](https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.113.0/docs/model-configuration.md).
+It also documents the [resolved-model metadata behind the picker](https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.113.0/docs/air-extensions.md).
+The Models design fixes the [canonical meanings of Opus, Sonnet, and Haiku](../../../docs/specs/2026-12-08-models-step-design.md).
+These mappings apply only to the pinned release.
+Labels, prefixes, and a runtime claim of canonical identity do not establish another mapping.
+The `default` option has no approved alias mapping.
+
+The inventory accepts an exact approved identifier at any adapter version.
+A verified alias supplies availability for its canonical registry entry.
+Both the alias and canonical identifier are checked against model-specific quota blocks.
+An alias without a mapping for its adapter version retains an unknown-identity refusal with a specific explanation.
+The launch contract supplies the approved versioned aliases to the client.
+The client selects an alias only when its live adapter version matches.
+Its observation preserves both the raw option and the adapter version.
+The server rechecks that evidence against the registry.
+Native Claude launches use the canonical identifier directly.
+This behavior applies equally to every deployment mode in [the deployment modes document](../../../docs/modes.md).
+
+Codex adapter 2.12.1 keeps the model identifier and reasoning effort separate.
+The [Codex description regression](../../client/internal/runner/codex_harness_test.go) verifies that the advertised model identifier is preserved.
+Its approved Sol and Luna identifiers already match the registry.
+No Codex alias mapping is added.
+Antigravity 1.5.23 advertises the exact `gemini-4-hydrogen` identifier in its [recorded exchange](../../client/internal/runner/testdata/harnesses/antigravity/exchange.jsonl).
+The shipped policy has no approved Antigravity model.
+That model remains unavailable under this policy until approved metadata exists.
+No identity or capability is inferred from its label.

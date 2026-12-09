@@ -140,13 +140,18 @@ SELECT payload FROM link_commands WHERE machine_id = $1 AND action = 'start_agen
 
 func (f *actionsFixture) signedInChoice(t *testing.T, lead reportLead) {
 	t.Helper()
-	choice, err := proto.Marshal(&webv1.HarnessChoice{Result: &webv1.HarnessChoice_Description{
+	id := recordsID(t)
+	f.fixtureStudioSignIn(id)
+	choice, err := proto.Marshal(&webv1.HarnessChoice{Harness: "claude", SignInId: proto.String(id), Result: &webv1.HarnessChoice_Description{
 		Description: &webv1.HarnessDescription{SignedIn: true},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE agents SET sign_in_id=$2,sign_in_revision=1 WHERE id=$1", lead.agent, id); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
 INSERT INTO harness_choices (id, machine_id, harness, present, result)
 SELECT $1, machine_id, harness, true, $3 FROM agents WHERE id = $2`, recordsID(t), lead.agent, choice)

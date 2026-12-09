@@ -30,8 +30,9 @@ import (
 
 // Runtime supplies the producing run and its durable emitter.
 type Runtime struct {
-	RunID string
-	Emit  func(context.Context, *linkv1.Event) (uint64, error)
+	MachineID string
+	RunID     string
+	Emit      func(context.Context, *linkv1.Event) (uint64, error)
 	// SpaceAvailable is the link's space broadcast for Options.SpaceAvailable.
 	SpaceAvailable func() <-chan struct{}
 	// Workspace and Instructions are the link's values for the Options of the same names.
@@ -45,6 +46,7 @@ type Runtime struct {
 
 // Options supplies the process, screening and numbering boundaries.
 type Options struct {
+	MachineID        string
 	StateDir         string
 	Env              []string
 	Limit            int
@@ -516,7 +518,7 @@ func (r *Runner) Start(ctx context.Context, id string, request *linkv1.StartAgen
 }
 
 func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func() bool) (action, error) {
-	if !validTarget(request.GetAgentId(), id) || !knownHarness(request.GetHarness()) {
+	if request.GetLaunchPolicy() != nil && (r.opts.MachineID == "" || r.opts.MachineID != request.LaunchPolicy.Placement.GetMachineId()) || !validTarget(request.GetAgentId(), id) || !knownHarness(request.GetHarness()) || validateModelPolicy(request) != nil {
 		return nil, errRunnerCommand
 	}
 	r.mu.Lock()
@@ -642,6 +644,16 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if err != nil {
 		return r.finishStartupFailure(ctx, l, err)
 	}
+	if err := session.setModelPolicy(request); err != nil {
+		return r.finishStartupFailure(ctx, l, err)
+	}
+	observed, err := observeModelPolicy(request, choices)
+	if err == nil {
+		err = session.checkModelPolicy()
+	}
+	if err != nil {
+		return r.finishStartupFailure(ctx, l, err)
+	}
 	initial := l.turn
 	var reply <-chan linkv1.TurnOutcome
 	if !resumeWithoutTurn(request) {
@@ -665,6 +677,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		AgentId: l.agent, StartId: l.id, RunId: l.run, SessionId: session.id,
 		ModelId: r.optionalKey(choices.ModelID, 128), EffortId: r.optionalKey(choices.EffortID, 128),
 		ModeId: r.optionalKey(choices.ModeID, 128), RepositoryFile: repositoryFile,
+		ObservedSelection:      observed,
 		SkippedReadOnlyFolders: session.process.skippedReadOnlyFolders,
 	}
 	if l.checkout.Branch != nil {
@@ -1392,12 +1405,12 @@ func (r *Runner) releaseEvent(l *lead, evidence releaseEvidence) *linkv1.Event {
 	if evidence.BeforeStart {
 		event.Report = &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
-			WorktreeRemoved: evidence.WorktreeRemoved, ErrorMessage: evidence.ErrorMessage, AdapterRefusal: evidence.AdapterRefusal,
+			ObservedSelection: l.modelObservation(), WorktreeRemoved: evidence.WorktreeRemoved, ErrorMessage: evidence.ErrorMessage, AdapterRefusal: evidence.AdapterRefusal,
 		}}
 	} else {
 		event.Report = &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
-			WorktreeRemoved: evidence.WorktreeRemoved,
+			ObservedSelection: l.modelObservation(), WorktreeRemoved: evidence.WorktreeRemoved,
 		}}
 	}
 	return event

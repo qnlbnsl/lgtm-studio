@@ -12,10 +12,12 @@ import (
 
 // RunAnnouncement identifies a client process and describes its event history.
 type RunAnnouncement struct {
-	ID                      string
-	FirstEventNumber        uint64
-	AcknowledgedEventNumber uint64
-	LastEventNumber         uint64
+	StartAgentPolicyVersion   uint32
+	GenerateTextPolicyVersion uint32
+	ID                        string
+	FirstEventNumber          uint64
+	AcknowledgedEventNumber   uint64
+	LastEventNumber           uint64
 }
 
 var runUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)

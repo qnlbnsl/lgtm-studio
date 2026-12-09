@@ -532,3 +532,27 @@ func requireIntegrationRemovedStream(t *testing.T, open *openClientStream) {
 		t.Fatal("The removed machine did not receive its terminal refusal without another frame.")
 	}
 }
+
+func TestCommandPolicyRefusalNeverReachesTransport(t *testing.T) {
+	f := newServerStreamFixture(t, handshakeFixtureOptions{})
+	m, key := f.register(t, "policy refusal")
+	f.approve(t, m.ID)
+	row := queueSendRestart(t, f.presenceFixture, m.ID, 0)
+	checked := make(chan struct{}, 1)
+	f.state.SetCommandPolicy(func(ctx context.Context, tx *store.Tx, machine string, cmd *linkv1.Command) (bool, error) {
+		checked <- struct{}{}
+		return false, nil
+	})
+	probe := newCommandWireProbe()
+	server := commandListener(t, f, map[string]*commandWireProbe{"policy": probe})
+	stream := openCommandStream(t, f, integrationCommandClient(t, server.URL), m, key, "policy")
+	storetest.Receive(t, "dispatch policy check", checked)
+	sendHandshake(t, stream, heartbeatFrame(nil, nil))
+	frame, err := stream.Receive()
+	if err != nil || frame.GetHeartbeatAck() == nil {
+		t.Fatalf("refused command reached transport: %v %v", frame, err)
+	}
+	if got := storetest.Scalar[string](t, f.obs, "SELECT outcome FROM link_commands WHERE id=$1", row.id); got != "failed" {
+		t.Fatalf("refusal was not durable: %s", got)
+	}
+}

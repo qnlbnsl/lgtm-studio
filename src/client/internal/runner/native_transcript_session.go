@@ -117,7 +117,7 @@ func (s *nativeSession) readTranscriptHook(line []byte, signal nativeSignal) {
 			hooks.turnChanged(true)
 		}
 		tail.seen = t.tail.seen
-		report := &linkv1.AgentStarted{AgentId: s.l.agent, StartId: s.l.id, RunId: s.l.run, SessionId: signal.session}
+		report := &linkv1.AgentStarted{AgentId: s.l.agent, StartId: s.l.id, RunId: s.l.run, SessionId: signal.session, ObservedSelection: s.modelObservation()}
 		s.emit(&linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AgentStarted{AgentStarted: report}})
 		if t.sessions == nil {
 			t.sessions = make(map[string]bool)
@@ -515,6 +515,9 @@ func (s *nativeSession) transcriptProgress(turn *nativeTurn, model, effort, mode
 	if t == nil {
 		return
 	}
+	if s.recordModelPolicy(model, effort) != nil {
+		s.endAgent(linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
+	}
 	changed := func(current *string, value string) *string {
 		if value == *current {
 			return nil
@@ -528,6 +531,13 @@ func (s *nativeSession) transcriptProgress(turn *nativeTurn, model, effort, mode
 	modelID, effortID, modeID := changed(&t.model, model), changed(&t.effort, effort), changed(&t.mode, mode)
 	if !(activity && turn != nil) && modelID == nil && effortID == nil && modeID == nil {
 		return
+	}
+	if s.policy != nil {
+		select {
+		case <-s.l.startNumber:
+		default:
+			return
+		}
 	}
 	report := s.transcriptOutput(turn, newOutputItem(), linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_UNSPECIFIED)
 	report.ObservedModelId, report.ObservedEffortId, report.ObservedModeId = modelID, effortID, modeID

@@ -432,6 +432,33 @@ export declare type ModelDefaults = Message<"lgtm.v1.ModelDefaults"> & {
 export declare const ModelDefaultsSchema: GenMessage<ModelDefaults>;
 
 /**
+ * ModelAdapterAlias binds a launch alias to one adapter release.
+ *
+ * @generated from message lgtm.v1.ModelAdapterAlias
+ */
+export declare type ModelAdapterAlias = Message<"lgtm.v1.ModelAdapterAlias"> & {
+  /**
+   * The adapter release whose mapping was verified.
+   *
+   * @generated from field: string adapter_version = 1;
+   */
+  adapterVersion: string;
+
+  /**
+   * The exact model option advertised by that release.
+   *
+   * @generated from field: string model_id = 2;
+   */
+  modelId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ModelAdapterAlias.
+ * Use `create(ModelAdapterAliasSchema)` to create a new message.
+ */
+export declare const ModelAdapterAliasSchema: GenMessage<ModelAdapterAlias>;
+
+/**
  * HarnessModelPolicy is a bounded model-policy record.
  *
  * @generated from message lgtm.v1.HarnessModelPolicy
@@ -520,6 +547,13 @@ export declare type HarnessModelPolicy = Message<"lgtm.v1.HarnessModelPolicy"> &
    * @generated from field: string policy_revision = 12;
    */
   policyRevision: string;
+
+  /**
+   * Version-specific aliases of the approved model.
+   *
+   * @generated from field: repeated lgtm.v1.ModelAdapterAlias adapter_aliases = 15;
+   */
+  adapterAliases: ModelAdapterAlias[];
 
   /**
    * Whether a whole-flow reviewer requires a separately reserved independent provider.
@@ -1207,6 +1241,60 @@ export declare type ModelGrantScope = Message<"lgtm.v1.ModelGrantScope"> & {
 export declare const ModelGrantScopeSchema: GenMessage<ModelGrantScope>;
 
 /**
+ * CreateModelProjectIntentRequest binds a future project grant to the exact requested work.
+ *
+ * @generated from message lgtm.v1.CreateModelProjectIntentRequest
+ */
+export declare type CreateModelProjectIntentRequest = Message<"lgtm.v1.CreateModelProjectIntentRequest"> & {
+  /**
+   * The repository requiring current policy write authority.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * The exact project goal, at most 32,768 bytes.
+   *
+   * @generated from field: string goal = 2;
+   */
+  goal: string;
+
+  /**
+   * The lead's work area. Unspecified means none.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 3;
+   */
+  workArea: ModelWorkArea;
+};
+
+/**
+ * Describes the message lgtm.v1.CreateModelProjectIntentRequest.
+ * Use `create(CreateModelProjectIntentRequestSchema)` to create a new message.
+ */
+export declare const CreateModelProjectIntentRequestSchema: GenMessage<CreateModelProjectIntentRequest>;
+
+/**
+ * CreateModelProjectIntentResponse supplies the server-issued identifier used in both grant scope fields.
+ *
+ * @generated from message lgtm.v1.CreateModelProjectIntentResponse
+ */
+export declare type CreateModelProjectIntentResponse = Message<"lgtm.v1.CreateModelProjectIntentResponse"> & {
+  /**
+   * The saved intent, which expires after one hour and authorizes only one launch.
+   *
+   * @generated from field: string intent_id = 1;
+   */
+  intentId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.CreateModelProjectIntentResponse.
+ * Use `create(CreateModelProjectIntentResponseSchema)` to create a new message.
+ */
+export declare const CreateModelProjectIntentResponseSchema: GenMessage<CreateModelProjectIntentResponse>;
+
+/**
  * ModelOverrideGrant is a bounded model-policy record.
  *
  * @generated from message lgtm.v1.ModelOverrideGrant
@@ -1488,6 +1576,13 @@ export declare type ModelLaunchPolicy = Message<"lgtm.v1.ModelLaunchPolicy"> & {
    * @generated from field: string attempt_id = 9;
    */
   attemptId: string;
+
+  /**
+   * The server-approved capability and identity mapping. Runtime inventory cannot widen it.
+   *
+   * @generated from field: lgtm.v1.HarnessModelPolicy approved_model = 10;
+   */
+  approvedModel?: HarnessModelPolicy | undefined;
 };
 
 /**
@@ -1529,6 +1624,13 @@ export declare type ModelObservedSelection = Message<"lgtm.v1.ModelObservedSelec
    * @generated from field: google.protobuf.Timestamp observed_at = 4;
    */
   observedAt?: Timestamp | undefined;
+
+  /**
+   * The adapter release that establishes a version-specific alias identity.
+   *
+   * @generated from field: string adapter_version = 5;
+   */
+  adapterVersion: string;
 };
 
 /**
@@ -1586,6 +1688,50 @@ export declare type AgentModelSelection = Message<"lgtm.v1.AgentModelSelection">
 export declare const AgentModelSelectionSchema: GenMessage<AgentModelSelection>;
 
 /**
+ * ModelEditorChoice carries server-approved permissions for one exact choice and work key.
+ *
+ * @generated from message lgtm.v1.ModelEditorChoice
+ */
+export declare type ModelEditorChoice = Message<"lgtm.v1.ModelEditorChoice"> & {
+  /**
+   * @generated from field: lgtm.v1.ModelSelection selection = 1;
+   */
+  selection?: ModelSelection | undefined;
+
+  /**
+   * The approved capability tags. Runtime inventory never supplies permissions.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability capabilities = 2;
+   */
+  capabilities: ModelCapability[];
+
+  /**
+   * True only when current policy and the selected inventory allow a new rung.
+   *
+   * @generated from field: bool allowed = 3;
+   */
+  allowed: boolean;
+
+  /**
+   * @generated from field: repeated lgtm.v1.ModelCapability missing_capabilities = 4;
+   */
+  missingCapabilities: ModelCapability[];
+
+  /**
+   * The public-safe explanation when the choice is unavailable, at most 512 bytes.
+   *
+   * @generated from field: string unavailable_reason = 5;
+   */
+  unavailableReason: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ModelEditorChoice.
+ * Use `create(ModelEditorChoiceSchema)` to create a new message.
+ */
+export declare const ModelEditorChoiceSchema: GenMessage<ModelEditorChoice>;
+
+/**
  * ModelLaunchPreview is a bounded model-policy record.
  *
  * @generated from message lgtm.v1.ModelLaunchPreview
@@ -1604,6 +1750,14 @@ export declare type ModelLaunchPreview = Message<"lgtm.v1.ModelLaunchPreview"> &
    * @generated from field: lgtm.v1.ModelResolution resolution = 2;
    */
   resolution?: ModelResolution | undefined;
+
+  /**
+   * Approved choices for this work, including disabled choices with their reasons.
+   * At most 512 exact model and effort combinations are returned.
+   *
+   * @generated from field: repeated lgtm.v1.ModelEditorChoice editor_choices = 3;
+   */
+  editorChoices: ModelEditorChoice[];
 };
 
 /**
@@ -1626,7 +1780,7 @@ export declare type ResolvedModelDefaults = Message<"lgtm.v1.ResolvedModelDefaul
   scope?: ModelDefaultsScope | undefined;
 
   /**
-   * The revisions to echo on write.
+   * The editing-scope revisions to echo on write. A project preview does not change them.
    *
    * @generated from field: lgtm.v1.ModelSourceRevisions sources = 2;
    */
@@ -1901,6 +2055,9 @@ export declare const SetModelDefaultsRequestSchema: GenMessage<SetModelDefaultsR
 export declare type SetModelDefaultsResponse = Message<"lgtm.v1.SetModelDefaultsResponse"> & {
   /**
    * The saved projection. An identical request-key replay returns this before mutable checks.
+   * Editor choices are omitted to keep the receipt bounded. Large projections also omit
+   * derived display fields and, if necessary, local policy. Scope and sources remain.
+   * Read the complete saved projection from WatchModelDefaults.
    *
    * @generated from field: lgtm.v1.ResolvedModelDefaults view = 1;
    */

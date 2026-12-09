@@ -1,0 +1,130 @@
+package modelpolicy
+
+import (
+	"context"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
+	"google.golang.org/protobuf/proto"
+	"testing"
+)
+
+func TestPostWakeRetainsEachRecipientAndOriginalAuthor(t *testing.T) {
+	s, db := fixture(t)
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE posts(id text PRIMARY KEY,project_id text);INSERT INTO posts VALUES('post','project'),('reply','project')"); err != nil {
+			return err
+		}
+		bind := func(agent, start, assignment string) (*v1.ModelContinuationBinding, error) {
+			r, err := s.ResolveInTx(ctx, tx, ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, RunMode: "acp"}, LaunchID: assignment, AssignmentID: assignment})
+			if err != nil {
+				return nil, err
+			}
+			if err = s.BindAssignment(ctx, tx, agent, start, r); err != nil {
+				return nil, err
+			}
+			if err = s.Observe(ctx, tx, agent, start, &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: proto.CloneOf(r.Selection), Placement: proto.CloneOf(r.Placement)}); err != nil {
+				return nil, err
+			}
+			return s.Binding(ctx, tx, agent)
+		}
+		author, err := bind("author", "author-start", "author-assignment")
+		if err != nil {
+			return err
+		}
+		other, err := bind("other", "other-start", "other-assignment")
+		if err != nil {
+			return err
+		}
+		if err = s.SavePostAuthor(ctx, tx, "post", "author", author); err != nil {
+			return err
+		}
+		if _, err = bind("author", "new-start", "new-assignment"); err != nil {
+			return err
+		}
+		saved, err := s.PostAuthor(ctx, tx, "post")
+		if err != nil {
+			return err
+		}
+		if !proto.Equal(saved, author) {
+			t.Fatal("reply rebound the original author")
+		}
+		stale, err := s.SaveWake(ctx, tx, "reply", "author", saved)
+		if err != nil {
+			return err
+		}
+		valid, err := s.SaveWake(ctx, tx, "reply", "other", other)
+		if err != nil {
+			return err
+		}
+		if stale.Refusal == 0 || valid.Refusal != 0 || valid.Validation == nil {
+			t.Fatalf("per-recipient outcomes: stale=%v valid=%v", stale, valid)
+		}
+		if _, err = bind("other", "new-other-start", "new-other-assignment"); err != nil {
+			return err
+		}
+		dispatch, err := s.ValidateWake(ctx, tx, "reply", "other")
+		if err != nil {
+			return err
+		}
+		if dispatch.Refusal == 0 {
+			t.Fatal("queued wake acquired the newer assignment")
+		}
+		outcomes, err := s.WakeOutcomes(ctx, tx, "reply")
+		if err != nil {
+			return err
+		}
+		if len(outcomes) != 2 {
+			t.Fatalf("lost durable outcomes: %v", outcomes)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestContinuationChecksActualMachineAccountRevisionAndMode(t *testing.T) {
+	s, db := fixture(t)
+	s.options.ProcessBinding = nil
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE agents(id text PRIMARY KEY,start_id text,machine_id text,harness text,model_id text,effort_id text,sign_in_id text,sign_in_revision bigint,start_mode integer); INSERT INTO agents VALUES('agent','start','machine','codex','gpt-6.1-sol','medium','local',1,1)`); err != nil {
+			return err
+		}
+		r, err := s.ResolveInTx(ctx, tx, ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, RunMode: "acp"}, LaunchID: "launch", AssignmentID: "assignment"})
+		if err != nil {
+			return err
+		}
+		if err = s.BindAssignment(ctx, tx, "agent", "start", r); err != nil {
+			return err
+		}
+		if err = s.Observe(ctx, tx, "agent", "start", &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: proto.CloneOf(r.Selection), Placement: proto.CloneOf(r.Placement)}); err != nil {
+			return err
+		}
+		b, err := s.Binding(ctx, tx, "agent")
+		if err != nil {
+			return err
+		}
+		if _, err = s.ValidateContinuation(ctx, tx, b); err != nil {
+			return err
+		}
+		for _, mutation := range []string{"machine_id='other'", "sign_in_id='other'", "sign_in_revision=2", "start_mode=2", "model_id='gpt-6-luna'", "start_id='other'"} {
+			err := tx.Savepoint(ctx, func(child *store.Tx) error {
+				if _, err := child.Exec(ctx, "UPDATE agents SET "+mutation); err != nil {
+					return err
+				}
+				if _, err := s.ValidateContinuation(ctx, child, b); err == nil {
+					t.Errorf("accepted changed process %s", mutation)
+				}
+				return ErrAssignment
+			})
+			if err != ErrAssignment {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

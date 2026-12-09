@@ -29,6 +29,9 @@ func (s *Service) ListThreadItems(ctx context.Context, req *connect.Request[webv
 	if err := s.readThread(ctx, agentID, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
 		page, err = readThreadPage(ctx, tx, agentID, req.Msg.GetBefore())
+		if err == nil {
+			err = s.fillModelNotes(ctx, tx, agentID, page.Items)
+		}
 		return err
 	}); err != nil {
 		return nil, err

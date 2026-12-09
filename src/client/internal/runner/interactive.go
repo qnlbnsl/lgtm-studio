@@ -296,7 +296,13 @@ func prepareClaudeNative(plan *nativePlan) error {
 	if !filepath.IsAbs(plan.hook.Program) || !filepath.IsAbs(plan.hook.Socket) || !validToolsSecret(plan.hook.Token) {
 		return acpSetupFailed
 	}
-	settings, err := json.Marshal(claudeNativeSettings(plan.hook, nativeStatusPath(plan.home), plan.apiKey, plan.request.GetRemoveCredits()))
+	configuration := claudeNativeSettings(plan.hook, nativeStatusPath(plan.home), plan.apiKey, plan.request.GetRemoveCredits())
+	if plan.request.LaunchPolicy != nil {
+		configuration["fastMode"] = false
+		configuration["maxEffortLevel"] = "high"
+		configuration["effortLevel"] = plan.request.GetEffortId()
+	}
+	settings, err := json.Marshal(configuration)
 	if err != nil {
 		return acpSetupFailed
 	}
@@ -314,6 +320,9 @@ func prepareClaudeNative(plan *nativePlan) error {
 	}
 	if model := plan.request.GetModelId(); model != "" {
 		args = append(args, "--model", model)
+	}
+	if plan.request.LaunchPolicy != nil {
+		args = append(args, "--effort", plan.request.GetEffortId())
 	}
 	args = append(args, "--permission-mode", plan.permitted)
 	if plan.guidance != "" {

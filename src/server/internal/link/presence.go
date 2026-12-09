@@ -33,10 +33,17 @@ type State struct {
 	getStartInstructions StartInstructionsHandler
 	callTool             CallToolHandler
 	gitRemoteReady       func(machineID, streamID string) bool
+	commandPolicy        func(context.Context, *store.Tx, string, *linkv1.Command) (bool, error)
 	// lifecycleHooks holds one block per registration in order, with the routes that block registered.
 	lifecycleHooks []PartHooks
 	// sealed freezes registration after the startup check of the owner set.
 	sealed bool
+}
+
+// SetCommandPolicy installs the last policy check under the machine lock before transport.
+// A false result settles the stored command as failed without sending executable text.
+func (s *State) SetCommandPolicy(check func(context.Context, *store.Tx, string, *linkv1.Command) (bool, error)) {
+	s.commandPolicy = check
 }
 
 // SetGitRemoteReady connects the outbox to the capability of the machine's service stream.
@@ -128,6 +135,9 @@ ON CONFLICT (machine_id) DO UPDATE SET
     agent_starts_received = false, repository_root_received = false`,
 			machineID, streamID, stream.Generation, stream.ServerTime, address, int64(freshReportAfter))
 		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE link_connections SET start_agent_policy_version=$2,generate_text_policy_version=$3 WHERE machine_id=$1`, machineID, announcement.StartAgentPolicyVersion, announcement.GenerateTextPolicyVersion); err != nil {
 			return err
 		}
 		stream.reset, err = s.reconcileHistory(ctx, tx, machineID, stream.Mark, run, announcement)

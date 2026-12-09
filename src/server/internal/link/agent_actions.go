@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"google.golang.org/protobuf/proto"
 	"math"
 	"path"
 	"regexp"
@@ -32,6 +33,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		start := action.StartAgent
 		return string(CommandStartAgent), &linkv1.Command{
 			Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
+				LaunchPolicy:       proto.CloneOf(start.LaunchPolicy),
 				AgentId:            start.AgentId,
 				Harness:            start.Harness,
 				ResolvedPath:       start.ResolvedPath,

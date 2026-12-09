@@ -5,6 +5,7 @@
 // design work with no server at all.
 //
 // The real server is a separate program. It answers the same contract, and nothing here is copied into it.
+import { sampleModels } from './models.ts';
 import { clone, create } from '@bufbuild/protobuf';
 import { timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
@@ -69,6 +70,7 @@ const FRAME_LIFE = 10 * 60_000;
 
 export function createEngine(options: EngineOptions = {}) {
   const pace = options.pace ?? 1;
+  const models = sampleModels();
   let pageSignedIn = options.signedIn ?? false;
   const clients = new Map<string, Client>(sampleClients(Date.now()).map((c) => [c.id, c]));
   // The interactive sample: a lead and a builder whose program waits at a dialog in its terminal (issue 1931).
@@ -210,6 +212,7 @@ export function createEngine(options: EngineOptions = {}) {
   const routes = (router: ConnectRouter): void => {
     // The interactive sample serves its own repository, project and work records in place of the board's.
     if (!interactive) registerBoard(router, needSession);
+    models.register(router, needSession);
     router.service(SessionService, {
       getServer(_req, ctx) {
         // The interactive sample answers the project and work services itself, so it names its own services.
@@ -523,7 +526,7 @@ export function createEngine(options: EngineOptions = {}) {
       },
     });
   };
-  return { routes, frameKind };
+  return { routes, frameKind, setModelHarnesses: models.setHarnesses };
 }
 
 // A token in the shape the Machines page shows: five groups of four letters and digits, with no look-alikes.

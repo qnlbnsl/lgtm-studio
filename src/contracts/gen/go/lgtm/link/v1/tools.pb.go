@@ -2617,6 +2617,9 @@ func (*CallToolRequest_AnswerWorker) isCallToolRequest_Tool() {}
 // CallToolResponse is the one typed result of a tool call, or its refusal.
 type CallToolResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Saved assignment bindings for this caller and any recipient of this tool result.
+	// These are references, and never grant authority for another launch.
+	ModelBindings []*v1.ModelContinuationBinding `protobuf:"bytes,1,rep,name=model_bindings,json=modelBindings,proto3" json:"model_bindings,omitempty"`
 	// The result of the requested tool, or a refusal. Exactly one is present.
 	//
 	// Types that are valid to be assigned to Result:
@@ -2698,6 +2701,13 @@ func (x *CallToolResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CallToolResponse.ProtoReflect.Descriptor instead.
 func (*CallToolResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CallToolResponse) GetModelBindings() []*v1.ModelContinuationBinding {
+	if x != nil {
+		return x.ModelBindings
+	}
+	return nil
 }
 
 func (x *CallToolResponse) GetResult() isCallToolResponse_Result {
@@ -3473,6 +3483,8 @@ type StartWorkerRequest struct {
 	ReviewedSubjectId string `protobuf:"bytes,17,opt,name=reviewed_subject_id,json=reviewedSubjectId,proto3" json:"reviewed_subject_id,omitempty"`
 	// The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
 	UserModelGrantId *string `protobuf:"bytes,18,opt,name=user_model_grant_id,json=userModelGrantId,proto3,oneof" json:"user_model_grant_id,omitempty"`
+	// An explicit boundary that permits inspection and forbids code changes.
+	ReadOnlyBoundary bool `protobuf:"varint,19,opt,name=read_only_boundary,json=readOnlyBoundary,proto3" json:"read_only_boundary,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -3635,6 +3647,13 @@ func (x *StartWorkerRequest) GetUserModelGrantId() string {
 		return *x.UserModelGrantId
 	}
 	return ""
+}
+
+func (x *StartWorkerRequest) GetReadOnlyBoundary() bool {
+	if x != nil {
+		return x.ReadOnlyBoundary
+	}
+	return false
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -5386,8 +5405,12 @@ type TaskSpec struct {
 	PairedAssignmentId string `protobuf:"bytes,15,opt,name=paired_assignment_id,json=pairedAssignmentId,proto3" json:"paired_assignment_id,omitempty"`
 	// The exact reviewed subject.
 	ReviewedSubjectId string `protobuf:"bytes,16,opt,name=reviewed_subject_id,json=reviewedSubjectId,proto3" json:"reviewed_subject_id,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// An explicit boundary that permits inspection and forbids code changes.
+	ReadOnlyBoundary bool `protobuf:"varint,17,opt,name=read_only_boundary,json=readOnlyBoundary,proto3" json:"read_only_boundary,omitempty"`
+	// A high-effort review of the completed flow across its actual authors.
+	WholeFlowReview bool `protobuf:"varint,18,opt,name=whole_flow_review,json=wholeFlowReview,proto3" json:"whole_flow_review,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *TaskSpec) Reset() {
@@ -5523,6 +5546,20 @@ func (x *TaskSpec) GetReviewedSubjectId() string {
 		return x.ReviewedSubjectId
 	}
 	return ""
+}
+
+func (x *TaskSpec) GetReadOnlyBoundary() bool {
+	if x != nil {
+		return x.ReadOnlyBoundary
+	}
+	return false
+}
+
+func (x *TaskSpec) GetWholeFlowReview() bool {
+	if x != nil {
+		return x.WholeFlowReview
+	}
+	return false
 }
 
 // AddTasksRequest adds tasks to a sprint, at most 16 tasks and 61,440 bytes together.
@@ -5717,8 +5754,12 @@ type UpdateTaskRequest struct {
 	PairedAssignmentId string `protobuf:"bytes,16,opt,name=paired_assignment_id,json=pairedAssignmentId,proto3" json:"paired_assignment_id,omitempty"`
 	// The exact reviewed subject.
 	ReviewedSubjectId string `protobuf:"bytes,17,opt,name=reviewed_subject_id,json=reviewedSubjectId,proto3" json:"reviewed_subject_id,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// An explicit boundary that permits inspection and forbids code changes.
+	ReadOnlyBoundary *bool `protobuf:"varint,18,opt,name=read_only_boundary,json=readOnlyBoundary,proto3,oneof" json:"read_only_boundary,omitempty"`
+	// A high-effort review of the completed flow across its actual authors.
+	WholeFlowReview *bool `protobuf:"varint,19,opt,name=whole_flow_review,json=wholeFlowReview,proto3,oneof" json:"whole_flow_review,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *UpdateTaskRequest) Reset() {
@@ -5861,6 +5902,20 @@ func (x *UpdateTaskRequest) GetReviewedSubjectId() string {
 		return x.ReviewedSubjectId
 	}
 	return ""
+}
+
+func (x *UpdateTaskRequest) GetReadOnlyBoundary() bool {
+	if x != nil && x.ReadOnlyBoundary != nil {
+		return *x.ReadOnlyBoundary
+	}
+	return false
+}
+
+func (x *UpdateTaskRequest) GetWholeFlowReview() bool {
+	if x != nil && x.WholeFlowReview != nil {
+		return *x.WholeFlowReview
+	}
+	return false
 }
 
 // TaskPaths is a list of paths that replaces another list.
@@ -6264,8 +6319,12 @@ type TaskSummary struct {
 	PairedAssignmentId string `protobuf:"bytes,15,opt,name=paired_assignment_id,json=pairedAssignmentId,proto3" json:"paired_assignment_id,omitempty"`
 	// The exact reviewed subject.
 	ReviewedSubjectId string `protobuf:"bytes,16,opt,name=reviewed_subject_id,json=reviewedSubjectId,proto3" json:"reviewed_subject_id,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// An explicit boundary that permits inspection and forbids code changes.
+	ReadOnlyBoundary bool `protobuf:"varint,17,opt,name=read_only_boundary,json=readOnlyBoundary,proto3" json:"read_only_boundary,omitempty"`
+	// A high-effort review of the completed flow across its actual authors.
+	WholeFlowReview bool `protobuf:"varint,18,opt,name=whole_flow_review,json=wholeFlowReview,proto3" json:"whole_flow_review,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *TaskSummary) Reset() {
@@ -6401,6 +6460,20 @@ func (x *TaskSummary) GetReviewedSubjectId() string {
 		return x.ReviewedSubjectId
 	}
 	return ""
+}
+
+func (x *TaskSummary) GetReadOnlyBoundary() bool {
+	if x != nil {
+		return x.ReadOnlyBoundary
+	}
+	return false
+}
+
+func (x *TaskSummary) GetWholeFlowReview() bool {
+	if x != nil {
+		return x.WholeFlowReview
+	}
+	return false
 }
 
 // ReadTaskRequest names one task of the caller's project.
@@ -8700,7 +8773,9 @@ type MessageProjectRequest struct {
 	// The identifier of the project.
 	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The nonblank message, at most 32,768 bytes.
-	Text          string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// The exact active assignment of the project's lead, obtained from read_project.
+	Continuation  *v1.ModelContinuationBinding `protobuf:"bytes,3,opt,name=continuation,proto3" json:"continuation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8747,6 +8822,13 @@ func (x *MessageProjectRequest) GetText() string {
 		return x.Text
 	}
 	return ""
+}
+
+func (x *MessageProjectRequest) GetContinuation() *v1.ModelContinuationBinding {
+	if x != nil {
+		return x.Continuation
+	}
+	return nil
 }
 
 // MessageProjectResult says how the message reached the lead.
@@ -11782,8 +11864,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"openpencil\x184 \x01(\v2\x1f.lgtm.link.v1.OpenPencilRequestH\x00R\n" +
 	"openpencil\x12H\n" +
 	"\ranswer_worker\x185 \x01(\v2!.lgtm.link.v1.AnswerWorkerRequestH\x00R\fanswerWorkerB\x06\n" +
-	"\x04tool\"\xae\x18\n" +
-	"\x10CallToolResponse\x12D\n" +
+	"\x04tool\"\xf8\x18\n" +
+	"\x10CallToolResponse\x12H\n" +
+	"\x0emodel_bindings\x18\x01 \x03(\v2!.lgtm.v1.ModelContinuationBindingR\rmodelBindings\x12D\n" +
 	"\fstart_worker\x18\n" +
 	" \x01(\v2\x1f.lgtm.link.v1.StartWorkerResultH\x00R\vstartWorker\x12J\n" +
 	"\x0emessage_worker\x18\v \x01(\v2!.lgtm.link.v1.MessageWorkerResultH\x00R\rmessageWorker\x12A\n" +
@@ -11842,7 +11925,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"openpencil\x12G\n" +
 	"\ranswer_worker\x185 \x01(\v2 .lgtm.link.v1.AnswerWorkerResultH\x00R\fanswerWorker\x125\n" +
 	"\arefusal\x18\x14 \x01(\v2\x19.lgtm.link.v1.ToolRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xbb\a\n" +
+	"\x06result\"\xe9\a\n" +
 	"\x12StartWorkerRequest\x12,\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x18.lgtm.link.v1.WorkerRoleR\x04role\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x1c\n" +
@@ -11864,7 +11947,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x15required_capabilities\x18\x0f \x03(\x0e2\x18.lgtm.v1.ModelCapabilityR\x14requiredCapabilities\x120\n" +
 	"\x14paired_assignment_id\x18\x10 \x01(\tR\x12pairedAssignmentId\x12.\n" +
 	"\x13reviewed_subject_id\x18\x11 \x01(\tR\x11reviewedSubjectId\x122\n" +
-	"\x13user_model_grant_id\x18\x12 \x01(\tH\x06R\x10userModelGrantId\x88\x01\x01B\v\n" +
+	"\x13user_model_grant_id\x18\x12 \x01(\tH\x06R\x10userModelGrantId\x88\x01\x01\x12,\n" +
+	"\x12read_only_boundary\x18\x13 \x01(\bR\x10readOnlyBoundaryB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
@@ -12032,7 +12116,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\v_output_url\"[\n" +
 	"\x10MoveSprintResult\x12\x19\n" +
 	"\bphase_id\x18\x01 \x01(\tR\aphaseId\x12,\n" +
-	"\x04lane\x18\x02 \x01(\x0e2\x18.lgtm.link.v1.SprintLaneR\x04lane\"\xc2\x05\n" +
+	"\x04lane\x18\x02 \x01(\x0e2\x18.lgtm.link.v1.SprintLaneR\x04lane\"\x9c\x06\n" +
 	"\bTaskSpec\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x14\n" +
 	"\x05brief\x18\x02 \x01(\tR\x05brief\x12*\n" +
@@ -12052,7 +12136,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x15required_capabilities\x18\r \x03(\x0e2\x18.lgtm.v1.ModelCapabilityR\x14requiredCapabilities\x127\n" +
 	"\x17classification_revision\x18\x0e \x01(\x04R\x16classificationRevision\x120\n" +
 	"\x14paired_assignment_id\x18\x0f \x01(\tR\x12pairedAssignmentId\x12.\n" +
-	"\x13reviewed_subject_id\x18\x10 \x01(\tR\x11reviewedSubjectIdB\x0f\n" +
+	"\x13reviewed_subject_id\x18\x10 \x01(\tR\x11reviewedSubjectId\x12,\n" +
+	"\x12read_only_boundary\x18\x11 \x01(\bR\x10readOnlyBoundary\x12*\n" +
+	"\x11whole_flow_review\x18\x12 \x01(\bR\x0fwholeFlowReviewB\x0f\n" +
 	"\r_plan_sectionB\x10\n" +
 	"\x0e_tests_task_idJ\x04\b\a\x10\bR\x06points\"\\\n" +
 	"\x0fAddTasksRequest\x12\x1b\n" +
@@ -12062,7 +12148,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x05tasks\x18\x01 \x03(\v2\x15.lgtm.link.v1.TaskRefR\x05tasks\"8\n" +
 	"\aTaskRef\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\"\xe4\x06\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"\xf5\a\n" +
 	"\x11UpdateTaskRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x19\n" +
@@ -12083,7 +12169,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x15required_capabilities\x18\x0e \x03(\x0e2\x18.lgtm.v1.ModelCapabilityR\x14requiredCapabilities\x127\n" +
 	"\x17classification_revision\x18\x0f \x01(\x04R\x16classificationRevision\x120\n" +
 	"\x14paired_assignment_id\x18\x10 \x01(\tR\x12pairedAssignmentId\x12.\n" +
-	"\x13reviewed_subject_id\x18\x11 \x01(\tR\x11reviewedSubjectIdB\b\n" +
+	"\x13reviewed_subject_id\x18\x11 \x01(\tR\x11reviewedSubjectId\x121\n" +
+	"\x12read_only_boundary\x18\x12 \x01(\bH\bR\x10readOnlyBoundary\x88\x01\x01\x12/\n" +
+	"\x11whole_flow_review\x18\x13 \x01(\bH\tR\x0fwholeFlowReview\x88\x01\x01B\b\n" +
 	"\x06_titleB\b\n" +
 	"\x06_briefB\f\n" +
 	"\n" +
@@ -12092,7 +12180,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\r_plan_sectionB\b\n" +
 	"\x06_filesB\r\n" +
 	"\v_depends_onB\x10\n" +
-	"\x0e_tests_task_idJ\x04\b\x05\x10\x06R\x06points\"!\n" +
+	"\x0e_tests_task_idB\x15\n" +
+	"\x13_read_only_boundaryB\x14\n" +
+	"\x12_whole_flow_reviewJ\x04\b\x05\x10\x06R\x06points\"!\n" +
 	"\tTaskPaths\x12\x14\n" +
 	"\x05paths\x18\x01 \x03(\tR\x05paths\"\x1b\n" +
 	"\aTaskIds\x12\x10\n" +
@@ -12113,7 +12203,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"_sprint_id\"V\n" +
 	"\x0fListTasksResult\x12/\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x19.lgtm.link.v1.TaskSummaryR\x05tasks\x12\x12\n" +
-	"\x04more\x18\x02 \x01(\bR\x04more\"\xcc\x05\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\xa6\x06\n" +
 	"\vTaskSummary\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
@@ -12133,7 +12223,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x15required_capabilities\x18\r \x03(\x0e2\x18.lgtm.v1.ModelCapabilityR\x14requiredCapabilities\x127\n" +
 	"\x17classification_revision\x18\x0e \x01(\x04R\x16classificationRevision\x120\n" +
 	"\x14paired_assignment_id\x18\x0f \x01(\tR\x12pairedAssignmentId\x12.\n" +
-	"\x13reviewed_subject_id\x18\x10 \x01(\tR\x11reviewedSubjectIdB\x12\n" +
+	"\x13reviewed_subject_id\x18\x10 \x01(\tR\x11reviewedSubjectId\x12,\n" +
+	"\x12read_only_boundary\x18\x11 \x01(\bR\x10readOnlyBoundary\x12*\n" +
+	"\x11whole_flow_review\x18\x12 \x01(\bR\x0fwholeFlowReviewB\x12\n" +
 	"\x10_holder_agent_idJ\x04\b\t\x10\n" +
 	"R\x06points\"*\n" +
 	"\x0fReadTaskRequest\x12\x17\n" +
@@ -12359,11 +12451,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\f_active_turnB\n" +
 	"\n" +
 	"\b_failureB\x0f\n" +
-	"\r_merge_commit\"J\n" +
+	"\r_merge_commit\"\x91\x01\n" +
 	"\x15MessageProjectRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"k\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12E\n" +
+	"\fcontinuation\x18\x03 \x01(\v2!.lgtm.v1.ModelContinuationBindingR\fcontinuation\"k\n" +
 	"\x14MessageProjectResult\x12?\n" +
 	"\bdelivery\x18\x01 \x01(\x0e2#.lgtm.link.v1.MessageWorkerDeliveryR\bdelivery\x12\x12\n" +
 	"\x04turn\x18\x02 \x01(\x04R\x04turn\"3\n" +
@@ -12957,11 +13050,11 @@ var file_lgtm_link_v1_tools_proto_goTypes = []any{
 	(*AskOwnerRequest)(nil),                // 141: lgtm.link.v1.AskOwnerRequest
 	(*AskOwnerResult)(nil),                 // 142: lgtm.link.v1.AskOwnerResult
 	nil,                                    // 143: lgtm.link.v1.RunActionRequest.InputsEntry
-	(PermissionLevel)(0),                   // 144: lgtm.link.v1.PermissionLevel
-	(v1.ModelWorkArea)(0),                  // 145: lgtm.v1.ModelWorkArea
-	(v1.ModelCapability)(0),                // 146: lgtm.v1.ModelCapability
-	(*v1.ModelResolution)(nil),             // 147: lgtm.v1.ModelResolution
-	(*v1.ModelContinuationBinding)(nil),    // 148: lgtm.v1.ModelContinuationBinding
+	(*v1.ModelContinuationBinding)(nil),    // 144: lgtm.v1.ModelContinuationBinding
+	(PermissionLevel)(0),                   // 145: lgtm.link.v1.PermissionLevel
+	(v1.ModelWorkArea)(0),                  // 146: lgtm.v1.ModelWorkArea
+	(v1.ModelCapability)(0),                // 147: lgtm.v1.ModelCapability
+	(*v1.ModelResolution)(nil),             // 148: lgtm.v1.ModelResolution
 	(*v1.ModelContinuationValidation)(nil), // 149: lgtm.v1.ModelContinuationValidation
 	(RequestDecision)(0),                   // 150: lgtm.link.v1.RequestDecision
 	(RequestAction)(0),                     // 151: lgtm.link.v1.RequestAction
@@ -13017,169 +13110,171 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	120, // 40: lgtm.link.v1.CallToolRequest.read_action_run:type_name -> lgtm.link.v1.ReadActionRunRequest
 	126, // 41: lgtm.link.v1.CallToolRequest.openpencil:type_name -> lgtm.link.v1.OpenPencilRequest
 	38,  // 42: lgtm.link.v1.CallToolRequest.answer_worker:type_name -> lgtm.link.v1.AnswerWorkerRequest
-	29,  // 43: lgtm.link.v1.CallToolResponse.start_worker:type_name -> lgtm.link.v1.StartWorkerResult
-	31,  // 44: lgtm.link.v1.CallToolResponse.message_worker:type_name -> lgtm.link.v1.MessageWorkerResult
-	33,  // 45: lgtm.link.v1.CallToolResponse.read_worker:type_name -> lgtm.link.v1.ReadWorkerResult
-	35,  // 46: lgtm.link.v1.CallToolResponse.stop_worker:type_name -> lgtm.link.v1.StopWorkerResult
-	37,  // 47: lgtm.link.v1.CallToolResponse.list_workers:type_name -> lgtm.link.v1.ListWorkersResult
-	44,  // 48: lgtm.link.v1.CallToolResponse.plan_sprint:type_name -> lgtm.link.v1.PlanSprintResult
-	48,  // 49: lgtm.link.v1.CallToolResponse.update_sprint:type_name -> lgtm.link.v1.UpdateSprintResult
-	51,  // 50: lgtm.link.v1.CallToolResponse.move_sprint:type_name -> lgtm.link.v1.MoveSprintResult
-	54,  // 51: lgtm.link.v1.CallToolResponse.add_tasks:type_name -> lgtm.link.v1.AddTasksResult
-	59,  // 52: lgtm.link.v1.CallToolResponse.update_task:type_name -> lgtm.link.v1.UpdateTaskResult
-	61,  // 53: lgtm.link.v1.CallToolResponse.assign_task:type_name -> lgtm.link.v1.AssignTaskResult
-	63,  // 54: lgtm.link.v1.CallToolResponse.list_tasks:type_name -> lgtm.link.v1.ListTasksResult
-	66,  // 55: lgtm.link.v1.CallToolResponse.read_task:type_name -> lgtm.link.v1.ReadTaskResult
-	68,  // 56: lgtm.link.v1.CallToolResponse.claim_task:type_name -> lgtm.link.v1.ClaimTaskResult
-	70,  // 57: lgtm.link.v1.CallToolResponse.finish_task:type_name -> lgtm.link.v1.FinishTaskResult
-	72,  // 58: lgtm.link.v1.CallToolResponse.post:type_name -> lgtm.link.v1.PostResult
-	74,  // 59: lgtm.link.v1.CallToolResponse.read_posts:type_name -> lgtm.link.v1.ReadPostsResult
-	78,  // 60: lgtm.link.v1.CallToolResponse.write_end_result:type_name -> lgtm.link.v1.WriteEndResultResult
-	80,  // 61: lgtm.link.v1.CallToolResponse.move_project:type_name -> lgtm.link.v1.MoveProjectResult
-	82,  // 62: lgtm.link.v1.CallToolResponse.start_review_round:type_name -> lgtm.link.v1.StartReviewRoundResult
-	85,  // 63: lgtm.link.v1.CallToolResponse.close_review_round:type_name -> lgtm.link.v1.CloseReviewRoundResult
-	89,  // 64: lgtm.link.v1.CallToolResponse.start_project:type_name -> lgtm.link.v1.StartProjectResult
-	91,  // 65: lgtm.link.v1.CallToolResponse.list_projects:type_name -> lgtm.link.v1.ListProjectsResult
-	94,  // 66: lgtm.link.v1.CallToolResponse.read_project:type_name -> lgtm.link.v1.ReadProjectResult
-	96,  // 67: lgtm.link.v1.CallToolResponse.message_project:type_name -> lgtm.link.v1.MessageProjectResult
-	98,  // 68: lgtm.link.v1.CallToolResponse.stop_project:type_name -> lgtm.link.v1.StopProjectResult
-	100, // 69: lgtm.link.v1.CallToolResponse.merge_project:type_name -> lgtm.link.v1.MergeProjectResult
-	102, // 70: lgtm.link.v1.CallToolResponse.archive_project:type_name -> lgtm.link.v1.ArchiveProjectResult
-	104, // 71: lgtm.link.v1.CallToolResponse.list_plan:type_name -> lgtm.link.v1.ListPlanResult
-	107, // 72: lgtm.link.v1.CallToolResponse.set_plan_goal:type_name -> lgtm.link.v1.SetPlanGoalResult
-	109, // 73: lgtm.link.v1.CallToolResponse.remove_plan_goal:type_name -> lgtm.link.v1.RemovePlanGoalResult
-	115, // 74: lgtm.link.v1.CallToolResponse.record_mocks:type_name -> lgtm.link.v1.RecordMocksResult
-	131, // 75: lgtm.link.v1.CallToolResponse.record_design:type_name -> lgtm.link.v1.RecordDesignResult
-	133, // 76: lgtm.link.v1.CallToolResponse.request_personal_file:type_name -> lgtm.link.v1.RequestPersonalFileResult
-	135, // 77: lgtm.link.v1.CallToolResponse.propose_models:type_name -> lgtm.link.v1.ProposeModelsResult
-	137, // 78: lgtm.link.v1.CallToolResponse.run_tests:type_name -> lgtm.link.v1.RunTestsResult
-	140, // 79: lgtm.link.v1.CallToolResponse.read_test_run:type_name -> lgtm.link.v1.ReadTestRunResult
-	142, // 80: lgtm.link.v1.CallToolResponse.ask_owner:type_name -> lgtm.link.v1.AskOwnerResult
-	117, // 81: lgtm.link.v1.CallToolResponse.reply_on_mockup:type_name -> lgtm.link.v1.ReplyOnMockupResult
-	119, // 82: lgtm.link.v1.CallToolResponse.run_action:type_name -> lgtm.link.v1.RunActionResult
-	121, // 83: lgtm.link.v1.CallToolResponse.read_action_run:type_name -> lgtm.link.v1.ReadActionRunResult
-	127, // 84: lgtm.link.v1.CallToolResponse.openpencil:type_name -> lgtm.link.v1.OpenPencilResult
-	39,  // 85: lgtm.link.v1.CallToolResponse.answer_worker:type_name -> lgtm.link.v1.AnswerWorkerResult
-	42,  // 86: lgtm.link.v1.CallToolResponse.refusal:type_name -> lgtm.link.v1.ToolRefusal
-	3,   // 87: lgtm.link.v1.StartWorkerRequest.role:type_name -> lgtm.link.v1.WorkerRole
-	144, // 88: lgtm.link.v1.StartWorkerRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
-	4,   // 89: lgtm.link.v1.StartWorkerRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
-	145, // 90: lgtm.link.v1.StartWorkerRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
-	146, // 91: lgtm.link.v1.StartWorkerRequest.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	147, // 92: lgtm.link.v1.StartWorkerResult.model_resolution:type_name -> lgtm.v1.ModelResolution
-	148, // 93: lgtm.link.v1.MessageWorkerRequest.continuation:type_name -> lgtm.v1.ModelContinuationBinding
-	0,   // 94: lgtm.link.v1.MessageWorkerResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
-	149, // 95: lgtm.link.v1.MessageWorkerResult.continuation_validation:type_name -> lgtm.v1.ModelContinuationValidation
-	5,   // 96: lgtm.link.v1.ReadWorkerResult.state:type_name -> lgtm.link.v1.WorkerState
-	41,  // 97: lgtm.link.v1.ReadWorkerResult.requests:type_name -> lgtm.link.v1.WorkerWait
-	40,  // 98: lgtm.link.v1.ListWorkersResult.workers:type_name -> lgtm.link.v1.WorkerSummary
-	150, // 99: lgtm.link.v1.AnswerWorkerRequest.decision:type_name -> lgtm.link.v1.RequestDecision
-	150, // 100: lgtm.link.v1.AnswerWorkerResult.decision:type_name -> lgtm.link.v1.RequestDecision
-	3,   // 101: lgtm.link.v1.WorkerSummary.role:type_name -> lgtm.link.v1.WorkerRole
-	5,   // 102: lgtm.link.v1.WorkerSummary.state:type_name -> lgtm.link.v1.WorkerState
-	41,  // 103: lgtm.link.v1.WorkerSummary.requests:type_name -> lgtm.link.v1.WorkerWait
-	1,   // 104: lgtm.link.v1.WorkerWait.kind:type_name -> lgtm.link.v1.WorkerWaitKind
-	151, // 105: lgtm.link.v1.WorkerWait.action:type_name -> lgtm.link.v1.RequestAction
-	2,   // 106: lgtm.link.v1.WorkerWait.answerer:type_name -> lgtm.link.v1.WorkerWaitAnswerer
-	152, // 107: lgtm.link.v1.WorkerWait.asked_at:type_name -> google.protobuf.Timestamp
-	6,   // 108: lgtm.link.v1.ToolRefusal.kind:type_name -> lgtm.link.v1.ToolRefusalKind
-	11,  // 109: lgtm.link.v1.PlanSprintRequest.priority:type_name -> lgtm.link.v1.SprintPriority
-	11,  // 110: lgtm.link.v1.UpdateSprintRequest.priority:type_name -> lgtm.link.v1.SprintPriority
-	46,  // 111: lgtm.link.v1.UpdateSprintRequest.depends_on:type_name -> lgtm.link.v1.SprintIds
-	47,  // 112: lgtm.link.v1.UpdateSprintRequest.statements:type_name -> lgtm.link.v1.StatementNumbers
-	49,  // 113: lgtm.link.v1.UpdateSprintResult.sprint:type_name -> lgtm.link.v1.SprintSummary
-	12,  // 114: lgtm.link.v1.SprintSummary.lane:type_name -> lgtm.link.v1.SprintLane
-	12,  // 115: lgtm.link.v1.MoveSprintResult.lane:type_name -> lgtm.link.v1.SprintLane
-	7,   // 116: lgtm.link.v1.TaskSpec.kind:type_name -> lgtm.link.v1.TaskKind
-	4,   // 117: lgtm.link.v1.TaskSpec.complexity:type_name -> lgtm.link.v1.WorkerComplexity
-	145, // 118: lgtm.link.v1.TaskSpec.work_area:type_name -> lgtm.v1.ModelWorkArea
-	146, // 119: lgtm.link.v1.TaskSpec.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	52,  // 120: lgtm.link.v1.AddTasksRequest.tasks:type_name -> lgtm.link.v1.TaskSpec
-	55,  // 121: lgtm.link.v1.AddTasksResult.tasks:type_name -> lgtm.link.v1.TaskRef
-	4,   // 122: lgtm.link.v1.UpdateTaskRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
-	57,  // 123: lgtm.link.v1.UpdateTaskRequest.files:type_name -> lgtm.link.v1.TaskPaths
-	58,  // 124: lgtm.link.v1.UpdateTaskRequest.depends_on:type_name -> lgtm.link.v1.TaskIds
-	145, // 125: lgtm.link.v1.UpdateTaskRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
-	146, // 126: lgtm.link.v1.UpdateTaskRequest.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	64,  // 127: lgtm.link.v1.UpdateTaskResult.task:type_name -> lgtm.link.v1.TaskSummary
-	0,   // 128: lgtm.link.v1.AssignTaskResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
-	147, // 129: lgtm.link.v1.AssignTaskResult.model_resolution:type_name -> lgtm.v1.ModelResolution
-	8,   // 130: lgtm.link.v1.ListTasksRequest.states:type_name -> lgtm.link.v1.TaskState
-	64,  // 131: lgtm.link.v1.ListTasksResult.tasks:type_name -> lgtm.link.v1.TaskSummary
-	7,   // 132: lgtm.link.v1.TaskSummary.kind:type_name -> lgtm.link.v1.TaskKind
-	8,   // 133: lgtm.link.v1.TaskSummary.state:type_name -> lgtm.link.v1.TaskState
-	4,   // 134: lgtm.link.v1.TaskSummary.complexity:type_name -> lgtm.link.v1.WorkerComplexity
-	145, // 135: lgtm.link.v1.TaskSummary.work_area:type_name -> lgtm.v1.ModelWorkArea
-	146, // 136: lgtm.link.v1.TaskSummary.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	64,  // 137: lgtm.link.v1.ReadTaskResult.task:type_name -> lgtm.link.v1.TaskSummary
-	55,  // 138: lgtm.link.v1.ReadTaskResult.depends_on:type_name -> lgtm.link.v1.TaskRef
-	9,   // 139: lgtm.link.v1.ReadTaskResult.outcome:type_name -> lgtm.link.v1.TaskOutcome
-	66,  // 140: lgtm.link.v1.ClaimTaskResult.task:type_name -> lgtm.link.v1.ReadTaskResult
-	147, // 141: lgtm.link.v1.ClaimTaskResult.model_resolution:type_name -> lgtm.v1.ModelResolution
-	9,   // 142: lgtm.link.v1.FinishTaskRequest.outcome:type_name -> lgtm.link.v1.TaskOutcome
-	13,  // 143: lgtm.link.v1.FinishTaskRequest.verdict:type_name -> lgtm.link.v1.ReviewVerdict
-	14,  // 144: lgtm.link.v1.FinishTaskRequest.flags:type_name -> lgtm.link.v1.LedgerFlag
-	86,  // 145: lgtm.link.v1.FinishTaskRequest.findings:type_name -> lgtm.link.v1.Finding
-	8,   // 146: lgtm.link.v1.FinishTaskResult.state:type_name -> lgtm.link.v1.TaskState
-	10,  // 147: lgtm.link.v1.PostRequest.kind:type_name -> lgtm.link.v1.PostKind
-	148, // 148: lgtm.link.v1.PostRequest.continuations:type_name -> lgtm.v1.ModelContinuationBinding
-	148, // 149: lgtm.link.v1.PostRequest.author_continuation:type_name -> lgtm.v1.ModelContinuationBinding
-	153, // 150: lgtm.link.v1.PostResult.wake_outcomes:type_name -> lgtm.v1.ModelWakeOutcome
-	75,  // 151: lgtm.link.v1.ReadPostsResult.posts:type_name -> lgtm.link.v1.PostView
-	10,  // 152: lgtm.link.v1.PostView.kind:type_name -> lgtm.link.v1.PostKind
-	152, // 153: lgtm.link.v1.PostView.sent_at:type_name -> google.protobuf.Timestamp
-	148, // 154: lgtm.link.v1.PostView.author_continuation:type_name -> lgtm.v1.ModelContinuationBinding
-	153, // 155: lgtm.link.v1.PostView.wake_outcomes:type_name -> lgtm.v1.ModelWakeOutcome
-	77,  // 156: lgtm.link.v1.WriteEndResultRequest.statements:type_name -> lgtm.link.v1.StatementSpec
-	15,  // 157: lgtm.link.v1.StartReviewRoundRequest.kind:type_name -> lgtm.link.v1.ReviewSeriesKind
-	16,  // 158: lgtm.link.v1.StartReviewRoundResult.mode:type_name -> lgtm.link.v1.ReviewRoundMode
-	84,  // 159: lgtm.link.v1.CloseReviewRoundRequest.repeats:type_name -> lgtm.link.v1.FindingGroup
-	17,  // 160: lgtm.link.v1.CloseReviewRoundResult.state:type_name -> lgtm.link.v1.ReviewSeriesState
-	87,  // 161: lgtm.link.v1.CloseReviewRoundResult.scores:type_name -> lgtm.link.v1.StatementScore
-	18,  // 162: lgtm.link.v1.Finding.severity:type_name -> lgtm.link.v1.FindingSeverity
-	144, // 163: lgtm.link.v1.StartProjectRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
-	4,   // 164: lgtm.link.v1.StartProjectRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
-	145, // 165: lgtm.link.v1.StartProjectRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
-	147, // 166: lgtm.link.v1.StartProjectResult.model_resolution:type_name -> lgtm.v1.ModelResolution
-	92,  // 167: lgtm.link.v1.ListProjectsResult.projects:type_name -> lgtm.link.v1.ProjectSummary
-	5,   // 168: lgtm.link.v1.ProjectSummary.lead_state:type_name -> lgtm.link.v1.WorkerState
-	20,  // 169: lgtm.link.v1.ProjectSummary.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
-	5,   // 170: lgtm.link.v1.ReadProjectResult.lead_state:type_name -> lgtm.link.v1.WorkerState
-	20,  // 171: lgtm.link.v1.ReadProjectResult.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
-	40,  // 172: lgtm.link.v1.ReadProjectResult.workers:type_name -> lgtm.link.v1.WorkerSummary
-	0,   // 173: lgtm.link.v1.MessageProjectResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
-	19,  // 174: lgtm.link.v1.MergeProjectResult.outcome:type_name -> lgtm.link.v1.MergeProjectOutcome
-	105, // 175: lgtm.link.v1.ListPlanResult.lines:type_name -> lgtm.link.v1.PlanLine
-	21,  // 176: lgtm.link.v1.PlanLine.state:type_name -> lgtm.link.v1.PlanGoalState
-	21,  // 177: lgtm.link.v1.SetPlanGoalRequest.state:type_name -> lgtm.link.v1.PlanGoalState
-	111, // 178: lgtm.link.v1.RecordMocksRequest.screens:type_name -> lgtm.link.v1.MockScreenRecord
-	113, // 179: lgtm.link.v1.RecordMocksRequest.components:type_name -> lgtm.link.v1.MockComponentRecord
-	114, // 180: lgtm.link.v1.RecordMocksRequest.fields:type_name -> lgtm.link.v1.MockFieldRecord
-	22,  // 181: lgtm.link.v1.MockScreenRecord.kind:type_name -> lgtm.link.v1.ScreenKind
-	112, // 182: lgtm.link.v1.MockScreenRecord.states:type_name -> lgtm.link.v1.MockStateRecord
-	23,  // 183: lgtm.link.v1.MockFieldRecord.match:type_name -> lgtm.link.v1.FieldMatch
-	143, // 184: lgtm.link.v1.RunActionRequest.inputs:type_name -> lgtm.link.v1.RunActionRequest.InputsEntry
-	154, // 185: lgtm.link.v1.ReadActionRunResult.state:type_name -> lgtm.link.v1.RunState
-	122, // 186: lgtm.link.v1.ReadActionRunResult.jobs:type_name -> lgtm.link.v1.ActionRunJobStatus
-	123, // 187: lgtm.link.v1.ReadActionRunResult.steps:type_name -> lgtm.link.v1.ActionRunStepStatus
-	124, // 188: lgtm.link.v1.ReadActionRunResult.log:type_name -> lgtm.link.v1.ActionRunLogPart
-	154, // 189: lgtm.link.v1.ActionRunJobStatus.state:type_name -> lgtm.link.v1.RunState
-	154, // 190: lgtm.link.v1.ActionRunStepStatus.state:type_name -> lgtm.link.v1.RunState
-	128, // 191: lgtm.link.v1.RecordDesignRequest.flows:type_name -> lgtm.link.v1.DesignFlowRecord
-	129, // 192: lgtm.link.v1.RecordDesignRequest.components:type_name -> lgtm.link.v1.DesignComponentRecord
-	130, // 193: lgtm.link.v1.RecordDesignRequest.values:type_name -> lgtm.link.v1.DesignValueRecord
-	24,  // 194: lgtm.link.v1.DesignValueRecord.group:type_name -> lgtm.link.v1.DesignGroup
-	155, // 195: lgtm.link.v1.RunTestsRequest.scope:type_name -> lgtm.link.v1.TestScope
-	156, // 196: lgtm.link.v1.RunTestsRequest.source:type_name -> lgtm.link.v1.TestSource
-	138, // 197: lgtm.link.v1.RunTestsResult.legs:type_name -> lgtm.link.v1.TestLegStatus
-	157, // 198: lgtm.link.v1.AskOwnerRequest.options:type_name -> lgtm.link.v1.QuestionOption
-	25,  // 199: lgtm.link.v1.AskOwnerRequest.grant:type_name -> lgtm.link.v1.LeadGrantKind
-	158, // 200: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
-	201, // [201:201] is the sub-list for method output_type
-	201, // [201:201] is the sub-list for method input_type
-	201, // [201:201] is the sub-list for extension type_name
-	201, // [201:201] is the sub-list for extension extendee
-	0,   // [0:201] is the sub-list for field type_name
+	144, // 43: lgtm.link.v1.CallToolResponse.model_bindings:type_name -> lgtm.v1.ModelContinuationBinding
+	29,  // 44: lgtm.link.v1.CallToolResponse.start_worker:type_name -> lgtm.link.v1.StartWorkerResult
+	31,  // 45: lgtm.link.v1.CallToolResponse.message_worker:type_name -> lgtm.link.v1.MessageWorkerResult
+	33,  // 46: lgtm.link.v1.CallToolResponse.read_worker:type_name -> lgtm.link.v1.ReadWorkerResult
+	35,  // 47: lgtm.link.v1.CallToolResponse.stop_worker:type_name -> lgtm.link.v1.StopWorkerResult
+	37,  // 48: lgtm.link.v1.CallToolResponse.list_workers:type_name -> lgtm.link.v1.ListWorkersResult
+	44,  // 49: lgtm.link.v1.CallToolResponse.plan_sprint:type_name -> lgtm.link.v1.PlanSprintResult
+	48,  // 50: lgtm.link.v1.CallToolResponse.update_sprint:type_name -> lgtm.link.v1.UpdateSprintResult
+	51,  // 51: lgtm.link.v1.CallToolResponse.move_sprint:type_name -> lgtm.link.v1.MoveSprintResult
+	54,  // 52: lgtm.link.v1.CallToolResponse.add_tasks:type_name -> lgtm.link.v1.AddTasksResult
+	59,  // 53: lgtm.link.v1.CallToolResponse.update_task:type_name -> lgtm.link.v1.UpdateTaskResult
+	61,  // 54: lgtm.link.v1.CallToolResponse.assign_task:type_name -> lgtm.link.v1.AssignTaskResult
+	63,  // 55: lgtm.link.v1.CallToolResponse.list_tasks:type_name -> lgtm.link.v1.ListTasksResult
+	66,  // 56: lgtm.link.v1.CallToolResponse.read_task:type_name -> lgtm.link.v1.ReadTaskResult
+	68,  // 57: lgtm.link.v1.CallToolResponse.claim_task:type_name -> lgtm.link.v1.ClaimTaskResult
+	70,  // 58: lgtm.link.v1.CallToolResponse.finish_task:type_name -> lgtm.link.v1.FinishTaskResult
+	72,  // 59: lgtm.link.v1.CallToolResponse.post:type_name -> lgtm.link.v1.PostResult
+	74,  // 60: lgtm.link.v1.CallToolResponse.read_posts:type_name -> lgtm.link.v1.ReadPostsResult
+	78,  // 61: lgtm.link.v1.CallToolResponse.write_end_result:type_name -> lgtm.link.v1.WriteEndResultResult
+	80,  // 62: lgtm.link.v1.CallToolResponse.move_project:type_name -> lgtm.link.v1.MoveProjectResult
+	82,  // 63: lgtm.link.v1.CallToolResponse.start_review_round:type_name -> lgtm.link.v1.StartReviewRoundResult
+	85,  // 64: lgtm.link.v1.CallToolResponse.close_review_round:type_name -> lgtm.link.v1.CloseReviewRoundResult
+	89,  // 65: lgtm.link.v1.CallToolResponse.start_project:type_name -> lgtm.link.v1.StartProjectResult
+	91,  // 66: lgtm.link.v1.CallToolResponse.list_projects:type_name -> lgtm.link.v1.ListProjectsResult
+	94,  // 67: lgtm.link.v1.CallToolResponse.read_project:type_name -> lgtm.link.v1.ReadProjectResult
+	96,  // 68: lgtm.link.v1.CallToolResponse.message_project:type_name -> lgtm.link.v1.MessageProjectResult
+	98,  // 69: lgtm.link.v1.CallToolResponse.stop_project:type_name -> lgtm.link.v1.StopProjectResult
+	100, // 70: lgtm.link.v1.CallToolResponse.merge_project:type_name -> lgtm.link.v1.MergeProjectResult
+	102, // 71: lgtm.link.v1.CallToolResponse.archive_project:type_name -> lgtm.link.v1.ArchiveProjectResult
+	104, // 72: lgtm.link.v1.CallToolResponse.list_plan:type_name -> lgtm.link.v1.ListPlanResult
+	107, // 73: lgtm.link.v1.CallToolResponse.set_plan_goal:type_name -> lgtm.link.v1.SetPlanGoalResult
+	109, // 74: lgtm.link.v1.CallToolResponse.remove_plan_goal:type_name -> lgtm.link.v1.RemovePlanGoalResult
+	115, // 75: lgtm.link.v1.CallToolResponse.record_mocks:type_name -> lgtm.link.v1.RecordMocksResult
+	131, // 76: lgtm.link.v1.CallToolResponse.record_design:type_name -> lgtm.link.v1.RecordDesignResult
+	133, // 77: lgtm.link.v1.CallToolResponse.request_personal_file:type_name -> lgtm.link.v1.RequestPersonalFileResult
+	135, // 78: lgtm.link.v1.CallToolResponse.propose_models:type_name -> lgtm.link.v1.ProposeModelsResult
+	137, // 79: lgtm.link.v1.CallToolResponse.run_tests:type_name -> lgtm.link.v1.RunTestsResult
+	140, // 80: lgtm.link.v1.CallToolResponse.read_test_run:type_name -> lgtm.link.v1.ReadTestRunResult
+	142, // 81: lgtm.link.v1.CallToolResponse.ask_owner:type_name -> lgtm.link.v1.AskOwnerResult
+	117, // 82: lgtm.link.v1.CallToolResponse.reply_on_mockup:type_name -> lgtm.link.v1.ReplyOnMockupResult
+	119, // 83: lgtm.link.v1.CallToolResponse.run_action:type_name -> lgtm.link.v1.RunActionResult
+	121, // 84: lgtm.link.v1.CallToolResponse.read_action_run:type_name -> lgtm.link.v1.ReadActionRunResult
+	127, // 85: lgtm.link.v1.CallToolResponse.openpencil:type_name -> lgtm.link.v1.OpenPencilResult
+	39,  // 86: lgtm.link.v1.CallToolResponse.answer_worker:type_name -> lgtm.link.v1.AnswerWorkerResult
+	42,  // 87: lgtm.link.v1.CallToolResponse.refusal:type_name -> lgtm.link.v1.ToolRefusal
+	3,   // 88: lgtm.link.v1.StartWorkerRequest.role:type_name -> lgtm.link.v1.WorkerRole
+	145, // 89: lgtm.link.v1.StartWorkerRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
+	4,   // 90: lgtm.link.v1.StartWorkerRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	146, // 91: lgtm.link.v1.StartWorkerRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
+	147, // 92: lgtm.link.v1.StartWorkerRequest.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	148, // 93: lgtm.link.v1.StartWorkerResult.model_resolution:type_name -> lgtm.v1.ModelResolution
+	144, // 94: lgtm.link.v1.MessageWorkerRequest.continuation:type_name -> lgtm.v1.ModelContinuationBinding
+	0,   // 95: lgtm.link.v1.MessageWorkerResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
+	149, // 96: lgtm.link.v1.MessageWorkerResult.continuation_validation:type_name -> lgtm.v1.ModelContinuationValidation
+	5,   // 97: lgtm.link.v1.ReadWorkerResult.state:type_name -> lgtm.link.v1.WorkerState
+	41,  // 98: lgtm.link.v1.ReadWorkerResult.requests:type_name -> lgtm.link.v1.WorkerWait
+	40,  // 99: lgtm.link.v1.ListWorkersResult.workers:type_name -> lgtm.link.v1.WorkerSummary
+	150, // 100: lgtm.link.v1.AnswerWorkerRequest.decision:type_name -> lgtm.link.v1.RequestDecision
+	150, // 101: lgtm.link.v1.AnswerWorkerResult.decision:type_name -> lgtm.link.v1.RequestDecision
+	3,   // 102: lgtm.link.v1.WorkerSummary.role:type_name -> lgtm.link.v1.WorkerRole
+	5,   // 103: lgtm.link.v1.WorkerSummary.state:type_name -> lgtm.link.v1.WorkerState
+	41,  // 104: lgtm.link.v1.WorkerSummary.requests:type_name -> lgtm.link.v1.WorkerWait
+	1,   // 105: lgtm.link.v1.WorkerWait.kind:type_name -> lgtm.link.v1.WorkerWaitKind
+	151, // 106: lgtm.link.v1.WorkerWait.action:type_name -> lgtm.link.v1.RequestAction
+	2,   // 107: lgtm.link.v1.WorkerWait.answerer:type_name -> lgtm.link.v1.WorkerWaitAnswerer
+	152, // 108: lgtm.link.v1.WorkerWait.asked_at:type_name -> google.protobuf.Timestamp
+	6,   // 109: lgtm.link.v1.ToolRefusal.kind:type_name -> lgtm.link.v1.ToolRefusalKind
+	11,  // 110: lgtm.link.v1.PlanSprintRequest.priority:type_name -> lgtm.link.v1.SprintPriority
+	11,  // 111: lgtm.link.v1.UpdateSprintRequest.priority:type_name -> lgtm.link.v1.SprintPriority
+	46,  // 112: lgtm.link.v1.UpdateSprintRequest.depends_on:type_name -> lgtm.link.v1.SprintIds
+	47,  // 113: lgtm.link.v1.UpdateSprintRequest.statements:type_name -> lgtm.link.v1.StatementNumbers
+	49,  // 114: lgtm.link.v1.UpdateSprintResult.sprint:type_name -> lgtm.link.v1.SprintSummary
+	12,  // 115: lgtm.link.v1.SprintSummary.lane:type_name -> lgtm.link.v1.SprintLane
+	12,  // 116: lgtm.link.v1.MoveSprintResult.lane:type_name -> lgtm.link.v1.SprintLane
+	7,   // 117: lgtm.link.v1.TaskSpec.kind:type_name -> lgtm.link.v1.TaskKind
+	4,   // 118: lgtm.link.v1.TaskSpec.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	146, // 119: lgtm.link.v1.TaskSpec.work_area:type_name -> lgtm.v1.ModelWorkArea
+	147, // 120: lgtm.link.v1.TaskSpec.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	52,  // 121: lgtm.link.v1.AddTasksRequest.tasks:type_name -> lgtm.link.v1.TaskSpec
+	55,  // 122: lgtm.link.v1.AddTasksResult.tasks:type_name -> lgtm.link.v1.TaskRef
+	4,   // 123: lgtm.link.v1.UpdateTaskRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	57,  // 124: lgtm.link.v1.UpdateTaskRequest.files:type_name -> lgtm.link.v1.TaskPaths
+	58,  // 125: lgtm.link.v1.UpdateTaskRequest.depends_on:type_name -> lgtm.link.v1.TaskIds
+	146, // 126: lgtm.link.v1.UpdateTaskRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
+	147, // 127: lgtm.link.v1.UpdateTaskRequest.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	64,  // 128: lgtm.link.v1.UpdateTaskResult.task:type_name -> lgtm.link.v1.TaskSummary
+	0,   // 129: lgtm.link.v1.AssignTaskResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
+	148, // 130: lgtm.link.v1.AssignTaskResult.model_resolution:type_name -> lgtm.v1.ModelResolution
+	8,   // 131: lgtm.link.v1.ListTasksRequest.states:type_name -> lgtm.link.v1.TaskState
+	64,  // 132: lgtm.link.v1.ListTasksResult.tasks:type_name -> lgtm.link.v1.TaskSummary
+	7,   // 133: lgtm.link.v1.TaskSummary.kind:type_name -> lgtm.link.v1.TaskKind
+	8,   // 134: lgtm.link.v1.TaskSummary.state:type_name -> lgtm.link.v1.TaskState
+	4,   // 135: lgtm.link.v1.TaskSummary.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	146, // 136: lgtm.link.v1.TaskSummary.work_area:type_name -> lgtm.v1.ModelWorkArea
+	147, // 137: lgtm.link.v1.TaskSummary.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	64,  // 138: lgtm.link.v1.ReadTaskResult.task:type_name -> lgtm.link.v1.TaskSummary
+	55,  // 139: lgtm.link.v1.ReadTaskResult.depends_on:type_name -> lgtm.link.v1.TaskRef
+	9,   // 140: lgtm.link.v1.ReadTaskResult.outcome:type_name -> lgtm.link.v1.TaskOutcome
+	66,  // 141: lgtm.link.v1.ClaimTaskResult.task:type_name -> lgtm.link.v1.ReadTaskResult
+	148, // 142: lgtm.link.v1.ClaimTaskResult.model_resolution:type_name -> lgtm.v1.ModelResolution
+	9,   // 143: lgtm.link.v1.FinishTaskRequest.outcome:type_name -> lgtm.link.v1.TaskOutcome
+	13,  // 144: lgtm.link.v1.FinishTaskRequest.verdict:type_name -> lgtm.link.v1.ReviewVerdict
+	14,  // 145: lgtm.link.v1.FinishTaskRequest.flags:type_name -> lgtm.link.v1.LedgerFlag
+	86,  // 146: lgtm.link.v1.FinishTaskRequest.findings:type_name -> lgtm.link.v1.Finding
+	8,   // 147: lgtm.link.v1.FinishTaskResult.state:type_name -> lgtm.link.v1.TaskState
+	10,  // 148: lgtm.link.v1.PostRequest.kind:type_name -> lgtm.link.v1.PostKind
+	144, // 149: lgtm.link.v1.PostRequest.continuations:type_name -> lgtm.v1.ModelContinuationBinding
+	144, // 150: lgtm.link.v1.PostRequest.author_continuation:type_name -> lgtm.v1.ModelContinuationBinding
+	153, // 151: lgtm.link.v1.PostResult.wake_outcomes:type_name -> lgtm.v1.ModelWakeOutcome
+	75,  // 152: lgtm.link.v1.ReadPostsResult.posts:type_name -> lgtm.link.v1.PostView
+	10,  // 153: lgtm.link.v1.PostView.kind:type_name -> lgtm.link.v1.PostKind
+	152, // 154: lgtm.link.v1.PostView.sent_at:type_name -> google.protobuf.Timestamp
+	144, // 155: lgtm.link.v1.PostView.author_continuation:type_name -> lgtm.v1.ModelContinuationBinding
+	153, // 156: lgtm.link.v1.PostView.wake_outcomes:type_name -> lgtm.v1.ModelWakeOutcome
+	77,  // 157: lgtm.link.v1.WriteEndResultRequest.statements:type_name -> lgtm.link.v1.StatementSpec
+	15,  // 158: lgtm.link.v1.StartReviewRoundRequest.kind:type_name -> lgtm.link.v1.ReviewSeriesKind
+	16,  // 159: lgtm.link.v1.StartReviewRoundResult.mode:type_name -> lgtm.link.v1.ReviewRoundMode
+	84,  // 160: lgtm.link.v1.CloseReviewRoundRequest.repeats:type_name -> lgtm.link.v1.FindingGroup
+	17,  // 161: lgtm.link.v1.CloseReviewRoundResult.state:type_name -> lgtm.link.v1.ReviewSeriesState
+	87,  // 162: lgtm.link.v1.CloseReviewRoundResult.scores:type_name -> lgtm.link.v1.StatementScore
+	18,  // 163: lgtm.link.v1.Finding.severity:type_name -> lgtm.link.v1.FindingSeverity
+	145, // 164: lgtm.link.v1.StartProjectRequest.permission_level:type_name -> lgtm.link.v1.PermissionLevel
+	4,   // 165: lgtm.link.v1.StartProjectRequest.complexity:type_name -> lgtm.link.v1.WorkerComplexity
+	146, // 166: lgtm.link.v1.StartProjectRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
+	148, // 167: lgtm.link.v1.StartProjectResult.model_resolution:type_name -> lgtm.v1.ModelResolution
+	92,  // 168: lgtm.link.v1.ListProjectsResult.projects:type_name -> lgtm.link.v1.ProjectSummary
+	5,   // 169: lgtm.link.v1.ProjectSummary.lead_state:type_name -> lgtm.link.v1.WorkerState
+	20,  // 170: lgtm.link.v1.ProjectSummary.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
+	5,   // 171: lgtm.link.v1.ReadProjectResult.lead_state:type_name -> lgtm.link.v1.WorkerState
+	20,  // 172: lgtm.link.v1.ReadProjectResult.merge_state:type_name -> lgtm.link.v1.ProjectMergeState
+	40,  // 173: lgtm.link.v1.ReadProjectResult.workers:type_name -> lgtm.link.v1.WorkerSummary
+	144, // 174: lgtm.link.v1.MessageProjectRequest.continuation:type_name -> lgtm.v1.ModelContinuationBinding
+	0,   // 175: lgtm.link.v1.MessageProjectResult.delivery:type_name -> lgtm.link.v1.MessageWorkerDelivery
+	19,  // 176: lgtm.link.v1.MergeProjectResult.outcome:type_name -> lgtm.link.v1.MergeProjectOutcome
+	105, // 177: lgtm.link.v1.ListPlanResult.lines:type_name -> lgtm.link.v1.PlanLine
+	21,  // 178: lgtm.link.v1.PlanLine.state:type_name -> lgtm.link.v1.PlanGoalState
+	21,  // 179: lgtm.link.v1.SetPlanGoalRequest.state:type_name -> lgtm.link.v1.PlanGoalState
+	111, // 180: lgtm.link.v1.RecordMocksRequest.screens:type_name -> lgtm.link.v1.MockScreenRecord
+	113, // 181: lgtm.link.v1.RecordMocksRequest.components:type_name -> lgtm.link.v1.MockComponentRecord
+	114, // 182: lgtm.link.v1.RecordMocksRequest.fields:type_name -> lgtm.link.v1.MockFieldRecord
+	22,  // 183: lgtm.link.v1.MockScreenRecord.kind:type_name -> lgtm.link.v1.ScreenKind
+	112, // 184: lgtm.link.v1.MockScreenRecord.states:type_name -> lgtm.link.v1.MockStateRecord
+	23,  // 185: lgtm.link.v1.MockFieldRecord.match:type_name -> lgtm.link.v1.FieldMatch
+	143, // 186: lgtm.link.v1.RunActionRequest.inputs:type_name -> lgtm.link.v1.RunActionRequest.InputsEntry
+	154, // 187: lgtm.link.v1.ReadActionRunResult.state:type_name -> lgtm.link.v1.RunState
+	122, // 188: lgtm.link.v1.ReadActionRunResult.jobs:type_name -> lgtm.link.v1.ActionRunJobStatus
+	123, // 189: lgtm.link.v1.ReadActionRunResult.steps:type_name -> lgtm.link.v1.ActionRunStepStatus
+	124, // 190: lgtm.link.v1.ReadActionRunResult.log:type_name -> lgtm.link.v1.ActionRunLogPart
+	154, // 191: lgtm.link.v1.ActionRunJobStatus.state:type_name -> lgtm.link.v1.RunState
+	154, // 192: lgtm.link.v1.ActionRunStepStatus.state:type_name -> lgtm.link.v1.RunState
+	128, // 193: lgtm.link.v1.RecordDesignRequest.flows:type_name -> lgtm.link.v1.DesignFlowRecord
+	129, // 194: lgtm.link.v1.RecordDesignRequest.components:type_name -> lgtm.link.v1.DesignComponentRecord
+	130, // 195: lgtm.link.v1.RecordDesignRequest.values:type_name -> lgtm.link.v1.DesignValueRecord
+	24,  // 196: lgtm.link.v1.DesignValueRecord.group:type_name -> lgtm.link.v1.DesignGroup
+	155, // 197: lgtm.link.v1.RunTestsRequest.scope:type_name -> lgtm.link.v1.TestScope
+	156, // 198: lgtm.link.v1.RunTestsRequest.source:type_name -> lgtm.link.v1.TestSource
+	138, // 199: lgtm.link.v1.RunTestsResult.legs:type_name -> lgtm.link.v1.TestLegStatus
+	157, // 200: lgtm.link.v1.AskOwnerRequest.options:type_name -> lgtm.link.v1.QuestionOption
+	25,  // 201: lgtm.link.v1.AskOwnerRequest.grant:type_name -> lgtm.link.v1.LeadGrantKind
+	158, // 202: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
+	203, // [203:203] is the sub-list for method output_type
+	203, // [203:203] is the sub-list for method input_type
+	203, // [203:203] is the sub-list for extension type_name
+	203, // [203:203] is the sub-list for extension extendee
+	0,   // [0:203] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tools_proto_init() }

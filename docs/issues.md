@@ -2270,6 +2270,23 @@ The browser tests for a machine Claude login, enabled Studio sign-ins, the serve
 `TestRepositoryAgentSignInNotificationPointsToStudio` fails without the notification fix.
 Where: `src/frontend/src/server/harness-signin.ts`, `src/frontend/src/harnesses.tsx`, `src/frontend/src/screens/agents-step.tsx`, `src/frontend/src/project-lead.tsx`, and `src/server/internal/notify/notifier.go`.
 
+### The server also requires the Studio sign-in
+
+Found on 2026-12-08. State: Fixed.
+
+A machine-only Claude Code login enabled Resume and allowed server launch paths to queue a start without Studio credentials.
+The client gives such a start a private home without those credentials.
+Claude Code must have a usable Studio sign-in before a new start or a resume is queued.
+The readiness predicate now requires that association.
+The lead, worker, and resume paths refuse a missing Studio account.
+The model-policy inventory also excludes machine-only Claude accounts.
+Codex and Antigravity keep their existing login behavior.
+The machine-only launch and resume regression tests fail without these guards.
+The positive fixtures now supply Studio accounts explicitly.
+
+Where: `src/server/internal/agents/collection_watch.go`, `lead.go`, `workers.go`, `resume.go`, and `src/server/internal/modelpolicy/inventory.go`.
+
+
 ## 2119. Login from the Terminal is disabled
 
 Found on 2026-12-08 in the Add account dialog for Claude Code. State: fixed on 2026-12-08.
@@ -2359,6 +2376,61 @@ The editor permits unchanged invalid imports while enforcing shape limits on new
 They preserve a 34-rung import, show its rejection, repair one work key, and clear the remaining imports with Reset.
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
+
+## 2122. Agent launches and generated Git messages do not enforce the resolved model policy
+
+Found on 2026-12-08 during Models stage 3. State: fixed on 2026-12-08 on branch `wt/models-build-3`.
+The shared contract describes a resolved launch policy.
+The runner ignored that policy before opening a process.
+Text generation returned only text, so its caller could not verify the observed model or account.
+What must hold: a governed launch validates its explicit selection, approved capabilities, tier, effort, and exact account binding before sending a prompt.
+A generated message must carry a matching observation before it can be used.
+The runner now validates the policy and reports its observation separately.
+The server resolves starts and Git messages, saves assignment authority, validates executable continuations at enqueue and dispatch, and blocks discrepant completion credit.
+Structured user grants are checked at issuance, consumption, and replay.
+Unused task grants are bound to their saved classification revision.
+Board replies retain the original author's assignment binding.
+`TestModelPolicyRejectsBeforeLaunch` and `TestModelPolicyObservationsAreSeparate` fail without the runner validation.
+`TestGovernedWorkerContinuationAndDriftStop` covers real worker starts, continuation delivery, requested-value preservation, and discrepancy stop requests.
+`TestGeneratedCommitMessageRequiresVerifiedPolicyObservation` refuses unverifiable generated text through the Git service.
+`TestGovernedPostValidatesEachRecipientAndKeepsOriginalReplyAuthority` exercises per-recipient wakes and a reply after the original author changes assignments.
+The website task responses preserve classifications and blocked assignment resolutions.
+Discrepancy-driven task changes publish through the board feed.
+Governed Claude Code native launches verify their observed model and effort before sending the goal.
+Ad hoc test writers reserve a distinct model against a verified saved builder assignment.
+`TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder` exercises actual worker starts and blocks both seats after builder drift.
+`TestGovernedPublicStartUsesConfiguredNativeMode` checks the authenticated public request and executable native command.
+The application installs launch policy before starting its agent sweep.
+Definitive quota and account refusals automatically resolve immutable attempts under the same launch.
+The link admits both bounded failure report types before dispatching them to the agent service.
+Uncertain attempts remain durable across restarts and cannot advance without reconciliation.
+Generated text uses durable client receipts and a nonexecuting outcome query.
+A missing original call is fenced before a late transport replay can execute it.
+A refused public start retains only its failure resolution and attention after the operation rolls back.
+`TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce` fails without automatic agent retries.
+`TestGeneratedCommitMessageRetriesOnlyDefinitiveRefusals` fails without generation retry and reconciliation.
+`TestRefusedPublicProjectStartKeepsFailureHistoryWithoutPartialWork` fails without durable refusal evidence.
+`TestFinishTaskAndObservedDriftSerializeWithoutCompletionCredit` races completion and drift in both orders and checks a queued dependent.
+The queue regression retires stale recipient wakes with their refusal evidence.
+The client receipt regressions prove replay after restart, cleanup gating, and late-call fencing.
+Where: `src/client/internal/runner/model_policy.go`; `src/client/internal/runner/generate.go`; `src/server/internal/modelpolicy/`.
+
+## 2123. Repository and board tool fixtures omit the model classification contract
+
+Found on 2026-12-08. State: Fixed.
+
+The board task summary gained classification fields in the shared contract.
+The expected tool result omitted their emitted defaults.
+The project-start request also gained a work area and a user model grant identifier.
+Its handwritten tool schema omitted both arguments.
+The tool schema must describe every supported request field.
+Deprecated model-selection fields are omitted from the advertised schema.
+The result fixture must include the classification that reaches the agent.
+The schema now exposes both project-start arguments with bounded values.
+The request test also checks that both arguments reach the server request.
+`TestBoardToolResults` and `TestRepositoryToolSchemas` fail without these updates.
+
+Where: `src/client/internal/runner/tools.go`, `tools_board_test.go`, and `tools_repository_test.go`.
 
 ## 2136. The development desktop cannot ship its normal output to a coordinator
 
@@ -2575,6 +2647,212 @@ This check supplies the missing live evidence for issue 2090.
 No live subscription or locked-Keychain check ran on the Linux host.
 Where: `src/client/internal/runner/interactive_darwin_test.go`; `src/client/internal/runner/harness_profile.go`; `src/client/internal/sandbox/seatbelt_darwin.go`.
 It does not block the move.
+
+## 2134. Claude adapter aliases cannot satisfy canonical model defaults
+
+Found on 2026-12-08 during the Models stage 3 review. State: fixed on 2026-12-08.
+The pinned Claude adapter advertises `opus`, `sonnet`, and `haiku`.
+The shipped policy requires the corresponding canonical 5.5 identifiers.
+A signed-in Claude-only machine therefore cannot start a project without saved defaults.
+What must hold: the approved identity bridge connects each alias to its canonical model only for the verified adapter release.
+Exact approved identifiers remain usable.
+An unknown alias mapping is refused with a clear explanation.
+The registry now records the mappings for adapter 0.113.0.
+The registry package documentation records their pinned sources and the Codex and Antigravity checks.
+The inventory normalizes verified availability without widening model permissions.
+The launch contract carries versioned aliases.
+The client selects the advertised alias and reports its raw identity with the adapter version.
+The server checks the same mapping when it validates the observation.
+Native launches retain the canonical identifier.
+The behavior is the same in every deployment mode.
+`TestReviewClaudeAdvertisedAliasesLaunch` fails without the fix.
+It covers the public project start in both run modes, an exact identifier, and the explained refusal of an unknown adapter version.
+`TestGovernedClaudeAliasConfiguration` checks the executable adapter requests and their observations.
+`TestVersionedAdapterIdentity` and `TestVersionedAliasObservation` cover version and harness boundaries.
+The full contract suite also found stale link freeze hashes and a stage 2 descriptor snapshot.
+The stage 3 changes caused these failures on this branch.
+The revision 4 record and the affected descriptor snapshots now include the additive Models fields.
+The new agent refusal values require the server's `Welcome.model_attempt_refusals` capability.
+Every stream adapts a retained refusal to `OTHER` for an older server without changing its durable report.
+Legacy text generation also receives `OTHER` instead of the new model refusal values.
+Governed generation and outcome reconciliation require the client's version 2 text capability.
+`TestModelAttemptRefusalsNegotiateOnReplay` and `TestLegacyGenerationUsesCompatibleRefusals` fail without these compatibility fixes.
+`TestInteractiveServerAdvertisesOnlyTheProvenKeeper` also used the retired harness model-preference writer.
+It now saves defaults through Models settings and changes only run modes through Harness settings.
+It checks that the saved defaults survive the inventory update while retaining the Claude and Codex capability assertions.
+Where: `src/server/internal/teams/selection/registry.json`; `src/server/modeldefaults/identity.go`; `src/server/modeldefaults/README.md`; `src/server/internal/modelpolicy/inventory.go`; `src/server/internal/modelpolicy/runtime.go`; `src/client/internal/runner/acp.go`; `src/client/internal/link/picker.go`; `src/client/internal/link/replay.go`; `src/client/internal/serve/dispatch.go`; `src/contracts/proto/lgtm/v1/model_defaults.proto`; `src/contracts/README.md`; `src/contracts/testdata/link-frozen.json`.
+
+## 2135. Model enforcement rejects owner messages and review-only grants
+
+Found on 2026-12-08 during the Models stage 3 review. State: fixed on 2026-12-08.
+An upgrade enables model enforcement for existing agents without assignment bindings.
+Dispatch then settles their queued owner messages as not delivered.
+What must hold: an owner message requires no model binding at enqueue or dispatch.
+The stored message origin now exempts owner messages from enqueue, queued release, and transport checks.
+The transport exemption matches the recipient, start, and user item.
+Agent-origin messages retain their continuation checks.
+`TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement` fails without the queued-release exemption.
+`TestOwnerMessagesDoNotValidateModelBinding` checks the production transport guard for both Prompt and Steer, with and without a model selection.
+`TestReviewHealthyOwnerMessageDispatch` fails without the transport exemption for a healthy governed worker.
+That test also checks that lead and worker messages without bindings remain refused for both commands.
+A model discrepancy still stops the process through its existing report path.
+
+The grant endpoint also accepts a same-vendor review exception without an exact selection.
+The resolver previously rejected that grant when it was consumed.
+What must hold: a scoped review exception can authorize the normal default ladder.
+The resolver now accepts a grant reference without an exact selection only when its review exception matches the same grant and reviewed subject.
+Consumption derives the choice and exception exclusively from the saved grant.
+The resulting resolution records the review exception separately from an exact-model grant.
+The original launch can replay its consumed grant.
+Another launch cannot reuse it.
+`TestReviewSameVendorOnlyGrant` fails without the fix.
+Both corrections behave the same in every deployment mode.
+Where: `src/server/internal/agents/send_now.go`; `src/server/internal/agents/steer.go`; `src/server/internal/agents/model_dispatch.go`; `src/server/internal/agents/model_integration_test.go`; `src/server/internal/modelpolicy/grants.go`; `src/server/internal/modelpolicy/resolve.go`; `src/server/modeldefaults/resolve.go`.
+
+## 2137. The website does not expose the server’s ranked model defaults
+
+Found on 2026-12-08 during Models stage 4. State: fixed on 2026-12-08.
+The server exposes separate Guide results and ranked Defaults ladders.
+The first run previously moved directly from Agents to Repositories.
+Settings still offered separate model pickers without scope inheritance or ordered fallback previews.
+What must hold: the first run and the service, project, and repository settings expose the same Models page.
+Guide remains read only.
+Defaults preserves explicit work overrides when a group changes.
+A failed save retains the draft.
+An unavailable override remains visible beside the server’s fallback explanation.
+The page now shows the server projections as a desktop table and phone cards.
+The ladder editor supports ordered rungs, scoped inheritance, replacement previews, and selective list updates.
+Drafts stay within their server, user session, and editing scope.
+The first run visits Models after Agents, including when sign-in is skipped.
+Repository settings remain available before the first checkout exists.
+The existing Done action still completes setup.
+`model-defaults.test.ts` checks display inheritance, empty overrides, comparison, and the sample projection.
+`model-defaults.spec.ts` fails without the shared page and checks group preservation, retries, inheritance, draft navigation, and inventory conflicts at both widths.
+The touched first-run and Settings browser tests check their Models handoffs.
+These screens use the server’s placement and account previews in every deployment mode.
+Where: `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/server/model-defaults.ts`; `src/frontend/src/model-policy.ts`; `src/mock-server/src/models.ts`.
+
+## 2138. The Settings permission browser checks cannot create their project
+
+Found on 2026-12-08 during Models stage 4. State: open.
+The permission checks fill the new-project goal and click Create project.
+That button remains disabled before the tests reach their Settings assertions.
+The fixture check fails at both desktop and phone widths.
+The real-server permission check fails at the same step.
+Both failures also reproduce with the unchanged website from base commit `7db74ded`.
+What must hold: each test supplies the readiness evidence that allows its project to start before it checks permission settings.
+The cause still needs investigation.
+No production readiness rule was relaxed for these checks.
+`permission-settings.spec.ts` and `real-server/permissions.spec.ts` reproduce the failure.
+This prevents those checks from verifying Settings permissions during this assignment.
+The touched Settings fixture suites and the real-server first-run folder checks run separately.
+Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; the new-project form in `src/frontend/src/dialogs.tsx`.
+
+## 2139. Models can replay an uncertain save as a second write and lose an open ladder edit
+
+Found on 2026-12-08 during the stage 4 Models review. State: fixed on 2026-12-08.
+A committed save with a lost reply becomes disabled after its watch update arrives.
+Keeping the draft during conflict review clears its request key and permits a second write.
+An unapplied ladder edit also disappears when the person changes editing scope.
+The phone editor inherits the base dialog's narrow width and rounded corners.
+What must hold: an uncertain save replays its original body and key until its outcome is known.
+An open ladder edit must prompt before navigation discards it.
+The phone editor must fill the viewport with reachable actions and its own scrolling body.
+The fix retains the unresolved request through watch updates, refresh, and conflict review.
+The fix treats internal errors and interrupted replies as uncertain outcomes.
+Further edits and discard actions wait for that outcome.
+The navigation guard includes unapplied editor changes.
+The sheet rules now override the base dialog explicitly.
+The committed-save, unapplied-edit navigation, and phone-sheet checks in `model-defaults.spec.ts` fail without these fixes.
+These rules are the same in all four deployment modes.
+Where: `src/frontend/src/server/model-defaults.ts`; `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/css/models.css`.
+
+## 2140. Models mixes project preview revisions with repository saves and omits choice permissions
+
+Found on 2026-12-08 during the stage 4 Models review. State: fixed on 2026-12-08.
+Selecting a project preview adds its revision to a repository save's evidence.
+The server compares repository-only evidence and refuses that save.
+The ladder editor combines all suggestions without per-choice capability permissions.
+A forbidden test-writer rung receives only a generic invalid-request error.
+What must hold: save evidence belongs to the editing scope.
+A project preview keeps its own project evidence separately.
+Every editor offers only server-approved choices for its kind of work.
+A disabled choice explains its missing capability tags.
+A rejected save names the forbidden rung and its missing tag.
+The fix adds per-work choice permissions and capability tags to the public website contract.
+The server applies the same approved policy and inventory validation used by a new save.
+The website intersects those permissions across every slot changed by a group edit.
+The server supplies the editing revisions separately from each launch preview's revisions.
+Editor permissions arrive through the watch because repeating them in a save receipt exceeds its 64 kibibyte limit with multiple signed-in harnesses.
+The save receipt preserves its previous size budget and identical replay behavior.
+`models_editor_review_test.go` covers repository preview saves, missing-tag errors, permission withdrawal, and bounded receipt replay.
+Its repository-preview and missing-tag reproductions fail before the fix.
+The capability picker and repository-preview save checks in `model-defaults.spec.ts` cover both website widths.
+These rules are the same in all four deployment modes.
+Where: `src/contracts/proto/lgtm/v1/model_defaults.proto`; `src/server/internal/modelpolicy/projection.go`; `src/server/internal/modelpolicy/editor.go`; `src/server/internal/modelpolicy/service.go`; `src/mock-server/src/models.ts`.
+
+## 2141. Models has no website controls for grants or fallback history
+
+Found on 2026-12-08 during the Models stage 5 browser walks. State: open.
+The server stores structured owner grants and per-launch fallback history.
+The website has no grant control on a user message or a task's model card.
+It also has no Models attention page for the coalesced item and its history.
+What must hold: a person can issue a scoped grant through the website and inspect each confirmed fallback outcome.
+The history must retain the launch count, replacement, reason, occurrence and superseded revision.
+The next fix adds those controls through the existing Protocol Buffers contract.
+The missing attention read contract must be designed before the website consumes it.
+The stage 5 walk checks grant enforcement through the authenticated public service.
+It checks coalescing and verified replacements by reading the disposable database.
+Those checks do not establish a complete website journey for these controls.
+A browser check that issues a grant from either website surface or opens a Models attention item would fail until the controls exist.
+This limitation applies in every deployment mode.
+Where: `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/components.tsx`; `src/server/internal/modelpolicy/grants.go`; `src/server/internal/modelpolicy/attention.go`; `src/contracts/proto/lgtm/v1/model_defaults.proto`.
+
+## 2142. The Models acceptance walks do not prove every deployment or provider
+
+Found on 2026-12-08 during Models stage 5. State: open.
+The real-server browser fixture runs one server and one client on the test host.
+Its harness and account are stand-ins.
+A phone viewport does not make that fixture a multiple-client deployment.
+What must hold: release acceptance separately walks single node local mode (SNLM), multi node local mode (MNLM), single node remote mode (SNRM) and multi node remote mode (MNRM).
+The remaining checks need real machines with different inventories and a hosted server where the mode requires one.
+Real subscription renewal, provider quota and profile-supplied harness behavior also need their own authorized verification.
+Scoped read-only users and permission revocation are covered with injected authority in server tests because the live application has one owner identity.
+The browser upgrade fixture reconstructs earlier saved version stamps against the current embedded list.
+The server acceptance test changes the evaluated list and verifies selective acceptance without rewriting saved overrides.
+Neither check runs an older installed binary through a real deployment upgrade.
+A real screen-reader session remains outside the automated label and keyboard checks.
+The next verification records the actual topology and provider evidence without treating a selected welcome path as proof of deployment.
+No paid call or existing deployment was used for the stage 5 checks.
+Where: `deploy/test/realserver/models_test.go`; `src/frontend/e2e/real-server/models.spec.ts`; `src/server/modeldefaults/journey_acceptance_test.go`; `src/server/internal/modelpolicy/list_upgrade_acceptance_test.go`; `docs/modes.md`.
+
+## 2143. Models acceptance walks expose routing, save and display defects
+
+Found on 2026-12-08 during the Models stage 5 real-server walks. State: fixed on 2026-12-08.
+The public router omitted the project-intent, grant and revocation procedures.
+All three calls returned an unimplemented response before their service handlers ran.
+The website also hid the preview of an inherited exact work override.
+Its group preview could therefore show a different model without showing the work's actual resolved choice.
+An empty Builders group could also exceed the saved reply budget because each fallback preview repeated its source ladder.
+The save rolled back and the website reported an unknown outcome for a valid edit.
+Guide also omitted current unavailability even when the server had rejected its evaluated choice.
+What must hold: authenticated grant calls reach their handlers through the normal origin, session, decoding and request-size gates.
+Every work row must show its own server preview when it differs from its group.
+The fix registers the three grant procedures and gives project-intent goals the existing long-text request budget.
+The fix shows inherited work previews alongside their source labels.
+The fix bounds immutable save receipts by omitting derived display fields and, when needed, the local record.
+The contract documents those omissions.
+The website refreshes the full projection through its watch after saving.
+Guide uses the matching server-supplied editor choice to mark current unavailability without changing its evaluated winner.
+The new grant cases in `TestAgentRouterRoutesAndDiscovery` fail without the routing fix.
+The new request-body cases check both binary and browser encodings.
+The inherited-work case in `model-defaults.spec.ts` fails without the preview fix.
+The real-server grant walk rejects an ungranted lead choice and verifies the exact granted launch.
+`TestEmptyBuilderGroupSaveKeepsBoundedReplayReceipt` fails without the reply-budget fix.
+The bounded-receipt browser cases verify full watch recovery and renewed editing.
+The real-server quota assertion fails without the Guide warning.
+These rules are identical in all four deployment modes.
+Where: `src/server/internal/api/server.go`; `src/server/internal/api/agents_test.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/list_upgrade_acceptance_test.go`; `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/server/model-defaults.ts`; `src/frontend/e2e/model-defaults.spec.ts`; `src/frontend/e2e/real-server/models.spec.ts`; `src/contracts/proto/lgtm/v1/model_defaults.proto`.
 
 ## Waits for the owner
 

@@ -201,6 +201,27 @@ FROM link_commands
 			return errStoredCommand
 		}
 		command.Action = stored.GetAction()
+		if s.commandPolicy != nil {
+			allowed, err := s.commandPolicy(ctx, tx, machineID, command)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				if _, err = tx.Exec(ctx, "UPDATE link_commands SET policy_refused=true WHERE id=$1", command.Id); err != nil {
+					return err
+				}
+				pending, err := readCommandsToSettle(ctx, tx, claimedCommandFence, claim...)
+				if err != nil {
+					return err
+				}
+				for _, p := range pending {
+					if err = s.finishCommand(ctx, tx, machineID, p, OutcomeFailed, nil, ""); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+		}
 
 		writeContext := ctx
 		if action != "set_state" {

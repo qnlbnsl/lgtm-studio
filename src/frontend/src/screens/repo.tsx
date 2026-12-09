@@ -1,3 +1,5 @@
+import { ModelsPage } from './model-defaults';
+import { settingsOffered } from '../server/settings';
 // A repository's own view. A repository has a main checkout on its base branch, and a
 // repository agent that works there. The owner talks to that agent on the left, as to a project
 // lead, and the views on the right show the main checkout: its command center, its design, its
@@ -72,7 +74,7 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
     case 'tests':
       return parts.length <= 3 && testsOffered();
     case 'settings':
-      return parts.length <= 3 || (parts.length === 4 && parts[3] === 'agent-files' && agentFilesOffered());
+      return parts.length <= 3 || (parts.length === 4 && ((parts[3] === 'agent-files' && agentFilesOffered()) || (parts[3] === 'models' && settingsOffered())));
     case 'design':
       switch (parts[3]) {
         case undefined:
@@ -101,7 +103,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const testsTab = s.server.repositoryMode && testsOffered();
   const agentFiles = s.server.repositoryMode && agentFilesOffered();
   const actionsTab = s.server.repositoryMode && actionsOffered();
-  const repoTabs = [...REPO_TABS, ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...(s.server.repositoryMode ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
+  const repoTabs = [...REPO_TABS, ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...((s.server.repositoryMode || s.server.sample) ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
   const tab = terminal || repoTabs.some(({ id }) => id === child) ? child : 'center';
   const title = terminal ? t('repo.repo_view.terminal') : tab === 'settings' ? t('agent_files.settings_tab') : TITLES[tab];
   useEffect(() => { if (!r) return undefined; document.title = t('repo.document_title.repository', { title, repo: r.name }); return () => { document.title = t('repo.document_title.default'); }; }, [title, r?.name]);
@@ -120,7 +122,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   if (s.server.repositoryMode) {
     const folders = r.folderRecords ?? [];
     const { tracked } = repoTracking(r);
-    if (!folders.length && tracked) return s.server.agentMode ? <RepoSetup s={s} repo={r} /> : <div class="view-body"><NotConnected what="This page" /></div>;
+    if (!folders.length && tracked && tab !== 'settings') return s.server.agentMode ? <RepoSetup s={s} repo={r} /> : <div class="view-body"><NotConnected what="This page" /></div>;
     if (!isWatchedRepositoryPage(route.parts, child)) return <div class="view-body"><div class="page">
       <Empty title={t('repo.repo_view.this_page_does_not_exist')}><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></Empty>
     </div></div>;
@@ -131,12 +133,12 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
     const withTerm = (view: ComponentChildren) => serverTerm ? <div class="with-term"><div class="wt-view fill">{view}</div><ServerTerminalPanel s={s} place={{ repositoryId: r.id }} /></div> : view;
     const unavailable = terminal && terminalsOffered() ? <RepoCenter s={s} repo={r} /> : <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
     const settingsBody = tab === 'settings' ? <div class="wf" data-main>
-      {agentFiles && folders.length > 0 && <>
-        <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
-          <a class="wf-tab" aria-current="page" href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>
-        </nav>
-        <AgentFilesPage s={s} levelKey={{ repositoryId: r.id }} repositoryId={r.id} />
-      </>}
+      <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
+        {settingsOffered() && <a class="wf-tab" aria-current={p3 === 'models' ? 'page' : undefined} href={href(`/r/${r.id}/settings/models`)}>Models</a>}
+        {agentFiles && folders.length > 0 && <a class="wf-tab" aria-current={p3 !== 'models' ? 'page' : undefined} href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>}
+      </nav>
+      {p3 === 'models' && settingsOffered() ? <ModelsPage key={r.id} s={s} repositoryId={r.id} />
+        : agentFiles && folders.length > 0 && <AgentFilesPage s={s} levelKey={{ repositoryId: r.id }} repositoryId={r.id} />}
       <div class="page af-page">
         <div class="row">
           <span class="grow" />
@@ -204,6 +206,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   </div>;
   else if (tab === 'files') body = <FilesTab s={s} project={place} route={route} />;
   else if (tab === 'git') body = <GitTab s={s} project={place} />;
+  else if (tab === 'settings') body = <div class="page" data-main><ModelsPage key={r.id} s={s} repositoryId={r.id} /></div>;
   else if (tab === 'board') body = <RepoBoard s={s} repo={r} route={route} />;
   else body = <RepoCenter s={s} repo={r} />;
   // The terminal of a repository opens in its main checkout, under the view.

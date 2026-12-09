@@ -269,13 +269,10 @@ settingsTest('Defaults, Remote access, Git messages and Connections read and wri
   await expect(page.getByRole('button', { name: 'Me', ...exact })).toHaveAttribute('aria-pressed', 'true');
   expect(settingsSaved(site.server).at(-1)).toMatchObject({ githubAs: GithubAs.OWNER, publicAddress: 'https://lgtm.example' });
 
-  // Git messages: the model and its effort come from the machines' descriptions.
+  // Git messages opens the single Small jobs ladder.
   await page.goto(`${site.origin}/#/settings?section=git`);
-  await page.getByRole('combobox', { name: 'Model', ...exact }).selectOption({ label: 'Haiku 5.5' });
-  await expect(page.getByRole('combobox', { name: 'Effort', ...exact })).toBeVisible();
-  expect(settingsSaved(site.server).at(-1)).toMatchObject({ gitMessages: { harness: 'claude', modelId: 'claude-haiku-5-5' } });
-  await page.getByRole('combobox', { name: 'Effort', ...exact }).selectOption({ label: 'High' });
-  await expect.poll(() => (settingsSaved(site.server).at(-1)?.gitMessages as { effortId?: string } | undefined)?.effortId).toBe('high');
+  await expect(page.getByRole('link', { name: 'Small jobs ladder', ...exact })).toHaveAttribute('href', '#/settings?section=models');
+  await expect(page.getByRole('combobox', { name: 'Model', ...exact })).toHaveCount(0);
 });
 
 settingsTest('About shows the server, checks for an update and restarts the server', async ({ page, site }) => {
@@ -333,7 +330,7 @@ settingsTest('a machine’s agent limit is set and cleared on Machines', async (
 
 settingsTest('a project is renamed, its goal changed, its account chosen, and an archived project restored and deleted', async ({ page, site }) => {
   await page.goto(`${site.origin}/#/p/st-project/settings`);
-  await expect(page.getByRole('navigation', { name: 'Settings pages', ...exact }).getByRole('link')).toHaveText(['General', 'Agents', 'Workflow']);
+  await expect(page.getByRole('navigation', { name: 'Settings pages', ...exact }).getByRole('link')).toHaveText(['General', 'Agents', 'Models', 'Workflow']);
   const name = page.getByRole('textbox', { name: 'Name', ...exact });
   await expect(name).toHaveValue('Settings project');
   await name.fill('Real settings');

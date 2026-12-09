@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { InteractiveSupport, RunMode } from "./harness_settings_pb.js";
-import type { AgentModelSelection, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
+import type { AgentModelSelection, CreateModelProjectIntentRequestSchema, CreateModelProjectIntentResponseSchema, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/v1/agents.proto.
@@ -948,6 +948,20 @@ export declare type ThreadNote = Message<"lgtm.v1.ThreadNote"> & {
    * @generated from field: optional string subject = 2;
    */
   subject?: string | undefined;
+
+  /**
+   * The immutable selection applied by a scoped user override.
+   *
+   * @generated from field: lgtm.v1.ModelResolution model_resolution = 3;
+   */
+  modelResolution?: ModelResolution | undefined;
+
+  /**
+   * The authenticated authority consumed with this note and the launch command.
+   *
+   * @generated from field: lgtm.v1.ModelOverrideGrant model_grant = 4;
+   */
+  modelGrant?: ModelOverrideGrant | undefined;
 };
 
 /**
@@ -2696,6 +2710,17 @@ export declare const ToolStatusSchema: GenEnum<ToolStatus>;
  * @generated from service lgtm.v1.AgentService
  */
 export declare const AgentService: GenService<{
+  /**
+   * Saves one user-authorized creation intent before a grant for a new project.
+   * Requires Lgtm-Request-Key and repository model-policy write authority.
+   *
+   * @generated from rpc lgtm.v1.AgentService.CreateModelProjectIntent
+   */
+  createModelProjectIntent: {
+    methodKind: "unary";
+    input: typeof CreateModelProjectIntentRequestSchema;
+    output: typeof CreateModelProjectIntentResponseSchema;
+  },
   /**
    * GrantModelOverride Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
    *

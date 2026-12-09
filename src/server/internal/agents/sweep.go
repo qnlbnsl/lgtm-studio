@@ -11,6 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -85,6 +86,17 @@ ORDER BY machine_id`, now)
 			return err
 		}
 		machineIDs = append(machineIDs, watched...)
+		if s.modelPolicy != nil {
+			rows, err := tx.Query(ctx, `SELECT DISTINCT a.machine_id FROM agents a JOIN model_policy_assignments p ON p.agent_id=a.id AND p.start_id=a.start_id WHERE p.state='blocked' AND a.state NOT IN ('failed','stopped') ORDER BY a.machine_id`)
+			if err != nil {
+				return err
+			}
+			blocked, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
+			machineIDs = append(machineIDs, blocked...)
+		}
 		// The machines of leads whose workers wait, or that were told of a wait. Issue 1904.
 		waiting, err := s.waitMachines(ctx, tx)
 		if err != nil {
@@ -148,6 +160,24 @@ ORDER BY id`, machineID, checkedAt)
 		for _, lead := range overdue {
 			if err := s.failHeldLead(ctx, tx, machineID, lead.AgentID, lead.StartID, "start_timed_out", true, true, 1); err != nil {
 				return err
+			}
+		}
+		if s.modelPolicy != nil {
+			rows, err := tx.Query(ctx, `SELECT DISTINCT a.id,a.machine_id,a.start_id,a.state FROM agents a JOIN model_policy_assignments p ON p.agent_id=a.id AND p.start_id=a.start_id WHERE a.machine_id=$1 AND p.state='blocked' AND a.state NOT IN ('failed','stopped') ORDER BY a.id`, machineID)
+			if err != nil {
+				return err
+			}
+			blocked, err := pgx.CollectRows(rows, pgx.RowToStructByPos[signInAgent])
+			if err != nil {
+				return err
+			}
+			for _, a := range blocked {
+				if err = s.syncModelSelection(ctx, tx, a.ID, a.StartID); err != nil {
+					return err
+				}
+				if err = s.stopForSignIn(ctx, tx, machine, a, "model_policy"); err != nil {
+					return err
+				}
 			}
 		}
 		if err := s.queueHeldStops(ctx, tx, machine); err != nil {
@@ -298,8 +328,32 @@ ORDER BY n.id`, machineID, leadID)
 // so. The caller's write holds the lock of the machine.
 func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice, queue bool) (bool, error) {
 	origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID}
+	if s.modelPolicy != nil {
+		if notice.PostID != "" {
+			out, err := s.modelPolicy.ValidateWake(ctx, tx, notice.PostID, notice.LeadID)
+			if err != nil {
+				return false, err
+			}
+			if out.Refusal != 0 {
+				return true, nil
+			}
+			origin.Binding = out.Binding
+		} else {
+			b, err := s.modelPolicy.Binding(ctx, tx, notice.LeadID)
+			if errors.Is(err, modelpolicy.ErrAssignment) {
+				return true, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			origin.Binding = b
+		}
+	}
+
 	delivered, err := s.deliverStored(ctx, tx, machineID, notice.LeadID, origin, notice.Text, queue)
 	switch {
+	case errors.Is(err, modelpolicy.ErrAssignment):
+		return true, nil
 	case noticeWaits(err):
 		return false, nil
 	case errors.Is(err, errActionNoAgent), errors.Is(err, errMessageInvalid):

@@ -539,6 +539,8 @@ func validStartFailureReason(reason linkv1.AgentReportReason) bool {
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED,
+		linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING,

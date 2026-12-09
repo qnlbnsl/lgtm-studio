@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
@@ -55,6 +56,20 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 	case err == nil:
 		if !bytes.Equal(storedHash, hash) {
 			return nil, connect.NewError(connect.CodeAlreadyExists, errCallReused)
+		}
+		grant := req.GetStartWorker().GetUserModelGrantId()
+		if r := req.GetStartProject(); r != nil {
+			grant = r.GetUserModelGrantId()
+		}
+		if checker, ok := p.workers.(interface {
+			CheckModelGrantAuthority(context.Context, *store.Tx, string) error
+		}); ok && grant != "" {
+			if err := checker.CheckModelGrantAuthority(ctx, tx, grant); err != nil {
+				if modelpolicy.Refusal(err) {
+					return nil, connect.NewError(connect.CodePermissionDenied, err)
+				}
+				return nil, err
+			}
 		}
 		reply := &linkv1.CallToolResponse{}
 		if err := proto.Unmarshal(storedReply, reply); err != nil || reply.GetResult() == nil {
@@ -104,7 +119,15 @@ func requestHash(req *linkv1.CallToolRequest) ([]byte, error) {
 
 // call runs the tool. A *agents.WorkerRefusal becomes the reply's refusal.
 func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
-	reply, err := p.run(ctx, tx, machineID, req)
+	var reply *linkv1.CallToolResponse
+	err := tx.Savepoint(ctx, func(child *store.Tx) error {
+		var err error
+		reply, err = p.run(ctx, child, machineID, req)
+		return err
+	})
+	if modelpolicy.Refusal(err) {
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: err.Error()}}}, nil
+	}
 	var refusal *agents.WorkerRefusal
 	if errors.As(err, &refusal) {
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
@@ -122,6 +145,41 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
 			Kind: testsRefusal.Kind, Sentence: testsRefusal.Sentence,
 		}}}, nil
+	}
+	if err == nil && reply != nil && p.work() != nil {
+		ids := []string{req.AgentId}
+		var parent *string
+		if e := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", req.AgentId).Scan(&parent); e != nil {
+			return nil, e
+		}
+		if parent != nil {
+			ids = append(ids, *parent)
+		}
+		if r := req.GetReadProject(); r != nil {
+			var lead string
+			if e := tx.QueryRow(ctx, "SELECT lead_agent_id FROM projects WHERE id=$1", r.ProjectId).Scan(&lead); e != nil {
+				return nil, e
+			}
+			ids = append(ids, lead)
+		}
+		if r := reply.GetStartWorker(); r != nil {
+			ids = append(ids, r.WorkerId)
+		}
+		if r := req.GetReadWorker(); r != nil {
+			ids = append(ids, r.WorkerId)
+		}
+		if r := req.GetAssignTask(); r != nil {
+			ids = append(ids, r.WorkerId)
+		}
+		for _, id := range ids {
+			binding, e := p.work().AssignmentBinding(ctx, tx, id)
+			if e != nil && !errors.Is(e, modelpolicy.ErrAssignment) {
+				return nil, e
+			}
+			if binding != nil {
+				reply.ModelBindings = append(reply.ModelBindings, binding)
+			}
+		}
 	}
 	return reply, err
 }
@@ -186,6 +244,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, err
 		}
 		started, err := p.workers.StartWorker(ctx, tx, machineID, agents.WorkerStart{
+			ReadOnlyBoundary: request.ReadOnlyBoundary, TaskID: request.GetTaskId(), WorkArea: request.GetWorkArea(), ComplexityReason: request.GetComplexityReason(), RequiredCapabilities: request.GetRequiredCapabilities(), PairedAssignmentID: request.GetPairedAssignmentId(), ReviewedSubjectID: request.GetReviewedSubjectId(), UserModelGrantID: request.GetUserModelGrantId(),
 			LeadID:  leadID,
 			Role:    agentRole(request.GetRole()),
 			Task:    task,
@@ -216,12 +275,12 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
 			WorkerId: started.ID, Name: started.Name, Branch: started.Branch,
 			ModelId: started.ModelID, EffortId: started.EffortID, Harness: started.Harness, TaskLabel: label,
-			SameVendor: started.SameVendor,
+			SameVendor: started.SameVendor, ModelResolution: started.Resolution,
 		}}}, nil
 
 	case *linkv1.CallToolRequest_MessageWorker:
 		request := tool.MessageWorker
-		delivered, err := p.workers.MessageWorker(ctx, tx, machineID, leadID, request.GetWorkerId(), request.GetText())
+		delivered, err := p.workers.MessageWorker(agents.WithModelContinuation(ctx, request.Continuation), tx, machineID, leadID, request.GetWorkerId(), request.GetText())
 		if err != nil {
 			return nil, err
 		}
@@ -230,7 +289,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			delivery = linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_BEGAN_TURN
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MessageWorker{MessageWorker: &linkv1.MessageWorkerResult{
-			Delivery: delivery, Turn: delivered.Turn,
+			Delivery: delivery, Turn: delivered.Turn, ContinuationValidation: delivered.Validation,
 		}}}, nil
 
 	case *linkv1.CallToolRequest_ReadWorker:
@@ -733,18 +792,23 @@ func (p *Part) assignTask(ctx context.Context, tx *store.Tx, work *board.Board, 
 	if err != nil {
 		return nil, err
 	}
-	delivered, err := p.workers.MessageWorker(ctx, tx, machineID, leadID, req.GetWorkerId(), brief)
+	assigned, err := work.AssignTask(ctx, tx, leadID, req)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := work.AssignTask(ctx, tx, leadID, req); err != nil {
+	binding, err := work.AssignmentBinding(ctx, tx, req.GetWorkerId())
+	if err != nil {
+		return nil, err
+	}
+	delivered, err := p.workers.MessageWorker(agents.WithModelContinuation(ctx, binding), tx, machineID, leadID, req.GetWorkerId(), brief)
+	if err != nil {
 		return nil, err
 	}
 	delivery := linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_STEERED
 	if delivered.Turn == delivered.Item {
 		delivery = linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_BEGAN_TURN
 	}
-	return &linkv1.AssignTaskResult{Delivery: delivery, Turn: delivered.Turn}, nil
+	return &linkv1.AssignTaskResult{Delivery: delivery, Turn: delivered.Turn, ModelResolution: assigned.Resolution}, nil
 }
 
 // maxFirstMessageBytes is the largest first message of a worker, as StartWorker allows.

@@ -40,8 +40,8 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { PermissionLevel } from "./agents_pb.js";
 import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
+import type { PermissionLevel } from "./agents_pb.js";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { RunState } from "./actions_pb.js";
@@ -453,6 +453,14 @@ export declare const CallToolRequestSchema: GenMessage<CallToolRequest>;
  * @generated from message lgtm.link.v1.CallToolResponse
  */
 export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> & {
+  /**
+   * Saved assignment bindings for this caller and any recipient of this tool result.
+   * These are references, and never grant authority for another launch.
+   *
+   * @generated from field: repeated lgtm.v1.ModelContinuationBinding model_bindings = 1;
+   */
+  modelBindings: ModelContinuationBinding[];
+
   /**
    * The result of the requested tool, or a refusal. Exactly one is present.
    *
@@ -965,6 +973,13 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: optional string user_model_grant_id = 18;
    */
   userModelGrantId?: string | undefined;
+
+  /**
+   * An explicit boundary that permits inspection and forbids code changes.
+   *
+   * @generated from field: bool read_only_boundary = 19;
+   */
+  readOnlyBoundary: boolean;
 };
 
 /**
@@ -2063,6 +2078,20 @@ export declare type TaskSpec = Message<"lgtm.link.v1.TaskSpec"> & {
    * @generated from field: string reviewed_subject_id = 16;
    */
   reviewedSubjectId: string;
+
+  /**
+   * An explicit boundary that permits inspection and forbids code changes.
+   *
+   * @generated from field: bool read_only_boundary = 17;
+   */
+  readOnlyBoundary: boolean;
+
+  /**
+   * A high-effort review of the completed flow across its actual authors.
+   *
+   * @generated from field: bool whole_flow_review = 18;
+   */
+  wholeFlowReview: boolean;
 };
 
 /**
@@ -2263,6 +2292,20 @@ export declare type UpdateTaskRequest = Message<"lgtm.link.v1.UpdateTaskRequest"
    * @generated from field: string reviewed_subject_id = 17;
    */
   reviewedSubjectId: string;
+
+  /**
+   * An explicit boundary that permits inspection and forbids code changes.
+   *
+   * @generated from field: optional bool read_only_boundary = 18;
+   */
+  readOnlyBoundary?: boolean | undefined;
+
+  /**
+   * A high-effort review of the completed flow across its actual authors.
+   *
+   * @generated from field: optional bool whole_flow_review = 19;
+   */
+  wholeFlowReview?: boolean | undefined;
 };
 
 /**
@@ -2557,6 +2600,20 @@ export declare type TaskSummary = Message<"lgtm.link.v1.TaskSummary"> & {
    * @generated from field: string reviewed_subject_id = 16;
    */
   reviewedSubjectId: string;
+
+  /**
+   * An explicit boundary that permits inspection and forbids code changes.
+   *
+   * @generated from field: bool read_only_boundary = 17;
+   */
+  readOnlyBoundary: boolean;
+
+  /**
+   * A high-effort review of the completed flow across its actual authors.
+   *
+   * @generated from field: bool whole_flow_review = 18;
+   */
+  wholeFlowReview: boolean;
 };
 
 /**
@@ -3892,6 +3949,13 @@ export declare type MessageProjectRequest = Message<"lgtm.link.v1.MessageProject
    * @generated from field: string text = 2;
    */
   text: string;
+
+  /**
+   * The exact active assignment of the project's lead, obtained from read_project.
+   *
+   * @generated from field: lgtm.v1.ModelContinuationBinding continuation = 3;
+   */
+  continuation?: ModelContinuationBinding | undefined;
 };
 
 /**

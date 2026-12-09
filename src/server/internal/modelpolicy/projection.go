@@ -16,6 +16,7 @@ func (s *Service) View(ctx context.Context, q Querier, r *v1.WatchModelDefaultsR
 	if err != nil {
 		return nil, err
 	}
+	writeSources := sources(scopes, inv, s.list.ListVersion)
 	if r.GetPreviewProjectId() != "" {
 		kind, _ := scopeKind(r.Scope)
 		if kind != "repository" {
@@ -38,7 +39,8 @@ func (s *Service) View(ctx context.Context, q Querier, r *v1.WatchModelDefaultsR
 		}
 		scopes = append([]*v1.ScopedModelOverrides{p}, scopes...)
 	}
-	out := &v1.ResolvedModelDefaults{Scope: proto.CloneOf(r.Scope), Sources: sources(scopes, inv, s.list.ListVersion), SignedInHarnesses: inv.SignedInHarnesses, PreviewProjectId: r.GetPreviewProjectId()}
+	out := &v1.ResolvedModelDefaults{Scope: proto.CloneOf(r.Scope), Sources: writeSources, SignedInHarnesses: inv.SignedInHarnesses, PreviewProjectId: r.GetPreviewProjectId()}
+	previewSources := sources(scopes, inv, s.list.ListVersion)
 	for _, v := range scopes {
 		if proto.Equal(v.Scope, r.Scope) {
 			out.Local = v
@@ -77,7 +79,9 @@ func (s *Service) View(ctx context.Context, q Querier, r *v1.WatchModelDefaultsR
 		if err != nil {
 			return nil, invalid
 		}
-		out.Previews = append(out.Previews, &v1.ModelLaunchPreview{Key: keyPB(k), Resolution: resolutionPB(result, req, out.Sources)})
+		resolution := resolutionPB(result, req, previewSources)
+		resolution.RequiredCapabilities = capabilitiesPB(req)
+		out.Previews = append(out.Previews, &v1.ModelLaunchPreview{Key: keyPB(k), Resolution: resolution, EditorChoices: s.editorChoices(req, inv.SignedInHarnesses)})
 		for _, g := range s.list.GroupDefaults {
 			if slotMatchesKey(g, k) {
 				id := slotID(g)

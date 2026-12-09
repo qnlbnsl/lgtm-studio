@@ -2,12 +2,15 @@ package app
 
 import (
 	"io"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -50,5 +53,163 @@ func TestModelsSettingsMountedAndAuthenticated(t *testing.T) {
 	again, e := rpc.SetModelDefaults(t.Context(), replay)
 	if e != nil || again.Msg.View.Local.Revision != saved.Msg.View.Local.Revision {
 		t.Fatalf("HTTP replay changed the saved policy: %v", e)
+	}
+}
+
+func TestRefusedPublicProjectStartKeepsFailureHistoryWithoutPartialWork(t *testing.T) {
+	f := startProjectApp(t)
+	machine, _, request := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
+	request.Goal = "Keep the refused launch history."
+	request.ModelOverrides = &webv1.ScopedModelOverrides{GroupSlots: []*webv1.ModelGroupSlot{{Group: webv1.ModelDefaultGroup_MODEL_DEFAULT_GROUP_LEADS, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_ANY, Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_NONE, Ladder: &webv1.ModelLadder{}}}}
+	// The admitted machine stays online, but its last usable inventory has disappeared.
+	storetest.Exec(t, f.obs, "DELETE FROM harness_choices WHERE machine_id=$1", machine.ID)
+	beforeProjects := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM projects")
+	beforeAgents := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM agents")
+	beforeStarts := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM link_commands WHERE action='start_agent'")
+	_, err := f.web.CreateProject(t.Context(), projectRequest(request, "refused-model-start"))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("public refusal: %v", err)
+	}
+	if storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM projects") != beforeProjects || storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM agents") != beforeAgents || storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM link_commands WHERE action='start_agent'") != beforeStarts {
+		t.Fatal("refused start committed partial launch work")
+	}
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(proto.CloneOf(request), "refused-model-start")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("refusal replay: %v", err)
+	}
+	if n := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM model_policy_resolutions"); n != 1 {
+		t.Fatalf("retained %d failure resolutions", n)
+	}
+	if n := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM model_policy_attention_history"); n != 1 {
+		t.Fatalf("retained %d fallback histories", n)
+	}
+	if n := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM model_default_scopes WHERE project_id IS NOT NULL"); n != 0 {
+		t.Fatal("refused start committed its project defaults")
+	}
+}
+
+func TestGovernedPublicStartUsesConfiguredNativeMode(t *testing.T) {
+	f := startProjectApp(t)
+	machine, peer, request := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
+	request.Goal = "Start the governed native lead."
+	request.Harness = ""
+	inventory, err := proto.Marshal(&linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: "claude", Version: proto.String("1.0.0"), Interactive: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.obs, "UPDATE machines SET harnesses=$2 WHERE id=$1", machine.ID, inventory)
+	settings, err := proto.Marshal(&webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{{Harness: "claude", RunMode: webv1.RunMode_RUN_MODE_INTERACTIVE}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.obs, "UPDATE harness_settings SET settings=$1 WHERE id=1", settings)
+	id, err := store.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.obs, "INSERT INTO sign_ins(id,harness,name,position,has_token,revision,added_at,secret_changed_at) VALUES($1,'claude','Native fixture',0,true,1,transaction_timestamp(),transaction_timestamp())", id)
+	choice, err := proto.Marshal(&webv1.HarnessChoice{Id: id, ClientId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: "fixture", SignedIn: true, Modes: []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}}, Models: []*webv1.HarnessModel{{Id: "claude-opus-5-5", CanonicalModel: proto.String("claude-opus-5-5"), Efforts: []*webv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}}, LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.obs, "INSERT INTO harness_choices(id,machine_id,harness,present,describe_command_id,result) VALUES($1,$2,'claude',true,$1,$3)", id, machine.ID, choice)
+	response, err := f.web.CreateProject(t.Context(), projectRequest(request, "governed-native-start"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Msg.ModelResolution.Placement.RunMode != "interactive" {
+		t.Fatal("configured native mode was not resolved")
+	}
+	command := peer.receive(t).GetCommand()
+	start := command.GetStartAgent()
+	if start == nil || start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE || start.LaunchPolicy.Placement.RunMode != "interactive" {
+		t.Fatal("native placement did not reach the executable command")
+	}
+}
+
+func TestReviewClaudeAdvertisedAliasesLaunch(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, model string
+		native, ok           bool
+	}{
+		{"ACP alias", "0.113.0", "opus", false, true},
+		{"native alias", "0.113.0", "opus", true, true},
+		{"exact identifier", "unknown", "claude-opus-5-5", false, true},
+		{"unknown alias version", "unknown", "opus", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := startProjectApp(t)
+			machine, peer, request := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
+			request.Goal = "Start the Claude-only lead without saved model defaults."
+			request.Harness = ""
+			inventory, err := proto.Marshal(&linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: "claude", Version: proto.String("1.0.0"), Interactive: true}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, f.obs, "UPDATE machines SET harnesses=$2 WHERE id=$1", machine.ID, inventory)
+			settings, err := proto.Marshal(&webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{{Harness: "claude", RunMode: func() webv1.RunMode {
+				if tc.native {
+					return webv1.RunMode_RUN_MODE_INTERACTIVE
+				}
+				return webv1.RunMode_RUN_MODE_ACP
+			}()}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, f.obs, "UPDATE harness_settings SET settings=$1 WHERE id=1", settings)
+			id, err := store.NewID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, f.obs, "INSERT INTO sign_ins(id,harness,name,position,has_token,revision,added_at,secret_changed_at) VALUES($1,'claude','Native fixture',0,true,1,transaction_timestamp(),transaction_timestamp())", id)
+			choice, err := proto.Marshal(&webv1.HarnessChoice{Id: id, ClientId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: tc.version, SignedIn: true, Modes: []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}}, Models: []*webv1.HarnessModel{{Id: tc.model, Efforts: []*webv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}}, LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}}}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, f.obs, "INSERT INTO harness_choices(id,machine_id,harness,present,describe_command_id,result) VALUES($1,$2,'claude',true,$1,$3)", id, machine.ID, choice)
+			storetest.Exec(t, f.obs, "DELETE FROM harness_choices WHERE harness<>'claude'")
+			if n := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM model_default_scopes"); n != 0 {
+				t.Fatal("The fixture must have no saved model defaults.")
+			}
+			response, err := f.web.CreateProject(t.Context(), projectRequest(request, "claude-alias-start"))
+			if !tc.ok {
+				if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+					t.Fatalf("An unknown alias version was accepted: %v", err)
+				}
+				raw := storetest.Scalar[[]byte](t, f.obs, "SELECT resolution FROM model_policy_resolutions ORDER BY recorded_at DESC LIMIT 1")
+				refused := &webv1.ModelResolution{}
+				if err := proto.Unmarshal(raw, refused); err != nil {
+					t.Fatal(err)
+				}
+				explained := false
+				for _, rejection := range append(refused.Rejections, refused.UnavailableShippedSuggestions...) {
+					if rejection.Code == webv1.ModelRejectionCode_MODEL_REJECTION_CODE_UNKNOWN_IDENTITY && strings.Contains(rejection.Detail, "adapter version") {
+						explained = true
+					}
+				}
+				if !explained {
+					t.Fatalf("The refused alias has no clear identity reason: %v", refused)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response.Msg.ModelResolution.Selection.CanonicalModel != "claude-opus-5-5" {
+				t.Fatal("The alias lost its verified canonical identity.")
+			}
+			expectedMode := "acp"
+			if tc.native {
+				expectedMode = "interactive"
+			}
+			if response.Msg.ModelResolution.Placement.RunMode != expectedMode {
+				t.Fatal("configured native mode was not resolved")
+			}
+			command := peer.receive(t).GetCommand()
+			start := command.GetStartAgent()
+			if start == nil || (start.RunMode == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) != tc.native || start.LaunchPolicy.Placement.RunMode != expectedMode {
+				t.Fatal("native placement did not reach the executable command")
+			}
+
+		})
 	}
 }

@@ -118,3 +118,12 @@ func TestInventoryOpensGateBeforeHooks(t *testing.T) {
 		t.Fatal("The client did not receive the resume that the inventory hook enqueued.")
 	}
 }
+
+func TestDefinitiveModelRefusalReportsReachTheOwner(t *testing.T) {
+	for _, reason := range []linkv1.AgentReportReason{linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED, linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED} {
+		event := &linkv1.Event{Report: &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{AgentId: resumeAgent, StartId: resumeStart, RunId: resumeRun, Reason: reason}}}
+		if ordinaryReportKind(event) != ReportAgentStartFailed {
+			t.Fatalf("definitive refusal %v was discarded before the agent owner", reason)
+		}
+	}
+}

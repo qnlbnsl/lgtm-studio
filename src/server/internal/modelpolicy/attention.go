@@ -73,6 +73,7 @@ func (s *Service) ConfirmAttempt(ctx context.Context, tx *store.Tx, resolutionID
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
+
 	var data []byte
 	if err := tx.QueryRow(ctx, `SELECT resolution FROM model_policy_resolutions WHERE id=$1 AND attempt_id=$2`, resolutionID, attemptID).Scan(&data); err != nil {
 		return err
@@ -84,6 +85,17 @@ func (s *Service) ConfirmAttempt(ctx context.Context, tx *store.Tx, resolutionID
 	if out.Selection == nil {
 		return invalid
 	}
+	var state string
+	if err := tx.QueryRow(ctx, `SELECT state FROM model_policy_attempts WHERE resolution_id=$1 FOR UPDATE`, resolutionID).Scan(&state); err != nil {
+		return err
+	}
+	if state == "refused" || state == "exhausted" || state == "ended" {
+		return ErrAssignment
+	}
+	if _, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='started',updated_at=transaction_timestamp() WHERE resolution_id=$1`, resolutionID); err != nil {
+		return err
+	}
+
 	for _, f := range out.ScopeFallbacks {
 		if f.Replacement == nil {
 			return invalid

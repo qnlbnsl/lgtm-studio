@@ -156,6 +156,9 @@ message CallToolRequest {
 
 // CallToolResponse is the one typed result of a tool call, or its refusal.
 message CallToolResponse {
+  // Saved assignment bindings for this caller and any recipient of this tool result.
+  // These are references, and never grant authority for another launch.
+  repeated lgtm.v1.ModelContinuationBinding model_bindings = 1;
   // The result of the requested tool, or a refusal. Exactly one is present.
   oneof result {
     // The worker that was started.
@@ -298,6 +301,8 @@ message StartWorkerRequest {
   string reviewed_subject_id = 17;
   // The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
   optional string user_model_grant_id = 18;
+  // An explicit boundary that permits inspection and forbids code changes.
+  bool read_only_boundary = 19;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -837,6 +842,10 @@ message TaskSpec {
   string paired_assignment_id = 15;
   // The exact reviewed subject.
   string reviewed_subject_id = 16;
+  // An explicit boundary that permits inspection and forbids code changes.
+  bool read_only_boundary = 17;
+  // A high-effort review of the completed flow across its actual authors.
+  bool whole_flow_review = 18;
 }
 
 // AddTasksRequest adds tasks to a sprint, at most 16 tasks and 61,440 bytes together.
@@ -899,6 +908,10 @@ message UpdateTaskRequest {
   string paired_assignment_id = 16;
   // The exact reviewed subject.
   string reviewed_subject_id = 17;
+  // An explicit boundary that permits inspection and forbids code changes.
+  optional bool read_only_boundary = 18;
+  // A high-effort review of the completed flow across its actual authors.
+  optional bool whole_flow_review = 19;
 }
 
 // TaskPaths is a list of paths that replaces another list.
@@ -989,6 +1002,10 @@ message TaskSummary {
   string paired_assignment_id = 15;
   // The exact reviewed subject.
   string reviewed_subject_id = 16;
+  // An explicit boundary that permits inspection and forbids code changes.
+  bool read_only_boundary = 17;
+  // A high-effort review of the completed flow across its actual authors.
+  bool whole_flow_review = 18;
 }
 
 // ReadTaskRequest names one task of the caller's project.
@@ -1539,6 +1556,8 @@ message MessageProjectRequest {
   string project_id = 1;
   // The nonblank message, at most 32,768 bytes.
   string text = 2;
+  // The exact active assignment of the project's lead, obtained from read_project.
+  lgtm.v1.ModelContinuationBinding continuation = 3;
 }
 
 // MessageProjectResult says how the message reached the lead.

@@ -1,0 +1,144 @@
+package modelpolicy
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
+	"google.golang.org/protobuf/proto"
+)
+
+// DispatchAttempt records uncertainty before transport. Only numbered cleanup or a verified
+// start can reconcile it. A timeout, disconnect, or replay never authorizes another choice.
+func (s *Service) DispatchAttempt(ctx context.Context, tx *store.Tx, resolution string) error {
+	if err := Lock(ctx, tx); err != nil {
+		return err
+	}
+	var state string
+	if err := tx.QueryRow(ctx, `SELECT state FROM model_policy_attempts WHERE resolution_id=$1 FOR UPDATE`, resolution).Scan(&state); err != nil {
+		return err
+	}
+	if state == "refused" || state == "exhausted" || state == "ended" {
+		return ErrAssignment
+	}
+	_, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='uncertain',updated_at=transaction_timestamp() WHERE resolution_id=$1 AND state='prepared'`, resolution)
+	return err
+}
+
+// RefuseAttempt accepts only a definitive, cleaned-up failure before an AgentStarted report.
+func (s *Service) RefuseAttempt(ctx context.Context, tx *store.Tx, resolution, reason string) error {
+	if reason != "quota_exhausted" && reason != "account_blocked" {
+		return ErrAssignment
+	}
+	if err := Lock(ctx, tx); err != nil {
+		return err
+	}
+	var state, old string
+	if err := tx.QueryRow(ctx, `SELECT state,refusal FROM model_policy_attempts WHERE resolution_id=$1 FOR UPDATE`, resolution).Scan(&state, &old); err != nil {
+		return err
+	}
+	if state == "started" || state == "exhausted" || state == "refused" && old != reason {
+		return ErrAssignment
+	}
+	_, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='refused',refusal=$2,updated_at=transaction_timestamp() WHERE resolution_id=$1`, resolution, reason)
+	return err
+}
+
+func (s *Service) RetryAttempt(ctx context.Context, tx *store.Tx, resolution string) (*v1.ModelResolution, error) {
+	if err := Lock(ctx, tx); err != nil {
+		return nil, err
+	}
+	var state string
+	var next *string
+	if err := tx.QueryRow(ctx, `SELECT state,retry_resolution_id FROM model_policy_attempts WHERE resolution_id=$1 FOR UPDATE`, resolution).Scan(&state, &next); err != nil {
+		return nil, err
+	}
+	if state != "refused" {
+		return nil, ErrAssignment
+	}
+	if next != nil {
+		var data []byte
+		if err := tx.QueryRow(ctx, `SELECT resolution FROM model_policy_resolutions WHERE id=$1`, *next).Scan(&data); err != nil {
+			return nil, err
+		}
+		r := &v1.ModelResolution{}
+		err := proto.Unmarshal(data, r)
+		return r, err
+	}
+	original, err := s.OriginalRequest(ctx, tx, resolution)
+	if err != nil {
+		return nil, err
+	}
+	// An exact owner grant authorizes its original start only.
+	if original.Request.ExactChoice != nil || original.Request.GrantID != "" || original.Request.ReviewException != nil {
+		return nil, ErrAssignment
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return nil, err
+	}
+	original.AttemptID, original.AssignmentID = id, id
+	original.RetryOf = resolution
+	if _, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='cancelled' WHERE resolution_id=$1 AND state='active'`, resolution); err != nil {
+		return nil, err
+	}
+	r, err := s.ResolveInTx(ctx, tx, original)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE model_policy_attempts SET retry_resolution_id=$2 WHERE resolution_id=$1`, resolution, r.Id); err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='cancelled' WHERE resolution_id=$1 AND state='active'`, resolution)
+	return r, err
+}
+
+func (s *Service) applyAttemptRefusals(ctx context.Context, q Querier, launch string, req *md.Request) error {
+	rows, err := q.Query(ctx, `SELECT r.resolution,a.refusal FROM model_policy_attempts a JOIN model_policy_resolutions r ON r.id=a.resolution_id WHERE r.launch_id=$1 AND a.state='refused'`, launch)
+	if err != nil {
+		return err
+	}
+	type refusal struct {
+		r      *v1.ModelResolution
+		reason string
+	}
+	failures, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (refusal, error) {
+		var f refusal
+		var data []byte
+		err := row.Scan(&data, &f.reason)
+		if err != nil {
+			return f, err
+		}
+		f.r = &v1.ModelResolution{}
+		err = proto.Unmarshal(data, f.r)
+		return f, err
+	})
+	if err != nil {
+		return err
+	}
+	for i, p := range req.Inventory {
+		for _, f := range failures {
+			b := f.r.Placement
+			if b == nil || p.MachineID != b.MachineId || p.SignInID != b.SignInId || p.CredentialRevision != b.CredentialRevision || p.Harness != f.r.Selection.Harness {
+				continue
+			}
+			if f.reason == "account_blocked" {
+				req.Inventory[i].Blocked = true
+			} else {
+				req.Inventory[i].ExhaustedModels = append(req.Inventory[i].ExhaustedModels, f.r.Selection.ModelId)
+			}
+		}
+	}
+	return nil
+}
+
+// EndAttempt records numbered cleanup without inferring an eligibility failure or advancing a ladder.
+func (s *Service) EndAttempt(ctx context.Context, tx *store.Tx, resolution string) error {
+	if err := Lock(ctx, tx); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='ended',updated_at=transaction_timestamp() WHERE resolution_id=$1 AND state IN ('prepared','uncertain')`, resolution)
+	return err
+}

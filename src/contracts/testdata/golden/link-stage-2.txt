@@ -350,6 +350,7 @@ message lgtm.link.v1.MachineCall
   41 restore_archived lgtm.link.v1.RestoreArchived oneof=kind
   42 read_own_settings lgtm.link.v1.ReadOwnSettings oneof=kind
   43 git_remote lgtm.link.v1.GitRemote oneof=kind
+  44 generation_outcome lgtm.link.v1.GenerationOutcome oneof=kind
 message lgtm.link.v1.CallReply
   1 call_id string
   2 error lgtm.link.v1.CallError oneof=result
@@ -738,6 +739,9 @@ enum lgtm.link.v1.CallErrorKind
   11 CALL_ERROR_KIND_OTHER
   12 CALL_ERROR_KIND_EXISTS
   13 CALL_ERROR_KIND_FOLDER_CHANGED
+  14 CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED
+  15 CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED
+  16 CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN
 enum lgtm.link.v1.EntryKind
   0 ENTRY_KIND_UNSPECIFIED
   1 ENTRY_KIND_FILE
@@ -1040,3 +1044,6 @@ enum lgtm.link.v1.LeadGrantKind
   0 LEAD_GRANT_KIND_UNSPECIFIED
   1 LEAD_GRANT_KIND_PLAN
   2 LEAD_GRANT_KIND_START_WORK
+message lgtm.link.v1.GenerationOutcome
+  1 original_call_id string
+  2 original_request lgtm.link.v1.GenerateText

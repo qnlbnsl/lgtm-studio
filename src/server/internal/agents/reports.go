@@ -11,11 +11,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
@@ -68,6 +70,26 @@ func (s *Service) ApplyAgentStarted(ctx context.Context, tx *store.Tx, machineID
 	lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
 	if err != nil || lead == nil {
 		return err
+	}
+	if lead.runID != nil && (*lead.runID != report.RunId || lead.final()) {
+		return nil
+	}
+	if s.modelPolicy != nil {
+		requested, err := s.modelPolicy.Selection(ctx, tx, report.AgentId, report.StartId)
+		if err != nil {
+			return err
+		}
+		if requested != nil {
+			if err = s.modelPolicy.Observe(ctx, tx, report.AgentId, report.StartId, report.ObservedSelection); err != nil {
+				return err
+			}
+			if err = s.syncModelSelection(ctx, tx, report.AgentId, report.StartId); err != nil {
+				return err
+			}
+			report = proto.CloneOf(report)
+			report.ModelId = proto.String(requested.Requested.Selection.ModelId)
+			report.EffortId = proto.String(requested.Requested.Selection.EffortId)
+		}
 	}
 	// The roots describe the folder that the start opened, whatever the state of the lead.
 	if err := recordStartRoots(ctx, tx, machineID, report); err != nil {
@@ -177,11 +199,69 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
 		return nil
 	}
+	var retryResolution string
+	if s.modelPolicy != nil && (reason == "quota_exhausted" || reason == "account_blocked") {
+		lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
+		if err != nil || lead == nil || lead.runID != nil || !lead.holdsFolder {
+			return err
+		}
+		selection, err := s.modelPolicy.Selection(ctx, tx, report.AgentId, report.StartId)
+		if err != nil {
+			return err
+		}
+		if selection != nil {
+			retryResolution = selection.Requested.Id
+			if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
+				return err
+			}
+		}
+	}
 	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
 		return err
 	}
+	if report.ObservedSelection != nil && s.modelPolicy != nil {
+		lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
+		if err != nil || lead == nil || lead.runID != nil {
+			return err
+		}
+		if err := s.modelPolicy.ObserveStartFailure(ctx, tx, report.AgentId, report.StartId, report.ObservedSelection); err != nil {
+			return err
+		}
+		if err := s.syncModelSelection(ctx, tx, report.AgentId, report.StartId); err != nil {
+			return err
+		}
+	}
+	if s.modelPolicy != nil && reason != "quota_exhausted" && reason != "account_blocked" {
+		lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
+		if err != nil || lead == nil || lead.runID != nil || !lead.holdsFolder {
+			return err
+		}
+		selection, err := s.modelPolicy.Selection(ctx, tx, report.AgentId, report.StartId)
+		if err != nil {
+			return err
+		}
+		if selection != nil {
+			if err = s.modelPolicy.EndAttempt(ctx, tx, selection.Requested.Id); err != nil {
+				return err
+			}
+		}
+	}
 	message := cmp.Or(report.GetAdapterRefusal(), report.GetErrorMessage())
 	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true, message); err != nil {
+		return err
+	}
+	if retryResolution != "" {
+		r, err := s.modelPolicy.RetryAttempt(ctx, tx, retryResolution)
+		if errors.Is(err, modelpolicy.ErrAssignment) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if r.Selection == nil {
+			return nil
+		}
+		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
 		return err
 	}
 	if reason == "signed_out" {
@@ -233,6 +313,9 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 	lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
 	if err != nil || lead == nil || lead.runID == nil || *lead.runID != report.RunId ||
 		lead.activeTurn == nil || *lead.activeTurn != int64(report.Turn) {
+		return err
+	}
+	if err := s.observeModelReport(ctx, tx, machineID, report.AgentId, report.StartId, report.RunId, report.ObservedSelection); err != nil {
 		return err
 	}
 	if note != webv1.ThreadNoteKind_THREAD_NOTE_KIND_UNSPECIFIED {
@@ -305,6 +388,11 @@ func (s *Service) ApplyAgentEnded(ctx context.Context, tx *store.Tx, machineID s
 	}
 	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
 		return err
+	}
+	if report.ObservedSelection != nil {
+		if err := s.observeModelReport(ctx, tx, machineID, report.AgentId, report.StartId, report.RunId, report.ObservedSelection); err != nil {
+			return err
+		}
 	}
 	return s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, false, "")
 }
@@ -577,6 +665,10 @@ func validOptionalLeadReportText(text *string, limit int) bool {
 
 func startFailureReason(reason linkv1.AgentReportReason) string {
 	switch reason {
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED:
+		return "quota_exhausted"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED:
+		return "account_blocked"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING:
 		return "adapter_missing"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED:
@@ -700,4 +792,18 @@ WHERE a.id = $1 AND a.machine_id = $2`, report.AgentId, machineID).Scan(&folderI
 		return err
 	}
 	return nil
+}
+
+func (s *Service) observeModelReport(ctx context.Context, tx *store.Tx, machine, agent, start, run string, o *webv1.ModelObservedSelection) error {
+	if s.modelPolicy == nil {
+		return nil
+	}
+	lead, err := readLeadForReport(ctx, tx, machine, agent, start)
+	if err != nil || lead == nil || lead.runID == nil || *lead.runID != run {
+		return err
+	}
+	if err = s.modelPolicy.Observe(ctx, tx, agent, start, o); err != nil {
+		return err
+	}
+	return s.syncModelSelection(ctx, tx, agent, start)
 }

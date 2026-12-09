@@ -148,6 +148,8 @@ message lgtm.v1.ThreadTool
 message lgtm.v1.ThreadNote
   1 kind lgtm.v1.ThreadNoteKind
   2 subject string optional
+  3 model_resolution lgtm.v1.ModelResolution
+  4 model_grant lgtm.v1.ModelOverrideGrant
 enum lgtm.v1.ThreadItemKind
   0 THREAD_ITEM_KIND_UNSPECIFIED
   1 THREAD_ITEM_KIND_USER
@@ -352,6 +354,13 @@ enum lgtm.v1.InteractiveSupport
   2 INTERACTIVE_SUPPORT_HARNESS_UNPROVEN
   3 INTERACTIVE_SUPPORT_MACHINE_UNSUPPORTED
   4 INTERACTIVE_SUPPORT_NO_MACHINE
+rpc lgtm.v1.AgentService.CreateModelProjectIntent lgtm.v1.CreateModelProjectIntentRequest lgtm.v1.CreateModelProjectIntentResponse
+message lgtm.v1.CreateModelProjectIntentRequest
+  1 repository_id string
+  2 goal string
+  3 work_area lgtm.v1.ModelWorkArea
+message lgtm.v1.CreateModelProjectIntentResponse
+  1 intent_id string
 connect AgentServiceWatchAgentsProcedure /lgtm.v1.AgentService/WatchAgents
 connect AgentServiceWatchThreadProcedure /lgtm.v1.AgentService/WatchThread
 connect AgentServiceWatchHarnessChoicesProcedure /lgtm.v1.AgentService/WatchHarnessChoices
@@ -365,3 +374,4 @@ connect AgentServiceSetAgentLevelProcedure /lgtm.v1.AgentService/SetAgentLevel
 connect AgentServiceSetAgentChoicesProcedure /lgtm.v1.AgentService/SetAgentChoices
 connect AgentServiceCompactAgentProcedure /lgtm.v1.AgentService/CompactAgent
 connect AgentServiceChangeAgentRunModeProcedure /lgtm.v1.AgentService/ChangeAgentRunMode
+connect AgentServiceCreateModelProjectIntentProcedure /lgtm.v1.AgentService/CreateModelProjectIntent

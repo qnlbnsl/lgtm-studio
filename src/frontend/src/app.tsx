@@ -1,3 +1,4 @@
+import { ModelsPage } from './screens/model-defaults';
 import { setDraftNotice } from './drafts';
 import { connectionWord } from './live/startup';
 import { Workflows } from './screens/workflows';
@@ -628,7 +629,7 @@ const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   actions: { name: tx('app.command_center_navigation.actions'), subs: [[]] },
   design: { name: tx('app.command_center_navigation.design'), subs: [[], ...['screens', 'changes', 'components', 'data', 'file', 'browser', 'architecture'].map((v) => [v]), ['screen', ANY], ['file', ANY], ['file', ANY, ANY]] },
   files: { name: tx('app.command_center_navigation.files'), subs: [[]] }, git: { name: tx('app.command_center_navigation.git'), subs: [[]] },
-  settings: { name: tx('app.command_center_navigation.settings'), subs: [[], ['general'], ['agents'], ['workflow'], ['previews'], ['agent-files']] },
+  settings: { name: tx('app.command_center_navigation.settings'), subs: [[], ['general'], ['agents'], ['models'], ['workflow'], ['previews'], ['agent-files']] },
   board: { name: '', subs: [[], ['table'], ['roadmap']] },
   sprint: { name: '', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
   task: { name: tx('app.command_center_navigation.task'), subs: [[ANY]] }, team: { name: '', subs: [[], [ANY]] }, agents: { name: tx('app.command_center_navigation.agents'), subs: [[]] },
@@ -710,6 +711,7 @@ function RealProjectGeneral({ s, project }: { s: State; project: Project }) {
 // project's settings.
 function RealProjectSettingsPages({ s, project, page }: { s: State; project: Project; page: string }) {
   const pages: [id: string, label: string, path: string][] = [['general', tx('app.project_settings_tabs.general'), ''], ['agents', tx('app.project_settings_tabs.agents'), '/agents'],
+    ...(settingsOffered() ? [['models', 'Models', '/models'] as [string, string, string]] : []),
     ...(settingsOffered() ? [['workflow', tx('app.project_settings_tabs.workflow'), '/workflow'] as [string, string, string]] : []),
     ...(previewsOffered() ? [['previews', tx('app.project_settings_tabs.previews'), '/previews'] as [string, string, string]] : []),
     ...(agentFilesOffered() ? [['agent-files', tx('agent_files.nav'), '/agent-files'] as [string, string, string]] : [])];
@@ -720,6 +722,7 @@ function RealProjectSettingsPages({ s, project, page }: { s: State; project: Pro
       <Saved s={s} />
     </nav>
     {page === 'general' ? <RealProjectGeneral s={s} project={project} />
+      : page === 'models' && settingsOffered() ? <ModelsPage key={project.id} s={s} projectId={project.id} />
       : page === 'agents' ? <RealProjectSettings s={s} project={project} />
       : page === 'workflow' && settingsOffered() ? <WorkflowSettings s={s} project={project} />
       : page === 'previews' && previewsOffered() ? <PreviewSettings s={s} project={project} />
@@ -923,20 +926,20 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   else if (tab === 'terminal') body = <TerminalTab s={s} project={project} route={route} />;
   else if (tab === 'files') body = <FilesTab s={s} project={project} route={route} />;
   else if (tab === 'git') body = <GitTab s={s} project={project} />;
-  else if (tab === 'settings') { const page = live.on ? '' : ['agents', 'workflow', 'previews'].includes(p3 || '') ? p3! : 'general';
+  else if (tab === 'settings') { const page = live.on ? '' : ['agents', 'models', 'workflow', 'previews'].includes(p3 || '') ? p3! : 'general';
     // Settings has four short pages, so no page needs a long scroll: the project and its code, who
     // works on it, the rules of its workflow, and what the Browser page can run.
     const proposed = !live.on && project.assignment?.state !== 'approved';
     body = live.on ? <ProjectSettings s={s} project={project} /> : <div class="wf" data-main>
       <nav class="wf-nav" aria-label={tx('app.project_view.settings_pages')}>
-        {[['general', tx('app.project_settings_tabs.general'), ''], ['agents', tx('app.project_settings_tabs.agents'), '/agents'], ['workflow', tx('app.project_settings_tabs.workflow'), '/workflow'], ['previews', tx('app.project_settings_tabs.previews'), '/previews']].map(([id, label, path]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/p/${project.id}/settings${path}`)}>
+        {[['general', tx('app.project_settings_tabs.general'), ''], ['agents', tx('app.project_settings_tabs.agents'), '/agents'], ['models', 'Models', '/models'], ['workflow', tx('app.project_settings_tabs.workflow'), '/workflow'], ['previews', tx('app.project_settings_tabs.previews'), '/previews']].map(([id, label, path]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/p/${project.id}/settings${path}`)}>
           {label}
           {id === 'agents' && proposed && <i class="dot waiting" role="img" aria-label={tx('app.project_view.the_model_assignment_waits_for_your')} data-tip={tx('app.project_view.the_model_assignment_waits_for_your')} />}
         </a>)}
         <span class="grow" />
         <Saved s={s} />
       </nav>
-      {page === 'workflow' ? <WorkflowSettings s={s} project={project} /> : page === 'previews' ? <PreviewSettings s={s} project={project} />
+      {page === 'models' ? <ModelsPage key={project.id} s={s} projectId={project.id} /> : page === 'workflow' ? <WorkflowSettings s={s} project={project} /> : page === 'previews' ? <PreviewSettings s={s} project={project} />
         : <ProjectSettings s={s} project={project} page={page as 'general' | 'agents'} />}
     </div>; }
   else if (tab === 'board' || live.on) body = <Board s={s} project={project} route={route} />;

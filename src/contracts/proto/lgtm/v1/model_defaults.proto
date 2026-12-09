@@ -253,6 +253,14 @@ message ModelDefaults {
   string initial_sign_in_snapshot_id = 4;
 }
 
+// ModelAdapterAlias binds a launch alias to one adapter release.
+message ModelAdapterAlias {
+  // The adapter release whose mapping was verified.
+  string adapter_version = 1;
+  // The exact model option advertised by that release.
+  string model_id = 2;
+}
+
 // HarnessModelPolicy is a bounded model-policy record.
 message HarnessModelPolicy {
   // The approved identity and launch mapping.
@@ -279,6 +287,8 @@ message HarnessModelPolicy {
   bool requires_interactive = 11;
   // The approved metadata revision.
   string policy_revision = 12;
+  // Version-specific aliases of the approved model.
+  repeated ModelAdapterAlias adapter_aliases = 15;
   // Whether a whole-flow reviewer requires a separately reserved independent provider.
   bool needs_independent_vendor_reviewer = 13;
   // Whether this reviewer may only supplement a whole-flow panel.
@@ -479,6 +489,22 @@ message ModelGrantScope {
   string reviewed_subject_id = 6;
 }
 
+// CreateModelProjectIntentRequest binds a future project grant to the exact requested work.
+message CreateModelProjectIntentRequest {
+  // The repository requiring current policy write authority.
+  string repository_id = 1;
+  // The exact project goal, at most 32,768 bytes.
+  string goal = 2;
+  // The lead's work area. Unspecified means none.
+  ModelWorkArea work_area = 3;
+}
+
+// CreateModelProjectIntentResponse supplies the server-issued identifier used in both grant scope fields.
+message CreateModelProjectIntentResponse {
+  // The saved intent, which expires after one hour and authorizes only one launch.
+  string intent_id = 1;
+}
+
 // ModelOverrideGrant is a bounded model-policy record.
 message ModelOverrideGrant {
   // The server-issued opaque grant identifier.
@@ -561,6 +587,8 @@ message ModelLaunchPolicy {
   ModelPlacement placement = 8;
   // The immutable attempt, at most 128 bytes.
   string attempt_id = 9;
+  // The server-approved capability and identity mapping. Runtime inventory cannot widen it.
+  HarnessModelPolicy approved_model = 10;
 }
 
 // ModelObservedSelection is a bounded model-policy record.
@@ -573,6 +601,8 @@ message ModelObservedSelection {
   ModelPlacement placement = 3;
   // The observation time.
   google.protobuf.Timestamp observed_at = 4;
+  // The adapter release that establishes a version-specific alias identity.
+  string adapter_version = 5;
 }
 
 // AgentModelSelection is a bounded model-policy record.
@@ -589,19 +619,34 @@ message AgentModelSelection {
   string recovery_resolution_id = 5;
 }
 
+// ModelEditorChoice carries server-approved permissions for one exact choice and work key.
+message ModelEditorChoice {
+  ModelSelection selection = 1;
+  // The approved capability tags. Runtime inventory never supplies permissions.
+  repeated ModelCapability capabilities = 2;
+  // True only when current policy and the selected inventory allow a new rung.
+  bool allowed = 3;
+  repeated ModelCapability missing_capabilities = 4;
+  // The public-safe explanation when the choice is unavailable, at most 512 bytes.
+  string unavailable_reason = 5;
+}
+
 // ModelLaunchPreview is a bounded model-policy record.
 message ModelLaunchPreview {
   // The work being previewed.
   ModelWorkKey key = 1;
   // A selection preview, never evidence of a running process.
   ModelResolution resolution = 2;
+  // Approved choices for this work, including disabled choices with their reasons.
+  // At most 512 exact model and effort combinations are returned.
+  repeated ModelEditorChoice editor_choices = 3;
 }
 
 // ResolvedModelDefaults is a bounded model-policy record.
 message ResolvedModelDefaults {
   // The editing scope.
   ModelDefaultsScope scope = 1;
-  // The revisions to echo on write.
+  // The editing-scope revisions to echo on write. A project preview does not change them.
   ModelSourceRevisions sources = 2;
   // The Guide columns.
   repeated string signed_in_harnesses = 3;
@@ -677,6 +722,9 @@ message SetModelDefaultsRequest {
 // SetModelDefaultsResponse is a bounded model-policy record.
 message SetModelDefaultsResponse {
   // The saved projection. An identical request-key replay returns this before mutable checks.
+  // Editor choices are omitted to keep the receipt bounded. Large projections also omit
+  // derived display fields and, if necessary, local policy. Scope and sources remain.
+  // Read the complete saved projection from WatchModelDefaults.
   ResolvedModelDefaults view = 1;
 }
 

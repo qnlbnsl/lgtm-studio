@@ -1377,7 +1377,7 @@ type Hello struct {
 	LastEventNumber uint64 `protobuf:"varint,7,opt,name=last_event_number,json=lastEventNumber,proto3" json:"last_event_number,omitempty"`
 	// The maximum supported agent launch-policy version. Zero means unsupported.
 	StartAgentModelPolicyVersion uint32 `protobuf:"varint,8,opt,name=start_agent_model_policy_version,json=startAgentModelPolicyVersion,proto3" json:"start_agent_model_policy_version,omitempty"`
-	// The separately negotiated text-generation policy version. Zero means unsupported.
+	// The separately negotiated text-generation policy version. Zero means unsupported. Version 2 includes durable outcome reconciliation.
 	GenerateTextModelPolicyVersion uint32 `protobuf:"varint,9,opt,name=generate_text_model_policy_version,json=generateTextModelPolicyVersion,proto3" json:"generate_text_model_policy_version,omitempty"`
 	unknownFields                  protoimpl.UnknownFields
 	sizeCache                      protoimpl.SizeCache
@@ -1605,6 +1605,11 @@ type Welcome struct {
 	// FOLDER_REFUSAL_NOT_A_FOLDER instead. This applies at handoff on every stream, including
 	// replay, without rewriting the retained report. Older clients ignore this capability.
 	MissingFolderRefusal bool `protobuf:"varint,6,opt,name=missing_folder_refusal,json=missingFolderRefusal,proto3" json:"missing_folder_refusal,omitempty"`
+	// True when this server accepts AGENT_REPORT_REASON_QUOTA_EXHAUSTED and
+	// AGENT_REPORT_REASON_ACCOUNT_BLOCKED. Added on 2026-12-08. An absent or false value
+	// requires the client to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
+	// including replay, without rewriting the retained report. Older clients ignore this field.
+	ModelAttemptRefusals bool `protobuf:"varint,7,opt,name=model_attempt_refusals,json=modelAttemptRefusals,proto3" json:"model_attempt_refusals,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -1677,6 +1682,13 @@ func (x *Welcome) GetLinkRevision() uint32 {
 func (x *Welcome) GetMissingFolderRefusal() bool {
 	if x != nil {
 		return x.MissingFolderRefusal
+	}
+	return false
+}
+
+func (x *Welcome) GetModelAttemptRefusals() bool {
+	if x != nil {
+		return x.ModelAttemptRefusals
 	}
 	return false
 }
@@ -1778,7 +1790,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +
 	"\x05Proof\x12+\n" +
-	"\x11machine_signature\x18\x01 \x01(\fR\x10machineSignature\"\xaa\x02\n" +
+	"\x11machine_signature\x18\x01 \x01(\fR\x10machineSignature\"\xe0\x02\n" +
 	"\aWelcome\x12)\n" +
 	"\x10connection_token\x18\x01 \x01(\tR\x0fconnectionToken\x120\n" +
 	"\x05state\x18\x02 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\x12*\n" +
@@ -1786,7 +1798,8 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\vserver_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\x12#\n" +
 	"\rlink_revision\x18\x05 \x01(\rR\flinkRevision\x124\n" +
-	"\x16missing_folder_refusal\x18\x06 \x01(\bR\x14missingFolderRefusal*R\n" +
+	"\x16missing_folder_refusal\x18\x06 \x01(\bR\x14missingFolderRefusal\x124\n" +
+	"\x16model_attempt_refusals\x18\a \x01(\bR\x14modelAttemptRefusals*R\n" +
 	"\bPushPath\x12\x19\n" +
 	"\x15PUSH_PATH_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rPUSH_PATH_GIT\x10\x01\x12\x18\n" +

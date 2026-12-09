@@ -8,6 +8,7 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { FeedPosition } from "./common_pb.js";
+import type { ModelObservedSelection, ModelResolution } from "./model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/v1/checkouts.proto.
@@ -2134,11 +2135,21 @@ export declare const GenerateCommitMessageRequestSchema: GenMessage<GenerateComm
  */
 export declare type GenerateCommitMessageResponse = Message<"lgtm.v1.GenerateCommitMessageResponse"> & {
   /**
-   * The message.
+   * The message from a verified generation.
    *
    * @generated from field: string message = 1;
    */
   message: string;
+
+  /**
+   * @generated from field: lgtm.v1.ModelResolution model_resolution = 2;
+   */
+  modelResolution?: ModelResolution | undefined;
+
+  /**
+   * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 3;
+   */
+  observedSelection?: ModelObservedSelection | undefined;
 };
 
 /**

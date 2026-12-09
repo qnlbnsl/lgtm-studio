@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -27,7 +28,10 @@ type acpChoices struct {
 	configured    bool
 	model, effort acpConfig
 	// current is the model and the effort that the adapter last confirmed.
-	current acpCurrentChoices
+	current       acpCurrentChoices
+	policy        *linkv1.StartAgent
+	observation   *v1.ModelObservedSelection
+	policyBlocked bool
 }
 
 // configure records the session's model and effort options after its configuration.

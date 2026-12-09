@@ -70,3 +70,55 @@ func TestPickerMissingPathNegotiatesOnReplay(t *testing.T) {
 		})
 	}
 }
+
+// Retained model refusals must survive both server upgrades and rollbacks without blocking replay.
+func TestModelAttemptRefusalsNegotiateOnReplay(t *testing.T) {
+	for _, firstSupport := range []bool{false, true} {
+		t.Run(map[bool]string{false: "old then new", true: "new then old"}[firstSupport], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newRunPeerFixture(t, protocols[0])
+				reasons := []linkv1.AgentReportReason{
+					linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED,
+					linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED,
+					linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
+				}
+				var payloads [][]byte
+				for _, reason := range reasons {
+					event := &linkv1.Event{HappenedAt: runWelcome(waitingApproval, 1, 0).ServerTime, Report: &linkv1.Event_AgentStartFailed{
+						AgentStartFailed: &linkv1.AgentStartFailed{AgentId: sprint5ID(1), StartId: sprint5ID(2), RunId: sprint5ID(3), Reason: reason, ErrorMessage: "A screened refusal."},
+					}}
+					payloads = append(payloads, filterFixturePayload(t, event))
+				}
+				f.seed(t, payloads...)
+				cancel, done := f.start(t)
+				defer cancel()
+				for stream, supported := range []bool{firstSupport, !firstSupport, firstSupport} {
+					delay := time.Duration(0)
+					if stream > 0 {
+						delay = 15 * time.Second
+					}
+					leg := f.next(t, delay)
+					requireRevisionTwoAnnouncement(t, f, leg, 4)
+					welcome := runWelcome(waitingApproval, 1, 0)
+					welcome.ModelAttemptRefusals = supported
+					leg.send(t, welcomeFrame(welcome))
+					for i, reason := range reasons {
+						want := reason
+						if !supported && i < 2 {
+							want = linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER
+						}
+						event := eventOnLeg(t, leg)
+						if got := event.GetAgentStartFailed(); event.Number != uint64(i+1) || got.GetReason() != want || got.GetErrorMessage() != "A screened refusal." {
+							t.Fatalf("stream %d, event %d: got %v, want reason %v", stream, event.Number, got, want)
+						}
+					}
+					if stream < 2 {
+						leg.refuse <- peerError(connect.CodeUnavailable, "", "")
+					}
+				}
+				cancel()
+				f.stop(t, done, nil)
+			})
+		})
+	}
+}

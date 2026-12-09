@@ -38,6 +38,7 @@ import (
 
 // keeperHandoff is what the client gives a new keeper, on a pipe.
 type keeperHandoff struct {
+	MachineID   string
 	ParentPID   int
 	JournalPath string
 	Dir         string
@@ -344,7 +345,7 @@ func (k *keeper) run() int {
 		return 1
 	}
 	inner, err := New(k.ctx, Options{
-		StateDir: k.handoff.Dir, Env: k.handoff.Env, Limit: 1, HelperExecutable: helper,
+		StateDir: k.handoff.Dir, MachineID: k.handoff.MachineID, Env: k.handoff.Env, Limit: 1, HelperExecutable: helper,
 		Launch: func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
 			return k.handoff.Launch, nil
 		},

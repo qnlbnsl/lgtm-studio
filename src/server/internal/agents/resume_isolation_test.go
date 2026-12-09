@@ -34,7 +34,8 @@ func TestResumeReportsRefusedIsolation(t *testing.T) {
 	probe := &linkv1.Isolation{
 		Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS,
 	}
-	choice, err := proto.Marshal(&webv1.HarnessChoice{Result: &webv1.HarnessChoice_Failure{
+	signIn := storetest.Scalar[string](t, f.observer, "SELECT sign_in_id FROM agents WHERE id=$1", lead.agent)
+	choice, err := proto.Marshal(&webv1.HarnessChoice{Harness: "claude", SignInId: &signIn, Result: &webv1.HarnessChoice_Failure{
 		Failure: webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER,
 	}})
 	if err != nil {

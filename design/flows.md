@@ -9,6 +9,7 @@ It tells a builder which control opens which address.
 It describes the website in `src/frontend/` as it was at the end of 2026-11-23.
 It was made by reading every link in the code.
 The flows marked "walked" were also tried in a browser.
+The Models routes below were added on 2026-12-08.
 
 ## The four kinds of move
 
@@ -74,8 +75,8 @@ Inside a project, `/p/<project>/` and then:
 - `design/architecture`: the codebase map. The old address `map` opens it.
 - `files?f=<path>`: the Files view with one file open.
 - `git`: the Git view.
-- `settings`, `settings/agents`, `settings/workflow` and `settings/previews`:
-  the four pages of Settings.
+- `settings`, `settings/agents`, `settings/models`, `settings/workflow` and `settings/previews`:
+  the General, Agents, Models, Workflow and Previews pages of Settings.
 - `conversation/<agent>`: another agent's thread, in the conversation's column.
 - `team/<team>`: one team's page.
 
@@ -84,6 +85,9 @@ Outside a project:
 - `home`, `projects`, `machines`, `harnesses`, `usage`, `notifications`,
   `workflows` and `settings`.
 - `r/<repository>` and `r/<repository>/design/...`.
+- `r/<repository>/settings/models`: the repository's Models page.
+- `settings?section=models`: the service's Models page.
+- `setup`: the guided first run, whose Models step follows Agents.
 
 ## Switches, which show no Back
 
@@ -101,6 +105,24 @@ Outside a project:
 
 Each entry names the screen, then every control that opens it.
 "Back: built" means the screen shows Back today.
+
+### Models in setup and Settings
+
+The owner decided on 2026-12-08 that the guided order is the path,
+Agents, Models, Repositories and Done. Continue or Skip for now on
+Agents opens Models. Back on Models returns to Agents with the draft.
+Back on Repositories returns to Models. The step rail is an in-page
+move rather than a separate address for each step.
+
+Models in service, project and repository Settings is a section switch.
+It has the surrounding Settings navigation rather than a guided Back
+button. “Preview in project” stays in repository Settings. It changes
+the preview without changing the editing scope. Leaving with an unsaved
+draft or unapplied ladder edit requires a discard decision.
+
+All four deployment modes use these same routes. Multiple-client modes
+offer a machine constraint within Models. Changing that constraint
+updates availability without navigating to another scope.
 
 ### A file in the Files view
 

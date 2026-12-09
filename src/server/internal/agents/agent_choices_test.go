@@ -134,7 +134,7 @@ func TestSetAgentChoicesRoute(t *testing.T) {
 	requireActionRefusal(t, call(&webv1.SetAgentChoicesRequest{AgentId: lead.agent}, actionKey(t)),
 		connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	requireActionRefusal(t, call(&webv1.SetAgentChoicesRequest{AgentId: lead.agent, ModelId: "second", SignInId: proto.String(recordsID(t))}, actionKey(t)),
-		connect.CodeUnimplemented, "The sign-in of an agent cannot be changed yet.")
+		connect.CodeFailedPrecondition, "The selected sign-in cannot be used on this machine.")
 	key := actionKey(t)
 	request := &webv1.SetAgentChoicesRequest{AgentId: lead.agent, ModelId: "second", EffortId: proto.String("second-effort")}
 	requireActionReply(t, call(request, key))

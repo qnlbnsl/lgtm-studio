@@ -222,6 +222,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		hook(ctx, machineID)
 	}
 	announcement := RunAnnouncement{
+		StartAgentPolicyVersion: hello.GetStartAgentModelPolicyVersion(), GenerateTextPolicyVersion: hello.GetGenerateTextModelPolicyVersion(),
 		ID: hello.GetRunId(), FirstEventNumber: hello.GetFirstEventNumber(),
 		AcknowledgedEventNumber: hello.GetAcknowledgedEventNumber(), LastEventNumber: hello.GetLastEventNumber(),
 	}
@@ -258,7 +259,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	welcome := &linkv1.Welcome{
 		State: machines.Standing(admitted.Standing), LastEventNumber: admitted.Mark,
 		ServerTime: timestamppb.New(admitted.ServerTime), ConnectionToken: admitted.ConnectionToken,
-		LinkRevision: LinkRevision, MissingFolderRefusal: true,
+		LinkRevision: LinkRevision, MissingFolderRefusal: true, ModelAttemptRefusals: true,
 	}
 	err = transport.SendLinkWelcome(ctx, func() error { return link.hub.beginWelcome(h.handle, admitted.ConnectionToken) }, func() error {
 		return h.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: welcome}})

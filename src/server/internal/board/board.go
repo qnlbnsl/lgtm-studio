@@ -20,7 +20,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -84,6 +86,7 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	modelPolicy    *modelpolicy.Service
 	db             *store.Store
 	registry       *machines.Registry
 	workflows      *workflow.Service
@@ -283,4 +286,18 @@ WHERE t.id = $1`, taskID).Scan(&projectID, &sprintID, &repositoryID)
 		return err
 	}
 	return recordSprint(tx, project{ID: projectID, RepositoryID: repositoryID}, sprintID)
+}
+
+func (b *Board) SetModelPolicy(policy *modelpolicy.Service) {
+	b.modelPolicy = policy
+	if policy != nil {
+		policy.SetTaskChanged(recordTask)
+	}
+}
+
+func (b *Board) AssignmentBinding(ctx context.Context, tx *store.Tx, agent string) (*webv1.ModelContinuationBinding, error) {
+	if b.modelPolicy == nil {
+		return nil, nil
+	}
+	return b.modelPolicy.Binding(ctx, tx, agent)
 }

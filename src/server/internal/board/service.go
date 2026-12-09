@@ -251,10 +251,14 @@ func (s *Service) WatchTasks(ctx context.Context, req *connect.Request[webv1.Wat
 	source := watch.Source[*webv1.Task]{
 		Topic: topicTasks, Scope: projectID,
 		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.Task, error) {
-			return listTasks(ctx, tx, "t.project_id = $1", projectID)
+			return s.board.websiteTasks(ctx, tx, "t.project_id = $1", projectID)
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Task, bool, error) {
-			return loadTask(ctx, tx, id)
+			tasks, err := s.board.websiteTasks(ctx, tx, "t.id = $1", id)
+			if err != nil || len(tasks) == 0 {
+				return nil, false, err
+			}
+			return tasks[0], true, nil
 		},
 	}
 	return serveWatch(ctx, s, source, func(m watch.Message[*webv1.Task]) error {
@@ -334,4 +338,18 @@ func watchError(err error, sentSnapshot bool) error {
 	default:
 		return publicerr.OrUnreachable(err)
 	}
+}
+
+func (b *Board) websiteTasks(ctx context.Context, q querier, where string, args ...any) ([]*webv1.Task, error) {
+	tasks, err := listTasks(ctx, q, where, args...)
+	if err != nil || b.modelPolicy == nil {
+		return tasks, err
+	}
+	for _, task := range tasks {
+		task.ModelResolution, err = b.modelPolicy.TaskResolution(ctx, q, task.Id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return tasks, nil
 }

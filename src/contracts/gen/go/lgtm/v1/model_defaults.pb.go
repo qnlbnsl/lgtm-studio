@@ -1465,6 +1465,61 @@ func (x *ModelDefaults) GetInitialSignInSnapshotId() string {
 	return ""
 }
 
+// ModelAdapterAlias binds a launch alias to one adapter release.
+type ModelAdapterAlias struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The adapter release whose mapping was verified.
+	AdapterVersion string `protobuf:"bytes,1,opt,name=adapter_version,json=adapterVersion,proto3" json:"adapter_version,omitempty"`
+	// The exact model option advertised by that release.
+	ModelId       string `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ModelAdapterAlias) Reset() {
+	*x = ModelAdapterAlias{}
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ModelAdapterAlias) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ModelAdapterAlias) ProtoMessage() {}
+
+func (x *ModelAdapterAlias) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ModelAdapterAlias.ProtoReflect.Descriptor instead.
+func (*ModelAdapterAlias) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ModelAdapterAlias) GetAdapterVersion() string {
+	if x != nil {
+		return x.AdapterVersion
+	}
+	return ""
+}
+
+func (x *ModelAdapterAlias) GetModelId() string {
+	if x != nil {
+		return x.ModelId
+	}
+	return ""
+}
+
 // HarnessModelPolicy is a bounded model-policy record.
 type HarnessModelPolicy struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1492,6 +1547,8 @@ type HarnessModelPolicy struct {
 	RequiresInteractive bool `protobuf:"varint,11,opt,name=requires_interactive,json=requiresInteractive,proto3" json:"requires_interactive,omitempty"`
 	// The approved metadata revision.
 	PolicyRevision string `protobuf:"bytes,12,opt,name=policy_revision,json=policyRevision,proto3" json:"policy_revision,omitempty"`
+	// Version-specific aliases of the approved model.
+	AdapterAliases []*ModelAdapterAlias `protobuf:"bytes,15,rep,name=adapter_aliases,json=adapterAliases,proto3" json:"adapter_aliases,omitempty"`
 	// Whether a whole-flow reviewer requires a separately reserved independent provider.
 	NeedsIndependentVendorReviewer bool `protobuf:"varint,13,opt,name=needs_independent_vendor_reviewer,json=needsIndependentVendorReviewer,proto3" json:"needs_independent_vendor_reviewer,omitempty"`
 	// Whether this reviewer may only supplement a whole-flow panel.
@@ -1502,7 +1559,7 @@ type HarnessModelPolicy struct {
 
 func (x *HarnessModelPolicy) Reset() {
 	*x = HarnessModelPolicy{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[9]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1514,7 +1571,7 @@ func (x *HarnessModelPolicy) String() string {
 func (*HarnessModelPolicy) ProtoMessage() {}
 
 func (x *HarnessModelPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[9]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1527,7 +1584,7 @@ func (x *HarnessModelPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HarnessModelPolicy.ProtoReflect.Descriptor instead.
 func (*HarnessModelPolicy) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HarnessModelPolicy) GetModel() *ModelSelection {
@@ -1614,6 +1671,13 @@ func (x *HarnessModelPolicy) GetPolicyRevision() string {
 	return ""
 }
 
+func (x *HarnessModelPolicy) GetAdapterAliases() []*ModelAdapterAlias {
+	if x != nil {
+		return x.AdapterAliases
+	}
+	return nil
+}
+
 func (x *HarnessModelPolicy) GetNeedsIndependentVendorReviewer() bool {
 	if x != nil {
 		return x.NeedsIndependentVendorReviewer
@@ -1649,7 +1713,7 @@ type ModelGuideCell struct {
 
 func (x *ModelGuideCell) Reset() {
 	*x = ModelGuideCell{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[10]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1661,7 +1725,7 @@ func (x *ModelGuideCell) String() string {
 func (*ModelGuideCell) ProtoMessage() {}
 
 func (x *ModelGuideCell) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[10]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1674,7 +1738,7 @@ func (x *ModelGuideCell) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelGuideCell.ProtoReflect.Descriptor instead.
 func (*ModelGuideCell) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ModelGuideCell) GetHarness() string {
@@ -1734,7 +1798,7 @@ type ModelEvaluationRanking struct {
 
 func (x *ModelEvaluationRanking) Reset() {
 	*x = ModelEvaluationRanking{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[11]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1746,7 +1810,7 @@ func (x *ModelEvaluationRanking) String() string {
 func (*ModelEvaluationRanking) ProtoMessage() {}
 
 func (x *ModelEvaluationRanking) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[11]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1759,7 +1823,7 @@ func (x *ModelEvaluationRanking) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelEvaluationRanking.ProtoReflect.Descriptor instead.
 func (*ModelEvaluationRanking) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ModelEvaluationRanking) GetKey() *ModelWorkKey {
@@ -1802,7 +1866,7 @@ type ModelLadderSource struct {
 
 func (x *ModelLadderSource) Reset() {
 	*x = ModelLadderSource{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[12]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1814,7 +1878,7 @@ func (x *ModelLadderSource) String() string {
 func (*ModelLadderSource) ProtoMessage() {}
 
 func (x *ModelLadderSource) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[12]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1827,7 +1891,7 @@ func (x *ModelLadderSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelLadderSource.ProtoReflect.Descriptor instead.
 func (*ModelLadderSource) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ModelLadderSource) GetScope() *ModelDefaultsScope {
@@ -1886,7 +1950,7 @@ type ModelSourceRevisions struct {
 
 func (x *ModelSourceRevisions) Reset() {
 	*x = ModelSourceRevisions{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[13]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1898,7 +1962,7 @@ func (x *ModelSourceRevisions) String() string {
 func (*ModelSourceRevisions) ProtoMessage() {}
 
 func (x *ModelSourceRevisions) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[13]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1911,7 +1975,7 @@ func (x *ModelSourceRevisions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelSourceRevisions.ProtoReflect.Descriptor instead.
 func (*ModelSourceRevisions) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ModelSourceRevisions) GetServiceRevision() uint64 {
@@ -1980,7 +2044,7 @@ type ModelRungRejection struct {
 
 func (x *ModelRungRejection) Reset() {
 	*x = ModelRungRejection{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[14]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1992,7 +2056,7 @@ func (x *ModelRungRejection) String() string {
 func (*ModelRungRejection) ProtoMessage() {}
 
 func (x *ModelRungRejection) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[14]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2005,7 +2069,7 @@ func (x *ModelRungRejection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelRungRejection.ProtoReflect.Descriptor instead.
 func (*ModelRungRejection) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ModelRungRejection) GetRungId() string {
@@ -2076,7 +2140,7 @@ type ModelPlacement struct {
 
 func (x *ModelPlacement) Reset() {
 	*x = ModelPlacement{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[15]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2088,7 +2152,7 @@ func (x *ModelPlacement) String() string {
 func (*ModelPlacement) ProtoMessage() {}
 
 func (x *ModelPlacement) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[15]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2101,7 +2165,7 @@ func (x *ModelPlacement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelPlacement.ProtoReflect.Descriptor instead.
 func (*ModelPlacement) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ModelPlacement) GetMachineId() string {
@@ -2162,7 +2226,7 @@ type ModelReplacement struct {
 
 func (x *ModelReplacement) Reset() {
 	*x = ModelReplacement{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[16]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2174,7 +2238,7 @@ func (x *ModelReplacement) String() string {
 func (*ModelReplacement) ProtoMessage() {}
 
 func (x *ModelReplacement) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[16]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2187,7 +2251,7 @@ func (x *ModelReplacement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelReplacement.ProtoReflect.Descriptor instead.
 func (*ModelReplacement) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ModelReplacement) GetSource() *ModelLadderSource {
@@ -2260,7 +2324,7 @@ type ModelScopeFallback struct {
 
 func (x *ModelScopeFallback) Reset() {
 	*x = ModelScopeFallback{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[17]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2272,7 +2336,7 @@ func (x *ModelScopeFallback) String() string {
 func (*ModelScopeFallback) ProtoMessage() {}
 
 func (x *ModelScopeFallback) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[17]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2285,7 +2349,7 @@ func (x *ModelScopeFallback) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelScopeFallback.ProtoReflect.Descriptor instead.
 func (*ModelScopeFallback) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ModelScopeFallback) GetSource() *ModelLadderSource {
@@ -2390,7 +2454,7 @@ type ModelResolution struct {
 
 func (x *ModelResolution) Reset() {
 	*x = ModelResolution{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[18]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2402,7 +2466,7 @@ func (x *ModelResolution) String() string {
 func (*ModelResolution) ProtoMessage() {}
 
 func (x *ModelResolution) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[18]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2415,7 +2479,7 @@ func (x *ModelResolution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelResolution.ProtoReflect.Descriptor instead.
 func (*ModelResolution) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ModelResolution) GetId() string {
@@ -2614,7 +2678,7 @@ type ModelGrantScope struct {
 
 func (x *ModelGrantScope) Reset() {
 	*x = ModelGrantScope{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[19]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2626,7 +2690,7 @@ func (x *ModelGrantScope) String() string {
 func (*ModelGrantScope) ProtoMessage() {}
 
 func (x *ModelGrantScope) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[19]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2639,7 +2703,7 @@ func (x *ModelGrantScope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelGrantScope.ProtoReflect.Descriptor instead.
 func (*ModelGrantScope) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{19}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ModelGrantScope) GetPolicyScope() *ModelDefaultsScope {
@@ -2684,6 +2748,116 @@ func (x *ModelGrantScope) GetReviewedSubjectId() string {
 	return ""
 }
 
+// CreateModelProjectIntentRequest binds a future project grant to the exact requested work.
+type CreateModelProjectIntentRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The repository requiring current policy write authority.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The exact project goal, at most 32,768 bytes.
+	Goal string `protobuf:"bytes,2,opt,name=goal,proto3" json:"goal,omitempty"`
+	// The lead's work area. Unspecified means none.
+	WorkArea      ModelWorkArea `protobuf:"varint,3,opt,name=work_area,json=workArea,proto3,enum=lgtm.v1.ModelWorkArea" json:"work_area,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateModelProjectIntentRequest) Reset() {
+	*x = CreateModelProjectIntentRequest{}
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateModelProjectIntentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateModelProjectIntentRequest) ProtoMessage() {}
+
+func (x *CreateModelProjectIntentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateModelProjectIntentRequest.ProtoReflect.Descriptor instead.
+func (*CreateModelProjectIntentRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *CreateModelProjectIntentRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *CreateModelProjectIntentRequest) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+func (x *CreateModelProjectIntentRequest) GetWorkArea() ModelWorkArea {
+	if x != nil {
+		return x.WorkArea
+	}
+	return ModelWorkArea_MODEL_WORK_AREA_UNSPECIFIED
+}
+
+// CreateModelProjectIntentResponse supplies the server-issued identifier used in both grant scope fields.
+type CreateModelProjectIntentResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The saved intent, which expires after one hour and authorizes only one launch.
+	IntentId      string `protobuf:"bytes,1,opt,name=intent_id,json=intentId,proto3" json:"intent_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateModelProjectIntentResponse) Reset() {
+	*x = CreateModelProjectIntentResponse{}
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateModelProjectIntentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateModelProjectIntentResponse) ProtoMessage() {}
+
+func (x *CreateModelProjectIntentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateModelProjectIntentResponse.ProtoReflect.Descriptor instead.
+func (*CreateModelProjectIntentResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *CreateModelProjectIntentResponse) GetIntentId() string {
+	if x != nil {
+		return x.IntentId
+	}
+	return ""
+}
+
 // ModelOverrideGrant is a bounded model-policy record.
 type ModelOverrideGrant struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2717,7 +2891,7 @@ type ModelOverrideGrant struct {
 
 func (x *ModelOverrideGrant) Reset() {
 	*x = ModelOverrideGrant{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[20]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2729,7 +2903,7 @@ func (x *ModelOverrideGrant) String() string {
 func (*ModelOverrideGrant) ProtoMessage() {}
 
 func (x *ModelOverrideGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[20]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2742,7 +2916,7 @@ func (x *ModelOverrideGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelOverrideGrant.ProtoReflect.Descriptor instead.
 func (*ModelOverrideGrant) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{20}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ModelOverrideGrant) GetId() string {
@@ -2848,7 +3022,7 @@ type ModelContinuationBinding struct {
 
 func (x *ModelContinuationBinding) Reset() {
 	*x = ModelContinuationBinding{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[21]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2860,7 +3034,7 @@ func (x *ModelContinuationBinding) String() string {
 func (*ModelContinuationBinding) ProtoMessage() {}
 
 func (x *ModelContinuationBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[21]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2873,7 +3047,7 @@ func (x *ModelContinuationBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelContinuationBinding.ProtoReflect.Descriptor instead.
 func (*ModelContinuationBinding) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{21}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ModelContinuationBinding) GetRecipientAgentId() string {
@@ -2936,7 +3110,7 @@ type ModelContinuationValidation struct {
 
 func (x *ModelContinuationValidation) Reset() {
 	*x = ModelContinuationValidation{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[22]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2948,7 +3122,7 @@ func (x *ModelContinuationValidation) String() string {
 func (*ModelContinuationValidation) ProtoMessage() {}
 
 func (x *ModelContinuationValidation) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[22]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2961,7 +3135,7 @@ func (x *ModelContinuationValidation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelContinuationValidation.ProtoReflect.Descriptor instead.
 func (*ModelContinuationValidation) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ModelContinuationValidation) GetId() string {
@@ -3040,14 +3214,16 @@ type ModelLaunchPolicy struct {
 	// The exact machine, account, credential revision and mode.
 	Placement *ModelPlacement `protobuf:"bytes,8,opt,name=placement,proto3" json:"placement,omitempty"`
 	// The immutable attempt, at most 128 bytes.
-	AttemptId     string `protobuf:"bytes,9,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	AttemptId string `protobuf:"bytes,9,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	// The server-approved capability and identity mapping. Runtime inventory cannot widen it.
+	ApprovedModel *HarnessModelPolicy `protobuf:"bytes,10,opt,name=approved_model,json=approvedModel,proto3" json:"approved_model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ModelLaunchPolicy) Reset() {
 	*x = ModelLaunchPolicy{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[23]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3059,7 +3235,7 @@ func (x *ModelLaunchPolicy) String() string {
 func (*ModelLaunchPolicy) ProtoMessage() {}
 
 func (x *ModelLaunchPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[23]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3072,7 +3248,7 @@ func (x *ModelLaunchPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelLaunchPolicy.ProtoReflect.Descriptor instead.
 func (*ModelLaunchPolicy) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ModelLaunchPolicy) GetVersion() uint32 {
@@ -3138,6 +3314,13 @@ func (x *ModelLaunchPolicy) GetAttemptId() string {
 	return ""
 }
 
+func (x *ModelLaunchPolicy) GetApprovedModel() *HarnessModelPolicy {
+	if x != nil {
+		return x.ApprovedModel
+	}
+	return nil
+}
+
 // ModelObservedSelection is a bounded model-policy record.
 type ModelObservedSelection struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3148,14 +3331,16 @@ type ModelObservedSelection struct {
 	// The observed account and machine.
 	Placement *ModelPlacement `protobuf:"bytes,3,opt,name=placement,proto3" json:"placement,omitempty"`
 	// The observation time.
-	ObservedAt    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ObservedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
+	// The adapter release that establishes a version-specific alias identity.
+	AdapterVersion string `protobuf:"bytes,5,opt,name=adapter_version,json=adapterVersion,proto3" json:"adapter_version,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ModelObservedSelection) Reset() {
 	*x = ModelObservedSelection{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[24]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3167,7 +3352,7 @@ func (x *ModelObservedSelection) String() string {
 func (*ModelObservedSelection) ProtoMessage() {}
 
 func (x *ModelObservedSelection) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[24]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3180,7 +3365,7 @@ func (x *ModelObservedSelection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelObservedSelection.ProtoReflect.Descriptor instead.
 func (*ModelObservedSelection) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ModelObservedSelection) GetResolutionId() string {
@@ -3211,6 +3396,13 @@ func (x *ModelObservedSelection) GetObservedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ModelObservedSelection) GetAdapterVersion() string {
+	if x != nil {
+		return x.AdapterVersion
+	}
+	return ""
+}
+
 // AgentModelSelection is a bounded model-policy record.
 type AgentModelSelection struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3230,7 +3422,7 @@ type AgentModelSelection struct {
 
 func (x *AgentModelSelection) Reset() {
 	*x = AgentModelSelection{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[25]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3242,7 +3434,7 @@ func (x *AgentModelSelection) String() string {
 func (*AgentModelSelection) ProtoMessage() {}
 
 func (x *AgentModelSelection) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[25]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3255,7 +3447,7 @@ func (x *AgentModelSelection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentModelSelection.ProtoReflect.Descriptor instead.
 func (*AgentModelSelection) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *AgentModelSelection) GetRequested() *ModelResolution {
@@ -3293,20 +3485,103 @@ func (x *AgentModelSelection) GetRecoveryResolutionId() string {
 	return ""
 }
 
+// ModelEditorChoice carries server-approved permissions for one exact choice and work key.
+type ModelEditorChoice struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Selection *ModelSelection        `protobuf:"bytes,1,opt,name=selection,proto3" json:"selection,omitempty"`
+	// The approved capability tags. Runtime inventory never supplies permissions.
+	Capabilities []ModelCapability `protobuf:"varint,2,rep,packed,name=capabilities,proto3,enum=lgtm.v1.ModelCapability" json:"capabilities,omitempty"`
+	// True only when current policy and the selected inventory allow a new rung.
+	Allowed             bool              `protobuf:"varint,3,opt,name=allowed,proto3" json:"allowed,omitempty"`
+	MissingCapabilities []ModelCapability `protobuf:"varint,4,rep,packed,name=missing_capabilities,json=missingCapabilities,proto3,enum=lgtm.v1.ModelCapability" json:"missing_capabilities,omitempty"`
+	// The public-safe explanation when the choice is unavailable, at most 512 bytes.
+	UnavailableReason string `protobuf:"bytes,5,opt,name=unavailable_reason,json=unavailableReason,proto3" json:"unavailable_reason,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ModelEditorChoice) Reset() {
+	*x = ModelEditorChoice{}
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ModelEditorChoice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ModelEditorChoice) ProtoMessage() {}
+
+func (x *ModelEditorChoice) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ModelEditorChoice.ProtoReflect.Descriptor instead.
+func (*ModelEditorChoice) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ModelEditorChoice) GetSelection() *ModelSelection {
+	if x != nil {
+		return x.Selection
+	}
+	return nil
+}
+
+func (x *ModelEditorChoice) GetCapabilities() []ModelCapability {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
+}
+
+func (x *ModelEditorChoice) GetAllowed() bool {
+	if x != nil {
+		return x.Allowed
+	}
+	return false
+}
+
+func (x *ModelEditorChoice) GetMissingCapabilities() []ModelCapability {
+	if x != nil {
+		return x.MissingCapabilities
+	}
+	return nil
+}
+
+func (x *ModelEditorChoice) GetUnavailableReason() string {
+	if x != nil {
+		return x.UnavailableReason
+	}
+	return ""
+}
+
 // ModelLaunchPreview is a bounded model-policy record.
 type ModelLaunchPreview struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The work being previewed.
 	Key *ModelWorkKey `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// A selection preview, never evidence of a running process.
-	Resolution    *ModelResolution `protobuf:"bytes,2,opt,name=resolution,proto3" json:"resolution,omitempty"`
+	Resolution *ModelResolution `protobuf:"bytes,2,opt,name=resolution,proto3" json:"resolution,omitempty"`
+	// Approved choices for this work, including disabled choices with their reasons.
+	// At most 512 exact model and effort combinations are returned.
+	EditorChoices []*ModelEditorChoice `protobuf:"bytes,3,rep,name=editor_choices,json=editorChoices,proto3" json:"editor_choices,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ModelLaunchPreview) Reset() {
 	*x = ModelLaunchPreview{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[26]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3318,7 +3593,7 @@ func (x *ModelLaunchPreview) String() string {
 func (*ModelLaunchPreview) ProtoMessage() {}
 
 func (x *ModelLaunchPreview) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[26]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3331,7 +3606,7 @@ func (x *ModelLaunchPreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelLaunchPreview.ProtoReflect.Descriptor instead.
 func (*ModelLaunchPreview) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ModelLaunchPreview) GetKey() *ModelWorkKey {
@@ -3348,12 +3623,19 @@ func (x *ModelLaunchPreview) GetResolution() *ModelResolution {
 	return nil
 }
 
+func (x *ModelLaunchPreview) GetEditorChoices() []*ModelEditorChoice {
+	if x != nil {
+		return x.EditorChoices
+	}
+	return nil
+}
+
 // ResolvedModelDefaults is a bounded model-policy record.
 type ResolvedModelDefaults struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The editing scope.
 	Scope *ModelDefaultsScope `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
-	// The revisions to echo on write.
+	// The editing-scope revisions to echo on write. A project preview does not change them.
 	Sources *ModelSourceRevisions `protobuf:"bytes,2,opt,name=sources,proto3" json:"sources,omitempty"`
 	// The Guide columns.
 	SignedInHarnesses []string `protobuf:"bytes,3,rep,name=signed_in_harnesses,json=signedInHarnesses,proto3" json:"signed_in_harnesses,omitempty"`
@@ -3375,7 +3657,7 @@ type ResolvedModelDefaults struct {
 
 func (x *ResolvedModelDefaults) Reset() {
 	*x = ResolvedModelDefaults{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[27]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3387,7 +3669,7 @@ func (x *ResolvedModelDefaults) String() string {
 func (*ResolvedModelDefaults) ProtoMessage() {}
 
 func (x *ResolvedModelDefaults) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[27]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3400,7 +3682,7 @@ func (x *ResolvedModelDefaults) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvedModelDefaults.ProtoReflect.Descriptor instead.
 func (*ResolvedModelDefaults) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ResolvedModelDefaults) GetScope() *ModelDefaultsScope {
@@ -3483,7 +3765,7 @@ type WatchModelDefaultsRequest struct {
 
 func (x *WatchModelDefaultsRequest) Reset() {
 	*x = WatchModelDefaultsRequest{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[28]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3495,7 +3777,7 @@ func (x *WatchModelDefaultsRequest) String() string {
 func (*WatchModelDefaultsRequest) ProtoMessage() {}
 
 func (x *WatchModelDefaultsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[28]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3508,7 +3790,7 @@ func (x *WatchModelDefaultsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchModelDefaultsRequest.ProtoReflect.Descriptor instead.
 func (*WatchModelDefaultsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{28}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *WatchModelDefaultsRequest) GetScope() *ModelDefaultsScope {
@@ -3555,7 +3837,7 @@ type WatchModelDefaultsResponse struct {
 
 func (x *WatchModelDefaultsResponse) Reset() {
 	*x = WatchModelDefaultsResponse{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[29]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3567,7 +3849,7 @@ func (x *WatchModelDefaultsResponse) String() string {
 func (*WatchModelDefaultsResponse) ProtoMessage() {}
 
 func (x *WatchModelDefaultsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[29]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3580,7 +3862,7 @@ func (x *WatchModelDefaultsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchModelDefaultsResponse.ProtoReflect.Descriptor instead.
 func (*WatchModelDefaultsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{29}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *WatchModelDefaultsResponse) GetChange() isWatchModelDefaultsResponse_Change {
@@ -3657,7 +3939,7 @@ type ResolvedModelDefaultsList struct {
 
 func (x *ResolvedModelDefaultsList) Reset() {
 	*x = ResolvedModelDefaultsList{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[30]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3669,7 +3951,7 @@ func (x *ResolvedModelDefaultsList) String() string {
 func (*ResolvedModelDefaultsList) ProtoMessage() {}
 
 func (x *ResolvedModelDefaultsList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[30]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3682,7 +3964,7 @@ func (x *ResolvedModelDefaultsList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvedModelDefaultsList.ProtoReflect.Descriptor instead.
 func (*ResolvedModelDefaultsList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{30}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ResolvedModelDefaultsList) GetViews() []*ResolvedModelDefaults {
@@ -3709,7 +3991,7 @@ type ModelDefaultsEdit struct {
 
 func (x *ModelDefaultsEdit) Reset() {
 	*x = ModelDefaultsEdit{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[31]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3721,7 +4003,7 @@ func (x *ModelDefaultsEdit) String() string {
 func (*ModelDefaultsEdit) ProtoMessage() {}
 
 func (x *ModelDefaultsEdit) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[31]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3734,7 +4016,7 @@ func (x *ModelDefaultsEdit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelDefaultsEdit.ProtoReflect.Descriptor instead.
 func (*ModelDefaultsEdit) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{31}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ModelDefaultsEdit) GetChange() isModelDefaultsEdit_Change {
@@ -3844,7 +4126,7 @@ type SetModelDefaultsRequest struct {
 
 func (x *SetModelDefaultsRequest) Reset() {
 	*x = SetModelDefaultsRequest{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[32]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3856,7 +4138,7 @@ func (x *SetModelDefaultsRequest) String() string {
 func (*SetModelDefaultsRequest) ProtoMessage() {}
 
 func (x *SetModelDefaultsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[32]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3869,7 +4151,7 @@ func (x *SetModelDefaultsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetModelDefaultsRequest.ProtoReflect.Descriptor instead.
 func (*SetModelDefaultsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{32}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *SetModelDefaultsRequest) GetScope() *ModelDefaultsScope {
@@ -3918,6 +4200,9 @@ func (x *SetModelDefaultsRequest) GetAcknowledgedListVersion() string {
 type SetModelDefaultsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The saved projection. An identical request-key replay returns this before mutable checks.
+	// Editor choices are omitted to keep the receipt bounded. Large projections also omit
+	// derived display fields and, if necessary, local policy. Scope and sources remain.
+	// Read the complete saved projection from WatchModelDefaults.
 	View          *ResolvedModelDefaults `protobuf:"bytes,1,opt,name=view,proto3" json:"view,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3925,7 +4210,7 @@ type SetModelDefaultsResponse struct {
 
 func (x *SetModelDefaultsResponse) Reset() {
 	*x = SetModelDefaultsResponse{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[33]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3937,7 +4222,7 @@ func (x *SetModelDefaultsResponse) String() string {
 func (*SetModelDefaultsResponse) ProtoMessage() {}
 
 func (x *SetModelDefaultsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[33]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3950,7 +4235,7 @@ func (x *SetModelDefaultsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetModelDefaultsResponse.ProtoReflect.Descriptor instead.
 func (*SetModelDefaultsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{33}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *SetModelDefaultsResponse) GetView() *ResolvedModelDefaults {
@@ -3981,7 +4266,7 @@ type GrantModelOverrideRequest struct {
 
 func (x *GrantModelOverrideRequest) Reset() {
 	*x = GrantModelOverrideRequest{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[34]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3993,7 +4278,7 @@ func (x *GrantModelOverrideRequest) String() string {
 func (*GrantModelOverrideRequest) ProtoMessage() {}
 
 func (x *GrantModelOverrideRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[34]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4006,7 +4291,7 @@ func (x *GrantModelOverrideRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantModelOverrideRequest.ProtoReflect.Descriptor instead.
 func (*GrantModelOverrideRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{34}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GrantModelOverrideRequest) GetScope() *ModelGrantScope {
@@ -4062,7 +4347,7 @@ type GrantModelOverrideResponse struct {
 
 func (x *GrantModelOverrideResponse) Reset() {
 	*x = GrantModelOverrideResponse{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[35]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4074,7 +4359,7 @@ func (x *GrantModelOverrideResponse) String() string {
 func (*GrantModelOverrideResponse) ProtoMessage() {}
 
 func (x *GrantModelOverrideResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[35]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4087,7 +4372,7 @@ func (x *GrantModelOverrideResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantModelOverrideResponse.ProtoReflect.Descriptor instead.
 func (*GrantModelOverrideResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{35}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GrantModelOverrideResponse) GetGrant() *ModelOverrideGrant {
@@ -4108,7 +4393,7 @@ type RevokeModelOverrideRequest struct {
 
 func (x *RevokeModelOverrideRequest) Reset() {
 	*x = RevokeModelOverrideRequest{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[36]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4120,7 +4405,7 @@ func (x *RevokeModelOverrideRequest) String() string {
 func (*RevokeModelOverrideRequest) ProtoMessage() {}
 
 func (x *RevokeModelOverrideRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[36]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4133,7 +4418,7 @@ func (x *RevokeModelOverrideRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeModelOverrideRequest.ProtoReflect.Descriptor instead.
 func (*RevokeModelOverrideRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{36}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *RevokeModelOverrideRequest) GetGrantId() string {
@@ -4152,7 +4437,7 @@ type RevokeModelOverrideResponse struct {
 
 func (x *RevokeModelOverrideResponse) Reset() {
 	*x = RevokeModelOverrideResponse{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[37]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4164,7 +4449,7 @@ func (x *RevokeModelOverrideResponse) String() string {
 func (*RevokeModelOverrideResponse) ProtoMessage() {}
 
 func (x *RevokeModelOverrideResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[37]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4177,7 +4462,7 @@ func (x *RevokeModelOverrideResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeModelOverrideResponse.ProtoReflect.Descriptor instead.
 func (*RevokeModelOverrideResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{37}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{41}
 }
 
 // ModelWakeOutcome retains one recipient's continuation evidence or durable wake refusal.
@@ -4194,7 +4479,7 @@ type ModelWakeOutcome struct {
 
 func (x *ModelWakeOutcome) Reset() {
 	*x = ModelWakeOutcome{}
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[38]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4206,7 +4491,7 @@ func (x *ModelWakeOutcome) String() string {
 func (*ModelWakeOutcome) ProtoMessage() {}
 
 func (x *ModelWakeOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[38]
+	mi := &file_lgtm_v1_model_defaults_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4219,7 +4504,7 @@ func (x *ModelWakeOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelWakeOutcome.ProtoReflect.Descriptor instead.
 func (*ModelWakeOutcome) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{38}
+	return file_lgtm_v1_model_defaults_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ModelWakeOutcome) GetBinding() *ModelContinuationBinding {
@@ -4322,7 +4607,10 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"groupSlots\x12A\n" +
 	"\x0ework_overrides\x18\x02 \x03(\v2\x1a.lgtm.v1.ModelWorkOverrideR\rworkOverrides\x12:\n" +
 	"\x19acknowledged_list_version\x18\x03 \x01(\tR\x17acknowledgedListVersion\x12<\n" +
-	"\x1binitial_sign_in_snapshot_id\x18\x04 \x01(\tR\x17initialSignInSnapshotId\"\xf6\x05\n" +
+	"\x1binitial_sign_in_snapshot_id\x18\x04 \x01(\tR\x17initialSignInSnapshotId\"W\n" +
+	"\x11ModelAdapterAlias\x12'\n" +
+	"\x0fadapter_version\x18\x01 \x01(\tR\x0eadapterVersion\x12\x19\n" +
+	"\bmodel_id\x18\x02 \x01(\tR\amodelId\"\xbb\x06\n" +
 	"\x12HarnessModelPolicy\x12-\n" +
 	"\x05model\x18\x01 \x01(\v2\x17.lgtm.v1.ModelSelectionR\x05model\x12.\n" +
 	"\aefforts\x18\x02 \x03(\x0e2\x14.lgtm.v1.ModelEffortR\aefforts\x12;\n" +
@@ -4338,7 +4626,8 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\x1aeffort_encoded_in_model_id\x18\n" +
 	" \x01(\bR\x16effortEncodedInModelId\x121\n" +
 	"\x14requires_interactive\x18\v \x01(\bR\x13requiresInteractive\x12'\n" +
-	"\x0fpolicy_revision\x18\f \x01(\tR\x0epolicyRevision\x12I\n" +
+	"\x0fpolicy_revision\x18\f \x01(\tR\x0epolicyRevision\x12C\n" +
+	"\x0fadapter_aliases\x18\x0f \x03(\v2\x1a.lgtm.v1.ModelAdapterAliasR\x0eadapterAliases\x12I\n" +
 	"!needs_independent_vendor_reviewer\x18\r \x01(\bR\x1eneedsIndependentVendorReviewer\x12-\n" +
 	"\x12supplementary_only\x18\x0e \x01(\bR\x11supplementaryOnly\"\xf7\x01\n" +
 	"\x0eModelGuideCell\x12\x18\n" +
@@ -4443,7 +4732,13 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\x10project_start_id\x18\x03 \x01(\tR\x0eprojectStartId\x12#\n" +
 	"\rrepository_id\x18\x04 \x01(\tR\frepositoryId\x12,\n" +
 	"\x12creation_intent_id\x18\x05 \x01(\tR\x10creationIntentId\x12.\n" +
-	"\x13reviewed_subject_id\x18\x06 \x01(\tR\x11reviewedSubjectId\"\xdf\x04\n" +
+	"\x13reviewed_subject_id\x18\x06 \x01(\tR\x11reviewedSubjectId\"\x8f\x01\n" +
+	"\x1fCreateModelProjectIntentRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x12\n" +
+	"\x04goal\x18\x02 \x01(\tR\x04goal\x123\n" +
+	"\twork_area\x18\x03 \x01(\x0e2\x16.lgtm.v1.ModelWorkAreaR\bworkArea\"?\n" +
+	" CreateModelProjectIntentResponse\x12\x1b\n" +
+	"\tintent_id\x18\x01 \x01(\tR\bintentId\"\xdf\x04\n" +
 	"\x12ModelOverrideGrant\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12.\n" +
@@ -4476,7 +4771,7 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\fvalidated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\vvalidatedAt\x12;\n" +
 	"\n" +
 	"rejections\x18\b \x03(\v2\x1b.lgtm.v1.ModelRungRejectionR\n" +
-	"rejections\"\xdc\x03\n" +
+	"rejections\"\xa0\x04\n" +
 	"\x11ModelLaunchPolicy\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12#\n" +
 	"\rresolution_id\x18\x02 \x01(\tR\fresolutionId\x12'\n" +
@@ -4487,24 +4782,34 @@ const file_lgtm_v1_model_defaults_proto_rawDesc = "" +
 	"\x18approved_policy_revision\x18\a \x01(\tR\x16approvedPolicyRevision\x125\n" +
 	"\tplacement\x18\b \x01(\v2\x17.lgtm.v1.ModelPlacementR\tplacement\x12\x1d\n" +
 	"\n" +
-	"attempt_id\x18\t \x01(\tR\tattemptId\"\xe8\x01\n" +
+	"attempt_id\x18\t \x01(\tR\tattemptId\x12B\n" +
+	"\x0eapproved_model\x18\n" +
+	" \x01(\v2\x1b.lgtm.v1.HarnessModelPolicyR\rapprovedModel\"\x91\x02\n" +
 	"\x16ModelObservedSelection\x12#\n" +
 	"\rresolution_id\x18\x01 \x01(\tR\fresolutionId\x125\n" +
 	"\tselection\x18\x02 \x01(\v2\x17.lgtm.v1.ModelSelectionR\tselection\x125\n" +
 	"\tplacement\x18\x03 \x01(\v2\x17.lgtm.v1.ModelPlacementR\tplacement\x12;\n" +
 	"\vobserved_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"observedAt\"\x9e\x02\n" +
+	"observedAt\x12'\n" +
+	"\x0fadapter_version\x18\x05 \x01(\tR\x0eadapterVersion\"\x9e\x02\n" +
 	"\x13AgentModelSelection\x126\n" +
 	"\trequested\x18\x01 \x01(\v2\x18.lgtm.v1.ModelResolutionR\trequested\x12C\n" +
 	"\fobservations\x18\x02 \x03(\v2\x1f.lgtm.v1.ModelObservedSelectionR\fobservations\x12+\n" +
 	"\x11model_discrepancy\x18\x03 \x01(\bR\x10modelDiscrepancy\x12'\n" +
 	"\x0fblocking_reason\x18\x04 \x01(\tR\x0eblockingReason\x124\n" +
-	"\x16recovery_resolution_id\x18\x05 \x01(\tR\x14recoveryResolutionId\"w\n" +
+	"\x16recovery_resolution_id\x18\x05 \x01(\tR\x14recoveryResolutionId\"\x9e\x02\n" +
+	"\x11ModelEditorChoice\x125\n" +
+	"\tselection\x18\x01 \x01(\v2\x17.lgtm.v1.ModelSelectionR\tselection\x12<\n" +
+	"\fcapabilities\x18\x02 \x03(\x0e2\x18.lgtm.v1.ModelCapabilityR\fcapabilities\x12\x18\n" +
+	"\aallowed\x18\x03 \x01(\bR\aallowed\x12K\n" +
+	"\x14missing_capabilities\x18\x04 \x03(\x0e2\x18.lgtm.v1.ModelCapabilityR\x13missingCapabilities\x12-\n" +
+	"\x12unavailable_reason\x18\x05 \x01(\tR\x11unavailableReason\"\xba\x01\n" +
 	"\x12ModelLaunchPreview\x12'\n" +
 	"\x03key\x18\x01 \x01(\v2\x15.lgtm.v1.ModelWorkKeyR\x03key\x128\n" +
 	"\n" +
 	"resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\n" +
-	"resolution\"\x81\x04\n" +
+	"resolution\x12A\n" +
+	"\x0eeditor_choices\x18\x03 \x03(\v2\x1a.lgtm.v1.ModelEditorChoiceR\reditorChoices\"\x81\x04\n" +
 	"\x15ResolvedModelDefaults\x121\n" +
 	"\x05scope\x18\x01 \x01(\v2\x1b.lgtm.v1.ModelDefaultsScopeR\x05scope\x127\n" +
 	"\asources\x18\x02 \x01(\v2\x1d.lgtm.v1.ModelSourceRevisionsR\asources\x12.\n" +
@@ -4680,60 +4985,64 @@ func file_lgtm_v1_model_defaults_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_model_defaults_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
-var file_lgtm_v1_model_defaults_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_lgtm_v1_model_defaults_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
 var file_lgtm_v1_model_defaults_proto_goTypes = []any{
-	(ModelWorkKind)(0),                  // 0: lgtm.v1.ModelWorkKind
-	(ModelWorkArea)(0),                  // 1: lgtm.v1.ModelWorkArea
-	(ModelComplexity)(0),                // 2: lgtm.v1.ModelComplexity
-	(ModelDefaultGroup)(0),              // 3: lgtm.v1.ModelDefaultGroup
-	(ModelCapability)(0),                // 4: lgtm.v1.ModelCapability
-	(ModelOrigin)(0),                    // 5: lgtm.v1.ModelOrigin
-	(ModelEffort)(0),                    // 6: lgtm.v1.ModelEffort
-	(ModelLaunchTier)(0),                // 7: lgtm.v1.ModelLaunchTier
-	(ModelGuideStatus)(0),               // 8: lgtm.v1.ModelGuideStatus
-	(ModelRejectionCode)(0),             // 9: lgtm.v1.ModelRejectionCode
-	(ModelGrantSurface)(0),              // 10: lgtm.v1.ModelGrantSurface
-	(*ModelWorkKey)(nil),                // 11: lgtm.v1.ModelWorkKey
-	(*ModelSelection)(nil),              // 12: lgtm.v1.ModelSelection
-	(*ModelLadderRung)(nil),             // 13: lgtm.v1.ModelLadderRung
-	(*ModelLadder)(nil),                 // 14: lgtm.v1.ModelLadder
-	(*ModelGroupSlot)(nil),              // 15: lgtm.v1.ModelGroupSlot
-	(*ModelWorkOverride)(nil),           // 16: lgtm.v1.ModelWorkOverride
-	(*ModelDefaultsScope)(nil),          // 17: lgtm.v1.ModelDefaultsScope
-	(*ScopedModelOverrides)(nil),        // 18: lgtm.v1.ScopedModelOverrides
-	(*ModelDefaults)(nil),               // 19: lgtm.v1.ModelDefaults
-	(*HarnessModelPolicy)(nil),          // 20: lgtm.v1.HarnessModelPolicy
-	(*ModelGuideCell)(nil),              // 21: lgtm.v1.ModelGuideCell
-	(*ModelEvaluationRanking)(nil),      // 22: lgtm.v1.ModelEvaluationRanking
-	(*ModelLadderSource)(nil),           // 23: lgtm.v1.ModelLadderSource
-	(*ModelSourceRevisions)(nil),        // 24: lgtm.v1.ModelSourceRevisions
-	(*ModelRungRejection)(nil),          // 25: lgtm.v1.ModelRungRejection
-	(*ModelPlacement)(nil),              // 26: lgtm.v1.ModelPlacement
-	(*ModelReplacement)(nil),            // 27: lgtm.v1.ModelReplacement
-	(*ModelScopeFallback)(nil),          // 28: lgtm.v1.ModelScopeFallback
-	(*ModelResolution)(nil),             // 29: lgtm.v1.ModelResolution
-	(*ModelGrantScope)(nil),             // 30: lgtm.v1.ModelGrantScope
-	(*ModelOverrideGrant)(nil),          // 31: lgtm.v1.ModelOverrideGrant
-	(*ModelContinuationBinding)(nil),    // 32: lgtm.v1.ModelContinuationBinding
-	(*ModelContinuationValidation)(nil), // 33: lgtm.v1.ModelContinuationValidation
-	(*ModelLaunchPolicy)(nil),           // 34: lgtm.v1.ModelLaunchPolicy
-	(*ModelObservedSelection)(nil),      // 35: lgtm.v1.ModelObservedSelection
-	(*AgentModelSelection)(nil),         // 36: lgtm.v1.AgentModelSelection
-	(*ModelLaunchPreview)(nil),          // 37: lgtm.v1.ModelLaunchPreview
-	(*ResolvedModelDefaults)(nil),       // 38: lgtm.v1.ResolvedModelDefaults
-	(*WatchModelDefaultsRequest)(nil),   // 39: lgtm.v1.WatchModelDefaultsRequest
-	(*WatchModelDefaultsResponse)(nil),  // 40: lgtm.v1.WatchModelDefaultsResponse
-	(*ResolvedModelDefaultsList)(nil),   // 41: lgtm.v1.ResolvedModelDefaultsList
-	(*ModelDefaultsEdit)(nil),           // 42: lgtm.v1.ModelDefaultsEdit
-	(*SetModelDefaultsRequest)(nil),     // 43: lgtm.v1.SetModelDefaultsRequest
-	(*SetModelDefaultsResponse)(nil),    // 44: lgtm.v1.SetModelDefaultsResponse
-	(*GrantModelOverrideRequest)(nil),   // 45: lgtm.v1.GrantModelOverrideRequest
-	(*GrantModelOverrideResponse)(nil),  // 46: lgtm.v1.GrantModelOverrideResponse
-	(*RevokeModelOverrideRequest)(nil),  // 47: lgtm.v1.RevokeModelOverrideRequest
-	(*RevokeModelOverrideResponse)(nil), // 48: lgtm.v1.RevokeModelOverrideResponse
-	(*ModelWakeOutcome)(nil),            // 49: lgtm.v1.ModelWakeOutcome
-	(*timestamppb.Timestamp)(nil),       // 50: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                // 51: lgtm.v1.FeedPosition
+	(ModelWorkKind)(0),                       // 0: lgtm.v1.ModelWorkKind
+	(ModelWorkArea)(0),                       // 1: lgtm.v1.ModelWorkArea
+	(ModelComplexity)(0),                     // 2: lgtm.v1.ModelComplexity
+	(ModelDefaultGroup)(0),                   // 3: lgtm.v1.ModelDefaultGroup
+	(ModelCapability)(0),                     // 4: lgtm.v1.ModelCapability
+	(ModelOrigin)(0),                         // 5: lgtm.v1.ModelOrigin
+	(ModelEffort)(0),                         // 6: lgtm.v1.ModelEffort
+	(ModelLaunchTier)(0),                     // 7: lgtm.v1.ModelLaunchTier
+	(ModelGuideStatus)(0),                    // 8: lgtm.v1.ModelGuideStatus
+	(ModelRejectionCode)(0),                  // 9: lgtm.v1.ModelRejectionCode
+	(ModelGrantSurface)(0),                   // 10: lgtm.v1.ModelGrantSurface
+	(*ModelWorkKey)(nil),                     // 11: lgtm.v1.ModelWorkKey
+	(*ModelSelection)(nil),                   // 12: lgtm.v1.ModelSelection
+	(*ModelLadderRung)(nil),                  // 13: lgtm.v1.ModelLadderRung
+	(*ModelLadder)(nil),                      // 14: lgtm.v1.ModelLadder
+	(*ModelGroupSlot)(nil),                   // 15: lgtm.v1.ModelGroupSlot
+	(*ModelWorkOverride)(nil),                // 16: lgtm.v1.ModelWorkOverride
+	(*ModelDefaultsScope)(nil),               // 17: lgtm.v1.ModelDefaultsScope
+	(*ScopedModelOverrides)(nil),             // 18: lgtm.v1.ScopedModelOverrides
+	(*ModelDefaults)(nil),                    // 19: lgtm.v1.ModelDefaults
+	(*ModelAdapterAlias)(nil),                // 20: lgtm.v1.ModelAdapterAlias
+	(*HarnessModelPolicy)(nil),               // 21: lgtm.v1.HarnessModelPolicy
+	(*ModelGuideCell)(nil),                   // 22: lgtm.v1.ModelGuideCell
+	(*ModelEvaluationRanking)(nil),           // 23: lgtm.v1.ModelEvaluationRanking
+	(*ModelLadderSource)(nil),                // 24: lgtm.v1.ModelLadderSource
+	(*ModelSourceRevisions)(nil),             // 25: lgtm.v1.ModelSourceRevisions
+	(*ModelRungRejection)(nil),               // 26: lgtm.v1.ModelRungRejection
+	(*ModelPlacement)(nil),                   // 27: lgtm.v1.ModelPlacement
+	(*ModelReplacement)(nil),                 // 28: lgtm.v1.ModelReplacement
+	(*ModelScopeFallback)(nil),               // 29: lgtm.v1.ModelScopeFallback
+	(*ModelResolution)(nil),                  // 30: lgtm.v1.ModelResolution
+	(*ModelGrantScope)(nil),                  // 31: lgtm.v1.ModelGrantScope
+	(*CreateModelProjectIntentRequest)(nil),  // 32: lgtm.v1.CreateModelProjectIntentRequest
+	(*CreateModelProjectIntentResponse)(nil), // 33: lgtm.v1.CreateModelProjectIntentResponse
+	(*ModelOverrideGrant)(nil),               // 34: lgtm.v1.ModelOverrideGrant
+	(*ModelContinuationBinding)(nil),         // 35: lgtm.v1.ModelContinuationBinding
+	(*ModelContinuationValidation)(nil),      // 36: lgtm.v1.ModelContinuationValidation
+	(*ModelLaunchPolicy)(nil),                // 37: lgtm.v1.ModelLaunchPolicy
+	(*ModelObservedSelection)(nil),           // 38: lgtm.v1.ModelObservedSelection
+	(*AgentModelSelection)(nil),              // 39: lgtm.v1.AgentModelSelection
+	(*ModelEditorChoice)(nil),                // 40: lgtm.v1.ModelEditorChoice
+	(*ModelLaunchPreview)(nil),               // 41: lgtm.v1.ModelLaunchPreview
+	(*ResolvedModelDefaults)(nil),            // 42: lgtm.v1.ResolvedModelDefaults
+	(*WatchModelDefaultsRequest)(nil),        // 43: lgtm.v1.WatchModelDefaultsRequest
+	(*WatchModelDefaultsResponse)(nil),       // 44: lgtm.v1.WatchModelDefaultsResponse
+	(*ResolvedModelDefaultsList)(nil),        // 45: lgtm.v1.ResolvedModelDefaultsList
+	(*ModelDefaultsEdit)(nil),                // 46: lgtm.v1.ModelDefaultsEdit
+	(*SetModelDefaultsRequest)(nil),          // 47: lgtm.v1.SetModelDefaultsRequest
+	(*SetModelDefaultsResponse)(nil),         // 48: lgtm.v1.SetModelDefaultsResponse
+	(*GrantModelOverrideRequest)(nil),        // 49: lgtm.v1.GrantModelOverrideRequest
+	(*GrantModelOverrideResponse)(nil),       // 50: lgtm.v1.GrantModelOverrideResponse
+	(*RevokeModelOverrideRequest)(nil),       // 51: lgtm.v1.RevokeModelOverrideRequest
+	(*RevokeModelOverrideResponse)(nil),      // 52: lgtm.v1.RevokeModelOverrideResponse
+	(*ModelWakeOutcome)(nil),                 // 53: lgtm.v1.ModelWakeOutcome
+	(*timestamppb.Timestamp)(nil),            // 54: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                     // 55: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_model_defaults_proto_depIdxs = []int32{
 	0,   // 0: lgtm.v1.ModelWorkKey.work_kind:type_name -> lgtm.v1.ModelWorkKind
@@ -4745,7 +5054,7 @@ var file_lgtm_v1_model_defaults_proto_depIdxs = []int32{
 	5,   // 6: lgtm.v1.ModelLadderRung.origin:type_name -> lgtm.v1.ModelOrigin
 	13,  // 7: lgtm.v1.ModelLadder.rungs:type_name -> lgtm.v1.ModelLadderRung
 	5,   // 8: lgtm.v1.ModelLadder.origin:type_name -> lgtm.v1.ModelOrigin
-	50,  // 9: lgtm.v1.ModelLadder.saved_at:type_name -> google.protobuf.Timestamp
+	54,  // 9: lgtm.v1.ModelLadder.saved_at:type_name -> google.protobuf.Timestamp
 	3,   // 10: lgtm.v1.ModelGroupSlot.group:type_name -> lgtm.v1.ModelDefaultGroup
 	1,   // 11: lgtm.v1.ModelGroupSlot.work_area:type_name -> lgtm.v1.ModelWorkArea
 	2,   // 12: lgtm.v1.ModelGroupSlot.complexity:type_name -> lgtm.v1.ModelComplexity
@@ -4755,7 +5064,7 @@ var file_lgtm_v1_model_defaults_proto_depIdxs = []int32{
 	17,  // 16: lgtm.v1.ScopedModelOverrides.scope:type_name -> lgtm.v1.ModelDefaultsScope
 	15,  // 17: lgtm.v1.ScopedModelOverrides.group_slots:type_name -> lgtm.v1.ModelGroupSlot
 	16,  // 18: lgtm.v1.ScopedModelOverrides.work_overrides:type_name -> lgtm.v1.ModelWorkOverride
-	50,  // 19: lgtm.v1.ScopedModelOverrides.saved_at:type_name -> google.protobuf.Timestamp
+	54,  // 19: lgtm.v1.ScopedModelOverrides.saved_at:type_name -> google.protobuf.Timestamp
 	15,  // 20: lgtm.v1.ModelDefaults.group_slots:type_name -> lgtm.v1.ModelGroupSlot
 	16,  // 21: lgtm.v1.ModelDefaults.work_overrides:type_name -> lgtm.v1.ModelWorkOverride
 	12,  // 22: lgtm.v1.HarnessModelPolicy.model:type_name -> lgtm.v1.ModelSelection
@@ -4764,88 +5073,95 @@ var file_lgtm_v1_model_defaults_proto_depIdxs = []int32{
 	4,   // 25: lgtm.v1.HarnessModelPolicy.capabilities:type_name -> lgtm.v1.ModelCapability
 	5,   // 26: lgtm.v1.HarnessModelPolicy.tag_source:type_name -> lgtm.v1.ModelOrigin
 	6,   // 27: lgtm.v1.HarnessModelPolicy.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
-	11,  // 28: lgtm.v1.ModelGuideCell.key:type_name -> lgtm.v1.ModelWorkKey
-	8,   // 29: lgtm.v1.ModelGuideCell.status:type_name -> lgtm.v1.ModelGuideStatus
-	13,  // 30: lgtm.v1.ModelGuideCell.best:type_name -> lgtm.v1.ModelLadderRung
-	11,  // 31: lgtm.v1.ModelEvaluationRanking.key:type_name -> lgtm.v1.ModelWorkKey
-	13,  // 32: lgtm.v1.ModelEvaluationRanking.candidates:type_name -> lgtm.v1.ModelLadderRung
-	17,  // 33: lgtm.v1.ModelLadderSource.scope:type_name -> lgtm.v1.ModelDefaultsScope
-	11,  // 34: lgtm.v1.ModelLadderSource.work_override_key:type_name -> lgtm.v1.ModelWorkKey
-	15,  // 35: lgtm.v1.ModelLadderSource.group_slot:type_name -> lgtm.v1.ModelGroupSlot
-	9,   // 36: lgtm.v1.ModelRungRejection.code:type_name -> lgtm.v1.ModelRejectionCode
-	9,   // 37: lgtm.v1.ModelRungRejection.additional_codes:type_name -> lgtm.v1.ModelRejectionCode
-	23,  // 38: lgtm.v1.ModelReplacement.source:type_name -> lgtm.v1.ModelLadderSource
-	12,  // 39: lgtm.v1.ModelReplacement.selection:type_name -> lgtm.v1.ModelSelection
-	26,  // 40: lgtm.v1.ModelReplacement.placement:type_name -> lgtm.v1.ModelPlacement
-	23,  // 41: lgtm.v1.ModelScopeFallback.source:type_name -> lgtm.v1.ModelLadderSource
-	25,  // 42: lgtm.v1.ModelScopeFallback.rejections:type_name -> lgtm.v1.ModelRungRejection
-	27,  // 43: lgtm.v1.ModelScopeFallback.replacement:type_name -> lgtm.v1.ModelReplacement
-	11,  // 44: lgtm.v1.ModelResolution.key:type_name -> lgtm.v1.ModelWorkKey
-	4,   // 45: lgtm.v1.ModelResolution.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	24,  // 46: lgtm.v1.ModelResolution.sources:type_name -> lgtm.v1.ModelSourceRevisions
-	23,  // 47: lgtm.v1.ModelResolution.winning_source:type_name -> lgtm.v1.ModelLadderSource
-	12,  // 48: lgtm.v1.ModelResolution.selection:type_name -> lgtm.v1.ModelSelection
-	26,  // 49: lgtm.v1.ModelResolution.placement:type_name -> lgtm.v1.ModelPlacement
-	5,   // 50: lgtm.v1.ModelResolution.origin:type_name -> lgtm.v1.ModelOrigin
-	25,  // 51: lgtm.v1.ModelResolution.rejections:type_name -> lgtm.v1.ModelRungRejection
-	28,  // 52: lgtm.v1.ModelResolution.scope_fallbacks:type_name -> lgtm.v1.ModelScopeFallback
-	9,   // 53: lgtm.v1.ModelResolution.failure:type_name -> lgtm.v1.ModelRejectionCode
-	25,  // 54: lgtm.v1.ModelResolution.unavailable_shipped_suggestions:type_name -> lgtm.v1.ModelRungRejection
-	17,  // 55: lgtm.v1.ModelGrantScope.policy_scope:type_name -> lgtm.v1.ModelDefaultsScope
-	30,  // 56: lgtm.v1.ModelOverrideGrant.scope:type_name -> lgtm.v1.ModelGrantScope
-	12,  // 57: lgtm.v1.ModelOverrideGrant.selection:type_name -> lgtm.v1.ModelSelection
-	10,  // 58: lgtm.v1.ModelOverrideGrant.authority_surface:type_name -> lgtm.v1.ModelGrantSurface
-	50,  // 59: lgtm.v1.ModelOverrideGrant.expires_at:type_name -> google.protobuf.Timestamp
-	50,  // 60: lgtm.v1.ModelOverrideGrant.revoked_at:type_name -> google.protobuf.Timestamp
-	50,  // 61: lgtm.v1.ModelOverrideGrant.issued_at:type_name -> google.protobuf.Timestamp
-	32,  // 62: lgtm.v1.ModelContinuationValidation.binding:type_name -> lgtm.v1.ModelContinuationBinding
-	24,  // 63: lgtm.v1.ModelContinuationValidation.current_sources:type_name -> lgtm.v1.ModelSourceRevisions
-	26,  // 64: lgtm.v1.ModelContinuationValidation.actual_placement:type_name -> lgtm.v1.ModelPlacement
-	50,  // 65: lgtm.v1.ModelContinuationValidation.validated_at:type_name -> google.protobuf.Timestamp
-	25,  // 66: lgtm.v1.ModelContinuationValidation.rejections:type_name -> lgtm.v1.ModelRungRejection
-	6,   // 67: lgtm.v1.ModelLaunchPolicy.normalized_effort:type_name -> lgtm.v1.ModelEffort
-	7,   // 68: lgtm.v1.ModelLaunchPolicy.required_tier:type_name -> lgtm.v1.ModelLaunchTier
-	4,   // 69: lgtm.v1.ModelLaunchPolicy.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	26,  // 70: lgtm.v1.ModelLaunchPolicy.placement:type_name -> lgtm.v1.ModelPlacement
-	12,  // 71: lgtm.v1.ModelObservedSelection.selection:type_name -> lgtm.v1.ModelSelection
-	26,  // 72: lgtm.v1.ModelObservedSelection.placement:type_name -> lgtm.v1.ModelPlacement
-	50,  // 73: lgtm.v1.ModelObservedSelection.observed_at:type_name -> google.protobuf.Timestamp
-	29,  // 74: lgtm.v1.AgentModelSelection.requested:type_name -> lgtm.v1.ModelResolution
-	35,  // 75: lgtm.v1.AgentModelSelection.observations:type_name -> lgtm.v1.ModelObservedSelection
-	11,  // 76: lgtm.v1.ModelLaunchPreview.key:type_name -> lgtm.v1.ModelWorkKey
-	29,  // 77: lgtm.v1.ModelLaunchPreview.resolution:type_name -> lgtm.v1.ModelResolution
-	17,  // 78: lgtm.v1.ResolvedModelDefaults.scope:type_name -> lgtm.v1.ModelDefaultsScope
-	24,  // 79: lgtm.v1.ResolvedModelDefaults.sources:type_name -> lgtm.v1.ModelSourceRevisions
-	21,  // 80: lgtm.v1.ResolvedModelDefaults.guide:type_name -> lgtm.v1.ModelGuideCell
-	18,  // 81: lgtm.v1.ResolvedModelDefaults.local:type_name -> lgtm.v1.ScopedModelOverrides
-	18,  // 82: lgtm.v1.ResolvedModelDefaults.inherited:type_name -> lgtm.v1.ScopedModelOverrides
-	37,  // 83: lgtm.v1.ResolvedModelDefaults.previews:type_name -> lgtm.v1.ModelLaunchPreview
-	15,  // 84: lgtm.v1.ResolvedModelDefaults.suggested_updates:type_name -> lgtm.v1.ModelGroupSlot
-	17,  // 85: lgtm.v1.WatchModelDefaultsRequest.scope:type_name -> lgtm.v1.ModelDefaultsScope
-	41,  // 86: lgtm.v1.WatchModelDefaultsResponse.all:type_name -> lgtm.v1.ResolvedModelDefaultsList
-	38,  // 87: lgtm.v1.WatchModelDefaultsResponse.saved:type_name -> lgtm.v1.ResolvedModelDefaults
-	51,  // 88: lgtm.v1.WatchModelDefaultsResponse.position:type_name -> lgtm.v1.FeedPosition
-	38,  // 89: lgtm.v1.ResolvedModelDefaultsList.views:type_name -> lgtm.v1.ResolvedModelDefaults
-	15,  // 90: lgtm.v1.ModelDefaultsEdit.group_slot:type_name -> lgtm.v1.ModelGroupSlot
-	16,  // 91: lgtm.v1.ModelDefaultsEdit.work_override:type_name -> lgtm.v1.ModelWorkOverride
-	15,  // 92: lgtm.v1.ModelDefaultsEdit.reset_group:type_name -> lgtm.v1.ModelGroupSlot
-	11,  // 93: lgtm.v1.ModelDefaultsEdit.reset_work:type_name -> lgtm.v1.ModelWorkKey
-	17,  // 94: lgtm.v1.SetModelDefaultsRequest.scope:type_name -> lgtm.v1.ModelDefaultsScope
-	24,  // 95: lgtm.v1.SetModelDefaultsRequest.preview_sources:type_name -> lgtm.v1.ModelSourceRevisions
-	42,  // 96: lgtm.v1.SetModelDefaultsRequest.edits:type_name -> lgtm.v1.ModelDefaultsEdit
-	38,  // 97: lgtm.v1.SetModelDefaultsResponse.view:type_name -> lgtm.v1.ResolvedModelDefaults
-	30,  // 98: lgtm.v1.GrantModelOverrideRequest.scope:type_name -> lgtm.v1.ModelGrantScope
-	12,  // 99: lgtm.v1.GrantModelOverrideRequest.selection:type_name -> lgtm.v1.ModelSelection
-	10,  // 100: lgtm.v1.GrantModelOverrideRequest.authority_surface:type_name -> lgtm.v1.ModelGrantSurface
-	31,  // 101: lgtm.v1.GrantModelOverrideResponse.grant:type_name -> lgtm.v1.ModelOverrideGrant
-	32,  // 102: lgtm.v1.ModelWakeOutcome.binding:type_name -> lgtm.v1.ModelContinuationBinding
-	33,  // 103: lgtm.v1.ModelWakeOutcome.validation:type_name -> lgtm.v1.ModelContinuationValidation
-	9,   // 104: lgtm.v1.ModelWakeOutcome.refusal:type_name -> lgtm.v1.ModelRejectionCode
-	105, // [105:105] is the sub-list for method output_type
-	105, // [105:105] is the sub-list for method input_type
-	105, // [105:105] is the sub-list for extension type_name
-	105, // [105:105] is the sub-list for extension extendee
-	0,   // [0:105] is the sub-list for field type_name
+	20,  // 28: lgtm.v1.HarnessModelPolicy.adapter_aliases:type_name -> lgtm.v1.ModelAdapterAlias
+	11,  // 29: lgtm.v1.ModelGuideCell.key:type_name -> lgtm.v1.ModelWorkKey
+	8,   // 30: lgtm.v1.ModelGuideCell.status:type_name -> lgtm.v1.ModelGuideStatus
+	13,  // 31: lgtm.v1.ModelGuideCell.best:type_name -> lgtm.v1.ModelLadderRung
+	11,  // 32: lgtm.v1.ModelEvaluationRanking.key:type_name -> lgtm.v1.ModelWorkKey
+	13,  // 33: lgtm.v1.ModelEvaluationRanking.candidates:type_name -> lgtm.v1.ModelLadderRung
+	17,  // 34: lgtm.v1.ModelLadderSource.scope:type_name -> lgtm.v1.ModelDefaultsScope
+	11,  // 35: lgtm.v1.ModelLadderSource.work_override_key:type_name -> lgtm.v1.ModelWorkKey
+	15,  // 36: lgtm.v1.ModelLadderSource.group_slot:type_name -> lgtm.v1.ModelGroupSlot
+	9,   // 37: lgtm.v1.ModelRungRejection.code:type_name -> lgtm.v1.ModelRejectionCode
+	9,   // 38: lgtm.v1.ModelRungRejection.additional_codes:type_name -> lgtm.v1.ModelRejectionCode
+	24,  // 39: lgtm.v1.ModelReplacement.source:type_name -> lgtm.v1.ModelLadderSource
+	12,  // 40: lgtm.v1.ModelReplacement.selection:type_name -> lgtm.v1.ModelSelection
+	27,  // 41: lgtm.v1.ModelReplacement.placement:type_name -> lgtm.v1.ModelPlacement
+	24,  // 42: lgtm.v1.ModelScopeFallback.source:type_name -> lgtm.v1.ModelLadderSource
+	26,  // 43: lgtm.v1.ModelScopeFallback.rejections:type_name -> lgtm.v1.ModelRungRejection
+	28,  // 44: lgtm.v1.ModelScopeFallback.replacement:type_name -> lgtm.v1.ModelReplacement
+	11,  // 45: lgtm.v1.ModelResolution.key:type_name -> lgtm.v1.ModelWorkKey
+	4,   // 46: lgtm.v1.ModelResolution.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	25,  // 47: lgtm.v1.ModelResolution.sources:type_name -> lgtm.v1.ModelSourceRevisions
+	24,  // 48: lgtm.v1.ModelResolution.winning_source:type_name -> lgtm.v1.ModelLadderSource
+	12,  // 49: lgtm.v1.ModelResolution.selection:type_name -> lgtm.v1.ModelSelection
+	27,  // 50: lgtm.v1.ModelResolution.placement:type_name -> lgtm.v1.ModelPlacement
+	5,   // 51: lgtm.v1.ModelResolution.origin:type_name -> lgtm.v1.ModelOrigin
+	26,  // 52: lgtm.v1.ModelResolution.rejections:type_name -> lgtm.v1.ModelRungRejection
+	29,  // 53: lgtm.v1.ModelResolution.scope_fallbacks:type_name -> lgtm.v1.ModelScopeFallback
+	9,   // 54: lgtm.v1.ModelResolution.failure:type_name -> lgtm.v1.ModelRejectionCode
+	26,  // 55: lgtm.v1.ModelResolution.unavailable_shipped_suggestions:type_name -> lgtm.v1.ModelRungRejection
+	17,  // 56: lgtm.v1.ModelGrantScope.policy_scope:type_name -> lgtm.v1.ModelDefaultsScope
+	1,   // 57: lgtm.v1.CreateModelProjectIntentRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
+	31,  // 58: lgtm.v1.ModelOverrideGrant.scope:type_name -> lgtm.v1.ModelGrantScope
+	12,  // 59: lgtm.v1.ModelOverrideGrant.selection:type_name -> lgtm.v1.ModelSelection
+	10,  // 60: lgtm.v1.ModelOverrideGrant.authority_surface:type_name -> lgtm.v1.ModelGrantSurface
+	54,  // 61: lgtm.v1.ModelOverrideGrant.expires_at:type_name -> google.protobuf.Timestamp
+	54,  // 62: lgtm.v1.ModelOverrideGrant.revoked_at:type_name -> google.protobuf.Timestamp
+	54,  // 63: lgtm.v1.ModelOverrideGrant.issued_at:type_name -> google.protobuf.Timestamp
+	35,  // 64: lgtm.v1.ModelContinuationValidation.binding:type_name -> lgtm.v1.ModelContinuationBinding
+	25,  // 65: lgtm.v1.ModelContinuationValidation.current_sources:type_name -> lgtm.v1.ModelSourceRevisions
+	27,  // 66: lgtm.v1.ModelContinuationValidation.actual_placement:type_name -> lgtm.v1.ModelPlacement
+	54,  // 67: lgtm.v1.ModelContinuationValidation.validated_at:type_name -> google.protobuf.Timestamp
+	26,  // 68: lgtm.v1.ModelContinuationValidation.rejections:type_name -> lgtm.v1.ModelRungRejection
+	6,   // 69: lgtm.v1.ModelLaunchPolicy.normalized_effort:type_name -> lgtm.v1.ModelEffort
+	7,   // 70: lgtm.v1.ModelLaunchPolicy.required_tier:type_name -> lgtm.v1.ModelLaunchTier
+	4,   // 71: lgtm.v1.ModelLaunchPolicy.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	27,  // 72: lgtm.v1.ModelLaunchPolicy.placement:type_name -> lgtm.v1.ModelPlacement
+	21,  // 73: lgtm.v1.ModelLaunchPolicy.approved_model:type_name -> lgtm.v1.HarnessModelPolicy
+	12,  // 74: lgtm.v1.ModelObservedSelection.selection:type_name -> lgtm.v1.ModelSelection
+	27,  // 75: lgtm.v1.ModelObservedSelection.placement:type_name -> lgtm.v1.ModelPlacement
+	54,  // 76: lgtm.v1.ModelObservedSelection.observed_at:type_name -> google.protobuf.Timestamp
+	30,  // 77: lgtm.v1.AgentModelSelection.requested:type_name -> lgtm.v1.ModelResolution
+	38,  // 78: lgtm.v1.AgentModelSelection.observations:type_name -> lgtm.v1.ModelObservedSelection
+	12,  // 79: lgtm.v1.ModelEditorChoice.selection:type_name -> lgtm.v1.ModelSelection
+	4,   // 80: lgtm.v1.ModelEditorChoice.capabilities:type_name -> lgtm.v1.ModelCapability
+	4,   // 81: lgtm.v1.ModelEditorChoice.missing_capabilities:type_name -> lgtm.v1.ModelCapability
+	11,  // 82: lgtm.v1.ModelLaunchPreview.key:type_name -> lgtm.v1.ModelWorkKey
+	30,  // 83: lgtm.v1.ModelLaunchPreview.resolution:type_name -> lgtm.v1.ModelResolution
+	40,  // 84: lgtm.v1.ModelLaunchPreview.editor_choices:type_name -> lgtm.v1.ModelEditorChoice
+	17,  // 85: lgtm.v1.ResolvedModelDefaults.scope:type_name -> lgtm.v1.ModelDefaultsScope
+	25,  // 86: lgtm.v1.ResolvedModelDefaults.sources:type_name -> lgtm.v1.ModelSourceRevisions
+	22,  // 87: lgtm.v1.ResolvedModelDefaults.guide:type_name -> lgtm.v1.ModelGuideCell
+	18,  // 88: lgtm.v1.ResolvedModelDefaults.local:type_name -> lgtm.v1.ScopedModelOverrides
+	18,  // 89: lgtm.v1.ResolvedModelDefaults.inherited:type_name -> lgtm.v1.ScopedModelOverrides
+	41,  // 90: lgtm.v1.ResolvedModelDefaults.previews:type_name -> lgtm.v1.ModelLaunchPreview
+	15,  // 91: lgtm.v1.ResolvedModelDefaults.suggested_updates:type_name -> lgtm.v1.ModelGroupSlot
+	17,  // 92: lgtm.v1.WatchModelDefaultsRequest.scope:type_name -> lgtm.v1.ModelDefaultsScope
+	45,  // 93: lgtm.v1.WatchModelDefaultsResponse.all:type_name -> lgtm.v1.ResolvedModelDefaultsList
+	42,  // 94: lgtm.v1.WatchModelDefaultsResponse.saved:type_name -> lgtm.v1.ResolvedModelDefaults
+	55,  // 95: lgtm.v1.WatchModelDefaultsResponse.position:type_name -> lgtm.v1.FeedPosition
+	42,  // 96: lgtm.v1.ResolvedModelDefaultsList.views:type_name -> lgtm.v1.ResolvedModelDefaults
+	15,  // 97: lgtm.v1.ModelDefaultsEdit.group_slot:type_name -> lgtm.v1.ModelGroupSlot
+	16,  // 98: lgtm.v1.ModelDefaultsEdit.work_override:type_name -> lgtm.v1.ModelWorkOverride
+	15,  // 99: lgtm.v1.ModelDefaultsEdit.reset_group:type_name -> lgtm.v1.ModelGroupSlot
+	11,  // 100: lgtm.v1.ModelDefaultsEdit.reset_work:type_name -> lgtm.v1.ModelWorkKey
+	17,  // 101: lgtm.v1.SetModelDefaultsRequest.scope:type_name -> lgtm.v1.ModelDefaultsScope
+	25,  // 102: lgtm.v1.SetModelDefaultsRequest.preview_sources:type_name -> lgtm.v1.ModelSourceRevisions
+	46,  // 103: lgtm.v1.SetModelDefaultsRequest.edits:type_name -> lgtm.v1.ModelDefaultsEdit
+	42,  // 104: lgtm.v1.SetModelDefaultsResponse.view:type_name -> lgtm.v1.ResolvedModelDefaults
+	31,  // 105: lgtm.v1.GrantModelOverrideRequest.scope:type_name -> lgtm.v1.ModelGrantScope
+	12,  // 106: lgtm.v1.GrantModelOverrideRequest.selection:type_name -> lgtm.v1.ModelSelection
+	10,  // 107: lgtm.v1.GrantModelOverrideRequest.authority_surface:type_name -> lgtm.v1.ModelGrantSurface
+	34,  // 108: lgtm.v1.GrantModelOverrideResponse.grant:type_name -> lgtm.v1.ModelOverrideGrant
+	35,  // 109: lgtm.v1.ModelWakeOutcome.binding:type_name -> lgtm.v1.ModelContinuationBinding
+	36,  // 110: lgtm.v1.ModelWakeOutcome.validation:type_name -> lgtm.v1.ModelContinuationValidation
+	9,   // 111: lgtm.v1.ModelWakeOutcome.refusal:type_name -> lgtm.v1.ModelRejectionCode
+	112, // [112:112] is the sub-list for method output_type
+	112, // [112:112] is the sub-list for method input_type
+	112, // [112:112] is the sub-list for extension type_name
+	112, // [112:112] is the sub-list for extension extendee
+	0,   // [0:112] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_model_defaults_proto_init() }
@@ -4859,27 +5175,27 @@ func file_lgtm_v1_model_defaults_proto_init() {
 		(*ModelDefaultsScope_ProjectId)(nil),
 		(*ModelDefaultsScope_RepositoryId)(nil),
 	}
-	file_lgtm_v1_model_defaults_proto_msgTypes[28].OneofWrappers = []any{}
-	file_lgtm_v1_model_defaults_proto_msgTypes[29].OneofWrappers = []any{
+	file_lgtm_v1_model_defaults_proto_msgTypes[32].OneofWrappers = []any{}
+	file_lgtm_v1_model_defaults_proto_msgTypes[33].OneofWrappers = []any{
 		(*WatchModelDefaultsResponse_All)(nil),
 		(*WatchModelDefaultsResponse_Saved)(nil),
 		(*WatchModelDefaultsResponse_RemovedId)(nil),
 	}
-	file_lgtm_v1_model_defaults_proto_msgTypes[31].OneofWrappers = []any{
+	file_lgtm_v1_model_defaults_proto_msgTypes[35].OneofWrappers = []any{
 		(*ModelDefaultsEdit_GroupSlot)(nil),
 		(*ModelDefaultsEdit_WorkOverride)(nil),
 		(*ModelDefaultsEdit_ResetGroup)(nil),
 		(*ModelDefaultsEdit_ResetWork)(nil),
 		(*ModelDefaultsEdit_ResetAll)(nil),
 	}
-	file_lgtm_v1_model_defaults_proto_msgTypes[32].OneofWrappers = []any{}
+	file_lgtm_v1_model_defaults_proto_msgTypes[36].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_model_defaults_proto_rawDesc), len(file_lgtm_v1_model_defaults_proto_rawDesc)),
 			NumEnums:      11,
-			NumMessages:   39,
+			NumMessages:   43,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

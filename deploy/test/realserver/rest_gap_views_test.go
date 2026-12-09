@@ -34,7 +34,7 @@ func TestRestGapViewsBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal("Could not find the repository root.")
 	}
-	s := startStack(t, buildTools(t, root), site, false)
+	s := startStack(t, buildTools(t, root), site, false, false)
 	s.prepareRestGapViews(t)
 	s.runSpec(t, root, "src/frontend/e2e/real-server/views/rest-gap-views.spec.ts")
 }

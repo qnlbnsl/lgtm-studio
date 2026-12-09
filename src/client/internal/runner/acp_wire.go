@@ -377,6 +377,13 @@ func readACPControlWithCredit(ctx context.Context, reader *bufio.Reader, method 
 							}
 							return nil
 						})
+					case "data":
+						return true, acpReadFields(&d, 2, func(key string) (bool, error) {
+							if key != "status" && key != "statusCode" {
+								return false, nil
+							}
+							return true, acpReadScalar(&d, 3, func(raw []byte) error { return json.Unmarshal(raw, &control.reply.providerStatus) })
+						})
 					case "message":
 						return d.readDiagnostic(&control.reply.message)
 					default:

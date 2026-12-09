@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -262,6 +263,9 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		if result.StartWorker.GetSameVendor() {
 			fields["same_vendor"] = true
 		}
+		if result.StartWorker.ModelResolution != nil {
+			fields["model_resolution"] = toolValue(result.StartWorker.ModelResolution.ProtoReflect())
+		}
 		value = fields
 	case *linkv1.CallToolResponse_MessageWorker:
 		value = map[string]any{
@@ -331,6 +335,16 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 			return toolError("LGTM Studio's server returned no result.")
 		}
 		value = toolValue(message.Get(field).Message())
+	}
+	if fields, ok := value.(map[string]any); ok && len(response.ModelBindings) != 0 {
+		bindings := []any{}
+		for _, binding := range response.ModelBindings {
+			bindings = append(bindings, toolValue(binding.ProtoReflect()))
+		}
+		fields["model_bindings"] = bindings
+	}
+	if fields, ok := value.(map[string]any); ok && response.GetMessageWorker().GetContinuationValidation() != nil {
+		fields["continuation_validation"] = toolValue(response.GetMessageWorker().ContinuationValidation.ProtoReflect())
 	}
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -443,6 +457,16 @@ func runActionInputs(raw json.RawMessage) (map[string]*structpb.Value, json.RawM
 func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, string) {
 	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
 		raw = json.RawMessage("{}")
+	}
+	if name == "start_worker" || name == "message_worker" {
+		request, refusal := boardToolRequest(name, raw)
+		if refusal == "" {
+			clearEmptyOptionalText(request.ProtoReflect())
+			if name == "start_worker" && request.GetStartWorker().Role == 0 {
+				return nil, "The argument role must be builder, test_writer, reviewer or team_lead."
+			}
+		}
+		return request, refusal
 	}
 	if name == "run_action" {
 		inputs, rest, refusal := runActionInputs(raw)
@@ -592,7 +616,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 // object, which json.Unmarshal refuses.
 func undeclaredToolArgument(name string, raw json.RawMessage) string {
 	var properties map[string]any
-	for _, definition := range toolDefinitions() {
+	for _, definition := range toolDefinitionsFor(true) {
 		if definition["name"] == name {
 			schema, _ := definition["inputSchema"].(map[string]any)
 			properties, _ = schema["properties"].(map[string]any)
@@ -631,6 +655,11 @@ func truncateUTF8(text string, limit int) string {
 // names of the arguments of the board's tools are the names of the contract's fields, because
 // boardToolRequest fills the request by them.
 func toolDefinitions() []map[string]any {
+	return toolDefinitionsFor(false)
+}
+
+// Deprecated fields remain decodable for retained clients. The server checks their authority.
+func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 	str := func(description string) map[string]any {
 		return map[string]any{"type": "string", "description": description}
 	}
@@ -658,8 +687,8 @@ func toolDefinitions() []map[string]any {
 		}, "role", "complexity", "harness", "model_id")},
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
-			"model and effort it starts with; an empty model_id or effort_id is the harness's default. same_vendor is true "+
-			"when a review runs on the vendor of the work it reviews, because no other vendor was available.", map[string]any{
+			"model, effort and model resolution it starts with. Studio resolves the saved task classification or the "+
+			"explicit ad hoc classification. An exact user choice requires a structured grant.", map[string]any{
 			"role": map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer", "team_lead"},
 				"description": "The worker's role. Only a project lead starts a team lead, with sprint_id. A team lead runs " +
 					"the workers of its sprints."},
@@ -676,7 +705,7 @@ func toolDefinitions() []map[string]any {
 					"Absent for harness only. Not with model_id or effort_id."},
 			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"}, "description": "How demanding the task is: " +
 				"low for a small, mechanical task, medium for an ordinary one, high for design, a subtle fault or a hard review. " +
-				"LGTM Studio chooses the model and effort from it. Absent for medium."},
+				"Required for ad hoc work. A board task supplies its saved classification."},
 			"model_id":  str("The model. Absent for LGTM Studio's choice by complexity."),
 			"effort_id": str("The effort. Absent for LGTM Studio's choice by complexity."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
@@ -736,9 +765,77 @@ func toolDefinitions() []map[string]any {
 		for key, value := range tool.schema {
 			definition[key] = value
 		}
+		field := (&linkv1.CallToolRequest{}).ProtoReflect().Descriptor().Fields().ByName(protoreflect.Name(tool.name))
+		if field != nil && field.Message() != nil {
+			addModelToolFields(definition["inputSchema"].(map[string]any), field.Message(), includeDeprecated)
+		}
 		list = append(list, definition)
 	}
 	return list
+}
+
+// addModelToolFields keeps the governed metadata available in nested task and post arguments.
+func addModelToolFields(schema map[string]any, message protoreflect.MessageDescriptor, includeDeprecated bool) {
+	properties, _ := schema["properties"].(map[string]any)
+	if properties == nil {
+		return
+	}
+	fields := message.Fields()
+	for i := range fields.Len() {
+		f := fields.Get(i)
+		name := string(f.Name())
+		if !includeDeprecated && f.Options().(*descriptorpb.FieldOptions).GetDeprecated() {
+			delete(properties, name)
+			continue
+		}
+		if child, ok := properties[name].(map[string]any); ok {
+			if f.Message() != nil {
+				if f.IsList() {
+					child, _ = child["items"].(map[string]any)
+				}
+				addModelToolFields(child, f.Message(), includeDeprecated)
+			}
+			continue
+		}
+		switch name {
+		case "work_area", "required_capabilities":
+			values := []string{}
+			for j := 1; j < f.Enum().Values().Len(); j++ {
+				v := f.Enum().Values().Get(j)
+				word := enumWord(string(v.Name()), enumPrefix(f.Enum()))
+				if word != "any" {
+					values = append(values, word)
+				}
+			}
+			node := map[string]any{"type": "string", "enum": values, "description": "The approved classification value."}
+			if f.IsList() {
+				node = map[string]any{"type": "array", "maxItems": 6, "items": node, "description": "The stricter capabilities required by this assignment."}
+			}
+			properties[name] = node
+		case "complexity_reason":
+			properties[name] = map[string]any{"type": "string", "maxLength": 1024, "description": "The reason for this classification."}
+		case "paired_assignment_id", "paired_build_task_id", "reviewed_subject_id", "user_model_grant_id":
+			properties[name] = map[string]any{"type": "string", "maxLength": 128, "description": "The exact saved identifier."}
+		case "classification_revision":
+			properties[name] = map[string]any{"type": "integer", "minimum": 0, "description": "The saved classification revision."}
+		case "read_only_boundary", "whole_flow_review":
+			properties[name] = map[string]any{"type": "boolean", "description": "The classification boundary for this work."}
+		case "continuation", "author_continuation", "continuations":
+			node := modelBindingSchema()
+			if f.IsList() {
+				node = map[string]any{"type": "array", "maxItems": 16, "items": node, "description": "One saved continuation per recipient."}
+			}
+			properties[name] = node
+		}
+	}
+}
+
+func modelBindingSchema() map[string]any {
+	p := map[string]any{"classification_revision": map[string]any{"type": "integer", "minimum": 0, "description": "The saved classification revision."}}
+	for _, name := range []string{"recipient_agent_id", "assignment_id", "assignment_resolution_id", "active_launch_id"} {
+		p[name] = map[string]any{"type": "string", "maxLength": 128, "description": "The exact saved identifier."}
+	}
+	return map[string]any{"type": "object", "properties": p, "additionalProperties": false, "description": "The exact active assignment and launch, returned by the server."}
 }
 
 var errLineTooLong = fmt.Errorf("runner: a line is longer than its limit")
@@ -1330,8 +1427,10 @@ func projectToolDefinitions(str func(string) map[string]any,
 			"works in a new worktree of your main checkout, on a branch of the project's own made from the head of the merge "+
 			"target. Start a project only for work that the owner asked for. Returns the project's identifier, name and branch, "+
 			"the lead's identifier, and the lead's model and effort; an empty model_id or effort_id is the harness's default.", map[string]any{
-			"goal":    text(32768, "The project's goal. It is the lead's first message."),
-			"harness": map[string]any{"type": "string", "maxLength": 32, "description": "The lead's harness, claude or codex."},
+			"goal":                text(32768, "The project's goal. It is the lead's first message."),
+			"work_area":           words("The kind of work for the lead's governed assignment.", "none", "contracts", "backend", "migrations", "mobile_ui", "native_ios", "debugging", "infra", "planning", "docs_research"),
+			"user_model_grant_id": text(128, "A server-issued user grant for this exact project start. Legacy model choices require this authority."),
+			"harness":             map[string]any{"type": "string", "maxLength": 32, "description": "The lead's harness, claude or codex."},
 			"complexity": words("How demanding the project is: low, medium or high. LGTM Studio chooses the lead's model and effort "+
 				"from it.", "low", "medium", "high"),
 			"model_id":  str("The lead's model. Absent for LGTM Studio's choice by complexity."),
@@ -1340,7 +1439,7 @@ func projectToolDefinitions(str func(string) map[string]any,
 				"that is narrower.", "read_only", "ask_before_every_change", "edit_without_asking", "automatic_review", "full_access"),
 			"merge_target": text(255, "The branch that the project merges into. Absent for the repository's main branch."),
 			"plan_goal_id": str("A line of the plan that the project carries. Absent without one."),
-		}, "goal", "harness", "complexity")},
+		}, "goal")},
 		{"list_projects", object("List each work project of your repository that is not archived, with its identifier, name, "+
 			"the lead's state, its branch, the state of its merge, and whether you started it.", map[string]any{})},
 		{"read_project", object("Read a work project: the lead's state, active turn and failure, the branch, the folder of its "+
@@ -1398,7 +1497,7 @@ func clearEmptyOptionalText(message protoreflect.Message) {
 // A word of an enumeration names its value. A list fills a field that wraps one list.
 func boardToolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, string) {
 	var schema map[string]any
-	for _, definition := range toolDefinitions() {
+	for _, definition := range toolDefinitionsFor(true) {
 		if definition["name"] == name {
 			schema, _ = definition["inputSchema"].(map[string]any)
 		}
@@ -1486,6 +1585,13 @@ func fillToolField(tool string, message protoreflect.Message, field protoreflect
 			list.Append(element)
 		}
 	case field.Message() != nil:
+		if node["type"] == "object" {
+			object, ok := value.(map[string]any)
+			if !ok {
+				return fmt.Sprintf("The argument %s must be an object.", place)
+			}
+			return fillToolMessage(tool, message.Mutable(field).Message(), node, object, place+".")
+		}
 		// The only message arguments of the board wrap one list, which the agent writes as a list.
 		inner := field.Message().Fields()
 		if node["type"] != "array" || inner.Len() != 1 || !inner.Get(0).IsList() {

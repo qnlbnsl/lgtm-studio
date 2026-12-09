@@ -12,7 +12,7 @@ import (
 	"time"
 
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 )
@@ -30,14 +30,14 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 		slices.Sort(inv.SignedInHarnesses)
 		return s.withProfileRevisions(inv), err
 	}
-	rows, err := q.Query(ctx, `SELECT c.machine_id,c.harness,c.result,m.hosts_server,m.approval,m.runs_agents
+	rows, err := q.Query(ctx, `SELECT c.machine_id,c.harness,c.result,m.hosts_server,m.approval,m.runs_agents,m.harnesses
  FROM harness_choices c JOIN machines m ON m.id=c.machine_id WHERE c.present ORDER BY m.hosts_server DESC,c.machine_id,c.harness`)
 	if err != nil {
 		return Inventory{}, err
 	}
 	type description struct {
 		machine, harness string
-		data             []byte
+		data, harnesses  []byte
 		server, approved bool
 		runsAgents       bool
 	}
@@ -45,7 +45,7 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 	for rows.Next() {
 		var d description
 		var approval string
-		if err := rows.Scan(&d.machine, &d.harness, &d.data, &d.server, &approval, &d.runsAgents); err != nil {
+		if err := rows.Scan(&d.machine, &d.harness, &d.data, &d.server, &approval, &d.runsAgents, &d.harnesses); err != nil {
 			rows.Close()
 			return Inventory{}, err
 		}
@@ -96,7 +96,7 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 		if err != nil {
 			return inv, err
 		}
-		if len(as) == 0 && choice.GetDescription().GetSignedIn() && choice.GetSignInId() == "" {
+		if d.harness != "claude" && len(as) == 0 && choice.GetDescription().GetSignedIn() && choice.GetSignInId() == "" {
 			var held bool
 			if err = q.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins WHERE harness=$1)`, d.harness).Scan(&held); err != nil {
 				return inv, err
@@ -140,18 +140,21 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 					p.RunMode = "interactive"
 				}
 			}
-			var accountUsage usage.Account
+			var accountUsage UsageState
 			var exists bool
-			if len(a.id) > 6 && a.id[:6] == "local:" {
-				accountUsage, exists, err = usage.ReadAccount(ctx, q, d.machine, d.harness)
-			} else {
-				accountUsage, _, exists, err = usage.ReadSignInAccount(ctx, q, d.machine, a.id)
+			if s.options.ReadUsage != nil {
+				accountUsage, exists, err = s.options.ReadUsage(ctx, q, d.machine, d.harness, a.id)
+			} else if s.options.RequireClientPolicy {
+				return inv, ErrAssignment
 			}
 			if err != nil {
 				return inv, err
 			}
+			if exists && accountUsage.Blocks == nil {
+				return inv, ErrAssignment
+			}
 			if exists {
-				usageRevisions = append(usageRevisions, fmt.Sprint(a.id, "/", accountUsage.ObservationRevision))
+				usageRevisions = append(usageRevisions, fmt.Sprint(a.id, "/", accountUsage.Revision))
 				p.QuotaExhausted = accountUsage.Blocks(now, "__account_only__")
 			}
 			for _, m := range desc.GetModels() {
@@ -168,12 +171,40 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				for _, tier := range m.LaunchTiers {
 					am.Tiers = append(am.Tiers, enumWord(tier.String(), "MODEL_LAUNCH_TIER_"))
 				}
-				if exists && accountUsage.Blocks(now, m.Id) {
-					p.ExhaustedModels = append(p.ExhaustedModels, m.Id)
+				// An alias supplies availability only through the approved, versioned identity bridge.
+				if approved, ok := s.list.AdvertisedIdentity(d.harness, desc.AdapterVersion, m.Id); ok {
+					am.ModelID = approved.ModelID
+					if am.Canonical == "" {
+						am.Canonical = approved.Canonical
+					}
+					if len(am.Tiers) == 0 {
+						am.Tiers = []string{"standard"}
+					}
+					if am.NormalizedEffort == "" && approved.EncodedEffort != "" {
+						am.NormalizedEffort = approved.EncodedEffort
+					}
+				} else {
+					p.UnknownAliasMapping = true
+				}
+				if exists && (accountUsage.Blocks(now, m.Id) || accountUsage.Blocks(now, am.ModelID)) {
+					p.ExhaustedModels = append(p.ExhaustedModels, am.ModelID)
 				}
 				p.Models = append(p.Models, am)
 			}
-			inv.Placements = append(inv.Placements, p)
+			p.ConfiguredRunMode = p.RunMode
+			// Configured mode is first for trusted new lead starts and settings projections.
+			// ACP workers and explicit native starts retain independent placements.
+			native := harnesssettings.Support(d.harness, d.harnesses) == v1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE
+			if p.RunMode != "interactive" || native {
+				inv.Placements = append(inv.Placements, p)
+			}
+			if p.RunMode == "interactive" {
+				p.RunMode = "acp"
+				inv.Placements = append(inv.Placements, p)
+			} else if native {
+				p.RunMode = "interactive"
+				inv.Placements = append(inv.Placements, p)
+			}
 			if p.SignedIn && !p.Blocked && !slices.Contains(inv.SignedInHarnesses, p.Harness) {
 				inv.SignedInHarnesses = append(inv.SignedInHarnesses, p.Harness)
 			}
@@ -203,4 +234,9 @@ func (s *Service) withProfileRevisions(inv Inventory) Inventory {
 	}
 	slices.Sort(inv.ProfileRevisions)
 	return inv
+}
+
+// InventorySnapshot reads the machine and account evidence in the caller's snapshot.
+func (s *Service) InventorySnapshot(ctx context.Context, q Querier) (Inventory, error) {
+	return s.inventory(ctx, q)
 }

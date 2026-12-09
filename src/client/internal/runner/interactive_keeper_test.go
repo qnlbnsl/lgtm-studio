@@ -106,6 +106,9 @@ def stop_hook(run):
     run.communicate()
 def hook(event, show_dialog=False, **extra):
     record = dict(hook_event_name=event, session_id=sid, cwd=os.getcwd(), transcript_path=transcript_path(), **extra)
+    if '--effort' in args:
+        record['model'] = args[args.index('--model') + 1]
+        record['effort'] = {'level': args[args.index('--effort') + 1]}
     if turn:
         record['prompt_id'] = str(turn)
     log('fake-hooks.jsonl', record)

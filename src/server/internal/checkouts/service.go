@@ -15,6 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -37,6 +38,7 @@ type Notices interface {
 
 // Service is the shared part of FileService and GitService.
 type Service struct {
+	modelPolicy    *modelpolicy.Service
 	store          *store.Store
 	machines       Machines
 	callIDs        CallIDs
@@ -205,3 +207,5 @@ func (s *Service) notify(ctx context.Context, c checkout, text string) {
 		return s.notices.SendNotice(ctx, tx, c.machineID, c.agentID, c.agentID, text)
 	})
 }
+
+func (s *Service) SetModelPolicy(policy *modelpolicy.Service) { s.modelPolicy = policy }

@@ -88,7 +88,7 @@ func TestRealServerBrowser(t *testing.T) {
 	built := buildTools(t, root)
 	for _, spec := range specs {
 		t.Run(strings.TrimSuffix(filepath.Base(spec), ".spec.ts"), func(t *testing.T) {
-			s := startStack(t, built, site, filepath.Base(spec) == codexDeviceSpec)
+			s := startStack(t, built, site, filepath.Base(spec) == codexDeviceSpec, filepath.Base(spec) == "models.spec.ts")
 			s.runSpec(t, root, spec)
 		})
 	}
@@ -141,6 +141,7 @@ type stack struct {
 	port         int
 	logs         []string
 	codex        bool
+	models       bool
 
 	checkout string
 	adapter  string
@@ -152,12 +153,12 @@ type stack struct {
 	agentOf map[string]string
 }
 
-func startStack(t *testing.T, built tools, site string, codex bool) *stack {
+func startStack(t *testing.T, built tools, site string, codex, models bool) *stack {
 	t.Helper()
 	logs := t.TempDir()
 	serverLog := openLog(t, filepath.Join(logs, "server.log"))
 	clientLog := openLog(t, filepath.Join(logs, "client.log"))
-	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex, agentOf: map[string]string{}, adapter: built.standIn}
+	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex, models: models, agentOf: map[string]string{}, adapter: built.standIn}
 	s.server = servertest.Start(t, servertest.Options{Password: password, Log: serverLog})
 	s.page = s.server.Clients(t)
 	signedIn := *s.server.HTTPClient
@@ -423,6 +424,15 @@ func (s *stack) config(id string) map[string]any {
 			selectOption("effort", "Effort", "thought_level", "low", [][2]string{{"low", "Low"}, {"high", "High"}}),
 		},
 	}
+	if s.models {
+		config["options"] = []map[string]any{
+			selectOption("mode", "Mode", "mode", "default", claudeModes),
+			selectOption("model", "Model", "model", "claude-opus-5-5", [][2]string{
+				{"claude-opus-5-5", "Opus"}, {"claude-sonnet-5-5", "Sonnet"}, {"claude-haiku-5-5", "Haiku"}}),
+			selectOption("effort", "Effort", "thought_level", "medium", [][2]string{{"low", "Low"}, {"medium", "Medium"}, {"high", "High"}}),
+		}
+		config["turns"] = [][]map[string]any{{{"text": "The governed stand-in answered."}}}
+	}
 	if id == "describe" {
 		config["journal"] = ""
 		return config
@@ -627,6 +637,9 @@ func (s *stack) controls(t *testing.T) http.Handler {
 	})
 	s.pickerControls(t, mux)
 	s.agentFileControls(mux)
+	if s.models {
+		s.modelControls(t, mux)
+	}
 	mux.HandleFunc("GET /machine", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": s.machineID, "name": machineName})
