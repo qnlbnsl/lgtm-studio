@@ -1,0 +1,297 @@
+package debuglog
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	debugv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/debug/v1"
+	"google.golang.org/protobuf/encoding/protojson"
+)
+
+// ReadCredential accepts only a private regular file, never a symlink or an argument value.
+func ReadCredential(path string) (string, error) {
+	file, e := os.OpenFile(path, os.O_RDONLY|noFollow|noBlock, 0)
+	if e != nil {
+		return "", errors.New("credential file unavailable")
+	}
+	defer file.Close()
+	info, e := file.Stat()
+	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 16384 || !privateOwner(info) {
+		return "", errors.New("credential file must be a private regular file")
+	}
+	b, e := io.ReadAll(io.LimitReader(file, 16385))
+	if e != nil || len(b) > 16384 {
+		return "", errors.New("credential file unreadable")
+	}
+	value := strings.TrimSpace(string(b))
+	if value == "" {
+		return "", errors.New("credential file empty")
+	}
+	return value, nil
+}
+
+type HelperConfig struct {
+	Destination, Pin, CredentialFile, SecretFile, Session, Generation, Build string
+	Public                                                                   bool
+}
+type HelperStatus struct {
+	State       string       `json:"state"`
+	Error       string       `json:"error,omitempty"`
+	Stats       ForwardStats `json:"stats"`
+	Consumed    [2]uint64    `json:"consumed"`
+	NotAttached string       `json:"notAttached"`
+}
+
+// RunHelper consumes private, bounded pipe frames. A separate goroutine sends
+// records, so stalled network requests never prevent input admission.
+func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io.Writer) error {
+	credential, e := ReadCredential(cfg.CredentialFile)
+	if e != nil {
+		return e
+	}
+	client, e := PinnedClient(cfg.Destination, cfg.Pin, cfg.Public)
+	if e != nil {
+		return e
+	}
+	resolveCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	_, e = Destination(resolveCtx, cfg.Destination, cfg.Public)
+	cancel()
+	if e != nil {
+		return e
+	}
+	f := NewForwarder(cfg.Session, cfg.Build)
+	f.Register([]string{credential})
+	if cfg.SecretFile != "" {
+		secret, err := ReadCredential(cfg.SecretFile)
+		if err != nil {
+			return errors.New("development password screening unavailable")
+		}
+		f.Register([]string{secret})
+	}
+	var mu sync.Mutex
+	state := "Connecting"
+	connectionError := ""
+	var consumed [2]uint64
+	done := make(chan struct{})
+	inputDone := done
+	go func() {
+		defer close(done)
+		scanner := bufio.NewScanner(input)
+		scanner.Buffer(make([]byte, InputBytes), InputBytes)
+		for scanner.Scan() {
+			line := scanner.Bytes()
+			var in Input
+			if json.Unmarshal(line, &in) != nil {
+				continue
+			}
+			if in.Generation != cfg.Generation {
+				continue
+			}
+			if in.MessageBase64 != "" {
+				decoded, err := base64.StdEncoding.DecodeString(in.MessageBase64)
+				if err != nil || len(decoded) > 128<<10 {
+					f.mu.Lock()
+					f.disable()
+					f.mu.Unlock()
+					continue
+				}
+				in.Message = string(decoded)
+				in.MessageBase64 = ""
+			}
+			if in.Revoke {
+				f.Revoke()
+				return
+			}
+			if in.SecretFile != "" {
+				f.Capture(Input{InputDrops: in.InputDrops, InputDropBytes: in.InputDropBytes})
+				secret, err := ReadCredential(in.SecretFile)
+				if in.SecretFile != cfg.SecretFile || err != nil {
+					f.mu.Lock()
+					f.disable()
+					f.mu.Unlock()
+				} else {
+					f.Register([]string{secret})
+				}
+			} else {
+				f.Capture(in)
+			}
+			index := 0
+			if in.Component == "renderer" {
+				index = 1
+			}
+			mu.Lock()
+			consumed[index] += uint64(len(line) + 1)
+			mu.Unlock()
+		}
+		f.FlushSources()
+		f.Revoke()
+	}()
+	encodeStatus := func() {
+		mu.Lock()
+		s := HelperStatus{State: state, Error: connectionError, Stats: f.Stats(), Consumed: consumed, NotAttached: "server, client, adapter, agent, database, vault, editor"}
+		mu.Unlock()
+		if s.Stats.Disabled {
+			s.State = "Unavailable"
+			s.Error = "screening unavailable"
+		}
+		if s.State != "Unavailable" && s.Stats.Drops.Capacity.Fragments+s.Stats.Drops.Age.Fragments+s.Stats.InputChunks > 0 {
+			s.State = "Dropping records"
+		}
+		_ = json.NewEncoder(status).Encode(s)
+	}
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	retry := time.Second
+	next := time.Time{}
+	stopping := false
+	stopAt := time.Time{}
+	summaryNeeded := false
+	cancelled := ctx.Done()
+	for {
+		select {
+		case <-cancelled:
+			cancelled = nil
+			if !stopping {
+				f.Revoke()
+				stopping = true
+				stopAt = time.Now().Add(1500 * time.Millisecond)
+			}
+		case <-done:
+			if !stopping {
+				stopping = true
+				stopAt = time.Now().Add(1500 * time.Millisecond)
+			}
+			done = nil
+		case <-ticker.C:
+		}
+		now := time.Now()
+		f.Expire(now)
+		encodeStatus()
+		if stopping && (f.Stats().Records == 0 || !now.Before(stopAt)) {
+			f.Discard()
+			encodeStatus()
+			return nil
+		}
+		if now.Before(next) {
+			continue
+		}
+		batch := f.Batch(now)
+		if len(batch) == 0 {
+			continue
+		}
+		// MultiReader retains references to queued encoded records, without a retry copy.
+		readers := make([]io.Reader, 0, len(batch))
+		length := int64(0)
+		deadline := now.Add(5 * time.Second)
+		if stopping && stopAt.Before(deadline) {
+			deadline = stopAt
+		}
+		for _, q := range batch {
+			readers = append(readers, bytes.NewReader(q.Encoded))
+			length += int64(len(q.Encoded))
+			expiry := q.created.Add(60 * time.Second)
+			if expiry.Before(deadline) {
+				deadline = expiry
+			}
+		}
+		sendCtx, sendCancel := context.WithDeadline(context.Background(), deadline)
+		if !stopping {
+			// End a stalled request as soon as the parent closes its private pipe.
+			// The following bounded shutdown pass may still flush a healthy collector.
+			go func() {
+				select {
+				case <-inputDone:
+					sendCancel()
+				case <-ctx.Done():
+					sendCancel()
+				case <-sendCtx.Done():
+				}
+			}()
+		}
+		req, _ := http.NewRequestWithContext(sendCtx, "POST", "https://"+cfg.Destination+"/v1/records", io.MultiReader(readers...))
+		req.ContentLength = length
+		req.Header.Set("Authorization", "Bearer "+credential)
+		req.Header.Set("Content-Type", "application/x-ndjson")
+		resp, err := client.Do(req)
+		if err == nil {
+			if resp.StatusCode != 200 {
+				err = errors.New(http.StatusText(resp.StatusCode))
+			} else {
+				body, readErr := io.ReadAll(io.LimitReader(resp.Body, 16385))
+				var ack debugv1.DebugAck
+				if readErr != nil || len(body) > 16384 || protojson.Unmarshal(body, &ack) != nil || len(ack.Ranges) > 64 {
+					err = errors.New("invalid collector acknowledgement")
+				} else {
+					// Accept only ranges represented by this request, never arbitrary queue records.
+					for _, r := range ack.Ranges {
+						if r.First > r.Last {
+							err = errors.New("invalid collector range")
+							break
+						}
+						for n := r.First; ; n++ {
+							found := false
+							for _, q := range batch {
+								v := q.Record
+								if v.SessionId == r.SessionId && v.ProcessInstance == r.ProcessInstance && v.Sequence == n {
+									found = true
+									break
+								}
+							}
+							if !found {
+								err = errors.New("unrequested collector range")
+								break
+							}
+							if n == r.Last {
+								break
+							}
+						}
+						if err != nil {
+							break
+						}
+					}
+					if err == nil {
+						f.Accept(&ack)
+					}
+				}
+			}
+			resp.Body.Close()
+		}
+		sendCancel()
+		f.ReleaseBatch(batch)
+		batch = nil
+		readers = nil
+		mu.Lock()
+		if err != nil {
+			state = "Reconnecting"
+			connectionError = "collector connection failed"
+			if strings.Contains(err.Error(), "pin mismatch") {
+				state = "Unavailable"
+				connectionError = "certificate pin mismatch"
+			}
+			summaryNeeded = true
+			next = time.Now().Add(min(5*time.Second, retry+time.Duration(rand.IntN(250))*time.Millisecond))
+			retry = min(5*time.Second, retry*2)
+		} else {
+			state = "Connected"
+			connectionError = ""
+			next = time.Time{}
+			retry = time.Second
+			if summaryNeeded {
+				summaryNeeded = false
+				f.Summary()
+			}
+		}
+		mu.Unlock()
+	}
+}
