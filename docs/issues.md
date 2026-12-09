@@ -2183,6 +2183,19 @@ The browser cases cover the sample server, machine choice, navigation, refusal m
 The Go browser cases in `real-server/folder-picker.spec.ts` passed on 2026-12-08 through the authorized disposable test wrapper.
 They cover navigation, adding a folder, missing paths, files, keyboard focus, and a disconnect at desktop and phone widths.
 Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
+
+### Deployment modes for issue 2112, added on 2026-12-08
+
+The owner's [four deployment modes](modes.md) determine which client the folder picker browses.
+In single node local mode (SNLM), Personal browses the person's only local client without a machine choice.
+In multi node local mode (MNLM), the person chooses an allowed client on the local network.
+In single node remote mode (SNRM), the picker browses the person's one client rather than the hosted server.
+In multi node remote mode (MNRM), the person chooses an allowed client and the picker identifies that machine.
+In every mode, breadcrumbs, typed paths, scan roots and clone destinations refer to the chosen client's filesystem.
+Opening the website on another computer does not change that filesystem.
+The selected client remains identified when it disconnects.
+The picker must explain the disconnect instead of switching to another filesystem.
+
 ## 2118. I was signed in but it looked like it was not true
 
 Found on 2026-12-08 while starting a repository agent with Claude Code. State: fixed on 2026-12-08.
@@ -2377,6 +2390,45 @@ What must hold: the client tool schemas, encoded results, and tests agree with t
 The next check must establish whether each new request field belongs in the agent's schema or is owned by the engine.
 The bounded correction for issue 2120 leaves these tests and tool schemas unchanged.
 Where: `TestBoardToolResults` in `src/client/internal/runner/tools_board_test.go`; `TestRepositoryToolSchemas` in `src/client/internal/runner/tools_repository_test.go`; `src/client/internal/runner/tools.go`; `src/contracts/proto/lgtm/link/v1/tools.proto`.
+
+## 2124. The repository instructions approval reads like an edit awaiting review
+
+Found on 2026-12-08 during the owner's first-run review. State: open.
+The approval request felt like an edit waiting for review.
+The owner decided on 2026-12-08 that the repository agent introduces the file in the conversation after import.
+What must hold: the agent says that the file exists and summarises what it says.
+It asks the owner to let agents use it, with "Approve", "Refuse" and "Open file".
+The required change connects this conversation to the existing exact-text approval request.
+The bell and Needs attention remain the fallback, labelled "Let agents use this repository's instructions file?".
+Opening the file does not approve it.
+An agent starts without the unapproved instructions.
+An import without a signed-in harness gets the conversation when the repository agent starts later.
+The approval requirement and the need to approve changed text remain unchanged.
+No new implementation test was run for this documentation change.
+The required browser checks must fail without the conversation, the fallback wording and a shared decision across both surfaces.
+They must cover opening without approval, refusal, changed text and an agent that starts after import.
+Where: [the guided onboarding design](specs/2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08); rules 34a to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
+It does not block the move.
+
+## 2125. The repository instructions selection differs by harness
+
+Found on 2026-12-08 while recording the owner's decisions. State: open.
+Rule 30 of the guardrail design selected `CLAUDE.md` first for Claude Code and `AGENTS.md` first for Codex.
+The owner decided on 2026-12-08 that one repository file applies equally to every harness.
+What must hold: Studio selects `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
+Every harness receives the same selected text after the existing one-level `@` import replacement and exact-text approval.
+The required change replaces the per-harness file choice with this shared selection.
+The approval gate and the import restriction to regular files inside the working folder remain unchanged.
+No new implementation test was run for this documentation change.
+The required client checks must fail if harnesses select different files when both files exist.
+They must also cover the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
+The owner added on 2026-12-08 that the repository agent recommends one real file.
+With only `CLAUDE.md`, it recommends renaming it to `AGENTS.md` and linking `CLAUDE.md` to it.
+With two different files, it shows the difference and recommends merging them into `AGENTS.md`.
+It changes files only after the owner agrees, through the repository's normal route to its base branch.
+Studio follows a `CLAUDE.md` link only when it resolves to a regular file inside the working folder.
+The checks must also cover a linked `CLAUDE.md`, a link that leaves the working folder, and a checkout without symbolic links.
+Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
 
 ## Waits for the owner

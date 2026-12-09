@@ -94,6 +94,41 @@ The last screen lists every repository that was added or cloned.
 Its primary button starts the first project, which is the current "First project" step.
 Its secondary button opens Home.
 
+## Repository instructions after import, decided on 2026-12-08
+
+On the first run after a repository is imported, its repository agent walks the owner through its instructions file in the conversation.
+The agent says that the file exists and summarises what it says.
+It asks the owner to let agents use it, with the choices "Approve", "Refuse" and "Open file".
+The conversation presents permission to use the repository's instructions, rather than an edit waiting for review.
+If no agent is signed in yet, this conversation starts when the owner chooses a harness and the repository agent starts.
+A repository without an instructions file has no file approval request.
+
+Studio selects `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
+Every harness receives the same approved text.
+The one-level `@` import rule and exact-text approval remain as defined in [rules 30 to 34e of the guardrail design](2026-12-02-guardrail-files-design.md#the-repository-file).
+The repository agent starts without the unapproved instructions.
+The summary explains the file as material awaiting approval.
+It does not grant the file authority over the agent.
+Opening the file grants no approval either.
+"Approve" records approval of the exact expanded text for that repository.
+"Refuse" keeps that text out of agent instructions and records the refusal.
+A changed text needs its own approval.
+A running agent receives newly approved instructions only at its next start or resume.
+
+The bell and Needs attention retain the same request as a fallback.
+Its label is "Let agents use this repository's instructions file?".
+The conversation and the fallback resolve the same decision.
+They do not create separate approvals.
+The fallback retains the file's text and the difference from the last approved text.
+Issue 2124 records the conversation and wording changes.
+Issue 2125 records the shared file selection.
+
+This behavior is the same in all four [deployment modes](../modes.md).
+The file comes from the working folder on the client that runs the repository agent.
+
+The implementation checks must cover the conversation after import, opening without approval, refusal, and approval through either surface.
+They must also cover an import without a signed-in harness and a changed file requiring a new approval.
+
 ## What changes in each part
 
 ### Contracts
@@ -284,3 +319,22 @@ The missing-path distinction adds `FOLDER_REFUSAL_NOT_FOUND` to the client link 
 Both additions use new enum numbers and preserve the existing values.
 The link stays at revision 4 under the existing amendment convention.
 Issue 2112 records the implementation and its tests.
+
+## Deployment modes, added on 2026-12-08
+
+The owner defined [four deployment modes](../modes.md) on 2026-12-08.
+These notes apply that distinction to the first run without replacing the earlier decisions.
+
+| Mode | First-run behavior |
+|---|---|
+| Single node local mode (SNLM) | Personal promises the server and its only client on the person's computer. Agents, scans and clones refer to that computer. There is no machine choice. The desktop app's local startup remains future work under “What comes later” in [its README](../../src/desktop/README.md#what-comes-later). |
+| Multi node local mode (MNLM) | Studio server connects to a server on the local network. Agents and repository operations identify the chosen client machine. A join token must name an address that the joining machine can reach. |
+| Single node remote mode (SNRM) | Studio server connects to the hosted server. Agents, scans and clone destinations belong to the person's one client machine. The hosted server's folders are not the person's folders. |
+| Multi node remote mode (MNRM) | Studio server connects to the hosted server. Machine selection identifies where harnesses run and where scans and clones take place. A path on one client is not a path on every client. |
+
+The owner's first-run test used MNLM while Personal promised SNLM.
+Choosing Personal currently continues against the server behind the website rather than creating a local deployment.
+That choice cannot establish that a reported machine, login or folder belongs to the computer displaying the page.
+The machine that hosts a server and the computer displaying its website may differ.
+The existing host-approval rule therefore does not prove the Personal promise.
+The folder picker follows the selected client, as issue 2112 requires.

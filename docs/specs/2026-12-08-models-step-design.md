@@ -1577,3 +1577,18 @@ Expose the server's Guide and Defaults projections in sample data, onboarding, s
 Implement the desk table, phone cards, scoped inheritance labels, ladder editors, override-preservation preview and list-update comparison.
 Finish with the resolver and contract acceptance tests, browser walks and design contract update.
 Telemetry remains outside this implementation.
+
+## Deployment modes, added on 2026-12-08
+
+The owner's [four deployment modes](../modes.md) change the machine scope of availability and previews.
+They do not change the approved model preferences, scope precedence, capability rules or fallback policy.
+
+| Mode | Availability and preview behavior |
+|---|---|
+| Single node local mode (SNLM) | Guide readiness and Defaults availability use the only local client's eligible sign-ins and inventory. A machine selector is unnecessary. A machine-reported login alone does not prove Studio can launch a model. |
+| Multi node local mode (MNLM) | Previews identify the client on the local network and its account. The “On machine” selector constrains availability to that client. One client's inventory cannot establish availability on another. |
+| Single node remote mode (SNRM) | The hosted server resolves models against the person's one client and its eligible account. The server's installed programs do not supply the client's model inventory. A machine selector is unnecessary. |
+| Multi node remote mode (MNRM) | The hosted server resolves across eligible clients and accounts. Previews name the selected machine and account. An explicit machine constraint prevents a later rung from silently moving work to another client. |
+
+The server remains the authority for the projection and the launch in every mode.
+The computer displaying the website supplies no inventory merely by opening Models.

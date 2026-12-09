@@ -380,3 +380,20 @@ Each earlier choice is now decided. "Mock" means the website mock decides it, by
 9. **The sign-in terminal is built.** Mock: `TerminalPanel` in `live/signin.tsx`, confirmed by the owner on 2026-12-02. Rules 63 to 65.
 10. **The model for new agents applies last.** Detail: a model in the request or from the selection registry wins over it.
 11. **Every harness accepts every sign-in method of its vendor.** Owner, 2026-12-02 (rules 75 to 84).
+
+## Deployment modes, added on 2026-12-08
+
+The owner's [four deployment modes](../modes.md) distinguish the machine that reports a login from the computer displaying the website.
+They do not replace the server's ownership of sign-ins or the existing rules for secrets and machine sessions.
+
+| Mode | Sign-in behavior |
+|---|---|
+| Single node local mode (SNLM) | The server and its only client run on the person's computer. The sign-in terminal and login-folder operations use that computer. A machine selector is unnecessary. The future desktop app's local server secret signs the person into Studio; it does not sign a harness into its vendor. |
+| Multi node local mode (MNLM) | The sign-in terminal and login-folder operations run on the selected client on the local network. A reported machine login belongs to that client, which may differ from the computer displaying the website. |
+| Single node remote mode (SNRM) | The hosted server keeps the sign-in records. The sign-in terminal and login-folder operations use the person's one client machine. A folder on the hosted server is not that client's login folder. |
+| Multi node remote mode (MNRM) | The hosted server keeps the sign-in records. Each operation names its client machine. A working account or machine session on one client does not establish usability on another. |
+
+A machine-reported login alone must not appear as a usable Studio sign-in in any mode.
+Issues 2118 and 2119 record the same-day correction to the misleading readiness and disabled-button behavior.
+These mode notes do not approve a new import method or the automatic reuse of a machine's login folder.
+The existing vendor-specific token and per-machine session rules still govern which clients can use a server-held sign-in.
