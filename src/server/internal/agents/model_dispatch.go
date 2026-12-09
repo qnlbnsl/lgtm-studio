@@ -46,6 +46,17 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 	if selection == nil {
 		return true, nil
 	}
+	// Owner messages carry their authority in the stored origin, without a model binding.
+	// Match the exact recipient, start and item so agent messages keep their checks.
+	var owner bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND number=$3
+    AND kind='user' AND origin='owner')`, agent, start, item).Scan(&owner); err != nil {
+		return false, err
+	}
+	if owner {
+		return true, nil
+	}
 	if err := modelpolicy.CheckClient(ctx, tx, machine, false); err != nil {
 		return false, nil
 	}

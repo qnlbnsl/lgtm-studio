@@ -2575,10 +2575,13 @@ Found on 2026-12-08 during the Models stage 3 review. State: fixed on 2026-12-08
 An upgrade enables model enforcement for existing agents without assignment bindings.
 Dispatch then settles their queued owner messages as not delivered.
 What must hold: an owner message requires no model binding at enqueue or dispatch.
-The message origin now exempts owner messages from those checks.
+The stored message origin now exempts owner messages from enqueue, queued release, and transport checks.
+The transport exemption matches the recipient, start, and user item.
 Agent-origin messages retain their continuation checks.
-`TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement` fails without the dispatch fix.
-`TestOwnerMessagesDoNotValidateModelBinding` checks direct delivery and queueing against a blocked model binding.
+`TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement` fails without the queued-release exemption.
+`TestOwnerMessagesDoNotValidateModelBinding` checks the production transport guard for both Prompt and Steer, with and without a model selection.
+`TestReviewHealthyOwnerMessageDispatch` fails without the transport exemption for a healthy governed worker.
+That test also checks that lead and worker messages without bindings remain refused for both commands.
 A model discrepancy still stops the process through its existing report path.
 
 The grant endpoint also accepts a same-vendor review exception without an exact selection.
@@ -2591,7 +2594,7 @@ The original launch can replay its consumed grant.
 Another launch cannot reuse it.
 `TestReviewSameVendorOnlyGrant` fails without the fix.
 Both corrections behave the same in every deployment mode.
-Where: `src/server/internal/agents/send_now.go`; `src/server/internal/agents/steer.go`; `src/server/internal/modelpolicy/grants.go`; `src/server/internal/modelpolicy/resolve.go`; `src/server/modeldefaults/resolve.go`.
+Where: `src/server/internal/agents/send_now.go`; `src/server/internal/agents/steer.go`; `src/server/internal/agents/model_dispatch.go`; `src/server/internal/agents/model_integration_test.go`; `src/server/internal/modelpolicy/grants.go`; `src/server/internal/modelpolicy/resolve.go`; `src/server/modeldefaults/resolve.go`.
 
 ## Waits for the owner
 

@@ -316,24 +316,100 @@ func TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement(t *testing.T) {
 }
 
 func TestOwnerMessagesDoNotValidateModelBinding(t *testing.T) {
-	f := newSteerFixture(t)
-	lead := f.idleLead(t, f.connected)
+	for _, selected := range []bool{false, true} {
+		name := "without a model selection"
+		if selected {
+			name = "with a blocked model selection"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newSteerFixture(t)
+			lead := f.idleLead(t, f.connected)
+			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+				t.Fatal(err)
+			}
+			if selected {
+				raw, err := proto.Marshal(&v1.AgentModelSelection{ModelDiscrepancy: true, Requested: &v1.ModelResolution{Id: "blocked-resolution", Selection: &v1.ModelSelection{Harness: "claude", ModelId: "claude-opus-5-5", CanonicalModel: "claude-opus-5-5"}, Placement: &v1.ModelPlacement{MachineId: lead.machine, RunMode: "acp"}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				storetest.Exec(t, f.observer, "INSERT INTO model_policy_agent_selections(agent_id,start_id,selection) VALUES($1,$2,$3)", lead.agent, lead.start, raw)
+			}
+			f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true}))
+			f.send(t, lead, "The owner can address a blocked agent.", 2, 2)
+			f.send(t, lead, "The owner's follow-up must also reach it.", 2, 3)
+			f.settleSteer(t, lead, 0, link.OutcomeUnsupported)
+			f.requireAgent(t, lead, "working", 2)
+			f.requireMessage(t, lead, 3, 2, "owner", "sent")
+			f.requireWaiting(t, lead, 3)
+			prompts := f.agentCommands(t, lead, link.CommandPrompt)
+			steers := f.commands.steersOf(lead)
+			if len(prompts) != 1 || len(steers) != 1 {
+				t.Fatal("A blocked binding intercepted an owner message.")
+			}
+			for _, command := range []*linkv1.Command{prompts[0], {Action: &linkv1.Command_Steer{Steer: steers[0].steer}}} {
+				f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+					allowed, err := f.service.CheckCommandModel(ctx, tx, lead.machine, command)
+					if err == nil && !allowed {
+						t.Errorf("The transport guard refused the owner's %T.", command.Action)
+					}
+					return err
+				})
+			}
+		})
+	}
+}
+
+func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
+	f := newWorkersFixture(t, 16)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := proto.Marshal(&v1.AgentModelSelection{ModelDiscrepancy: true, Requested: &v1.ModelResolution{Id: "blocked-resolution", Selection: &v1.ModelSelection{Harness: "claude", ModelId: "claude-opus-5-5", CanonicalModel: "claude-opus-5-5"}, Placement: &v1.ModelPlacement{MachineId: lead.machine, RunMode: "acp"}}})
+	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
+	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", f.connected)
+	p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+		return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{{MachineID: f.connected, SignInID: "local:" + f.connected + ":codex", CredentialRevision: 1, Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}}}, nil
+	}})
+	f.service.SetModelPolicy(p)
+	worker, err := f.start(t, WorkerStart{LeadID: f.leadReport.agent, Role: v1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, InLeadCheckout: true, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "A bounded parser change."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	storetest.Exec(t, f.observer, "INSERT INTO model_policy_agent_selections(agent_id,start_id,selection) VALUES($1,$2,$3)", lead.agent, lead.start, raw)
-	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true}))
-	f.send(t, lead, "The owner can address a blocked agent.", 2, 2)
-	f.send(t, lead, "The owner's follow-up must also reach it.", 2, 3)
-	f.settleSteer(t, lead, 0, link.OutcomeUnsupported)
-	f.requireAgent(t, lead, "working", 2)
-	f.requireMessage(t, lead, 3, 2, "owner", "sent")
-	f.requireWaiting(t, lead, 3)
-	if prompts := f.agentCommands(t, lead, link.CommandPrompt); len(prompts) != 1 {
-		t.Fatal("A blocked binding intercepted an owner message.")
+	report := f.workerReport(t, worker)
+	started := report.started(report.run)
+	started.ModelId, started.EffortId = proto.String(worker.ModelID), proto.String(worker.EffortID)
+	started.ObservedSelection = &v1.ModelObservedSelection{ResolutionId: worker.Resolution.Id, Selection: proto.CloneOf(worker.Resolution.Selection), Placement: proto.CloneOf(worker.Resolution.Placement)}
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, f.connected, started)
+	})
+	message := sendOwnerMessage(t, f.actionsFixture, report, "Continue within the current assignment.")
+	payload := storetest.Scalar[[]byte](t, f.observer, "SELECT payload FROM link_commands WHERE machine_id=$1 AND action='steer' ORDER BY seq DESC LIMIT 1", f.connected)
+	command := new(linkv1.Command)
+	if err := proto.Unmarshal(payload, command); err != nil {
+		t.Fatal(err)
+	}
+	if steer := command.GetSteer(); steer.GetAgentId() != worker.ID || steer.GetStartId() != worker.StartID || steer.GetItem() != message.Item {
+		t.Fatal("The queued Steer did not address the owner's message.")
+	}
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		allowed, err := f.service.CheckCommandModel(ctx, tx, f.connected, command)
+		if err == nil && !allowed {
+			t.Error("The transport guard refused the owner's message to a healthy governed worker.")
+		}
+		return err
+	})
+	// The stored origin supplies owner authority. Missing bindings never supply it.
+	for _, sender := range []struct{ name, id string }{{"lead", f.leadReport.agent}, {"worker", worker.ID}} {
+		t.Run(sender.name+" requires a binding", func(t *testing.T) {
+			storetest.Exec(t, f.observer, "UPDATE thread_items SET origin='agent',origin_agent_id=$3 WHERE agent_id=$1 AND number=$2", worker.ID, message.Item, sender.id)
+			for _, action := range []*linkv1.Command{command, {Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{AgentId: worker.ID, StartId: worker.StartID, Turn: message.Item}}}} {
+				f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+					allowed, err := f.service.CheckCommandModel(ctx, tx, f.connected, action)
+					if err == nil && allowed {
+						t.Errorf("The transport guard accepted an unbound %s %T.", sender.name, action.Action)
+					}
+					return err
+				})
+			}
+		})
 	}
 }
