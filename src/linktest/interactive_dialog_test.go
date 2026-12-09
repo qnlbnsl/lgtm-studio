@@ -46,7 +46,7 @@ type dialogListed struct {
 func TestInteractiveWorkerWaitsAtItsDialog(t *testing.T) {
 	const goal, task = "x1931 lead goal", "x1931 builder task"
 	const question = "Which fixture option should be selected?"
-	f := newAccountUsageFixture(t)
+	f := newInteractiveFixture(t)
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := runModeResumable(f.config(id), start)
 		// A lead's opening input is its goal and the steps of its project's phase (issue 1894).
@@ -55,7 +55,7 @@ func TestInteractiveWorkerWaitsAtItsDialog(t *testing.T) {
 			// The lead's one turn stays open, so that no notice begins another; each list waits
 			// for the check's go.
 			config.Turns = [][]sprintSevenAction{{
-				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task, nil)}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: modelPolicyWorkerArguments("builder", task)}),
 				sevenCall(sprintSevenCall{Tool: "list_workers", Result: "dialog-list", ArgumentsFile: "list-dialog"}),
 				sevenCall(sprintSevenCall{Tool: "list_workers", Result: "closed-list", ArgumentsFile: "list-closed"}),
 				sevenText("the lead read its builder twice"),

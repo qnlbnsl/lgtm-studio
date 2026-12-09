@@ -39,7 +39,7 @@ type interactiveGateRecord struct {
 func TestInteractiveRequestsAndSteering(t *testing.T) {
 	const goal = "ASK make check; ASK make check; ASK git push"
 	const message = "Write the release notes too."
-	f := newAccountUsageFixture(t)
+	f := newInteractiveFixture(t)
 	settings := lgtmv1connect.NewHarnessSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	interactive := &webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{{
 		Harness: "claude", RunMode: webv1.RunMode_RUN_MODE_INTERACTIVE,

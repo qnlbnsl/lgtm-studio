@@ -27,7 +27,7 @@ const runModeChangeWait = 60 * time.Second
 // worker's question to its lead reaches the lead's program as a prompt, with no holder in the way.
 func TestInteractiveLeadStartsAnACPWorker(t *testing.T) {
 	const task, posted = "x4 worker task", "x4 the worker reports to its lead"
-	f := newAccountUsageFixture(t)
+	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := runModeResumable(f.config(id), start)
@@ -39,7 +39,7 @@ func TestInteractiveLeadStartsAnACPWorker(t *testing.T) {
 		}
 		return config
 	}
-	arguments, err := json.Marshal(sprintSevenStartArguments("builder", task, nil))
+	arguments, err := json.Marshal(modelPolicyWorkerArguments("builder", task))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -137,7 +137,7 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   // record of the agent shows the new choices once the machine applied them.
   await page.goto(`/#${root}/agents`);
   await roster.getByRole('button', { name: 'Table', ...exact }).click();
-  await expect(row.locator('td').nth(9)).toContainText('standard');
+  await expect(row.locator('td').nth(9)).toContainText('claude-opus-5-5');
   await menu(teamLead, 'Read only');
   await expect(row).toContainText('Read only');
   await menu(teamLead, 'Fixture model');

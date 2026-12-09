@@ -38,7 +38,7 @@ const (
 	machineName = "Browser machine"
 	// adapterVersion and defaultModel are what the stand-in reports, as in the paired checks.
 	adapterVersion = "fixture-1.0"
-	defaultModel   = "standard"
+	defaultModel   = "claude-opus-5-5"
 	// settle bounds each wait of the set-up. The host may be loaded by other tests.
 	settle = 90 * time.Second
 	// specLimit bounds one run of Playwright.
@@ -253,6 +253,17 @@ func startStack(t *testing.T, built tools, site string, codex, models bool) *sta
 		})
 	})
 	s.addRepository(t)
+	// A terminal login is not a credential that Studio can put in an agent's private home.
+	// Models and device-sign-in specs exercise account setup themselves.
+	if !models && !codex {
+		signIns := lgtmv1connect.NewSignInServiceClient(&signedIn, s.server.URL)
+		request := connect.NewRequest(&webv1.AddSignInRequest{Harness: "claude", Name: "Personal",
+			Secret: &webv1.AddSignInRequest_ClaudeToken{ClaudeToken: "browser-fixture-token"}})
+		request.Header().Set("Lgtm-Request-Key", requestKey())
+		if _, err := signIns.AddSignIn(t.Context(), request); err != nil {
+			t.Fatalf("Could not add the fixture's Studio account: %v", err)
+		}
+	}
 	s.waitFor(t, "a signed-in description of Claude Code", func(ctx context.Context) bool {
 		watch, err := s.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -260,9 +271,13 @@ func startStack(t *testing.T, built tools, site string, codex, models bool) *sta
 		}
 		defer watch.Close()
 		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == s.machineID && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn()
+			return choice.GetClientId() == s.machineID && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn() &&
+				(models || codex || choice.GetSignInId() != "")
 		})
 	})
+	if !models && !codex {
+		s.server.KeepModelDefaults(t, requestKey())
+	}
 	s.serveWebsite(t, site)
 	return s
 }
@@ -420,8 +435,8 @@ func (s *stack) config(id string) map[string]any {
 		"steering": true, "resume": true, "load": true, "session_id": session, "sessions": []string{session},
 		"options": []map[string]any{
 			selectOption("mode", "Mode", "mode", "default", claudeModes),
-			selectOption("model", "Model", "model", defaultModel, [][2]string{{defaultModel, "Standard"}, {"fixture-model", "Fixture model"}}),
-			selectOption("effort", "Effort", "thought_level", "low", [][2]string{{"low", "Low"}, {"high", "High"}}),
+			selectOption("model", "Model", "model", defaultModel, [][2]string{{defaultModel, "Opus"}, {"claude-sonnet-5-5", "Sonnet"}, {"claude-haiku-5-5", "Haiku"}}),
+			selectOption("effort", "Effort", "thought_level", "medium", [][2]string{{"low", "Low"}, {"medium", "Medium"}, {"high", "High"}}),
 		},
 	}
 	if s.models {

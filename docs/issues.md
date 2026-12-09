@@ -2741,12 +2741,39 @@ The fixture check fails at both desktop and phone widths.
 The real-server permission check fails at the same step.
 Both failures also reproduce with the unchanged website from base commit `7db74ded`.
 What must hold: each test supplies the readiness evidence that allows its project to start before it checks permission settings.
-The cause still needs investigation.
-No production readiness rule was relaxed for these checks.
-`permission-settings.spec.ts` and `real-server/permissions.spec.ts` reproduce the failure.
-This prevents those checks from verifying Settings permissions during this assignment.
-The touched Settings fixture suites and the real-server first-run folder checks run separately.
-Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; the new-project form in `src/frontend/src/dialogs.tsx`.
+The startup gates were fixed on 2026-12-09.
+The browser fixtures advertised a machine login for Claude Code without a Studio account.
+The paired fixtures also lacked approved model identities, medium effort, and the initial Models save.
+The fix supplies a Studio account through the sign-in service and completes the initial Models save through the settings service.
+The scripted permission servers now publish a working Studio account and its account-specific harness choice.
+The permission-level fixture uses encrypted transport so its long watches do not exhaust the browser's connection limit.
+The real-server permission walk now runs at desktop and phone widths.
+Each walk resets the standing-rules switch and uses distinct stand-in markers.
+The paired worker calls now classify their work and let Models select the harness.
+The interactive stand-in reports the selected model and effort through its hooks and transcript.
+No production readiness rule was relaxed.
+The broader checks exposed a product defect in a first device sign-in.
+Its machine session was stored successfully, but its account credential revision remained zero.
+Models correctly refused that credential.
+The fix establishes a positive account revision on the first stored session.
+A replacement still advances the revision and refreshes living agents.
+A migration repairs existing stored credentials without changing Antigravity's machine-specific revisions.
+`TestDeviceCodeAttemptStoresTheSession` fails without the revision fix.
+`TestSessionCredentialMigrationRepairsOnlyStoredCredentials` checks the repair and its idempotence.
+The fixture permission suites pass with 21 checks and seven existing skips.
+The real-server permission walk passes at both widths.
+The real-server Models first-run checks and agent-files setup check also pass.
+`TestAgentFilesRepositoryFileNeedsApproval` now reaches and passes its approval assertions.
+Issue 2148 is not present on this base, so its startup findings are recorded here.
+The remaining acceptance failures keep this issue open.
+The assigned paired run passes 26 cases and fails four cases.
+`TestAgentFilesCursorDocumentReachesTheAgent` requests a Cursor lead, which the approved Models list does not support.
+`TestInteractiveWorkerWaitsAtItsDialog` still fails during its change to the interactive mode.
+`TestInteractiveWholeMode` still fails during its change back to the agent client protocol mode.
+`TestInteractiveLeadStartsAnACPWorker` still fails while waiting for a worker's post to reach its lead.
+The supplementary real-server roster check reaches its planning call, which lacks the required screen decision.
+The account and Models readiness requirements are the same in every deployment mode.
+Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/sprint-ten-permission.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; `deploy/test/realserver/realserver_test.go`; `src/linktest/model_policy_fixture_test.go`; `src/linktest/agent_files_fixture_test.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0006_session_credential_revision.sql`.
 
 ## 2139. Models can replay an uncertain save as a second write and lose an open ladder edit
 

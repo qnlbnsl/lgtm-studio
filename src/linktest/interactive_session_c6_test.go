@@ -49,7 +49,7 @@ func TestInteractiveC6AgentSession(t *testing.T) {
 		steered   = "c6 the message during the owner's turn"
 		belongsTo = "The terminal belongs to an agent."
 	)
-	f := newAccountUsageFixture(t)
+	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
 	lead, _, _ := f.createLead(t, goal)
 	defer explainDelivery(t, f, lead)()
