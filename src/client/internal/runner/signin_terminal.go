@@ -63,10 +63,11 @@ const (
 	claudeCredentialsName = ".credentials.json"
 	// claudeSessionLimit is the largest session document of a login folder.
 	claudeSessionLimit = 32768
-	// claudeTokenPrefix starts every token that `claude setup-token` prints, and claudeTokenShortest
-	// is the shortest text after which a token is believed.
-	claudeTokenPrefix   = "sk-ant-oat"
-	claudeTokenShortest = 40
+	// Terminal credentials use this versioned prefix and at least 78 printable bytes.
+	// A completion message and an intact rendered word are also required.
+	claudeTokenPrefix         = "sk-ant-"
+	claudeTerminalTokenPrefix = "sk-ant-oat01-"
+	claudeTokenShortest       = 78
 )
 
 // errSignInCancelled is the cause of an attempt that CancelSignIn ended.
@@ -418,9 +419,10 @@ type signInConversation struct {
 	relay   signInRelay
 	code    keeperFilter
 
-	readStarted bool
-	readDone    chan struct{}
-	stopWrite   chan struct{}
+	readStarted  bool
+	readDone     chan struct{}
+	stopWrite    chan struct{}
+	claudeScreen *claudeTokenScanner
 }
 
 func (c *signInConversation) startIO(ctx context.Context) <-chan []byte {
@@ -452,9 +454,10 @@ func (c *signInConversation) startIO(ctx context.Context) <-chan []byte {
 // run reads the program's output until the program ends, the attempt ends, or the grace after the
 // stored token runs out. It returns the outcome of the program.
 func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
+	c.claudeScreen = new(claudeTokenScanner)
 	pieces := c.startIO(ctx)
 	stream := c.runner.opts.Filter.NewText()
-	var scanner claudeTokenScanner
+	scanner := c.claudeScreen
 	var address claudeSignInAddress
 	code := keeperText{filter: &c.code}
 	outcome := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
@@ -487,7 +490,9 @@ func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
 		if final {
 			text += code.Flush()
 		}
-		c.relay.sendOutput(ctx, text, address.push(text))
+		linkFilter := c.runner.opts.Filter.NewText()
+		linkText := linkFilter.Push([]byte(scanner.hyperlink())) + linkFilter.Flush()
+		c.relay.sendOutput(ctx, text, address.push(c.code.mask(linkText, true)))
 		if final {
 			return outcome
 		}
@@ -523,6 +528,9 @@ func (c *signInConversation) write() {
 
 // resize changes the window without taking the terminal reader out of Go's poller.
 func (c *signInConversation) resize(cols, rows uint32) {
+	if c.claudeScreen != nil {
+		c.claudeScreen.resize(int(cols), int(rows))
+	}
 	conn, err := c.master.SyscallConn()
 	if err == nil {
 		_ = conn.Control(func(fd uintptr) {
@@ -599,133 +607,6 @@ func (o *signInRelay) sendOutput(ctx context.Context, text, address string) {
 		o.offset += uint64(len(piece))
 		data = data[len(piece):]
 	}
-}
-
-// claudeTokenScanner holds the token's entire display until setup-token prints its completion
-// message, or exits. Terminal wrapping inserts whitespace and control sequences inside the token.
-// Neither a terminal row nor a read boundary ends a credential. The formatted block is redacted
-// here because the output filter's exact token spelling cannot match its separated fragments.
-type claudeTokenScanner struct {
-	held    []byte
-	found   bool
-	discard bool
-}
-
-func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
-	if s.discard {
-		return nil, ""
-	}
-	output := append(s.held, piece...)
-	if len(s.held) != 0 && len(output) > signInOutputLimit {
-		s.held = nil
-		s.discard = true
-		return []byte("[redacted]"), ""
-	}
-	s.held = nil
-	prefix := []byte(claudeTokenPrefix)
-	plain, positions := claudeTokenDisplay(output)
-	if index := bytes.Index(plain, prefix); index >= 0 {
-		start := positions[index]
-		// Bound memory even when a program never completes its token display. Keep all later
-		// output private after this refusal, since it can contain more credential fragments.
-		if len(output)-start > signInOutputLimit {
-			s.discard = true
-			return append(output[:start], "[redacted]"...), ""
-		}
-		plain, offsets := claudeTokenDisplay(output[start:])
-		const completion = "Storethistokensecurely."
-		end := bytes.Index(plain, []byte(completion))
-		completed := end >= 0
-		if end < 0 && !final {
-			s.held = bytes.Clone(output[start:])
-			return output[:start], ""
-		}
-		var suffix []byte
-		if end >= 0 {
-			suffix = bytes.Clone(output[start+offsets[end]:])
-		} else {
-			end = len(plain)
-		}
-		token := string(plain[:end])
-		valid := len(token) >= claudeTokenShortest && validClaudeToken(token)
-		// End of input can finish a plain token, but cannot prove that a formatted display
-		// was complete when the program was interrupted between terminal rows.
-		valid = valid && (completed || bytes.Equal(bytes.TrimSpace(output[start:]), plain))
-		for i := range len(token) {
-			valid = valid && claudeTokenCharacter(token[i])
-		}
-		redacted := append(output[:start], "[redacted]\r\n"...)
-		if !valid || s.found {
-			token = ""
-		} else {
-			s.found = true
-		}
-		// A terminal can redraw the completed display in the same read. Screen that suffix
-		// too, even after the credential has already been returned once.
-		tail, next := s.push(suffix, final)
-		redacted = append(redacted, tail...)
-		if token == "" {
-			token = next
-		}
-		return redacted, token
-	}
-	if !final {
-		for n := min(len(prefix)-1, len(plain)); n > 0; n-- {
-			if bytes.HasSuffix(plain, prefix[:n]) {
-				start := positions[len(plain)-n]
-				s.held = bytes.Clone(output[start:])
-				return output[:start], ""
-			}
-		}
-	}
-	return output, ""
-}
-
-// claudeTokenDisplay removes terminal formatting and wrapping, retaining each visible byte's
-// source offset so that the scanner can replace the whole raw token block. A partial escape
-// sequence contributes no bytes; the scanner holds the raw output until the display completes.
-func claudeTokenDisplay(raw []byte) (plain []byte, offsets []int) {
-	for i := 0; i < len(raw); {
-		if raw[i] == 0x1b {
-			i++
-			if i == len(raw) {
-				break
-			}
-			switch raw[i] {
-			case '[':
-				i++
-				for i < len(raw) {
-					ch := raw[i]
-					i++
-					if ch >= 0x40 && ch <= 0x7e {
-						break
-					}
-				}
-			case ']':
-				i++
-				for i < len(raw) {
-					ch := raw[i]
-					i++
-					if ch == '\a' {
-						break
-					}
-					if ch == 0x1b && i < len(raw) && raw[i] == '\\' {
-						i++
-						break
-					}
-				}
-			default:
-				i++
-			}
-			continue
-		}
-		if ch := raw[i]; ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n' {
-			plain = append(plain, ch)
-			offsets = append(offsets, i)
-		}
-		i++
-	}
-	return plain, offsets
 }
 
 // claudeTokenCharacter accepts the letters, digits, dashes and underscores of a token.

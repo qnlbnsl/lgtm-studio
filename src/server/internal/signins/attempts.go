@@ -489,7 +489,7 @@ func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtm
 }
 
 // FollowSignInOutput sends the masked output of an attempt from its start, then each new piece,
-// until the attempt ends and every piece is sent. The output lives in the server's memory only, so
+// until the attempt ends. Ended attempts replay no output. The output lives in memory only, so
 // a follower after a restart of the server sees what arrived since.
 func (s *Service) FollowSignInOutput(ctx context.Context, req *connect.Request[lgtmv1.FollowSignInOutputRequest], stream *connect.ServerStream[lgtmv1.FollowSignInOutputResponse]) error {
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
@@ -524,13 +524,19 @@ func (s *Service) FollowSignInOutput(ctx context.Context, req *connect.Request[l
 	if err != nil {
 		return s.attemptPublicError(err)
 	}
-	if open {
-		s.outputs.open(attemptID)
+	if !open {
+		s.outputs.end(attemptID)
+		return nil
 	}
+	s.outputs.open(attemptID)
 	sent := 0
 	ticks := time.NewTicker(followRecheck)
 	defer ticks.Stop()
 	for {
+		if !open {
+			s.outputs.end(attemptID)
+			return nil
+		}
 		pieces, wake := s.outputs.since(attemptID, sent)
 		if len(pieces) > 0 {
 			if err := s.sessions.Check(ctx, verifier); err != nil {
@@ -617,7 +623,7 @@ func (s *Service) SettleBeginSignIn(ctx context.Context, tx *store.Tx, settlemen
 func (s *Service) ApplySignInOutput(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	output := event.GetSignInOutput()
 	a, err := readAttempt(ctx, tx, output.GetAttemptId())
-	if errors.Is(err, errUnknownAttempt) || (err == nil && a.machineID != machineID) {
+	if errors.Is(err, errUnknownAttempt) || (err == nil && (a.machineID != machineID || !a.open)) {
 		return nil
 	}
 	if err != nil {
@@ -895,8 +901,7 @@ type attemptOutput struct {
 	wake    chan struct{}
 }
 
-// attemptOutputs keeps the output of each attempt in memory only, at most 64 KiB each, for one
-// hour after the attempt ends (rule 74). It is never logged or stored.
+// attemptOutputs keeps output in memory only, at most 64 KiB per open attempt (rule 74). Ended output is purged. It is never logged or stored.
 type attemptOutputs struct {
 	mu   sync.Mutex
 	byID map[string]*attemptOutput
@@ -943,6 +948,9 @@ func (o *attemptOutputs) put(id string, offset uint64, data []byte, authorizatio
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	out := o.get(id)
+	if !out.endedAt.IsZero() {
+		return
+	}
 	for _, p := range out.pieces {
 		if p.offset == offset && bytes.Equal(p.data, data) && p.authorizationURL == authorizationURL {
 			return
@@ -964,6 +972,11 @@ func (o *attemptOutputs) end(id string) {
 	if out.endedAt.IsZero() {
 		out.endedAt = time.Now()
 	}
+	for _, p := range out.pieces {
+		clear(p.data)
+	}
+	out.pieces = nil
+	out.size = 0
 	out.changed()
 }
 
@@ -972,14 +985,18 @@ func (o *attemptOutputs) since(id string, n int) ([]outputPiece, <-chan struct{}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	out := o.byID[id]
-	if out == nil {
+	if out == nil || !out.endedAt.IsZero() {
 		closed := make(chan struct{})
 		return nil, closed
 	}
 	if n >= len(out.pieces) {
 		return nil, out.wake
 	}
-	return append([]outputPiece(nil), out.pieces[n:]...), out.wake
+	pieces := append([]outputPiece(nil), out.pieces[n:]...)
+	for i := range pieces {
+		pieces[i].data = bytes.Clone(pieces[i].data)
+	}
+	return pieces, out.wake
 }
 
 // scrub overwrites every whole occurrence of a secret in the kept pieces of an attempt, in case a

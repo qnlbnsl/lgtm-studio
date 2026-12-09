@@ -2291,28 +2291,46 @@ They preserve a 34-rung import, show its rejection, repair one work key, and cle
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
-## 2120. Terminal sign-in stores only the first displayed row of a Claude Code token
+## 2120. Terminal sign-in truncates Claude Code tokens and exposes continuation rows
 
-Found on 2026-12-08 while retrying a repository agent with a stored Studio sign-in. State: fixed on 2026-12-08 on branch `wt/fix-claude-token`.
-The terminal attempt ended as signed in, and the server recorded the agent's selected sign-in at revision 1.
-The agent's Claude Code transcript recorded an authentication response with status 401 because the authorization token was invalid.
-The retained terminal output showed a masked first token row followed by an unmasked continuation row.
-The token scanner treated the first terminal formatting boundary as the end of the token.
-A regression test reproduced storage of 77 bytes from a 109-byte token.
-What must hold: terminal wrapping and color sequences cannot truncate a credential or expose its displayed fragments.
-The fix collects the token display through the pinned program's completion message.
-It removes whitespace and terminal control sequences before validating the complete token.
-It replaces the formatted credential block before relaying output.
-It also screens repeated redraws and bounds the retained display.
-An interrupted formatted display cannot become a stored partial token.
-`TestClaudeTokenScannerWrappedTerminalOutput` fails without the fix.
-It covers three terminal widths, control sequences split across reads, and repeated redraws.
-The wrapped-token case of `TestTerminalSignInStoresTheMaskedToken` verifies complete storage and redaction under the real guard.
-`TestClaudeTokenScannerRefusesIncompleteAndOversizedDisplays` verifies refusal without exposing fragments.
-The coordinator must rebuild and restart the client before the owner signs in again.
-The incomplete token already stored on the server cannot be repaired from the masked output.
-No server change is required.
-Where: `claudeTokenScanner` in `src/client/internal/runner/signin_terminal.go`; `src/client/internal/runner/signin_terminal_test.go`.
+Found on 2026-12-08 while retrying an agent with a stored Studio sign-in. State: fixed on 2026-12-08 on branch `wt/fix-claude-token`.
+The original scanner stored 77 bytes from a 109-byte token.
+Its replacement still exposed continuation repaints without the token prefix.
+The review reproduced a 33-byte disclosure from a synthetic 78-byte token.
+Removing terminal commands also concatenated overwritten text and the adjacent `Copied` label.
+An interrupted display could become a stored partial token without the completion message.
+The server retained output from ended attempts for replay.
+What must hold: only an intact credential on the rendered screen can be stored after the completion message.
+Every credential cell must remain masked through redraws and split reads.
+Ended attempts must replay no output.
+The fix uses a bounded terminal screen with cursor addressing, erasure, persistent credential-cell masks, and automatic wrapping.
+It joins only soft-wrapped rows.
+It requires the versioned token prefix, between 78 and 4,096 token characters, and the completion message after the credential.
+It refuses ambiguous credentials, unsupported screen operations, interrupted displays, and resizing after a credential appears.
+The credential display is withheld until its rendered layout proves complete.
+Cells repainted after the credential prefix stay private, except for the verified completion message.
+Only the completed masked screen and earlier prompt snapshots reach the website.
+Later output is suppressed so credential copies at new positions cannot escape.
+Visible hyperlink metadata is screened separately.
+No third-party emulator code was copied.
+`TestReviewPartialRedraw` and `TestReviewSplitPartialRedraw` fail without the screen correction.
+`TestReviewOverwrittenTokenAndCopiedLabel` covers both concatenation errors.
+`TestReviewInterruptedPlainDisplay` covers the interrupted credential.
+`TestClaudeTokenScannerWrappedTerminalOutput` covers automatic wrapping and split controls.
+The earlier wrapping fixtures erased rows instead of wrapping them.
+The corrected fixtures use actual automatic wraps.
+The guard-backed `TestTerminalSignInStoresTheMaskedToken` checks complete storage and masked relay.
+The server purges cached bytes when an attempt ends and drops late output.
+`TestReviewEndedAttemptReplay` and `TestReviewServerEndedAttemptReplay` cover cache and website replay.
+The server creates an empty output cache at startup.
+A one-time migration removes earlier Claude terminal attempts so queued reports cannot restore their output.
+`TestLegacyClaudeTerminalCleanup` covers the upgrade and preserves other harness attempts.
+The migration has the existing five-minute startup deadline.
+The coordinator must rebuild and restart both the client and the server.
+The owner must sign in again because the incomplete stored token cannot be repaired.
+No running stack was changed during this correction.
+Copies in browsers, logs, backups, or conversations outside the server cache were not inspected or removed.
+Where: `src/client/internal/runner/signin_screen.go`; `src/client/internal/runner/signin_terminal.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0005_claude_terminal_cleanup.sql`.
 It does not block the move.
 
 ## 2121. Two client tool-contract tests fail before the Claude token correction

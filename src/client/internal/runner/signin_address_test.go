@@ -36,6 +36,20 @@ func TestClaudeSignInAddressFromTerminalCapture(t *testing.T) {
 		if got != want {
 			t.Fatalf("The capture yielded %q, want %q.", got, want)
 		}
+		// The screen parser must preserve the visible hyperlink metadata, without
+		// forwarding the program's terminal bytes or an incomplete escape.
+		var screen claudeTokenScanner
+		var renderedAddress claudeSignInAddress
+		got = ""
+		for i := range len(output) {
+			screen.push([]byte(output[i:i+1]), false)
+			if address := renderedAddress.push(screen.hyperlink()); address != "" {
+				got = address
+			}
+		}
+		if screen.discard || got != want {
+			t.Fatal("the virtual screen lost the captured sign-in hyperlink")
+		}
 	}
 }
 

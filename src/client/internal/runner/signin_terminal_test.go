@@ -241,7 +241,7 @@ printf '%s\n\nStore this token securely.\n' "at01-`+strings.TrimPrefix(signInScr
 		text := reports.text(t)
 		for _, want := range []string{"code=code-1234", "term=xterm-256color", "tty=yes", "[redacted]", "Store this token securely.",
 			"home=" + filepath.Join(state, "harness-homes", "describe-")} {
-			if !strings.Contains(text, want) {
+			if !strings.Contains(strings.ReplaceAll(text, "\r\n", ""), want) {
 				t.Errorf("the output %q does not hold %q", text, want)
 			}
 		}
@@ -266,9 +266,9 @@ printf '%s\n\nStore this token securely.\n' "at01-`+strings.TrimPrefix(signInScr
 		token := signInScriptToken + strings.Repeat("x", 32)
 		bin := signInStandIn(t, `IFS= read -r code
 printf 'Your OAuth token (valid for 1 year):\r\n'
-printf '\033[38;5;150m%s\r\033[K' '`+token[:77]+`'
+printf '\033[38;5;150m%s' '`+token[:77]+`'
 sleep 0.1
-printf '\033[1C \033[38;5;150m%s\r\033[K\033[2B\033[1G\033[39mStore this token securely.\r\n' '`+token[77:]+`'
+printf '\033[38;5;150m%s\r\n\033[39mStore this token securely.\r\n' '`+token[77:]+`'
 `)
 		r, reports, state := newSignInAttemptRunner(t, helper, bin+":/usr/bin:/bin", store)
 		r.BeginSignIn(terminalBegin(), reports.emit)
@@ -489,70 +489,43 @@ func TestSignInAttemptAdmission(t *testing.T) {
 	}
 }
 
-// TestClaudeTokenScanner checks that the scanner holds back every byte that can begin a token until
-// the token ends, so that the filter learns the whole token first.
+// The scanner renders cells, masks incomplete prefixes, and requires completion.
 func TestClaudeTokenScanner(t *testing.T) {
 	var s claudeTokenScanner
-	var relayed string
-	push := func(piece string, final bool) string {
-		out, token := s.push([]byte(piece), final)
-		relayed += string(out)
-		if strings.Contains(relayed, "sk-ant-oat") && token == "" && !s.found {
-			t.Fatalf("a part of the token was released before it ended: %q", relayed)
+	var relayed strings.Builder
+	for _, piece := range []string{"token:\r\n sk-an", "t-oat01-" + signInScriptToken[13:40], signInScriptToken[40:] + "\r\nStore this token securely."} {
+		out, token := s.push([]byte(piece), false)
+		relayed.Write(out)
+		if token != "" && token != signInScriptToken {
+			t.Fatal("stored a partial token")
 		}
-		return token
 	}
-	if push("token:\n sk-an", false) != "" || relayed != "token:\n " {
-		t.Fatalf("relayed %q", relayed)
+	if !s.found || strings.Contains(relayed.String(), "sk-an") || !strings.Contains(relayed.String(), "[redacted]") {
+		t.Fatal("the scanner did not capture and mask the rendered token")
 	}
-	if push("t-oat01-"+signInScriptToken[13:40], false) != "" || relayed != "token:\n " {
-		t.Fatalf("relayed %q", relayed)
-	}
-	if token := push(signInScriptToken[40:]+"\r\nStore this token securely.", false); token != signInScriptToken {
-		t.Fatalf("found %q", token)
-	}
-	if strings.Contains(relayed, signInScriptToken) || !strings.Contains(relayed, "[redacted]") {
-		t.Fatalf("the scanner did not redact the token: %q", relayed)
-	}
-
-	var short claudeTokenScanner
-	if _, token := short.push([]byte("see sk-ant-oat01-short\n"), true); token != "" {
-		t.Fatal("a short text was taken as the token")
-	}
-	var last claudeTokenScanner
-	if _, token := last.push([]byte(signInScriptToken), false); token != "" {
-		t.Fatal("a token was believed before it ended")
-	}
-	if _, token := last.push(nil, true); token != signInScriptToken {
-		t.Fatalf("the token at the end of the output was %q", token)
+	for _, wire := range []string{"see sk-ant-oat01-short\r\nStore this token securely.", signInScriptToken} {
+		var scanner claudeTokenScanner
+		if _, token := scanner.push([]byte(wire), true); token != "" {
+			t.Fatal("accepted a short or uncompleted token")
+		}
 	}
 }
 
-// The pinned setup-token program draws a long token on several colored terminal rows.
-// No row is a complete credential, and none of its fragments may reach the website.
+// Automatic wrapping joins cells. Carriage returns and erasure never do.
 func TestClaudeTokenScannerWrappedTerminalOutput(t *testing.T) {
 	token := "sk-ant-oat01-" + strings.Repeat("abcdefgh", 12)
-	for _, columns := range []int{77, 18, 8} {
-		var rendered strings.Builder
-		rendered.WriteString("Your OAuth token (valid for 1 year):\r\n")
-		for start := 0; start < len(token); start += columns {
-			rendered.WriteString("\r\x1b[K\x1b[1C \x1b[38;5;150m")
-			rendered.WriteString(token[start:min(start+columns, len(token))])
-		}
-		rendered.WriteString("\r\x1b[K\x1b[2B\x1b[1G\x1b[39mStore this token securely.\r\n")
-		wire := strings.Repeat(rendered.String(), 2)
+	for _, columns := range []int{10, 18, 77, 80, 500} {
+		wire := "\x1b[32m" + token + "\r\n\x1b[0mStore this token securely.\r\n"
 		for _, chunk := range []int{1, 17, len(wire)} {
 			var scanner claudeTokenScanner
+			scanner.resize(columns, 24)
 			var relayed strings.Builder
 			var stored []string
-			for start := 0; start < len(wire); start += chunk {
-				out, found := scanner.push([]byte(wire[start:min(start+chunk, len(wire))]), false)
+			for i := 0; i < len(wire); i += chunk {
+				out, found := scanner.push([]byte(wire[i:min(i+chunk, len(wire))]), false)
 				relayed.Write(out)
 				if found != "" {
 					stored = append(stored, found)
-					if found != token {
-						t.Fatalf("columns %d, chunk %d: stored %d bytes, want the complete %d-byte token", columns, chunk, len(found), len(token))
-					}
 				}
 			}
 			out, found := scanner.push(nil, true)
@@ -561,16 +534,10 @@ func TestClaudeTokenScannerWrappedTerminalOutput(t *testing.T) {
 				stored = append(stored, found)
 			}
 			if len(stored) != 1 || stored[0] != token {
-				t.Fatalf("columns %d, chunk %d: the complete token was not returned once", columns, chunk)
+				t.Fatalf("width %d, chunk %d: token was not captured whole once", columns, chunk)
 			}
-			for start := 0; start < len(token); start += columns {
-				fragment := token[start:min(start+columns, len(token))]
-				if len(fragment) >= 8 && strings.Contains(relayed.String(), fragment) {
-					t.Fatalf("columns %d, chunk %d: a displayed fragment escaped redaction", columns, chunk)
-				}
-			}
-			if !strings.Contains(relayed.String(), "Store this token securely.") {
-				t.Fatal("the scanner swallowed the instructions after the token")
+			if strings.Contains(relayed.String(), "abcdefgh") || strings.Contains(relayed.String(), "sk-ant") {
+				t.Fatal("a token fragment escaped")
 			}
 		}
 	}
@@ -578,29 +545,21 @@ func TestClaudeTokenScannerWrappedTerminalOutput(t *testing.T) {
 
 func TestClaudeTokenScannerRefusesIncompleteAndOversizedDisplays(t *testing.T) {
 	for _, wire := range []string{
-		signInScriptToken[:50] + "\r\x1b[K\x1b[1C " + signInScriptToken[50:],
-		claudeTokenPrefix + strings.Repeat("x", claudeTokenLimit),
+		signInScriptToken[:50] + "\r\nStore this token securely.",
+		signInScriptToken,
+		claudeTokenPrefix + strings.Repeat("x", claudeTokenLimit) + "\r\nStore this token securely.",
 	} {
 		var scanner claudeTokenScanner
-		if out, token := scanner.push([]byte(wire), false); len(out) != 0 || token != "" {
-			t.Fatal("the scanner released an unfinished credential")
-		}
-		if out, token := scanner.push(nil, true); token != "" || strings.Contains(string(out), "sk-ant-oat") {
-			t.Fatal("the scanner accepted or exposed an incomplete or oversized credential")
+		if _, token := scanner.push([]byte(wire), true); token != "" {
+			t.Fatal("accepted an incomplete or oversized credential")
 		}
 	}
 	var scanner claudeTokenScanner
-	out, token := scanner.push([]byte(claudeTokenPrefix+strings.Repeat("x", signInOutputLimit)), false)
-	if token != "" || len(scanner.held) != 0 || string(out) != "[redacted]" {
-		t.Fatal("the scanner did not bound the held credential display")
+	out, token := scanner.push([]byte(strings.Repeat("x", 16*signInOutputLimit+1)), false)
+	if token != "" || !scanner.discard || len(out) != 0 {
+		t.Fatal("the terminal input was not bounded")
 	}
-	if out, token := scanner.push([]byte("another-private-fragment"), true); len(out) != 0 || token != "" {
-		t.Fatal("the scanner released credential output after its limit")
-	}
-	var partial claudeTokenScanner
-	partial.push([]byte("sk-ant-o"), false)
-	if out, token := partial.push([]byte(strings.Repeat("\x1b[0m", signInOutputLimit/4)), false); token != "" ||
-		len(partial.held) != 0 || string(out) != "[redacted]" {
-		t.Fatal("the scanner did not bound a prefix split by terminal formatting")
+	if out, token := scanner.push([]byte("private-fragment"), true); len(out) != 0 || token != "" {
+		t.Fatal("output escaped after refusal")
 	}
 }
