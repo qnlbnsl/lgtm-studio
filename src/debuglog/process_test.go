@@ -1,11 +1,13 @@
 package debuglog
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	debugv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/debug/v1"
 )
@@ -124,6 +126,7 @@ func TestProcessLargeRegistryDoesNotDelayCaller(t *testing.T) {
 	}{
 		{"writer", func() { _, _ = p.Writer(io.Discard, "server", "stderr").Write([]byte(message)) }},
 		{"report", func() { p.Capture("agent", "", "", message) }},
+		{"formatted log", func() { p.CaptureLog("server", "stderr", []byte(message)) }},
 	} {
 		t.Run(capture.name, func(t *testing.T) {
 			begin := time.Now()
@@ -135,8 +138,80 @@ func TestProcessLargeRegistryDoesNotDelayCaller(t *testing.T) {
 			}
 		})
 	}
-	if len(p.input) != 2 || p.Stats().InputChunks != 0 {
-		t.Fatal("latency test did not admit both inputs")
+	if len(p.input) != 3 || p.Stats().InputChunks != 0 {
+		t.Fatal("latency test did not admit all inputs")
+	}
+}
+
+func TestProcessMasksBeforeTruncatingCapturedOutput(t *testing.T) {
+	for _, source := range []string{"report", "deferred report", "formatted log", "writer"} {
+		for _, secret := range []string{"synthetic-boundary-credential", "synthetic" + strings.Repeat("/", MaxSecretBytes-len("synthetic"))} {
+			t.Run(source+"/"+fmt.Sprint(len(secret)), func(t *testing.T) {
+				f := NewForwarder(sid, "test")
+				f.Register([]string{secret})
+				p := &ProcessProducer{f: f, process: pid, input: make(chan processInput, 256)}
+				prefix := strings.Repeat("x", InputBytes-100)
+				text := prefix + strings.ReplaceAll(secret, "/", "%2F") + strings.Repeat("y", 2*InputBytes)
+				switch source {
+				case "report":
+					p.Capture("agent", "", "", text)
+				case "deferred report":
+					p.CaptureDeferred(len(text), func() func() ([]Input, []string, bool) {
+						return func() ([]Input, []string, bool) {
+							return []Input{{Component: "agent", Message: text, Final: true}}, nil, true
+						}
+					})
+				case "formatted log":
+					data := []byte(text)
+					p.CaptureLog("agent", "stderr", data)
+					clear(data)
+				case "writer":
+					_, _ = p.Writer(io.Discard, "agent", "stderr").Write([]byte(text))
+				}
+				if len(p.input) != 1 {
+					t.Fatal("capture was not queued")
+				}
+				item := <-p.input
+				if source == "formatted log" || source == "report" {
+					if item.size != CaptureBytes || len(item.in.Message) != CaptureBytes {
+						t.Fatalf("capture did not charge capped owned bytes: %d, %d", item.size, len(item.in.Message))
+					}
+				}
+				p.consume(context.Background(), item)
+				f.FlushSources()
+				var joined strings.Builder
+				for {
+					batch := f.Batch(time.Now())
+					if len(batch) == 0 {
+						break
+					}
+					for _, q := range batch {
+						joined.WriteString(q.Record.Message)
+					}
+					f.AcceptAll(batch)
+				}
+				got := joined.String()
+				if strings.Contains(got, "synthetic") || !strings.Contains(got, "[REDACTED]") {
+					t.Fatalf("boundary secret escaped screening or input was lost: %d bytes", len(got))
+				}
+				if source == "writer" {
+					if want := prefix + "[REDACTED]" + strings.Repeat("y", 2*InputBytes); got != want {
+						t.Fatal("writer output changed")
+					}
+				} else if len(got) > InputBytes || !strings.HasSuffix(got, truncatedMarker) {
+					t.Fatalf("captured output was not capped and marked: %d bytes", len(got))
+				}
+			})
+		}
+	}
+}
+
+func TestCapturedTruncationPreservesUnicode(t *testing.T) {
+	for _, prefix := range []string{"", "x"} {
+		value := truncateCaptured(prefix+strings.Repeat("λ", InputBytes), false)
+		if !utf8.ValidString(value) || len(value) > InputBytes || !strings.HasSuffix(value, truncatedMarker) {
+			t.Fatalf("truncated string lost a character boundary: length %d, valid %t", len(value), utf8.ValidString(value))
+		}
 	}
 }
 

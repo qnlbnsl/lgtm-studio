@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
 	"io"
 	"log"
 	"log/slog"
@@ -17,7 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-	"unicode/utf8"
+
+	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
 )
 
 // Ignore normal output so these tests measure only the debug attachment.
@@ -78,16 +78,23 @@ func TestServerDebugStalledCollectorBoundsAttributeMemory(t *testing.T) {
 	for _, source := range []string{
 		"record", "handler", "nested record", "nested handler", "many record strings", "many handler strings",
 		"substring", "key", "group name", "message substring",
+		"opaque record", "opaque handler",
 	} {
 		t.Run(source, func(t *testing.T) {
 			p := stalledServerDebugProducer(t)
 			logger := slog.New(&debugServerHandler{normal: discardDebugHandler{}, p: p})
+			// Two collections release formatting buffers held in standard-library pools.
+			runtime.GC()
 			runtime.GC()
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			for i := range 64 {
 				attr := slog.String("payload", strings.Repeat(string(rune('a'+i%26)), 1<<20))
 				switch source {
+				case "opaque record":
+					logger.Warn("opaque attribute", "payload", map[string]string{"text": attr.Value.String()})
+				case "opaque handler":
+					logger.With("payload", map[string]string{"text": attr.Value.String()}).Warn("opaque attribute")
 				case "record":
 					logger.Warn("large attribute", attr)
 				case "handler":
@@ -119,6 +126,8 @@ func TestServerDebugStalledCollectorBoundsAttributeMemory(t *testing.T) {
 					logger.Warn(attr.Value.String()[:128])
 				}
 			}
+			// Two collections release formatting buffers held in standard-library pools.
+			runtime.GC()
 			runtime.GC()
 			runtime.ReadMemStats(&after)
 			runtime.KeepAlive(logger)
@@ -127,8 +136,108 @@ func TestServerDebugStalledCollectorBoundsAttributeMemory(t *testing.T) {
 			if retained > debuglog.QueueBytes {
 				t.Errorf("retained attributes exceed the %d-byte raw queue budget: %d", debuglog.QueueBytes, retained)
 			}
-			if p.Stats().InputChunks == 0 {
+			if source != "substring" && source != "message substring" && p.Stats().InputChunks == 0 {
 				t.Fatal("queue overflow did not count input loss")
+			}
+		})
+	}
+}
+
+func TestServerDebugDeepGroupsUseSlogFormatting(t *testing.T) {
+	p := stalledServerDebugProducer(t)
+	var calls atomic.Int64
+	attr := slog.Any("leaf", debugLogValueFunc(func() slog.Value {
+		calls.Add(1)
+		return slog.StringValue("formatted leaf")
+	}))
+	for range 20000 {
+		attr = slog.Attr{Key: "group", Value: slog.GroupValue(attr)}
+	}
+	// The normal JSON handler is the reference for the cost and traversal of
+	// the same preconstructed group. Debug capture must add no separate walk.
+	baseline := time.Now()
+	slog.New(slog.NewJSONHandler(io.Discard, nil)).Warn("deep groups", attr)
+	baselineElapsed := time.Since(baseline)
+	calls.Store(0)
+	begin := time.Now()
+	slog.New(&debugServerHandler{normal: discardDebugHandler{}, p: p}).Warn("deep groups", attr)
+	if elapsed := time.Since(begin); elapsed > 5*baselineElapsed+50*time.Millisecond {
+		t.Errorf("debug formatting took %v; slog took %v", elapsed, baselineElapsed)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("deep attributes were retained or walked outside slog formatting: %d leaf resolutions", calls.Load())
+	}
+}
+
+func TestServerDebugMasksBeforeTruncation(t *testing.T) {
+	for _, source := range []string{"message", "record", "handler", "key", "group"} {
+		t.Run(source, func(t *testing.T) {
+			const session = "0123456789abcdef0123456789abcdef"
+			const secret = "synthetic-boundary-credential"
+			dir := filepath.Join(t.TempDir(), "logs")
+			collector, err := debuglog.NewCollector(dir, map[string]string{"sender": "test-token"}, debuglog.DefaultLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer collector.Close()
+			server := httptest.NewTLSServer(collector)
+			defer server.Close()
+			credential := filepath.Join(t.TempDir(), "credential")
+			if err := os.WriteFile(credential, []byte("test-token"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			p, err := debuglog.StartProcess(&debuglog.ProcessConfig{HelperConfig: debuglog.HelperConfig{
+				Destination: strings.TrimPrefix(server.URL, "https://"), Pin: debuglog.CertificatePin(server.Certificate()),
+				CredentialFile: credential, Session: session,
+			}}, []string{secret})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			emit := func(handler slog.Handler, value string) {
+				record := slog.NewRecord(time.Unix(1, 0), slog.LevelWarn, "boundary", 0)
+				switch source {
+				case "message":
+					record.Message = value
+				case "record":
+					record.AddAttrs(slog.String("payload", value))
+				case "handler":
+					handler = handler.WithAttrs([]slog.Attr{slog.String("payload", value)})
+				case "key":
+					record.AddAttrs(slog.String(value, "value"))
+				case "group":
+					handler = handler.WithGroup(value)
+					record.AddAttrs(slog.String("key", "value"))
+				}
+				if err := handler.Handle(context.Background(), record); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Measure the ordinary JSON envelope with a fixed timestamp so the
+			// secret starts exactly 25 bytes before the final output limit.
+			var reference bytes.Buffer
+			emit(slog.NewJSONHandler(&reference, nil), secret)
+			offset := strings.Index(reference.String(), secret)
+			if offset < 0 {
+				t.Fatal("reference secret not found")
+			}
+			value := strings.Repeat("x", debuglog.InputBytes-25-offset) + secret + strings.Repeat("y", 500)
+			emit(&debugServerHandler{normal: discardDebugHandler{}, p: p}, value)
+			p.Close()
+			data, err := os.ReadFile(filepath.Join(dir, "sender", session, "server.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var joined strings.Builder
+			for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+				var record struct{ Message string }
+				if err := json.Unmarshal(line, &record); err != nil {
+					t.Fatal(err)
+				}
+				joined.WriteString(record.Message)
+			}
+			if strings.Contains(joined.String(), "synthetic") || !strings.Contains(joined.String(), "[REDACTED]") || !strings.HasSuffix(joined.String(), "[truncated]") || joined.Len() > debuglog.InputBytes {
+				t.Fatalf("boundary secret was exposed or output was not capped: %q", joined.String()[max(0, joined.Len()-160):])
 			}
 		})
 	}
@@ -150,12 +259,11 @@ func (h consumingDebugHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 }
 
 func TestServerDebugSnapshotsAttrsBeforeNormalHandlerConsumesThem(t *testing.T) {
-	h := (&debugServerHandler{normal: consumingDebugHandler{}}).WithAttrs([]slog.Attr{
+	var data bytes.Buffer
+	h := (&debugServerHandler{normal: consumingDebugHandler{}, json: slog.NewJSONHandler(&data, nil)}).WithAttrs([]slog.Attr{
 		slog.Group("outer", slog.String("payload", "original value")),
 	}).(*debugServerHandler)
-	var data bytes.Buffer
-	handler := h.decorate(slog.NewJSONHandler(&data, nil))
-	if err := handler.Handle(context.Background(), slog.NewRecord(time.Now(), slog.LevelWarn, "message", 0)); err != nil {
+	if err := h.Handle(context.Background(), slog.NewRecord(time.Now(), slog.LevelWarn, "message", 0)); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(data.String(), `"outer":{"payload":"original value"}`) {
@@ -163,40 +271,27 @@ func TestServerDebugSnapshotsAttrsBeforeNormalHandlerConsumesThem(t *testing.T) 
 	}
 }
 
-func TestServerDebugAttributesDoNotFormatOnCaller(t *testing.T) {
+func TestServerDebugAttributesFormatOnceOnCaller(t *testing.T) {
 	p := stalledServerDebugProducer(t)
 	logger := slog.New(&debugServerHandler{normal: discardDebugHandler{}, p: p})
 	var calls atomic.Int64
-	err := debugErrorFunc(func() string { calls.Add(1); return "deferred error" })
-	value := debugLogValueFunc(func() slog.Value { calls.Add(1); return slog.StringValue("deferred value") })
-	begin := time.Now()
-	logger.WithGroup("outer").With("error", err).Warn("deferred formatting", slog.Group("inner", slog.Any("value", value)))
-	if elapsed := time.Since(begin); elapsed >= 5*time.Millisecond {
-		t.Errorf("caller spent %v capturing deferred values", elapsed)
-	}
-	if calls.Load() != 0 {
-		t.Fatal("debug capture formatted a value on the caller")
+	err := debugErrorFunc(func() string { calls.Add(1); return "formatted error" })
+	value := debugLogValueFunc(func() slog.Value { calls.Add(1); return slog.StringValue("formatted value") })
+	logger.WithGroup("outer").With("error", err).Warn("caller formatting", slog.Group("inner", slog.Any("value", value)))
+	if calls.Load() != 2 {
+		t.Fatalf("debug capture did not format each value once on the caller: %d", calls.Load())
 	}
 	attrs := make([]any, 40)
 	for i := range attrs {
 		attrs[i] = slog.Any("opaque", value)
 	}
-	logger.Warn("opaque reservations exceed the queue budget", attrs...)
-	logger.With(attrs...).Warn("handler reservations exceed the queue budget")
-	if s := p.Stats(); s.InputChunks != 2 || s.InputDropBytes <= 2*debuglog.QueueBytes {
-		t.Fatalf("opaque reservations did not reject and count oversized records: %+v", s)
+	logger.Warn("many small opaque values", attrs...)
+	logger.With(attrs...).Warn("many small handler values")
+	if s := p.Stats(); s.InputChunks != 0 {
+		t.Fatalf("small formatted values were charged opaque reservations: %+v", s)
 	}
-	if calls.Load() != 0 {
-		t.Fatal("rejected records resolved opaque values")
-	}
-}
-
-func TestServerDebugTruncationPreservesUnicode(t *testing.T) {
-	for _, prefix := range []string{"", "x"} {
-		value := debugServerString(prefix + strings.Repeat("λ", debuglog.InputBytes))
-		if !utf8.ValidString(value) || len(value) > debuglog.InputBytes || !strings.HasSuffix(value, "[truncated]") {
-			t.Fatalf("truncated string lost a character boundary: length %d, valid %t", len(value), utf8.ValidString(value))
-		}
+	if calls.Load() != 82 {
+		t.Fatalf("opaque values were not formatted exactly once: %d", calls.Load())
 	}
 }
 

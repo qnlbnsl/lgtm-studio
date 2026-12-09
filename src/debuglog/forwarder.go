@@ -21,6 +21,9 @@ import (
 // Input is a temporary capture frame. Components identify trusted capture boundaries.
 // Register frames have no message. The generation is immutable for one helper lifetime.
 type Input struct {
+	// These flags belong only to in-process capture, never to external frames.
+	truncate       bool
+	clipped        bool
 	Continuous     bool     `json:"continuous,omitempty"`
 	Boundary       bool     `json:"boundary,omitempty"`
 	Agent          string   `json:"agent,omitempty"`
@@ -132,7 +135,7 @@ func (f *Forwarder) register(values []string) {
 			if value == "" || slices.Contains(f.secrets, value) {
 				continue
 			}
-			if len(value) > 16<<10 || len(f.secrets) >= 4096 || f.secretBytes+len(value) > 1<<20 {
+			if len(value) > MaxSecretBytes || len(f.secrets) >= 4096 || f.secretBytes+len(value) > 1<<20 {
 				f.disable()
 				return
 			}
@@ -241,7 +244,11 @@ func (f *Forwarder) capture(in Input) {
 		f.register(in.Secrets)
 		return
 	}
-	if !validID(in.Process) || !validID(in.MessageID) || len(in.Message) > InputBytes {
+	inputLimit := InputBytes
+	if in.truncate && in.Final && !in.Continuous {
+		inputLimit = CaptureBytes
+	}
+	if !validID(in.Process) || !validID(in.MessageID) || len(in.Message) > inputLimit {
 		f.stats.InputChunks++
 		f.stats.InputDropBytes += uint64(len(in.Message))
 		return
@@ -334,7 +341,7 @@ func (f *Forwarder) capture(in Input) {
 		f.sequenceProcess[processIndex] = in.Process
 		f.processStarted[processIndex] = now
 	}
-	if f.stats.Disabled || len(in.Message)+len(source.pending) > InputBytes || !validID(in.Process) || !validID(in.MessageID) {
+	if f.stats.Disabled || len(in.Message)+len(source.pending) > inputLimit || !validID(in.Process) || !validID(in.MessageID) {
 		f.stats.InputChunks++
 		f.stats.InputDropBytes += uint64(len(in.Message))
 		return
@@ -366,6 +373,9 @@ func (f *Forwarder) capture(in Input) {
 	}
 	created = source.created
 	text, rest := f.mask(source.pending+in.Message, in.Final)
+	if in.truncate {
+		text = truncateCaptured(text, in.clipped)
+	}
 	if f.stats.Disabled {
 		f.stats.InputChunks++
 		f.stats.InputDropBytes += uint64(len(in.Message))
@@ -452,6 +462,21 @@ func (f *Forwarder) capture(in Input) {
 			break
 		}
 	}
+}
+
+const truncatedMarker = "[truncated]"
+
+// truncateCaptured runs only after masking. A clipped raw suffix is marked
+// even when masking shrinks the retained text below the ordinary input limit.
+func truncateCaptured(text string, clipped bool) string {
+	if len(text) <= InputBytes && !clipped {
+		return text
+	}
+	end := min(len(text), InputBytes-len(truncatedMarker))
+	for end > 0 && end < len(text) && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + truncatedMarker
 }
 func (f *Forwarder) drop(q *Queued, reason string) {
 	var c *Loss

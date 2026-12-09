@@ -14,6 +14,12 @@ import (
 	"time"
 )
 
+// The registry enforces MaxSecretBytes for every stored spelling. Percent
+// escapes can triple its wire length, so this context covers a secret that
+// starts before InputBytes, including an escaped spelling at that boundary.
+const MaxSecretBytes = 16 << 10
+const CaptureBytes = InputBytes + 3*MaxSecretBytes
+
 // ProcessConfig is immutable and scoped to one foreground invocation.
 type ProcessConfig struct{ HelperConfig }
 
@@ -189,13 +195,27 @@ func (p *ProcessProducer) Stats() ForwardStats {
 	return p.f.Stats()
 }
 
-// Capture preserves one complete logical message, including its ordinary text.
+// Capture queues a logical message with bounded secret context. The worker
+// screens that prefix before applying the marked output limit.
 func (p *ProcessProducer) Capture(component, agent, start, text string) {
 	if p == nil {
 		return
 	}
-	p.enqueue(len(text), func() processInput {
-		return processInput{in: Input{Component: component, Agent: agent, Start: start, Message: strings.Clone(text), Final: true}}
+	size := min(len(text), CaptureBytes)
+	p.enqueue(size, func() processInput {
+		return processInput{in: Input{Component: component, Agent: agent, Start: start, Message: strings.Clone(text[:size]), Final: true, clipped: size < len(text)}}
+	})
+}
+
+// CaptureLog copies only bounded formatted bytes. Masking and final truncation
+// happen in the worker, after the raw queue has charged the copied byte length.
+func (p *ProcessProducer) CaptureLog(component, stream string, data []byte) {
+	if p == nil {
+		return
+	}
+	size := min(len(data), CaptureBytes)
+	p.enqueue(size, func() processInput {
+		return processInput{in: Input{Component: component, Stream: stream, Message: string(data[:size]), Final: true, clipped: size < len(data)}}
 	})
 }
 
@@ -306,6 +326,11 @@ func (p *ProcessProducer) consume(ctx context.Context, item processInput) {
 		}
 		in.CapturedNS = item.in.CapturedNS
 		if !in.Continuous {
+			in.truncate = true
+			if len(in.Message) > CaptureBytes {
+				in.Message = in.Message[:CaptureBytes]
+				in.clipped = true
+			}
 			p.f.Capture(in)
 			continue
 		}

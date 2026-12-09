@@ -2915,22 +2915,38 @@ The server command race suite verifies that the corrected attachment builds and 
 The second review on 2026-12-09 found that structured attributes bypassed the raw queue's byte charge.
 The queued record retained every original attribute despite a fixed reservation.
 Warnings with distinct one-mebibyte string attributes retained about 32 million bytes against the eight-mebibyte budget.
-What must hold: retained structured strings count toward the raw queue budget without formatting values on the caller.
-The fix copies and caps each retained string with a truncation marker.
-It charges string values, attribute keys, group names, messages, and attribute storage recursively.
-It also charges the attributes inherited through the handler.
-The queued callback retains only the bounded debug decorations.
-It does not retain the normal handler's original attributes.
-Opaque values keep deferred formatting with a fixed reservation per value.
-The worker caps its formatted output at the per-input budget.
-An oversized record counts as input loss.
-`TestServerDebugStalledCollectorBoundsAttributeMemory` fails without bounded string copies and byte charges.
-Its cases cover direct attributes, handler attributes, nested groups, multiple strings, and substrings of larger allocations.
-`TestServerDebugWorkerBoundsFormattedAttributes` fails when oversized formatted output is discarded instead of truncated.
-`TestServerDebugAttributesDoNotFormatOnCaller` protects deferred formatting and the loss count for oversized opaque reservations.
-`TestServerDebugTruncationPreservesUnicode` protects character boundaries at the truncation point.
-`TestServerDebugSnapshotsAttrsBeforeNormalHandlerConsumesThem` protects the debug snapshot before the normal handler takes ownership of the attribute slice.
-Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`; `src/server/cmd/lgtm-server/debug_shipping.go`; `src/server/cmd/lgtm-server/debug_shipping_test.go`.
+The first correction copied and capped strings while leaving opaque values deferred.
+The third review on 2026-12-09 found that the fixed opaque reservation still retained unbounded objects.
+The review also found that truncation destroyed secret matches at the output boundary.
+The recursive attribute accounting added a separate unbounded walk through nested groups.
+What must hold: the raw queue retains only formatted bytes charged by their length.
+Secret masking must precede the final output truncation.
+The 2026-12-09 decision replaces deferred server record copies with caller-side JavaScript Object Notation (JSON) formatting through the standard structured logger.
+The capture writer copies at most 311,296 bytes from each formatted record.
+That cap includes the 262,144-byte output limit and 49,152 bytes of secret context.
+The screening registry enforces a 16,384-byte limit on each stored secret spelling.
+Percent encoding can triple that spelling's length.
+The worker screens the full captured prefix before truncating the masked text with a marker.
+Agent reports use the same order.
+Continuous writers retain their existing screening across chunk boundaries.
+The queue never retains the record, its opaque objects, or its handler.
+The attribute accounting, recursive copies, and opaque reservations are removed.
+Handler attributes are preformatted by the standard structured logger before the normal handler receives their slice.
+The behavior is the same in all deployment modes.
+`TestServerDebugStalledCollectorBoundsAttributeMemory` failed before the fix for opaque record and handler attributes.
+Its other cases continue to cover strings, nested groups, multiple strings, and substrings of larger allocations.
+`TestServerDebugMasksBeforeTruncation` failed before the fix by observing a secret prefix at the collector.
+It covers messages, record attributes, handler attributes, attribute keys, and group names.
+`TestServerDebugDeepGroupsUseSlogFormatting` failed before the fix because the deep record remained deferred after the caller returned.
+It compares the caller's formatting with the standard logger's traversal of the same groups.
+`TestServerDebugAttributesFormatOnceOnCaller` replaces the earlier requirement to defer opaque formatting.
+`TestServerDebugWorkerBoundsFormattedAttributes` continues to protect bounded output for strings, maps, errors, and structured values.
+`TestCapturedTruncationPreservesUnicode` protects character boundaries at the output cutoff.
+`TestProcessMasksBeforeTruncatingCapturedOutput` covers reports, deferred reports, formatted logs, and continuous writers.
+It includes an escaped secret at the registry's maximum accepted length.
+`TestProcessLargeRegistryDoesNotDelayCaller` also checks admission of formatted logs with 2,000 registered secrets.
+`TestServerDebugSnapshotsAttrsBeforeNormalHandlerConsumesThem` continues to protect the attribute snapshot.
+Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`; `src/server/cmd/lgtm-server/debug_shipping.go`; `src/server/cmd/lgtm-server/debug_shipping_test.go`; `src/debuglog/process.go`; `src/debuglog/forwarder.go`; `src/debuglog/process_test.go`.
 It does not block the move.
 
 ## 2146. Four server integration tests cannot create their fixture projects
