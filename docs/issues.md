@@ -1965,6 +1965,38 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
+## 2126. The gate `review_closed` passes a sprint that never had a product review
+
+Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether a product review is required.
+The gate `review_closed` is refused only when a task is in review, a stuck statement waits, or the sprint's product review is neither clean nor accepted.
+The fact `ProductReviewOpen` is false for a sprint that has no product review series at all.
+A lead that never opens a product review therefore moves the sprint from 6 Review to 7 Hand over.
+What must hold: a sprint that delivers statements a person using the product can see has a product review that is clean or accepted before it leaves 6 Review.
+Where: the `Facts` type and the `GateReviewClosed` case of `Evaluate` in `src/server/internal/workflow/gates.go`, and `sprintFacts` in `src/server/internal/board/sprints.go`.
+The research note `docs/research/2026-12-08-100x-verification-lessons.md` gives the context.
+It does not block the move.
+
+## 2127. A task of kind "other" skips review and tests, and a tests task skips the test run
+
+Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether kind "other" may skip review.
+`goesToReview` sends only build and tests tasks to review, and `kindsOf` lets a builder, a test writer and a reviewer take a task of kind "other".
+Work that a lead files as kind "other" is therefore never reviewed and never needs a passing test run.
+The test-run check of a finish applies only to build tasks, so a tests task finishes without a run that shows its tests fail on their assertion.
+The build loop design requires that each new test fails on its assertion before any code exists.
+What must hold: every task that changes product code goes to review, and a tests task finishes only with a server run in which its new tests fail on their assertions.
+Where: `goesToReview` in `src/server/internal/board/reviews.go`; `kindsOf` and the run check in `FinishTask` in `src/server/internal/board/tasks.go`.
+It does not block the move.
+
+## 2128. The test gate of a build task accepts any passing run of its tree
+
+Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether the gate should name the suites.
+`passingTaskRun` looks for a passed run whose tree matches the task's tree.
+The query does not compare the run's scope or its suites.
+An agent that asks for a run of one chosen suite, or of the changed scope only, satisfies the gate with that run.
+Issue 1173 ties the finish to the tested head, and this issue is about what the run on that head covered.
+What must hold: the run that satisfies the gate covers the suites that the approved test definition marks as required for a build task.
+Where: `passingTaskRun` in `src/server/internal/board/tasks.go`, and the request checks in `src/server/internal/testruns/runs.go`.
+
 ## 2105. The Linux client does not install pasta for a private network
 
 Found on 2026-12-08 in the clean Debian 12 check of issue 2100. State: fixed on 2026-12-08.
@@ -2317,6 +2349,133 @@ The collector prints the complete command that provisions the laptop credential 
 The tooling applies to the current development desktop in every deployment mode.
 It does not start or instrument the server, client, or native services.
 Where: `src/desktop/debug-shipping.mjs`, `src/frontend/src/debug-shipping.ts`, `src/debuglog/`, and `src/contracts/proto/lgtm/debug/v1/`.
+
+## 2120. Terminal sign-in truncates Claude Code tokens and exposes continuation rows
+
+Found on 2026-12-08 while retrying an agent with a stored Studio sign-in. State: fixed on 2026-12-08 on branch `wt/fix-claude-token`.
+The original scanner stored 77 bytes from a 109-byte token.
+Its replacement still exposed continuation repaints without the token prefix.
+The review reproduced a 33-byte disclosure from a synthetic 78-byte token.
+Removing terminal commands also concatenated overwritten text and the adjacent `Copied` label.
+An interrupted display could become a stored partial token without the completion message.
+The server retained output from ended attempts for replay.
+What must hold: only an intact credential on the rendered screen can be stored after the completion message.
+Every credential cell must remain masked through redraws and split reads.
+Ended attempts must replay no output.
+The second review found incorrect right-margin cursor edits in the original terminal screen.
+It also found that spinner snapshots exhausted the output allowance before the authorization prompt.
+Unsupported output disabled capture without ending the attempt.
+The correction uses the maintained `charm.land/cvt` terminal emulator, pinned at version 1.0.0.
+The suggested predecessor, `github.com/charmbracelet/x/vt`, is deprecated in favor of that module.
+The emulator owns cursor addressing, tab stops, delayed wrapping, erasure, and scrolling.
+The adapter retains persistent credential-cell masks and records observed automatic wraps.
+Its supported subset excludes width-changing glyphs and controls whose cell provenance is not supported.
+The third review found that erasure and saved cursor positions during a pending wrap could still store a different token from the website's display.
+On 2026-12-08, the capture was changed to refuse every control or escape sequence during a pending wrap, except for a carriage return or a line feed.
+The rule applies to every screen row, including each credential continuation row.
+Printing another character continues the automatic wrap normally.
+It joins only soft-wrapped rows.
+It requires the versioned token prefix, between 78 and 4,096 token characters, and the completion message after the credential.
+It refuses ambiguous credentials, unsupported screen operations, interrupted displays, and resizing after a credential appears.
+The credential display is withheld until its rendered layout proves complete.
+Cells repainted after the credential prefix stay private, except for the verified completion message.
+Only changed masked rows reach the website.
+Each mask preserves its cell width so a partial prefix cannot overwrite another prompt row.
+Spinner redraws therefore leave room for the authorization address and the code prompt.
+A refused capture ends the guarded program immediately.
+The website receives a clear message directing the owner to Paste a setup token.
+A refused resize also wakes an attempt that is waiting for terminal output.
+Later output is suppressed so credential copies at new positions cannot escape.
+Visible hyperlink metadata is screened separately.
+The emulator and its added dependency versions are credited in `NOTICE` and `third_party/cvt/README.md`.
+Their licence texts are retained under `third_party/cvt/`.
+The unchanged upstream version 1.0.0 attribution is retained in `third_party/cvt/NOTICE` and the repository's `NOTICE`.
+No implementation source was copied into the repository.
+`TestReviewPartialRedraw` and `TestReviewSplitPartialRedraw` fail without the screen correction.
+`TestReviewOverwrittenTokenAndCopiedLabel` covers both concatenation errors.
+`TestReviewInterruptedPlainDisplay` covers the interrupted credential.
+`TestSecondReviewRightMarginStoresWrongToken` fails without refusal of backspace and cursor-left operations during a pending wrap.
+`TestThirdReviewMarginMatchesWebsite` fails without refusal of both erase-to-end-of-line and cursor save and restore during a pending wrap.
+`TestClaudeScreenPendingWrapRefusesControls` covers every control byte and the admitted escape sequences at widths of 10, 80, and 500 columns.
+It checks immediate refusal on public rows, credential rows, and credential continuation rows, including split reads.
+`TestClaudeScreenPendingWrapAllowsTextAndLineBreaks` preserves printing, carriage returns, line feeds, and controls after a pending wrap is cleared.
+`TestClaudeSignInAddressFromTerminalCapture` preserves the recorded Claude Code authorization screen and its extended hyperlink.
+`TestSecondReviewSnapshotsPreservePrompt` fails without the bounded row relay.
+`TestSecondReviewUnsupportedOutputStops` fails without immediate refusal and the specific fallback message.
+The guard-backed refusal checks also cover short tokens, unknown token versions, and ambiguous displays.
+`TestClaudeScreenEmulatorWrapProvenance` covers bottom-of-screen scrolling, tab stops, and saved cursor positions.
+`TestClaudeScreenRefusalNotification` covers split glyphs, malformed controls, bounds, interrupted controls, and quiet resizing.
+`TestClaudeScreenResizeClearsTheWebsite` checks that a resized display drops old prompt rows.
+`TestClaudeScreenMasksPreserveColumns` checks that a short-prefix mask cannot wrap into the next row.
+`TestClaudeTokenScannerWrappedTerminalOutput` covers automatic wrapping and split controls.
+The earlier wrapping fixtures erased rows instead of wrapping them.
+The corrected fixtures use actual automatic wraps.
+The guard-backed `TestTerminalSignInStoresTheMaskedToken` checks complete storage and masked relay.
+The server purges cached bytes when an attempt ends and drops late output.
+`TestReviewEndedAttemptReplay` and `TestReviewServerEndedAttemptReplay` cover cache and website replay.
+The server creates an empty output cache at startup.
+A one-time migration removes earlier Claude terminal attempts so queued reports cannot restore their output.
+`TestLegacyClaudeTerminalCleanup` covers the upgrade and preserves other harness attempts.
+The migration has the existing five-minute startup deadline.
+The coordinator must rebuild and restart both the client and the server.
+The owner must sign in again because the incomplete stored token cannot be repaired.
+No running stack was changed during this correction.
+Copies in browsers, logs, backups, or conversations outside the server cache were not inspected or removed.
+Where: `src/client/internal/runner/signin_screen.go`; `src/client/internal/runner/signin_terminal.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0005_claude_terminal_cleanup.sql`.
+It does not block the move.
+
+## 2121. Two client tool-contract tests fail before the Claude token correction
+
+Found on 2026-12-08 during the client race suite for issue 2120. State: open.
+`TestBoardToolResults` expects a task result without the newer model-classification fields.
+The encoded result includes those fields at their default values.
+`TestRepositoryToolSchemas` counts eight arguments for `start_project`, while its link request has ten fields.
+The new request fields are `work_area` and `user_model_grant_id`.
+Both failures also reproduce with the original sign-in files from commit `b5b54b5d`, applied through a temporary Go overlay.
+What must hold: the client tool schemas, encoded results, and tests agree with the current link contract.
+The next check must establish whether each new request field belongs in the agent's schema or is owned by the engine.
+The bounded correction for issue 2120 leaves these tests and tool schemas unchanged.
+Where: `TestBoardToolResults` in `src/client/internal/runner/tools_board_test.go`; `TestRepositoryToolSchemas` in `src/client/internal/runner/tools_repository_test.go`; `src/client/internal/runner/tools.go`; `src/contracts/proto/lgtm/link/v1/tools.proto`.
+
+## 2124. The repository instructions approval reads like an edit awaiting review
+
+Found on 2026-12-08 during the owner's first-run review. State: open.
+The approval request felt like an edit waiting for review.
+The owner decided on 2026-12-08 that the repository agent introduces the file in the conversation after import.
+What must hold: the agent says that the file exists and summarises what it says.
+It asks the owner to let agents use it, with "Approve", "Refuse" and "Open file".
+The required change connects this conversation to the existing exact-text approval request.
+The bell and Needs attention remain the fallback, labelled "Let agents use this repository's instructions file?".
+Opening the file does not approve it.
+An agent starts without the unapproved instructions.
+An import without a signed-in harness gets the conversation when the repository agent starts later.
+The approval requirement and the need to approve changed text remain unchanged.
+No new implementation test was run for this documentation change.
+The required browser checks must fail without the conversation, the fallback wording and a shared decision across both surfaces.
+They must cover opening without approval, refusal, changed text and an agent that starts after import.
+Where: [the guided onboarding design](specs/2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08); rules 34a to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
+It does not block the move.
+
+## 2125. The repository instructions selection differs by harness
+
+Found on 2026-12-08 while recording the owner's decisions. State: open.
+Rule 30 of the guardrail design selected `CLAUDE.md` first for Claude Code and `AGENTS.md` first for Codex.
+The owner decided on 2026-12-08 that one repository file applies equally to every harness.
+What must hold: Studio selects `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
+Every harness receives the same selected text after the existing one-level `@` import replacement and exact-text approval.
+The required change replaces the per-harness file choice with this shared selection.
+The approval gate and the import restriction to regular files inside the working folder remain unchanged.
+No new implementation test was run for this documentation change.
+The required client checks must fail if harnesses select different files when both files exist.
+They must also cover the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
+The owner added on 2026-12-08 that the repository agent recommends one real file.
+With only `CLAUDE.md`, it recommends renaming it to `AGENTS.md` and linking `CLAUDE.md` to it.
+With two different files, it shows the difference and recommends merging them into `AGENTS.md`.
+It changes files only after the owner agrees, through the repository's normal route to its base branch.
+Studio follows a `CLAUDE.md` link only when it resolves to a regular file inside the working folder.
+The checks must also cover a linked `CLAUDE.md`, a link that leaves the working folder, and a checkout without symbolic links.
+Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
+It does not block the move.
 
 ## Waits for the owner
 
