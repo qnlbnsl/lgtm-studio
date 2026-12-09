@@ -67,6 +67,58 @@ The terminal says whether the window signed in.
 An edit of the website reloads the window by itself.
 An edit of `main.mjs` takes a restart of the app.
 
+## Debug log shipping
+
+This is temporary development tooling.
+An ordinary `npm start` ships nothing, including when debug environment variables are present.
+The native window title displays `Debug off` or the destination and connection state throughout the launch.
+The server, client, agents, and native services display `Not attached` in this stage.
+
+Start a collector from the repository root on the receiving computer:
+
+```sh
+go run ./src/debuglog/cmd/lgtm-log-collector --listen <private-interface>:<port> --dir <private-log-directory>
+```
+
+Choose a literal private interface that the laptop can reach.
+Restrict the computer's firewall to the intended laptop.
+The directory must be new or private to its owner.
+The collector provisions a private certificate and credential in a sibling directory ending in `-credentials`.
+Keep that directory to preserve the pin across collector restarts.
+The collector prints one complete command to paste into a shell in `src/desktop` on the Mac.
+Paste the whole command, including its credential input block.
+The launcher writes that input into a private temporary file.
+The credential never becomes a process argument.
+The file is removed when the app exits.
+
+The debug launcher needs a full repository checkout and Go in addition to the ordinary desktop prerequisites.
+The temporary helper supports Linux and macOS.
+It builds the temporary helper before launching the existing development app.
+The printed command uses `npm run start-debug -- --debug=<host>:<port>` with the certificate pin and credential provisioning included.
+A developer who already has a private credential file can instead run:
+
+```sh
+npm run start-debug -- --debug=<host>:<port> --debug-pin=sha256/<certificate-fingerprint> --debug-credential-file=<private-credential-file>
+```
+
+The website address, its certificate setting, and the password-file sign-in keep their existing behavior.
+The password file must also be private to its owner for debug screening.
+Quit and relaunch to change the debug destination or turn shipping off.
+No website setting enables shipping.
+The title shows buffered bytes and cumulative losses when the collector is unavailable.
+The bounded queue is held only in memory.
+Shipping adds at most two seconds to a graceful quit.
+
+The collector writes redacted normal output into `development/<session>/desktop.jsonl` and `renderer.jsonl` below its output directory.
+Rotated files retain the record identifiers.
+Reconstruct complete messages by process, message identifier, and contiguous fragment indices.
+A missing fragment means the message is incomplete.
+Collector access permits append only.
+Read the files through the receiving computer's ordinary filesystem access.
+
+Delete `debug-shipping.mjs`, the website's `debug-shipping.ts`, their installation calls, and the `start-debug` script to remove desktop shipping.
+The independent helper, collector, tests, and contract live under `src/debuglog/` and `src/contracts/proto/lgtm/debug/v1/`.
+
 ## What comes later
 
 - The app starts the server and the client of the Personal path itself.

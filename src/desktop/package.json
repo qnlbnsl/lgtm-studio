@@ -7,7 +7,10 @@
   "type": "module",
   "main": "main.mjs",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "start-debug": "node ../debuglog/launch.mjs",
+    "check": "node --check main.mjs",
+    "check-debug": "node --check debug-shipping.mjs && node --test ../debuglog/*.test.mjs"
   },
   "devDependencies": {
     "electron": "45.4.1"

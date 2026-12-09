@@ -14,6 +14,7 @@
 //                               "sha256/<base64>"; the window trusts that certificate only
 //   LGTM_DESKTOP_PASSWORD_FILE  a file that holds the server's password
 import { app, BrowserWindow, session, shell } from 'electron';
+import { installDebugShipping } from './debug-shipping.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,7 @@ function readSettings() {
 }
 
 const settings = readSettings();
+installDebugShipping({ app, BrowserWindow, session, settings });
 const origin = settings.url.origin;
 
 /** True for an address of the website itself. */

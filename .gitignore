@@ -35,3 +35,6 @@ docs/sessions/
 
 # Local selection of agent plugins.
 .skillpack.json
+
+# Temporary desktop debug helper builds.
+src/desktop/.debug-bin/
