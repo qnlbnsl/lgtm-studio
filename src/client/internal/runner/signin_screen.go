@@ -341,9 +341,37 @@ func (s *claudeTokenScanner) writeTerminal(b []byte) {
 func (s *claudeTokenScanner) consume(b []byte) int {
 	// Terminals disagree on controls issued during delayed wrap. Refuse the
 	// whole class before parsing even a split escape, on every screen row.
+	// Color changes and operating system commands (hyperlinks, queries) move no
+	// cursor and keep delayed wrap in every terminal, so they stay allowed; a
+	// colored token can end in the last column at some window widths.
 	if s.pendingWrap && b[0] != '\r' && b[0] != '\n' && (b[0] < 32 || b[0] == 127) {
-		s.refuse()
-		return 1
+		if b[0] == 0x1b {
+			if len(b) < 2 {
+				return 0
+			}
+			if b[1] == '[' {
+				final := -1
+				for i := 2; i < len(b); i++ {
+					if b[i] >= 0x40 && b[i] <= 0x7e {
+						final = i
+						break
+					}
+				}
+				if final < 0 {
+					return 0
+				}
+				if b[final] != 'm' {
+					s.refuse()
+					return final + 1
+				}
+			} else if b[1] != ']' {
+				s.refuse()
+				return 2
+			}
+		} else {
+			s.refuse()
+			return 1
+		}
 	}
 	if b[0] == 0x1b {
 		if len(b) < 2 {

@@ -34,10 +34,8 @@ func TestClaudeScreenPendingWrapRefusesControls(t *testing.T) {
 		"save": "\x1b7", "restore": "\x1b8", "cursor": "\x1b[D",
 		"erase line": "\x1b[K", "erase screen": "\x1b[2J",
 		"save position": "\x1b[s", "restore position": "\x1b[u", "margins": "\x1b[r",
-		"rendition": "\x1b[0m", "mode": "\x1b[?25h",
+		"mode":         "\x1b[?25h",
 		"device query": "\x1b[c", "version query": "\x1b[>0q", "keyboard query": "\x1b[?u",
-		"color query": "\x1b]11;?\a", "capability query": "\x1b]7501;?\a",
-		"hyperlink": "\x1b]8;;\a",
 	}
 	for b := byte(0); b < 32; b++ {
 		if b != '\r' && b != '\n' {
@@ -66,8 +64,20 @@ func TestClaudeScreenPendingWrapRefusesControls(t *testing.T) {
 						if split {
 							first, rest = control[:1], control[1:]
 						}
-						// Refuse on the first byte, even if the escape is incomplete.
+						// A lone escape byte waits, because a color change may follow; the
+						// control refuses as soon as its final byte arrives.
 						out, token := scanner.push([]byte(first), false)
+						if first == "\x1b" {
+							if len(out) != 0 || token != "" {
+								t.Fatal("a pending escape published output or a credential")
+							}
+							next := rest
+							if next == "" {
+								next = "X" // a bare escape refuses with the byte after it
+							}
+							out, token = scanner.push([]byte(next), false)
+							rest = ""
+						}
 						select {
 						case <-scanner.failure():
 						default:
@@ -124,4 +134,29 @@ func TestClaudeScreenPendingWrapAllowsTextAndLineBreaks(t *testing.T) {
 			t.Fatal("merely reaching the last column refused capture")
 		}
 	})
+}
+
+// A colored token whose last character lands in the last column is ordinary
+// Claude Code output at some window widths. Color changes and hyperlink ends
+// move no cursor in any terminal, so they must not refuse the sign-in.
+func TestClaudeScreenPendingWrapAllowsColorAndHyperlinkEnds(t *testing.T) {
+	pad := strings.Repeat(" ", 80-len(signInScriptToken))
+	for name, end := range map[string]string{
+		"color reset":    "\x1b[39m",
+		"full reset":     "\x1b[0m",
+		"hyperlink end":  "\x1b]8;;\a",
+		"color then end": "\x1b[0m\x1b]8;;\a",
+	} {
+		t.Run(name, func(t *testing.T) {
+			wire := pad + "\x1b[32m" + signInScriptToken + end + "\r\nStore this token securely."
+			store, reports, outcome := secondReviewConversation(t, wire)
+			_, puts, _ := store.state()
+			if outcome != linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN || len(puts) != 1 || puts[0].GetClaudeToken() != signInScriptToken {
+				t.Fatalf("a colored token ending at the margin was not stored: outcome %v, puts %d", outcome, len(puts))
+			}
+			if strings.Contains(reports.text(t), signInScriptToken[40:]) {
+				t.Fatal("credential cells reached the website")
+			}
+		})
+	}
 }
