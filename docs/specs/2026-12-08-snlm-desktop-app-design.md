@@ -20,7 +20,19 @@ The existing development app in `src/desktop/` is its starting point.
 The owner decided on 2026-12-08 that debug mode ships diagnostics from every component that emits logs to a configured address and port.
 A small collector on the build server receives the records and writes files that a coordinator can read.
 Shipping starts off.
-The person using the app must turn it on.
+The person using the app turns it on for one launch through a command-line flag.
+
+The owner decided on 2026-12-08, in the second round, that debug mode is a per-launch command-line flag.
+The flag supplies the collector address and port.
+An ordinary launch ships nothing.
+There is no remembered consent or in-app switch.
+The app displays the flag's state throughout that launch.
+
+The owner decided on 2026-12-08, in the second round, to ship each component's normal log output in full.
+Secret redaction remains in place through the existing secret matchers.
+Unknown messages retain their diagnostic text.
+The development shipping code is temporary.
+Each side keeps it in an isolated module that can be removed easily.
 
 The choices below are design recommendations dated 2026-12-08.
 They are separate from the owner's recorded decisions.
@@ -60,6 +72,7 @@ The local-secret lifecycle below is proposed work.
 Bundle native PostgreSQL and OpenBao executables with the Electron app.
 Keep OpenBao's encrypted storage in its own database in the bundled PostgreSQL cluster.
 Run each service as an unprivileged child of the app's supervisor.
+The native services use the persistent guardians defined under crash recovery.
 The installed product needs neither Docker nor a separately installed Node runtime.
 
 | Approach | Benefit | Cost | Recommendation |
@@ -85,7 +98,7 @@ Those are starting compatibility targets rather than a promise to ship outdated 
 
 | Process or resource | Responsibility | Starts after |
 |---|---|---|
-| The Electron main process. | It owns the window, consent, system credential access, and the supervisor lifecycle. | The single-instance lock. |
+| The Electron main process. | It owns the window, launch flags, system credential access, and the supervisor lifecycle. | The single-instance lock. |
 | A small Go desktop supervisor. | It owns child processes, readiness, private control pipes, and shutdown. | The main process unlocks the installation. |
 | PostgreSQL. | It stores the application database and the separate vault database. | The supervisor validates the data folder. |
 | OpenBao. | It provides the signing key and named secrets. | PostgreSQL answers an authenticated query. |
@@ -93,7 +106,7 @@ Those are starting compatibility targets rather than a promise to ship outdated 
 | The Go client. | It enrolls the local machine and runs its agents. | The server reports readiness. |
 | Harness adapters, guards, and keepers. | They run the existing agent lifecycle. | The client has usable harnesses and sign-ins. |
 | The packaged design editor and its tools. | They preserve the Design screen without an external editor service. | Their dependencies have been verified. |
-| The Go debug forwarder. | It sanitizes and ships diagnostics while consent is active. | The person enables debug mode. |
+| The Go debug forwarder. | It redacts and ships normal log output for the current debug launch. | The main process validates the launch flag. |
 
 The server must gain a static-asset handler for the built website.
 Requests for contract services keep their existing routing and origin checks.
@@ -101,8 +114,22 @@ The static handler must not turn an unknown service request into a Hypertext Mar
 
 The Compose stack also includes OpenPencil and its tool adapter [11], [20].
 Package its existing static build, runtime dependencies, and a pinned native Bun executable.
-Serve the editor assets from a separate loopback origin owned by the supervisor.
-Run the existing tool adapter on a separate loopback listener.
+The existing deployment entry point fixes a port and starts a system Caddy executable with a deployment-specific configuration [37].
+It is not the native desktop entry point.
+Add a separate `src/desktop/editor-native.mjs` entry point during stage 3.
+Reuse the adapter's request handler and verified tool definitions without importing the deployment entry point's startup code.
+The supervisor supplies an explicit literal loopback hostname and a dynamically allocated adapter port.
+The entry point rejects a non-loopback hostname.
+It reports its bound port and readiness through the private control pipe.
+An occupied candidate port triggers bounded reallocation before the origin is published.
+It never falls back to a wildcard bind or a fixed deployment port.
+
+Serve the packaged editor assets through a separate loopback static listener in the Go supervisor.
+Resolve its asset root from the signed bundle rather than the working directory.
+The static listener serves only verified editor assets with their required content types and security headers.
+It rejects path traversal and directory listings.
+It has no dependency on Caddy or a system configuration file.
+The server's guarded display gateway uses the two reported origins for assets and tool calls.
 Preserve the server's guarded document-save and display boundaries.
 The release must verify the native dependencies on Apple silicon.
 An editor failure should disable Design with a recovery message while other screens remain usable.
@@ -333,12 +360,42 @@ Show its fixed failure reason and a Retry action.
 Reset the failure count after ten healthy minutes.
 Migration failures, identity mismatches, and corrupted state require repair rather than a restart loop.
 
-The supervisor checks process ownership using a launch nonce, executable identity, and a live control handshake.
+The supervisor checks Studio-controlled processes using a launch nonce, executable identity, and a live control handshake.
 A reused process identifier is insufficient evidence of ownership.
 On a main-process crash, the supervisor's parent pipe closes.
 It then performs the same bounded shutdown as Quit.
-If the supervisor itself crashes, the next launch checks the ownership records before adopting or stopping surviving children.
-An uncertain owner blocks a second stack.
+Native PostgreSQL and OpenBao do not implement that handshake.
+Stage 3 therefore adds a persistent Go service guardian for each native service.
+The guardian is a mode of the bundled supervisor executable.
+It remains alive when the supervising process dies.
+
+Each guardian holds an exclusive service lock for its child's entire lifetime.
+It owns the child's standard streams and retains its parent-child relationship.
+Before starting the child, it durably records the installation identifier, generation nonce, executable digest, and canonical data or configuration path.
+It then records the child's operating-system process identifier and start time.
+The guardian exposes an owner-only local control socket with a random control credential in an owner-only runtime file.
+Its challenge-response handshake proves possession of that credential and binds the reply to the installation and generation.
+The native child receives no invented control protocol.
+
+After supervisor death, a replacement first takes the installation lock.
+It authenticates each surviving guardian and checks the recorded executable identity and operating-system process start time.
+It can then adopt the guardian or request a clean service stop.
+The guardian allows thirty seconds for authenticated reattachment after losing its supervisor pipe.
+Without reattachment, it stops and reaps its native child before releasing the service lock.
+Recovery waits for that bounded shutdown instead of starting another service beside it.
+
+For PostgreSQL, the guardian cross-checks the canonical cluster directory and `postmaster.pid` against the child's process identity.
+It uses the bundled `pg_ctl` with that data directory for status and a fast, thirty-second clean stop [38].
+For OpenBao, the guardian verifies its directly owned child against the recorded executable and unique configuration path.
+It sends the normal termination signal to that child and waits up to fifteen seconds for exit.
+Only a still-verified child may receive a forced stop after the budget expires.
+The vault's runtime seal file stays present until that child exits.
+Neither a health response nor a reused port proves ownership.
+
+An uncertain owner blocks a second stack with a named repair state after a ninety-second recovery budget.
+It does not leave startup waiting indefinitely.
+The recovery screen identifies the service whose identity could not be proved.
+Never remove a live guardian's lock or signal an unrelated process to escape that state.
 
 Closing the last macOS window keeps the app and work running.
 Quit names the number of active agents and offers Cancel or Stop and quit.
@@ -425,8 +482,9 @@ An unsupported local attachment falls back to the website's existing relay with 
 MNLM retains the relay when the harness runs on another machine.
 Issue 2120's capture change must be reconciled with this shared code before local attachment is added.
 The local presentation does not create a new credential-storage policy.
-No sign-in keystrokes, terminal text, authorization links, or captured tokens enter debug shipping.
-Only attempt lifecycle and fixed outcome codes enter diagnostics.
+Sign-in keystrokes are not an additional log source.
+Sign-in output that already enters normal logs follows the same full-output policy as other components.
+The existing token scanner and registered-secret matchers mask captured credentials before that output enters shipping queues.
 
 ## Debug shipping works before packaged SNLM
 
@@ -440,50 +498,87 @@ This design creates none of those implementation files yet.
 The forwarder is a local helper launched by Electron.
 It receives diagnostics over private pipes or authenticated local sockets.
 It is the only process that needs collector authentication material.
-It sends all components' records to the one destination selected in the app.
+It sends all components' records to the one destination supplied for that launch.
 The collector has no dependency on the Studio server, PostgreSQL, OpenBao, or machine enrollment.
 
-### One setting and visible consent
+### A launch flag enables shipping for that process lifetime
 
-Settings contains one Debug log shipping configuration.
-Its fields are `enabled`, `address`, `port`, `collector_certificate_pin`, and a reference to the collector credential.
-The credential value lives in protected storage.
-The address and port are the destination chosen by the person.
-There is no hard-coded build-server address.
+Accept `--debug=<collector-host>:<collector-port>` at the desktop command line.
+The placeholder names in this syntax are not a deployment address.
+Support bracketed Internet Protocol version 6 literals when parsing the destination.
+A proposed `npm run start-debug -- --debug=<collector-host>:<collector-port>` script passes the same flag to Electron.
+A bare `--debug` is valid only when that invocation also supplies explicit destination arguments.
+Reject duplicate flags, an empty host, an invalid port, and destination strings containing credentials, paths, or queries.
+Resolve the host and apply the destination policy before opening any collector connection.
+Run destination resolution and helper setup asynchronously so the product window does not wait for them.
+Validate the certificate pin and credential reference before starting the forwarder.
+An invalid configuration leaves the product usable with Debug unavailable and a named error.
+It opens no collector connection.
 
-Debug shipping starts disabled on every new install.
-Enabling it shows the destination, the categories sent, and the retention limits.
-The person must explicitly start the debug session.
-Environment variables may prefill a development destination.
-They must not bypass that consent step.
-Remember the destination across launches.
-Require renewed consent after a full app restart.
+An invocation without the flag does not start a forwarder or install output capture hooks.
+It performs no collector name resolution or network request.
+Neither an environment variable nor a stored destination enables shipping.
+Provision the collector credential in an owner-only local file for development.
+Pass its reference and the collector certificate pin through launch arguments or development environment variables.
+Never put the credential value in a command argument.
+These supporting values do nothing without the debug flag.
+Protected-storage provisioning can follow with packaged SNLM.
 
-While active, the app shows a persistent Debug shipping indicator.
-It distinguishes Connected, Reconnecting, and Dropping records.
-It shows buffered bytes and the dropped-record count.
-Stop shipping is always available from the indicator.
-Stopping closes the uplink, deletes pending records, and revokes the local debug generation.
-Already received collector files follow their stated retention policy.
-Changing destination requires another explicit Start action.
+The debug flag is the complete activation action for that launch.
+There is no Settings entry, remembered enablement, Start action, or Stop switch.
+Changing the destination or disabling shipping requires quitting and relaunching with different arguments.
+A second invocation must not alter the running instance's debug state.
+The existing instance reports that a relaunch is required.
 
-The main process creates one random debug session identifier for each consent period.
+The window title or a persistent status strip always displays Debug off or Debug on with the destination.
+The active indicator distinguishes Connecting, Connected, Reconnecting, Dropping records, and Unavailable.
+It shows buffered bytes and cumulative dropped fragment and byte counts.
+An invalid flag displays Debug unavailable rather than Debug off.
+This display remains visible after page reload and renderer recovery.
+
+The main process creates one random debug session identifier for each debug launch.
 The session contains no user name, host name, repository name, or account identifier.
 Child restarts keep that session and receive a fresh process identifier.
-An app restart or a new consent period creates a new session.
+An app restart creates a new session.
 
 The app passes one immutable debug configuration and its generation to every Studio-owned child.
 The configuration includes the selected destination address and port, the debug session, and a local forwarding handle.
-Each process acknowledges activation or revocation over its control channel.
-The renderer receives the enabled flag, the session identifier, and a narrow diagnostic bridge.
-It receives the destination address and port as read-only display values.
-It receives no collector credential or general network bridge.
+Later process producers acknowledge their launch configuration over their control channels.
+On quit, the main process revokes the generation and rejects stale writes.
+The website receives only a display flag for the desktop launch.
+The main process supplies that value as a dedicated query parameter on the website's launch URL.
+That value cannot activate main-process capture or authorize a collector connection.
+The renderer receives no collector credential or general network bridge.
 
 Harnesses and agents are observed at Studio's capture boundary.
 Their adapter or keeper sends records on their behalf.
 They receive no collector credential or permission to reach local services.
 The client strips Studio debug variables from the untrusted agent environment.
 This preserves the existing sandbox network policy.
+
+### The temporary modules have explicit removal boundaries
+
+Keep Electron's flag parsing, output observation, helper lifecycle, and status display in `src/desktop/debug-shipping.mjs`.
+Keep the website's debug-only error hooks in `src/frontend/src/debug-shipping.ts`.
+Each entry point has one installation call that returns a disposer.
+The website installation call returns a no-op disposer when the desktop debug display flag is absent.
+The desktop installs its module before opening the first website page.
+The website installs its module before other application modules run.
+Keep the Go collector, forwarder, and debug-only tests under `src/debuglog/`.
+The debug contract stays in its own `debug/v1` namespace.
+
+The website module preserves complete error messages and stacks in console output.
+The Electron module observes that console output through the window's main-process console events [39].
+It also observes ordinary console messages without requiring catalogue identifiers.
+The website module does not open a collector connection or add a privileged preload bridge in stage 1.
+Native window status is sufficient for the stage 1 flag indicator.
+Later multi-process coverage can add narrowly typed diagnostic control messages.
+
+Removing the two modules, their installation calls, and the debug launch script restores the ordinary development app.
+Removing `src/debuglog/` and the debug contract then removes the shipping service.
+No product behavior may depend on a debug acknowledgement, collector availability, or the forwarder.
+Do not spread transport calls through screen components, authentication handlers, or domain logic.
+The existing secret matcher remains production code if it is moved into a reusable package.
 
 ### The records and transport are deliberately small
 
@@ -498,15 +593,19 @@ A newline frames each record within it.
 |---|---|
 | `schema_version` | It is 1 for the first format. |
 | `session_id` | It is a random 128-bit hexadecimal debug-session identifier. |
-| `process_instance` | It is a fresh random identifier for one process lifetime. |
+| `process_instance` | It is a fresh random 128-bit hexadecimal identifier for one process lifetime. |
 | `sequence` | It is a strictly increasing unsigned sequence within that process. |
 | `component` | It is an enumerated category such as desktop, renderer, server, client, adapter, agent, database, vault, editor, supervisor, or forwarder. |
 | `level` | It is trace, debug, info, warn, or error. |
 | `time` | It is the source's wall-clock time in Coordinated Universal Time. |
 | `elapsed_ms` | It is monotonic elapsed time in milliseconds since that process started. |
-| `event` | It is a fixed identifier from the diagnostic catalogue. |
-| `message` | It is a fixed catalogue sentence after screening. |
-| `attributes` | They are event-specific, typed, allowlisted scalar fields. |
+| `event` | It is an optional structured event identifier rather than an admission requirement. |
+| `message_id` | It is a random 128-bit hexadecimal identifier for one normal log message within a process. |
+| `fragment_index` | It is a zero-based contiguous index within that message. |
+| `final_fragment` | It marks the last fragment of that message. |
+| `message` | It contains the redacted normal output text for this fragment. |
+| `stream` | It distinguishes standard output, standard error, console output, and runtime errors. |
+| `attributes` | They contain redacted structured log fields when the normal logger provides them. |
 | `correlation` | It contains optional opaque attempt, run, or request identifiers. |
 | `build` | It identifies the release and component build revision. |
 
@@ -517,12 +616,28 @@ Timestamps use the Internet timestamp format defined by Request for Comments 333
 Order by process sequence when laptop and collector clocks disagree.
 Do not claim a total order across processes.
 Use the session and correlation fields to relate records.
-The forwarder stamps process identity for untrusted renderer submissions.
+The Electron module stamps renderer source identity before forwarding it.
 It must not let page code impersonate the server.
 
 Limit a record to 16 kibibytes after encoding.
 Limit a batch to 64 records and 256 kibibytes.
-Limit an attribute string to 256 bytes.
+There is no 16-kibibyte limit on a logical message.
+Screen the message as a stream before fragmenting it.
+Emit fragments with the same message identifier and consecutive fragment indices.
+Each fragment has its own process sequence number.
+Choose fragment boundaries by the final encoded size, including JSON escaping and envelope fields.
+Preserve Unicode characters and embedded newlines when joining fragment text.
+Empty messages still emit one final fragment.
+Do not truncate a stack, arbitrary message, or structured field to make it fit one record.
+Serialize normal structured fields into the message stream if they cannot fit in one envelope.
+Redaction continues across source chunks and fragment boundaries.
+
+The collector appends fragments without assembling whole messages in memory.
+The coordinator reconstructs a message by its sender, session, process, message identifier, and fragment index.
+Only a contiguous set starting at zero and ending with a final fragment is complete.
+Missing fragments produce an explicit incomplete-message result.
+A final fragment alone must never imply that a message arrived whole.
+Disk rotation does not change these identifiers.
 Reject unknown schema versions and unexpected fields.
 The collector's response identifies the exact durable sequence ranges accepted from that batch for each process.
 The response contains at most sixty-four ranges.
@@ -547,33 +662,37 @@ The sender accepts loopback and private local-network destinations by default.
 It rejects unspecified, multicast, link-local, and publicly routed destinations.
 Validate the actual connected address as well as any resolved name.
 Recheck each connection after a network change.
-An explicit advanced public-destination option requires another consent explanation and the same TLS authentication.
+An explicit per-launch public-destination flag is required to relax that default.
+It uses the same TLS authentication.
 Do not automatically publish the collector or configure a router.
 
 Bind the collector to the named interface rather than every interface.
 Restrict its operating-system firewall to the intended senders.
-The app shows the chosen destination before sending.
+The launch flag names the destination before sending.
+The app also displays the validated destination while it runs.
 The repository contains placeholders for deployment addresses rather than a real network address.
 
 ### Every component has a defined capture boundary
 
 | Component | Capture boundary | What reaches the collector |
 |---|---|---|
-| Electron main. | Its logger and uncaught failure handlers. | Catalogue messages, lifecycle events, and screened error codes. |
-| Website renderer. | Its logger, console hooks, uncaught errors, and unhandled rejections. | Recognized catalogue events and sanitized source locations. |
-| Server. | A structured logging handler and startup diagnostics. | Approved events and typed database or vault failure codes. |
-| Client. | Its logger, reconnection state, and recovery diagnostics. | Approved lifecycle, command-state, and recovery events. |
-| Harness adapters and guards. | Their structured diagnostics and captured standard error. | Recognized diagnostic codes and output-suppression counts. |
-| Agents. | The keeper's existing output capture boundary. | Safe protocol events, byte counts, timings, and exit information. |
-| PostgreSQL and OpenBao. | Supervised diagnostic output. | Approved startup, health, and failure categories. |
-| Editor and its tools. | Supervised output and editor-console hooks. | Safe lifecycle and tool-outcome events. |
-| Supervisor and forwarder. | Their own fixed diagnostic events. | Health, queue, retry, and loss information. |
+| Electron main. | Its standard streams, logger, and uncaught failure observation. | The complete normal output, including arbitrary errors and stacks, after secret redaction. |
+| Website renderer. | Its logger, console hooks, uncaught errors, and unhandled rejections. | The complete normally formatted console and error output after secret redaction. |
+| Server. | A structured logging handler and startup diagnostics. | The full normal log messages and structured fields after secret redaction. |
+| Client. | Its logger, reconnection state, and recovery diagnostics. | The full normal log output after secret redaction. |
+| Harness adapters and guards. | Their diagnostics and captured standard error. | The full captured output after secret redaction. |
+| Agents. | The keeper's existing output capture boundary. | The captured normal output after the existing stream redaction. |
+| PostgreSQL and OpenBao. | Supervised diagnostic output. | The full normal service logs after secret redaction. |
+| Editor and its tools. | Supervised output and editor-console hooks. | The full normal console, tool, and error output after secret redaction. |
+| Supervisor and forwarder. | Their own diagnostic output. | The normal health, queue, retry, and loss messages after secret redaction. |
 
 Instrument before opening the first website page.
-Attach the preload error hooks before website scripts run.
-Console capture must handle child frames and workers with their origin category retained.
-Only the product main frame receives the desktop bridge.
-Main-process console observation covers the other frames without adding privileges.
+Install the website's error hooks before its other modules execute.
+Preserve the logger's normal formatting rather than replacing error objects with empty JSON objects.
+Observing an exception must not change the app's existing crash or rejection behavior.
+The shipping path leaves the original local logging behavior intact.
+Stage 2 extends console capture to child frames and workers with their origin category retained.
+Those sources receive no new desktop privileges.
 Deduplicate a console event seen through both hooks.
 
 The development app keeps its current Vite address, certificate pin, and password-file sign-in in the first shipping stage.
@@ -584,24 +703,16 @@ This prevents the app from claiming that it captured remote processes it does no
 Source logs enter the forwarder at the machine where they are emitted.
 The existing machine link must not carry a second unredacted debug stream.
 
-### Secrets and file contents are excluded before transport
+### Full normal output is redacted before shipping
 
-Arbitrary console text, process output, and exception objects are untrusted data.
-A matcher for known secrets cannot prove that such text contains no file contents.
-The shipper therefore accepts only a fixed diagnostic catalogue and event-specific allowlisted fields.
-It converts an unknown console or process message into a content-omitted event with its level and byte count.
-It converts an agent's output into protocol-state and timing diagnostics.
-Every captured source contributes records even when its content must be omitted.
-This retains coverage without exporting terminal transcripts or tool results.
-
-Exclude prompts, completions, source text, diffs, documents, tool arguments, tool results, environment dumps, and credential documents.
-Exclude terminal input and sign-in output.
-Exclude request and response bodies, cookies, authorization headers, private keys, and passwords.
-Keep native crash dumps outside debug shipping because process memory can contain those values.
-Exclude arbitrary filesystem paths and address query strings.
-Represent source locations with allowlisted module identifiers, line numbers, and build identifiers.
-Represent project and account context with session-scoped opaque identifiers.
-Do not hash secret values or file contents as a substitute for omitting them.
+Arbitrary console text, process output, and exception objects remain untrusted data.
+They retain their normal diagnostic text after secret redaction.
+There is no fixed-message catalogue or content-category allowlist.
+Stacks, paths, tool results, and source text that already occur in normal logs remain in the shipped output.
+Do not replace unknown messages with omission events.
+Do not add new collection of files, terminal keystrokes, request bodies, or native memory dumps.
+The flag enables temporary development log shipping rather than extra product instrumentation.
+Known passwords, tokens, authorization credentials, cookie values, and private keys are masked wherever they occur in normal output.
 
 Reuse the existing client's `SecretSpan` and `ContainsSpelling` matchers [31].
 They cover overlapping secrets and supported escaped spellings.
@@ -610,54 +721,86 @@ Register a newly acquired credential before publishing a related event.
 Keep the sign-in token scanner ahead of diagnostic emission [14].
 If a stream ends with an unresolved possible secret, discard that suffix from diagnostics.
 
-Extract the reusable matching implementation during the shipping stage.
+Extract the reusable matching implementation during stage 1 without changing its semantics.
 Keep a single Go implementation for the client, server, and forwarder.
 The server and client share no domain logic through that package.
 Its only responsibility is screening.
 Keep the current tests as regression evidence when moving it.
-Electron sends catalogue candidates to the Go forwarder rather than implementing a weaker second matcher in JavaScript.
+Electron sends captured output to the Go forwarder rather than implementing a weaker second matcher in JavaScript.
 The renderer never needs the registry of secret values.
 
-Screen the final encoded attributes as well as the input fields.
-Screen before buffering, writing local debug files, or opening the uplink.
-Reject an entire record if a field cannot be classified safely.
-Allowed string fields have catalogue-specific enum or identifier validation.
-An arbitrary string does not become safe because it fits the length limit.
-Use fixed error sentences for database and vault failures, following the current server pattern [4], [7].
-The collector enforces the same field catalogue as a second boundary.
+Screen structured fields as well as message text.
+Only the bounded transient input and redaction buffers may hold unscreened output.
+No shipping queue, debug file, retry payload, or remote connection may receive unscreened output.
+Register the development password, collector credential, and session cookies before the corresponding operation can emit diagnostics.
+Preserve the existing token scanner for newly detected sign-in credentials.
+Before each send, rescreen queued records if the secret generation has changed.
+Rescreen each message across its fragment boundaries rather than screening each fragment in isolation.
+If fragments of that message were already discarded, discard its remaining unsafe fragments with a screening-failure count.
+Bound the registry to 4,096 values and 1 mebibyte of secret bytes.
+Bound each registered value to 16 kibibytes.
+Bound each stream's undecided redaction suffix to 64 kibibytes.
+If a screening limit is exceeded, disable shipping with a counted screening failure rather than emitting unscreened text.
+The collector validates the envelope and fragment bounds as a second boundary.
 It cannot redact a secret it has never been given.
 Never send the sender's secret registry to the collector.
 
 The debug service fails closed when screening is unavailable.
-It counts omitted records and leaves Studio's product operations running.
+It counts those drops and leaves Studio's product operations running.
 A debug queue must not apply backpressure to the agent output path.
 
 ### Buffering and loss have hard limits
 
 Use a memory-only forwarder queue capped at 8 mebibytes and 10,000 records.
-Each producer has an additional 256-kibibyte nonblocking queue.
+The byte cap counts encoded records, including the one in-flight batch and retry payloads.
+Retries retain a reference to that batch rather than another copy.
+Each of the two stage 1 sources has a 256-kibibyte nonblocking input budget.
+That budget includes local pending chunks, pipe capacity, and redaction holdback attributed to that source.
+There is no unbounded helper pipe or renderer message queue outside those budgets.
+Admission fails immediately when no input capacity is available.
+Assign a message identifier and source-chunk index before admission so rejected input can be counted without retaining its contents.
+The failed source chunk contributes its byte count to the input-loss counters.
 Discard records older than sixty seconds.
 Drop the oldest low-severity records first when capacity is exhausted.
 If only high-severity records remain, drop the oldest record to preserve the hard bound.
 Keep cumulative loss counters outside the evictable queue.
+Count dropped fragments and bytes by admission failure, age, capacity, screening failure, and shutdown.
+Report input-chunk loss separately from encoded-fragment loss.
+Retain no per-message loss map that grows with process churn.
 Send a fixed loss-summary event after reconnection.
 The forwarder's own transport errors update counters without recursively logging another transport failure.
 
 Batch every 200 milliseconds or when a batch fills.
 Use a two-second connection timeout and a five-second request deadline.
-Retry with jittered exponential backoff from one second to thirty seconds.
+Retry with jittered exponential backoff from one second to five seconds.
 The collector's unavailability never blocks app startup, agent output, or shutdown.
 There is no disk spool of unsent network records in the first version.
 An app crash can lose the memory queue.
 The indicator describes this best-effort behavior.
 
+With no new output, a crash or immediate quit can lose at most 8.5 mebibytes of retained stage 1 output.
+That bound is the 8-mebibyte queue plus the two 256-kibibyte input budgets.
+It includes unacknowledged in-flight data.
+For a temporary outage of at most thirty seconds, at most 4 mebibytes and 5,000 fragments fit without loss when both inputs drain normally.
+Recovery must acknowledge those fragments before the oldest reaches sixty seconds.
+This guarantee assumes no new output during recovery and no source burst above its input budget.
+The recovered collector must durably accept at least 256 kibibytes per second, including synchronization time.
+The five-second maximum retry delay leaves time to drain that backlog before expiry.
+For longer or higher-volume outages, cumulative loss is not bounded by 8.5 mebibytes.
+A nonblocking sender with finite storage cannot promise a fixed total loss for an unlimited outage.
+Instead, loss for any measured interval is bounded by that interval's produced bytes plus the 8.5 mebibytes retained at its start.
+Every discarded fragment is counted while the sender remains alive.
+Apply the sixty-second expiry to input chunks as well as queued records.
+Cancel an expired in-flight batch and ignore any late acknowledgement for its locally discarded records.
+The retained unsent window is always at most sixty seconds and 8.5 mebibytes.
+
 Retry unacknowledged batches with the same session, process, and sequence identifiers.
-The collector suppresses duplicates within its active sequence state.
-After a collector crash, duplicate records may remain in files.
+The collector suppresses duplicates only within the capped sequence state defined below.
+After eviction or a collector crash, duplicate records may remain in files.
 Their identifiers let a reader deduplicate them.
 Do not claim exactly-once delivery.
-On consent revocation, the forwarder rejects stale-generation writes and erases its queues.
-The indicator reports Stopped only after the worker connections close.
+On quit, the forwarder rejects stale-generation writes and attempts a flush for at most two seconds.
+It then counts and discards the remaining queue before closing its connections.
 Bytes already accepted by the collector cannot be recalled through this control.
 
 ## The collector writes bounded files
@@ -689,9 +832,49 @@ Reserve room for one bounded collector status file within the same global cap.
 Limit each sender to two concurrent requests and 1 mebibyte per second.
 Bound header sizes, body sizes, connections, idle time, and session creation.
 Use a maximum of sixteen active senders and sixty-four retained sessions by default.
+Allow at most eight simultaneous requests across all senders.
+Each request has a 512-kibibyte allocation budget for its body, parsed records, and acknowledgement.
+Reject a request before allocating beyond that budget.
 Enforce the tighter disk limit when either limit would otherwise permit more files.
 Return explicit invalid-schema, unauthorized, throttled, and full-storage outcomes.
 Never echo a rejected payload in an error or collector log.
+
+### Duplicate tracking and process churn have memory limits
+
+Key duplicate state by the provisioned sender, session, and process identifier.
+Limit the table to 4,096 process entries globally.
+Apply tighter limits of 512 entries per sender and 256 entries per session.
+Limit each entry to thirty-two disjoint accepted sequence ranges.
+Limit the entire duplicate table to 4 mebibytes, including keys, indexes, ranges, and allocation overhead.
+Use bounded storage rather than relying on disk rotation to reclaim a map.
+Coalesce adjacent ranges only after the corresponding records become durable.
+Sequence gaps remain gaps rather than becoming silently acknowledged records.
+
+Expire an entry after ten minutes without activity.
+Run expiration at least every thirty seconds and before admitting another process entry.
+At any entry or byte limit, evict the least recently used entry before allocating its replacement.
+If one process exceeds thirty-two disjoint ranges, evict its oldest retained range.
+Pin entries referenced by an in-progress durable append only for that request's bounded deadline.
+If all eligible entries are pinned, refuse the request as throttled before appending.
+The request path must not create an uncapped side map for rejected identifiers.
+
+After an entry or range is evicted, treat a retry as new input.
+Append it and acknowledge it only after synchronization succeeds.
+It may duplicate an older disk record.
+The stable sender, session, process, and sequence identifiers let the coordinator remove that duplicate.
+Eviction never acknowledges a sequence that the collector has not durably appended.
+Deleting a retained session also removes its duplicate state.
+Removing a component file for retention conservatively evicts that session's duplicate state.
+This prevents a retry from being suppressed solely because a deleted file once held it.
+
+Cap all application-controlled collector buffers and metadata at 32 mebibytes in aggregate.
+The duplicate table consumes part of that budget.
+Request buffers consume at most 4 mebibytes of that budget across eight requests.
+The file-handle cache holds at most thirty-two handles.
+Its indexes and the bounded sender and session indexes consume at most 2 mebibytes.
+Do not retain decoded message bodies or assembled messages after an append completes.
+Refuse new work before exceeding any allocation budget.
+The churn acceptance check separately measures runtime heap and resident memory.
 
 Derive the sender directory from the provisioned credential identity.
 Validate session identifiers as fixed-length hexadecimal values.
@@ -841,16 +1024,19 @@ This design-only assignment runs document checks rather than product tests.
 
 | Test group | Required evidence |
 |---|---|
-| The collector protocol. | It handles batches, sequences, clock disagreement, duplicates, oversized records, unknown fields, wrong credentials, and partial writes. |
-| Collector storage. | It resists unsafe paths and symlinks, rotates each component, preserves acknowledged records, and obeys every disk and session cap. |
-| Debug consent. | No connection occurs before consent, after revocation, or from a stale child generation. |
+| The collector protocol. | It handles batches, sequences, clock disagreement, duplicates, message fragments, unknown fields, wrong credentials, and partial writes. |
+| Collector storage. | It resists unsafe paths and symlinks, rotates each component, preserves acknowledged records until retention expires, and obeys every disk and session cap. |
+| Debug launch flags. | An ordinary launch opens no collector connection, and stale-generation writes fail after quit. |
 | Destination policy. | Public destinations, changed name resolution, invalid pins, redirects, and proxies cannot bypass the configured policy. |
-| Secret screening. | Planted passwords, keys, cookies, overlapping secrets, escaped spellings, split chunks, and late credential registration never appear in buffers or files. |
-| Content exclusion. | Console messages, agent output, tool results, stack messages, and synthetic source-file text become omitted-content events. |
+| Secret screening. | Planted passwords, keys, cookies, overlapping secrets, escaped spellings, split chunks, and late credential registration never appear in shipping queues, requests, or files. |
+| Full normal output. | Arbitrary console messages, ordinary exceptions, stacks, and synthetic tool and source text arrive unchanged apart from secret masking. |
 | Outages and load. | A down collector, stalled disk, full queue, and noisy agent preserve bounded memory and responsive product operations. |
 | Source coverage. | Main, renderer errors, worker failures, server, client, adapter, agent, database, vault, and editor events retain their correct component and session. |
 | Desktop authentication. | No password file is required, bootstrap secrets stay private, stale secrets fail, and Sign Out survives reload. |
 | Process supervision. | A cold start, occupied port, second launch, child crash, parent crash, reused process identifier, sleep, wake, and forced stop do not create a second owner. |
+| Surviving native children. | Terminating the supervisor while PostgreSQL and OpenBao run leaves their guardians reachable and permits authenticated adoption without a second native child. |
+| Guardian timeout. | Without a replacement supervisor, both guardians stop and reap their children within their stated budgets, and a later launch succeeds. |
+| Native editor. | A clean Mac without Caddy loads and edits a document while the deployment adapter's former fixed port is occupied. |
 | Agent continuity. | A client restart reconnects to keepers without duplicate agents or lost durable output. |
 | First run. | One machine has no selector, the picker browses it, and an unusable machine sign-in is never marked ready. |
 | Local sign-in. | One attempt owns one pseudo-terminal, input is exclusive, cancellation works, and both presentations report the same captured result. |
@@ -866,16 +1052,45 @@ Test Windows boundaries independently when that stage begins.
 
 ## The implementation order leaves a usable result at each stage
 
-### Stage 1 ships the development app's diagnostics
+### Stage 1 ships the development app's full normal output
 
-Define the debug contract, catalogue, and shared screening package.
+Define only the debug envelope, fragmentation rules, and shared screening package needed by these two sources.
 Build the collector and forwarder as independent Go executables.
-Add visible consent and connection status to the current development app.
-Ship Electron main diagnostics and website console and error diagnostics through the forwarder.
+Add the per-launch flag and visible flag and connection status to the current development app.
+Ship Electron main output and website console and error output in full after secret redaction.
+Keep the temporary code within the two removable modules defined above.
 Keep the existing remote website and sign-in behavior intact.
 Support a developer build of the helper without requiring packaged SNLM.
-Prove collector-down behavior and secret and content exclusion before a laptop trial.
+Do not build the SNLM supervisor, native-service guardians, editor entry point, local-secret authentication, or packaging in this stage.
+Do not wait for server, client, worker, or agent instrumentation.
+Those sources remain visibly Not attached until stage 2.
 The exit condition is that the coordinator can read main and renderer files while the owner uses today's development app.
+
+### Stage 1 acceptance checks are executable boundaries
+
+Use disposable directories, synthetic credentials, and isolated collector listeners for these checks.
+Record the observed queue, table, and memory high-water marks with the test results.
+
+| Check | Exact pass condition |
+|---|---|
+| An ordinary launch. | Run the ordinary start command with a stored destination and debug-related environment variables present, but no debug flag. Observe for thirty seconds while producing main and renderer logs. There are zero collector resolution attempts, connection attempts, requests, and forwarder children. The window displays Debug off. |
+| A valid debug launch. | Supply one valid destination flag, credential reference, and pin. Both main and renderer records arrive without an in-app activation action. The persistent indicator names the destination and displays Debug on. |
+| An invalid destination. | Try a missing host, an invalid port, duplicate flags, a rejected public destination, and a mismatched certificate pin. Each case displays its named configuration or connection error. No log payload reaches a rejected destination. Syntax and policy failures open no collector connection. |
+| A relaunch and a second invocation. | Reload the website and recover its renderer without changing the launch state. Start a second invocation with different debug arguments and verify that it cannot reconfigure the first. Quit and launch normally, then verify zero shipping and a new session only when a later debug launch occurs. |
+| Full messages larger than a record. | Emit a 96-kibibyte message from each source with embedded newlines, Unicode characters, a stack, and a secret crossing the first fragment boundary. Reassemble the collector fragments and compare them byte for byte with the expected redacted normal output. Every encoded record is at most 16 kibibytes. Neither message is truncated or replaced by an omission event. Repeat with a forced retry and file rotation between fragments. |
+| Unknown normal output. | Emit an uncatalogued console string, an exception with a cause and stack, and synthetic source and tool text through the ordinary loggers. Their normal formatted text arrives in full after masking planted credentials. No fixed-message catalogue is required. |
+| Secret redaction. | Test the existing matcher's overlap and escaped-spelling cases across input chunks and record boundaries. Register a new secret while a batch is queued, then verify that rescreening masks it before transmission. Scan shipping queues, encoded requests, and collector files for the planted secret spellings. Only the bounded transient redactor input may contain them. |
+| A bounded recoverable outage. | Keep the collector down for thirty seconds. Produce exactly 4 mebibytes in 5,000 encoded fragments, with no individual source burst above 128 kibibytes and a smooth aggregate rate. Stop production and restore a collector that durably accepts at least 256 kibibytes per second. Acknowledge every fragment before sixty seconds from the first emission. The maximum permitted loss is zero fragments. The app still loads, signs in, and responds to input throughout. |
+| A prolonged outage. | Keep the collector down for ten minutes while generating 256 kibibytes per second. The forwarder never retains more than 8 mebibytes or 10,000 records. Each input stays within 256 kibibytes. No retained fragment exceeds sixty seconds. Every admission, age, or capacity discard increments its fragment and byte counters. After reconnection, the loss summary reconciles all produced fragments with acknowledged, pending, and dropped fragments. |
+| An interrupted debug launch. | During a collector outage, kill the app with its queues full. The unsent data at risk is at most 8.5 mebibytes, including both input budgets and the in-flight batch. In the graceful-quit variant, shipping adds at most two seconds to quit. |
+| A responsive app during failure. | Repeat the outage while the collector stalls writes and while the helper stops reading. Main and renderer logging never await a network operation, acknowledgement, or pipe write. A 100-millisecond heartbeat in each process has no shipping-caused gap above 250 milliseconds under the synthetic load. Startup completes without waiting for a collector timeout. |
+| Sustained collector process churn. | Send 100,000 distinct process identifiers through one sender and one session over at least thirty minutes, with each process contributing forty disjoint sequence ranges. Sample counters every second. The process-entry count never exceeds 256 for that session or 4,096 globally. No entry retains more than thirty-two ranges. Duplicate state stays within 4 mebibytes. All application-controlled allocations stay within 32 mebibytes. After warm-up, garbage-collected live heap stays within 64 mebibytes and resident memory stays within 160 mebibytes. Repeat across the maximum sender and session counts. |
+| Eviction and expiration. | Retry an acknowledged record after its process entry and one sparse range have been evicted. It may append a duplicate, but it is never acknowledged without durable storage. Advance an idle process beyond ten minutes and verify removal within the next thirty seconds. Hold append requests open and verify that pinned-entry exhaustion throttles rather than growing a side table. |
+| Partial writes and storage limits. | Interrupt a batch append and retry it. Every acknowledged sequence is present durably. Unknown schema versions and over-limit records are rejected. Rotation, session retention, request concurrency, and disk-full handling stay within their stated limits. |
+| Removability. | Remove the two temporary modules and their installation calls in a throwaway checkout. The normal development app still builds, opens its website, and signs in. No product path imports the collector or waits for a debug service. |
+
+The outage checks state a bounded no-loss envelope and a separate bound on retained data at risk.
+They do not assert a finite cumulative loss for an unlimited collector outage.
 
 ### Stage 2 adds all existing process sources
 
@@ -883,15 +1098,23 @@ Add structured server and client producers.
 Add adapter, keeper, agent-output, database, vault, and editor capture mappings.
 Preserve source filtering ahead of every enqueue.
 Add explicit attachment configuration for development processes that the app does not own.
-The exit condition is a verified source-coverage matrix for one consent session.
+The exit condition is a verified source-coverage matrix for one debug launch.
 
 ### Stage 3 starts an isolated local installation
 
 Build the desktop control contract and supervisor.
 Bundle the database, vault, server, client, website, and editor resources for Apple silicon.
+Add the native-service guardians and separate native editor entry point specified above.
 Implement bootstrap recovery, dynamic loopback ports, and automatic enrollment of one local client.
 Implement the server-generated local secret and desktop session exchange.
 The exit condition is a clean local start without Docker, Vite, or a password file.
+Kill the supervisor while both native services remain alive under their guardians.
+Verify that a replacement adopts them without changing their child identities or starting duplicates.
+Also delay replacement beyond the guardian timeout and verify a clean later start after both children exit.
+An unrelated process with a reused identifier or occupied port must remain untouched.
+Run the editor check on a clean Mac without Caddy or deployment configuration files.
+Occupy the deployment adapter's former fixed port before launch.
+Verify that both editor listeners use different available loopback ports and that a guarded edit and save succeeds.
 
 ### Stage 4 makes the local agent workflow complete
 
@@ -934,8 +1157,6 @@ Each recommendation is a proposed default rather than a recorded owner decision.
 | Should the larger base installer preserve PostgreSQL and OpenBao? | Accept bundled native services for the first SNLM release. | Before stage 3. |
 | Should the first laptop trial import all existing test state? | Start fresh and select existing repository folders. | Before the first packaged trial. |
 | Should closing the macOS window leave work running? | Keep work running until the person chooses Quit. | Before stage 3 lifecycle behavior is finalized. |
-| Should debug sessions resume automatically after relaunch? | Require consent again while remembering the destination. | Before stage 1. |
-| Are suppressed arbitrary log messages acceptable when necessary to exclude file contents? | Ship fixed diagnostics and output metadata from every component. | Before the first collector trial. |
 | Should all harnesses ship in the base installer? | Download only selected, verified harnesses. | Before stage 4. |
 | Which backup destination and unlock method should first run offer? | Offer a portable passphrase-encrypted archive and an external destination. | Before stage 5. |
 | Who supplies the release signing identities and update-feed hosting? | Use project-controlled signing identities and a secure release channel. | Before stage 5 distribution. |
@@ -985,3 +1206,6 @@ The signed release tests must therefore verify the chosen runtime's exact behavi
 34. [Electron updater platform requirements](https://www.electronjs.org/docs/latest/api/auto-updater).
 35. [The display gateway's cookie boundaries](../../src/server/internal/display/cookies.go#L15).
 36. [The Protocol Buffers JSON mapping](https://protobuf.dev/programming-guides/json/).
+37. [The deployment-specific editor entry point](../../deploy/openpencil-tools/editor.mjs#L48).
+38. [PostgreSQL 16 process control](https://www.postgresql.org/docs/16/app-pg-ctl.html).
+39. [Electron console observation](https://www.electronjs.org/docs/latest/api/web-contents#event-console-message).
