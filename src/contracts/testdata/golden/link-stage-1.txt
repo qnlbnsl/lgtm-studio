@@ -230,6 +230,12 @@ message lgtm.link.v1.TaskSpec
   8 complexity lgtm.link.v1.WorkerComplexity
   9 plan_section string optional
   10 tests_task_id string optional
+  11 work_area lgtm.v1.ModelWorkArea
+  12 complexity_reason string
+  13 required_capabilities lgtm.v1.ModelCapability repeated
+  14 classification_revision uint64
+  15 paired_assignment_id string
+  16 reviewed_subject_id string
   reserved 7-7
   reserved points
 message lgtm.link.v1.AddTasksRequest
@@ -251,6 +257,12 @@ message lgtm.link.v1.UpdateTaskRequest
   9 depends_on lgtm.link.v1.TaskIds optional
   10 drop bool
   11 tests_task_id string optional
+  12 work_area lgtm.v1.ModelWorkArea
+  13 complexity_reason string
+  14 required_capabilities lgtm.v1.ModelCapability repeated
+  15 classification_revision uint64
+  16 paired_assignment_id string
+  17 reviewed_subject_id string
   reserved 5-5
   reserved points
 message lgtm.link.v1.TaskPaths
@@ -265,6 +277,7 @@ message lgtm.link.v1.AssignTaskRequest
 message lgtm.link.v1.AssignTaskResult
   1 delivery lgtm.link.v1.MessageWorkerDelivery
   2 turn uint64
+  3 model_resolution lgtm.v1.ModelResolution
 message lgtm.link.v1.ListTasksRequest
   1 sprint_id string optional
   2 states lgtm.link.v1.TaskState repeated
@@ -281,6 +294,12 @@ message lgtm.link.v1.TaskSummary
   7 holder_name string
   8 holder_ended bool
   10 complexity lgtm.link.v1.WorkerComplexity
+  11 work_area lgtm.v1.ModelWorkArea
+  12 complexity_reason string
+  13 required_capabilities lgtm.v1.ModelCapability repeated
+  14 classification_revision uint64
+  15 paired_assignment_id string
+  16 reviewed_subject_id string
   reserved 9-9
   reserved points
 message lgtm.link.v1.ReadTaskRequest
@@ -301,6 +320,7 @@ message lgtm.link.v1.ClaimTaskRequest
   1 task_id string optional
 message lgtm.link.v1.ClaimTaskResult
   1 task lgtm.link.v1.ReadTaskResult
+  2 model_resolution lgtm.v1.ModelResolution
 message lgtm.link.v1.FinishTaskRequest
   1 task_id string
   2 outcome lgtm.link.v1.TaskOutcome
@@ -324,9 +344,12 @@ message lgtm.link.v1.PostRequest
   7 needs_reply bool
   8 reply_to_post_id string optional
   9 task_id string optional
+  10 continuations lgtm.v1.ModelContinuationBinding repeated
+  11 author_continuation lgtm.v1.ModelContinuationBinding
 message lgtm.link.v1.PostResult
   1 post_id string
   2 woken_agent_ids string repeated
+  3 wake_outcomes lgtm.v1.ModelWakeOutcome repeated
 message lgtm.link.v1.ReadPostsRequest
   1 include_read bool
   2 limit uint32
@@ -345,6 +368,8 @@ message lgtm.link.v1.PostView
   9 reply_to_post_id string optional
   10 task_id string optional
   11 sent_at google.protobuf.Timestamp
+  12 author_continuation lgtm.v1.ModelContinuationBinding
+  13 wake_outcomes lgtm.v1.ModelWakeOutcome repeated
 message lgtm.link.v1.WriteEndResultRequest
   1 statements lgtm.link.v1.StatementSpec repeated
   2 remove_numbers uint32 repeated
@@ -400,6 +425,8 @@ message lgtm.link.v1.StartProjectRequest
   6 complexity lgtm.link.v1.WorkerComplexity
   7 merge_target string optional
   8 plan_goal_id string optional
+  9 work_area lgtm.v1.ModelWorkArea
+  10 user_model_grant_id string optional
 message lgtm.link.v1.StartProjectResult
   1 project_id string
   2 name string
@@ -407,6 +434,7 @@ message lgtm.link.v1.StartProjectResult
   4 branch string
   5 model_id string
   6 effort_id string
+  7 model_resolution lgtm.v1.ModelResolution
 message lgtm.link.v1.ListProjectsRequest
 message lgtm.link.v1.ListProjectsResult
   1 projects lgtm.link.v1.ProjectSummary repeated

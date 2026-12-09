@@ -35,7 +35,7 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	// A client reports a row with no version for a harness it could not find.
 	sendAppOpen(t, open, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
 		Number: 2, Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
-			Harnesses: []*linkv1.Harness{{Name: "codex"}, {Name: "antigravity"}},
+			Harnesses: []*linkv1.Harness{{Name: "claude"}, {Name: "codex"}, {Name: "antigravity"}, {Name: "cursor"}},
 		}},
 	}}})
 	if reply, err := open.Receive(); err != nil || reply.GetEventAck().GetThrough() != 2 {
@@ -43,7 +43,7 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	}
 	appLinkAgentStarts(t, open, 3)
 	settings := lgtmv1connect.NewHarnessSettingsServiceClient(server.HTTPClient, server.URL)
-	for _, harness := range []string{"codex", "antigravity"} {
+	for _, harness := range []string{"claude", "codex", "antigravity", "cursor"} {
 		request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: harness})
 		request.Header().Set(store.RequestKeyHeader, "install-missing-"+harness)
 		if _, err := settings.InstallHarness(t.Context(), request); err != nil {
@@ -53,6 +53,12 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 		if action := command.GetDescribeHarness(); action.GetHarness() != harness || !action.GetInstall() {
 			t.Fatalf("The install command describes %v, want %s with install set.", action, harness)
 		}
+	}
+	request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: "unknown"})
+	request.Header().Set(store.RequestKeyHeader, "install-unknown")
+	// Issue 2104 tracks the public error code of this refusal.
+	if _, err := settings.InstallHarness(t.Context(), request); err == nil {
+		t.Fatal("An unsupported harness was allowed to install.")
 	}
 }
 

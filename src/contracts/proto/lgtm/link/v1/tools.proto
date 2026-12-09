@@ -44,6 +44,8 @@ import "lgtm/link/v1/actions.proto";
 import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/tests.proto";
 
+import "lgtm/v1/model_defaults.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
 // CallToolRequest is one call of one tool by one agent.
@@ -257,11 +259,11 @@ message StartWorkerRequest {
   // The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. From stage 1 it may be
   // empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
   // and the lead's harness otherwise.
-  string harness = 3;
+  string harness = 3 [deprecated = true];
   // The model identifier, at most 128 bytes. Absent for the adapter default.
-  optional string model_id = 4;
+  optional string model_id = 4 [deprecated = true];
   // The effort identifier, at most 128 bytes. Absent for the adapter default.
-  optional string effort_id = 5;
+  optional string effort_id = 5 [deprecated = true];
   // The permission level, at most the lead's. Absent for automatic review, or for the lead's
   // level when that is narrower.
   optional PermissionLevel permission_level = 6;
@@ -283,7 +285,19 @@ message StartWorkerRequest {
   // The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
   // a supported slug without repeats: claude, codex, antigravity or cursor. Empty for the named harness only. A list together with
   // model_id or effort_id is invalid, because those name a choice of one harness.
-  repeated string fallback_harnesses = 12;
+  repeated string fallback_harnesses = 12 [deprecated = true];
+  // The required classification area, derived from the saved task when present.
+  lgtm.v1.ModelWorkArea work_area = 13;
+  // The classification explanation, at most 1024 bytes.
+  string complexity_reason = 14;
+  // Stricter caller requirements cannot remove mandatory role or boundary tags.
+  repeated lgtm.v1.ModelCapability required_capabilities = 15;
+  // The intended paired build or test assignment.
+  string paired_assignment_id = 16;
+  // The exact reviewed subject.
+  string reviewed_subject_id = 17;
+  // The one-start user grant. Governed starts refuse legacy choices without a valid exact grant.
+  optional string user_model_grant_id = 18;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -308,6 +322,8 @@ message StartWorkerResult {
   // True when a review runs on the vendor of its subject's holder, because no other vendor was
   // available.
   bool same_vendor = 8;
+  // The durable resolution committed with the assignment or start.
+  lgtm.v1.ModelResolution model_resolution = 9;
 }
 
 // MessageWorkerRequest sends a message to one of the caller's workers.
@@ -316,6 +332,8 @@ message MessageWorkerRequest {
   string worker_id = 1;
   // The nonblank message, at most 32,768 bytes.
   string text = 2;
+  // Required for governed steering. Unscoped text cannot assign new work.
+  lgtm.v1.ModelContinuationBinding continuation = 3;
 }
 
 // MessageWorkerResult says how the server sent the message.
@@ -324,6 +342,8 @@ message MessageWorkerResult {
   MessageWorkerDelivery delivery = 1;
   // The turn the message joined or began.
   uint64 turn = 2;
+  // The validation persisted with the queued steering message. Dispatch must revalidate it.
+  lgtm.v1.ModelContinuationValidation continuation_validation = 3;
 }
 
 // MessageWorkerDelivery is how the server sent a message to a worker.
@@ -805,6 +825,18 @@ message TaskSpec {
   // The tests task of the same item, for a build task. The build task then depends on it. A task
   // identifier, or "#n" for the n-th task of the same call.
   optional string tests_task_id = 10;
+  // The riskiest changed surface.
+  lgtm.v1.ModelWorkArea work_area = 11;
+  // The one-sentence classification reason, at most 1024 bytes.
+  string complexity_reason = 12;
+  // The requirements derived from role and boundaries, at most six.
+  repeated lgtm.v1.ModelCapability required_capabilities = 13;
+  // The classification revision invalidates earlier assignments when changed.
+  uint64 classification_revision = 14;
+  // The intended paired build or test assignment.
+  string paired_assignment_id = 15;
+  // The exact reviewed subject.
+  string reviewed_subject_id = 16;
 }
 
 // AddTasksRequest adds tasks to a sprint, at most 16 tasks and 61,440 bytes together.
@@ -855,6 +887,18 @@ message UpdateTaskRequest {
   bool drop = 10;
   // The new tests task of a build task. Empty removes it.
   optional string tests_task_id = 11;
+  // The riskiest changed surface.
+  lgtm.v1.ModelWorkArea work_area = 12;
+  // The one-sentence classification reason, at most 1024 bytes.
+  string complexity_reason = 13;
+  // The requirements derived from role and boundaries, at most six.
+  repeated lgtm.v1.ModelCapability required_capabilities = 14;
+  // The classification revision invalidates earlier assignments when changed.
+  uint64 classification_revision = 15;
+  // The intended paired build or test assignment.
+  string paired_assignment_id = 16;
+  // The exact reviewed subject.
+  string reviewed_subject_id = 17;
 }
 
 // TaskPaths is a list of paths that replaces another list.
@@ -890,6 +934,8 @@ message AssignTaskResult {
   MessageWorkerDelivery delivery = 1;
   // The turn the brief joined or began.
   uint64 turn = 2;
+  // The durable resolution committed with the assignment or start.
+  lgtm.v1.ModelResolution model_resolution = 3;
 }
 
 // ListTasksRequest asks for tasks of the caller's project.
@@ -931,6 +977,18 @@ message TaskSummary {
   // A task's points were removed by the owner's decision of 2026-12-06 (issue 1635).
   reserved 9;
   reserved "points";
+  // The riskiest changed surface.
+  lgtm.v1.ModelWorkArea work_area = 11;
+  // The one-sentence classification reason, at most 1024 bytes.
+  string complexity_reason = 12;
+  // The requirements derived from role and boundaries, at most six.
+  repeated lgtm.v1.ModelCapability required_capabilities = 13;
+  // The classification revision invalidates earlier assignments when changed.
+  uint64 classification_revision = 14;
+  // The intended paired build or test assignment.
+  string paired_assignment_id = 15;
+  // The exact reviewed subject.
+  string reviewed_subject_id = 16;
 }
 
 // ReadTaskRequest names one task of the caller's project.
@@ -976,6 +1034,8 @@ message ClaimTaskRequest {
 message ClaimTaskResult {
   // The whole task.
   ReadTaskResult task = 1;
+  // The durable resolution committed with the assignment or start.
+  lgtm.v1.ModelResolution model_resolution = 2;
 }
 
 // FinishTaskRequest finishes the caller's task with an outcome.
@@ -1029,6 +1089,10 @@ message PostRequest {
   optional string reply_to_post_id = 8;
   // The task that the post names. Absent without one.
   optional string task_id = 9;
+  // A separate binding for each wake recipient, at most 16.
+  repeated lgtm.v1.ModelContinuationBinding continuations = 10;
+  // The saved author binding for later reply wakes.
+  lgtm.v1.ModelContinuationBinding author_continuation = 11;
 }
 
 // PostResult names the post and the agents it woke.
@@ -1037,6 +1101,8 @@ message PostResult {
   string post_id = 1;
   // The agents that the post woke.
   repeated string woken_agent_ids = 2;
+  // Each recipient has its own authority and refusal, at most 16. A subject task grants no wake authority.
+  repeated lgtm.v1.ModelWakeOutcome wake_outcomes = 3;
 }
 
 // ReadPostsRequest reads the posts for the caller, oldest first, and marks them read.
@@ -1079,6 +1145,10 @@ message PostView {
   optional string task_id = 10;
   // The server time at which the post was written.
   google.protobuf.Timestamp sent_at = 11;
+  // The original author authority, never rebound to a newer assignment.
+  lgtm.v1.ModelContinuationBinding author_continuation = 12;
+  // Each recipient has its own authority and refusal, at most 16. A subject task grants no wake authority.
+  repeated lgtm.v1.ModelWakeOutcome wake_outcomes = 13;
 }
 
 // WriteEndResultRequest edits a draft end result or records the screen decision of an agreed one.
@@ -1363,11 +1433,11 @@ message StartProjectRequest {
   // The nonblank goal, at most 32,768 bytes. It is the lead's first message.
   string goal = 1;
   // The harness slug of the lead, at most 32 bytes.
-  string harness = 2;
+  string harness = 2 [deprecated = true];
   // The model identifier, at most 128 bytes. Absent for the registry's choice.
-  optional string model_id = 3;
+  optional string model_id = 3 [deprecated = true];
   // The effort identifier, at most 128 bytes. Absent for the registry's choice.
-  optional string effort_id = 4;
+  optional string effort_id = 4 [deprecated = true];
   // The lead's permission level, at most the caller's. Absent for automatic review, or for the
   // caller's level when that is narrower.
   optional PermissionLevel permission_level = 5;
@@ -1377,6 +1447,10 @@ message StartProjectRequest {
   optional string merge_target = 7;
   // The line of the plan that the project carries. Absent without one.
   optional string plan_goal_id = 8;
+  // The lead area. Unspecified explicitly means none.
+  lgtm.v1.ModelWorkArea work_area = 9;
+  // The one-start grant. This call cannot save persistent defaults.
+  optional string user_model_grant_id = 10;
 }
 
 // StartProjectResult names the project and its lead.
@@ -1393,6 +1467,8 @@ message StartProjectResult {
   string model_id = 5;
   // The effort the lead starts with. Empty for the adapter's default.
   string effort_id = 6;
+  // The durable resolution committed with the assignment or start.
+  lgtm.v1.ModelResolution model_resolution = 7;
 }
 
 // ListProjectsRequest asks for the repository's work projects that are not archived.

@@ -128,6 +128,13 @@ message lgtm.v1.Task
   35 test_run_id string optional
   36 project_code string
   37 repository_letters string
+  38 work_area lgtm.v1.ModelWorkArea
+  39 complexity_reason string
+  40 required_capabilities lgtm.v1.ModelCapability repeated
+  41 classification_revision uint64
+  42 paired_assignment_id string
+  43 reviewed_subject_id string
+  44 model_resolution lgtm.v1.ModelResolution
   reserved 12-12
   reserved points
 message lgtm.v1.TaskEvent
@@ -188,6 +195,8 @@ message lgtm.v1.Post
   15 sent_at google.protobuf.Timestamp
   16 answered_at google.protobuf.Timestamp optional
   17 purged bool
+  18 wake_outcomes lgtm.v1.ModelWakeOutcome repeated
+  19 author_continuation lgtm.v1.ModelContinuationBinding
 message lgtm.v1.ListPostsRequest
   1 project_id string
   2 channel_id string
@@ -246,6 +255,12 @@ message lgtm.v1.TaskSpec
   8 complexity lgtm.v1.WorkerComplexity
   9 plan_section string optional
   10 tests_task_id string optional
+  11 work_area lgtm.v1.ModelWorkArea
+  12 complexity_reason string
+  13 required_capabilities lgtm.v1.ModelCapability repeated
+  14 classification_revision uint64
+  15 paired_assignment_id string
+  16 reviewed_subject_id string
   reserved 7-7
   reserved points
 message lgtm.v1.GetWorkflowRequest

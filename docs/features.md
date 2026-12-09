@@ -21,6 +21,15 @@ Synapse fork. It is at `docs/message-board/features.md` in the
 
 ## The next piece: installation and configuration
 
+- **A desktop app containing the Personal installation** (agreed, 2026-12-08).
+  Single node local mode (SNLM) puts the server and its only client on the person's computer.
+  The desktop app contains everything needed for that Personal installation.
+  It starts the local server and client itself.
+  It opens the website and uses the local server secret so the person needs no Studio password.
+  Packaging covers macOS, Windows and Linux, as listed under “What comes later” in [the desktop README](../src/desktop/README.md#what-comes-later).
+  The current development window does not provide that lifecycle.
+  The separate [desktop app design](specs/2026-12-08-snlm-desktop-app-design.md) defines the implementation.
+  See [the deployment modes](modes.md) for the distinction from a server with separately joined clients.
 - **Standalone installer and startup at login** (agreed, 2026-11-05).
   Install the `lgtm` command and let the owner start the service at login.
   The engine, board, and website run without Herdr.
@@ -2908,3 +2917,11 @@ Issues 2126, 2127 and 2128 record holes in today's gates that the same review fo
 - **Rules for the review loop** (idea): a series stops as stalled after three ship tests in a row that are no better than the best so far; only the line in the verdict section counts as the answer; the reviewer writes first findings within a third of its time; the brief carries the builder's earlier answers with the instruction to check them; a round with no findings needs a recheck under another lens before it counts as clean.
 - **The model that ran, recorded beside the model asked for** (idea): the server records the model and effort that the harness reports for each reviewer, and a mismatch voids that review round. Two names that differ only in an effort word are different choices.
 - **Blind comparisons for the evaluation rounds** (idea): when "Evaluation rounds that update the model ledger" is designed, it uses the 100x bake-off rules: one model and one time limit for both arms, each pair judged twice with the sides swapped, a pick that follows the position counted as a tie, a planted control pair and an identical pair for each judge, and no verdict below six decisive pairs and a two-sided sign test under 0.05.
+
+## Judging a repository's instructions file
+
+Agreed on 2026-12-08, for later.
+Studio will offer a way to judge whether a repository's instructions file is good.
+The owner will build the evaluation outside this repository first.
+The owner plans to bring engineering skills such as this evaluation into Studio as workflows later.
+There is no design yet.

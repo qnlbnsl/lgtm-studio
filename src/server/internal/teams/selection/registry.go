@@ -1,8 +1,8 @@
 // Package selection holds the server's registry that turns a worker's harness, role and
 // complexity into an ordered list of model and effort choices.
 //
-// The registry ships with the server in registry.json. The identifiers are the ones that the
-// client's description of each harness reports: Claude Code's aliases such as "opus" and
+// The legacy registry ships with the server in legacy_registry.json. Its identifiers are the ones
+// that the client's description of each harness reports: Claude Code's aliases such as "opus" and
 // "sonnet", and Codex's model names and reasoning efforts.
 package selection
 
@@ -26,7 +26,7 @@ import (
 // maxChoiceBytes is the longest model or effort identifier, as for a lead's own choice.
 const maxChoiceBytes = 128
 
-//go:embed registry.json
+//go:embed legacy_registry.json
 var shipped []byte
 
 // Choice is one model and one effort.

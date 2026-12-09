@@ -33,6 +33,7 @@ message lgtm.v1.Repository
   10 setup lgtm.v1.RepositorySetup optional
   11 plan lgtm.v1.PlanGoal repeated
   12 letters string
+  13 model_overrides_revision uint64
 message lgtm.v1.RepositoryFolder
   1 id string
   2 client_id string
@@ -87,6 +88,7 @@ message lgtm.v1.Project
   17 removed_machine_name string optional
   18 code string
   19 removed_repository_name string optional
+  20 model_overrides_revision uint64
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string
@@ -106,9 +108,12 @@ message lgtm.v1.CreateProjectRequest
   10 plan_goal_id string optional
   11 sign_in_id string optional
   12 run_mode lgtm.v1.RunMode optional
+  13 work_area lgtm.v1.ModelWorkArea
+  14 model_overrides lgtm.v1.ScopedModelOverrides
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
+  3 model_resolution lgtm.v1.ModelResolution
 message lgtm.v1.RepositorySetup
   1 client_id string
   2 state lgtm.v1.RepositorySetupState
@@ -163,6 +168,7 @@ message lgtm.v1.SetUpRepositoryRequest
   6 permission_level lgtm.v1.PermissionLevel optional
   7 name string optional
   8 parent_folder string optional
+  9 work_area lgtm.v1.ModelWorkArea
 message lgtm.v1.SetUpRepositoryResponse
   1 operation_id string
 message lgtm.v1.UpdateProjectRequest
@@ -277,6 +283,7 @@ message lgtm.v1.ProjectSettings
   11 new_agents_client_id string optional
   12 lead_may_plan lgtm.v1.LeadGrant
   13 lead_may_start lgtm.v1.LeadGrant
+  14 model_overrides_revision uint64
   reserved 4-4
   reserved lead_cap_points
 message lgtm.v1.LeadGrant
@@ -321,6 +328,7 @@ enum lgtm.v1.FolderScanRefusal
   1 FOLDER_SCAN_REFUSAL_NOT_A_FOLDER
   2 FOLDER_SCAN_REFUSAL_NOT_READABLE
   3 FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE
+  4 FOLDER_SCAN_REFUSAL_NOT_FOUND
 message lgtm.v1.ListFoldersRequest
   1 client_id string
   2 path string

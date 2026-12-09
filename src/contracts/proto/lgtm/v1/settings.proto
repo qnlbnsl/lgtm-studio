@@ -8,12 +8,19 @@ import "lgtm/v1/common.proto";
 import "lgtm/v1/connections.proto";
 import "lgtm/v1/projects.proto";
 
+import "lgtm/v1/model_defaults.proto";
+
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
 // SettingsService reads and changes the settings of the service, and reads its status. Every call
 // requires a website session. Each call that changes something requires Lgtm-Request-Key under
 // the rules of AgentService. GetServer lists lgtm.v1.SettingsService when the server has it.
 service SettingsService {
+  // WatchModelDefaults Reads one scoped projection and its dependent changes. It never returns secrets.
+  rpc WatchModelDefaults(WatchModelDefaultsRequest) returns (stream WatchModelDefaultsResponse);
+  // SetModelDefaults Requires a user session with model-policy write authority and Lgtm-Request-Key. Replays check current disclosure access and return the original result without new work.
+  rpc SetModelDefaults(SetModelDefaultsRequest) returns (SetModelDefaultsResponse);
+
   // WatchServiceSettings sends the settings, then each change. It only reads.
   rpc WatchServiceSettings(WatchServiceSettingsRequest) returns (stream WatchServiceSettingsResponse);
   // SetServiceSettings replaces the settings. A base revision that is not the latest gets
@@ -63,6 +70,8 @@ message ServiceSettings {
   optional uint32 site_port = 15;
   // The interval between browser checks while its watches are quiet, from 5 to 120 seconds.
   optional uint32 site_check_interval_seconds = 16;
+  // The saved model defaults. Older writes that omit this preserve it. Conflicting legacy Git-message writes are refused after migration.
+  ModelDefaults model_defaults = 17;
 }
 
 // GitMessagesModel is the model that writes commit messages.

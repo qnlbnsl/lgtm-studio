@@ -1926,7 +1926,7 @@ It does not block the move.
 
 ## 2099. A Claude Code sign-in taken from a login folder never reaches an agent
 
-Found on 2026-12-08 in a first run against a real server. State: open.
+Found on 2026-12-08 in a first run against a real server. State: fixed on 2026-12-08 on branch `wt/fix-2099`.
 "Use my existing sign-in" for Claude Code reads `.credentials.json` of the login folder, and the server stores it as the machine's session by rule 66 of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
 The attempt ends as signed in.
 The client's `fetchHarnessSignIn` gives Claude Code only a token from `claude setup-token` or a key, so the session is never given to Claude Code.
@@ -1934,8 +1934,20 @@ Every description of Claude Code with that sign-in therefore fails as signed out
 Claude Code replaces its refresh token when it renews a session.
 A copy that renews on its own could therefore sign out the owner's own Claude Code on the same computer.
 What must hold: the client gives an agent the session of a Claude Code login folder and keeps the owner's own sign-in working, or "Use my existing sign-in" is not offered for Claude Code.
-The first run's sign-in screen no longer offers it for Claude Code.
-The "Add account" dialog of the Sign-ins page still offers it.
+The fix removes the existing and advanced login folders for Claude Code from the Sign-ins page's "Add account" dialog and the sample dialog.
+The dialog directs the owner to "Log in from the terminal".
+Pasting a token from `claude setup-token` remains available.
+The dialog for signing an account in again no longer offers the existing folder either.
+The first run's sign-in screen already withheld that option.
+Codex and Antigravity keep their existing sign-in methods.
+On 2026-12-08, the fix chose to withhold folder imports because the client has no safe path for returning renewed Claude Code credentials to the original login folder.
+Giving an agent a copied session could invalidate the owner's refresh token.
+`TestClaudeFolderSessionCannotLaunch` reproduces the successful folder import followed by a signed-out fetch of the same document.
+The first and additional Claude Code account tests in `src/frontend/e2e/sign-ins.spec.ts` fail without the fix.
+They check that no login folder is offered and that the terminal method starts on the chosen machine.
+`src/frontend/e2e/claude-sign-in-sample.spec.ts` checks the sample dialog.
+The browser tests also cover a pasted token, signing an account in again, the first run, and the unchanged folder imports of Codex and Antigravity.
+On 2026-12-08, server admission also refuses Claude Code folder imports with a failed-precondition explanation, covered by `TestClaudeExistingFolderAttemptIsRefused`, while the Codex session-storage and Antigravity admission tests preserve their imports.
 Where: `fetchHarnessSignIn` in `src/client/internal/runner/harness_home.go`; `folderSignIn` in `src/client/internal/runner/signin_terminal.go`; `AddSignIn` and `AgentSignIn` in `src/frontend/src/signins.tsx`.
 It does not block the move.
 
@@ -1984,6 +1996,471 @@ An agent that asks for a run of one chosen suite, or of the changed scope only, 
 Issue 1173 ties the finish to the tested head, and this issue is about what the run on that head covered.
 What must hold: the run that satisfies the gate covers the suites that the approved test definition marks as required for a build task.
 Where: `passingTaskRun` in `src/server/internal/board/tasks.go`, and the request checks in `src/server/internal/testruns/runs.go`.
+
+## 2105. The Linux client does not install pasta for a private network
+
+Found on 2026-12-08 in the clean Debian 12 check of issue 2100. State: fixed on 2026-12-08.
+The client installed the pinned bubblewrap without a system copy.
+The production sandbox probe returned `ISOLATION_STATE_WORKS`.
+Its private network result was `ISOLATION_STATE_MISSING`, because the system pasta was absent.
+Rule 54 previously left pasta to the machine setup.
+On 2026-12-08, the owner decided that Studio installs pasta itself on Linux when a trusted system copy is absent.
+What must hold: the client installs a pinned static pasta for Linux amd64 and arm64 in its adapter cache without root or a system package manager.
+A trusted system copy still takes precedence.
+The fix uses the signed podman-static v6.2.1 archives, which build passt `2026_10_02.cba3570`.
+The publisher, signature verification, archive hashes and executable hashes are recorded in `docs/specs/2026-12-08-pasta-pins.md`.
+The installer verifies both hashes and stores only the pasta executable.
+The probe and launch use a sealed memory snapshot of the selected cache copy.
+The snapshot is sealed before its digest is checked.
+Execution uses its descriptor with the executable name `pasta`.
+The launch guard also verifies the selected cache copy before use.
+Rule 54 and the deployment guide now describe this installation.
+The clean-machine client installed the pinned copy automatically.
+Its private network verification remains blocked by the missing kernel device in issue 2110.
+`TestPastaInstallUsesVerifiedArchive` covers a new cache and refuses changed archive and executable checksums.
+`TestProbeOfThePrivateNetworkWithPinnedPasta` checks the production probe with an installed copy.
+`TestIsolationInstallsPinnedPasta` checks automatic installation, cache reuse and the launch's verified copy.
+`TestPinnedPastaLaunchUsesVerifiedBytes` and `TestPinnedPastaProbeUsesVerifiedBytes` cover replacement and overwriting of the cache after verification.
+These tests fail without the fix.
+Where: `src/client/internal/runner/adapter_pins_pasta.go`; `probe` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`; `UsePinnedPrivateNetwork` and `probePrivateNetwork` in `src/client/internal/sandbox/network_linux.go`.
+It does not block the move.
+
+## 2106. A join token from the Vite website can name the backend's loopback address
+
+Found on 2026-12-08 by the coordinator while enrolling the clean-machine client through the Vite website. State: open.
+The coordinator reported that the token carried the backend's loopback address and was refused on the other machine.
+The Vite website normally uses Hypertext Transfer Protocol Secure (HTTPS) and proxies the website's calls to the backend.
+`CreateClientToken` supplies only `PlainPageOrigin` to the token issuer.
+An HTTPS page supplies no plain page origin.
+Without a saved public address, the issuer falls back to `LGTM_PUBLIC_URL`.
+A loopback value there cannot enroll a client on another machine.
+What must hold: the development setup advertises a backend enrollment address that the joining machine can reach.
+The fix must preserve the server's origin checks and keep enrollment on an address that serves the machine routes.
+A regression check must issue a token through the HTTPS development proxy and join from another machine with the issued token unchanged.
+That regression check has not been added in this investigation.
+The coordinator worked around the failure with a fresh token for the reachable backend address.
+Where: `behind` in `src/frontend/vite.config.ts`; `CreateClientToken` in `src/server/internal/machines/records.go`; `PlainPageOrigin` in `src/server/internal/api/session_check.go`; `joinAddress` in `src/server/internal/machines/tokens.go`.
+It does not block the move.
+
+## 2103. The first run does not say which machine receives a clone
+
+Found on 2026-12-08 in a first-run user test. State: fixed on 2026-12-08.
+The GitHub tab names the destination folder below the repository list, but does not name the machine.
+The Git link tab does not state the destination folder and machine together.
+What must hold: both clone tabs state the destination folder and machine before the person adds a repository.
+The fix puts one quiet sentence above the GitHub repository list and the Git link form, with the folder in monospace.
+The Git link sentence follows the chosen destination folder.
+The GitHub sign-in and Git link cases in `guided-first-run.spec.ts` fail without the fix.
+On 2026-12-08, both clone tabs and the default folder selection use the saved service workspace before the machine workspace, covered by the server clone cases in `guided-first-run.spec.ts` with different saved and advertised folders.
+Where: `GitHubTab` and `LinkTab` in `src/frontend/src/screens/setup.tsx`; `src/frontend/src/texts/en.json`; `src/frontend/e2e/guided-first-run.spec.ts`.
+It does not block the move.
+
+## 2101. Cursor cannot be installed from the website
+
+Found on 2026-12-08 in the first-run user test. State: fixed on 2026-12-08 on branch `wt/fix-cursor-install`.
+The Agents step can already offer Cursor through the list of supported lead harnesses.
+Its install dialog has no Cursor recipe.
+The server's installation check and the `harness_installs` constraint accept only Claude Code, Codex and Antigravity.
+An install request for Cursor therefore fails before the client receives it.
+The client already has a pinned Cursor Agent command-line interface release, `2026.12.02-5c6ebdc`, with archive and runtime member checksums.
+The publisher's Secure Hash Algorithm 256-bit checksums for Linux on x64 and ARM64 and macOS on ARM64 matched the existing pins when checked on 2026-12-08.
+What must hold: an online machine without Cursor offers Add, and the installation uses the verified client pin.
+The fix gives installation its own website list and shows the pinned Cursor recipe.
+The server admits Cursor, and a new migration widens the existing table's constraint.
+`TestServerInstallsAHarnessReportedWithoutAVersion` fails without the server fix.
+The server case of `guided-first-run` fails without the dialog recipe at both screen sizes.
+`TestCursorInstallUsesVerifiedArchive` checks installation into a new cache and refuses changed archive or runtime member checksums.
+`TestCursorInstallMigrationPreservesExistingInstalls` checks the table upgrade and retains an existing installation's output.
+Where: `src/frontend/src/harnesses.tsx`, `src/frontend/e2e/guided-first-run.spec.ts`, `src/server/internal/machines/commands.go`, the link migrations, and `src/client/internal/runner/adapter_cursor.go`.
+It does not block the move.
+
+## 2104. A refused harness installation reports a database outage
+
+Found on 2026-12-08 while checking issue 2101. State: open.
+An installation request for an unsupported harness is refused by `CheckHarnessInstall` with `failed_precondition`.
+The store sanitizes that error inside the transaction.
+The website receives `unavailable` with a message that the server cannot reach its database.
+What must hold: a refused installation reports the actual precondition without implying a database outage.
+Changing the error mapping is outside the bounded fix for Cursor installation.
+An assertion for `failed_precondition` after the unsupported harness request in `TestServerInstallsAHarnessReportedWithoutAVersion` fails with `unavailable`.
+Where: `CheckHarnessInstall` in `src/server/internal/machines/commands.go`, `write` in `src/server/internal/harnesssettings/service.go`, and `sanitizeError` in `src/server/internal/store/pool.go`.
+It does not block the move.
+## 2102. Every sandbox shares the same general home folder
+
+Found on 2026-12-08 in the client's sandbox launch. State: fixed on 2026-12-08 on branch `wt/fix-agent-homes`.
+Every sandbox using one client state folder mounted `sandbox/home` as its general home.
+On Linux, that folder appeared at the owner's home path, including for harnesses that set the `HOME` environment variable elsewhere.
+On macOS, the sandbox set the `HOME` environment variable to that shared folder.
+The sharing included all harnesses, agents, projects, sign-ins and permission levels in that state folder.
+Descriptions, account reads, sign-ins and probes also used that home.
+Two agents could read or overwrite each other's settings, caches and conversation files there.
+The harness folders in `harness-homes/<agent id>` were already separate for each agent.
+Codex and Cursor deliberately share credential session folders between agents using the same sign-in.
+What must hold: Each agent has its own general home across starts and client restarts.
+Its existing harness conversation files and credential links must remain usable.
+The fix selects a persistent sandbox home by a hash of the agent identifier.
+Work without an agent gets a home inside its start's temporary folder.
+The existing start cleanup removes those temporary homes.
+Stopping an agent keeps its persistent home, as the lifecycle already keeps its harness home for resume.
+The old shared home stays on disk and is never imported or mounted by new launches.
+`TestAgentSandboxHomesArePrivateAndSurviveRestart` fails without the fix because another agent can read the first agent's home file.
+`TestSandboxShellsHaveSeparateHomesAndCanResume` reproduces that leak in real sandbox shells.
+The tests also cover separate harness conversations, shared credential renewal, client restart, temporary home cleanup and rejected directory links.
+Where: `HomeFolder` in `src/client/internal/sandbox/sandbox.go`; `NewPlan` in `src/client/internal/sandbox/plan.go`; `SeatbeltCommand` in `src/client/internal/sandbox/seatbelt_darwin.go`; `startLaunch` and `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`.
+
+## 2110. The clean Linux verification machine has no network tunnel device
+
+Found on 2026-12-08 during the clean Debian 12 check of issue 2105. State: open.
+The client automatically installed its pinned pasta without a system copy.
+The machine has no kernel network tunnel (TUN) device at `/dev/net/tun`.
+Pasta cannot create the sandbox's virtual network interface without that device.
+The production sandbox probe reports working isolation and a refused private network.
+Pasta reports that it cannot open the device and cannot set up the interface in the namespace.
+What must hold: a Linux machine used to verify a working private network exposes the kernel device to the client.
+The assignment allows no installation besides the scratch client and its automatically installed dependency.
+The device prerequisite therefore remains a host setup task.
+The deployment guide now names this prerequisite.
+The failing check is the production `sandbox.Probe` on the clean machine, when its result is required to include `PrivateNetwork == StateWorks`.
+The pinned-copy probe passes on a machine that exposes the device.
+Where: "What a machine needs to run agents in a sandbox" in `deploy/README.md`; `network.join` in `src/client/internal/sandbox/network_linux.go`.
+It does not block the move.
+
+## 2111. Pinned bubblewrap can change between the guard's check and execution
+
+Found on 2026-12-08 while reviewing the verification-to-execution gap in issue 2105. State: open.
+The guard opens and hashes the pinned bubblewrap as a launch member.
+Its final member check compares the pathname's metadata with the opened file before starting the command.
+The command still executes bubblewrap by pathname.
+A process that can change the cache can replace that pathname after the final check and before execution opens it.
+The replacement can therefore run outside the sandbox without matching the verified digest.
+What must hold: the bubblewrap that executes is exactly the immutable executable that the guard verified.
+The proposed fix executes a verified immutable snapshot through its descriptor.
+It must also preserve launches that use a systemd scope.
+The required regression replaces the cached bubblewrap after the last member check and before execution, and requires the verified bytes to run or the launch to fail closed.
+That regression has not been added, because this assignment limits the implementation to pasta.
+Where: `runGuardLeader`, `openGuardLaunchMembers` and `guardLaunchMembersMatch` in `src/client/internal/runner/guard.go`; `sandboxCommand` in `src/client/internal/runner/sandbox_launch.go`; `BubblewrapCommand` in `src/client/internal/sandbox/bubblewrap_linux.go`.
+## 2107. The Models design does not enumerate every provisional contract and migration cell
+
+Found on 2026-12-08 during Models stage 1. State: open, with a conservative release annotation.
+The initial-choice tables name the builder models and efforts.
+The design also requires the shipped list to preserve additional provisional marks from the evaluation sheet.
+It does not enumerate those marks for contracts and database migrations.
+The public design alone cannot establish which of those individual cells carry the marks.
+What must hold: the shipped evidence includes a public-safe mapping of the exact provisional cells.
+The initial list conservatively marks both areas provisional and records this limitation in their Guide details.
+The next evidence review should replace those broad annotations with the exact source mapping.
+The test `TestInitialBuilderMapping` checks the named models and efforts against the public tables.
+It also checks that the conservative provisional marks survive in every contract and migration seed.
+Removing those marks makes that test fail.
+Where: `docs/specs/2026-12-08-models-step-design.md`, under “The initial choices from the evaluation”, and `src/server/internal/teams/selection/registry.json`.
+
+## 2108. An unapproved profile draft can change an approved model policy
+
+Found on 2026-12-08 during the Models stage 1 review. State: fixed on 2026-12-08.
+The approved profile policy retained the caller's capability, effort and tier slices.
+It also retained identity aliases and the nested metadata of models from the previous policy.
+Editing those inputs changed the approved policy without another approval or revision.
+A production builder could therefore select a custom model approved only for messages.
+What must hold: an approved policy owns its metadata and identity mappings at its recorded revision.
+The fix copies nested slices for both retained metadata and new profile metadata.
+`TestReviewUnapprovedProfileDraftCannotWidenApprovedCapabilities` fails without the fix because a draft capability edit permits production work.
+`TestApprovedProfileDetachesRetainedAndNewMetadata` also checks retained metadata and aliases.
+Where: `WithProfile` in `src/server/modeldefaults/validate.go`.
+
+## 2109. Shipped model fallback loses earlier placement refusal reasons
+
+Found on 2026-12-08 during the Models stage 1 review. State: fixed on 2026-12-08.
+The shipped projection kept only the final placement's refusal for each skipped rung.
+An exhausted first account followed by a blocked second account lost the quota refusal.
+The skipped suggestion also omitted the machine and sign-in of its primary refusal.
+What must hold: each skipped rung retains every distinct refusal code and the first rejected placement in selection order.
+The fix keeps the first code and placement and appends distinct later codes, as the saved-ladder resolver does.
+`TestReviewAllRefusalReasonsSurviveSuccessfulShippedFallback` fails without the fix when Codex remains available.
+`TestReviewShippedFailurePreservesPlacementReasons` fails without the fix when every shipped rung is unavailable.
+Both tests check distinct codes, repeated refusals and the primary placement.
+Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
+
+## 2112. Choosing a folder requires knowing a path on the client machine
+
+Found on 2026-12-08 during the guided first run. State: fixed on 2026-12-08 on branch `wt/folder-picker`.
+The Folders tab required a typed path, so a person who mistyped it could not browse to the intended folder.
+The client reported a missing path as a file, and the website said that the path was not a folder.
+The owner decided on 2026-12-08 that a folder picker browses the machine that runs the client.
+Personal uses its one computer without a machine choice.
+A server installation lets the person choose an available machine that they may use, including their own computer.
+The picker must show breadcrumbs, an Up action, Git repository markers, and a hidden-folder toggle that starts off.
+The picker must report a cut list, a refusal, and a disconnected machine plainly.
+A typed path must remain available as a navigation shortcut.
+The review on 2026-12-08 found that a pending listing erased a later typed shortcut.
+A successful listing now updates the folder list while preserving the typed path.
+The delayed-response case in `folder-picker.spec.ts` fails without that correction.
+A missing path must say that nothing exists there, while a file must still say that it is not a folder.
+The fix reuses one picker in the Folders tab, the clone destination, and the add-repository dialogs.
+It lists only the opened folder through `ProjectService.ListFolders`, which already marks repositories and bounds the result at 1,000 children.
+Adding a scan root still requires the person to select its repositories.
+The picker fills the phone screen and keeps the shared dialog's keyboard focus behavior.
+The review on 2026-12-08 found that opening a folder removed the focused button.
+Navigation now focuses the stable path input before replacing the listing.
+The keyboard case in `folder-picker.spec.ts` fails without that correction.
+It covers opening a child, going Up, following a breadcrumb, and closing with Escape at both widths.
+The contract gains missing-path values in `FolderRefusal` and `FolderScanRefusal`, because neither enum previously distinguished a missing path.
+The review on 2026-12-08 found that an older server discarded the new refusal value.
+The server now advertises support through `Welcome.missing_folder_refusal`.
+A client talking to an older server sends the former not-a-folder refusal instead.
+The client chooses the wire value on every stream without changing retained reports.
+`TestPickerMissingPathNegotiatesOnReplay` fails without that correction.
+It covers inspection, scanning, and listing across server upgrades and rollbacks.
+`TestPickerDistinguishesMissingPathFromFile` and `folder-picker.spec.ts` fail without the fix.
+The browser cases cover the sample server, machine choice, navigation, refusal messages, a cut list, and a disconnect at desktop and phone widths.
+The Go browser cases in `real-server/folder-picker.spec.ts` passed on 2026-12-08 through the authorized disposable test wrapper.
+They cover navigation, adding a folder, missing paths, files, keyboard focus, and a disconnect at desktop and phone widths.
+Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
+
+### Deployment modes for issue 2112, added on 2026-12-08
+
+The owner's [four deployment modes](modes.md) determine which client the folder picker browses.
+In single node local mode (SNLM), Personal browses the person's only local client without a machine choice.
+In multi node local mode (MNLM), the person chooses an allowed client on the local network.
+In single node remote mode (SNRM), the picker browses the person's one client rather than the hosted server.
+In multi node remote mode (MNRM), the person chooses an allowed client and the picker identifies that machine.
+In every mode, breadcrumbs, typed paths, scan roots and clone destinations refer to the chosen client's filesystem.
+Opening the website on another computer does not change that filesystem.
+The selected client remains identified when it disconnects.
+The picker must explain the disconnect instead of switching to another filesystem.
+
+## 2118. I was signed in but it looked like it was not true
+
+Found on 2026-12-08 while starting a repository agent with Claude Code. State: fixed on 2026-12-08.
+The machine reported its own Claude Code login as signed in.
+Studio cannot use that login folder for an agent after issue 2099.
+Settings showed a successful sign-in, and the first run and lead picker treated that report as ready.
+The agent then failed because Studio had no sign-in for it.
+What must hold: a machine login that Studio cannot use remains visible without counting as a usable Studio sign-in.
+The fix distinguishes a machine login from a description that names a Studio sign-in.
+Settings offers terminal sign-in beside the machine.
+Its readiness count also accepts enabled Studio accounts that work on the machine.
+The first run, lead picker, and Git message model picker use the same distinction.
+The repository agent's failure notification now explains the required Studio sign-in.
+It opens the Claude Code section of Harnesses.
+The browser tests for a machine Claude login, enabled Studio sign-ins, the server's Agents step, and machine-only lead choices fail without the fix.
+`TestRepositoryAgentSignInNotificationPointsToStudio` fails without the notification fix.
+Where: `src/frontend/src/server/harness-signin.ts`, `src/frontend/src/harnesses.tsx`, `src/frontend/src/screens/agents-step.tsx`, `src/frontend/src/project-lead.tsx`, and `src/server/internal/notify/notifier.go`.
+
+## 2119. Login from the Terminal is disabled
+
+Found on 2026-12-08 in the Add account dialog for Claude Code. State: fixed on 2026-12-08.
+The Name field opened empty, so the terminal sign-in button and Add account button were disabled.
+The reason for the disabled buttons appeared only after the name contained text.
+The terminal sign-in therefore looked broken.
+What must hold: a new account starts with a sensible unique name, and every disabled sign-in action shows its reason beside the button.
+The fix suggests Personal, then Personal 2, and continues numbering past existing names within the harness.
+It preserves an edited name when the account watch updates.
+The server and sample dialogs show visible reasons and accessible descriptions for blocked actions.
+The reasons cover an empty or duplicate name, a missing token or key, an unavailable machine, loading, and a sign-in already in progress.
+The browser test for a unique new account name fails without the fix.
+The sample dialog test also fails without the default name and disabled-button explanation.
+The real Go server browser checks cover these controls at desktop and phone widths.
+Where: `AddSignIn` in `src/frontend/src/signins.tsx`, `AddSubscription` in `src/frontend/src/screens/service.tsx`, and `suggestSignInName` in `src/frontend/src/server/harness-signin.ts`.
+## 2113. Model defaults have no durable scoped server policy
+
+Found on 2026-12-08 during the second Models implementation stage. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+The pure model resolver has no durable service, project, or repository preferences.
+Settings calls cannot yet enforce scoped authority or retain an unavailable override's history.
+The server must preserve inheritance, verify revisions, and record fallback attention without changing saved ladders.
+The fix adds a server policy service backed by service settings and revisioned local scope records.
+The fix also adds a migration audit and durable resolution and attention history.
+The inventory loader binds every account to its own report.
+A disabled server credential cannot become a machine-local sign-in.
+Older harness settings calls preserve migrated model history and reject competing model edits.
+`TestInitialFillAndScopeIsolation` and `TestRevisionReplayAndAuthority` fail without this service.
+Where: `src/server/internal/modelpolicy/`; `src/server/internal/settings/`; `src/server/internal/app/start.go`.
+
+## 2114. Importing many project model policies prevents the server from starting
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+The legacy import saves every project in one transaction.
+Each project records two feed changes, so 129 projects exceed the transaction limit of 256 changes.
+The transaction rolls back, and every later startup repeats the failure.
+What must hold: the import commits bounded batches and resumes safely after an interruption.
+The fix commits at most 100 project scopes per transaction.
+Each scope checkpoint commits with its policy, edit history, and original audit rows.
+The service scope and completion marker commit after all project batches finish.
+`TestReviewMigrationManyProjects` fails without the fix.
+It imports 257 projects, rolls back an interrupted batch, resumes with a new service, and repeats startup without duplicating history.
+Where: `src/server/internal/modelpolicy/legacy.go`; `src/server/internal/modelpolicy/migrations/0003_migration_scopes.sql`; `src/server/internal/app/start.go`.
+It does not block the move.
+
+## 2115. Migrating an omitted Git-message effort makes the existing writer unavailable
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+The compatibility projection always writes an effort pointer, including for an empty effort string.
+The unchanged first-run website omits the effort when it chooses a Git-message writer.
+After migration, the existing generator rejects that writer because the advertised efforts do not include an empty identifier.
+What must hold: an omitted effort remains absent, and a configured effort keeps its value.
+The fix creates the compatibility effort pointer only for a nonempty identifier.
+The generator's availability check remains unchanged.
+`TestReviewLegacyGitMessageEffortPresence` and `TestGitCompatibilityEffortPresence` fail without the fix.
+`TestReviewMigratedEmptyEffortAvailability` checks the actual migrated setting against the existing generator for absent and configured efforts.
+Where: `gitCompatibility` in `src/server/internal/modelpolicy/store.go`; `src/server/internal/checkouts/legacy_effort_review_test.go`.
+It does not block the move.
+
+## 2116. Completing the unchanged first-run screen rejects its Git-message setting
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+A fresh server records the model-policy migration marker before its first-run screen is used.
+The existing website saves its Git-message choice together with the first-run completion flag.
+The migrated settings writer rejects that choice and rolls back both fields.
+What must hold: the unchanged first-run request saves its choice and completion together.
+The fix accepts that transition when the first run is incomplete and no Git-message writer is configured.
+It routes the choice into Small jobs in the same transaction as the completion flag and policy edit history.
+It preserves other model defaults and the omitted effort.
+Later conflicting writes remain refused.
+`TestReviewFreshFirstRunSettingsWrite` fails without the fix.
+It checks empty defaults, an existing lead default, request replay, policy history, and the later refusal.
+Where: `src/server/internal/settings/store.go`; `src/server/internal/settings/first_run_models.go`; `src/frontend/src/screens/auth.tsx`.
+It does not block the move.
+
+## 2117. An oversized imported ladder makes Models unreadable and prevents Reset
+
+Found on 2026-12-08 in the stage 2 review of Models. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
+Two valid legacy harness rows can combine into more than 32 rungs for one work key.
+The imported ladder then fails scope validation before Models can return its projection.
+The settings editor loads that projection before applying edits, so Reset also fails.
+What must hold: an invalid imported ladder remains visible and editable without executing its valid prefix.
+The fix validates scope boundaries separately from saved ladder shapes during resolution.
+An invalid shape rejects the whole ladder as an unapproved policy and permits fallback.
+The local projection retains every original choice.
+The editor permits unchanged invalid imports while enforcing shape limits on new or changed ladders.
+`TestReviewOversizedLegacyLadderRemainsEditable` and `TestOversizedStoredLadderIsAnInvalidChoice` fail without the fix.
+They preserve a 34-rung import, show its rejection, repair one work key, and clear the remaining imports with Reset.
+Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
+It does not block the move.
+
+## 2120. Terminal sign-in truncates Claude Code tokens and exposes continuation rows
+
+Found on 2026-12-08 while retrying an agent with a stored Studio sign-in. State: fixed on 2026-12-08 on branch `wt/fix-claude-token`.
+The original scanner stored 77 bytes from a 109-byte token.
+Its replacement still exposed continuation repaints without the token prefix.
+The review reproduced a 33-byte disclosure from a synthetic 78-byte token.
+Removing terminal commands also concatenated overwritten text and the adjacent `Copied` label.
+An interrupted display could become a stored partial token without the completion message.
+The server retained output from ended attempts for replay.
+What must hold: only an intact credential on the rendered screen can be stored after the completion message.
+Every credential cell must remain masked through redraws and split reads.
+Ended attempts must replay no output.
+The second review found incorrect right-margin cursor edits in the original terminal screen.
+It also found that spinner snapshots exhausted the output allowance before the authorization prompt.
+Unsupported output disabled capture without ending the attempt.
+The correction uses the maintained `charm.land/cvt` terminal emulator, pinned at version 1.0.0.
+The suggested predecessor, `github.com/charmbracelet/x/vt`, is deprecated in favor of that module.
+The emulator owns cursor addressing, tab stops, delayed wrapping, erasure, and scrolling.
+The adapter retains persistent credential-cell masks and records observed automatic wraps.
+Its supported subset excludes width-changing glyphs and controls whose cell provenance is not supported.
+The third review found that erasure and saved cursor positions during a pending wrap could still store a different token from the website's display.
+On 2026-12-08, the capture was changed to refuse every control or escape sequence during a pending wrap, except for a carriage return or a line feed.
+The rule applies to every screen row, including each credential continuation row.
+Printing another character continues the automatic wrap normally.
+It joins only soft-wrapped rows.
+It requires the versioned token prefix, between 78 and 4,096 token characters, and the completion message after the credential.
+It refuses ambiguous credentials, unsupported screen operations, interrupted displays, and resizing after a credential appears.
+The credential display is withheld until its rendered layout proves complete.
+Cells repainted after the credential prefix stay private, except for the verified completion message.
+Only changed masked rows reach the website.
+Each mask preserves its cell width so a partial prefix cannot overwrite another prompt row.
+Spinner redraws therefore leave room for the authorization address and the code prompt.
+A refused capture ends the guarded program immediately.
+The website receives a clear message directing the owner to Paste a setup token.
+A refused resize also wakes an attempt that is waiting for terminal output.
+Later output is suppressed so credential copies at new positions cannot escape.
+Visible hyperlink metadata is screened separately.
+The emulator and its added dependency versions are credited in `NOTICE` and `third_party/cvt/README.md`.
+Their licence texts are retained under `third_party/cvt/`.
+The unchanged upstream version 1.0.0 attribution is retained in `third_party/cvt/NOTICE` and the repository's `NOTICE`.
+No implementation source was copied into the repository.
+`TestReviewPartialRedraw` and `TestReviewSplitPartialRedraw` fail without the screen correction.
+`TestReviewOverwrittenTokenAndCopiedLabel` covers both concatenation errors.
+`TestReviewInterruptedPlainDisplay` covers the interrupted credential.
+`TestSecondReviewRightMarginStoresWrongToken` fails without refusal of backspace and cursor-left operations during a pending wrap.
+`TestThirdReviewMarginMatchesWebsite` fails without refusal of both erase-to-end-of-line and cursor save and restore during a pending wrap.
+`TestClaudeScreenPendingWrapRefusesControls` covers every control byte and the admitted escape sequences at widths of 10, 80, and 500 columns.
+It checks immediate refusal on public rows, credential rows, and credential continuation rows, including split reads.
+`TestClaudeScreenPendingWrapAllowsTextAndLineBreaks` preserves printing, carriage returns, line feeds, and controls after a pending wrap is cleared.
+`TestClaudeSignInAddressFromTerminalCapture` preserves the recorded Claude Code authorization screen and its extended hyperlink.
+`TestSecondReviewSnapshotsPreservePrompt` fails without the bounded row relay.
+`TestSecondReviewUnsupportedOutputStops` fails without immediate refusal and the specific fallback message.
+The guard-backed refusal checks also cover short tokens, unknown token versions, and ambiguous displays.
+`TestClaudeScreenEmulatorWrapProvenance` covers bottom-of-screen scrolling, tab stops, and saved cursor positions.
+`TestClaudeScreenRefusalNotification` covers split glyphs, malformed controls, bounds, interrupted controls, and quiet resizing.
+`TestClaudeScreenResizeClearsTheWebsite` checks that a resized display drops old prompt rows.
+`TestClaudeScreenMasksPreserveColumns` checks that a short-prefix mask cannot wrap into the next row.
+`TestClaudeTokenScannerWrappedTerminalOutput` covers automatic wrapping and split controls.
+The earlier wrapping fixtures erased rows instead of wrapping them.
+The corrected fixtures use actual automatic wraps.
+The guard-backed `TestTerminalSignInStoresTheMaskedToken` checks complete storage and masked relay.
+The server purges cached bytes when an attempt ends and drops late output.
+`TestReviewEndedAttemptReplay` and `TestReviewServerEndedAttemptReplay` cover cache and website replay.
+The server creates an empty output cache at startup.
+A one-time migration removes earlier Claude terminal attempts so queued reports cannot restore their output.
+`TestLegacyClaudeTerminalCleanup` covers the upgrade and preserves other harness attempts.
+The migration has the existing five-minute startup deadline.
+The coordinator must rebuild and restart both the client and the server.
+The owner must sign in again because the incomplete stored token cannot be repaired.
+No running stack was changed during this correction.
+Copies in browsers, logs, backups, or conversations outside the server cache were not inspected or removed.
+Where: `src/client/internal/runner/signin_screen.go`; `src/client/internal/runner/signin_terminal.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0005_claude_terminal_cleanup.sql`.
+It does not block the move.
+
+## 2121. Two client tool-contract tests fail before the Claude token correction
+
+Found on 2026-12-08 during the client race suite for issue 2120. State: open.
+`TestBoardToolResults` expects a task result without the newer model-classification fields.
+The encoded result includes those fields at their default values.
+`TestRepositoryToolSchemas` counts eight arguments for `start_project`, while its link request has ten fields.
+The new request fields are `work_area` and `user_model_grant_id`.
+Both failures also reproduce with the original sign-in files from commit `b5b54b5d`, applied through a temporary Go overlay.
+What must hold: the client tool schemas, encoded results, and tests agree with the current link contract.
+The next check must establish whether each new request field belongs in the agent's schema or is owned by the engine.
+The bounded correction for issue 2120 leaves these tests and tool schemas unchanged.
+Where: `TestBoardToolResults` in `src/client/internal/runner/tools_board_test.go`; `TestRepositoryToolSchemas` in `src/client/internal/runner/tools_repository_test.go`; `src/client/internal/runner/tools.go`; `src/contracts/proto/lgtm/link/v1/tools.proto`.
+
+## 2124. The repository instructions approval reads like an edit awaiting review
+
+Found on 2026-12-08 during the owner's first-run review. State: open.
+The approval request felt like an edit waiting for review.
+The owner decided on 2026-12-08 that the repository agent introduces the file in the conversation after import.
+What must hold: the agent says that the file exists and summarises what it says.
+It asks the owner to let agents use it, with "Approve", "Refuse" and "Open file".
+The required change connects this conversation to the existing exact-text approval request.
+The bell and Needs attention remain the fallback, labelled "Let agents use this repository's instructions file?".
+Opening the file does not approve it.
+An agent starts without the unapproved instructions.
+An import without a signed-in harness gets the conversation when the repository agent starts later.
+The approval requirement and the need to approve changed text remain unchanged.
+No new implementation test was run for this documentation change.
+The required browser checks must fail without the conversation, the fallback wording and a shared decision across both surfaces.
+They must cover opening without approval, refusal, changed text and an agent that starts after import.
+Where: [the guided onboarding design](specs/2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08); rules 34a to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
+It does not block the move.
+
+## 2125. The repository instructions selection differs by harness
+
+Found on 2026-12-08 while recording the owner's decisions. State: open.
+Rule 30 of the guardrail design selected `CLAUDE.md` first for Claude Code and `AGENTS.md` first for Codex.
+The owner decided on 2026-12-08 that one repository file applies equally to every harness.
+What must hold: Studio selects `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
+Every harness receives the same selected text after the existing one-level `@` import replacement and exact-text approval.
+The required change replaces the per-harness file choice with this shared selection.
+The approval gate and the import restriction to regular files inside the working folder remain unchanged.
+No new implementation test was run for this documentation change.
+The required client checks must fail if harnesses select different files when both files exist.
+They must also cover the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
+The owner added on 2026-12-08 that the repository agent recommends one real file.
+With only `CLAUDE.md`, it recommends renaming it to `AGENTS.md` and linking `CLAUDE.md` to it.
+With two different files, it shows the difference and recommends merging them into `AGENTS.md`.
+It changes files only after the owner agrees, through the repository's normal route to its base branch.
+Studio follows a `CLAUDE.md` link only when it resolves to a regular file inside the working folder.
+The checks must also cover a linked `CLAUDE.md`, a link that leaves the working folder, and a checkout without symbolic links.
+Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
 
 ## Waits for the owner

@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"slices"
@@ -261,5 +262,80 @@ func TestProbeOfThePrivateNetworkRefusesALeak(t *testing.T) {
 				t.Errorf("Probe = %+v, want Works with the private network Refused", result)
 			}
 		})
+	}
+}
+
+// A cache copy needs its pinned digest, rather than system ownership.
+func TestPinnedPastaRequiresItsDigest(t *testing.T) {
+	data := []byte("#!/bin/sh\nexit 0\n")
+	path := filepath.Join(t.TempDir(), "pasta")
+	if err := os.WriteFile(path, data, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	l := newLayout(t)
+	plan, err := NewPlan(l.spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	wrong := sha256.Sum256([]byte("changed"))
+	if err := plan.UsePinnedPrivateNetwork(path, wrong); err == nil {
+		t.Fatal("accepted an incorrect digest")
+	}
+	if plan.PrivateNetwork() {
+		t.Fatal("a refused pin changed the plan")
+	}
+	if err := plan.UsePinnedPrivateNetwork(path, sha256.Sum256(data)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The production probe accepts an installed copy without trusting arbitrary user programs.
+func TestProbeOfThePrivateNetworkWithPinnedPasta(t *testing.T) {
+	source := os.Getenv("LGTM_TEST_PASTA")
+	if source == "" {
+		source = testPasta(t)
+	}
+	data, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "pasta")
+	if err := os.WriteFile(path, data, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	opts := probeLayout(t, testBubblewrap(t))
+	opts.Pasta = filepath.Join(t.TempDir(), "no-system-pasta")
+	opts.PinnedPasta = path
+	opts.PinnedPastaSHA256 = sha256.Sum256(data)
+	result := Probe(t.Context(), opts)
+	if result.State != StateWorks || result.PrivateNetwork != StateWorks || result.Pasta != path || result.PastaSHA256 != opts.PinnedPastaSHA256 {
+		saved := pastaArgs
+		defer func() { pastaArgs = saved }()
+		stderr := filepath.Join(t.TempDir(), "pasta-stderr")
+		pastaArgs = func(pasta string, pid int) []string {
+			return append([]string{"/bin/sh", "-c", `output=$1; shift; exec "$@" 2> "$output"`, "pasta-debug", stderr}, PastaArgs(pasta, pid)...)
+		}
+		err := runNetworkProbe(t.Context(), opts.Pinned, opts, func(plan *Plan) error {
+			return plan.UsePinnedPrivateNetwork(opts.PinnedPasta, opts.PinnedPastaSHA256)
+		})
+		output, _ := os.ReadFile(stderr)
+		t.Fatalf("Probe = %+v, want the working pinned pasta; network check: %v; pasta: %s", result, err, output)
+	}
+	opts.PinnedPastaSHA256[0] ^= 1
+	if got := Probe(t.Context(), opts); got.PrivateNetwork != StateRefused {
+		t.Fatalf("changed digest: %+v", got)
+	}
+}
+
+func TestProbePrefersSystemPasta(t *testing.T) {
+	opts := probeLayout(t, testBubblewrap(t))
+	opts.Pasta = testPasta(t)
+	// A working trusted system program wins even when a cached candidate is unusable.
+	opts.PinnedPasta = filepath.Join(t.TempDir(), "missing-cache-pasta")
+	opts.PinnedPastaSHA256 = sha256.Sum256([]byte("not installed"))
+	result := Probe(t.Context(), opts)
+	if result.State != StateWorks || result.PrivateNetwork != StateWorks || result.Pasta != opts.Pasta || result.PastaSHA256 != ([32]byte{}) {
+		t.Fatalf("Probe = %+v, want the working system pasta", result)
 	}
 }

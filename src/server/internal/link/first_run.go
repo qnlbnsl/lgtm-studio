@@ -60,7 +60,7 @@ func validFolderPage(operationID, commandID string, page, pages uint32, resolved
 	switch refusal {
 	case linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED:
 		return validResolvedPath(resolved)
-	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER, linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE,
+	case linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND, linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER, linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE,
 		linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE:
 		return pages == 1 && resolved == "" && entries == 0 && !cut
 	default:

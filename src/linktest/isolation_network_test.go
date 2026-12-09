@@ -29,7 +29,7 @@ import (
 // src/frontend/e2e/isolation-network.spec.ts. This check reads the same value from the server's
 // watch of machines, which the Machines page shows.
 
-// isolationSystemPasta is the only pasta that the client runs (rule 54).
+// isolationSystemPasta is preferred over a pinned cache copy (rule 54).
 const isolationSystemPasta = "/usr/bin/pasta"
 
 // I10. The test opens a server on the machine's loopback, and a scripted agent's connection to it

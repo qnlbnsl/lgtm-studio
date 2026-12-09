@@ -78,6 +78,7 @@ var (
 	errInvalidInput   = errors.New("The sign-in input or terminal size is invalid.")
 	errUnauthorized   = errors.New("Sign in to continue.")
 	errFollowStopping = errors.New("The server is stopping.")
+	errClaudeFolder   = store.NewDomainError("Claude Code cannot use an existing login folder. Sign in from the terminal instead.")
 	errMethodLater    = store.NewDomainError("This harness cannot sign in on a machine with that method.")
 	errNotInstalled   = store.NewDomainError("The harness is not installed on the machine.")
 	errOffline        = store.NewDomainError("The machine is offline.")
@@ -90,6 +91,8 @@ var (
 // attemptError maps the refusals of the attempts to a code, or returns nil for any other error.
 func attemptError(err error) error {
 	switch {
+	case errors.Is(err, errClaudeFolder):
+		return connect.NewError(connect.CodeFailedPrecondition, errClaudeFolder)
 	case errors.Is(err, errMethodLater):
 		return connect.NewError(connect.CodeFailedPrecondition, errMethodLater)
 	case errors.Is(err, errNotInstalled):
@@ -220,8 +223,8 @@ ORDER BY sign_in_id, started_at DESC, id`, onlyID, pgtype.Interval{Microseconds:
 
 // StartMachineSignIn starts an attempt of a sign-in on one online machine that has the harness. A
 // Claude Code sign-in runs its own sign-in program in a terminal; a Codex sign-in runs the device
-// sign-in of the pinned app-server (rules 52 and 65); either may take the sign-in that a login
-// folder holds (rule 66). A second waiting attempt of the same sign-in gets `already_exists`.
+// sign-in of the pinned app-server (rules 52 and 65). Codex and Antigravity may take the sign-in
+// that a login folder holds (rule 66). A second waiting attempt gets `already_exists`.
 func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[lgtmv1.StartMachineSignInRequest]) (*connect.Response[lgtmv1.StartMachineSignInResponse], error) {
 	key, err := requestKey(req.Header())
 	if err != nil {
@@ -276,6 +279,9 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 		r, err := lockRecord(ctx, tx, id)
 		if err != nil {
 			return nil, err
+		}
+		if r.harness == HarnessClaude && method == methodExistingFolder {
+			return nil, errClaudeFolder
 		}
 		if r.kind != subscriptionKind || !methodOffered(r.harness, method) {
 			return nil, errMethodLater
@@ -359,7 +365,7 @@ VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::i
 func methodOffered(harness, method string) bool {
 	switch method {
 	case methodExistingFolder:
-		return harness == HarnessClaude || harness == HarnessCodex || harness == HarnessAntigravity
+		return harness == HarnessCodex || harness == HarnessAntigravity
 	case methodTerminal:
 		return harness == HarnessClaude || harness == HarnessAntigravity || harness == HarnessCursor
 	case methodDeviceCode:
@@ -483,7 +489,7 @@ func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtm
 }
 
 // FollowSignInOutput sends the masked output of an attempt from its start, then each new piece,
-// until the attempt ends and every piece is sent. The output lives in the server's memory only, so
+// until the attempt ends. Ended attempts replay no output. The output lives in memory only, so
 // a follower after a restart of the server sees what arrived since.
 func (s *Service) FollowSignInOutput(ctx context.Context, req *connect.Request[lgtmv1.FollowSignInOutputRequest], stream *connect.ServerStream[lgtmv1.FollowSignInOutputResponse]) error {
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
@@ -518,13 +524,19 @@ func (s *Service) FollowSignInOutput(ctx context.Context, req *connect.Request[l
 	if err != nil {
 		return s.attemptPublicError(err)
 	}
-	if open {
-		s.outputs.open(attemptID)
+	if !open {
+		s.outputs.end(attemptID)
+		return nil
 	}
+	s.outputs.open(attemptID)
 	sent := 0
 	ticks := time.NewTicker(followRecheck)
 	defer ticks.Stop()
 	for {
+		if !open {
+			s.outputs.end(attemptID)
+			return nil
+		}
 		pieces, wake := s.outputs.since(attemptID, sent)
 		if len(pieces) > 0 {
 			if err := s.sessions.Check(ctx, verifier); err != nil {
@@ -611,7 +623,7 @@ func (s *Service) SettleBeginSignIn(ctx context.Context, tx *store.Tx, settlemen
 func (s *Service) ApplySignInOutput(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	output := event.GetSignInOutput()
 	a, err := readAttempt(ctx, tx, output.GetAttemptId())
-	if errors.Is(err, errUnknownAttempt) || (err == nil && a.machineID != machineID) {
+	if errors.Is(err, errUnknownAttempt) || (err == nil && (a.machineID != machineID || !a.open)) {
 		return nil
 	}
 	if err != nil {
@@ -889,8 +901,7 @@ type attemptOutput struct {
 	wake    chan struct{}
 }
 
-// attemptOutputs keeps the output of each attempt in memory only, at most 64 KiB each, for one
-// hour after the attempt ends (rule 74). It is never logged or stored.
+// attemptOutputs keeps output in memory only, at most 64 KiB per open attempt (rule 74). Ended output is purged. It is never logged or stored.
 type attemptOutputs struct {
 	mu   sync.Mutex
 	byID map[string]*attemptOutput
@@ -937,6 +948,9 @@ func (o *attemptOutputs) put(id string, offset uint64, data []byte, authorizatio
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	out := o.get(id)
+	if !out.endedAt.IsZero() {
+		return
+	}
 	for _, p := range out.pieces {
 		if p.offset == offset && bytes.Equal(p.data, data) && p.authorizationURL == authorizationURL {
 			return
@@ -958,6 +972,11 @@ func (o *attemptOutputs) end(id string) {
 	if out.endedAt.IsZero() {
 		out.endedAt = time.Now()
 	}
+	for _, p := range out.pieces {
+		clear(p.data)
+	}
+	out.pieces = nil
+	out.size = 0
 	out.changed()
 }
 
@@ -966,14 +985,18 @@ func (o *attemptOutputs) since(id string, n int) ([]outputPiece, <-chan struct{}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	out := o.byID[id]
-	if out == nil {
+	if out == nil || !out.endedAt.IsZero() {
 		closed := make(chan struct{})
 		return nil, closed
 	}
 	if n >= len(out.pieces) {
 		return nil, out.wake
 	}
-	return append([]outputPiece(nil), out.pieces[n:]...), out.wake
+	pieces := append([]outputPiece(nil), out.pieces[n:]...)
+	for i := range pieces {
+		pieces[i].data = bytes.Clone(pieces[i].data)
+	}
+	return pieces, out.wake
 }
 
 // scrub overwrites every whole occurrence of a secret in the kept pieces of an attempt, in case a

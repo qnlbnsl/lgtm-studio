@@ -206,15 +206,14 @@ it is clean, and a repository that Studio has is disabled. Each folder
 counts its picks, as “2 of 12 selected”, and “Select all” and “Select
 none” act on one folder. A folder of more than 8 repositories shows a
 filter by name or path above a list that scrolls, and “Select all” then
-takes only the repositories that the filter shows. “Add folder” scans another folder,
+takes only the repositories that the filter shows. “Add folder” opens the shared client folder picker and scans its chosen folder,
 and a folder without repositories gets “No .git folder in it or the 3
 levels below”. GitHub signs in with GitHub’s device flow: the one-time
 code with “Copy code and open GitHub”, then “Signed in as” the login,
 “Install on GitHub”, the accounts, a search, and the repositories, where
 one that is on the machine is disabled with its folder. An expired,
 declined or failed sign-in offers “Try again”. Git link takes a
-repository link and shows the folders of the home folder with the Studio
-folder open. A new row for the clone follows the link’s name until the
+repository link and shows the chosen clone destination with an editable folder name. A new row for the clone follows the link’s name until the
 name is edited. The path line shows the folder and the name. “Choose…”
 picks another folder, which is hinted as outside the Studio folder. An
 empty name, a path or a name that the folder has already turns the line
@@ -858,3 +857,20 @@ On a connected server, Machines also has a “Worktrees” section. Its
 table has Machine, Agent, Project, Branch, and Worktree. An agent link
 opens its project conversation or repository. Each expanded machine
 row covers its own worktrees and agents.
+
+## The shared client folder picker, set on 2026-12-08
+
+“Add folder”, the clone destination, and the add-repository dialogs use one folder picker.
+It browses the selected client's machine from its workspace or home folder.
+Personal needs no choice of machine when only one is available.
+A server installation offers the machines that the person may use.
+The chosen machine stays selected when it disconnects.
+
+The picker shows breadcrumbs, “Up”, and each child folder with a Git marker when appropriate.
+Hidden folders start off and have a toggle.
+A typed path navigates with “Go” or Enter.
+“Add this folder” chooses the opened folder after its listing succeeds.
+A cut list explains the 1,000-folder limit.
+Refusals and disconnects have visible explanations.
+A missing path says that nothing exists there, and a file says that it is not a folder.
+The picker fills the phone screen.

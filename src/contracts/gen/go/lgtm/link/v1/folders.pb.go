@@ -36,7 +36,7 @@ type FolderRefusal int32
 const (
 	// An unspecified reason is invalid.
 	FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED FolderRefusal = 0
-	// The path does not name a folder.
+	// The path names a file rather than a folder.
 	FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER FolderRefusal = 1
 	// The folder is outside a Git working tree.
 	FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY FolderRefusal = 2
@@ -47,6 +47,9 @@ const (
 	// The attached folder holds another repository than the saved one. Only the log of a branch
 	// reports it (issue 2033).
 	FolderRefusal_FOLDER_REFUSAL_OTHER_REPOSITORY FolderRefusal = 7
+	// Nothing exists at the path. Send this only when Welcome.missing_folder_refusal is true.
+	// Otherwise send FOLDER_REFUSAL_NOT_A_FOLDER, including during replay to an older server.
+	FolderRefusal_FOLDER_REFUSAL_NOT_FOUND FolderRefusal = 8
 )
 
 // Enum value maps for FolderRefusal.
@@ -58,6 +61,7 @@ var (
 		3: "FOLDER_REFUSAL_NOT_READABLE",
 		4: "FOLDER_REFUSAL_PATH_NOT_USABLE",
 		7: "FOLDER_REFUSAL_OTHER_REPOSITORY",
+		8: "FOLDER_REFUSAL_NOT_FOUND",
 	}
 	FolderRefusal_value = map[string]int32{
 		"FOLDER_REFUSAL_UNSPECIFIED":          0,
@@ -66,6 +70,7 @@ var (
 		"FOLDER_REFUSAL_NOT_READABLE":         3,
 		"FOLDER_REFUSAL_PATH_NOT_USABLE":      4,
 		"FOLDER_REFUSAL_OTHER_REPOSITORY":     7,
+		"FOLDER_REFUSAL_NOT_FOUND":            8,
 	}
 )
 
@@ -2248,7 +2253,7 @@ type FolderScanned struct {
 	// same on every page, and empty for a refusal.
 	ResolvedPath string `protobuf:"bytes,5,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// The fixed reason that the folder could not be scanned. Unspecified when it was scanned. Only
-	// FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+	// FOLDER_REFUSAL_NOT_FOUND, FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
 	// valid.
 	Refusal FolderRefusal `protobuf:"varint,6,opt,name=refusal,proto3,enum=lgtm.link.v1.FolderRefusal" json:"refusal,omitempty"`
 	// The repositories of this page, sorted by path.
@@ -2514,7 +2519,7 @@ type ChildrenListed struct {
 	// same on every page, and empty for a refusal.
 	ResolvedPath string `protobuf:"bytes,5,opt,name=resolved_path,json=resolvedPath,proto3" json:"resolved_path,omitempty"`
 	// The fixed reason that the folder could not be listed. Unspecified when it was listed. Only
-	// FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+	// FOLDER_REFUSAL_NOT_FOUND, FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
 	// valid.
 	Refusal FolderRefusal `protobuf:"varint,6,opt,name=refusal,proto3,enum=lgtm.link.v1.FolderRefusal" json:"refusal,omitempty"`
 	// The child folders of this page, sorted by name in byte order. Hidden folders are included. A
@@ -2995,14 +3000,15 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\n" +
 	"public_key\x18\x02 \x01(\tH\x00R\tpublicKey\x12;\n" +
 	"\arefusal\x18\x03 \x01(\x0e2\x1f.lgtm.link.v1.SigningKeyRefusalH\x00R\arefusalB\b\n" +
-	"\x06result*\xb3\x02\n" +
+	"\x06result*\xd1\x02\n" +
 	"\rFolderRefusal\x12\x1e\n" +
 	"\x1aFOLDER_REFUSAL_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_A_FOLDER\x10\x01\x12'\n" +
 	"#FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY\x10\x02\x12\x1f\n" +
 	"\x1bFOLDER_REFUSAL_NOT_READABLE\x10\x03\x12\"\n" +
 	"\x1eFOLDER_REFUSAL_PATH_NOT_USABLE\x10\x04\x12#\n" +
-	"\x1fFOLDER_REFUSAL_OTHER_REPOSITORY\x10\a\"\x04\b\x05\x10\x05\"\x04\b\x06\x10\x06*\x1dFOLDER_REFUSAL_FOLDER_CHANGED*#FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE*\xd6\x01\n" +
+	"\x1fFOLDER_REFUSAL_OTHER_REPOSITORY\x10\a\x12\x1c\n" +
+	"\x18FOLDER_REFUSAL_NOT_FOUND\x10\b\"\x04\b\x05\x10\x05\"\x04\b\x06\x10\x06*\x1dFOLDER_REFUSAL_FOLDER_CHANGED*#FOLDER_REFUSAL_GIT_FOLDER_TRACKABLE*\xd6\x01\n" +
 	"\x11RepositoryRefusal\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eREPOSITORY_REFUSAL_NAME_EXISTS\x10\x01\x12&\n" +

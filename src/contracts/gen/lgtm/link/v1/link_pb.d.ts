@@ -751,6 +751,20 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: uint64 last_event_number = 7;
    */
   lastEventNumber: bigint;
+
+  /**
+   * The maximum supported agent launch-policy version. Zero means unsupported.
+   *
+   * @generated from field: uint32 start_agent_model_policy_version = 8;
+   */
+  startAgentModelPolicyVersion: number;
+
+  /**
+   * The separately negotiated text-generation policy version. Zero means unsupported.
+   *
+   * @generated from field: uint32 generate_text_model_policy_version = 9;
+   */
+  generateTextModelPolicyVersion: number;
 };
 
 /**
@@ -856,6 +870,16 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
    * @generated from field: uint32 link_revision = 5;
    */
   linkRevision: number;
+
+  /**
+   * True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
+   * 2026-12-08. An absent or false value requires the client to send the older
+   * FOLDER_REFUSAL_NOT_A_FOLDER instead. This applies at handoff on every stream, including
+   * replay, without rewriting the retained report. Older clients ignore this capability.
+   *
+   * @generated from field: bool missing_folder_refusal = 6;
+   */
+  missingFolderRefusal: boolean;
 };
 
 /**

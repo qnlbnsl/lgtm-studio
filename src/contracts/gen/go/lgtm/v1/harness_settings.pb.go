@@ -1842,14 +1842,14 @@ const file_lgtm_v1_harness_settings_proto_rawDesc = "" +
 	"!HARNESS_INSTALL_STATE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dHARNESS_INSTALL_STATE_RUNNING\x10\x01\x12#\n" +
 	"\x1fHARNESS_INSTALL_STATE_INSTALLED\x10\x02\x12 \n" +
-	"\x1cHARNESS_INSTALL_STATE_FAILED\x10\x032\xb0\x06\n" +
+	"\x1cHARNESS_INSTALL_STATE_FAILED\x10\x032\xbf\x06\n" +
 	"\x16HarnessSettingsService\x12e\n" +
 	"\x14WatchHarnessSettings\x12$.lgtm.v1.WatchHarnessSettingsRequest\x1a%.lgtm.v1.WatchHarnessSettingsResponse0\x01\x12]\n" +
 	"\x12SetHarnessSettings\x12\".lgtm.v1.SetHarnessSettingsRequest\x1a#.lgtm.v1.SetHarnessSettingsResponse\x12J\n" +
-	"\vWatchModels\x12\x1b.lgtm.v1.WatchModelsRequest\x1a\x1c.lgtm.v1.WatchModelsResponse0\x01\x12K\n" +
-	"\fSaveModelRow\x12\x1c.lgtm.v1.SaveModelRowRequest\x1a\x1d.lgtm.v1.SaveModelRowResponse\x12T\n" +
-	"\x0fApproveModelRow\x12\x1f.lgtm.v1.ApproveModelRowRequest\x1a .lgtm.v1.ApproveModelRowResponse\x12Q\n" +
-	"\x0eRefuseModelRow\x12\x1e.lgtm.v1.RefuseModelRowRequest\x1a\x1f.lgtm.v1.RefuseModelRowResponse\x12Q\n" +
+	"\vWatchModels\x12\x1b.lgtm.v1.WatchModelsRequest\x1a\x1c.lgtm.v1.WatchModelsResponse0\x01\x12P\n" +
+	"\fSaveModelRow\x12\x1c.lgtm.v1.SaveModelRowRequest\x1a\x1d.lgtm.v1.SaveModelRowResponse\"\x03\x88\x02\x01\x12Y\n" +
+	"\x0fApproveModelRow\x12\x1f.lgtm.v1.ApproveModelRowRequest\x1a .lgtm.v1.ApproveModelRowResponse\"\x03\x88\x02\x01\x12V\n" +
+	"\x0eRefuseModelRow\x12\x1e.lgtm.v1.RefuseModelRowRequest\x1a\x1f.lgtm.v1.RefuseModelRowResponse\"\x03\x88\x02\x01\x12Q\n" +
 	"\x0eInstallHarness\x12\x1e.lgtm.v1.InstallHarnessRequest\x1a\x1f.lgtm.v1.InstallHarnessResponse\x12e\n" +
 	"\x14FollowHarnessInstall\x12$.lgtm.v1.FollowHarnessInstallRequest\x1a%.lgtm.v1.FollowHarnessInstallResponse0\x01\x12T\n" +
 	"\x0fReadOwnSettings\x12\x1f.lgtm.v1.ReadOwnSettingsRequest\x1a .lgtm.v1.ReadOwnSettingsResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"

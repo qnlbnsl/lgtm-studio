@@ -1,0 +1,94 @@
+{
+  "claude": {
+    "vendor": "anthropic",
+    "builder": {
+      "low": [{"model": "sonnet", "effort": "medium"}],
+      "medium": [{"model": "opus", "effort": "high"}],
+      "high": [{"model": "opus", "effort": "xhigh"}, {"model": "opus", "effort": "high"}]
+    },
+    "test_writer": {
+      "low": [{"model": "sonnet", "effort": "medium"}],
+      "medium": [{"model": "opus", "effort": "high"}],
+      "high": [{"model": "opus", "effort": "xhigh"}, {"model": "opus", "effort": "high"}]
+    },
+    "reviewer": {
+      "low": [{"model": "sonnet", "effort": "medium"}],
+      "medium": [{"model": "opus", "effort": "high"}],
+      "high": [{"model": "opus", "effort": "xhigh"}, {"model": "opus", "effort": "high"}]
+    },
+    "lead": {
+      "low": [{"model": "opus", "effort": "high"}],
+      "medium": [{"model": "opus", "effort": "high"}],
+      "high": [{"model": "opus", "effort": "xhigh"}, {"model": "opus", "effort": "high"}]
+    }
+  },
+  "codex": {
+    "vendor": "openai",
+    "builder": {
+      "low": [{"model": "gpt-6.2-sol", "effort": "medium"}],
+      "medium": [{"model": "gpt-6.2-sol", "effort": "high"}],
+      "high": [{"model": "gpt-6.2-sol", "effort": "xhigh"}, {"model": "gpt-6.2-sol", "effort": "high"}]
+    },
+    "test_writer": {
+      "low": [{"model": "gpt-6.2-sol", "effort": "medium"}],
+      "medium": [{"model": "gpt-6.2-sol", "effort": "high"}],
+      "high": [{"model": "gpt-6.2-sol", "effort": "xhigh"}, {"model": "gpt-6.2-sol", "effort": "high"}]
+    },
+    "reviewer": {
+      "low": [{"model": "gpt-6.2-sol", "effort": "medium"}],
+      "medium": [{"model": "gpt-6.2-sol", "effort": "high"}],
+      "high": [{"model": "gpt-6.2-sol", "effort": "xhigh"}, {"model": "gpt-6.2-sol", "effort": "high"}]
+    },
+    "lead": {
+      "low": [{"model": "gpt-6.2-sol", "effort": "high"}],
+      "medium": [{"model": "gpt-6.2-sol", "effort": "high"}],
+      "high": [{"model": "gpt-6.2-sol", "effort": "xhigh"}, {"model": "gpt-6.2-sol", "effort": "high"}]
+    }
+  },
+  "antigravity": {
+    "vendor": "google",
+    "builder": {
+      "low": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "medium": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "high": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}]
+    },
+    "test_writer": {
+      "low": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "medium": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "high": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}]
+    },
+    "reviewer": {
+      "low": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "medium": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "high": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}]
+    },
+    "lead": {
+      "low": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "medium": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}],
+      "high": [{"model": "gemini-4-hydrogen", "effort": "high", "vendor": "google"}]
+    }
+  },
+  "cursor": {
+    "vendor": "cursor",
+    "builder": {
+      "low": [{"model": "default[]", "effort": ""}],
+      "medium": [{"model": "default[]", "effort": ""}],
+      "high": [{"model": "default[]", "effort": ""}]
+    },
+    "test_writer": {
+      "low": [{"model": "default[]", "effort": ""}],
+      "medium": [{"model": "default[]", "effort": ""}],
+      "high": [{"model": "default[]", "effort": ""}]
+    },
+    "reviewer": {
+      "low": [{"model": "default[]", "effort": ""}],
+      "medium": [{"model": "default[]", "effort": ""}],
+      "high": [{"model": "default[]", "effort": ""}]
+    },
+    "lead": {
+      "low": [{"model": "default[]", "effort": ""}],
+      "medium": [{"model": "default[]", "effort": ""}],
+      "high": [{"model": "default[]", "effort": ""}]
+    }
+  }
+}

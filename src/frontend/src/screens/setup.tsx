@@ -10,7 +10,7 @@ import { FolderScanRefusal, type ScannedFolder } from '@lgtm/api/projects';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { Icon, ago, cx, go, update } from '../lib';
 import * as act from '../actions';
-import { Dialog } from '../ui';
+import { FolderPickerDialog } from '../folder-picker';
 import { sampleIdentifiers } from '../data';
 import { GITHUB_MARK } from '../brands';
 import { SAMPLE } from '../server/address';
@@ -170,7 +170,7 @@ export interface Picker {
   accounts: GitHubAccountRow[]; account: string; setAccount(login: string): void;
   query: string; setQuery(text: string): void; repos: GitHubRepositoryRow[]; reposLoading: boolean;
   link: string; setLink(text: string): void; name: string; setName(text: string): void; dest: string; setDest(path: string): void;
-  tree: Record<string, TreeListing>; home: TreeListing; choose(path: string): Promise<string>;
+  choose(path: string): Promise<string>;
   nameError: string; picks(): RepoPick[];
   /** Empties the selection once it is added. */
   clear(): void;
@@ -201,6 +201,8 @@ export function usePicker({ s, scope, machine, workspace, active }: {
   const [nameEdited, setNameEdited] = useState(false);
   const [dest, setDest] = useState(workspace);
   const [tree, setTree] = useState<Record<string, TreeListing>>({});
+  const currentClient = useRef(clientId);
+  currentClient.current = clientId;
   const life = useRef(new AbortController());
   useEffect(() => () => life.current.abort(), []);
   const signal = () => AbortSignal.any([life.current.signal, ...(scope ? [scope.signal] : [])]);
@@ -210,19 +212,20 @@ export function usePicker({ s, scope, machine, workspace, active }: {
   // The Studio folder is scanned once the step opens. Another machine starts over.
   const scanned = useRef('');
   useEffect(() => {
-    if (!active || !scope || !clientId || scanned.current === clientId) return;
+    if (!active || !scope || !clientId || machine?.status !== 'online' || scanned.current === clientId) return;
     scanned.current = clientId;
-    setRoots([{ typed: workspace, loading: true }]); setScanError(''); setDest(workspace); setTree({});
+    setRoots([{ typed: workspace, loading: true }]); setScanError(''); setDest(workspace); setTree({}); setPicked(new Map());
     scanFolders(clientId, [workspace], reader()).then(
       (reply) => {
+        if (currentClient.current !== clientId || !scope.isCurrent()) return;
         const result = reply.folders[0];
         if (!result) return setRoots([{ typed: workspace, loading: false, error: folderRejected }]);
         // A scanned folder selects nothing, as the owner decided on 2026-12-07, so the person chooses each repository.
         setRoots([{ typed: workspace, loading: false, result, ...(result.refusal !== FolderScanRefusal.UNSPECIFIED && { error: folderScanRefusal(result.refusal, workspace, machineName) }) }]);
       },
-      (error) => setRoots([{ typed: workspace, loading: false, error: failed(error) }]),
+      (error) => { if (currentClient.current === clientId && scope.isCurrent()) setRoots([{ typed: workspace, loading: false, error: failed(error) }]); },
     );
-  }, [active, scope, clientId, workspace]);
+  }, [active, scope, clientId, workspace, machine?.status]);
 
   const toggle = (pick: RepoPick, on?: boolean) => setPicked((now) => {
     const next = new Map(now);
@@ -236,6 +239,7 @@ export function usePicker({ s, scope, machine, workspace, active }: {
     if (!scope || !clientId) return folderRejected;
     try {
       const reply = await scanFolders(clientId, [path], reader());
+      if (currentClient.current !== clientId || !scope.isCurrent()) return folderRejected;
       const result = reply.folders[0];
       if (!result) return folderRejected;
       if (result.refusal !== FolderScanRefusal.UNSPECIFIED) return folderScanRefusal(result.refusal, path, machineName);
@@ -344,7 +348,7 @@ export function usePicker({ s, scope, machine, workspace, active }: {
     setTree((now) => ({ ...now, [path]: { loading: true } }));
     void listTree(path).then((listing) => setTree((now) => ({ ...now, [path]: listing })));
   };
-  useEffect(() => { if (active && tab === 'link') { open('~'); open(dest); } }, [active, tab, dest, clientId]);
+  useEffect(() => { if (active && tab === 'link') { open(dest); } }, [active, tab, dest, clientId]);
   const choose = async (typed: string): Promise<string> => {
     const path = trimPath(typed);
     if (!/^(~|\/)/.test(path)) return t('auth.check_path.use_a_full_path_such_as');
@@ -369,7 +373,7 @@ export function usePicker({ s, scope, machine, workspace, active }: {
     tab, setTab, roots, scanError, picked, toggle, addFolder,
     gh, ghSignIn, ghCancel, ghRefresh, accounts, account, setAccount: (login) => { setAccount(login); setQuery(''); },
     query, setQuery, repos, reposLoading,
-    link, setLink, name, setName, dest, setDest: (path) => { setDest(path); open(path); }, tree, home: tree['~'] ?? { loading: true }, choose,
+    link, setLink, name, setName, dest, setDest: (path) => { setDest(path); open(path); }, choose,
     nameError, picks,
     clear: () => { setPicked(new Map()); setLinkText(''); setNameText(''); setNameEdited(false); },
   };
@@ -413,32 +417,6 @@ export function RepositoriesStep({ s, p, machine, workspace, machines }: {
         : <LinkTab p={p} machine={machine} workspace={workspace} />}
     </div>
   </>;
-}
-
-function PathDialog({ title, label, hint, action, onPick, onClose }: {
-  title: string; label: string; hint: string; action: string; onPick: (path: string) => Promise<string>; onClose: () => void;
-}) {
-  const [path, setPath] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (busy) return;
-    setBusy(true); setError('');
-    const why = await onPick(path);
-    setBusy(false);
-    if (why) setError(why); else onClose();
-  };
-  return <Dialog title={title} onClose={onClose} onSubmit={() => void submit()} foot={<>
-    <button type="button" class="btn" onClick={onClose}>{t('setup.cancel')}</button>
-    <button type="submit" class="btn primary" disabled={busy || !path.trim()} aria-busy={busy}>{busy ? <Spinner /> : null}<span>{action}</span></button>
-  </>}>
-    <div class="field">
-      <label for="gs-path">{label}</label>
-      <input id="gs-path" class={cx('input mono', error && 'invalid')} value={path} placeholder="~/code" spellcheck={false} autocapitalize="off" autocomplete="off"
-        aria-invalid={!!error} aria-describedby="gs-path-note" onInput={(e) => { setPath(e.currentTarget.value); setError(''); }} autofocus />
-      <span id="gs-path-note" class={error ? 'error' : 'hint'} role={error ? 'alert' : undefined}>{error || hint}</span>
-    </div>
-  </Dialog>;
 }
 
 const Check = () => <span class="gs-cb"><Icon name="check" size={12} /></span>;
@@ -496,8 +474,7 @@ function FoldersTab({ s, p, machine }: { s: State; p: Picker; machine: Machine |
       </div>;
     })}
     <div class="gs-pick-foot"><span /><button type="button" class="btn sm" onClick={() => setPicking(true)}><Icon name="folder-plus" size={14} /><span>{t('setup.folders.add_folder')}</span></button></div>
-    {picking && <PathDialog title={t('setup.folders.add_folder')} label={t('setup.folders.folder_on', { machine: machine?.name ?? '' })} hint={t('setup.folders.pick_hint')}
-      action={t('setup.folders.scan')} onPick={p.addFolder} onClose={() => setPicking(false)} />}
+    {picking && <FolderPickerDialog key={machine?.id} title={t('setup.folders.add_folder')} machine={machine} onPick={p.addFolder} onClose={() => setPicking(false)} />}
   </>;
 }
 const folderRepoPick = (r: ScannedFolder['repositories'][number], root: ScannedFolder): RepoPick =>
@@ -569,6 +546,7 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
         </div>
         <button type="button" class="link sm" onClick={p.ghRefresh}>{t('setup.github.refresh')}</button>
       </div>
+      <p class="gs-hint">{t('setup.repositories.clone_destination', { folder: <span class="mono">{workspace}</span>, machine: machine?.name ?? '' })}</p>
       <input class="input gs-search" type="search" value={p.query} placeholder={t('setup.github.search', { login: p.account })} aria-label={t('setup.github.search_label')}
         onInput={(e) => p.setQuery(e.currentTarget.value)} />
       {p.reposLoading && !p.repos.length ? <p class="gs-hint" role="status"><Spinner size={13} />{t('setup.github.loading')}</p>
@@ -587,42 +565,14 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
             </button>;
           })}
         </div>}
-      <p class="gs-hint">{t('setup.github.clones_into', { path: <span class="mono">{workspace}</span> })}</p>
     </>}
   </>;
 }
 
 function LinkTab({ p, machine, workspace }: { p: Picker; machine: Machine | undefined; workspace: string }) {
   const [choosing, setChoosing] = useState(false);
-  const home = p.home;
-  // The tree shows the home folder's visible children, and the chosen folder when it is elsewhere.
-  const homeKids = (home.children ?? []).filter((c) => !c.name.startsWith('.')).map((c) => '~/' + c.name);
-  const rows = homeKids.includes(p.dest) || p.dest === '~' ? homeKids : [...homeKids, p.dest];
-  const row = (path: string) => {
-    const on = path === p.dest;
-    const label = path.startsWith('~/') ? path.slice(2) : path;
-    const listing = p.tree[path];
-    return <li key={path} role="none">
-      <button type="button" class="gs-tree-row" style={{ '--d': 1 }} role="treeitem" aria-selected={on} aria-expanded={on} onClick={() => p.setDest(path)}>
-        <Icon name={on ? 'chevron-down' : 'chevron-right'} size={12} /><Icon name={on ? 'folder-open' : 'folder'} size={14} />
-        <span class="nm">{label}</span>{path === workspace && <span class="gs-tag">{t('setup.link.studio_folder')}</span>}
-      </button>
-      {on && <ul role="group">
-        {listing?.loading && <li class="gs-tree-row dim" style={{ '--d': 2 }}><Spinner size={12} /></li>}
-        {listing?.error && <li class="gs-tree-row dim err" style={{ '--d': 2 }}>{listing.error}</li>}
-        {(listing?.children ?? []).filter((c) => !c.name.startsWith('.')).map((c) => <li key={c.name} role="treeitem" aria-selected={false} class="gs-tree-row dim" style={{ '--d': 2 }}>
-          <Icon name={c.isRepository ? 'folder-git-2' : 'folder'} size={14} /><span class="nm">{c.name}</span>
-        </li>)}
-        {p.link.trim() && <li role="treeitem" aria-selected={false} class="gs-tree-row new" style={{ '--d': 2 }}>
-          <Icon name="folder-git-2" size={14} />
-          <input class="gs-name" value={p.name} spellcheck={false} autocomplete="off" aria-label={t('setup.link.folder_name')} aria-invalid={!!p.nameError}
-            aria-describedby="gs-name-error" onInput={(e) => p.setName(e.currentTarget.value)} />
-          <Icon name="pencil" size={12} /><span class="gs-tag new">{t('setup.link.new')}</span>
-        </li>}
-      </ul>}
-    </li>;
-  };
   return <div class="gs-stack">
+    <p class="gs-hint">{t('setup.repositories.clone_destination', { folder: <span class="mono">{p.dest}</span>, machine: machine?.name ?? '' })}</p>
     <div class="field">
       <label for="gs-link">{t('setup.link.link')}</label>
       <input id="gs-link" class="input mono" value={p.link} placeholder={t('setup.link.placeholder')} spellcheck={false} autocapitalize="off" autocomplete="off"
@@ -630,15 +580,11 @@ function LinkTab({ p, machine, workspace }: { p: Picker; machine: Machine | unde
     </div>
     <div class="field">
       <span class="label" id="gs-tree-label">{t('setup.link.clone_into')}</span>
-      <ul class="gs-tree" role="tree" aria-labelledby="gs-tree-label">
-        <li role="none"><div class="gs-tree-row root" style={{ '--d': 0 }}><Icon name="house" size={14} /><span class="nm">~</span>{home.resolved && <span class="faint">{machine?.name}</span>}</div>
-          <ul role="group">
-            {home.loading && <li class="gs-tree-row dim" style={{ '--d': 1 }}><Spinner size={12} /></li>}
-            {home.error && <li class="gs-tree-row dim err" style={{ '--d': 1 }}>{home.error}</li>}
-            {rows.map(row)}
-          </ul>
-        </li>
-      </ul>
+      <div class="field">
+        <label for="gs-clone-name">{t('setup.link.folder_name')}</label>
+        <input id="gs-clone-name" class="input mono" value={p.name} spellcheck={false} aria-invalid={!!p.nameError}
+          aria-describedby="gs-name-error" onInput={(e) => p.setName(e.currentTarget.value)} />
+      </div>
       <div class="gs-pick-foot">
         <span class="mono gs-path">{p.dest}/<b>{p.link.trim() ? p.name || '…' : t('setup.link.name_placeholder')}</b></span>
         <button type="button" class="btn sm" onClick={() => setChoosing(true)}><Icon name="folder-open" size={14} /><span>{t('setup.link.choose')}</span></button>
@@ -647,8 +593,7 @@ function LinkTab({ p, machine, workspace }: { p: Picker; machine: Machine | unde
       {p.dest !== workspace && <p class="gs-hint"><Icon name="info" size={12} />{t('setup.link.outside')}</p>}
     </div>
     <p class="gs-hint">{t('setup.link.credentials')}</p>
-    {choosing && <PathDialog title={t('setup.link.choose_title')} label={t('setup.folders.folder_on', { machine: machine?.name ?? '' })} hint={t('setup.link.choose_hint')}
-      action={t('setup.link.choose_action')} onPick={p.choose} onClose={() => setChoosing(false)} />}
+    {choosing && <FolderPickerDialog key={machine?.id} title={t('setup.link.choose_title')} machine={machine} initialPath={p.dest} onPick={p.choose} onClose={() => setChoosing(false)} />}
   </div>;
 }
 

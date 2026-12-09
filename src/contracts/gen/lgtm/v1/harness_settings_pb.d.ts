@@ -919,8 +919,11 @@ export declare const HarnessSettingsService: GenService<{
   /**
    * SaveModelRow saves a row of models of a level. A row without choices removes the level's row.
    * The owner's own change of a row is approved at once. The change arrives through the watch.
+   * Governed compatibility writes require a user session and translate to the new scope store.
+   * Lead proposals cannot become persistent defaults.
    *
    * @generated from rpc lgtm.v1.HarnessSettingsService.SaveModelRow
+   * @deprecated
    */
   saveModelRow: {
     methodKind: "unary";
@@ -929,8 +932,11 @@ export declare const HarnessSettingsService: GenService<{
   },
   /**
    * ApproveModelRow makes a row that a lead proposed the project's row.
+   * Governed compatibility writes require a user session and translate to the new scope store.
+   * Lead proposals cannot become persistent defaults.
    *
    * @generated from rpc lgtm.v1.HarnessSettingsService.ApproveModelRow
+   * @deprecated
    */
   approveModelRow: {
     methodKind: "unary";
@@ -939,8 +945,11 @@ export declare const HarnessSettingsService: GenService<{
   },
   /**
    * RefuseModelRow removes a row that a lead proposed.
+   * Governed compatibility writes require a user session and translate to the new scope store.
+   * Lead proposals cannot become persistent defaults.
    *
    * @generated from rpc lgtm.v1.HarnessSettingsService.RefuseModelRow
+   * @deprecated
    */
   refuseModelRow: {
     methodKind: "unary";
@@ -949,7 +958,7 @@ export declare const HarnessSettingsService: GenService<{
   },
   /**
    * InstallHarness installs the pinned parts of a harness on a machine. A harness other than
-   * claude or codex, an offline machine, or a harness that is installed gets
+   * claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
    * `failed_precondition`.
    *
    * @generated from rpc lgtm.v1.HarnessSettingsService.InstallHarness

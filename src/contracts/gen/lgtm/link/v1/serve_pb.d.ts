@@ -13,6 +13,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
+import type { ModelLaunchPolicy, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/serve.proto.
@@ -2378,6 +2379,13 @@ export declare type GenerateText = Message<"lgtm.link.v1.GenerateText"> & {
    * @generated from field: optional string sign_in_id = 5;
    */
   signInId?: string | undefined;
+
+  /**
+   * A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
+   *
+   * @generated from field: lgtm.v1.ModelLaunchPolicy launch_policy = 6;
+   */
+  launchPolicy?: ModelLaunchPolicy | undefined;
 };
 
 /**
@@ -2398,6 +2406,13 @@ export declare type GenerateTextReply = Message<"lgtm.link.v1.GenerateTextReply"
    * @generated from field: string text = 1;
    */
   text: string;
+
+  /**
+   * The observed resolution, model, effort, tier and exact placement. A legacy text-only reply cannot satisfy a governed call.
+   *
+   * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 2;
+   */
+  observedSelection?: ModelObservedSelection | undefined;
 };
 
 /**

@@ -42,6 +42,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { FolderTarget, GitIdentity } from "./serve_pb.js";
+import type { ModelEffort, ModelLaunchPolicy, ModelLaunchTier, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
 import type { AccountUsageObserved, TurnModelUsage } from "./usage_pb.js";
 
 /**
@@ -256,14 +257,16 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
   permissionLevel: PermissionLevel;
 
   /**
-   * The model identifier, at most 128 bytes. Absent for the adapter default.
+   * The model identifier, at most 128 bytes. Absent for the legacy adapter default.
+   * A policy-governed start requires an explicit value.
    *
    * @generated from field: optional string model_id = 6;
    */
   modelId?: string | undefined;
 
   /**
-   * The effort identifier, at most 128 bytes. Absent for the adapter default.
+   * The effort identifier, at most 128 bytes. Absent for the legacy adapter default.
+   * A policy-governed start requires an explicit value.
    *
    * @generated from field: optional string effort_id = 7;
    */
@@ -440,6 +443,13 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 28;
    */
   folderTarget?: FolderTarget | undefined;
+
+  /**
+   * A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
+   *
+   * @generated from field: lgtm.v1.ModelLaunchPolicy launch_policy = 29;
+   */
+  launchPolicy?: ModelLaunchPolicy | undefined;
 };
 
 /**
@@ -504,6 +514,13 @@ export declare type AgentTerminalReport = Message<"lgtm.link.v1.AgentTerminalRep
    * @generated from field: string dialog_text = 7;
    */
   dialogText: string;
+
+  /**
+   * The observation remains separate from the requested selection. A mismatch blocks completion.
+   *
+   * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 8;
+   */
+  observedSelection?: ModelObservedSelection | undefined;
 };
 
 /**
@@ -1346,6 +1363,41 @@ export declare type HarnessModel = Message<"lgtm.link.v1.HarnessModel"> & {
    * @generated from field: repeated lgtm.link.v1.HarnessOption efforts = 3;
    */
   efforts: HarnessOption[];
+
+  /**
+   * The adapter-established identity. Omitted values prove no identity.
+   *
+   * @generated from field: optional string canonical_model = 4;
+   */
+  canonicalModel?: string | undefined;
+
+  /**
+   * The adapter-established provider, distinct from the harness.
+   *
+   * @generated from field: optional string model_provider = 5;
+   */
+  modelProvider?: string | undefined;
+
+  /**
+   * The normalized effort encoded by the identifier, when known.
+   *
+   * @generated from field: lgtm.v1.ModelEffort normalized_effort = 6;
+   */
+  normalizedEffort: ModelEffort;
+
+  /**
+   * The proven standard or nonstandard launch tiers.
+   *
+   * @generated from field: repeated lgtm.v1.ModelLaunchTier launch_tiers = 7;
+   */
+  launchTiers: ModelLaunchTier[];
+
+  /**
+   * The verified effort ceiling for fixed effort.
+   *
+   * @generated from field: lgtm.v1.ModelEffort fixed_effort_semantics = 8;
+   */
+  fixedEffortSemantics: ModelEffort;
 };
 
 /**
@@ -1455,6 +1507,13 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: repeated string root_commits = 12;
    */
   rootCommits: string[];
+
+  /**
+   * The observation remains separate from the requested selection. A mismatch blocks completion.
+   *
+   * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 13;
+   */
+  observedSelection?: ModelObservedSelection | undefined;
 };
 
 /**
@@ -1741,6 +1800,13 @@ export declare type ThreadOutput = Message<"lgtm.link.v1.ThreadOutput"> & {
    * @generated from field: optional string observed_mode_id = 16;
    */
   observedModeId?: string | undefined;
+
+  /**
+   * The separately observed settings on progress, including while idle. A mismatch blocks completion.
+   *
+   * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 17;
+   */
+  observedSelection?: ModelObservedSelection | undefined;
 };
 
 /**

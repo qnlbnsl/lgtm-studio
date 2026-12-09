@@ -119,8 +119,8 @@ func TestScanFolderOfARealFolder(t *testing.T) {
 	f.finish(t)
 	f.reply(t, cmd, commandDone)
 	scanned := events[0].GetFolderScanned()
-	if len(events) != 1 || scanned.GetRefusal() != linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER || scanned.GetResolvedPath() != "" {
-		t.Fatalf("a missing folder = %v; want a single page with NOT_A_FOLDER", scanned)
+	if len(events) != 1 || scanned.GetRefusal() != linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND || scanned.GetResolvedPath() != "" {
+		t.Fatalf("a missing folder = %v; want a single page with NOT_FOUND", scanned)
 	}
 
 	if err := os.Mkdir(filepath.Join(home, "empty"), 0o700); err != nil {

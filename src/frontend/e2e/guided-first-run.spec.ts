@@ -14,6 +14,7 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService, HarnessDescriptionFailure } from '@lgtm/api/agents';
 import { ClientService, ClientState, type ApproveClientRequest, type ClientSchema } from '@lgtm/api/clients';
+import { ConnectionService, GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { HarnessSettingsService } from '@lgtm/api/harness_settings';
 import { ProjectService, type SetUpRepositoryRequest } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -147,17 +148,23 @@ guidedTest('Folders scans the Studio folder with nothing selected, selects all o
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Add folder', ...exact });
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/Documents');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog.getByRole('alert')).toHaveText('No .git folder in ~/Documents or the 3 levels below.');
   // A folder of worktrees alone says so, and points at the repositories' own folders.
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/worktrees');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog.getByRole('alert')).toHaveText('~/worktrees holds only 2 worktrees, second working trees of repositories. Add the folders of the repositories themselves.');
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/nowhere');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('~/nowhere is not a folder on Workstation.');
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Nothing exists at ~/nowhere on Workstation.');
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/code');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('In ~/code', exact)).toBeVisible();
   await expect(row(page, /^acme-portal/)).toContainText('~/code/clients/acme-portal');
@@ -172,7 +179,9 @@ guidedTest('Folders filters a folder of many repositories and adds the two that 
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Add folder', ...exact });
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/archive');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog).toBeHidden();
   const archive = page.getByRole('group', { name: '~/archive', ...exact });
   await expect(archive.getByRole('checkbox')).toHaveCount(12);
@@ -217,6 +226,9 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
   await expect(page.getByText('Waiting for you to approve…', exact)).toBeVisible();
 
   await expect(page.getByText('Signed in as mayaokafor', exact)).toBeVisible({ timeout: 10_000 });
+  const destination = page.getByText('Clones go to ~/projects on Workstation.', exact);
+  await expect(destination).toBeVisible();
+  await expect(destination.locator('.mono')).toHaveText('~/projects');
   await expect(page.getByRole('button', { name: 'Install on GitHub', ...exact })).toBeVisible();
   const here = row(page, /^mayaokafor\/lgtm-studio/);
   await expect(here).toHaveAttribute('aria-disabled', 'true');
@@ -246,9 +258,10 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
 guidedTest('Git link names the clone after the link until the name is edited, and blocks a clash', async ({ page, web }) => {
   await repositories(page, web);
   await page.getByRole('tab', { name: 'Git link', ...exact }).click();
-  const tree = page.getByRole('tree', { name: 'Clone into', ...exact });
-  await expect(tree.getByRole('treeitem', { name: /projects/ }).first()).toHaveAttribute('aria-selected', 'true');
-  await expect(tree.getByText('atlas-web', exact)).toBeVisible();
+  const destination = page.getByText('Clones go to ~/projects on Workstation.', exact);
+  await expect(destination).toBeVisible();
+  await expect(destination.locator('.mono')).toHaveText('~/projects');
+  await expect(page.getByRole('button', { name: 'Choose…', ...exact })).toBeVisible();
 
   const link = page.getByRole('textbox', { name: 'Repository link', ...exact });
   const name = page.getByRole('textbox', { name: 'Folder name', ...exact });
@@ -279,15 +292,25 @@ guidedTest('Git link names the clone after the link until the name is edited, an
   await page.getByRole('button', { name: 'Choose…', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Choose a folder', ...exact });
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/code');
-  await dialog.getByRole('button', { name: 'Choose', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('~/code/test-not-repo-name', exact)).toBeVisible();
+  const changedDestination = page.getByText('Clones go to ~/code on Workstation.', exact);
+  await expect(changedDestination).toBeVisible();
+  await expect(changedDestination.locator('.mono')).toHaveText('~/code');
+  await expect(destination).toBeHidden();
   await expect(page.getByText('Outside your Studio folder.', exact)).toBeVisible();
-  await expect(tree.getByText('design-system', exact)).toBeVisible();
+
   // A clash is checked against the chosen folder.
   await name.fill('mobile-app');
   await expect(page.getByRole('alert')).toHaveText('~/code already has a folder named mobile-app.');
-  await tree.getByRole('treeitem', { name: /projects/ }).first().click();
+  await page.getByRole('button', { name: 'Choose…', ...exact }).click();
+  await dialog.getByLabel('Folder on Workstation', exact).fill('~/projects');
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(page.getByText('Outside your Studio folder.', exact)).toBeHidden();
   await expect(page.getByRole('alert')).toBeHidden();
 });
@@ -376,74 +399,89 @@ guidedTest('the sample clones a link without an agent, and Done says that its ag
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-guidedTest('on a server, a clone without a signed-in agent sends no agent choice and is cloned', async ({ page, web }) => {
-  const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, workspace: '~/projects' };
-  const tracked = { id: 'infra', name: 'infra', mainBranch: '', tracked: true, cloneLink: 'https://github.com/acme/infra.git', folders: [], letters: 'IN' };
-  const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
-  const setUps: SetUpRepositoryRequest[] = [];
-  const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
-    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
-      services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName] }));
-    repositories.register(router);
-    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { clients: [machine] } } };
-      await untilAborted(signal);
-    });
-    router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { projects: [] } } };
-      await untilAborted(signal);
-    });
-    router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { agents: [] } } };
-      await untilAborted(signal);
-    });
-    // No harness of the machine is signed in.
-    router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { choices: [] } } };
-      await untilAborted(signal);
-    });
-    router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
-      yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false } }] } } };
-      await untilAborted(signal);
-    });
-    router.rpc(SettingsService.method.setServiceSettings, (body) => ({ settings: body.settings }));
-    router.rpc(ProjectService.method.scanFolders, ({ folders }) => ({ folders: folders.map((path) => ({ path, resolvedPath: '/work/projects' })) }));
-    router.rpc(ProjectService.method.listFolders, ({ path }) => ({ resolvedPath: path, folders: path === '~' ? [{ name: 'projects' }] : [] }));
-    router.rpc(ProjectService.method.trackRepository, () => ({ repository: tracked }));
-    router.rpc(ProjectService.method.setUpRepository, (body) => { setUps.push(body); return { operationId: 'clone-operation' }; });
-  } });
-  try {
-    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
-    await page.goto(web + '/#/setup');
-    await expect.poll(() => repositories.attempts.length).toBeGreaterThan(0);
-    repositories.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
-    await startSetup(page);
-    await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-    await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
-    await page.getByRole('tab', { name: 'Git link', ...exact }).click();
-    await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill(tracked.cloneLink);
-    await expect(primary(page)).toHaveText('Add 1 repository');
-    await primary(page).click();
+for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace/saved'], ['GitHub', '/workspace/saved']] as const) {
+  guidedTest(`on a server, ${tab} clones without an agent into ${workspaceFolder || 'the machine workspace'}`, async ({ page, web }) => {
+    const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, workspace: '~/projects' };
+    const destination = workspaceFolder || machine.workspace;
+    const resolvedRoot = workspaceFolder || '/work/projects';
+    const tracked = { id: 'infra', name: 'infra', mainBranch: '', tracked: true, cloneLink: 'https://github.com/acme/infra.git', folders: [], letters: 'IN' };
+    const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
+    const setUps: SetUpRepositoryRequest[] = [];
+    const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
+      router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+        services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, ConnectionService.typeName] }));
+      repositories.register(router);
+      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { clients: [machine] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { projects: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { agents: [] } } };
+        await untilAborted(signal);
+      });
+      // No harness of the machine is signed in.
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false, workspaceFolder } }] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(SettingsService.method.setServiceSettings, (body) => ({ settings: body.settings }));
+      router.rpc(ProjectService.method.scanFolders, ({ folders }) => ({ folders: folders.map((path) => ({ path, resolvedPath: resolvedRoot })) }));
+      router.rpc(ProjectService.method.listFolders, ({ path }) => ({ resolvedPath: path, folders: path === '~' ? [{ name: 'projects' }] : [] }));
+      router.rpc(ConnectionService.method.listGitHubAccounts, () => ({ accounts: [{ login: 'acme', kind: GithubAccountKind.ORGANIZATION, connectedBy: GithubMode.SIGN_IN }] }));
+      router.rpc(ConnectionService.method.searchGitHubRepositories, () => ({ repositories: [{ fullName: 'acme/infra', httpsLink: tracked.cloneLink }] }));
+      router.rpc(ProjectService.method.trackRepository, () => ({ repository: tracked }));
+      router.rpc(ProjectService.method.setUpRepository, (body) => { setUps.push(body); return { operationId: 'clone-operation' }; });
+    } });
+    try {
+      await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
+      await page.goto(web + '/#/setup');
+      await expect.poll(() => repositories.attempts.length).toBeGreaterThan(0);
+      repositories.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
+      await startSetup(page);
+      await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+      await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
+      // Both clone tabs disclose the same effective default before a repository is selected.
+      for (const cloneTab of ['GitHub', 'Git link']) {
+        await page.getByRole('tab', { name: cloneTab, ...exact }).click();
+        await expect(page.getByText(`Clones go to ${destination} on Build machine.`, exact)).toBeVisible();
+      }
+      await expect(page.getByRole('button', { name: 'Choose…', ...exact })).toBeVisible();
+      await page.getByRole('tab', { name: tab, ...exact }).click();
+      if (tab === 'Git link') await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill(tracked.cloneLink);
+      else await row(page, /^acme\/infra/).click();
+      await expect(primary(page)).toHaveText('Add 1 repository');
+      await primary(page).click();
 
-    const done = page.getByRole('list', { name: 'Repositories', ...exact });
-    const infra = done.getByRole('listitem').filter({ hasText: 'infra' });
-    await expect(infra).toContainText('Cloning');
-    await expect.poll(() => setUps.length).toBe(1);
-    const [sent] = setUps;
-    expect({ repositoryId: sent!.repositoryId, clientId: sent!.clientId }).toEqual({ repositoryId: tracked.id, clientId: machine.id });
-    expect({ harness: sent!.harness, modelId: sent!.modelId, effortId: sent!.effortId, permissionLevel: sent!.permissionLevel })
-      .toEqual({ harness: undefined, modelId: undefined, effortId: undefined, permissionLevel: undefined });
+      const done = page.getByRole('list', { name: 'Repositories', ...exact });
+      const infra = done.getByRole('listitem').filter({ hasText: 'infra' });
+      await expect(infra).toContainText('Cloning');
+      await expect(infra).toContainText(`${destination}/infra`);
+      await expect.poll(() => setUps.length).toBe(1);
+      const [sent] = setUps;
+      expect(sent!.parentFolder).toBeUndefined();
+      expect({ repositoryId: sent!.repositoryId, clientId: sent!.clientId }).toEqual({ repositoryId: tracked.id, clientId: machine.id });
+      expect({ harness: sent!.harness, modelId: sent!.modelId, effortId: sent!.effortId, permissionLevel: sent!.permissionLevel })
+        .toEqual({ harness: undefined, modelId: undefined, effortId: undefined, permissionLevel: undefined });
 
-    // The clone's folder arrives on the watch, and Done shows the repository cloned without an agent.
-    repositories.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...tracked, mainBranch: 'main',
-      folders: [{ id: 'infra-folder', clientId: machine.id, resolvedPath: '/work/projects/infra' }] } }, position: { value: 2n } });
-    await expect(infra).toContainText('Cloned');
-    await expect(infra).toContainText('No agent yet. Choose one on the repository page to start it.');
-    await expect(page.getByRole('heading', { name: 'infra is ready', ...exact })).toBeVisible();
-  } finally {
-    await server.stop();
-  }
-});
+      // The clone's folder arrives on the watch, and Done shows the repository cloned without an agent.
+      repositories.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...tracked, mainBranch: 'main',
+        folders: [{ id: 'infra-folder', clientId: machine.id, resolvedPath: `${resolvedRoot}/infra` }] } }, position: { value: 2n } });
+      await expect(infra).toContainText('Cloned');
+      await expect(infra).toContainText('No agent yet. Choose one on the repository page to start it.');
+      await expect(page.getByRole('heading', { name: 'infra is ready', ...exact })).toBeVisible();
+    } finally {
+      await server.stop();
+    }
+  });
+}
 
 guidedTest('on a server, Agents shows the reported agents, approves the hosting computer and marks the rest as coming soon', async ({ page, web }, info) => {
   const pendingHost = { id: 'host', name: 'buildserver', state: ClientState.WAITING_FOR_APPROVAL, hostsServer: true, tokenId: 'token-host' };
@@ -533,14 +571,14 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect.poll(() => approvals.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'host', name: 'Buildserver' }, { id: 'laptop', name: 'Laptop' }]);
     await expect(waiting).toHaveCount(0);
 
-    await expect(page.getByText('On this computer · 2 ready · 1 needs a sign-in', exact)).toBeVisible();
+    await expect(page.getByText('On this computer · 1 ready · 2 need a sign-in', exact)).toBeVisible();
     const found = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem');
     await expect(found.locator('b')).toHaveText(['Claude Code', 'Codex', 'Cursor']);
     const claude = found.filter({ hasText: 'Claude Code' });
     await expect(claude).toContainText('Through the claude-agent-acp adapter 0.113.0');
-    await expect(claude).toContainText('Ready');
-    // A ready agent offers a second account, such as another subscription, and no sign-in.
-    await expect(claude.getByRole('button')).toHaveText(['Add account']);
+    await expect(claude).toContainText('Needs sign-in');
+    await expect(claude).toContainText('Signed in on this machine. Studio needs its own sign-in to run agents.');
+    await expect(claude.getByRole('button')).toHaveText(['Sign in']);
     const codex = found.filter({ hasText: 'Codex' });
     await expect(codex).toContainText('Version 0.172.0');
     await expect(codex).toContainText('Needs sign-in');
@@ -558,6 +596,23 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
       await expect(card.getByRole('button', { name: `Add ${name}, coming soon`, ...exact })).toBeDisabled();
       await expect(card).toContainText('Coming soon');
     }
+
+    // A later scan without Cursor offers its verified install on this machine.
+    clients.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+      ...host, harnesses: host.harnesses!.filter((harness) => harness.harness !== 'cursor'),
+    } } });
+    const addCursor = page.getByRole('button', { name: 'Add Cursor', ...exact });
+    await expect(addCursor).toBeEnabled();
+    await addCursor.click();
+    const installCursor = page.getByRole('dialog', { name: 'Install Cursor', ...exact });
+    await expect(installCursor).toContainText('Buildserver');
+    await expect(installCursor).toContainText('2026.12.02-5c6ebdc');
+    await expect(installCursor).toContainText('1c862771d9ca8e9a41c6837f72f442d829a3883b97432100b4615ea4495ee0a0');
+    await expect(installCursor.getByRole('button', { name: 'Install', ...exact })).toBeEnabled();
+    await installCursor.getByRole('button', { name: 'Cancel', ...exact }).click();
+    clients.attempts.at(-1)!.send({ change: { case: 'saved', value: host } });
+    await expect(cursor).toBeVisible();
+
     await expect(page.getByRole('button', { name: 'Custom ACP agent', ...exact })).toBeDisabled();
     await expect(page.locator('.gs-agents-foot')).toContainText('Coming soon');
 
@@ -577,9 +632,9 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await page.keyboard.press('Escape');
     await expect(addAccount).toBeHidden();
 
-    // Another account signs in anew: the sign-in on the computer is the first account's.
-    await claude.getByRole('button', { name: 'Add another Claude Code account', ...exact }).click();
-    const second = page.getByRole('dialog', { name: 'Add another Claude Code account', ...exact });
+    // The machine's own Claude login still needs a Studio sign-in.
+    await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
+    const second = page.getByRole('dialog', { name: 'Sign in to Claude Code', ...exact });
     await expect(second).toBeVisible();
     await expect(second.getByRole('list', { name: 'Ways to sign in', ...exact }).getByRole('listitem').locator('b')).toHaveText(['Log in from the terminal']);
     await page.keyboard.press('Escape');

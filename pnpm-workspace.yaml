@@ -3,6 +3,8 @@ packages:
   - plugins/*
   - third_party/t3code/*
   - src/*
+  # The desktop app installs on its own with npm, so that a computer that only runs it needs Electron alone.
+  - '!src/desktop'
 
 catalog:
   effect: 4.0.5

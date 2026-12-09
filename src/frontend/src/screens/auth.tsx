@@ -7,6 +7,7 @@ import * as act from '../actions';
 import { SUPPORTED, addable } from './harness-catalog';
 import { AgentsStep, ServerAgents, agentsWhere, installLine, serverAgents, type AgentRowView } from './agents-step';
 import { WaitingRepositoryFiles, agentFilesOffered } from '../agent-files';
+import { runsAgents } from '../server/tests';
 import { captureSession, changeServer } from '../server/sync';
 import { useSignIns } from '../signins';
 import { emptyHarnessesText } from '../auth-copy';
@@ -29,6 +30,7 @@ import * as alertsLive from '../live/alerts';
 import type { ComponentChildren, TargetedEvent } from 'preact';
 import type { Loose, State } from '../types';
 import { t } from '../texts';
+import { choiceSignedIn } from '../server/harness-signin';
 import {
   DoneList, Guided, RepositoriesStep, Welcome, addLabel, doneTitle, sampleHome, useAdding, useGuidedSteps, usePicker,
   type AddRow, type GuidedStep, type Picker,
@@ -344,7 +346,7 @@ export const serverFirstRunOpens = (s: State): boolean => s.server.repositoryMod
 function gitModels(scope: SessionScope | null): { harness: string; models: { id: string; label: string }[] }[] {
   const byHarness = new Map<string, Map<string, string>>();
   for (const choice of (scope && currentChoices(scope)) || []) {
-    if (choice.result.case !== 'description' || !choice.result.value.signedIn) continue;
+    if (choice.result.case !== 'description' || !choiceSignedIn(choice)) continue;
     const models = byHarness.get(choice.harness) ?? new Map<string, string>();
     for (const m of choice.result.value.models) models.set(m.id, m.label || m.id);
     byHarness.set(choice.harness, models);
@@ -359,17 +361,19 @@ function ServerFirstRun({ s }: ScreenProps) {
   const { step, reach, to } = useGuidedSteps(firstStep);
   const [tried, setTried] = useState(false);
   const signIns = useSignIns(scope).rows;
-  // A harness is ready when a sign-in of the server works on a machine, or when its description says it is signed in.
+  // A harness is ready when a server sign-in works, or its description names a login Studio can use.
   const connected = serverAgents(s, scope, signIns).ready;
   const isCurrent = () => !!scope?.isCurrent();
   const move = (next: GuidedStep) => { setTried(false); to(next); };
 
   // The machine of the repository step.
-  const online = s.machines.filter((m) => m.status === 'online');
+  const allowedMachines = s.machines.filter(runsAgents);
   const [chosenMachine, setChosenMachine] = useState('');
-  const clientId = online.some((m) => m.id === chosenMachine) ? chosenMachine : defaultFolderMachine(s.machines);
+  const clientId = allowedMachines.some((m) => m.id === chosenMachine) ? chosenMachine : defaultFolderMachine(allowedMachines);
+  useEffect(() => { if (clientId !== chosenMachine) setChosenMachine(clientId); }, [clientId, chosenMachine]);
   const machine = s.machines.find((m) => m.id === clientId);
-  const workspace = machine?.workspace || '~/projects';
+  // Match the server's default clone root when no parent folder is requested.
+  const workspace = serviceSettings()?.settings.workspaceFolder || machine?.workspace || '~/projects';
   const picker = usePicker({ s, scope, machine, workspace, active: step === 'repositories' });
   const adding = useAdding({ s, scope, machine, workspace });
   const [project, setProject] = useState(false);
@@ -452,10 +456,10 @@ function ServerFirstRun({ s }: ScreenProps) {
       <button type="button" class="btn primary" onClick={() => { setTried(true); if (connected.length) move('repositories'); }}>{t('auth.first_run.continue')}</button>
     </>;
   } else if (step === 'repositories') {
-    const machines = online.length > 1 && <div class="field gs-machine">
+    const machines = allowedMachines.length > 1 && <div class="field gs-machine">
       <label for="setup-machine">{t('auth.first_run.machine')}</label>
       <select id="setup-machine" class="select" value={clientId} onChange={(e) => setChosenMachine(e.currentTarget.value)}>
-        {online.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        {allowedMachines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}{m.status !== 'online' ? ' · Offline' : ''}</option>)}
       </select>
     </div>;
     body = <RepositoriesStep s={s} p={picker} machine={machine} workspace={workspace} machines={machines} />;

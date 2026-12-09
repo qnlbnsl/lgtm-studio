@@ -24,6 +24,8 @@ type Source[T any] struct {
 	Load      func(context.Context, *store.ReadTx, string) (T, bool, error)
 	// RefreshKey identifies a global save that requires a new snapshot.
 	RefreshKey string
+	// Matches selects dependent topics whose changes reload this view.
+	Matches func(store.FeedRow) bool
 }
 
 // Snapshot holds the complete list, including when the list is empty.
@@ -154,7 +156,7 @@ func serve[T any](
 			return err
 		}
 		refresh := source.RefreshKey != "" && row.Scope == "" && row.Change == store.Saved && row.Key == source.RefreshKey
-		if row.Topic == source.Topic && (refresh || row.Scope == source.Scope) {
+		if row.Topic == source.Topic && (refresh || row.Scope == source.Scope) || source.Matches != nil && source.Matches(row) {
 			message, permit, err := readChange(ctx, s, source, row, refresh)
 			if err != nil {
 				return err
@@ -203,7 +205,7 @@ func readChange[T any](
 		if refresh {
 			return store.ErrWatchLagged
 		}
-		if row.Change == store.Saved {
+		if row.Change == store.Saved || source.Matches != nil && source.Matches(row) {
 			record, found, err := source.Load(readCtx, tx, row.Key)
 			if err != nil {
 				return err
