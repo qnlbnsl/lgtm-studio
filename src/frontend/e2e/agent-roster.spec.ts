@@ -26,11 +26,13 @@ const teamLead = (id: string, name: string) => ({
 });
 const alpha = teamLead('roster-alpha', 'Alpha lead');
 const beta = teamLead('roster-beta', 'Beta lead');
+const workerBinding = { recipientAgentId: 'roster-worker', assignmentId: 'roster-assignment',
+  classificationRevision: 3n, assignmentResolutionId: 'roster-resolution', activeLaunchId: 'roster-launch' };
 const worker = {
-  ...alpha, id: 'roster-worker', name: 'Waiting worker', startedByAgentId: alpha.id, role: AgentRole.BUILDER,
+  ...alpha, modelSelection: { continuationBinding: workerBinding }, id: 'roster-worker', name: 'Waiting worker', startedByAgentId: alpha.id, role: AgentRole.BUILDER,
   clientId: workerMachine.id, state: AgentState.WORKING, modelId: 'quick', effortId: 'low', permissionLevel: PermissionLevel.ASK_BEFORE_EVERY_CHANGE,
 };
-const stopped = { ...worker, id: 'roster-stopped', name: 'Stopped worker', state: AgentState.STOPPED };
+const stopped = { ...worker, modelSelection: undefined, id: 'roster-stopped', name: 'Stopped worker', state: AgentState.STOPPED };
 const sprint = { id: 'roster-sprint', projectId: project.id, label: '1', name: 'Roster sprint', number: 1, lane: SprintLane.IN_PROGRESS, teamId: alpha.id };
 const task = { id: 'roster-task', projectId: project.id, sprintId: sprint.id, label: '1.1', number: 1, title: 'Draw the roster', state: TaskState.CLAIMED, holderAgentId: worker.id };
 const alphaChannel = {
@@ -235,7 +237,7 @@ rosterTest('G3 replays a lost nudge receipt and reflects only watched configurat
   await menu('Nudge');
   await expect.poll(() => rig.nudge.calls.length).toBe(1);
   const first = rig.nudge.calls[0]!;
-  expect(first.body).toMatchObject({ projectId: project.id, channelId: alphaChannel.id, toAgentIds: [worker.id], kind: PostKind.QUESTION, text: question, needsReply: true });
+  expect(first.body).toMatchObject({ projectId: project.id, channelId: alphaChannel.id, toAgentIds: [worker.id], kind: PostKind.QUESTION, text: question, needsReply: true, continuations: [workerBinding] });
   const post = { id: 'roster-nudged', projectId: project.id, channelId: alphaChannel.id, sequence: 1n,
     fromOwner: true, toAgentIds: [worker.id], kind: PostKind.QUESTION, text: question, needsReply: true, status: PostStatus.OPEN };
   expect(first.loseReply({ post })).toBe(true);

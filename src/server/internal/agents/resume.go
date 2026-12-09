@@ -229,7 +229,15 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 				mode = modeInteractive
 			}
 		}
-		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(previous.GetRequested().GetPlacement(), resolution.Placement))
+		priorPlacement := proto.CloneOf(previous.GetRequested().GetPlacement())
+		if handoff && priorPlacement != nil {
+			// The owner requested this mode change. The replacement still needs the same machine,
+			// account and credential revision to reuse the saved session. The fresh resolution
+			// already rechecked eligibility against the current inventory snapshot.
+			priorPlacement.RunMode = resolution.Placement.RunMode
+			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
+		}
+		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(priorPlacement, resolution.Placement))
 		if changedAuthority || c.Harness != lead.harness || c.ModelId != valueOrBlank(lead.modelID) || c.EffortId != valueOrBlank(lead.effortID) {
 			if handoff {
 				return 0, errModeSession

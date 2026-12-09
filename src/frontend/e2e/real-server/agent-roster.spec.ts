@@ -1,7 +1,7 @@
 // Checks G2 and G3 of the final gaps design (docs/specs/2026-12-04-final-gaps-design.md), in the browser against the
 // real Go server (issue 1887). A real project lead starts a real team lead for a planned sprint. The owner opens an
 // old Chat address, filters the Agents roster by team in both layouts, nudges the working lead and the idle team
-// lead, and changes the team lead's permission and model from the roster.
+// lead, and changes permission while preserving the team lead's governed model.
 //
 // The stack is the one of deploy/test/realserver: the server with its PostgreSQL, a real client, and the stand-in of
 // src/linktest/ as the adapter of Claude Code. No real harness starts.
@@ -48,6 +48,7 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await plan(request, { turns: [[
     { call: { tool: 'write_end_result', result: 'written', arguments: { statements: [{ text: 'The roster shows every agent.' }] } } },
     wait('agreed'),
+    { call: { tool: 'write_end_result', result: 'screens-decided', arguments: { screens_change: false } } },
     { call: { tool: 'plan_sprint', result: 'planned', arguments: { name: 'Roster', goal: 'Show the roster.', statements: [1] } } },
     { call: { tool: 'start_worker', result: 'team-started', arguments_file: 'team-arguments' } },
     text('The team is started.'),
@@ -61,11 +62,12 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await page.goto(`/#${root}/end-result`);
   await page.getByRole('complementary', { name: 'End result', ...exact }).getByRole('button', { name: /^Agree/ }).click();
   await release(request, 'agreed');
+  await called(request, 'screens-decided');
   const sprint = String((await called(request, 'planned')).sprint_id);
   expect(sprint).not.toBe('');
   // The team lead answers its first message and the nudge, each in a turn of its own.
   await plan(request, { turns: [[text('The team lead is ready.')], [text('Team 1 is on the roster sprint.')]] });
-  await callArguments(request, 'team-arguments', { role: 'team_lead', sprint_id: sprint, harness: 'claude', task: 'Lead the roster sprint.' });
+  await callArguments(request, 'team-arguments', { role: 'team_lead', sprint_id: sprint, work_area: 'backend', task: 'Lead the roster sprint.' });
   await called(request, 'team-started');
 
   // G2. The old Chat address opens the project lead's conversation, which shows the lead at work.
@@ -133,19 +135,19 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await expect(page.locator('.mine').filter({ hasText: question })).toBeVisible();
   await expect(page.getByText('The team is started.Nothing is in my way.', exact)).toBeVisible();
 
-  // The team lead's permission and model change from the roster. The nudge wakes the idle team lead, and the server's
-  // record of the agent shows the new choices once the machine applied them.
+  // Permission changes still apply from the roster. Models owns the running assignment's model, so a legacy
+  // model edit is refused. The nudge wakes the idle team lead under its existing resolution.
   await page.goto(`/#${root}/agents`);
   await roster.getByRole('button', { name: 'Table', ...exact }).click();
   await expect(row.locator('td').nth(9)).toContainText('claude-opus-5-5');
   await menu(teamLead, 'Read only');
   await expect(row).toContainText('Read only');
-  await menu(teamLead, 'Fixture model');
-  await expect(row).toContainText(/Model and effort apply from the next turn|fixture-model/);
+  await menu(teamLead, 'Sonnet');
+  await expect(page.getByRole('status')).toContainText('The selected agent choice is not available on this machine.');
   await menu(teamLead, 'Nudge');
   await expect(roster.getByRole('link', { name: 'Question queued for ' + teamLead, ...exact })).toBeVisible();
   await expect(row.locator('td').nth(11)).toHaveText('Read only');
-  await expect(row.locator('td').nth(9)).toContainText('fixture-model');
+  await expect(row.locator('td').nth(9)).toContainText('claude-opus-5-5');
   await page.goto(`/#${root}/conversation/${teamLeadId}`);
   await expect(page.locator('.mine').filter({ hasText: question })).toBeVisible();
   await expect(page.getByText('Team 1 is on the roster sprint.', exact)).toBeVisible();

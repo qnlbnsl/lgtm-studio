@@ -1679,6 +1679,14 @@ export declare type AgentModelSelection = Message<"lgtm.v1.AgentModelSelection">
    * @generated from field: string recovery_resolution_id = 5;
    */
   recoveryResolutionId: string;
+
+  /**
+   * The exact assignment and launch to return with a post that wakes this agent.
+   * The server revalidates it before enqueue and delivery.
+   *
+   * @generated from field: lgtm.v1.ModelContinuationBinding continuation_binding = 6;
+   */
+  continuationBinding?: ModelContinuationBinding | undefined;
 };
 
 /**

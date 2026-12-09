@@ -56,6 +56,10 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentStarted(ctx, tx, f.connected, started)
 	})
+	projected := f.record(t, worker.ID)
+	if projected.GetModelSelection().GetContinuationBinding().GetActiveLaunchId() != worker.StartID {
+		t.Fatal("The watched agent must expose the exact continuation binding for owner posts.")
+	}
 	var binding *v1.ModelContinuationBinding
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		var err error
