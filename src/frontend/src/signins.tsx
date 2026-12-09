@@ -86,12 +86,12 @@ export function stateWord(state: SignInMachineState): { word: string; tone: 'suc
 const toneClass = (tone: string | null) => cx(tone === 'success' && 'success-text', tone === 'warn' && 'warn-text', tone === 'error' && 'error-text');
 
 const ATTEMPT_WORD: Partial<Record<SignInAttemptState, string>> = {
-  [SignInAttemptState.STARTING]: t('signins.attempt.starting'),
+  [SignInAttemptState.STARTING]: t('signins.signing_in'),
   [SignInAttemptState.WAITING_FOR_OWNER]: t('signins.attempt.waiting_for_approval'),
   [SignInAttemptState.SIGNED_IN]: t('harnesses.state.signed_in'),
-  [SignInAttemptState.EXPIRED]: t('signins.attempt.expired'),
+  [SignInAttemptState.EXPIRED]: t('signins.attempt.timed_out'),
   [SignInAttemptState.CANCELLED]: t('signins.attempt.cancelled'),
-  [SignInAttemptState.FAILED]: t('signins.attempt.failed'),
+  [SignInAttemptState.FAILED]: t('signins.attempt.refused'),
 };
 
 function describedHarness(m: Machine, harness: string): boolean {
@@ -352,6 +352,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
       </div>
       <div class="c-state">
         {x.enabled && restriction && <RestrictionStatus restriction={restriction} />}
+        {x.attempt && <AttemptSummary attempt={x.attempt} />}
         {!x.enabled ? <span class="row" style="gap:6px"><i class="dot idle" /><span>{t('service.sub_state.turned_off')}</span></span>
           : machines.map((m) => { const w = machineWord(m);
             return <span key={m.id} class="row" style="gap:6px" data-machine={m.id}>
@@ -483,7 +484,9 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
       if (mounted.current && scope.isCurrent()) setError(reason(e));
     });
   };
-  const leave = () => { if (!device) stop(); };
+  // Closing a dialog stops following its private terminal, but the client keeps exchanging the
+  // sign-in. Its outcome arrives through the sign-in watch and remains visible in the list.
+  const leave = () => { follow.current?.abort(); };
   const panel = own && !device ? { stop, write, output, running, resize: (cols: number, rows: number) => enqueue({ cols, rows }) } : undefined;
   return { start, stop, leave, panel, own, address, device, running, pending, error };
 }
@@ -776,6 +779,18 @@ function AttemptLine({ attempt }: { attempt: SignInAttempt }) {
   </div>;
 }
 
+function AttemptSummary({ attempt }: { attempt: SignInAttempt }) {
+  const word = ATTEMPT_WORD[attempt.state];
+  if (!word) return null;
+  const open = attemptOpen(attempt);
+  const tone = attempt.state === SignInAttemptState.SIGNED_IN ? 'success-text'
+    : attempt.state === SignInAttemptState.FAILED || attempt.state === SignInAttemptState.EXPIRED ? 'error-text' : 'muted';
+  return <span class={cx('row', 'attempt-summary', tone)} style="gap:6px" role="status">
+    {open && <Icon name="loader-circle" size={14} class="auth-spin" />}
+    <span>{word}{attempt.state === SignInAttemptState.FAILED && attempt.errorMessage ? ` · ${attempt.errorMessage}` : ''}</span>
+  </span>;
+}
+
 // ---- Sign in to an agent, from the first run -------------------------------------------------------
 // The first run's Agents step signs an agent in on the computer that the step names, as the onboarding mock's "Sign in
 // to an agent" screen does. It asks for no account name and no machine. The sign-in takes the agent's name, and the
@@ -933,7 +948,7 @@ function SubscriptionSignIn({ s, d, scope, x }: { s: State; d: DialogState; scop
   const secret = subscriptionSecret(x.harness, secretText);
   const action = replaceWord(SignInKind.SUBSCRIPTION);
   const title = t('service.harness_sign_in.sign_in_name', { name: x.name });
-  const attemptBusy = terminal.pending || terminal.running || (antigravity && attemptOpen(own));
+  const attemptBusy = terminal.pending || terminal.running || attemptOpen(own);
   const inTerminal = !terminal.device && !!(terminal.own || terminal.error || terminal.pending);
   const start = () => void terminal.start(x.id, machine);
   return <Dialog title={title} size={inTerminal ? 'signin-wide' : ''} onClose={pending ? () => {} : close}

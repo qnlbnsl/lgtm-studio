@@ -967,7 +967,20 @@ func validSignInFinished(finished *linkv1.SignInFinished) bool {
 	return finished != nil && validCommandID(finished.GetAttemptId()) &&
 		finished.GetOutcome() >= linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN &&
 		finished.GetOutcome() <= linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER &&
-		validReportString(finished.GetErrorMessage(), runner.DiagnosticMessageLimit)
+		validReportString(finished.GetErrorMessage(), runner.DiagnosticMessageLimit) &&
+		validSignInRefusalRule(finished.GetRefusalRule())
+}
+
+func validSignInRefusalRule(rule string) bool {
+	if len(rule) > 32 {
+		return false
+	}
+	for _, char := range rule {
+		if char != '-' && (char < 'a' || char > 'z') {
+			return false
+		}
+	}
+	return true
 }
 
 // Limits of SignInCode, from link revision 4 as amended on 2026-12-02.

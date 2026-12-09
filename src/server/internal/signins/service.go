@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -49,6 +51,8 @@ type Service struct {
 	follower       *store.Follower
 	watchShutdown  context.Context
 	platformFields []*lgtmv1.PlatformFields
+	logger         *slog.Logger
+	loggedAttempts sync.Map
 
 	stopAgents           StopAgentsFunc
 	secretChanged        SecretChangedFunc
@@ -74,6 +78,8 @@ type Options struct {
 	Shutdown context.Context
 	// PlatformFields holds the pinned Claude Code methods recorded by the preflight.
 	PlatformFields []*lgtmv1.PlatformFields
+	// Logger receives structured operational outcomes. Nil discards them.
+	Logger *slog.Logger
 }
 
 // NewService returns the Sign-ins service.
@@ -81,10 +87,14 @@ type Options struct {
 // from storage. Migration 0005 also invalidates legacy Claude terminal attempts,
 // so queued reports for them cannot repopulate this cache after the upgrade.
 func NewService(options Options) *Service {
+	logger := options.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	return &Service{
 		store: options.Store, sessions: options.Sessions, secrets: options.Secrets, registry: options.Registry,
 		commands: options.Commands, follower: options.Follower, watchShutdown: options.Shutdown,
-		platformFields: slices.Clone(options.PlatformFields),
+		platformFields: slices.Clone(options.PlatformFields), logger: logger,
 	}
 }
 

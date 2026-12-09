@@ -141,7 +141,8 @@ func validSignInOutput(report *linkv1.SignInOutput) bool {
 
 // validSignInFinished accepts an outcome from the fixed list.
 func validSignInFinished(report *linkv1.SignInFinished) bool {
-	if report == nil || !runUUID.MatchString(report.GetAttemptId()) || !validReportText(report.GetErrorMessage(), diagnosticMessageLimit) {
+	if report == nil || !runUUID.MatchString(report.GetAttemptId()) || !validReportText(report.GetErrorMessage(), diagnosticMessageLimit) ||
+		!validSignInRefusalRule(report.GetRefusalRule()) {
 		return false
 	}
 	switch report.GetOutcome() {
@@ -151,4 +152,16 @@ func validSignInFinished(report *linkv1.SignInFinished) bool {
 		return true
 	}
 	return false
+}
+
+func validSignInRefusalRule(rule string) bool {
+	if len(rule) > 32 {
+		return false
+	}
+	for _, char := range rule {
+		if char != '-' && (char < 'a' || char > 'z') {
+			return false
+		}
+	}
+	return true
 }

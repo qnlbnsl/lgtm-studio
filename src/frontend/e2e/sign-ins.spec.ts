@@ -13,7 +13,7 @@ import { ProjectService, type CreateProjectRequest } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
   SignInAttemptState, SignInMachineState, SignInMethod, SignInService,
-  type AddSignInRequest, type SendSignInInputRequest, type SignInSchema, type StartMachineSignInRequest, type WatchSignInsResponseSchema,
+  type AddSignInRequest, type CancelMachineSignInRequest, type SendSignInInputRequest, type SignInSchema, type StartMachineSignInRequest, type WatchSignInsResponseSchema,
 } from '@lgtm/api/signins';
 import { AccountLimitSignal } from '@lgtm/api/usage';
 import { expect, type Page } from '@playwright/test';
@@ -91,7 +91,7 @@ async function peer(pageOrigin: string) {
   const calls = {
     add: [] as Recorded<AddSignInRequest>[], update: [] as Recorded<unknown>[], remove: [] as Recorded<unknown>[],
     preferred: [] as Recorded<unknown>[], start: [] as Recorded<StartMachineSignInRequest>[], input: [] as Recorded<SendSignInInputRequest>[],
-    project: [] as Recorded<CreateProjectRequest>[], check: [] as Recorded<unknown>[],
+    cancel: [] as Recorded<CancelMachineSignInRequest>[], project: [] as Recorded<CreateProjectRequest>[], check: [] as Recorded<unknown>[],
   };
   const key = (header: Headers) => header.get('Lgtm-Request-Key');
   const server = await serveAgentServer({
@@ -137,6 +137,10 @@ async function peer(pageOrigin: string) {
       router.rpc(SignInService.method.followSignInOutput, (_, { signal }) => output.read(signal));
       router.rpc(SignInService.method.sendSignInInput, (body, context) => {
         calls.input.push({ body, key: key(context.requestHeader) });
+        return {};
+      });
+      router.rpc(SignInService.method.cancelMachineSignIn, (body, context) => {
+        calls.cancel.push({ body, key: key(context.requestHeader) });
         return {};
       });
       router.rpc(ProjectService.method.createProject, (body, context) => {
@@ -425,13 +429,49 @@ signInTest('Claude Code has two sign-in steps and submits a pasted code once', a
   expect([sent.body.sequence, new TextDecoder().decode(sent.body.data), sent.body.authorizationCode]).toEqual([1n, 'fixture-authorization-code\r', true]);
   expect(rig.calls.input).toHaveLength(1);
   await expect(field).toHaveValue('');
+  const exchanging = dialog.getByRole('status', { name: 'Signing in…', ...exact });
+  await expect(exchanging).toBeVisible();
+  await expect(exchanging.locator('.auth-spin')).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Done', ...exact }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(rig.calls.cancel, 'Closing the dialog keeps the terminal sign-in running.').toHaveLength(0);
 
   rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: {
     ...team, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS, account: 'owner@example.com' }],
     attempt: { id: 'attempt-1', clientId: desk.id, state: SignInAttemptState.SIGNED_IN, expiresAt: ts(NOW + 15 * MIN) },
   } } });
-  await expect(dialog.getByRole('status')).toContainText('Signed in. owner@example.com');
-  await expect(field).toHaveCount(0);
+  await expect(row(page, 'Team')).toContainText('Signed in');
+});
+
+signInTest('the sign-in list names every terminal attempt outcome', async ({ page, rig }) => {
+  const outcomes: SignInInit[] = [
+    { ...team, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', name: 'Signed in result', attempt: {
+      id: 'attempt-signed-in', clientId: desk.id, state: SignInAttemptState.SIGNED_IN, expiresAt: ts(NOW + MIN),
+    } },
+    { ...team, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', name: 'Refused result', attempt: {
+      id: 'attempt-refused', clientId: desk.id, state: SignInAttemptState.FAILED, expiresAt: ts(NOW + MIN),
+      errorMessage: 'The provider refused this sign-in.',
+    } },
+    { ...team, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3', name: 'Cancelled result', attempt: {
+      id: 'attempt-cancelled', clientId: desk.id, state: SignInAttemptState.CANCELLED, expiresAt: ts(NOW + MIN),
+    } },
+    { ...team, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4', name: 'Timed out result', attempt: {
+      id: 'attempt-timed-out', clientId: desk.id, state: SignInAttemptState.EXPIRED, expiresAt: ts(NOW - MIN),
+    } },
+  ];
+  await enter(page, rig, '/harnesses', [lead], outcomes);
+  await expect(row(page, 'Signed in result')).toContainText('Signed in');
+  await expect(row(page, 'Refused result')).toContainText('Refused · The provider refused this sign-in.');
+  await expect(row(page, 'Cancelled result')).toContainText('Cancelled');
+  await expect(row(page, 'Timed out result')).toContainText('Timed out');
+  for (const account of outcomes) {
+    const accountRow = row(page, account.name!);
+    expect(await accountRow.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+    const name = await accountRow.locator('.c-name').boundingBox();
+    const state = await accountRow.locator('.c-state').boundingBox();
+    expect(name!.x + name!.width, 'The outcome must not overlap the account name.').toBeLessThanOrEqual(state!.x);
+  }
 });
 
 signInTest('Claude Code opens the real terminal on demand and sends its keys', async ({ page, rig }) => {

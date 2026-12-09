@@ -260,6 +260,13 @@ export declare type SignInFinished = Message<"lgtm.link.v1.SignInFinished"> & {
    * @generated from field: string error_message = 3;
    */
   errorMessage: string;
+
+  /**
+   * The fixed rule that refused terminal output, or empty. It never contains terminal bytes.
+   *
+   * @generated from field: string refusal_rule = 4;
+   */
+  refusalRule: string;
 };
 
 /**

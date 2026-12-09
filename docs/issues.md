@@ -3103,6 +3103,32 @@ That case remains unchanged while the owner decision is pending.
 These fixture rules are identical in all four deployment modes.
 Where: `src/frontend/e2e/real-server/agent-files-setup.spec.ts`; `src/frontend/e2e/real-server/agent-files.ts`; `src/linktest/agent_files_test.go`; `src/linktest/agent_files_fixture_test.go`.
 
+## 2150. A terminal sign-in pauses without progress and Done cancels it
+
+Found on 2026-12-09 while signing in to Claude Code through the website. State: fixed on 2026-12-09 on branch `wt/signin-progress`.
+After the authorization code was submitted, the dialog showed no progress while Claude Code exchanged it.
+The active Done button closed the dialog and cancelled the attempt after 27 seconds.
+Nothing was stored, and the owner could not tell how the sign-in ended.
+What must hold: the dialog shows that the exchange is in progress, and closing it keeps the attempt running.
+The sign-in list shows signed in, refused with the safe reason, cancelled, or timed out when the attempt ends.
+The fix shows a spinner and “Signing in…” after the code is submitted.
+The close path stops following the private terminal without cancelling the client attempt.
+The browser cases in `sign-ins.spec.ts` fail without the progress state, the non-cancelling close, and each named list outcome.
+They run at desktop and phone widths.
+Where: `SignInPanel` in `src/frontend/src/live/signin.tsx`; `useAttempt`, `AttemptSummary`, and `SignInRow` in `src/frontend/src/signins.tsx`.
+
+## 2151. Sign-in attempts have no structured outcome log
+
+Found on 2026-12-09 while diagnosing a cancelled Claude Code sign-in. State: fixed on 2026-12-09 on branch `wt/signin-progress`.
+Neither the client nor the server recorded how the attempt ended.
+The coordinator had to query the database to find the cancellation.
+What must hold: the client and server each log one structured outcome with the attempt identifier, sign-in identifier, harness, method, outcome, refusal rule, and duration.
+The record never contains a token, authorization code, or terminal content.
+The fix carries a bounded refusal-rule code in `SignInFinished` and writes `sign_in_attempt_ended` through each process's existing structured logger.
+`TestClientLogsOneSafeSignInOutcome`, `TestClaudeScreenNamesItsRefusalRule`, and `TestServerLogsOneSafeSignInOutcome` fail without the structured records and safe rule code.
+The behavior is the same in every deployment mode.
+Where: `src/contracts/proto/lgtm/link/v1/signins.proto`; `src/client/internal/runner/signin_screen.go`; `src/client/internal/runner/signin_terminal.go`; `src/server/internal/signins/attempts.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

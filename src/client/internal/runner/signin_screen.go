@@ -26,6 +26,7 @@ type claudeTokenScanner struct {
 	reset                      bool
 	pendingWrap                bool
 	refused                    chan struct{}
+	refusal                    string
 }
 
 type signInScreenCell struct {
@@ -70,14 +71,15 @@ func (s *claudeTokenScanner) setSize(cols, rows int) {
 // unhandled sequences into a refusal. They may contain private terminal bytes.
 func (s *claudeTokenScanner) Printf(format string, _ ...any) {
 	if strings.HasPrefix(format, "unhandled sequence:") {
-		s.refuse()
+		s.refuse("unknown-escape")
 	}
 }
 
 // Call only while holding mu. Closing refused also wakes a conversation that
 // is blocked waiting for output when a concurrent window resize is refused.
-func (s *claudeTokenScanner) refuse() {
+func (s *claudeTokenScanner) refuse(rule string) {
 	if !s.discard {
+		s.refusal = rule
 		s.discard = true
 		close(s.refused)
 	}
@@ -85,6 +87,12 @@ func (s *claudeTokenScanner) refuse() {
 	if s.term != nil {
 		_ = s.term.Close()
 	}
+}
+
+func (s *claudeTokenScanner) refusalRule() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refusal
 }
 
 func (s *claudeTokenScanner) failure() <-chan struct{} {
@@ -110,7 +118,7 @@ func (s *claudeTokenScanner) resize(cols, rows int) {
 		return
 	}
 	if cols < 10 || cols > 500 || rows < 5 || rows > 300 || s.credential {
-		s.refuse()
+		s.refuse("resize")
 		return
 	}
 	// The program redraws after the window changes. Never guess a reflow.
@@ -123,7 +131,7 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 	s.init()
 	s.read += len(piece)
 	if s.read > 16*signInOutputLimit {
-		s.refuse()
+		s.refuse("output-limit")
 	}
 	// The one completed masked screen is the last terminal output. No later
 	// repaint can disclose a credential copied to a previously unrelated cell.
@@ -141,7 +149,7 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 		}
 	}
 	if len(s.pending) > signInAddressLimit+256 || final && len(s.pending) != 0 {
-		s.refuse()
+		s.refuse("incomplete-sequence")
 	}
 	if s.discard {
 		return nil, ""
@@ -202,7 +210,7 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 	// Hard-wrapped or malformed displays may contain private words with no prefix.
 	if s.credential && (credentials != 1 || candidate == "") {
 		if final || strings.Contains(plain, "Store this token securely.") {
-			s.refuse()
+			s.refuse("credential-shape")
 		}
 		return nil, ""
 	}
@@ -263,7 +271,7 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 		return out, candidate
 	}
 	if final {
-		s.refuse()
+		s.refuse("credential-missing")
 	}
 	return out, ""
 }
@@ -332,7 +340,7 @@ func (s *claudeTokenScanner) scrollMetadata() {
 
 func (s *claudeTokenScanner) writeTerminal(b []byte) {
 	if _, err := s.term.Write(b); err != nil {
-		s.refuse()
+		s.refuse("emulator")
 	}
 }
 
@@ -361,15 +369,15 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 					return 0
 				}
 				if b[final] != 'm' {
-					s.refuse()
+					s.refuse("wrap-control")
 					return final + 1
 				}
 			} else if b[1] != ']' {
-				s.refuse()
+				s.refuse("wrap-control")
 				return 2
 			}
 		} else {
-			s.refuse()
+			s.refuse("wrap-control")
 			return 1
 		}
 	}
@@ -396,7 +404,7 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 					end = i + 2
 				}
 				if b[i] == 0x1b && i+1 < len(b) && b[i+1] != '\\' || b[i] < 32 && b[i] != '\a' && b[i] != 0x1b {
-					s.refuse()
+					s.refuse("unknown-escape")
 					return i + 1
 				}
 				if end != 0 {
@@ -406,7 +414,7 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 					if strings.HasPrefix(osc, "8;") {
 						s.writeTerminal(b[:end])
 					} else if osc != "11;?" && osc != "7501;?" {
-						s.refuse()
+						s.refuse("unknown-escape")
 					}
 					return end
 				}
@@ -421,11 +429,11 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 				return 0
 			}
 			if b[2] != 'B' {
-				s.refuse()
+				s.refuse("charset")
 			}
 			return 3
 		default:
-			s.refuse()
+			s.refuse("unknown-escape")
 		}
 		return 2
 	}
@@ -448,7 +456,7 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 		}
 	default:
 		if b[0] < 32 || b[0] == 127 {
-			s.refuse()
+			s.refuse("control")
 			return 1
 		}
 		if !utf8.FullRune(b) {
@@ -459,7 +467,7 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 		// adapter's single-cell trace. Refuse them, including across split reads.
 		// Block elements (U+2580–U+259F) are single-cell; the welcome art uses them.
 		if r == utf8.RuneError || r > 127 && !strings.ContainsRune("✓✔✢✶✻✽·…╭─╮│╰╯", r) && !(r >= 0x2580 && r <= 0x259f) {
-			s.refuse()
+			s.refuse("glyph")
 			return n
 		}
 		before := s.term.CursorPosition()
@@ -537,7 +545,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 			switch mode {
 			case "25", "2004", "2031", "1004":
 			default:
-				s.refuse()
+				s.refuse("mode")
 				return
 			}
 		}
@@ -552,7 +560,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 	if command == 'm' {
 		for _, c := range raw {
 			if c != ';' && c != ':' && (c < '0' || c > '9') {
-				s.refuse()
+				s.refuse("style")
 				return
 			}
 		}
@@ -567,7 +575,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 		}
 		n, err := strconv.Atoi(part)
 		if err != nil || n < 0 || n > 100000 {
-			s.refuse()
+			s.refuse("control-argument")
 			return
 		}
 		args[i] = n
@@ -577,7 +585,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 	case 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'd', 'H', 'f':
 	case 'K':
 		if args[0] > 2 {
-			s.refuse()
+			s.refuse("erase-line")
 			return
 		}
 		if args[0] != 1 {
@@ -588,7 +596,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 		// scrollback erasure also clears visible cells. Neither can prove
 		// the same final credential as the website, so decline those modes.
 		if args[0] != 0 && args[0] != 2 {
-			s.refuse()
+			s.refuse("erase-display")
 			return
 		}
 		for y := range s.rows {
@@ -598,11 +606,11 @@ func (s *claudeTokenScanner) control(b []byte) {
 		}
 	case 'r', 's', 'u':
 		if raw != "" {
-			s.refuse()
+			s.refuse("region")
 			return
 		}
 	default:
-		s.refuse()
+		s.refuse("unknown-escape")
 		return
 	}
 	s.writeTerminal(b)

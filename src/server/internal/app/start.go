@@ -612,7 +612,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// attempts of a client's earlier run. Stage 2, part 6.
 	signInService := signins.NewService(signins.Options{
 		Store: s, Sessions: sessions, Secrets: client, Registry: registry, Commands: state,
-		Follower: follower, Shutdown: st.life,
+		Follower: follower, Shutdown: st.life, Logger: log,
 	})
 	if err := state.RegisterPart(link.PartHooks{
 		GetSignIn: signInService.HandOut, PutSignIn: signInService.Receive,

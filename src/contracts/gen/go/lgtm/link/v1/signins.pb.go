@@ -535,7 +535,9 @@ type SignInFinished struct {
 	// How the attempt ended.
 	Outcome SignInOutcome `protobuf:"varint,2,opt,name=outcome,proto3,enum=lgtm.link.v1.SignInOutcome" json:"outcome,omitempty"`
 	// The vendor’s error message on failure, screened for secrets, at most 1,024 bytes.
-	ErrorMessage  string `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	ErrorMessage string `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	// The fixed rule that refused terminal output, or empty. It never contains terminal bytes.
+	RefusalRule   string `protobuf:"bytes,4,opt,name=refusal_rule,json=refusalRule,proto3" json:"refusal_rule,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -587,6 +589,13 @@ func (x *SignInFinished) GetOutcome() SignInOutcome {
 func (x *SignInFinished) GetErrorMessage() string {
 	if x != nil {
 		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *SignInFinished) GetRefusalRule() string {
+	if x != nil {
+		return x.RefusalRule
 	}
 	return ""
 }
@@ -1164,12 +1173,13 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12+\n" +
-	"\x11authorization_url\x18\x04 \x01(\tR\x10authorizationUrl\"\x8b\x01\n" +
+	"\x11authorization_url\x18\x04 \x01(\tR\x10authorizationUrl\"\xae\x01\n" +
 	"\x0eSignInFinished\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x125\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1b.lgtm.link.v1.SignInOutcomeR\aoutcome\x12#\n" +
-	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\"0\n" +
+	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\x12!\n" +
+	"\frefusal_rule\x18\x04 \x01(\tR\vrefusalRule\"0\n" +
 	"\x10GetSignInRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\xea\x01\n" +

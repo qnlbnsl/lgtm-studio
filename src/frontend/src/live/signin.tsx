@@ -4,7 +4,7 @@ import type { Terminal as XTerminal } from '@xterm/xterm';
 import { measureXterm, newXterm } from './terminal';
 import { fitSize } from '../server/terminals';
 import { copyText } from '../secure-context';
-import { live, store, engineWrite, update, uid, persist } from '../lib';
+import { Icon, live, store, engineWrite, update, uid, persist } from '../lib';
 import * as engine from '../engine';
 import * as liveGit from './git';
 import type { Id, Subscription } from '../types';
@@ -229,6 +229,10 @@ export function SignInPanel({ terminal, guided, address, harness, account, succe
           <button type="button" class="btn primary" disabled={!canSend} onClick={send}>{tx('signins.finish_sign_in')}</button>
         </li>
       </ol>}
+    {sent && terminal.running && <p class="row muted" style="gap:8px" role="status" aria-label={tx('signins.signing_in')}>
+      <Icon name="loader-circle" size={14} class="auth-spin" />
+      {tx('signins.signing_in')}
+    </p>}
     <button type="button" class="btn sm" aria-expanded={open} onClick={() => { setOpened(true); setOpen(!open); }}>
       {open ? tx('signins.hide_terminal') : tx('signins.show_terminal')}
     </button>

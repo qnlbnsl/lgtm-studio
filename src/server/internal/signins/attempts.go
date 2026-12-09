@@ -114,23 +114,25 @@ func attemptError(err error) error {
 // attempt is one row of sign_in_attempts. Open is true while the attempt neither ended nor
 // passed its expiry.
 type attempt struct {
-	id, signInID, machineID, method, state string
-	stored                                 bool
-	expiresAt                              time.Time
-	endedAt                                *time.Time
-	open                                   bool
+	id, signInID, machineID, harness, method, state string
+	stored                                          bool
+	startedAt                                       time.Time
+	expiresAt                                       time.Time
+	endedAt                                         *time.Time
+	open                                            bool
 	// verificationURL and userCode are the code of a device sign-in while the attempt has not ended.
 	verificationURL, userCode *string
 	errorMessage              string
 }
 
 const attemptColumns = `id, sign_in_id, machine_id, method, state, stored, expires_at, ended_at,
-    ended_at IS NULL AND expires_at > clock_timestamp(), verification_url, user_code, error_message`
+	    ended_at IS NULL AND expires_at > clock_timestamp(), verification_url, user_code, error_message, started_at,
+	    (SELECT harness FROM sign_ins WHERE id = sign_in_id)`
 
 func scanAttempt(row interface{ Scan(...any) error }) (attempt, error) {
 	var a attempt
 	err := row.Scan(&a.id, &a.signInID, &a.machineID, &a.method, &a.state, &a.stored, &a.expiresAt, &a.endedAt, &a.open,
-		&a.verificationURL, &a.userCode, &a.errorMessage)
+		&a.verificationURL, &a.userCode, &a.errorMessage, &a.startedAt, &a.harness)
 	return a, err
 }
 
@@ -154,14 +156,41 @@ func lockAttempt(ctx context.Context, tx *store.Tx, id string) (attempt, error) 
 
 // endAttempt ends an open attempt in a final state, forgets the code of a device sign-in, and
 // records the change of its sign-in. An attempt that already ended keeps its end.
-func endAttempt(ctx context.Context, tx *store.Tx, a attempt, state, message string) error {
+func (s *Service) endAttempt(ctx context.Context, tx *store.Tx, a attempt, state, message, refusalRule string) error {
 	tag, err := tx.Exec(ctx, `
 UPDATE sign_in_attempts SET state = $2, ended_at = clock_timestamp(), verification_url = NULL, user_code = NULL, error_message = $3
 WHERE id = $1 AND ended_at IS NULL`, a.id, state, message)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	return recordChange(tx, a.signInID, store.Saved)
+	if err := recordChange(tx, a.signInID, store.Saved); err != nil {
+		return err
+	}
+	s.logAttemptOutcome(a, state, refusalRule)
+	return nil
+}
+
+func (s *Service) logAttemptOutcome(a attempt, state, refusalRule string) {
+	if _, loaded := s.loggedAttempts.LoadOrStore(a.id, struct{}{}); loaded {
+		return
+	}
+	outcome := "refused"
+	switch state {
+	case attemptSignedIn:
+		outcome = "signed_in"
+	case attemptExpired:
+		outcome = "timed_out"
+	case attemptCancelled:
+		outcome = "cancelled"
+	}
+	s.logger.Info("sign_in_attempt_ended",
+		"attempt_id", a.id,
+		"sign_in_id", a.signInID,
+		"harness", a.harness,
+		"method", a.method,
+		"outcome", outcome,
+		"refusal_rule", refusalRule,
+		"duration_ms", time.Since(a.startedAt).Milliseconds())
 }
 
 // publicAttemptState is the state that the website sees. An attempt that passed its expiry without
@@ -304,10 +333,15 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 			return nil, errOffline
 		}
 		// An attempt that passed its expiry without an end ends now, so that it no longer blocks.
-		if _, err := tx.Exec(ctx, `
-UPDATE sign_in_attempts SET state = 'expired', ended_at = clock_timestamp(), verification_url = NULL, user_code = NULL
-WHERE sign_in_id = $1 AND ended_at IS NULL AND expires_at <= clock_timestamp()`, id); err != nil {
+		expired, err := scanAttempt(tx.QueryRow(ctx, `SELECT `+attemptColumns+` FROM sign_in_attempts
+WHERE sign_in_id = $1 AND ended_at IS NULL AND expires_at <= clock_timestamp() FOR UPDATE`, id))
+		if err != nil && !isNoRows(err) {
 			return nil, err
+		}
+		if err == nil {
+			if err := s.endAttempt(ctx, tx, expired, attemptExpired, "", ""); err != nil {
+				return nil, err
+			}
 		}
 		var open bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_in_attempts WHERE sign_in_id = $1 AND ended_at IS NULL)`,
@@ -406,7 +440,7 @@ func (s *Service) CancelMachineSignIn(ctx context.Context, req *connect.Request[
 		if a.endedAt != nil {
 			return []byte{}, nil
 		}
-		if err := endAttempt(ctx, tx, a, attemptCancelled, ""); err != nil {
+		if err := s.endAttempt(ctx, tx, a, attemptCancelled, "", ""); err != nil {
 			return nil, err
 		}
 		ended = true
@@ -610,10 +644,10 @@ func (s *Service) SettleBeginSignIn(ctx context.Context, tx *store.Tx, settlemen
 		return recordChange(tx, a.signInID, store.Saved)
 	case link.OutcomeExpired:
 		s.outputs.end(a.id)
-		return endAttempt(ctx, tx, a, attemptExpired, "")
+		return s.endAttempt(ctx, tx, a, attemptExpired, "", "")
 	default:
 		s.outputs.end(a.id)
-		return endAttempt(ctx, tx, a, attemptFailed, "")
+		return s.endAttempt(ctx, tx, a, attemptFailed, "", "")
 	}
 }
 
@@ -685,7 +719,7 @@ func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machine
 	if state == attemptFailed {
 		message = finished.GetErrorMessage()
 	}
-	return endAttempt(ctx, tx, a, state, message)
+	return s.endAttempt(ctx, tx, a, state, message, finished.GetRefusalRule())
 }
 
 // AttemptsRunChanged ends the attempts that a machine's earlier run of its client held: a new run
@@ -715,7 +749,7 @@ WHERE machine_id = $1 AND ended_at IS NULL AND state = 'waiting_for_owner' ORDER
 	}
 	for _, a := range held {
 		s.outputs.end(a.id)
-		if err := endAttempt(ctx, tx, a, attemptFailed, ""); err != nil {
+		if err := s.endAttempt(ctx, tx, a, attemptFailed, "", ""); err != nil {
 			return err
 		}
 	}

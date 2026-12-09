@@ -150,7 +150,9 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 	}
 	go func() {
 		defer r.workers.Done()
-		outcome, message := r.runSignIn(ctx, limit, attempt, request, emit)
+		started := time.Now()
+		outcome, message, refusalRule := r.runSignIn(ctx, limit, attempt, request, emit)
+		r.logSignInOutcome(request, outcome, refusalRule, time.Since(started))
 		attempts.mu.Lock()
 		delete(attempts.running, id)
 		attempts.mu.Unlock()
@@ -160,7 +162,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 			return
 		}
 		_, _ = emit(r.ctx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInFinished{
-			SignInFinished: &linkv1.SignInFinished{AttemptId: id, Outcome: outcome, ErrorMessage: message},
+			SignInFinished: &linkv1.SignInFinished{AttemptId: id, Outcome: outcome, ErrorMessage: message, RefusalRule: refusalRule},
 		}})
 	}()
 	return actionDone
@@ -280,16 +282,17 @@ func validSignInBegin(request *linkv1.BeginSignIn) bool {
 
 // runSignIn runs one attempt within limit and returns its outcome. A stored sign-in wins over every
 // later failure. A cancellation and the end of the time follow, and then the method's own outcome.
-func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
+func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string, string) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var outcome linkv1.SignInOutcome
 	var message string
+	var refusalRule string
 	switch {
 	case request.GetHarness() == codexHarness:
 		outcome, message = r.codexSignIn(ctx, limit, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
-		outcome, message = r.terminalSignIn(ctx, limit, attempt, request, emit)
+		outcome, message = r.terminalSignIn(ctx, limit, attempt, request, emit, &refusalRule)
 		if message == "" {
 			switch outcome {
 			case linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING:
@@ -307,22 +310,54 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	}
 	switch {
 	case outcome == linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN:
-		return outcome, ""
+		return outcome, "", refusalRule
 	case errors.Is(context.Cause(ctx), errSignInCancelled):
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED, ""
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED, "", refusalRule
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_EXPIRED, ""
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_EXPIRED, "", refusalRule
 	case outcome != linkv1.SignInOutcome_SIGN_IN_OUTCOME_UNSPECIFIED:
-		return outcome, r.opts.Filter.diagnostic(message)
+		return outcome, r.opts.Filter.diagnostic(message), refusalRule
 	default:
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, ""
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, "", refusalRule
 	}
+}
+
+func (r *Runner) logSignInOutcome(request *linkv1.BeginSignIn, outcome linkv1.SignInOutcome, refusalRule string, duration time.Duration) {
+	if r.opts.Logger == nil {
+		return
+	}
+	method := "unknown"
+	switch request.GetMethod() {
+	case linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
+		method = "terminal"
+	case linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
+		method = "existing_folder"
+	case linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
+		method = "device_code"
+	}
+	word := "refused"
+	switch outcome {
+	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN:
+		word = "signed_in"
+	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_EXPIRED:
+		word = "timed_out"
+	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED:
+		word = "cancelled"
+	}
+	r.opts.Logger.Info("sign_in_attempt_ended",
+		"attempt_id", request.GetAttemptId(),
+		"sign_in_id", request.GetSignInId(),
+		"harness", request.GetHarness(),
+		"method", method,
+		"outcome", word,
+		"refusal_rule", refusalRule,
+		"duration_ms", duration.Milliseconds())
 }
 
 // terminalSignIn runs the harness's login command under the guard in a pseudo-terminal and a new
 // harness folder. The description work folder and journal allow recovery to prove that the group
 // is gone after a crash.
-func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
+func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter, refusalRule *string) (linkv1.SignInOutcome, string) {
 	env := r.signInEnvironment()
 	harness := request.GetHarness()
 	var launch adapterLaunch
@@ -411,6 +446,7 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 	}
 	if conversation.captureRefused {
+		*refusalRule = conversation.claudeScreen.refusalRule()
 		return outcome, claudeTerminalUnreadable
 	}
 	return outcome, ""
