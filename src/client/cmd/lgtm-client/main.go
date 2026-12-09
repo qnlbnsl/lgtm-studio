@@ -35,6 +35,15 @@ func run(args []string, stdout, stderr io.Writer, input ...io.Reader) int {
 
 func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	opts := app.Options{Version: version, Stderr: stderr}
+	// Temporary debug installation. Private helper roles never attach.
+	args, stdout, stderr, closeDebug, debugErr := installClientDebug(args, &opts, stdout, stderr)
+	if debugErr != nil {
+		fmt.Fprintln(stderr, debugErr)
+		return 2
+	}
+	defer closeDebug()
+	opts.Stderr = stderr
+
 	// The usage relay of a Codex start takes Codex's own arguments after its folder.
 	if len(args) >= 2 && args[0] == runner.UsageRelayRole {
 		return runner.UsageRelayMain(args[1], args[2:])

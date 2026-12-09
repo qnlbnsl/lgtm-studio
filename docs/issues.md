@@ -2943,6 +2943,126 @@ The real-server quota assertion fails without the Guide warning.
 These rules are identical in all four deployment modes.
 Where: `src/server/internal/api/server.go`; `src/server/internal/api/agents_test.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/list_upgrade_acceptance_test.go`; `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/server/model-defaults.ts`; `src/frontend/e2e/model-defaults.spec.ts`; `src/frontend/e2e/real-server/models.spec.ts`; `src/contracts/proto/lgtm/v1/model_defaults.proto`.
 
+## 2144. The debug collector cannot read the server, client, or captured agent output
+
+Found on 2026-12-09 during the second stage of desktop debug shipping. State: fixed on 2026-12-09.
+The first stage accepts only desktop and renderer capture frames.
+The server and client have no per-launch collector attachment.
+Their output therefore cannot join the development desktop's collector session.
+What must hold: an explicit launch setting attaches normal server and client logs, captured adapter reports, and captured agent and tool text to one session.
+An ordinary invocation must open no collector connection.
+The fix adds a shared temporary producer under `src/debuglog/`.
+Each product package keeps its attachment in a removable `debug_shipping.go` module.
+The server and client accept matching destination, certificate pin, credential-file, and session settings.
+The desktop accepts the shared session identifier too.
+The stack launcher passes the setting through an explicit Compose override.
+The client observes accepted reports without changing the keeper protocol or giving keepers a collector dependency.
+The observer queues a private copy of each accepted report.
+The background worker retries a nonblocking snapshot of already registered secrets.
+It never refreshes credential files from the debug path.
+The producer copies raw input into a bounded queue that stays inside the process.
+The background worker screens text and correlation fields before admission to the encoded shipping queue.
+The local input queue holds at most 256 waiting entries.
+The raw and encoded queues share one eight-mebibyte budget, including the input being processed.
+The producer counts rejected input in the loss summary.
+The server also mirrors its default structured logger while shipping is enabled.
+Closing the attachment restores the original default logger.
+A report whose secret snapshot is busy waits in the background worker.
+Shutdown counts any report whose snapshot remains unavailable.
+It also registers the structured logger's JavaScript Object Notation (JSON) spelling of each secret.
+The forwarder rescreens complete messages independently when agent fragments are interleaved.
+The queue and source tables remain bounded.
+A temporary capture command attaches existing database, vault, editor, and keeper streams explicitly.
+`TestProcessSourcesShareSessionAndScreenBeforeQueue` fails without the additional source mappings.
+`TestProcessSourcesKeepSplitSecretsSeparate` fails when late screening discards interleaved fragments.
+`TestStructuredProcessOutputMasksJSONEscapedSecrets` fails when structured logger escaping bypasses masking.
+`TestDebugSecretsNeverRefreshOrWait` protects the nonblocking snapshot operation.
+The review corrections were made on 2026-12-09.
+`TestProcessLargeRegistryDoesNotDelayCaller` fails when masking or encoding runs on the caller.
+`TestServerDebugMirrorsFullNormalOutputAndMasksConfiguredSecrets` fails when default sweep warnings bypass capture.
+`TestDebugObserverRetainsReportDuringSecretContention` fails when snapshot contention silently discards a report.
+`TestProcessUnavailableSnapshotCountsLossAtShutdown` verifies the summary for a snapshot that never becomes available.
+`TestProcessShutdownInterruptsExpensiveMasking` protects the shutdown bound during background screening.
+The command integration tests verify that captured output reaches the shared session without changing normal output.
+The deployment instructions and `src/debuglog/STAGE2-ACCEPTANCE.md` record attachment and removal.
+Where: `src/debuglog/`; the server and client command modules; the client application, link, and runner attachment modules; `deploy/up.sh`; `deploy/compose.debug.yaml`.
+It does not block the move.
+
+## 2145. The server image excludes the temporary debug producer package
+
+Found on 2026-12-09 while the second-stage debug attachment was checked against the deployment build. State: fixed on 2026-12-09.
+The server image copies only explicitly allowed source directories into its build context.
+The new server and client command modules import `src/debuglog`.
+That directory was not allowed into the build context.
+A server image built from the new commands would therefore fail to compile.
+What must hold: the image contains every source package that its server and distributed client binaries import.
+The fix adds `src/debuglog` to the source allow-list.
+The exact allow-list assertion now includes both the shared screening package and the temporary debug package.
+`server_image_context_is_allow_listed` fails before the debug directory is included.
+The 2026-12-09 review corrections keep the worker and default logger attachment inside the already allowed source directories.
+The server command race suite verifies that the corrected attachment builds and runs with a disposable database.
+The second review on 2026-12-09 found that structured attributes bypassed the raw queue's byte charge.
+The queued record retained every original attribute despite a fixed reservation.
+Warnings with distinct one-mebibyte string attributes retained about 32 million bytes against the eight-mebibyte budget.
+The first correction copied and capped strings while leaving opaque values deferred.
+The third review on 2026-12-09 found that the fixed opaque reservation still retained unbounded objects.
+The review also found that truncation destroyed secret matches at the output boundary.
+The recursive attribute accounting added a separate unbounded walk through nested groups.
+What must hold: the raw queue retains only formatted bytes charged by their length.
+Secret masking must precede the final output truncation.
+The 2026-12-09 decision replaces deferred server record copies with caller-side JavaScript Object Notation (JSON) formatting through the standard structured logger.
+The capture writer copies at most 311,296 bytes from each formatted record.
+That cap includes the 262,144-byte output limit and 49,152 bytes of secret context.
+The screening registry enforces a 16,384-byte limit on each stored secret spelling.
+Percent encoding can triple that spelling's length.
+The worker screens the full captured prefix before truncating the masked text with a marker.
+Agent reports use the same order.
+Continuous writers retain their existing screening across chunk boundaries.
+The queue never retains the record, its opaque objects, or its handler.
+The attribute accounting, recursive copies, and opaque reservations are removed.
+Handler attributes are preformatted by the standard structured logger before the normal handler receives their slice.
+The behavior is the same in all deployment modes.
+`TestServerDebugStalledCollectorBoundsAttributeMemory` failed before the fix for opaque record and handler attributes.
+Its other cases continue to cover strings, nested groups, multiple strings, and substrings of larger allocations.
+`TestServerDebugMasksBeforeTruncation` failed before the fix by observing a secret prefix at the collector.
+It covers messages, record attributes, handler attributes, attribute keys, and group names.
+`TestServerDebugDeepGroupsUseSlogFormatting` failed before the fix because the deep record remained deferred after the caller returned.
+It compares the caller's formatting with the standard logger's traversal of the same groups.
+`TestServerDebugAttributesFormatOnceOnCaller` replaces the earlier requirement to defer opaque formatting.
+`TestServerDebugWorkerBoundsFormattedAttributes` continues to protect bounded output for strings, maps, errors, and structured values.
+`TestCapturedTruncationPreservesUnicode` protects character boundaries at the output cutoff.
+`TestProcessMasksBeforeTruncatingCapturedOutput` covers reports, deferred reports, formatted logs, and continuous writers.
+It includes an escaped secret at the registry's maximum accepted length.
+`TestProcessLargeRegistryDoesNotDelayCaller` also checks admission of formatted logs with 2,000 registered secrets.
+`TestServerDebugSnapshotsAttrsBeforeNormalHandlerConsumesThem` continues to protect the attribute snapshot.
+The fourth review on 2026-12-09 found that the structured capture still formatted a complete 128-mebibyte string before retaining its bounded prefix.
+The same review found that the raw input queue and encoded queue each retained an independent eight-mebibyte allowance.
+The final correction gives the capture JSON handler a replacement hook that clips native string values before formatting.
+Opaque maps, structs, errors, and stringers retain the standard structured logger's formatting cost.
+The process producer now splits one eight-mebibyte budget evenly between its raw and encoded queues.
+`TestServerDebugLargeStringAttributeHasBoundedCallerCost` fails when the capture materializes the complete string.
+`TestProcessStalledWorkerSharesRawAndEncodedByteBudget` fails when a stalled worker can retain both full queue allowances.
+Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`; `src/server/cmd/lgtm-server/debug_shipping.go`; `src/server/cmd/lgtm-server/debug_shipping_test.go`; `src/debuglog/process.go`; `src/debuglog/forwarder.go`; `src/debuglog/process_test.go`.
+It does not block the move.
+
+## 2146. Four server integration tests cannot create their fixture projects
+
+Found on 2026-12-09 during the second-stage debug shipping verification. State: open.
+The full server race sweep reports four failing top-level tests out of 1,359 tests across 47 packages.
+`TestLimitsProjectStart` fails while creating its project.
+`TestLimitsAgentTurn` fails at the same operation.
+`TestLimitsAgentStopAndSweep` also fails at project creation.
+`TestServerLinkRevisionThreeFeedBudget` fails while creating a backlog project.
+Each operation returns `failed_precondition`.
+The same four tests fail when rerun together without the other server packages.
+All four also fail in a disposable, unchanged copy of the baseline revision `d71bd898`.
+The debug command tests pass.
+What must hold: these scripted fixtures satisfy the current project admission requirements before exercising their timing and feed assertions.
+The next investigation should identify the rejected project precondition and compare the scripted machine and harness reports with the current admission rules.
+The debug shipping assignment does not change those fixtures or project admission.
+Where: `src/server/servertest/limits_test.go`; `src/server/servertest/link_v3_test.go`.
+It does not block the move.
+
 ## 2147. The instructions permission loses its difference when the selected filename changes
 
 Found on 2026-12-09 while implementing the shared repository instructions selection. State: fixed on 2026-12-09.

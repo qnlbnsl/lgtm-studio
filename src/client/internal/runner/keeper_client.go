@@ -1103,6 +1103,7 @@ func (r *Runner) emitTaken(l *lead, event *linkv1.Event, mark keeperTakenMark) (
 		case err != nil:
 			return 0, errRunnerReport
 		case number != 0:
+			r.debugOutput(event)
 			return number, nil
 		case ready == nil:
 			return 0, errRunnerReport

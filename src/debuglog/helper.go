@@ -190,87 +190,16 @@ func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io
 		if len(batch) == 0 {
 			continue
 		}
-		// MultiReader retains references to queued encoded records, without a retry copy.
-		readers := make([]io.Reader, 0, len(batch))
-		length := int64(0)
 		deadline := now.Add(5 * time.Second)
 		if stopping && stopAt.Before(deadline) {
 			deadline = stopAt
 		}
-		for _, q := range batch {
-			readers = append(readers, bytes.NewReader(q.Encoded))
-			length += int64(len(q.Encoded))
-			expiry := q.created.Add(60 * time.Second)
-			if expiry.Before(deadline) {
-				deadline = expiry
-			}
+		cancelInput := inputDone
+		if stopping {
+			cancelInput = nil
 		}
-		sendCtx, sendCancel := context.WithDeadline(context.Background(), deadline)
-		if !stopping {
-			// End a stalled request as soon as the parent closes its private pipe.
-			// The following bounded shutdown pass may still flush a healthy collector.
-			go func() {
-				select {
-				case <-inputDone:
-					sendCancel()
-				case <-ctx.Done():
-					sendCancel()
-				case <-sendCtx.Done():
-				}
-			}()
-		}
-		req, _ := http.NewRequestWithContext(sendCtx, "POST", "https://"+cfg.Destination+"/v1/records", io.MultiReader(readers...))
-		req.ContentLength = length
-		req.Header.Set("Authorization", "Bearer "+credential)
-		req.Header.Set("Content-Type", "application/x-ndjson")
-		resp, err := client.Do(req)
-		if err == nil {
-			if resp.StatusCode != 200 {
-				err = errors.New(http.StatusText(resp.StatusCode))
-			} else {
-				body, readErr := io.ReadAll(io.LimitReader(resp.Body, 16385))
-				var ack debugv1.DebugAck
-				if readErr != nil || len(body) > 16384 || protojson.Unmarshal(body, &ack) != nil || len(ack.Ranges) > 64 {
-					err = errors.New("invalid collector acknowledgement")
-				} else {
-					// Accept only ranges represented by this request, never arbitrary queue records.
-					for _, r := range ack.Ranges {
-						if r.First > r.Last {
-							err = errors.New("invalid collector range")
-							break
-						}
-						for n := r.First; ; n++ {
-							found := false
-							for _, q := range batch {
-								v := q.Record
-								if v.SessionId == r.SessionId && v.ProcessInstance == r.ProcessInstance && v.Sequence == n {
-									found = true
-									break
-								}
-							}
-							if !found {
-								err = errors.New("unrequested collector range")
-								break
-							}
-							if n == r.Last {
-								break
-							}
-						}
-						if err != nil {
-							break
-						}
-					}
-					if err == nil {
-						f.Accept(&ack)
-					}
-				}
-			}
-			resp.Body.Close()
-		}
-		sendCancel()
-		f.ReleaseBatch(batch)
-		batch = nil
-		readers = nil
+		err := sendBatch(ctx, cfg, f, client, credential, batch, cancelInput, deadline)
+
 		mu.Lock()
 		if err != nil {
 			state = "Reconnecting"
@@ -294,4 +223,90 @@ func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io
 		}
 		mu.Unlock()
 	}
+}
+
+// sendBatch shares the pinned transport and exact acknowledgement checks between
+// the desktop helper and temporary in-process producers.
+func sendBatch(ctx context.Context, cfg HelperConfig, f *Forwarder, client *http.Client, credential string, batch []*Queued, inputDone <-chan struct{}, stopAt time.Time) error {
+	now := time.Now()
+	// MultiReader retains references to queued encoded records, without a retry copy.
+	readers := make([]io.Reader, 0, len(batch))
+	length := int64(0)
+	deadline := now.Add(5 * time.Second)
+	if stopAt.Before(deadline) {
+		deadline = stopAt
+	}
+	for _, q := range batch {
+		readers = append(readers, bytes.NewReader(q.Encoded))
+		length += int64(len(q.Encoded))
+		expiry := q.created.Add(60 * time.Second)
+		if expiry.Before(deadline) {
+			deadline = expiry
+		}
+	}
+	sendCtx, sendCancel := context.WithDeadline(context.Background(), deadline)
+	if inputDone != nil {
+		// End a stalled request as soon as the parent closes its private pipe.
+		// The following bounded shutdown pass may still flush a healthy collector.
+		go func() {
+			select {
+			case <-inputDone:
+				sendCancel()
+			case <-ctx.Done():
+				sendCancel()
+			case <-sendCtx.Done():
+			}
+		}()
+	}
+	req, _ := http.NewRequestWithContext(sendCtx, "POST", "https://"+cfg.Destination+"/v1/records", io.MultiReader(readers...))
+	req.ContentLength = length
+	req.Header.Set("Authorization", "Bearer "+credential)
+	req.Header.Set("Content-Type", "application/x-ndjson")
+	resp, err := client.Do(req)
+	if err == nil {
+		if resp.StatusCode != 200 {
+			err = errors.New(http.StatusText(resp.StatusCode))
+		} else {
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, 16385))
+			var ack debugv1.DebugAck
+			if readErr != nil || len(body) > 16384 || protojson.Unmarshal(body, &ack) != nil || len(ack.Ranges) > 64 {
+				err = errors.New("invalid collector acknowledgement")
+			} else {
+				// Accept only ranges represented by this request, never arbitrary queue records.
+				for _, r := range ack.Ranges {
+					if r.First > r.Last {
+						err = errors.New("invalid collector range")
+						break
+					}
+					for n := r.First; ; n++ {
+						found := false
+						for _, q := range batch {
+							v := q.Record
+							if v.SessionId == r.SessionId && v.ProcessInstance == r.ProcessInstance && v.Sequence == n {
+								found = true
+								break
+							}
+						}
+						if !found {
+							err = errors.New("unrequested collector range")
+							break
+						}
+						if n == r.Last {
+							break
+						}
+					}
+					if err != nil {
+						break
+					}
+				}
+				if err == nil {
+					f.Accept(&ack)
+				}
+			}
+		}
+		resp.Body.Close()
+	}
+	sendCancel()
+	f.ReleaseBatch(batch)
+	return err
 }

@@ -110,6 +110,6 @@ func ValidateListen(address string) error {
 // LaunchCommand is a single pasteable shell command. The credential is input
 // to the launcher, never a process argument. The launcher provisions a private file.
 func LaunchCommand(address, pin, credential string) string {
-	return "npm run start-debug -- --debug=" + shellQuote(address) + " --debug-pin=" + shellQuote(pin) + " --debug-credential-stdin <<'LGTM_DEBUG_CREDENTIAL'\n" + credential + "\nLGTM_DEBUG_CREDENTIAL"
+	return "npm run start-debug -- --debug=" + shellQuote(address) + " --debug-session=" + shellQuote(RandomID()) + " --debug-pin=" + shellQuote(pin) + " --debug-credential-stdin <<'LGTM_DEBUG_CREDENTIAL'\n" + credential + "\nLGTM_DEBUG_CREDENTIAL"
 }
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
