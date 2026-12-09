@@ -11,8 +11,21 @@ import (
 func TestReadMaskValueAcceptsSharedGroupReadableFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "postgres.password")
-	if err := os.WriteFile(path, []byte("shared-db-password\n"), 0o440); err != nil {
+	if err := os.WriteFile(path, []byte("shared-db-password\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	// Set the mode explicitly: WriteFile is subject to the process umask.
+	if err := os.Chmod(path, 0o440); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o440 {
+		t.Fatalf("fixture mode = %v, %v; want 0440", info.Mode().Perm(), err)
+	}
+	// The deployed file belongs to another user. Only a privileged run can build that.
+	if os.Geteuid() == 0 {
+		if err := os.Chown(path, 70, os.Getegid()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := ReadCredential(path); err == nil {
 		t.Fatal("ReadCredential accepted a group-readable file")
