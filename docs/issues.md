@@ -2304,7 +2304,7 @@ They preserve a 34-rung import, show its rejection, repair one work key, and cle
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
-## 2120. The repository instructions approval reads like an edit awaiting review
+## 2124. The repository instructions approval reads like an edit awaiting review
 
 Found on 2026-12-08 during the owner's first-run review. State: open.
 The approval request felt like an edit waiting for review.
@@ -2323,7 +2323,7 @@ They must cover opening without approval, refusal, changed text and an agent tha
 Where: [the guided onboarding design](specs/2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08); rules 34a to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
 
-## 2121. The repository instructions selection differs by harness
+## 2125. The repository instructions selection differs by harness
 
 Found on 2026-12-08 while recording the owner's decisions. State: open.
 Rule 30 of the guardrail design selected `CLAUDE.md` first for Claude Code and `AGENTS.md` first for Codex.

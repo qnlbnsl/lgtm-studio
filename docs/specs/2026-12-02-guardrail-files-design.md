@@ -46,14 +46,14 @@ Opening the file does not approve it.
 The bell and Needs attention keep the same request as a fallback, labelled "Let agents use this repository's instructions file?".
 The request asks permission to use the file, rather than presenting an edit waiting for review.
 The [guided onboarding design](2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08) records the conversation.
-Issue 2120 records the required implementation.
+Issue 2124 records the required implementation.
 
 The owner also decided that one repository file applies equally to every harness.
 The selection rule is `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
 This is the recommended precedence recorded in rule 30.
 Rule 31 keeps its one-level `@` import replacement and its restriction to regular files inside the working folder.
 Every harness receives the same selected text after that replacement and approval.
-Issue 2121 records the required implementation.
+Issue 2125 records the required implementation.
 
 The approval requirement in rules 34a to 34e stays in force.
 The owner approves the exact expanded text for the repository by its content hash.

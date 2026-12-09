@@ -120,8 +120,8 @@ Its label is "Let agents use this repository's instructions file?".
 The conversation and the fallback resolve the same decision.
 They do not create separate approvals.
 The fallback retains the file's text and the difference from the last approved text.
-Issue 2120 records the conversation and wording changes.
-Issue 2121 records the shared file selection.
+Issue 2124 records the conversation and wording changes.
+Issue 2125 records the shared file selection.
 
 This behavior is the same in all four [deployment modes](../modes.md).
 The file comes from the working folder on the client that runs the repository agent.
