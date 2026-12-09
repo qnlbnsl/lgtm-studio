@@ -1688,6 +1688,50 @@ export declare type AgentModelSelection = Message<"lgtm.v1.AgentModelSelection">
 export declare const AgentModelSelectionSchema: GenMessage<AgentModelSelection>;
 
 /**
+ * ModelEditorChoice carries server-approved permissions for one exact choice and work key.
+ *
+ * @generated from message lgtm.v1.ModelEditorChoice
+ */
+export declare type ModelEditorChoice = Message<"lgtm.v1.ModelEditorChoice"> & {
+  /**
+   * @generated from field: lgtm.v1.ModelSelection selection = 1;
+   */
+  selection?: ModelSelection | undefined;
+
+  /**
+   * The approved capability tags. Runtime inventory never supplies permissions.
+   *
+   * @generated from field: repeated lgtm.v1.ModelCapability capabilities = 2;
+   */
+  capabilities: ModelCapability[];
+
+  /**
+   * True only when current policy and the selected inventory allow a new rung.
+   *
+   * @generated from field: bool allowed = 3;
+   */
+  allowed: boolean;
+
+  /**
+   * @generated from field: repeated lgtm.v1.ModelCapability missing_capabilities = 4;
+   */
+  missingCapabilities: ModelCapability[];
+
+  /**
+   * The public-safe explanation when the choice is unavailable, at most 512 bytes.
+   *
+   * @generated from field: string unavailable_reason = 5;
+   */
+  unavailableReason: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ModelEditorChoice.
+ * Use `create(ModelEditorChoiceSchema)` to create a new message.
+ */
+export declare const ModelEditorChoiceSchema: GenMessage<ModelEditorChoice>;
+
+/**
  * ModelLaunchPreview is a bounded model-policy record.
  *
  * @generated from message lgtm.v1.ModelLaunchPreview
@@ -1706,6 +1750,14 @@ export declare type ModelLaunchPreview = Message<"lgtm.v1.ModelLaunchPreview"> &
    * @generated from field: lgtm.v1.ModelResolution resolution = 2;
    */
   resolution?: ModelResolution | undefined;
+
+  /**
+   * Approved choices for this work, including disabled choices with their reasons.
+   * At most 512 exact model and effort combinations are returned.
+   *
+   * @generated from field: repeated lgtm.v1.ModelEditorChoice editor_choices = 3;
+   */
+  editorChoices: ModelEditorChoice[];
 };
 
 /**
@@ -1728,7 +1780,7 @@ export declare type ResolvedModelDefaults = Message<"lgtm.v1.ResolvedModelDefaul
   scope?: ModelDefaultsScope | undefined;
 
   /**
-   * The revisions to echo on write.
+   * The editing-scope revisions to echo on write. A project preview does not change them.
    *
    * @generated from field: lgtm.v1.ModelSourceRevisions sources = 2;
    */
@@ -2003,6 +2055,7 @@ export declare const SetModelDefaultsRequestSchema: GenMessage<SetModelDefaultsR
 export declare type SetModelDefaultsResponse = Message<"lgtm.v1.SetModelDefaultsResponse"> & {
   /**
    * The saved projection. An identical request-key replay returns this before mutable checks.
+   * Editor choices are omitted to keep the receipt bounded. Read them from WatchModelDefaults.
    *
    * @generated from field: lgtm.v1.ResolvedModelDefaults view = 1;
    */

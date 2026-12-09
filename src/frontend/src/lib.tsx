@@ -203,8 +203,17 @@ function restoreScroll(entry: string): void {
   };
   requestAnimationFrame(step);
 }
+const routeGuards = new Set<() => boolean>();
+/** Checks a pending screen change before any route or scroll state advances. */
+export function beforeRouteChange(guard: () => boolean): () => void {
+  routeGuards.add(guard);
+  return () => { routeGuards.delete(guard); };
+}
 // This listener is added before any screen's, so the place is right when the screen draws.
-addEventListener('hashchange', () => {
+addEventListener('hashchange', (event) => {
+  for (const guard of routeGuards) {
+    if (!guard()) { event.stopImmediatePropagation(); return; }
+  }
   const st = history.state as Placed;
   keepScroll(place + last);
   if (typeof st?.i === 'number') { place = st.i; origin = st.from; restoreScroll(place + location.hash); } // the owner went back or forward

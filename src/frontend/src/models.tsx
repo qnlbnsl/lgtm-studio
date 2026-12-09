@@ -1,3 +1,5 @@
+import { settingsOffered } from './server/settings';
+import { href } from './lib';
 import { clone, create } from '@bufbuild/protobuf';
 import type { HarnessChoice } from '@lgtm/api/agents';
 import {
@@ -42,6 +44,7 @@ interface DefaultProps {
 
 export function HarnessDefaults({ listed, choices, settings, saving, save, harness }: DefaultProps) {
   const id = useId();
+  const policy = settingsOffered();
   const [error, setError] = useState('');
   const own = settings?.harnesses.find((entry) => entry.harness === harness);
   const selectedHarness = harness ?? settings?.leadHarness ?? '';
@@ -80,7 +83,7 @@ export function HarnessDefaults({ listed, choices, settings, saving, save, harne
           <option value={RunMode.INTERACTIVE} disabled={!supported}>{t('service.harnesses.interactive')}</option>
         </select>
         {modeReason && <small id={id + '-mode-support'} class="muted">{modeReason}</small>}
-      </div> : <div class="field">
+      </div> : !policy && <div class="field">
         <label for={id + '-harness'}>{t('service.project_settings.harness')}</label>
         <select id={id + '-harness'} class="select" value={selectedHarness} disabled={!settings || saving} onChange={(event) => {
           const requested = event.currentTarget.value || undefined;
@@ -96,6 +99,7 @@ export function HarnessDefaults({ listed, choices, settings, saving, save, harne
           {listed.map((item) => <option key={item} value={item}>{nameOf(item)}</option>)}
         </select>
       </div>}
+      {!policy && <>
       <div class="field">
         <label for={id + '-model'}>{t('service.harnesses.default_model')}</label>
         <select id={id + '-model'} class="select" value={model} disabled={!settings || saving || (!models.length && !model)} onChange={(event) => {
@@ -123,6 +127,8 @@ export function HarnessDefaults({ listed, choices, settings, saving, save, harne
           {efforts.map(({ id, label }) => <option key={id} value={id}>{label || id}</option>)}
         </select>
       </div>
+      </>}
+      {policy && <a class="link" href={href('/settings?section=models')}>Choose ranked model defaults in Models</a>}
     </div>
     {error && <p class="error-text" role="alert">{error}</p>}
   </div>;

@@ -9,9 +9,11 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
   await signIn(page, '/setup');
   await startSetup(page);
   // A fixture has a repository already, but setup can still be visited until it is completed.
-  const ready = page.getByRole('button', { name: 'Continue', ...exact });
+  const ready = page.getByRole('button', { name: /^(Skip for now|Continue)$/ }).first();
   await expect(ready).toBeVisible();
   await ready.click();
+  await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
+  await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
   const response = await request.get('/.harness/picker');
@@ -55,7 +57,8 @@ test('the Go client picker shows a disconnected client plainly', async ({ page, 
  await page.setViewportSize({ width: 1440, height: 900 });
  await signIn(page, '/setup');
   await startSetup(page);
- await page.getByRole('button', { name: 'Continue', ...exact }).click();
+ await page.getByRole('button', { name: /^(Skip for now|Continue)$/ }).first().click();
+ await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
  await page.getByRole('button', { name: 'Add folder', ...exact }).click();
  const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
  await expect(picker.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
