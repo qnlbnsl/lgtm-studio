@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -62,6 +63,22 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 	}
 	if err != nil {
 		return false, err
+	}
+
+	if s.modelPolicy != nil {
+		binding, err := s.modelPolicy.MessageBinding(ctx, tx, agentID, uint64(item))
+		if err == nil {
+			_, err = s.modelPolicy.ValidateContinuation(ctx, tx, binding)
+		}
+		if errors.Is(err, modelpolicy.ErrAssignment) {
+			if _, _, err = settleWaitingMessage(ctx, tx, agentID, startID, item, "not_delivered", false); err != nil {
+				return false, err
+			}
+			return s.releaseWaiting(ctx, tx, agentID, startID, ended, usageDecided)
+		}
+		if err != nil {
+			return false, err
+		}
 	}
 
 	var files []*linkv1.MessageAttachment

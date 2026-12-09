@@ -62,6 +62,11 @@ func (s *Service) ApplyThreadOutput(ctx context.Context, tx *store.Tx, machineID
 		}
 		return s.openTerminalTurn(ctx, tx, machineID, report)
 	}
+	if report.ObservedSelection != nil || report.ObservedModelId != nil || report.ObservedEffortId != nil {
+		if err := s.observeModelReport(ctx, tx, machineID, report.AgentId, report.StartId, report.RunId, report.ObservedSelection); err != nil {
+			return err
+		}
+	}
 	if report.GetInteractiveProgress() {
 		return applyTerminalProgress(ctx, tx, machineID, report)
 	}
@@ -521,6 +526,13 @@ WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND run_id = $4 AND start_mo
 // An observed pair is taken whole when it is offered. Otherwise each observed value is taken alone
 // when it is offered beside the chosen other one.
 func offeredObservation(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.ThreadOutput) (model, effort *string, err error) {
+	var governed bool
+	if err := tx.QueryRow(ctx, "SELECT model_selection IS NOT NULL FROM agents WHERE id=$1", report.AgentId).Scan(&governed); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, err
+	}
+	if governed {
+		return nil, nil, nil
+	}
 	if report.ObservedModelId == nil && report.ObservedEffortId == nil {
 		return nil, nil, nil
 	}

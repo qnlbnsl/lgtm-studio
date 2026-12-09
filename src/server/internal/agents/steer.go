@@ -13,6 +13,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -35,6 +36,7 @@ type MessageOrigin struct {
 	// AgentID is the agent that wrote the message for MESSAGE_ORIGIN_AGENT, or the worker that a
 	// notice is about for MESSAGE_ORIGIN_NOTICE. It is empty for every other origin.
 	AgentID string
+	Binding *webv1.ModelContinuationBinding
 }
 
 // DeliveredMessage names the stored user item of a message and the turn it belongs to.
@@ -42,8 +44,9 @@ type DeliveredMessage struct {
 	// Turn is the active turn that the message joined, or the message's own item when it began a turn.
 	Turn uint64
 	// Item is the number of the stored user item.
-	Item    uint64
-	waiting bool
+	Item       uint64
+	Validation *webv1.ModelContinuationValidation
+	waiting    bool
 }
 
 // DeliverMessage stores a message to an agent and the command that sends it.
@@ -95,6 +98,45 @@ func validDeliveredText(text string) bool {
 // A message that may queue joins the queue of an account's reset when usageQueue says so; one that
 // may not waits with errUsageHeld.
 func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment, sendNow, queue bool) (DeliveredMessage, error) {
+	var validation *webv1.ModelContinuationValidation
+	governed := s.modelPolicy != nil
+	if governed && origin.Binding == nil && origin.Kind != webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT {
+		selection, err := s.modelPolicy.Selection(ctx, tx, lead.agentID, "")
+		if err != nil {
+			return DeliveredMessage{}, err
+		}
+		governed = selection != nil
+	}
+	if governed {
+		var err error
+		if origin.Binding == nil && origin.Kind != webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT {
+			origin.Binding, err = s.modelPolicy.Binding(ctx, tx, lead.agentID)
+			if err != nil {
+				return DeliveredMessage{}, err
+			}
+		}
+		if origin.Binding == nil || origin.Binding.RecipientAgentId != lead.agentID {
+			return DeliveredMessage{}, modelpolicy.ErrAssignment
+		}
+		validation, err = s.modelPolicy.ValidateContinuation(ctx, tx, origin.Binding)
+		if err != nil {
+			return DeliveredMessage{}, err
+		}
+	}
+	delivered, err := s.deliverValidatedMessage(ctx, tx, machineID, lead, origin, text, files, sendNow, queue)
+	if err != nil {
+		return delivered, err
+	}
+	if validation != nil {
+		if err = s.modelPolicy.StoreMessageBinding(ctx, tx, lead.agentID, delivered.Item, origin.Binding, validation); err != nil {
+			return DeliveredMessage{}, err
+		}
+		delivered.Validation = validation
+	}
+	return delivered, nil
+}
+
+func (s *Service) deliverValidatedMessage(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment, sendNow, queue bool) (DeliveredMessage, error) {
 	if lead.final() {
 		return DeliveredMessage{}, errActionEnded
 	}

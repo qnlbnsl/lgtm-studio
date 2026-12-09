@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestCodexLeadChoice(t *testing.T) {
@@ -30,5 +32,14 @@ func TestCodexLeadChoice(t *testing.T) {
 	}
 	if leadHarness("unknown") {
 		t.Error("An unknown harness could be selected for a lead.")
+	}
+}
+
+func TestHarnessChoicePreservesModelEvidence(t *testing.T) {
+	m := &linkv1.HarnessModel{Id: "sol", CanonicalModel: proto.String("reported-identity"), NormalizedEffort: v1.ModelEffort_MODEL_EFFORT_HIGH, FixedEffortSemantics: v1.ModelEffort_MODEL_EFFORT_MEDIUM, LaunchTiers: []v1.ModelLaunchTier{v1.ModelLaunchTier_MODEL_LAUNCH_TIER_FAST}}
+	r := &linkv1.HarnessDescribed{Harness: "codex", Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{AdapterVersion: "2.12.1", SignedIn: true, Modes: []*linkv1.HarnessOption{{Id: "agent"}}, Models: []*linkv1.HarnessModel{m}}}}
+	got := harnessChoiceResult("codex", r).GetDescription().GetModels()[0]
+	if got.GetCanonicalModel() != m.GetCanonicalModel() || got.NormalizedEffort != m.NormalizedEffort || got.FixedEffortSemantics != m.FixedEffortSemantics || !proto.Equal(&v1.HarnessModel{LaunchTiers: got.LaunchTiers}, &v1.HarnessModel{LaunchTiers: m.LaunchTiers}) {
+		t.Fatalf("The stored inventory dropped model evidence: %v", got)
 	}
 }

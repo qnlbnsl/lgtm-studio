@@ -41,6 +41,17 @@ func CheckToolCaller(ctx context.Context, q machines.Querier, machineID, agentID
 	return nil
 }
 
+type continuationContextKey struct{}
+
+func WithModelContinuation(ctx context.Context, b *webv1.ModelContinuationBinding) context.Context {
+	return context.WithValue(ctx, continuationContextKey{}, b)
+}
+
+func ModelContinuation(ctx context.Context) *webv1.ModelContinuationBinding {
+	b, _ := ctx.Value(continuationContextKey{}).(*webv1.ModelContinuationBinding)
+	return b
+}
+
 // MessageWorker sends a lead's message to one of its workers with DeliverMessage, with the origin
 // "agent" that names the lead. The caller holds the lock of the machine, and the machine is
 // connected, because the call arrived on its current link. A message that breaks a rule returns a
@@ -55,7 +66,8 @@ func (s *Service) MessageWorker(ctx context.Context, tx *store.Tx, machineID, le
 			return DeliveredMessage{}, err
 		}
 	}
-	origin := MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: leadID}
+	binding, _ := ctx.Value(continuationContextKey{}).(*webv1.ModelContinuationBinding)
+	origin := MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: leadID, Binding: binding}
 	delivered, err := s.DeliverMessage(ctx, tx, worker.MachineID, workerID, origin, text)
 	switch {
 	case err == nil:
@@ -188,10 +200,26 @@ func (s *Service) WakeAgent(ctx context.Context, tx *store.Tx, machineID, agentI
 	if !validMessageText(text) || (authorID != "" && !leadReportID.MatchString(authorID)) {
 		return false, errMessageInvalid
 	}
+	if s.modelPolicy != nil {
+		if err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id=$1", agentID).Scan(&machineID); errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+	}
 	if _, err := s.registry.Lock(ctx, tx, machineID); errors.Is(err, machines.ErrNoMachine) {
 		return false, nil
 	} else if err != nil {
 		return false, err
+	}
+	if s.modelPolicy != nil {
+		out, err := s.modelPolicy.ValidateWake(ctx, tx, postID, agentID)
+		if err != nil {
+			return false, err
+		}
+		if out.Refusal != 0 {
+			return false, nil
+		}
 	}
 	origin, author := "owner", (*string)(nil)
 	if authorID != "" {

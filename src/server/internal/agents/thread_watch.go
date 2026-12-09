@@ -88,6 +88,9 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 			if err != nil {
 				return nil, err
 			}
+			if err = s.fillModelNotes(ctx, tx, agentID, items); err != nil {
+				return nil, err
+			}
 			return items, nil
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, key string) (*webv1.ThreadItem, bool, error) {
@@ -99,6 +102,9 @@ func (s *Service) WatchThread(ctx context.Context, req *connect.Request[webv1.Wa
 				return nil, false, err
 			}
 			item, err := loadThreadSave(ctx, tx, agentID, key)
+			if err == nil {
+				err = s.fillModelNotes(ctx, tx, agentID, []*webv1.ThreadItem{item})
+			}
 			return item, err == nil, err
 		},
 	}

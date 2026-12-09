@@ -82,7 +82,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        a.state = 'idle' AND a.active_turn IS NULL AND EXISTS (
            SELECT FROM agent_waiting_messages w
            WHERE w.agent_id = a.id AND w.start_id = a.start_id AND w.usage_held AND NOT w.dispatched
-       )
+       ), a.model_selection
 FROM (SELECT a.* FROM agents a WHERE NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
@@ -156,7 +156,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 	var beforeStart bool
 	var started, lastOutput, lost *time.Time
 	var opensNewSession, folderFree, repositoryProject, archived bool
-	var choice []byte
+	var choice, modelSelection []byte
 	var machine machines.Machine
 	var contextUsed, contextWindow *int64
 	var contextAt *time.Time
@@ -169,9 +169,15 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
-		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages)
+		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection)
 	if err != nil {
 		return nil, err
+	}
+	if len(modelSelection) > 0 {
+		agent.ModelSelection = &webv1.AgentModelSelection{}
+		if err := proto.Unmarshal(modelSelection, agent.ModelSelection); err != nil {
+			return nil, err
+		}
 	}
 	// The protocol's zero values represent an ACP agent that never had a writer fence: it never
 	// ran in the interactive mode. Its first change shows as it runs and when it fails.
@@ -261,7 +267,8 @@ AND NOT EXISTS (SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted) 
 // because a hold on that folder changes whether each can be resumed.
 func recordFolderNeighbours(ctx context.Context, tx *store.Tx, folderID, agentID string) error {
 	return recordFinalLeads(ctx, tx, `
-SELECT a.id FROM agents AS a JOIN projects AS p ON p.id = a.project_id
+SELECT a.id
+FROM agents AS a JOIN projects AS p ON p.id = a.project_id
 WHERE coalesce(a.checkout_folder_id, p.folder_id) = $1 AND NOT p.deleted AND a.id <> $2 AND a.state IN ('stopped', 'failed') ORDER BY a.id`,
 		folderID, agentID)
 }

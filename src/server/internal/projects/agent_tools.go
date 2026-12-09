@@ -35,6 +35,8 @@ type AgentProjectStart struct {
 	// repository, and StartedBy is the caller.
 	MachineID, RepositoryID, StartedBy string
 	Goal, Harness                      string
+	WorkArea                           webv1.ModelWorkArea
+	UserModelGrantID                   string
 	// ModelID and EffortID are absent for the adapter's default.
 	ModelID, EffortID *string
 	Permission        webv1.PermissionLevel
@@ -45,6 +47,7 @@ type AgentProjectStart struct {
 // AgentProjectStarted names the project that StartAgentProject stored and its lead.
 type AgentProjectStarted struct {
 	ProjectID, Name, LeadID, Branch string
+	Resolution                      *webv1.ModelResolution
 }
 
 // StartAgentProject stores a work project of the repository and its lead's start, as CreateProject
@@ -65,6 +68,8 @@ func (s *Service) StartAgentProject(ctx context.Context, tx *store.Tx, start Age
 		ModelId: start.ModelID, EffortId: start.EffortID, PermissionLevel: &permission,
 		Kind: webv1.ProjectKind_PROJECT_KIND_WORK, MergeTarget: start.MergeTarget, PlanGoalId: start.PlanGoalID,
 	}
+	msg.WorkArea = start.WorkArea
+	ctx = context.WithValue(ctx, agentProjectStartKey{}, start)
 	reply, err := s.startProject(ctx, tx, msg, permission)
 	if errors.Is(err, errProjectStartNotReady) {
 		// The start gate opens again shortly, and the client tries the call again.
@@ -77,7 +82,7 @@ func (s *Service) StartAgentProject(ctx context.Context, tx *store.Tx, start Age
 	if err := proto.Unmarshal(reply, &created); err != nil {
 		return AgentProjectStarted{}, err
 	}
-	started := AgentProjectStarted{ProjectID: created.GetProjectId(), LeadID: created.GetLeadAgentId()}
+	started := AgentProjectStarted{ProjectID: created.GetProjectId(), LeadID: created.GetLeadAgentId(), Resolution: created.ModelResolution}
 	if err := tx.QueryRow(ctx, `
 UPDATE projects SET started_by_agent_id = $2 WHERE id = $1 RETURNING name, branch`,
 		started.ProjectID, start.StartedBy).Scan(&started.Name, &started.Branch); err != nil {
@@ -214,4 +219,12 @@ func AgentProjectRefusal(err error) (linkv1.ToolRefusalKind, string, bool) {
 		}
 	}
 	return linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNSPECIFIED, "", false
+}
+
+type agentProjectStartKey struct{}
+
+// AgentStart identifies an internal repository-agent start, which carries no user identity.
+func AgentStart(ctx context.Context) (AgentProjectStart, bool) {
+	r, ok := ctx.Value(agentProjectStartKey{}).(AgentProjectStart)
+	return r, ok
 }

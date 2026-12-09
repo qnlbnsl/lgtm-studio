@@ -33,6 +33,9 @@ func TestMachineOnlyClaudeLoginCannotLaunch(t *testing.T) {
 	f := newWorkersFixture(t, 4)
 	f.service.SetSignIns(SignInHooks{})
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		if description, err := readStartHarnessDescription(ctx, tx, f.connected, "claude", ""); err != nil || description != nil {
+			t.Fatalf("A machine-only Claude description was usable for a launch: %v, %v", description, err)
+		}
 		lead := recordsLead(t, f.connected)
 		if err := f.service.CreateLead(ctx, tx, lead, "Goal", nil); err == nil {
 			t.Error("CreateLead accepted a machine-only Claude login")

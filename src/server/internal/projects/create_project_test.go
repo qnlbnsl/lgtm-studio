@@ -487,6 +487,8 @@ func TestCreateProjectAtomicReplay(t *testing.T) {
 		func(copy *webv1.CreateProjectRequest) { copy.RepositoryId = otherRepository },
 		func(copy *webv1.CreateProjectRequest) { copy.Harness = "codex" },
 		func(copy *webv1.CreateProjectRequest) { copy.ModelId = new("mode") },
+		func(copy *webv1.CreateProjectRequest) { copy.WorkArea = webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND },
+		func(copy *webv1.CreateProjectRequest) { copy.ModelOverrides = &webv1.ScopedModelOverrides{} },
 	} {
 		changed := proto.CloneOf(msg)
 		change(changed)
