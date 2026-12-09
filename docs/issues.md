@@ -2248,8 +2248,22 @@ Text generation returned only text, so its caller could not verify the observed 
 What must hold: a governed launch validates its explicit selection, approved capabilities, tier, effort, and exact account binding before sending a prompt.
 A generated message must carry a matching observation before it can be used.
 The runner now validates the policy and reports its observation separately.
-`TestModelPolicyRejectsBeforeLaunch` and `TestModelPolicyObservationsAreSeparate` fail without that validation.
-The server integration remains in progress.
+The server resolves starts and Git messages, saves assignment authority, validates executable continuations at enqueue and dispatch, and blocks discrepant completion credit.
+Structured user grants are checked at issuance, consumption, and replay.
+Unused task grants are bound to their saved classification revision.
+Board replies retain the original author's assignment binding.
+`TestModelPolicyRejectsBeforeLaunch` and `TestModelPolicyObservationsAreSeparate` fail without the runner validation.
+`TestGovernedWorkerContinuationAndDriftStop` covers real worker starts, continuation delivery, requested-value preservation, and discrepancy stop requests.
+`TestGeneratedCommitMessageRequiresVerifiedPolicyObservation` refuses unverifiable generated text through the Git service.
+`TestGovernedPostValidatesEachRecipientAndKeepsOriginalReplyAuthority` exercises per-recipient wakes and a reply after the original author changes assignments.
+The website task responses preserve classifications and blocked assignment resolutions.
+Discrepancy-driven task changes publish through the board feed.
+The full acceptance work remains in progress.
+Governed native interactive launches and unpaired ad hoc test writers currently fail closed.
+Automatic new attempts after definitive post-command quota refusals and durable uncertain-outcome reconciliation remain open.
+A refused public start can roll back its failure resolution and fallback attention with the enclosing write.
+That refusal history needs a separate durable boundary without partial launch work.
+Some assignment, completion, discrepancy, and queued-delivery races still need integration coverage.
 Where: `src/client/internal/runner/model_policy.go`; `src/client/internal/runner/generate.go`; `src/server/internal/modelpolicy/`.
 
 ## 2121. Repository and board tool fixtures omit the model classification contract
@@ -2260,7 +2274,8 @@ The board task summary gained classification fields in the shared contract.
 The expected tool result omitted their emitted defaults.
 The project-start request also gained a work area and a user model grant identifier.
 Its handwritten tool schema omitted both arguments.
-The tool schema must describe every request field.
+The tool schema must describe every supported request field.
+Deprecated model-selection fields are omitted from the advertised schema.
 The result fixture must include the classification that reaches the agent.
 The schema now exposes both project-start arguments with bounded values.
 The request test also checks that both arguments reach the server request.

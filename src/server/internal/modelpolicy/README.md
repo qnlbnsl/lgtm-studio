@@ -101,6 +101,7 @@ A process that used a task grant cannot be reused for another assignment.
 `ValidateContinuation` preserves an active assignment's original authority while rechecking hard eligibility.
 A preference edit alone does not replace an active exact-choice grant.
 A changed classification, account revision, run mode, observed identity, or assignment binding refuses delivery.
+An unused task grant is also bound to the classification revision captured at issuance.
 The server saves continuation evidence with each executable message.
 The outbox repeats validation immediately before transport.
 
@@ -114,6 +115,8 @@ A discrepancy remains blocked after later matching reports.
 Its transaction blocks affected assignments and pairs and withdraws task and dependent completion credit.
 A fresh resolution, matching new launch, and rerun are required for recovery.
 The agent service requests a process stop through its existing controls.
+The board feed publishes assignment and blocking changes in the same transaction.
+The website task projection preserves the requested resolution when an assignment is blocked.
 
 Each board wake retains its own recipient binding and validation or refusal.
 A reply uses the original post author's saved binding.
@@ -138,4 +141,7 @@ Board-backed test writers use the durable pair reservation path.
 Automatic new attempts after a definitive post-command quota or account refusal remain unimplemented.
 Transport failures also need explicit durable uncertain-outcome reconciliation before automatic retry can be added.
 The immutable command is never changed to another model during transport replay.
+A refused public start can still roll back its resolution and fallback attention with the enclosing project or tool write.
+That failure history needs a durable boundary that preserves the refusal without committing partial launch work.
+The remaining acceptance races also need integration coverage through the actual queues.
 These limitations keep issue 2120 open.
