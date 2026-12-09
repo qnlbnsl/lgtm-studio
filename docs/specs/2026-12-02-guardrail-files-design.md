@@ -37,6 +37,32 @@ Every field number below is written as "next free", with today's next free numbe
 | 2026-12-02 | The owner accepted, after an explanation, a history of each level with the difference between two revisions (rules 38a to 38d), and one button that restarts the agents whose Setup changed, each at its next idle moment and on its saved conversation (rules 38e to 38i). |
 | 2026-12-02 | The owner kept for later a size figure of the guardrail text on Usage, and would rather see on Usage a breakdown of an agent's context and how it was used. |
 
+## Repository instructions decisions, added on 2026-12-08
+
+The owner decided that the first-run approval belongs in the repository agent's conversation after import.
+The agent says that the repository has an instructions file and summarises what it says.
+It asks the owner to let agents use it, with the choices "Approve", "Refuse" and "Open file".
+Opening the file does not approve it.
+The bell and Needs attention keep the same request as a fallback, labelled "Let agents use this repository's instructions file?".
+The request asks permission to use the file, rather than presenting an edit waiting for review.
+The [guided onboarding design](2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08) records the conversation.
+Issue 2120 records the required implementation.
+
+The owner also decided that one repository file applies equally to every harness.
+The selection rule is `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
+This is the recommended precedence recorded in rule 30.
+Rule 31 keeps its one-level `@` import replacement and its restriction to regular files inside the working folder.
+Every harness receives the same selected text after that replacement and approval.
+Issue 2121 records the required implementation.
+
+The approval requirement in rules 34a to 34e stays in force.
+The owner approves the exact expanded text for the repository by its content hash.
+A summary, an import or opening the file grants no approval.
+A changed text needs its own approval.
+Agents start without an unapproved file.
+These decisions apply equally in all four [deployment modes](../modes.md).
+File selection happens in the agent's working folder on the client that runs it.
+
 ## What happens today
 
 These facts were read in the code at `9382fde9`.
@@ -154,13 +180,13 @@ The builder of each client item confirms each fact below against the pinned rele
 
 ### The repository file
 
-30. After the working folder of a start is ready and before `session/new`, the runner reads the repository file at the root of the working folder. Claude Code reads `CLAUDE.md`, and without it `AGENTS.md`. Codex reads `AGENTS.md`, and without it `CLAUDE.md`.
+30. After the working folder of a start is ready and before `session/new`, Studio selects one repository file at the root of the working folder. It selects `AGENTS.md` first, then `CLAUDE.md` when `AGENTS.md` is absent. Every harness receives the same approved text from that selection, through rule 33. The harness does not choose a different repository file. This replaces the per-harness choice by the owner's decision of 2026-12-08.
 31. A line of the file that consists only of `@` and a relative path is replaced by the text of that file, when the path names a regular file inside the working folder. This is done once, not for the lines of the imported file. It covers the form `@AGENTS.md` that Claude Code users write.
 32. A file larger than 32,768 bytes after the replacement, or not valid UTF-8, is not given to the agent.
 33. The runner appends the file's text to the system prompt after the composed instructions, separated by a blank line.
 34. `AgentStarted` names the file, its size in bytes, its SHA-256, and whether it was given to the agent. A start without such a file names none.
 34a. **The file reaches an agent only when the owner approved its content.** The approval covers the text after the replacement of rule 31, by its SHA-256, for one repository. `StartAgent` carries the SHA-256 values that the owner approved for the repository. The runner gives the file to the agent only when its SHA-256 is one of them. Otherwise the agent starts without it, and `AgentStarted` names the file as not given and not approved.
-34b. **A file that is not approved becomes a request to the owner.** When `AgentStarted` names a file whose SHA-256 the owner has neither approved nor refused, the client sends its text with the report, at most 32,768 bytes. The server keeps the text and opens one request for the repository and that SHA-256, shown on the bell and in Needs attention with the repository's name, the file's name, the text, and the difference from the last approved text. A second start with the same file opens no second request.
+34b. **A file that is not approved becomes a request to the owner.** When `AgentStarted` names a file whose SHA-256 the owner has neither approved nor refused, the client sends its text with the report, at most 32,768 bytes. The server keeps the text and opens one request for the repository and that SHA-256, shown on the bell and in Needs attention as "Let agents use this repository's instructions file?", with the repository's name, the file's name, the text, and the difference from the last approved text. On the first run after import, the repository agent introduces this request in the conversation, as the guided onboarding design describes. The Needs attention item remains the fallback. A second start with the same file opens no second request.
 34c. **"Approve" adds the SHA-256 to the repository's approvals,** and every later start or resume in that repository gets the file. A running agent gets it at its next start or resume, by rule 36. "Refuse" records the SHA-256 as refused, so that no request opens for it again, and agents keep starting without the file.
 34d. **A change of the file is a new content.** It needs its own approval, as the ruling says, and the earlier approval keeps serving worktrees that still hold the earlier content.
 34e. **The approvals live in PostgreSQL,** with the repository, the file's name, the SHA-256, the decision, its time, and the text. The owner sees them in Project Settings → Agent files under "Repository file", and may withdraw an approval there.
