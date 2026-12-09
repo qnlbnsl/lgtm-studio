@@ -55,6 +55,16 @@ Rule 31 keeps its one-level `@` import replacement and its restriction to regula
 Every harness receives the same selected text after that replacement and approval.
 Issue 2125 records the required implementation.
 
+On the same day the owner added how the repository agent tidies the two files.
+Most harnesses read `AGENTS.md`, so it is the one real file.
+When the repository has only `CLAUDE.md`, the agent recommends renaming it to `AGENTS.md` and adding `CLAUDE.md` as a symbolic link to it.
+When the repository has both files with different text, the agent shows the difference and recommends merging them into `AGENTS.md`, with `CLAUDE.md` becoming the link.
+When `CLAUDE.md` already only imports `AGENTS.md` with an `@` line, the agent says the setup already works and offers the link as optional.
+The agent proposes this change and makes it only after the owner agrees, on a branch through the repository's normal route to its base branch.
+The first-run report itself still changes no file.
+Studio reads a `CLAUDE.md` that is a symbolic link only when the link resolves to a regular file inside the working folder, under the same limit as rule 31.
+A checkout on a system without symbolic links, such as Windows without Git's `core.symlinks`, keeps the `@AGENTS.md` import line instead.
+
 The approval requirement in rules 34a to 34e stays in force.
 The owner approves the exact expanded text for the repository by its content hash.
 A summary, an import or opening the file grants no approval.
