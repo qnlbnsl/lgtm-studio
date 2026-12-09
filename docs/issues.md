@@ -2938,17 +2938,30 @@ Where: `src/frontend/src/repository-file-approvals.ts`; `src/frontend/src/agent-
 
 ## 2148. The instructions approval acceptance fixtures cannot start their first lead
 
-Found on 2026-12-09 while checking issues 2124 and 2125. State: open.
+Found on 2026-12-09 while checking issues 2124 and 2125. State: fixed on 2026-12-09.
 The real-server instructions browser check leaves Create project disabled after its goal is filled.
 It stops before the repository-file assertions.
 The paired client and server check also stops at its first project creation.
 The server refuses that check with the selected agent choice unavailable on the machine.
 What must hold: these fixtures provide an available lead choice before checking repository instructions.
-The cause of the unavailable choice still needs investigation.
+The acceptance startup fixes for issue 2138 supply the Studio account and the initial Models save.
+The verification on 2026-12-09 also reproduced a phone fixture failure after project creation.
+The navigation drawer remained open and covered the agent controls.
+The shared helper now closes that drawer through its scrim before returning the project.
+The phone check then exposed a bell assertion with a timeout equal to the approval polling interval.
+The assertion now allows another poll and the server's reply.
+The phone case in `agent-files-setup.spec.ts` reproduced both failures before these fixture corrections.
 No production readiness rule was relaxed for these checks.
-The real-server browser check was attempted at desktop and phone widths.
-`TestAgentFilesRepositoryFileNeedsApproval` reproduces the paired refusal through the disposable PostgreSQL wrapper.
-The runner sweep, the touched server packages and the scripted browser checks pass separately.
+The real-server browser check now passes its repository-file assertions at desktop and phone widths.
+`TestAgentFilesRepositoryFileNeedsApproval` now passes through the disposable PostgreSQL wrapper.
+It checks the shared filename, withheld text, exact-text approval, changed imported text, and oversized-file refusal.
+The paired `TestAgentFiles*` run passes 14 cases with a fresh website build.
+The runner sweep passes all 505 tests.
+The agent-files and stage-two-leftovers browser suites pass all 24 checks across both widths.
+The frontend typecheck, the private-details check, and the difference whitespace check pass.
+`TestAgentFilesCursorDocumentReachesTheAgent` still reaches the known unsupported-start refusal recorded in issue 2138.
+That case remains unchanged while the owner decision is pending.
+These fixture rules are identical in all four deployment modes.
 Where: `src/frontend/e2e/real-server/agent-files-setup.spec.ts`; `src/frontend/e2e/real-server/agent-files.ts`; `src/linktest/agent_files_test.go`; `src/linktest/agent_files_fixture_test.go`.
 
 ## Waits for the owner

@@ -54,6 +54,9 @@ export async function newProject(page: Page, goal: string): Promise<string> {
   await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill(goal);
   await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
   await expect(page).toHaveURL(/#\/p\/[^/]+\//);
+  if (await page.locator('.drawer-open').count()) {
+    await page.locator('.drawer-scrim').click({ position: { x: page.viewportSize()!.width - 1, y: 500 } });
+  }
   return /#\/p\/([^/?]+)/.exec(page.url())![1]!;
 }
 

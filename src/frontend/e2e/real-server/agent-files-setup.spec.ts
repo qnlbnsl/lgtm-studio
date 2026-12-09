@@ -62,7 +62,8 @@ test('H1 to H8: the owner sets agent files, approves a repository file and reads
 
   // H5: one request waits on the bell, and the owner approves it from the repository's settings.
   const bell = page.getByRole('button', { name: /1 repository file waits for approval/ });
-  await expect(bell).toBeVisible();
+  // The bell polls approvals every 30 seconds. Allow a further poll and the server's reply.
+  await expect(bell).toBeVisible({ timeout: 65_000 });
   await bell.click();
   await page.getByRole('menuitem', { name: /Let agents use this repository.s instructions file\?/ }).click();
   await expect(page).toHaveURL(/#\/r\/[^/]+\/settings$/);
