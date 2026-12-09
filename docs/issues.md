@@ -2304,6 +2304,93 @@ They preserve a 34-rung import, show its rejection, repair one work key, and cle
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
+## 2120. Terminal sign-in truncates Claude Code tokens and exposes continuation rows
+
+Found on 2026-12-08 while retrying an agent with a stored Studio sign-in. State: fixed on 2026-12-08 on branch `wt/fix-claude-token`.
+The original scanner stored 77 bytes from a 109-byte token.
+Its replacement still exposed continuation repaints without the token prefix.
+The review reproduced a 33-byte disclosure from a synthetic 78-byte token.
+Removing terminal commands also concatenated overwritten text and the adjacent `Copied` label.
+An interrupted display could become a stored partial token without the completion message.
+The server retained output from ended attempts for replay.
+What must hold: only an intact credential on the rendered screen can be stored after the completion message.
+Every credential cell must remain masked through redraws and split reads.
+Ended attempts must replay no output.
+The second review found incorrect right-margin cursor edits in the original terminal screen.
+It also found that spinner snapshots exhausted the output allowance before the authorization prompt.
+Unsupported output disabled capture without ending the attempt.
+The correction uses the maintained `charm.land/cvt` terminal emulator, pinned at version 1.0.0.
+The suggested predecessor, `github.com/charmbracelet/x/vt`, is deprecated in favor of that module.
+The emulator owns cursor addressing, tab stops, delayed wrapping, erasure, and scrolling.
+The adapter retains persistent credential-cell masks and records observed automatic wraps.
+Its supported subset excludes width-changing glyphs and controls whose cell provenance is not supported.
+The third review found that erasure and saved cursor positions during a pending wrap could still store a different token from the website's display.
+On 2026-12-08, the capture was changed to refuse every control or escape sequence during a pending wrap, except for a carriage return or a line feed.
+The rule applies to every screen row, including each credential continuation row.
+Printing another character continues the automatic wrap normally.
+It joins only soft-wrapped rows.
+It requires the versioned token prefix, between 78 and 4,096 token characters, and the completion message after the credential.
+It refuses ambiguous credentials, unsupported screen operations, interrupted displays, and resizing after a credential appears.
+The credential display is withheld until its rendered layout proves complete.
+Cells repainted after the credential prefix stay private, except for the verified completion message.
+Only changed masked rows reach the website.
+Each mask preserves its cell width so a partial prefix cannot overwrite another prompt row.
+Spinner redraws therefore leave room for the authorization address and the code prompt.
+A refused capture ends the guarded program immediately.
+The website receives a clear message directing the owner to Paste a setup token.
+A refused resize also wakes an attempt that is waiting for terminal output.
+Later output is suppressed so credential copies at new positions cannot escape.
+Visible hyperlink metadata is screened separately.
+The emulator and its added dependency versions are credited in `NOTICE` and `third_party/cvt/README.md`.
+Their licence texts are retained under `third_party/cvt/`.
+The unchanged upstream version 1.0.0 attribution is retained in `third_party/cvt/NOTICE` and the repository's `NOTICE`.
+No implementation source was copied into the repository.
+`TestReviewPartialRedraw` and `TestReviewSplitPartialRedraw` fail without the screen correction.
+`TestReviewOverwrittenTokenAndCopiedLabel` covers both concatenation errors.
+`TestReviewInterruptedPlainDisplay` covers the interrupted credential.
+`TestSecondReviewRightMarginStoresWrongToken` fails without refusal of backspace and cursor-left operations during a pending wrap.
+`TestThirdReviewMarginMatchesWebsite` fails without refusal of both erase-to-end-of-line and cursor save and restore during a pending wrap.
+`TestClaudeScreenPendingWrapRefusesControls` covers every control byte and the admitted escape sequences at widths of 10, 80, and 500 columns.
+It checks immediate refusal on public rows, credential rows, and credential continuation rows, including split reads.
+`TestClaudeScreenPendingWrapAllowsTextAndLineBreaks` preserves printing, carriage returns, line feeds, and controls after a pending wrap is cleared.
+`TestClaudeSignInAddressFromTerminalCapture` preserves the recorded Claude Code authorization screen and its extended hyperlink.
+`TestSecondReviewSnapshotsPreservePrompt` fails without the bounded row relay.
+`TestSecondReviewUnsupportedOutputStops` fails without immediate refusal and the specific fallback message.
+The guard-backed refusal checks also cover short tokens, unknown token versions, and ambiguous displays.
+`TestClaudeScreenEmulatorWrapProvenance` covers bottom-of-screen scrolling, tab stops, and saved cursor positions.
+`TestClaudeScreenRefusalNotification` covers split glyphs, malformed controls, bounds, interrupted controls, and quiet resizing.
+`TestClaudeScreenResizeClearsTheWebsite` checks that a resized display drops old prompt rows.
+`TestClaudeScreenMasksPreserveColumns` checks that a short-prefix mask cannot wrap into the next row.
+`TestClaudeTokenScannerWrappedTerminalOutput` covers automatic wrapping and split controls.
+The earlier wrapping fixtures erased rows instead of wrapping them.
+The corrected fixtures use actual automatic wraps.
+The guard-backed `TestTerminalSignInStoresTheMaskedToken` checks complete storage and masked relay.
+The server purges cached bytes when an attempt ends and drops late output.
+`TestReviewEndedAttemptReplay` and `TestReviewServerEndedAttemptReplay` cover cache and website replay.
+The server creates an empty output cache at startup.
+A one-time migration removes earlier Claude terminal attempts so queued reports cannot restore their output.
+`TestLegacyClaudeTerminalCleanup` covers the upgrade and preserves other harness attempts.
+The migration has the existing five-minute startup deadline.
+The coordinator must rebuild and restart both the client and the server.
+The owner must sign in again because the incomplete stored token cannot be repaired.
+No running stack was changed during this correction.
+Copies in browsers, logs, backups, or conversations outside the server cache were not inspected or removed.
+Where: `src/client/internal/runner/signin_screen.go`; `src/client/internal/runner/signin_terminal.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0005_claude_terminal_cleanup.sql`.
+It does not block the move.
+
+## 2121. Two client tool-contract tests fail before the Claude token correction
+
+Found on 2026-12-08 during the client race suite for issue 2120. State: open.
+`TestBoardToolResults` expects a task result without the newer model-classification fields.
+The encoded result includes those fields at their default values.
+`TestRepositoryToolSchemas` counts eight arguments for `start_project`, while its link request has ten fields.
+The new request fields are `work_area` and `user_model_grant_id`.
+Both failures also reproduce with the original sign-in files from commit `b5b54b5d`, applied through a temporary Go overlay.
+What must hold: the client tool schemas, encoded results, and tests agree with the current link contract.
+The next check must establish whether each new request field belongs in the agent's schema or is owned by the engine.
+The bounded correction for issue 2120 leaves these tests and tool schemas unchanged.
+Where: `TestBoardToolResults` in `src/client/internal/runner/tools_board_test.go`; `TestRepositoryToolSchemas` in `src/client/internal/runner/tools_repository_test.go`; `src/client/internal/runner/tools.go`; `src/contracts/proto/lgtm/link/v1/tools.proto`.
+
 ## 2124. The repository instructions approval reads like an edit awaiting review
 
 Found on 2026-12-08 during the owner's first-run review. State: open.
