@@ -2055,7 +2055,9 @@ export declare const SetModelDefaultsRequestSchema: GenMessage<SetModelDefaultsR
 export declare type SetModelDefaultsResponse = Message<"lgtm.v1.SetModelDefaultsResponse"> & {
   /**
    * The saved projection. An identical request-key replay returns this before mutable checks.
-   * Editor choices are omitted to keep the receipt bounded. Read them from WatchModelDefaults.
+   * Editor choices are omitted to keep the receipt bounded. Large projections also omit
+   * derived display fields and, if necessary, local policy. Scope and sources remain.
+   * Read the complete saved projection from WatchModelDefaults.
    *
    * @generated from field: lgtm.v1.ResolvedModelDefaults view = 1;
    */

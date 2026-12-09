@@ -47,8 +47,11 @@ function Preview({ s, value, dirty }: { s: State; value?: ModelResolution; dirty
     {!!value.unavailableShippedSuggestions.length && <ul>{value.unavailableShippedSuggestions.map((r, i) => <li key={i}>{r.detail || 'A shipped suggestion is unavailable.'}</li>)}</ul>}
   </div>;
 }
-function GuideCell({ cell }: { cell?: ModelGuideCell }) {
+function GuideCell({ cell, choices }: { cell?: ModelGuideCell; choices?: ModelEditorChoice[] }) {
+  const best = cell?.best?.selection;
+  const availability = choices?.find((c) => selectionLabel(c.selection) === selectionLabel(best));
   return <div class="model-cell"><strong>{cell?.best?.selection ? selectionLabel(cell.best.selection) : 'Not evaluated'}</strong>
+    {best && !!choices?.length && !availability?.allowed && <span>Unavailable now: {availability?.unavailableReason || 'This choice is not offered for this work.'}</span>}
     {cell?.status === ModelGuideStatus.EVALUATED_PROVISIONAL && <span>Provisional</span>}
     {cell && (cell.limitation || cell.evidenceIds.length > 0) && <details><summary>Evidence</summary>
       {cell.limitation && <p>{cell.limitation}</p>}<p>{cell.evidenceIds.join(', ')}</p>
@@ -245,10 +248,10 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
       <label class="model-check"><input type="checkbox" checked={leadAreas} onChange={(e) => setLeadAreas(e.currentTarget.checked)} />Show lead work areas</label>
       {live && !live.signedInHarnesses.length ? <p>Sign in to an agent to see its evaluation.</p> : <>
         <div class="model-guide-table"><table class="table"><thead><tr><th scope="col">Kind of work</th>{live?.signedInHarnesses.map((h) => <th scope="col">{harnessName(h)}</th>)}</tr></thead>
-          <tbody>{filterKeys.map((k) => <tr key={keyId(k)}><th scope="row">{workLabel(k)}</th>{live?.signedInHarnesses.map((h) => <td><GuideCell cell={live.guide.find((c) => c.harness === h && keyId(c.key) === keyId(k))} /></td>)}</tr>)}</tbody>
+          <tbody>{filterKeys.map((k) => <tr key={keyId(k)}><th scope="row">{workLabel(k)}</th>{live?.signedInHarnesses.map((h) => <td><GuideCell choices={live.previews.find((p) => keyId(p.key) === keyId(k))?.editorChoices} cell={live.guide.find((c) => c.harness === h && keyId(c.key) === keyId(k))} /></td>)}</tr>)}</tbody>
         </table></div>
         <div class="model-guide-cards">{filterKeys.map((k) => <details key={keyId(k)} open={expand || k.workKind <= 3}><summary>{workLabel(k)}</summary>
-          {live?.signedInHarnesses.map((h) => <div class="model-guide-line"><b>{harnessName(h)}</b><GuideCell cell={live.guide.find((c) => c.harness === h && keyId(c.key) === keyId(k))} /></div>)}
+          {live?.signedInHarnesses.map((h) => <div class="model-guide-line"><b>{harnessName(h)}</b><GuideCell choices={live.previews.find((p) => keyId(p.key) === keyId(k))?.editorChoices} cell={live.guide.find((c) => c.harness === h && keyId(c.key) === keyId(k))} /></div>)}
         </details>)}</div>
       </>}
     </section>
@@ -299,7 +302,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
                 {!model.readOnly && <div class="model-controls"><button class="btn" type="button" aria-label={`${own ? 'Edit' : 'Override this work'}: ${workLabel(key)}`} onClick={() => open(workLabel(key), configured.ladder, undefined, key)}>{own ? 'Edit override' : 'Override this work'}</button>
                   {own && <button class="btn" type="button" onClick={() => setInherit({ title: workLabel(key), key, edits: [create(ModelDefaultsEditSchema, { change: { case: 'resetWork', value: key } })] })} aria-label={`Use group default: ${workLabel(key)}`}>Use group default</button>}
                 </div>}
-                {own && <Preview s={s} value={live?.previews.find((p) => keyId(p.key) === keyId(key))?.resolution} dirty={dirty} />}
+                <Preview s={s} value={live?.previews.find((p) => keyId(p.key) === keyId(key))?.resolution} dirty={dirty} />
               </div>;
             })}</details>
             {previewProject && <p>The project’s eligible override takes precedence. The repository ladder remains stored.</p>}

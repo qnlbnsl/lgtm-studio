@@ -33,6 +33,9 @@ const (
 )
 
 var agentRouterRoutes = []projectRoute{
+	{"CreateModelProjectIntent", webrpc.AgentServiceCreateModelProjectIntentProcedure, false},
+	{"GrantModelOverride", webrpc.AgentServiceGrantModelOverrideProcedure, false},
+	{"RevokeModelOverride", webrpc.AgentServiceRevokeModelOverrideProcedure, false},
 	{"WatchAgents", webrpc.AgentServiceWatchAgentsProcedure, true},
 	{"WatchThread", webrpc.AgentServiceWatchThreadProcedure, true},
 	{"WatchHarnessChoices", webrpc.AgentServiceWatchHarnessChoicesProcedure, true},
@@ -71,6 +74,16 @@ func (c *agentRouteCalls) enter(ctx context.Context, procedure string, msg proto
 type agentRouterProbe struct {
 	webrpc.UnimplementedAgentServiceHandler
 	calls *agentRouteCalls
+}
+
+func (p agentRouterProbe) CreateModelProjectIntent(ctx context.Context, req *connect.Request[webv1.CreateModelProjectIntentRequest]) (*connect.Response[webv1.CreateModelProjectIntentResponse], error) {
+	return connect.NewResponse(&webv1.CreateModelProjectIntentResponse{}), p.calls.enter(ctx, webrpc.AgentServiceCreateModelProjectIntentProcedure, req.Msg, req.Msg.GetGoal())
+}
+func (p agentRouterProbe) GrantModelOverride(ctx context.Context, req *connect.Request[webv1.GrantModelOverrideRequest]) (*connect.Response[webv1.GrantModelOverrideResponse], error) {
+	return connect.NewResponse(&webv1.GrantModelOverrideResponse{}), p.calls.enter(ctx, webrpc.AgentServiceGrantModelOverrideProcedure, req.Msg, "")
+}
+func (p agentRouterProbe) RevokeModelOverride(ctx context.Context, req *connect.Request[webv1.RevokeModelOverrideRequest]) (*connect.Response[webv1.RevokeModelOverrideResponse], error) {
+	return connect.NewResponse(&webv1.RevokeModelOverrideResponse{}), p.calls.enter(ctx, webrpc.AgentServiceRevokeModelOverrideProcedure, req.Msg, "")
 }
 
 func (p agentRouterProbe) WatchAgents(ctx context.Context, req *connect.Request[webv1.WatchAgentsRequest], stream *connect.ServerStream[webv1.WatchAgentsResponse]) error {
@@ -348,6 +361,8 @@ func TestAgentRouterBodies(t *testing.T) {
 
 func agentRouterTextRequest(procedure, text string) proto.Message {
 	switch procedure {
+	case webrpc.AgentServiceCreateModelProjectIntentProcedure:
+		return &webv1.CreateModelProjectIntentRequest{RepositoryId: projectRepositoryID, Goal: text}
 	case webrpc.AgentServiceSendMessageProcedure:
 		return &webv1.SendMessageRequest{AgentId: projectClientID, Text: text}
 	case webrpc.ProjectServiceCreateProjectProcedure:
