@@ -560,7 +560,9 @@ func (f *filesFixture) roleText(t *testing.T, role webv1.AgentRole) *webv1.RoleT
 // Antigravity document is an empty settings object: Antigravity's telemetry is off by its launch
 // flag, not by a settings key (rule 6 of the Antigravity design of 2026-12-03).
 //
-// The Cursor half is TestAgentFilesCursorDocumentReachesTheAgent in agent_files_cursor_test.go. The
+// The Cursor composition is covered by TestCursorLaunchMergesTheComposedAgentFiles and
+// TestCursorLaunchReceivesTheApprovedRepositoryInstructions in the client runner tests.
+// TestAgentFilesCursorLeadIsRefused checks the paired server's Models refusal. The
 // Antigravity half is not here: no stand-in plays Antigravity in this check. The Gemini half left
 // with the Gemini CLI: the Antigravity CLI build of 2026-12-03 replaced its entries and checks.
 func TestAgentFilesRepositoryLevel(t *testing.T) {

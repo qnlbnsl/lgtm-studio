@@ -2740,7 +2740,7 @@ Where: `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/server/m
 
 ## 2138. The Settings permission browser checks cannot create their project
 
-Found on 2026-12-08 during Models stage 4. State: open.
+Found on 2026-12-08 during Models stage 4. State: fixed on 2026-12-09.
 The permission checks fill the new-project goal and click Create project.
 That button remains disabled before the tests reach their Settings assertions.
 The fixture check fails at both desktop and phone widths.
@@ -2771,7 +2771,7 @@ The real-server permission walk passes at both widths.
 The real-server Models first-run checks and agent-files setup check also pass.
 `TestAgentFilesRepositoryFileNeedsApproval` now reaches and passes its approval assertions.
 Issue 2148 is not present on this base, so its startup findings are recorded here.
-The remaining acceptance failures keep this issue open.
+The remaining acceptance failures kept this issue open during the follow-up investigation.
 The follow-up investigation on 2026-12-09 reproduced all four paired failures and the roster failure before changing them.
 The two mode-change failures were product defects.
 The session comparison treated the requested run-mode change as a change of authority.
@@ -2807,16 +2807,35 @@ An older binary peer preserves the added field when it forwards the request.
 The website contract stays at revision 1, and the link source hashes do not change.
 The fixture permission suites pass with 21 checks and seven existing skips.
 The real-server permission, agent-files setup, Models, and roster suites pass with seven browser checks.
-The assigned paired run now passes 29 cases and fails only the Cursor case.
-`TestAgentFilesCursorDocumentReachesTheAgent` remains blocked by an owner decision.
+The prior paired run passed 29 cases.
+Its only remaining failure was the Cursor case.
+`TestAgentFilesCursorDocumentReachesTheAgent` was the final failing case.
 This is a test defect because it requests an unsupported Cursor lead.
 The recorded adapter offers the approved Grok choice only as a fast variant in Agent Client Protocol (ACP) mode.
 The approved policy requires a proven non-fast interactive Cursor launch.
 It has no evaluated Cursor lead default, and the client has no proven interactive Cursor path.
-The policy must not be weakened and the fixture must not invent support to make this check pass.
-The exact owner question is: Should the Cursor agent-files check require a new approved Cursor lead policy and a proven non-fast interactive launch, or should its file-composition assertions move to client-level coverage and the paired case assert the unsupported-start refusal?
+The decision on 2026-12-09 moves Cursor file composition to client-level coverage.
+The paired case now asserts the unsupported-start refusal.
+`TestAgentFilesCursorLeadIsRefused` checks the exact unavailable-choice reason that the website displays.
+It also checks that the refused start never reaches the client.
+The reserved-key rejection remains covered.
+`TestCursorLaunchReceivesTheApprovedRepositoryInstructions` checks the first prompt of a complete client launch.
+It covers AGENTS.md precedence, the CLAUDE.md fallback, imports from both files, missing approval, and an import changed after approval.
+It compares the selected text and approval report with the other harnesses.
+`TestCursorLaunchMergesTheComposedAgentFiles` preserves the Cursor settings and tool-server composition assertions.
+The optional `TestCursorLiveReadsTheComposedInstructionsFile` composes approved imports into a temporary AGENTS.md and asks the installed Cursor command for a nonce found only in that file.
+It uses a read-only request with fast mode disabled.
+It skips when the command is absent or its sign-in is unusable.
+It never reads, copies, or prints credentials.
+The live attempt on 2026-12-09 found a local login, but the read-only request required authentication.
+The live check therefore skipped with that reason.
+This check establishes neither a Cursor lead policy nor an interactive launch.
+The Models policy and production code are unchanged.
+The final disposable PostgreSQL run passes all 15 paired agent-files cases with a fresh website build.
+The runner test pool completes 507 tests with zero failures.
+The private-information check and the diff check against the development base pass.
 The account and Models readiness requirements are the same in every deployment mode.
-Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/sprint-ten-permission.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; `deploy/test/realserver/realserver_test.go`; `src/linktest/model_policy_fixture_test.go`; `src/linktest/agent_files_fixture_test.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0006_session_credential_revision.sql`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_mode_change_test.go`; `src/linktest/run_mode_change_test.go`; `src/linktest/testdata/stand-in/native_screen.go`; `src/frontend/e2e/real-server/agent-roster.spec.ts`; `src/frontend/src/server/work-records.ts`; `src/server/internal/board/model_posts_test.go`; `src/contracts/proto/lgtm/v1/work.proto`; `src/server/internal/agents/collection_watch.go`; `src/server/internal/agents/model_restart_watch_test.go`; `src/contracts/testdata/golden/work.txt`; `src/contracts/post_continuation_test.go`; `src/contracts/README.md`.
+Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/sprint-ten-permission.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; `deploy/test/realserver/realserver_test.go`; `src/linktest/model_policy_fixture_test.go`; `src/linktest/agent_files_fixture_test.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0006_session_credential_revision.sql`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_mode_change_test.go`; `src/linktest/run_mode_change_test.go`; `src/linktest/testdata/stand-in/native_screen.go`; `src/frontend/e2e/real-server/agent-roster.spec.ts`; `src/frontend/src/server/work-records.ts`; `src/server/internal/board/model_posts_test.go`; `src/contracts/proto/lgtm/v1/work.proto`; `src/server/internal/agents/collection_watch.go`; `src/server/internal/agents/model_restart_watch_test.go`; `src/contracts/testdata/golden/work.txt`; `src/contracts/post_continuation_test.go`; `src/contracts/README.md`; `src/linktest/agent_files_cursor_test.go`; `src/linktest/agent_files_test.go`; `src/client/internal/runner/profile_cursor_files_test.go`; `src/client/internal/runner/profile_cursor_instructions_test.go`; `src/client/internal/runner/profile_cursor_live_test.go`.
 
 ## 2139. Models can replay an uncertain save as a second write and lose an open ladder edit
 
