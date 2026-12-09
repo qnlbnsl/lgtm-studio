@@ -27,19 +27,20 @@ const runModeChangeWait = 60 * time.Second
 // worker's question to its lead reaches the lead's program as a prompt, with no holder in the way.
 func TestInteractiveLeadStartsAnACPWorker(t *testing.T) {
 	const task, posted = "x4 worker task", "x4 the worker reports to its lead"
-	f := newAccountUsageFixture(t)
+	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := runModeResumable(f.config(id), start)
 		if start.GetGoal() == task {
 			config.Turns = [][]sprintSevenAction{{
-				sevenCall(sprintSevenCall{Tool: "post", Result: "posted", Arguments: map[string]any{"to_lead": true, "kind": "question", "text": posted, "needs_reply": true}}),
+				sevenCall(sprintSevenCall{Tool: "read_posts", Result: "bindings", Arguments: map[string]any{}}),
+				sevenCall(sprintSevenCall{Tool: "post", Result: "posted", ArgumentsFile: "bound-post"}),
 				sevenText("the worker posted"),
 			}}
 		}
 		return config
 	}
-	arguments, err := json.Marshal(sprintSevenStartArguments("builder", task, nil))
+	arguments, err := json.Marshal(modelPolicyWorkerArguments("builder", task))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +63,35 @@ func TestInteractiveLeadStartsAnACPWorker(t *testing.T) {
 	}
 	if mode := f.log.wait(t, runModeChangeWait, "the worker on the watch", worker, func(*webv1.Agent) bool { return true }).GetRunMode(); mode == webv1.RunMode_RUN_MODE_INTERACTIVE {
 		t.Fatal("The agents watch shows the worker as interactive.")
+	}
+	workerStart, _ := f.startAgentOf(t, worker)
+	bindings := f.record(t, workerStart, "bindings")
+	var result struct {
+		Bindings []map[string]any `json:"model_bindings"`
+	}
+	if !bindings.succeeded() || json.Unmarshal([]byte(bindings.text()), &result) != nil {
+		t.Fatalf("The worker could not read its continuation bindings: %s", bindings.Result)
+	}
+	var binding map[string]any
+	for _, candidate := range result.Bindings {
+		if candidate["recipient_agent_id"] == lead {
+			binding = candidate
+		}
+	}
+	if binding == nil {
+		t.Fatal("The worker's tool result did not supply its lead's continuation binding.")
+	}
+	// The prompt assertion below observes an idle recipient. A post during the opening
+	// turn is correctly delivered through a hook instead of the program's input box.
+	f.log.wait(t, runModeChangeWait, "the lead to finish its opening turn before the question", lead, sprintFiveIdle)
+	f.writeArguments(t, workerStart, "bound-post", map[string]any{"to_lead": true, "kind": "question", "text": posted,
+		"needs_reply": true, "continuations": []any{binding}})
+	post := f.record(t, workerStart, "posted")
+	var postedResult struct {
+		Woken []string `json:"woken_agent_ids"`
+	}
+	if !post.succeeded() || json.Unmarshal([]byte(post.text()), &postedResult) != nil || !slices.Contains(postedResult.Woken, lead) {
+		t.Fatalf("The bound post did not wake its lead: %s", post.Result)
 	}
 	waitFor(t, runModeChangeWait, "the worker's post to reach the interactive lead's program", func() bool {
 		return slices.ContainsFunc(runModePrompts(t, f.scripts), func(prompt string) bool { return strings.Contains(prompt, posted) })

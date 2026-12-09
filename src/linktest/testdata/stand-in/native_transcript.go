@@ -15,6 +15,7 @@ import (
 type nativeTranscript struct {
 	path    string
 	session string
+	model   string
 	turn    int
 }
 
@@ -33,7 +34,7 @@ func openNativeTranscript(session string) (nativeTranscript, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nativeTranscript{}, err
 	}
-	return nativeTranscript{path: filepath.Join(dir, session+".jsonl"), session: session}, nil
+	return nativeTranscript{path: filepath.Join(dir, session+".jsonl"), session: session, model: "claude-sonnet-4-6"}, nil
 }
 
 func (t *nativeTranscript) append(kind, suffix string, message map[string]any) error {
@@ -101,6 +102,7 @@ func (h *nativeHookSet) clear(transcript *nativeTranscript) error {
 	if err != nil {
 		return err
 	}
+	next.model = transcript.model
 	h.mu.Lock()
 	*transcript, h.session = next, session
 	h.common["transcript_path"] = next.path
@@ -117,7 +119,7 @@ func (t *nativeTranscript) answer(text string) error {
 		for i := range 15 {
 			time.Sleep(200 * time.Millisecond)
 			if err := t.append("assistant", fmt.Sprintf("thinking-%d", i), map[string]any{
-				"role": "assistant", "model": "claude-sonnet-4-6",
+				"role": "assistant", "model": t.model,
 				"content": []map[string]string{{"type": "thinking", "thinking": "The turn is still running."}},
 			}); err != nil {
 				return err
@@ -125,7 +127,7 @@ func (t *nativeTranscript) answer(text string) error {
 		}
 	}
 	return t.append("assistant", "answer", map[string]any{
-		"id": fmt.Sprintf("%s-%d", t.session, t.turn), "role": "assistant", "model": "claude-sonnet-4-6",
+		"id": fmt.Sprintf("%s-%d", t.session, t.turn), "role": "assistant", "model": t.model,
 		"content": []map[string]string{{"type": "text", "text": "answer to " + text}},
 		"usage":   map[string]int{"input_tokens": 12, "output_tokens": 5},
 	})

@@ -101,10 +101,16 @@ func (d *nativeScreen) draw(note string) {
 	}
 	border := strings.Repeat("─", d.cols)
 	draft := d.draft
+	// This preview has one row. The full answer remains in the transcript and prompt record.
+	// A wrapped preview would put the editor below the cursor fixed at row 3.
+	preview := []rune(strings.Join(strings.Fields(note+" "+nativePastedLine(d.message)), " "))
+	if len(preview) >= d.cols {
+		preview = preview[:max(0, d.cols-1)]
+	}
 	fmt.Fprintf(d.output, "\x1b[2J\x1b[H%s\r\n%s\r\n❯ %s\r\n%s\r\n⏵⏵ auto mode on\x1b[3;%dH",
 		// The answer's row is a sketch: an answer of several lines stays on its one row, so that
 		// the editor keeps its place below it, and a pasted input is drawn as its first line.
-		strings.Join(strings.Fields(note+" "+nativePastedLine(d.message)), " "), border, draft, border, 3+utf8.RuneCountInString(draft))
+		string(preview), border, draft, border, 3+utf8.RuneCountInString(draft))
 }
 
 // redraw draws the screen again with its message and the editor's draft.

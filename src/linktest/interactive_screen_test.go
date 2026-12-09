@@ -28,7 +28,7 @@ import (
 func TestInteractiveAgentKeepsItsScreenAndDraft(t *testing.T) {
 	const goal, question = "Ask a fixture screen question", "Which fixture option should be selected?"
 	const queued = "Queued fixture prompt"
-	f := newAccountUsageFixture(t)
+	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
 	id, _, _ := f.createLead(t, goal)
 	defer runModeExplain(t, f, id)()

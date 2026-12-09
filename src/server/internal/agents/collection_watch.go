@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
@@ -95,7 +96,7 @@ var errAgentWatchStopping = errors.New("The server is stopping.")
 
 // WatchAgents streams the full lead collection and its committed changes.
 func (s *Service) WatchAgents(ctx context.Context, _ *connect.Request[webv1.WatchAgentsRequest], stream *connect.ServerStream[webv1.WatchAgentsResponse]) error {
-	source := agentCollectionSource("agents", agentCollectionSelect+" ORDER BY a.id", agentCollectionSelect+" WHERE a.id = $1", scanAgentCollectionRecord)
+	source := agentCollectionSource("agents", agentCollectionSelect+" ORDER BY a.id", agentCollectionSelect+" WHERE a.id = $1", scanAgentCollectionRecord, s.loadAgentContinuation)
 	return serveAgentCollection(ctx, s, source, func(message watch.Message[*webv1.Agent]) error {
 		response := &webv1.WatchAgentsResponse{Position: &webv1.FeedPosition{Value: uint64(message.Position)}}
 		switch {
@@ -112,7 +113,7 @@ func (s *Service) WatchAgents(ctx context.Context, _ *connect.Request[webv1.Watc
 
 // WatchHarnessChoices streams visible machine and harness pairs and their committed changes.
 func (s *Service) WatchHarnessChoices(ctx context.Context, _ *connect.Request[webv1.WatchHarnessChoicesRequest], stream *connect.ServerStream[webv1.WatchHarnessChoicesResponse]) error {
-	source := agentCollectionSource(choiceTopic, choiceCollectionSelect+" ORDER BY hc.id", choiceCollectionSelect+" AND hc.id = $1", scanHarnessChoiceRecord)
+	source := agentCollectionSource(choiceTopic, choiceCollectionSelect+" ORDER BY hc.id", choiceCollectionSelect+" AND hc.id = $1", scanHarnessChoiceRecord, nil)
 	return serveAgentCollection(ctx, s, source, func(message watch.Message[*webv1.HarnessChoice]) error {
 		response := &webv1.WatchHarnessChoicesResponse{Position: &webv1.FeedPosition{Value: uint64(message.Position)}}
 		switch {
@@ -127,7 +128,7 @@ func (s *Service) WatchHarnessChoices(ctx context.Context, _ *connect.Request[we
 	})
 }
 
-func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Row) (T, error)) watch.Source[T] {
+func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Row) (T, error), enrich func(context.Context, *store.ReadTx, T) error) watch.Source[T] {
 	return watch.Source[T]{
 		Topic: topic, RefreshKey: agentCollectionRefreshKey,
 		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]T, error) {
@@ -135,18 +136,47 @@ func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Ro
 			if err != nil {
 				return nil, err
 			}
-			return pgx.CollectRows(rows, func(row pgx.CollectableRow) (T, error) {
+			records, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (T, error) {
 				return scan(row)
 			})
+			if err != nil {
+				return nil, err
+			}
+			// Finish the rows before reading dependent records on the same transaction.
+			if enrich != nil {
+				for _, record := range records {
+					if err := enrich(ctx, tx, record); err != nil {
+						return nil, err
+					}
+				}
+			}
+			return records, nil
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, id string) (T, bool, error) {
 			record, err := scan(tx.QueryRow(ctx, load, id))
 			if errors.Is(err, pgx.ErrNoRows) {
 				return record, false, nil
 			}
+			if err == nil && enrich != nil {
+				err = enrich(ctx, tx, record)
+			}
 			return record, err == nil, err
 		},
 	}
+}
+
+// loadAgentContinuation reads current assignment authority in the watch's snapshot. Stored
+// projections can predate this field, and their assignment can have ended since the last report.
+func (s *Service) loadAgentContinuation(ctx context.Context, tx *store.ReadTx, agent *webv1.Agent) error {
+	if s.modelPolicy == nil || agent.ModelSelection == nil {
+		return nil
+	}
+	binding, err := s.modelPolicy.Binding(ctx, tx, agent.Id)
+	if err != nil && !errors.Is(err, modelpolicy.ErrAssignment) {
+		return err
+	}
+	agent.ModelSelection.ContinuationBinding = binding
+	return nil
 }
 
 func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {

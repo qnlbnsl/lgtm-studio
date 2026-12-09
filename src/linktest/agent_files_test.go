@@ -50,7 +50,7 @@ func TestAgentFilesGuardrailReachesEveryAgent(t *testing.T) {
 		}
 		return [][]sprintSevenAction{{
 			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started",
-				Arguments: sprintSevenStartArguments("builder", task, map[string]any{"harness": "codex"})}),
+				Arguments: modelPolicyWorkerArguments("builder", task)}),
 			sevenText("the lead started its worker"),
 		}}
 	})
@@ -502,9 +502,9 @@ func TestAgentFilesOwnerEditsARole(t *testing.T) {
 			return nil
 		}
 		return [][]sprintSevenAction{{
-			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "custom", Arguments: sprintSevenStartArguments("builder", "task with the owner's text", nil)}),
+			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "custom", Arguments: modelPolicyWorkerArguments("builder", "task with the owner's text")}),
 			sevenWait("restored"),
-			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "shipped", Arguments: sprintSevenStartArguments("builder", "task with the shipped text", nil)}),
+			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "shipped", Arguments: modelPolicyWorkerArguments("builder", "task with the shipped text")}),
 			sevenText("the lead started its builders"),
 		}}
 	})
@@ -869,7 +869,7 @@ func TestAgentFilesRestartChangedAgents(t *testing.T) {
 		switch {
 		case openingGoal(start) == goal:
 			return [][]sprintSevenAction{{
-				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task, nil)}),
+				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: modelPolicyWorkerArguments("builder", task)}),
 				sevenText("the lead started its worker"),
 			}}
 		case openingGoal(start) == task:

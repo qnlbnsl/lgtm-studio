@@ -27,6 +27,7 @@ import { toast } from '../actions';
 import { DAY, update } from '../lib';
 import type { Agent, Channel, Id, Post, Sprint, State, Task, TaskSize, Team } from '../types';
 import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
+import { retainedAgent } from './agent-records';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
 import { captureSession, followWatch, reason, type SessionScope, type WatchFeed } from './sync';
@@ -576,9 +577,16 @@ export interface PostDraft {
 
 function storePost(subject: string, draft: PostDraft, replayOriginal = false) {
   const { kind, ...rest } = draft;
+  const scope = captureSession();
+  // A watched binding names the assignment and launch the owner is addressing.
+  // Keep it in the retained request body so a retry cannot wake a replacement assignment.
+  const continuations = scope ? draft.toAgentIds.flatMap((id) => {
+    const binding = retainedAgent(scope, id)?.agent?.modelSelection?.continuationBinding;
+    return binding ? [binding] : [];
+  }) : [];
   const mark = deliveryMark();
   return act(subject, (client, _, options, body) => client.createPost(body, options),
-    { procedure: 'CreatePost', body: { ...rest, kind: postKindOf(kind) }, replayOriginal }).then((reply) => {
+    { procedure: 'CreatePost', body: { ...rest, kind: postKindOf(kind), continuations }, replayOriginal }).then((reply) => {
     if (reply?.post) savePost(reply.post, mark);
     return reply;
   });

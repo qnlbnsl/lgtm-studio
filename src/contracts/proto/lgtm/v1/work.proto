@@ -593,6 +593,9 @@ message CreatePostRequest {
   optional string reply_to_post_id = 7;
   // The task that the post names. Absent without one.
   optional string task_id = 8;
+  // The exact watched assignment and launch for each recipient, at most 16.
+  // A missing or stale binding preserves the post and refuses that recipient's wake.
+  repeated ModelContinuationBinding continuations = 9;
 }
 
 // CreatePostResponse returns the stored post.

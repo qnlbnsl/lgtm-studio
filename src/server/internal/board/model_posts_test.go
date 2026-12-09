@@ -67,4 +67,42 @@ func TestGovernedPostValidatesEachRecipientAndKeepsOriginalReplyAuthority(t *tes
 	if f.loadPost(question.PostId).GetStatus() != v1.PostStatus_POST_STATUS_ANSWERED {
 		t.Fatal("The refused executable wake lost the stored answer.")
 	}
+
+	// Owner posts return the exact binding shown by the agent watch. They follow the
+	// same validation as agent posts, including a refusal after reassignment.
+	for _, tc := range []struct {
+		name     string
+		bindings []*v1.ModelContinuationBinding
+		wantWake bool
+	}{
+		{"missing", nil, false},
+		{"duplicate", []*v1.ModelContinuationBinding{recipient, recipient}, false},
+		{"valid", []*v1.ModelContinuationBinding{recipient}, true},
+		{"stale", []*v1.ModelContinuationBinding{recipient}, false},
+	} {
+		if tc.name == "stale" {
+			bind(lead, "replacement-lead")
+		}
+		postID, err := call(f, func(ctx context.Context, tx *store.Tx) (string, error) {
+			return f.board.ownerCreatePost(ctx, tx, &v1.CreatePostRequest{ProjectId: "p1", ToAgentIds: []string{lead},
+				Kind: v1.PostKind_POST_KIND_QUESTION, Text: "What is the status?", NeedsReply: true, Continuations: tc.bindings})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		delivered := wakes.take()
+		if (len(delivered) == 1) != tc.wantWake {
+			t.Fatalf("The %s owner binding delivered %d wakes.", tc.name, len(delivered))
+		}
+		f.write("Read the owner's wake outcome", func(ctx context.Context, tx *store.Tx) error {
+			outcomes, err := policy.WakeOutcomes(ctx, tx, postID)
+			if err != nil {
+				return err
+			}
+			if len(outcomes) != 1 || (outcomes[0].Refusal == 0) != tc.wantWake {
+				t.Fatalf("The %s owner binding lost its durable outcome: %v", tc.name, outcomes)
+			}
+			return nil
+		})
+	}
 }

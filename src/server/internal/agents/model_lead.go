@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -83,6 +84,11 @@ func (s *Service) syncModelSelection(ctx context.Context, tx *store.Tx, agent, s
 	if err != nil || selection == nil {
 		return err
 	}
+	binding, err := s.modelPolicy.Binding(ctx, tx, agent)
+	if err != nil && !errors.Is(err, modelpolicy.ErrAssignment) {
+		return err
+	}
+	selection.ContinuationBinding = binding
 	data, err := proto.Marshal(selection)
 	if err != nil {
 		return err

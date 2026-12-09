@@ -12,6 +12,7 @@ import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
+import { SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { expect, test as plain, type Page } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentProbe, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
@@ -29,6 +30,7 @@ const lead = {
 };
 const choice = {
   id: machine.id + '-claude', clientId: machine.id, harness: 'claude',
+  signInId: '11111111-1111-4111-8111-111111111111',
   result: { case: 'description' as const, value: { signedIn: true, cut: true, models: [], defaultModelEfforts: [] } },
 };
 
@@ -50,8 +52,15 @@ async function peer(pageOrigin: string) {
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: 1, signedIn: true,
-        services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName],
+        services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, SignInService.typeName],
       }));
+      router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: [{
+          id: choice.signInId, harness: 'claude', name: 'Personal', enabled: true, hasToken: true,
+          machines: [{ clientId: machine.id, state: SignInMachineState.WORKS, preferred: true }],
+        }] } } };
+        await untilAborted(signal);
+      });
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };
         await untilAborted(signal);

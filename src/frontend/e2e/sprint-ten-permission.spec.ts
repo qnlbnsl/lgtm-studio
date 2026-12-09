@@ -4,6 +4,7 @@ import { ClientService, ClientState } from '@lgtm/api/clients';
 import { RunMode } from '@lgtm/api/harness_settings';
 import { CreateProjectRequestSchema, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
+import { SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
@@ -15,6 +16,7 @@ const folder = { id: 'level-folder', clientId: machine.id, resolvedPath: '/check
 const repository = { id: 'level-repo', name: 'Level checkout', mainBranch: 'main', folders: [folder] };
 const choice = {
   id: machine.id + '-claude', clientId: machine.id, harness: 'claude',
+  signInId: '11111111-1111-4111-8111-111111111111',
   result: { case: 'description' as const, value: { signedIn: true, cut: true, models: [], defaultModelEfforts: [] } },
 };
 const levels = ['Read only', 'Ask before every change', 'Edit files without asking', 'Automatic review', 'Full access'];
@@ -28,11 +30,18 @@ async function peer(pageOrigin: string) {
   const makeProject = controlledAgentUnary(ProjectService.method.createProject);
   const watches = { machines, repositories, projects, agents, harnesses };
   const server = await serveAgentServer({
-    pageOrigin,
+    pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
       }));
+      router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: [{
+          id: choice.signInId, harness: 'claude', name: 'Personal', enabled: true, hasToken: true,
+          machines: [{ clientId: machine.id, state: SignInMachineState.WORKS, preferred: true }],
+        }] } } };
+        await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
+      });
       for (const watch of Object.values(watches)) watch.register(router);
       makeProject.register(router);
     },
@@ -51,6 +60,7 @@ const levelTest = test.extend<{ rig: { web: string; peer: Awaited<ReturnType<typ
     }
   },
 });
+levelTest.use({ ignoreHTTPSErrors: true });
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'New project', ...exact });
 const permission = (page: Page) => dialog(page).getByRole('combobox', { name: 'Permission', ...exact });
@@ -82,7 +92,7 @@ levelTest('New project offers the five levels and sends the chosen one', async (
   await expect.poll(() => rig.peer.makeProject.calls.length).toBe(1);
   expect(rig.peer.makeProject.calls[0]!.body).toEqual(create(CreateProjectRequestSchema, {
     clientId: machine.id, repositoryId: repository.id, goal: 'Build the level.', harness: 'claude',
-    permissionLevel: PermissionLevel.FULL_ACCESS, runMode: RunMode.ACP,
+    permissionLevel: PermissionLevel.FULL_ACCESS, runMode: RunMode.ACP, signInId: choice.signInId,
   }));
 });
 

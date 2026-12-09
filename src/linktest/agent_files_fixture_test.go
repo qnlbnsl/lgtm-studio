@@ -158,6 +158,7 @@ func newFilesFixture(t *testing.T, codex bool) *filesFixture {
 		work := f.addCodexSignIn(t, "Work")
 		f.signInWithDevice(t, work, &codexMachine{f: f.signInFixture, id: f.m.id, scripts: f.m.scripts, markers: f.m.markers}, session)
 	}
+	f.server.KeepModelDefaults(t, newPairedID())
 	return f
 }
 
@@ -230,7 +231,7 @@ func (m *filesMachine) beforeReply(_ context.Context, frame *linkv1.OpenResponse
 	if onStart != nil {
 		onStart(id, start)
 	}
-	small := itemSevenSmallSession()
+	small := modelPolicySession()
 	config := filesStandIn{Codex: start.GetHarness() == "codex",
 		SignIns:    signInStandInPart{Accept: m.f.accepted(), Report: m.marker(id, "sign-in.json"), Home: true},
 		AgentFiles: filesStandInPart{Report: m.marker(id, "files.json")}}
@@ -239,7 +240,8 @@ func (m *filesMachine) beforeReply(_ context.Context, frame *linkv1.OpenResponse
 	config.Steering, config.Resume, config.Load = true, true, true
 	config.SessionID, config.Sessions = session, sessions
 	if config.Codex {
-		config.Options = sprintEightCodexOptions()
+		small.modes = sprintEightCodexModes
+		config.Options = small.config(small.modes[0].id, "gpt-6.1-sol", "medium", small.efforts)
 	} else {
 		model := start.GetModelId()
 		if model == "" {
@@ -270,7 +272,7 @@ func (m *filesMachine) setPlan(plan func(startID string, start *linkv1.StartAgen
 // of both harnesses and accepts the sign-ins that every stand-in accepts now.
 func (m *filesMachine) writeDescription(t *testing.T) {
 	t.Helper()
-	small := itemSevenSmallSession()
+	small := modelPolicySession()
 	small.modes = append(slices.Clone(small.modes), sprintEightCodexModes...)
 	config := filesStandIn{SignIns: signInStandInPart{Accept: m.f.accepted()}}
 	config.Version, config.SessionID = small.version, "files-describe"
@@ -306,7 +308,7 @@ func (m *filesMachine) waitChoice(t *testing.T) {
 			return false
 		}
 		return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == m.id && choice.GetHarness() == "claude" && choice.Result != nil &&
+			return choice.GetClientId() == m.id && choice.GetHarness() == "claude" && choice.GetSignInId() != "" && choice.Result != nil &&
 				choice.GetDescription().GetSignedIn()
 		})
 	})
@@ -473,10 +475,14 @@ func (m *filesMachine) addRepository(t *testing.T, write func(checkout string)) 
 // project and its lead.
 func (m *filesMachine) createProject(t *testing.T, repositoryID, goal, harness string) (string, string) {
 	t.Helper()
+	model := accountUsageOpus
+	if harness == "codex" {
+		model = "gpt-6.1-sol"
+	}
 	var project, lead string
 	waitFor(t, filesWait, "the machine to accept the project", func() bool {
 		reply, err := m.f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
-			ClientId: m.id, RepositoryId: repositoryID, Goal: goal, Harness: harness}))
+			ClientId: m.id, RepositoryId: repositoryID, Goal: goal, Harness: harness, ModelId: &model, EffortId: new("medium")}))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
 		}

@@ -53,7 +53,7 @@ func TestInteractiveWholeMode(t *testing.T) {
 		message          = "x6 the owner's message after the changes"
 		ignored          = "x6-cache"
 	)
-	f := newAccountUsageFixture(t)
+	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
 	requests := lgtmv1connect.NewRequestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	if _, err := requests.SetPermissionSettings(t.Context(), keyed(&webv1.SetPermissionSettingsRequest{Settings: &webv1.PermissionSettings{
@@ -83,7 +83,7 @@ func TestInteractiveWholeMode(t *testing.T) {
 	// Step 1: the interactive lead starts two ACP builders.
 	var calls []string
 	for _, task := range []string{taskA, taskB} {
-		arguments, err := json.Marshal(sprintSevenStartArguments("builder", task, nil))
+		arguments, err := json.Marshal(modelPolicyWorkerArguments("builder", task))
 		if err != nil {
 			t.Fatal(err)
 		}
