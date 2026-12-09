@@ -35,7 +35,7 @@ func run(args []string, input io.Reader, stderr io.Writer) int {
 	}
 	var secrets []string
 	for _, path := range secretFiles {
-		value, err := debuglog.ReadCredential(path)
+		value, err := debuglog.ReadMaskValue(path)
 		if err != nil {
 			fmt.Fprintln(stderr, "Secret screening unavailable.")
 			return 2
