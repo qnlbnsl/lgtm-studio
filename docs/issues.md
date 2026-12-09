@@ -2564,6 +2564,9 @@ Every stream adapts a retained refusal to `OTHER` for an older server without ch
 Legacy text generation also receives `OTHER` instead of the new model refusal values.
 Governed generation and outcome reconciliation require the client's version 2 text capability.
 `TestModelAttemptRefusalsNegotiateOnReplay` and `TestLegacyGenerationUsesCompatibleRefusals` fail without these compatibility fixes.
+`TestInteractiveServerAdvertisesOnlyTheProvenKeeper` also used the retired harness model-preference writer.
+It now saves defaults through Models settings and changes only run modes through Harness settings.
+It checks that the saved defaults survive the inventory update while retaining the Claude and Codex capability assertions.
 Where: `src/server/internal/teams/selection/registry.json`; `src/server/modeldefaults/identity.go`; `src/server/modeldefaults/README.md`; `src/server/internal/modelpolicy/inventory.go`; `src/server/internal/modelpolicy/runtime.go`; `src/client/internal/runner/acp.go`; `src/client/internal/link/picker.go`; `src/client/internal/link/replay.go`; `src/client/internal/serve/dispatch.go`; `src/contracts/proto/lgtm/v1/model_defaults.proto`; `src/contracts/README.md`; `src/contracts/testdata/link-frozen.json`.
 
 ## 2135. Model enforcement rejects owner messages and review-only grants
