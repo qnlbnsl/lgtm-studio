@@ -2788,6 +2788,17 @@ The contract and agent watch now expose that binding, and owner posts return it 
 The browser retry retains the original binding with the original request body.
 The roster's lost-receipt check fails without the binding.
 The server checks valid, missing, duplicate, and stale owner bindings and preserves refused posts and their wake outcomes.
+The review on 2026-12-09 found that a retained agent could still have a projection written before the continuation field existed.
+The kept-process inventory did not refresh that projection after a server restart.
+The agent watch now reads the active assignment binding in the same read transaction as each snapshot or saved record.
+A completed assignment clears any binding left in the stored projection.
+`TestKeptGovernedAgentWatchRestoresContinuationAfterRestart` fails without the watch fix.
+It reconciles an idle kept worker with its old projection, opens a fresh watch service, and uses the watched binding to wake the worker.
+The review also found that the contract description omitted field 9 of `CreatePostRequest`.
+`TestOwnerPostContinuationDescriptionAndOlderWebsite` fails without the golden description update.
+It also checks that an older website can omit the binding in binary and JavaScript Object Notation requests.
+An older binary peer preserves the added field when it forwards the request.
+The website contract stays at revision 1, and the link source hashes do not change.
 The fixture permission suites pass with 21 checks and seven existing skips.
 The real-server permission, agent-files setup, Models, and roster suites pass with seven browser checks.
 The assigned paired run now passes 29 cases and fails only the Cursor case.
@@ -2799,7 +2810,7 @@ It has no evaluated Cursor lead default, and the client has no proven interactiv
 The policy must not be weakened and the fixture must not invent support to make this check pass.
 The exact owner question is: Should the Cursor agent-files check require a new approved Cursor lead policy and a proven non-fast interactive launch, or should its file-composition assertions move to client-level coverage and the paired case assert the unsupported-start refusal?
 The account and Models readiness requirements are the same in every deployment mode.
-Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/sprint-ten-permission.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; `deploy/test/realserver/realserver_test.go`; `src/linktest/model_policy_fixture_test.go`; `src/linktest/agent_files_fixture_test.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0006_session_credential_revision.sql`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_mode_change_test.go`; `src/linktest/run_mode_change_test.go`; `src/linktest/testdata/stand-in/native_screen.go`; `src/frontend/e2e/real-server/agent-roster.spec.ts`; `src/frontend/src/server/work-records.ts`; `src/server/internal/board/model_posts_test.go`; `src/contracts/proto/lgtm/v1/work.proto`.
+Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/sprint-ten-permission.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; `deploy/test/realserver/realserver_test.go`; `src/linktest/model_policy_fixture_test.go`; `src/linktest/agent_files_fixture_test.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0006_session_credential_revision.sql`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_mode_change_test.go`; `src/linktest/run_mode_change_test.go`; `src/linktest/testdata/stand-in/native_screen.go`; `src/frontend/e2e/real-server/agent-roster.spec.ts`; `src/frontend/src/server/work-records.ts`; `src/server/internal/board/model_posts_test.go`; `src/contracts/proto/lgtm/v1/work.proto`; `src/server/internal/agents/collection_watch.go`; `src/server/internal/agents/model_restart_watch_test.go`; `src/contracts/testdata/golden/work.txt`; `src/contracts/post_continuation_test.go`; `src/contracts/README.md`.
 
 ## 2139. Models can replay an uncertain save as a second write and lose an open ladder edit
 
