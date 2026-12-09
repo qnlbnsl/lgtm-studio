@@ -40,21 +40,34 @@ type Inventory struct {
 	SignedInHarnesses []string
 	ProfileRevisions  []string
 }
+
+// UsageState is an account-scoped eligibility snapshot supplied by the usage service.
+type UsageState struct {
+	Revision int64
+	Blocks   func(time.Time, string) bool
+}
 type Options struct {
-	Store     *store.Store
-	Sessions  *auth.Sessions
-	Follower  *store.Follower
-	Shutdown  context.Context
-	ServiceID string
-	Online    func(string) bool
+	Store               *store.Store
+	Sessions            *auth.Sessions
+	Follower            *store.Follower
+	Shutdown            context.Context
+	ServiceID           string
+	Online              func(string) bool
+	RequireClientPolicy bool
+	ReadUsage           func(context.Context, Querier, string, string, string) (UsageState, bool, error)
 	// Authorize must check current user authority within q's transaction. Nil uses owner sessions.
 	Authorize func(context.Context, Querier, *v1.ModelDefaultsScope, bool) (string, error)
-	Inventory func(context.Context, Querier) (Inventory, error)
-	List      *md.List
+	// AuthorizeUser checks the granting identity's current scope permissions at consumption.
+	AuthorizeUser func(context.Context, Querier, string, *v1.ModelDefaultsScope) error
+	// ProcessBinding supplies an alternative authoritative process store when set.
+	ProcessBinding func(context.Context, Querier, string, string, *v1.ModelResolution) error
+	Inventory      func(context.Context, Querier) (Inventory, error)
+	List           *md.List
 }
 type Service struct {
-	options Options
-	list    *md.List
+	appliedNote func(context.Context, *store.Tx, *v1.ModelOverrideGrant, *v1.ModelResolution) error
+	options     Options
+	list        *md.List
 }
 
 func New(options Options) *Service {
@@ -300,7 +313,7 @@ func publicError(err error) error {
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, changed):
 		code = connect.CodeAborted
-	case errors.Is(err, evidenceChanged):
+	case errors.Is(err, evidenceChanged), errors.Is(err, ErrAssignment):
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, denied):
 		code = connect.CodePermissionDenied
@@ -317,4 +330,9 @@ func publicError(err error) error {
 		return connect.NewError(code, fmt.Errorf("The model policy operation could not be completed."))
 	}
 	return connect.NewError(code, err)
+}
+
+// Refusal reports policy failures that an agent tool can safely show and receipt.
+func Refusal(err error) bool {
+	return errors.Is(err, ErrAssignment) || errors.Is(err, invalid) || errors.Is(err, denied) || errors.Is(err, missing)
 }

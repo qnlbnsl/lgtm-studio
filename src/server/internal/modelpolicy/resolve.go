@@ -15,13 +15,15 @@ import (
 )
 
 // ResolveRequest is supplied by trusted server assignment code, never decoded from agent input.
-// Task and project relationships are reloaded before policy selection. Pair context remains the
-// assignment caller's responsibility until the next stage integrates its reservation transaction.
+// Task and project relationships are reloaded before policy selection. Saved task classifications
+// and pair reservations are derived by TaskRequest and the assignment integration.
 type ResolveRequest struct {
 	Request                                                     md.Request
 	LaunchID, AttemptID                                         string
 	TaskID, AssignmentID, PairedAssignmentID, ReviewedSubjectID string
 	ClassificationRevision                                      uint64
+	PairedTaskID                                                string
+	ComplexityReason                                            string
 }
 
 // ResolveInTx persists one immutable selection or refusal and its fallback attention history.
@@ -83,7 +85,13 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	if err != nil {
 		return nil, err
 	}
-	result, err := s.list.Resolve(req)
+	var result md.Result
+	var pairID string
+	if r.TaskID != "" && r.PairedTaskID != "" && (req.Key.Kind == md.Builder || req.Key.Kind == md.TestWriter) {
+		result, pairID, err = s.resolveTaskPair(ctx, tx, r, req)
+	} else {
+		result, err = s.list.Resolve(req)
+	}
 	if err != nil {
 		return nil, invalid
 	}
@@ -92,10 +100,17 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	if err != nil {
 		return nil, err
 	}
+	out.UserModelGrantId = req.GrantID
+	if req.ReviewException != nil {
+		out.ReviewExceptionGrantId = req.ReviewException.GrantID
+	}
 	out.AttemptId = r.AttemptID
 	out.TaskId = r.TaskID
 	out.AssignmentId = r.AssignmentID
 	out.PairedAssignmentId = r.PairedAssignmentID
+	if pairID != "" {
+		out.PairedAssignmentId = pairID
+	}
 	out.ClassificationRevision = r.ClassificationRevision
 	out.ReviewedSubjectId = req.ReviewedSubjectID
 	out.RequiredCapabilities = capabilitiesPB(req)
@@ -148,6 +163,18 @@ func (s *Service) request(ctx context.Context, q Querier, req md.Request) (md.Re
 		req.Scopes = append(req.Scopes, scope(v))
 	}
 	req.Inventory = inv.Placements
+	if s.options.RequireClientPolicy {
+		req.Inventory = slices.Clone(req.Inventory)
+		supported := map[string]bool{}
+		checked := map[string]bool{}
+		for i, p := range req.Inventory {
+			if !checked[p.MachineID] {
+				supported[p.MachineID] = CheckClient(ctx, q, p.MachineID, req.Key.Kind == md.GitMessages) == nil
+				checked[p.MachineID] = true
+			}
+			req.Inventory[i].EligibleMachine = req.Inventory[i].EligibleMachine && supported[p.MachineID] && p.RunMode != "interactive"
+		}
+	}
 	req.InventoryRevision = inv.Revision
 	return req, sources(scopes, inv, s.list.ListVersion), nil
 }

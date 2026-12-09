@@ -1,0 +1,73 @@
+package modelpolicy
+
+import (
+	"context"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
+	"google.golang.org/protobuf/proto"
+	"testing"
+)
+
+func TestGenerationRequiresIndependentCapabilityAndMatchingObservation(t *testing.T) {
+	s, db := fixture(t)
+	load := s.options.Inventory
+	s.options.Inventory = func(ctx context.Context, q Querier) (Inventory, error) {
+		i, err := load(ctx, q)
+		i.Placements[0].Models = append(i.Placements[0].Models, md.AdvertisedModel{ModelID: "gpt-6-luna", Canonical: "gpt-6-luna", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}})
+		return i, err
+	}
+
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `CREATE TABLE link_connections(machine_id text PRIMARY KEY,start_agent_policy_version integer,generate_text_policy_version integer);INSERT INTO link_connections VALUES('machine',1,0)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	prepare := func() error {
+		return db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, _, err := s.PrepareGeneration(ctx, tx, "project", "", "machine", "/fixture", "Write the message.")
+			return err
+		})
+	}
+	if prepare() == nil {
+		t.Fatal("start-only client accepted generation policy")
+	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE link_connections SET generate_text_policy_version=1")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		call, r, err := s.PrepareGeneration(ctx, tx, "project", "", "machine", "/fixture", "Write the message.")
+		if err != nil {
+			return err
+		}
+		if err = s.ValidateGeneration(ctx, tx, "machine", call); err != nil {
+			return err
+		}
+		changed := proto.CloneOf(call)
+		changed.GetGenerateText().ModelId = "gpt-6.1-sol"
+		if s.ValidateGeneration(ctx, tx, "machine", changed) == nil {
+			t.Error("changed generator passed stored policy")
+		}
+		ok, err := s.ObserveGeneration(ctx, tx, call.CallId, nil)
+		if err != nil {
+			return err
+		}
+		if ok {
+			t.Error("unknown generator observation returned text")
+		}
+		ok, err = s.ObserveGeneration(ctx, tx, call.CallId, &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: proto.CloneOf(r.Selection), Placement: proto.CloneOf(r.Placement)})
+		if err != nil {
+			return err
+		}
+		if ok {
+			t.Error("later matching generation cleared its sticky discrepancy")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

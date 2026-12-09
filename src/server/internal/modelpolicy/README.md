@@ -2,7 +2,7 @@
 
 This package stores service, project, and repository model preferences.
 It calls the pure resolver in `src/server/modeldefaults`.
-It does not start agents or generate Git messages.
+It prepares governed agent starts and Git-message calls for the server parts that own their transport.
 The server installs the schema and imports legacy preferences before serving Settings.
 
 ## The Settings calls
@@ -51,6 +51,8 @@ The loader binds a model report to its machine and sign-in.
 A missing account report cannot borrow another account's models.
 A disabled server credential cannot become a local sign-in.
 A local sign-in has an explicit machine-scoped identity and description revision.
+The application supplies transaction-consistent account and model quota readings from the usage service.
+The production policy refuses a database inventory without that quota reader.
 Runtime reports establish availability.
 They never grant capability tags or change the approved vendor.
 An injected approved list can include profiles validated by `modeldefaults.WithProfile`.
@@ -62,13 +64,14 @@ Neither operation changes a harness's saved run mode.
 The database inventory tables remain locked during a durable operation.
 The service settings row serializes model edits, resolution, recovery, and reopening.
 
-## The integration boundary for the next stage
+## The launch and assignment boundary
 
 A trusted server caller supplies an assignment classification to `ResolveInTx`.
 The service reloads the task's project and the project's repository.
-The caller remains responsible for deriving the classification and pair constraints from its saved assignment.
-The next stage must integrate that derivation with pair reservations and launch enforcement.
-It must also validate any conversation grant before supplying grant authority.
+`TaskRequest` derives the classification, boundaries, author providers, and pair relationships from saved board data.
+Ad hoc starts validate and persist the same classification before creating their process.
+`ResolveGranted` validates structured user authority before supplying a grant to the resolver.
+`ResolveProjectGranted` binds a project grant to a saved creation intent, including its repository, goal digest, and work area.
 
 The caller must keep the resolution and its command in the same store transaction.
 The launch identifier stays stable across definitive-refusal retries.
@@ -89,3 +92,50 @@ A successful fallback does not recover its skipped override.
 The same override revision reopens the same item with a new occurrence after recovery.
 Editing or removing a ladder closes its previous item as superseded or removed.
 Scope and ladder revisions remain separate so an unrelated edit does not split an existing condition.
+
+## The runtime authority records
+
+A governed assignment retains its immutable resolution and its original launch binding.
+`Assign` resolves another task against current preferences and the running process's actual placement.
+A process that used a task grant cannot be reused for another assignment.
+`ValidateContinuation` preserves an active assignment's original authority while rechecking hard eligibility.
+A preference edit alone does not replace an active exact-choice grant.
+A changed classification, account revision, run mode, observed identity, or assignment binding refuses delivery.
+The server saves continuation evidence with each executable message.
+The outbox repeats validation immediately before transport.
+
+Builder and test tasks reserve both identities through the pure pair resolver before either start.
+Observed identities take precedence over reservations.
+Review requests derive provider identities from verified author observations.
+Independent reviewer evidence comes from separately verified saved reviewer assignments.
+The continuation and dispatch boundaries refresh that evidence.
+
+A discrepancy remains blocked after later matching reports.
+Its transaction blocks affected assignments and pairs and withdraws task and dependent completion credit.
+A fresh resolution, matching new launch, and rerun are required for recovery.
+The agent service requests a process stop through its existing controls.
+
+Each board wake retains its own recipient binding and validation or refusal.
+A reply uses the original post author's saved binding.
+It cannot acquire the author's newer assignment.
+A stale queued wake is retired with a durable per-recipient refusal.
+
+## The client enforcement boundary
+
+The command link saves independent client policy versions for agent starts and text generation.
+A client that lacks the relevant version cannot receive governed work.
+The runner validates bounded approved metadata and the fetched credential revision before the first prompt.
+It retains observed choices separately from requested choices.
+A later adapter configuration discrepancy blocks further prompts and steering.
+Git-message generation carries the same launch policy and requires a matching observed reply before returning text.
+
+## The remaining acceptance work
+
+Governed native interactive launches are refused because their observed selection cannot yet be verified.
+They are excluded from eligible placements.
+Unpaired ad hoc test writers are refused because they cannot prove a distinct builder reservation.
+Board-backed test writers use the durable pair reservation path.
+Automatic new attempts after a definitive post-command quota or account refusal remain unimplemented.
+Transport failures also need explicit durable uncertain-outcome reconciliation before automatic retry can be added.
+The immutable command is never changed to another model during transport replay.
+These limitations keep issue 2120 open.

@@ -1,8 +1,11 @@
-package modelpolicy
+package modelpolicy_test
 
 import (
 	"context"
+	. "github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"testing"
+	"time"
 
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
@@ -51,13 +54,20 @@ func TestInventoryBindsAccountsModelsAndAvailability(t *testing.T) {
 		_, e = tx.Exec(ctx, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,preferred,harness_description) VALUES($1,'codex',$3,'works',true,$4),($2,'codex',$3,'works',false,$5)`, first, second, machine, a, b)
 		return e
 	})
-	s := New(Options{Store: db, Online: func(string) bool { return true }})
+	s := New(Options{Store: db, Online: func(string) bool { return true }, ReadUsage: func(_ context.Context, _ Querier, actualMachine, harness, signIn string) (UsageState, bool, error) {
+		if actualMachine != machine || harness != "codex" {
+			t.Fatal("The quota lookup lost its actual machine or harness.")
+		}
+		return UsageState{Revision: 7, Blocks: func(_ time.Time, model string) bool {
+			return signIn == first && model == "gpt-6.1-sol"
+		}}, true, nil
+	}})
 	read := func() Inventory {
 		t.Helper()
 		var inv Inventory
 		e := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 			var e error
-			inv, e = s.inventory(ctx, tx)
+			inv, e = s.InventorySnapshot(ctx, tx)
 			return e
 		})
 		if e != nil {
@@ -68,6 +78,9 @@ func TestInventoryBindsAccountsModelsAndAvailability(t *testing.T) {
 	inv := read()
 	if len(inv.Placements) != 2 || inv.Placements[0].SignInID != first || inv.Placements[1].Models[0].ModelID != "gpt-6-luna" {
 		t.Fatal("Accounts borrowed another account's inventory")
+	}
+	if len(inv.Placements[0].ExhaustedModels) != 1 || len(inv.Placements[1].ExhaustedModels) != 0 || inv.Placements[0].QuotaExhausted {
+		t.Fatal("A model-specific quota crossed account or account-wide eligibility boundaries.")
 	}
 	write(func(ctx context.Context, tx *store.Tx) error {
 		_, e := tx.Exec(ctx, `UPDATE sign_in_machines SET harness_description=NULL WHERE sign_in_id=$1`, second)
@@ -100,7 +113,11 @@ func TestInventoryBindsAccountsModelsAndAvailability(t *testing.T) {
 		t.Fatal("Working local sign-in was not explicit")
 	}
 	req := md.Request{Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, ServiceID: "service", RunMode: "acp", Inventory: inv.Placements}
-	result, e := s.list.Resolve(req)
+	list, e := selection.ShippedModelList()
+	if e != nil {
+		t.Fatal(e)
+	}
+	result, e := list.Resolve(req)
 	if e != nil || result.Selection == nil {
 		t.Fatalf("Local inventory cannot resolve: %v", e)
 	}

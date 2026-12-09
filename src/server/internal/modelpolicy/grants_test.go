@@ -1,0 +1,153 @@
+package modelpolicy
+
+import (
+	"connectrpc.com/connect"
+	"context"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
+	"testing"
+)
+
+func TestGrantConsumptionIsScopedAtomicAndChecksCurrentAuthority(t *testing.T) {
+	s, db := fixture(t)
+	// The task-card surface derives its project from the saved task.
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "CREATE TABLE tasks(id text PRIMARY KEY,project_id text); INSERT INTO tasks VALUES('task','project'),('other-task','project')")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	request := connect.NewRequest(&v1.GrantModelOverrideRequest{Scope: &v1.ModelGrantScope{PolicyScope: projectScope(), TaskId: "task"}, Selection: &v1.ModelSelection{Harness: "codex", ModelId: "gpt-6.1-sol", CanonicalModel: "gpt-6.1-sol", Effort: v1.ModelEffort_MODEL_EFFORT_MEDIUM, EffortId: "medium", LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, AuthoritySurface: v1.ModelGrantSurface_MODEL_GRANT_SURFACE_TASK_MODEL_CARD})
+	request.Header().Set(store.RequestKeyHeader, "grant")
+	granted, err := s.GrantModelOverride(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetAppliedNote(func(ctx context.Context, tx *store.Tx, g *v1.ModelOverrideGrant, r *v1.ModelResolution) error {
+		return s.SaveThreadNote(ctx, tx, "thread", 1, &v1.ThreadNote{ModelGrant: g, ModelResolution: r})
+	})
+	allowed := false
+	s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error {
+		if !allowed {
+			return denied
+		}
+		return nil
+	}
+	run := ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, RunMode: "acp"}, TaskID: "task", AssignmentID: "assignment", LaunchID: "launch"}
+	consume := func(r ResolveRequest, rollback bool) error {
+		return db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, err := s.ResolveGranted(ctx, tx, r, granted.Msg.Grant.Id)
+			if err == nil && rollback {
+				return ErrAssignment
+			}
+			return err
+		})
+	}
+	if consume(run, false) == nil {
+		t.Fatal("revoked permission consumed a grant")
+	}
+	allowed = true
+	wrong := run
+	wrong.TaskID = "other-task"
+	if consume(wrong, false) == nil {
+		t.Fatal("grant moved to another task")
+	}
+	if consume(run, true) == nil {
+		t.Fatal("test rollback failed")
+	}
+	if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		var clean bool
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM model_policy_resolutions)=0 AND (SELECT count(*) FROM model_policy_thread_notes)=0 AND (SELECT consumed_resolution_id IS NULL FROM model_policy_grants WHERE id=$1)`, granted.Msg.Grant.Id).Scan(&clean); err != nil {
+			return err
+		}
+		if !clean {
+			t.Fatal("A rolled-back launch retained grant consumption, its resolution or its applied note.")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = consume(run, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = consume(run, false); err != nil {
+		t.Fatalf("original start replay: %v", err)
+	}
+	next := run
+	next.LaunchID = "new-launch"
+	if consume(next, false) == nil {
+		t.Fatal("grant authorized another launch")
+	}
+	allowed = false
+	if consume(run, false) == nil {
+		t.Fatal("replay disclosed a resolution after permission loss")
+	}
+}
+
+func TestGrantEndpointRefusesReadOnlyUserBeforeIssuanceOrReplay(t *testing.T) {
+	s, db := fixture(t)
+	s.options.Authorize = func(context.Context, Querier, *v1.ModelDefaultsScope, bool) (string, error) { return "", denied }
+	for _, review := range []bool{false, true} {
+		request := connect.NewRequest(&v1.GrantModelOverrideRequest{Scope: &v1.ModelGrantScope{PolicyScope: projectScope(), TaskId: "task", ReviewedSubjectId: "subject"}, AllowSameVendorReview: review, AuthoritySurface: v1.ModelGrantSurface_MODEL_GRANT_SURFACE_TASK_MODEL_CARD})
+		request.Header().Set(store.RequestKeyHeader, "refused")
+		if _, err := s.GrantModelOverride(t.Context(), request); connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Fatalf("Read-only grant request returned %v", err)
+		}
+	}
+	if err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		var grants int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM model_policy_grants").Scan(&grants); err != nil {
+			return err
+		}
+		if grants != 0 {
+			t.Fatal("A refused read-only request created a grant.")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectGrantRequiresSavedExactCreationIntent(t *testing.T) {
+	s, db := fixture(t)
+	s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error { return nil }
+	intentRequest := connect.NewRequest(&v1.CreateModelProjectIntentRequest{RepositoryId: "repo", Goal: "Build the interface.", WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND})
+	intentRequest.Header().Set(store.RequestKeyHeader, "intent")
+	intent, err := s.CreateModelProjectIntent(t.Context(), intentRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `CREATE TABLE agents(id text PRIMARY KEY,project_id text);CREATE TABLE thread_items(agent_id text,number bigint,origin text,kind text);INSERT INTO agents VALUES('lead','project');INSERT INTO thread_items VALUES('lead',1,'owner','user')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	request := connect.NewRequest(&v1.GrantModelOverrideRequest{Scope: &v1.ModelGrantScope{PolicyScope: repoScope(), RepositoryId: "repo", ProjectStartId: intent.Msg.IntentId, CreationIntentId: intent.Msg.IntentId}, Selection: &v1.ModelSelection{Harness: "codex", ModelId: "gpt-6.1-sol", CanonicalModel: "gpt-6.1-sol", Effort: v1.ModelEffort_MODEL_EFFORT_MEDIUM, EffortId: "medium", LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, AuthoritySurface: v1.ModelGrantSurface_MODEL_GRANT_SURFACE_USER_MESSAGE, ThreadAgentId: "lead", UserMessageItem: 1})
+	request.Header().Set(store.RequestKeyHeader, "project-grant")
+	grant, err := s.GrantModelOverride(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.ProjectLead, Area: md.Area("backend"), Complexity: md.ComplexityNone}, RunMode: "acp"}, AssignmentID: "new-lead", LaunchID: "new-lead"}
+	consume := func(goal string) error {
+		return db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, err := s.ResolveProjectGranted(ctx, tx, run, grant.Msg.Grant.Id, "repo", goal, v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND)
+			return err
+		})
+	}
+	if consume("A different project.") == nil {
+		t.Fatal("grant moved to a different goal")
+	}
+	if err = consume("Build the interface."); err != nil {
+		t.Fatal(err)
+	}
+	if err = consume("Build the interface."); err != nil {
+		t.Fatalf("original replay: %v", err)
+	}
+	run.AssignmentID = "another-lead"
+	if consume("Build the interface.") == nil {
+		t.Fatal("intent authorized another assignment")
+	}
+}

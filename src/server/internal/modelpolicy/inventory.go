@@ -12,7 +12,6 @@ import (
 	"time"
 
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 )
@@ -140,18 +139,21 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 					p.RunMode = "interactive"
 				}
 			}
-			var accountUsage usage.Account
+			var accountUsage UsageState
 			var exists bool
-			if len(a.id) > 6 && a.id[:6] == "local:" {
-				accountUsage, exists, err = usage.ReadAccount(ctx, q, d.machine, d.harness)
-			} else {
-				accountUsage, _, exists, err = usage.ReadSignInAccount(ctx, q, d.machine, a.id)
+			if s.options.ReadUsage != nil {
+				accountUsage, exists, err = s.options.ReadUsage(ctx, q, d.machine, d.harness, a.id)
+			} else if s.options.RequireClientPolicy {
+				return inv, ErrAssignment
 			}
 			if err != nil {
 				return inv, err
 			}
+			if exists && accountUsage.Blocks == nil {
+				return inv, ErrAssignment
+			}
 			if exists {
-				usageRevisions = append(usageRevisions, fmt.Sprint(a.id, "/", accountUsage.ObservationRevision))
+				usageRevisions = append(usageRevisions, fmt.Sprint(a.id, "/", accountUsage.Revision))
 				p.QuotaExhausted = accountUsage.Blocks(now, "__account_only__")
 			}
 			for _, m := range desc.GetModels() {
@@ -167,6 +169,21 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				}
 				for _, tier := range m.LaunchTiers {
 					am.Tiers = append(am.Tiers, enumWord(tier.String(), "MODEL_LAUNCH_TIER_"))
+				}
+				// Exact approved identifiers carry their verified mapping. Older descriptions
+				// cannot add capabilities or turn an unknown identifier into an approved model.
+				for _, approved := range s.list.HarnessModels {
+					if approved.Harness == d.harness && approved.ModelID == m.Id {
+						if am.Canonical == "" {
+							am.Canonical = approved.Canonical
+						}
+						if len(am.Tiers) == 0 {
+							am.Tiers = []string{"standard"}
+						}
+						if am.NormalizedEffort == "" && approved.EncodedEffort != "" {
+							am.NormalizedEffort = approved.EncodedEffort
+						}
+					}
 				}
 				if exists && accountUsage.Blocks(now, m.Id) {
 					p.ExhaustedModels = append(p.ExhaustedModels, m.Id)
@@ -203,4 +220,9 @@ func (s *Service) withProfileRevisions(inv Inventory) Inventory {
 	}
 	slices.Sort(inv.ProfileRevisions)
 	return inv
+}
+
+// InventorySnapshot reads the machine and account evidence in the caller's snapshot.
+func (s *Service) InventorySnapshot(ctx context.Context, q Querier) (Inventory, error) {
+	return s.inventory(ctx, q)
 }
