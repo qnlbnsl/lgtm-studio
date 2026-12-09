@@ -730,7 +730,7 @@ type runnerGuard struct {
 // The usage relay binds its own socket in the same private folder.
 func shortRunnerSocket(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "lgtm-test-")
+	dir, err := os.MkdirTemp(keeperSocketBase(), "lgtm-test-")
 	if err != nil {
 		t.Fatal(err)
 	}

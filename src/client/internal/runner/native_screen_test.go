@@ -13,7 +13,7 @@ import (
 
 func TestInteractiveScreenWaitsForTheOwnersDraft(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	native := nativeFixture(t)
 	f := newRunnerFixture(t, buildACPFixture(t), 2, func(o *Options) {

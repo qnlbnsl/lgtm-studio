@@ -9,7 +9,56 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 )
+
+func TestSeatbeltInteractiveKeepsGitSettings(t *testing.T) {
+	for _, signed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("signed=%t", signed), func(t *testing.T) {
+			l := newLayout(t)
+			l.spec.HookSocket = filepath.Join(l.root, "run", "h.sock")
+			plan, err := NewPlan(l.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+			command, err := SeatbeltCommand(SandboxExec, plan, []string{"/usr/bin/git", "config", "--list"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The runner merges the launch's settings, the plan's settings, and the signing
+			// key in that order. Execute only env and Git to check the resulting settings.
+			settings := []gitenv.Setting{{Key: "core.editor", Value: "vi"}, {Key: "credential.helper", Value: "osxkeychain"}}
+			settings = append(settings, gitenv.Settings(plan.Env)...)
+			if signed {
+				settings = append(settings, signing.KeySettings("/machine-signing-key")...)
+			}
+			cmd := exec.Command(command.Args[3], command.Args[4:]...)
+			cmd.Env = gitenv.AppendConfig(append([]string{"PATH=/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM=1"},
+				gitenv.WithoutConfig(plan.Env)...), settings...)
+			cmd.Dir = plan.TempFolder
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("Git did not read the interactive environment: %v\n%s", err, output)
+			}
+			text := string(output)
+			for _, want := range []string{"core.editor=vi\n", "credential.helper=osxkeychain\n", "credential.helper=\n"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("Git settings lack %q:\n%s", want, text)
+				}
+			}
+			if signed {
+				for _, want := range []string{"gpg.format=ssh\n", "user.signingkey=/machine-signing-key\n", "commit.gpgsign=true\n", "tag.gpgsign=true\n"} {
+					if !strings.Contains(text, want) {
+						t.Errorf("Git lost a signing setting %q:\n%s", want, text)
+					}
+				}
+			}
+		})
+	}
+}
 
 // TestSeatbeltProfile checks the text of the profile and the command line of sandbox-exec (rules 42
 // to 47 and 58): it allows by default, restricts file access and outbound connections, and applies

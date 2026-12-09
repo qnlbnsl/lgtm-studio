@@ -360,15 +360,11 @@ func nativeFixture(t *testing.T) adapterLaunch {
 	if err != nil {
 		t.Skip("python3 runs the stand-in native program")
 	}
-	dir, err := os.MkdirTemp("/tmp", "lgtm-native-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := t.TempDir()
 	t.Cleanup(func() {
 		if data, err := os.ReadFile(filepath.Join(dir, "fake-commands.jsonl")); err == nil {
 			t.Errorf("The keeper typed texts that the program runs as commands: %s", data)
 		}
-		_ = os.RemoveAll(dir)
 	})
 	program := filepath.Join(dir, "claude")
 	source := "#!" + python + " -I\n" + fakeNativeProgram
@@ -410,7 +406,7 @@ func terminalState(state linkv1.AgentTerminalState) func(*linkv1.Event) bool {
 // opens the same session with --resume.
 func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	build := buildACPFixture(t)
 	native := nativeFixture(t)
@@ -555,7 +551,7 @@ func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
 // run, and its stop ends the agent once.
 func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	f := newKeeperFixture(t, acpAutoScript())
 	f.launch = nativeFixture(t)
@@ -664,7 +660,7 @@ func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 // names the session, and the program's own end follows, which the keeper turns into HandedOver.
 func TestInteractiveHandoverClosesAnIdleProgram(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	build := buildACPFixture(t)
 	native := nativeFixture(t)
@@ -709,7 +705,7 @@ func TestInteractiveHandoverClosesAnIdleProgram(t *testing.T) {
 // start with a lower fence is refused.
 func TestWriterFenceClosesTheEarlierWriter(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	build := buildACPFixture(t)
 	native := nativeFixture(t)

@@ -72,6 +72,44 @@ func TestNativeOwnerTurnHoldsTheKeepersPrompt(t *testing.T) {
 	}
 }
 
+func TestNativePromptArrivesDuringTheOwnersTurn(t *testing.T) {
+	f := newTranscriptReviewFixture(t)
+	s := f.nativeSession
+	l := f.l
+	l.agent, l.native = "agent", s
+	l.turn = newRunnerTurn(1)
+	l.turn.finished = true
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"The owner pressed Return first."`)
+	owner := s.turn
+
+	const text = "The builder finished its turn."
+	run, err := s.r.admitNativePrompt(l, &linkv1.Prompt{
+		AgentId: "agent", StartId: "start", Turn: 7, Text: text,
+	}, nil)
+	if err != nil || run == nil {
+		t.Fatalf("The keeper could not admit the notice: %v.", err)
+	}
+	waiting := s.queued
+	if owner == nil || s.turn != owner || waiting == nil || waiting.t.number != 7 || waiting.text != text {
+		t.Fatal("The keeper did not hold the notice behind the owner's turn.")
+	}
+	f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"The owner's answer."`)
+	f.flushTranscriptEnd(true)
+	if s.turn != waiting || s.queued != nil {
+		t.Fatal("The notice did not become the next prompt after the owner's turn.")
+	}
+
+	keeperReturned(t, waiting)
+	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":`+keeperPrompt(waiting))
+	for _, event := range f.events {
+		if delivery := event.GetMessageDelivered(); delivery.GetItem() == 7 &&
+			delivery.GetOutcome() == linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN {
+			return
+		}
+	}
+	t.Fatal("The keeper did not report that the notice began its own turn.")
+}
+
 // TestNativeScreenLeavesTheOwnersTurnAndItsQueuedPrompt checks the screen's end of a turn beside a
 // turn that the owner typed: a screen that returns to the editor after the owner's Escape, which
 // came after the owner's submission, ends the owner's turn as cancelled, because the pinned program

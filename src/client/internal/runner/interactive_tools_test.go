@@ -149,17 +149,13 @@ _list_tools()
 // start's call.
 func TestInteractiveWorkerUsesItsTools(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 runs the stand-in native program")
 	}
-	dir, err := os.MkdirTemp("/tmp", "lgtm-native-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := t.TempDir()
 	program := filepath.Join(dir, "claude")
 	source := "#!" + python + " -I\n" + fakeNativeToolsPrelude + fakeNativeProgram
 	if err := os.WriteFile(program, []byte(source), 0o500); err != nil {

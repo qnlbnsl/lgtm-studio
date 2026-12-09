@@ -1053,8 +1053,8 @@ func (r *Runner) admitNative(cmd *linkv1.Command, l *lead, canStart func() bool)
 	}
 }
 
-// admitNativePrompt admits a prompt while the program waits for one and no turn of the keeper is
-// open. A prompt with attached files is not supported.
+// admitNativePrompt admits a prompt while no turn of the keeper is open or waiting. A prompt
+// that reaches the keeper during a turn of the owner waits for that turn to end.
 func (r *Runner) admitNativePrompt(l *lead, request *linkv1.Prompt, canStart func() bool) (action, error) {
 	if !validTarget(request.GetAgentId(), request.GetStartId()) || request.GetTurn() == 0 {
 		return nil, errRunnerCommand
@@ -1070,7 +1070,8 @@ func (r *Runner) admitNativePrompt(l *lead, request *linkv1.Prompt, canStart fun
 	// withheld, which the server sends again (finding 1 of the review of x8): it is admitted once
 	// that attempt finished and left the session. Only a dispatch that is not newer is refused.
 	retry := turn == l.turn.number && dispatchOrder != 0 && l.turn.finished && !s.holds(l.turn)
-	if l.agent != request.GetAgentId() || l.preparing || l.endReason != 0 || l.interrupted || s.closing || s.turn != nil ||
+	waitForOwner := s.turn != nil && s.turn.owned() && s.queued == nil
+	if l.agent != request.GetAgentId() || l.preparing || l.endReason != 0 || l.interrupted || s.closing || s.turn != nil && !waitForOwner ||
 		turn == l.turn.number && !retry || dispatchOrder == 0 && turn <= l.latest || dispatchOrder != 0 && dispatchOrder <= l.dispatchOrder {
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 			return refusedAction(ctx, canStart)
@@ -1082,8 +1083,12 @@ func (r *Runner) admitNativePrompt(l *lead, request *linkv1.Prompt, canStart fun
 	t := newRunnerTurn(turn)
 	l.turn, l.latest = t, max(l.latest, turn)
 	l.dispatchOrder = max(l.dispatchOrder, dispatchOrder)
-	typed := &nativeTurn{t: t, text: request.GetText(), dispatched: dispatchOrder != 0}
-	s.turn = typed
+	typed := &nativeTurn{t: t, text: request.GetText(), dispatched: dispatchOrder != 0, displaced: waitForOwner}
+	if waitForOwner {
+		s.queued = typed
+	} else {
+		s.turn = typed
+	}
 	return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 		return r.deliverNative(ctx, l, s, typed, dispatchOrder, canStart)
 	}), nil

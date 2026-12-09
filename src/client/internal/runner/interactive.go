@@ -134,7 +134,7 @@ type nativeSignal struct {
 // nativeAdapters holds the native adapters by harness.
 var nativeAdapters = map[string]*nativeAdapter{
 	claudeHarness: {
-		harness: claudeHarness, proven: true, platforms: []string{"linux"},
+		harness: claudeHarness, proven: true, platforms: []string{"linux", "darwin"},
 		prepare: prepareClaudeNative, signal: claudeNativeSignal, transcript: prepareClaudeTranscript,
 	},
 	// Codex resumes with `codex resume <id>` (rule 9 of the agent terminal design). Its preflight

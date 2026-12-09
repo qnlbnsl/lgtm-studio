@@ -55,6 +55,10 @@ func SeatbeltCommand(program string, plan *Plan, argv []string) (Command, error)
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		args = append(args, name+"="+plan.TempFolder)
 	}
+	if plan.interactive {
+		// Claude Code creates Bash tool files in its own temporary directory.
+		args = append(args, "CLAUDE_CODE_TMPDIR="+plan.TempFolder)
+	}
 	args = append(args, argv...)
 	return Command{Path: program, Args: args}, nil
 }

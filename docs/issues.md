@@ -1862,10 +1862,34 @@ It does not block the move.
 
 ## 2088. Claude Code interactive mode is unavailable on macOS
 
-Found on 2026-12-06 in the first signed-in agent check on a Mac. State: in work since 2026-12-06 under `w21-macnative`, as the owner decided that day.
-The native Claude Code runner advertises interactive mode on Linux only. The server declined the Mac's interactive start before it created an agent.
-A Mac with working Seatbelt isolation should advertise interactive mode once a real Claude Code agent can complete an approved write and finish its turn in that mode.
-The platform gate is in `src/client/internal/runner/interactive.go`. The server checks it in `src/server/internal/agents/run_mode.go`.
+Found on 2026-12-06 in the first signed-in agent check on a Mac. State: implemented on 2026-12-08, with the regression gates still open.
+The native Claude Code runner previously advertised interactive mode on Linux only.
+The server declined the Mac's interactive start before it created an agent.
+What must hold: a Mac with Claude Code and working Seatbelt isolation can run an interactive agent with its selected Studio sign-in and private home.
+The platform gate now includes Darwin.
+The launch keeps `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR` from the selected Studio sign-in.
+Seatbelt gives the agent its own home and temporary folder.
+The interactive launch also sets `CLAUDE_CODE_TMPDIR` and clears inherited Git credential helpers.
+The merge with the newer signing work keeps that helper reset in the sandbox plan, so it does not truncate Git's settings for the machine's signing key.
+`TestSeatbeltInteractiveKeepsGitSettings` fails without that correction.
+The Linux host ran that command-composition regression with the portable Seatbelt sources and real Git.
+That check passed after failing on the missing signing settings before the correction.
+It does not exercise macOS confinement.
+The earlier Mac checks recorded a paired interactive session and a production Seatbelt launch with a synthetic selected sign-in.
+On 2026-12-08, Darwin vet and the runner and sandbox test compilations passed on the Linux host.
+A Linux-only pasta installation test inherited from the base branch had prevented the Darwin test build.
+That test now lives in a Linux-only file with the same assertions.
+The Linux paired interactive gate passed 14 of its 15 cases, including `TestInteractiveWholeMode`.
+`TestInteractiveServerAdvertisesOnlyTheProvenKeeper` failed because the newer server refuses its old request to change model preferences.
+The same failure reproduced on the merged base, `origin/dev` at `cc4b6b87`, alone.
+The full Linux client pool ran 1,186 tests across 25 packages with two failures.
+`TestBoardToolResults` and `TestRepositoryToolSchemas` also failed on that base alone.
+Issue 2121 records both tool-contract failures.
+No branch-specific failure remained in the completed host gates.
+This issue stays open until the regression gates pass.
+The installed LaunchAgent restart remains unverified on a real Mac under issue 2130.
+A live subscription with the Keychain locked remains unverified under issues 2090 and 2133.
+Where: `src/client/internal/runner/interactive.go`; `src/client/internal/runner/harness_home.go`; `src/client/internal/runner/harness_profile.go`; `src/client/internal/sandbox/plan.go`; `src/client/internal/sandbox/seatbelt_darwin.go`; `src/server/internal/agents/run_mode.go`.
 It does not block the move.
 
 ## 2089. The macOS client starts only after a graphical login
@@ -2547,6 +2571,81 @@ It changes files only after the owner agrees, through the repository's normal ro
 Studio follows a `CLAUDE.md` link only when it resolves to a regular file inside the working folder.
 The checks must also cover a linked `CLAUDE.md`, a link that leaves the working folder, and a checkout without symbolic links.
 Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
+It does not block the move.
+
+## 2129. A builder notice can be refused after the owner's interactive terminal turn starts
+
+Found on 2026-12-06 in the macOS paired interactive check. State: fixed on 2026-12-08.
+The owner's draft and answer reached the thread, but the builder's completion notice stayed sent and its prompt command failed.
+The keeper refused a prompt whenever any turn was open, including a turn that the owner had just started.
+What must hold: a builder notice that arrives during the owner's terminal turn waits and then receives its own turn and delivery receipt.
+The keeper now admits that notice into its existing queue.
+The whole-mode test also waits for the checkpoint with the builder notice's exact number before submitting the owner's draft.
+`TestNativePromptArrivesDuringTheOwnersTurn` fails without the admission correction.
+That regression and the two adjacent owner-turn queue checks passed on the Linux host on 2026-12-08.
+`TestInteractiveWholeMode` passed in its own process under the disposable PostgreSQL wrapper on that host.
+The earlier Mac report also recorded the owner-turn regressions and all 15 paired interactive cases passing.
+Where: `admitNativePrompt` in `src/client/internal/runner/interactive_session.go`; `src/client/internal/runner/native_owner_turn_test.go`; `src/linktest/interactive_whole_mode_test.go`.
+
+## 2130. The interactive keeper has not been checked across an installed macOS LaunchAgent restart
+
+Found on 2026-12-08 while finishing issue 2088. State: open.
+The Mac runner check restarted the runner and reattached to the same keeper.
+It did not restart a job managed by the graphical login domain.
+The shipped LaunchAgent sets `AbandonProcessGroup`.
+What must hold: restarting the installed client job preserves the same interactive keeper, terminal, and pending permission request.
+Install a disposable LaunchAgent with the shipped settings and an isolated state folder.
+Check a client process crash and the installer's unload and reload sequence separately.
+The same waiting request must remain answerable after each restart.
+Reboot and graphical login have different lifetime rules and need separate checks.
+No installed LaunchAgent restart was exercised by the Linux host checks.
+Where: `deploy/dev.lgtmstudio.client.plist`; `deploy/install-client.sh`; `src/client/internal/runner/keeper_client.go`; `src/client/internal/runner/interactive_keeper_test.go`.
+It does not block the move.
+
+## 2131. macOS has no enforced limits for agent memory and processor use
+
+Found on 2026-12-08 while reviewing the isolation used by issue 2088. State: open.
+Linux applies memory limits and a central processing unit quota when the systemd user limiter is available.
+The macOS limiter is absent.
+The machine details report "No limits" for that result.
+The agent-count setting does not bound the resources used by each agent and its tools.
+What must hold: the macOS resource guarantees are decided and the machine details describe what is enforced.
+If limits are added, a test must measure enforcement across an agent and its tool processes.
+The details must report the enforced values.
+The Linux compilation checks do not establish resource enforcement on macOS.
+Where: `src/client/internal/sandbox/limits_other.go`; `src/client/internal/sandbox/limits_linux.go`; `MachineIsolationRows` in `src/frontend/src/screens/service.tsx`.
+It does not block the move.
+
+## 2132. Machine details give the same private-network label to different isolation mechanisms
+
+Found on 2026-12-08 while reviewing the isolation used by issue 2088. State: open.
+A Mac reports "Private network" as "Works" when its Seatbelt connection-policy probe passes.
+Seatbelt denies outbound loopback connections and restricts local sockets to the paths in its profile.
+Other outbound connections use the host network.
+Linux can create a separate network namespace for each agent through pasta.
+What must hold: the machine details name the boundary that the machine actually verified.
+The macOS details should identify the Seatbelt connection policy.
+The Linux details should identify a private namespace when the probe verified one.
+Keep the name-resolution and loopback checks on both platforms.
+A future display regression must distinguish these two successful probe results.
+No website wording was changed while finishing issue 2088.
+Where: `MachineIsolationRows` in `src/frontend/src/screens/service.tsx`; `src/frontend/src/texts/en.json`; `src/client/internal/sandbox/network_other.go`; `src/client/internal/sandbox/network_linux.go`; `src/client/internal/sandbox/seatbelt_darwin.go`.
+It does not block the move.
+
+## 2133. Real Claude Code hooks and shell tools remain unverified with the macOS Keychain locked
+
+Found on 2026-12-08 while finishing issue 2088. State: open.
+The earlier production keeper and Seatbelt check used a synthetic selected sign-in and a stand-in program.
+A separate Seatbelt shell test checked confinement.
+Neither check established the live subscription path with the Keychain locked.
+What must hold: a real Claude Code lead under Seatbelt completes a turn using a Studio sign-in while the Keychain is locked.
+Use a disposable installation and a live subscription sign-in issued by the server.
+Verify that the prompt and Stop hooks reach the keeper.
+Verify that a shell tool inherits the private temporary folder and the empty Git credential helper.
+Record whether Claude Code or its subprocesses attempt a Keychain lookup.
+This check supplies the missing live evidence for issue 2090.
+No live subscription or locked-Keychain check ran on the Linux host.
+Where: `src/client/internal/runner/interactive_darwin_test.go`; `src/client/internal/runner/harness_profile.go`; `src/client/internal/sandbox/seatbelt_darwin.go`.
 It does not block the move.
 
 ## 2134. Claude adapter aliases cannot satisfy canonical model defaults

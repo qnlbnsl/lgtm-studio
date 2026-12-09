@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 )
 
@@ -119,6 +120,7 @@ type Plan struct {
 
 	mainCheckout string
 	opened       []*os.File
+	interactive  bool
 	// net is the private network of the start (sprint B), or nil on the machine's network.
 	net *network
 }
@@ -158,11 +160,19 @@ func NewPlan(spec Spec) (*Plan, error) {
 			return nil, errors.New("sandbox: the agent folder contains the linked main checkout: " + path)
 		}
 	}
-	plan := &Plan{Dir: spec.AgentFolder, TempFolder: TempFolder(spec.StateFolder, spec.StartID), Env: append([]string(nil), tempVariables...)}
+	plan := &Plan{
+		Dir: spec.AgentFolder, TempFolder: TempFolder(spec.StateFolder, spec.StartID),
+		Env: append([]string(nil), tempVariables...), interactive: spec.HookSocket != "",
+	}
 	plan.Env = append(plan.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_COUNT=3",
 		"GIT_CONFIG_KEY_0=commit.gpgSign", "GIT_CONFIG_VALUE_0=false",
 		"GIT_CONFIG_KEY_1=tag.gpgSign", "GIT_CONFIG_VALUE_1=false",
 		"GIT_CONFIG_KEY_2=push.gpgSign", "GIT_CONFIG_VALUE_2=false")
+	if platformKind == KindSeatbelt && plan.interactive {
+		// Keep the helper reset in the plan so the runner merges it with the launch's Git
+		// settings before adding the machine's signing key.
+		plan.Env = gitenv.AppendConfig(plan.Env, gitenv.Setting{Key: "credential.helper", Value: ""})
+	}
 	ok := false
 	defer func() {
 		if !ok {

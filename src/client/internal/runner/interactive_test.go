@@ -25,10 +25,11 @@ func interactiveRequest() *linkv1.StartAgent {
 }
 
 // TestInteractiveStartsOnlyProvenHarnesses checks the gate of the interactive mode: Claude Code on
-// Linux, where the preflight ran; never Codex before its preflight; a terminal that is a lowercase
+// Linux and macOS; never Codex before its preflight; a terminal that is a lowercase
 // UUID; a resumed session that is one; and no terminal on an ACP start.
 func TestInteractiveStartsOnlyProvenHarnesses(t *testing.T) {
-	if got, want := InteractiveHarness(claudeHarness), runtime.GOOS == "linux"; got != want {
+	supported := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+	if got, want := InteractiveHarness(claudeHarness), supported; got != want {
 		t.Fatalf("InteractiveHarness(claude) = %v on %s", got, runtime.GOOS)
 	}
 	if InteractiveHarness("") != InteractiveHarness(claudeHarness) {
@@ -39,14 +40,14 @@ func TestInteractiveStartsOnlyProvenHarnesses(t *testing.T) {
 			t.Errorf("InteractiveHarness(%s) is true before its preflight", harness)
 		}
 	}
-	if nativeAdapterOf(claudeHarness).offered("darwin") {
-		t.Error("Claude Code is offered on macOS, where no preflight ran")
+	if !nativeAdapterOf(claudeHarness).offered("darwin") {
+		t.Error("Claude Code is missing from the macOS interactive inventory")
 	}
 	if err := nativeAdapterOf(codexHarness).prepare(&nativePlan{}); !errors.Is(err, errInteractiveRefused) {
 		t.Errorf("the Codex adapter prepared a launch: %v", err)
 	}
 
-	if runtime.GOOS == "linux" && interactiveRefused(interactiveRequest()) {
+	if supported && interactiveRefused(interactiveRequest()) {
 		t.Fatal("a valid interactive start of Claude Code was refused")
 	}
 	for name, change := range map[string]func(*linkv1.StartAgent){
