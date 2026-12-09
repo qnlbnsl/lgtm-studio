@@ -2304,6 +2304,40 @@ They preserve a 34-rung import, show its rejection, repair one work key, and cle
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
+## 2124. The repository instructions approval reads like an edit awaiting review
+
+Found on 2026-12-08 during the owner's first-run review. State: open.
+The approval request felt like an edit waiting for review.
+The owner decided on 2026-12-08 that the repository agent introduces the file in the conversation after import.
+What must hold: the agent says that the file exists and summarises what it says.
+It asks the owner to let agents use it, with "Approve", "Refuse" and "Open file".
+The required change connects this conversation to the existing exact-text approval request.
+The bell and Needs attention remain the fallback, labelled "Let agents use this repository's instructions file?".
+Opening the file does not approve it.
+An agent starts without the unapproved instructions.
+An import without a signed-in harness gets the conversation when the repository agent starts later.
+The approval requirement and the need to approve changed text remain unchanged.
+No new implementation test was run for this documentation change.
+The required browser checks must fail without the conversation, the fallback wording and a shared decision across both surfaces.
+They must cover opening without approval, refusal, changed text and an agent that starts after import.
+Where: [the guided onboarding design](specs/2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08); rules 34a to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
+It does not block the move.
+
+## 2125. The repository instructions selection differs by harness
+
+Found on 2026-12-08 while recording the owner's decisions. State: open.
+Rule 30 of the guardrail design selected `CLAUDE.md` first for Claude Code and `AGENTS.md` first for Codex.
+The owner decided on 2026-12-08 that one repository file applies equally to every harness.
+What must hold: Studio selects `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
+Every harness receives the same selected text after the existing one-level `@` import replacement and exact-text approval.
+The required change replaces the per-harness file choice with this shared selection.
+The approval gate and the import restriction to regular files inside the working folder remain unchanged.
+No new implementation test was run for this documentation change.
+The required client checks must fail if harnesses select different files when both files exist.
+They must also cover the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
+Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

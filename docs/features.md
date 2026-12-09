@@ -2900,3 +2900,11 @@ Recorded on 2026-12-03 from the owner's answers to `docs/specs/2026-12-03-bot-id
 Recorded on 2026-12-03 as an idea of the owner, far down the road, after LGTM Studio works.
 
 - **A terminal interface that replaces Herdr** (idea of the owner): LGTM Studio gets its own terminal user interface (TUI), built on the server's contract and friendly to the mouse and to programmers. Herdr is then removed completely. A terminal cannot show pictures, so pictures and other rich content stay on the website.
+
+## Judging a repository's instructions file
+
+Agreed on 2026-12-08, for later.
+Studio will offer a way to judge whether a repository's instructions file is good.
+The owner will build the evaluation outside this repository first.
+The owner plans to bring engineering skills such as this evaluation into Studio as workflows later.
+There is no design yet.
