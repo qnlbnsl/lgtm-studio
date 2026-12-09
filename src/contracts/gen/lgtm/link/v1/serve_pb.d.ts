@@ -3513,16 +3513,21 @@ export declare const FolderTargetSchema: GenMessage<FolderTarget>;
 /**
  * GenerationOutcome reconciles one original immutable call on its original machine.
  * A missing receipt is durably fenced before the client reports that it did not execute.
+ * The server sends it only to a client advertising Hello.generate_text_model_policy_version 2.
  *
  * @generated from message lgtm.link.v1.GenerationOutcome
  */
 export declare type GenerationOutcome = Message<"lgtm.link.v1.GenerationOutcome"> & {
   /**
+   * The identifier of the original governed GenerateText call on this machine.
+   *
    * @generated from field: string original_call_id = 1;
    */
   originalCallId: string;
 
   /**
+   * The exact original request, including its saved launch policy.
+   *
    * @generated from field: lgtm.link.v1.GenerateText original_request = 2;
    */
   originalRequest?: GenerateText | undefined;
@@ -3637,14 +3642,16 @@ export enum CallErrorKind {
   FOLDER_CHANGED = 13,
 
   /**
-   * GenerateText received a structured quota refusal and cleaned up its processes.
+   * Governed GenerateText received a structured quota refusal and cleaned up its processes.
+   * A legacy request without launch_policy receives OTHER instead.
    *
    * @generated from enum value: CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED = 14;
    */
   MODEL_QUOTA_EXHAUSTED = 14,
 
   /**
-   * GenerateText received a structured account block and cleaned up its processes.
+   * Governed GenerateText received a structured account block and cleaned up its processes.
+   * A legacy request without launch_policy receives OTHER instead.
    *
    * @generated from enum value: CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED = 15;
    */
@@ -3652,6 +3659,8 @@ export enum CallErrorKind {
 
   /**
    * Cleanup or the recorded generation outcome remains uncertain. Do not start another attempt.
+   * Only governed generation, negotiated through Hello.generate_text_model_policy_version 2,
+   * sends this value. A legacy request without launch_policy receives OTHER instead.
    *
    * @generated from enum value: CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN = 16;
    */

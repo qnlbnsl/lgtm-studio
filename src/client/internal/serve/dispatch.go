@@ -285,6 +285,16 @@ func (s *Server) generateReply(c *call, id string, request *linkv1.GenerateText,
 	}
 	answer := &linkv1.CallReply{CallId: id}
 	if refusal != nil {
+		// A legacy server did not negotiate the governed generation error vocabulary.
+		if request.GetLaunchPolicy() == nil {
+			switch refusal.Kind {
+			case linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED,
+				linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED,
+				linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN:
+				refusal = proto.CloneOf(refusal)
+				refusal.Kind = linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER
+			}
+		}
 		answer.Result = &linkv1.CallReply_Error{Error: refusal}
 	} else {
 		answer.Result = &linkv1.CallReply_GenerateText{GenerateText: written}

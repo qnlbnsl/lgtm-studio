@@ -2793,6 +2793,7 @@ export enum AgentReportReason {
   /**
    * A structured provider quota refusal before startup completed. AgentStartFailed also
    * proves the attempt's processes were cleaned up. It permits a newly resolved attempt.
+   * Send this value only when Welcome.model_attempt_refusals is true.
    *
    * @generated from enum value: AGENT_REPORT_REASON_QUOTA_EXHAUSTED = 21;
    */
@@ -2800,6 +2801,7 @@ export enum AgentReportReason {
 
   /**
    * A structured provider account block with the same cleanup requirement.
+   * Send this value only when Welcome.model_attempt_refusals is true.
    *
    * @generated from enum value: AGENT_REPORT_REASON_ACCOUNT_BLOCKED = 22;
    */

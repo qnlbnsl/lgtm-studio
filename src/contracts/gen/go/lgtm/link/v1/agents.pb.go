@@ -789,8 +789,10 @@ const (
 	AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED AgentReportReason = 20
 	// A structured provider quota refusal before startup completed. AgentStartFailed also
 	// proves the attempt's processes were cleaned up. It permits a newly resolved attempt.
+	// Send this value only when Welcome.model_attempt_refusals is true.
 	AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED AgentReportReason = 21
 	// A structured provider account block with the same cleanup requirement.
+	// Send this value only when Welcome.model_attempt_refusals is true.
 	AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED AgentReportReason = 22
 )
 

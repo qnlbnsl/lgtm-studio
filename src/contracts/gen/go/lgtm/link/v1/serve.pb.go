@@ -63,11 +63,15 @@ const (
 	CallErrorKind_CALL_ERROR_KIND_EXISTS CallErrorKind = 12
 	// The folder changed since the page showed it.
 	CallErrorKind_CALL_ERROR_KIND_FOLDER_CHANGED CallErrorKind = 13
-	// GenerateText received a structured quota refusal and cleaned up its processes.
+	// Governed GenerateText received a structured quota refusal and cleaned up its processes.
+	// A legacy request without launch_policy receives OTHER instead.
 	CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED CallErrorKind = 14
-	// GenerateText received a structured account block and cleaned up its processes.
+	// Governed GenerateText received a structured account block and cleaned up its processes.
+	// A legacy request without launch_policy receives OTHER instead.
 	CallErrorKind_CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED CallErrorKind = 15
 	// Cleanup or the recorded generation outcome remains uncertain. Do not start another attempt.
+	// Only governed generation, negotiated through Hello.generate_text_model_policy_version 2,
+	// sends this value. A legacy request without launch_policy receives OTHER instead.
 	CallErrorKind_CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN CallErrorKind = 16
 )
 
@@ -7524,10 +7528,13 @@ func (x *FolderTarget) GetRootCommits() []string {
 
 // GenerationOutcome reconciles one original immutable call on its original machine.
 // A missing receipt is durably fenced before the client reports that it did not execute.
+// The server sends it only to a client advertising Hello.generate_text_model_policy_version 2.
 type GenerationOutcome struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	OriginalCallId  string                 `protobuf:"bytes,1,opt,name=original_call_id,json=originalCallId,proto3" json:"original_call_id,omitempty"`
-	OriginalRequest *GenerateText          `protobuf:"bytes,2,opt,name=original_request,json=originalRequest,proto3" json:"original_request,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identifier of the original governed GenerateText call on this machine.
+	OriginalCallId string `protobuf:"bytes,1,opt,name=original_call_id,json=originalCallId,proto3" json:"original_call_id,omitempty"`
+	// The exact original request, including its saved launch policy.
+	OriginalRequest *GenerateText `protobuf:"bytes,2,opt,name=original_request,json=originalRequest,proto3" json:"original_request,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }

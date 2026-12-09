@@ -223,3 +223,15 @@ func TestPickerMissingPathCapability(t *testing.T) {
 		t.Fatal("The missing-folder capability must survive the handshake wire format.")
 	}
 }
+
+func TestModelAttemptRefusalCapability(t *testing.T) {
+	welcome := newMessage(t, "lgtm.link.v1.Welcome")
+	field := messageField(t, welcome, "model_attempt_refusals")
+	if field.Number() != 7 || field.Kind() != protoreflect.BoolKind || welcome.Get(field).Bool() {
+		t.Fatal("The model-attempt refusal capability must use field 7 and default to false.")
+	}
+	welcome.Set(field, protoreflect.ValueOfBool(true))
+	if !wireRoundTrip(t, welcome).Get(field).Bool() {
+		t.Fatal("The model-attempt refusal capability must survive the handshake wire format.")
+	}
+}

@@ -880,6 +880,16 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
    * @generated from field: bool missing_folder_refusal = 6;
    */
   missingFolderRefusal: boolean;
+
+  /**
+   * True when this server accepts AGENT_REPORT_REASON_QUOTA_EXHAUSTED and
+   * AGENT_REPORT_REASON_ACCOUNT_BLOCKED. Added on 2026-12-08. An absent or false value
+   * requires the client to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
+   * including replay, without rewriting the retained report. Older clients ignore this field.
+   *
+   * @generated from field: bool model_attempt_refusals = 7;
+   */
+  modelAttemptRefusals: boolean;
 };
 
 /**

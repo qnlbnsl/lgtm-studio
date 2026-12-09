@@ -33,3 +33,4 @@ message lgtm.link.v1.Welcome
   4 server_time google.protobuf.Timestamp
   5 link_revision uint32
   6 missing_folder_refusal bool
+  7 model_attempt_refusals bool

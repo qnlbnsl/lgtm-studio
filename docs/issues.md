@@ -2557,9 +2557,14 @@ It covers the public project start in both run modes, an exact identifier, and t
 `TestGovernedClaudeAliasConfiguration` checks the executable adapter requests and their observations.
 `TestVersionedAdapterIdentity` and `TestVersionedAliasObservation` cover version and harness boundaries.
 The full contract suite also found stale link freeze hashes and a stage 2 descriptor snapshot.
-`TestLinkIsFrozenAtItsRevision` and `TestStageTwoMatchesItsDescription` fail with the branch's original generated bindings as well.
-Those existing snapshots are outside this bounded correction.
-Where: `src/server/internal/teams/selection/registry.json`; `src/server/modeldefaults/identity.go`; `src/server/modeldefaults/README.md`; `src/server/internal/modelpolicy/inventory.go`; `src/server/internal/modelpolicy/runtime.go`; `src/client/internal/runner/acp.go`; `src/contracts/proto/lgtm/v1/model_defaults.proto`.
+The stage 3 changes caused these failures on this branch.
+The revision 4 record and the affected descriptor snapshots now include the additive Models fields.
+The new agent refusal values require the server's `Welcome.model_attempt_refusals` capability.
+Every stream adapts a retained refusal to `OTHER` for an older server without changing its durable report.
+Legacy text generation also receives `OTHER` instead of the new model refusal values.
+Governed generation and outcome reconciliation require the client's version 2 text capability.
+`TestModelAttemptRefusalsNegotiateOnReplay` and `TestLegacyGenerationUsesCompatibleRefusals` fail without these compatibility fixes.
+Where: `src/server/internal/teams/selection/registry.json`; `src/server/modeldefaults/identity.go`; `src/server/modeldefaults/README.md`; `src/server/internal/modelpolicy/inventory.go`; `src/server/internal/modelpolicy/runtime.go`; `src/client/internal/runner/acp.go`; `src/client/internal/link/picker.go`; `src/client/internal/link/replay.go`; `src/client/internal/serve/dispatch.go`; `src/contracts/proto/lgtm/v1/model_defaults.proto`; `src/contracts/README.md`; `src/contracts/testdata/link-frozen.json`.
 
 ## 2135. Model enforcement rejects owner messages and review-only grants
 

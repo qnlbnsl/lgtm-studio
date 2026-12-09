@@ -87,6 +87,7 @@ message lgtm.link.v1.CallToolRequest
   52 openpencil lgtm.link.v1.OpenPencilRequest oneof=tool
   53 answer_worker lgtm.link.v1.AnswerWorkerRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
+  1 model_bindings lgtm.v1.ModelContinuationBinding repeated
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
   11 message_worker lgtm.link.v1.MessageWorkerResult oneof=result
   12 read_worker lgtm.link.v1.ReadWorkerResult oneof=result
@@ -150,6 +151,7 @@ message lgtm.link.v1.StartWorkerRequest
   16 paired_assignment_id string
   17 reviewed_subject_id string
   18 user_model_grant_id string optional
+  19 read_only_boundary bool
 message lgtm.link.v1.StartWorkerResult
   1 worker_id string
   2 name string

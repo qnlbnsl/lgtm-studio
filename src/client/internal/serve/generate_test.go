@@ -54,6 +54,35 @@ func TestGenerateTextIsAnsweredAndScreened(t *testing.T) {
 	}
 }
 
+func TestLegacyGenerationUsesCompatibleRefusals(t *testing.T) {
+	for _, kind := range []linkv1.CallErrorKind{
+		linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED,
+		linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED,
+		linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_OUTCOME_UNCERTAIN,
+		linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED,
+	} {
+		t.Run(kind.String(), func(t *testing.T) {
+			server := New(Options{Generate: func(context.Context, *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError) {
+				return nil, &linkv1.CallError{Kind: kind, Detail: "A screened refusal."}
+			}})
+			stream := newFakeStream()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			go func() { _ = server.Serve(ctx, stream) }()
+			stream.next(t)
+			stream.down <- &linkv1.ServeResponse{Down: &linkv1.ServeResponse_Ready{Ready: &linkv1.ServeReady{}}}
+			stream.call(&linkv1.MachineCall{CallId: callID(1), Kind: &linkv1.MachineCall_GenerateText{GenerateText: &linkv1.GenerateText{Harness: "claude", ModelId: "opus", Prompt: "Write a message."}}})
+			want := kind
+			if kind != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+				want = linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER
+			}
+			if got := stream.next(t).GetReply().GetError(); got.GetKind() != want || got.GetDetail() != "A screened refusal." {
+				t.Fatalf("legacy refusal = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestGovernedGenerationReplaysDurableReplyAcrossServerRestart(t *testing.T) {
 	dir := t.TempDir()
 	count := 0

@@ -236,6 +236,8 @@ message lgtm.link.v1.TaskSpec
   14 classification_revision uint64
   15 paired_assignment_id string
   16 reviewed_subject_id string
+  17 read_only_boundary bool
+  18 whole_flow_review bool
   reserved 7-7
   reserved points
 message lgtm.link.v1.AddTasksRequest
@@ -263,6 +265,8 @@ message lgtm.link.v1.UpdateTaskRequest
   15 classification_revision uint64
   16 paired_assignment_id string
   17 reviewed_subject_id string
+  18 read_only_boundary bool optional
+  19 whole_flow_review bool optional
   reserved 5-5
   reserved points
 message lgtm.link.v1.TaskPaths
@@ -300,6 +304,8 @@ message lgtm.link.v1.TaskSummary
   14 classification_revision uint64
   15 paired_assignment_id string
   16 reviewed_subject_id string
+  17 read_only_boundary bool
+  18 whole_flow_review bool
   reserved 9-9
   reserved points
 message lgtm.link.v1.ReadTaskRequest
@@ -464,6 +470,7 @@ message lgtm.link.v1.ReadProjectResult
 message lgtm.link.v1.MessageProjectRequest
   1 project_id string
   2 text string
+  3 continuation lgtm.v1.ModelContinuationBinding
 message lgtm.link.v1.MessageProjectResult
   1 delivery lgtm.link.v1.MessageWorkerDelivery
   2 turn uint64
