@@ -1330,8 +1330,10 @@ func projectToolDefinitions(str func(string) map[string]any,
 			"works in a new worktree of your main checkout, on a branch of the project's own made from the head of the merge "+
 			"target. Start a project only for work that the owner asked for. Returns the project's identifier, name and branch, "+
 			"the lead's identifier, and the lead's model and effort; an empty model_id or effort_id is the harness's default.", map[string]any{
-			"goal":    text(32768, "The project's goal. It is the lead's first message."),
-			"harness": map[string]any{"type": "string", "maxLength": 32, "description": "The lead's harness, claude or codex."},
+			"goal":                text(32768, "The project's goal. It is the lead's first message."),
+			"work_area":           words("The kind of work for the lead's governed assignment.", "none", "contracts", "backend", "migrations", "mobile_ui", "native_ios", "debugging", "infra", "planning", "docs_research"),
+			"user_model_grant_id": text(128, "A server-issued user grant for this exact project start. Legacy model choices require this authority."),
+			"harness":             map[string]any{"type": "string", "maxLength": 32, "description": "The lead's harness, claude or codex."},
 			"complexity": words("How demanding the project is: low, medium or high. LGTM Studio chooses the lead's model and effort "+
 				"from it.", "low", "medium", "high"),
 			"model_id":  str("The lead's model. Absent for LGTM Studio's choice by complexity."),

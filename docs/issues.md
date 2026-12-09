@@ -2252,6 +2252,22 @@ The runner now validates the policy and reports its observation separately.
 The server integration remains in progress.
 Where: `src/client/internal/runner/model_policy.go`; `src/client/internal/runner/generate.go`; `src/server/internal/modelpolicy/`.
 
+## 2121. Repository and board tool fixtures omit the model classification contract
+
+Found on 2026-12-08. State: Fixed.
+
+The board task summary gained classification fields in the shared contract.
+The expected tool result omitted their emitted defaults.
+The project-start request also gained a work area and a user model grant identifier.
+Its handwritten tool schema omitted both arguments.
+The tool schema must describe every request field.
+The result fixture must include the classification that reaches the agent.
+The schema now exposes both project-start arguments with bounded values.
+The request test also checks that both arguments reach the server request.
+`TestBoardToolResults` and `TestRepositoryToolSchemas` fail without these updates.
+
+Where: `src/client/internal/runner/tools.go`, `tools_board_test.go`, and `tools_repository_test.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

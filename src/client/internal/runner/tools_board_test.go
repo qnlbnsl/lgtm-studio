@@ -414,8 +414,8 @@ func TestBoardToolResults(t *testing.T) {
 			DependsOn: []*linkv1.TaskRef{{TaskId: "t-0", Label: "1.0"}},
 			Outcome:   linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
 			`{"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
-				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"complexity":"medium","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
-				`"label":"1.1","state":"claimed","task_id":"t-1","title":"Lexer"}}`},
+				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"classification_revision":0,"complexity":"medium","complexity_reason":"","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
+				`"label":"1.1","paired_assignment_id":"","required_capabilities":[],"reviewed_subject_id":"","state":"claimed","task_id":"t-1","title":"Lexer","work_area":"unspecified"}}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MoveSprint{MoveSprint: &linkv1.MoveSprintResult{
 			PhaseId: "build", Lane: linkv1.SprintLane_SPRINT_LANE_IN_PROGRESS}}},
 			`{"lane":"in_progress","phase_id":"build"}`},
@@ -426,7 +426,7 @@ func TestBoardToolResults(t *testing.T) {
 			PostId: "p-1", ChannelName: "Team of Project lead", AuthorName: "Owner", FromOwner: true, Kind: linkv1.PostKind_POST_KIND_ANSWER,
 			Text: "Use lex.go.", SentAt: timestamppb.New(sent)}}, More: true}}},
 			`{"more":true,"posts":[{"author_name":"Owner","channel_name":"Team of Project lead","from_owner":true,"kind":"answer",` +
-				`"needs_reply":false,"post_id":"p-1","sent_at":"2026-12-01T10:30:00Z","text":"Use lex.go."}]}`},
+				`"needs_reply":false,"post_id":"p-1","sent_at":"2026-12-01T10:30:00Z","text":"Use lex.go.","wake_outcomes":[]}]}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListTasks{ListTasks: &linkv1.ListTasksResult{}}},
 			`{"more":false,"tasks":[]}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
