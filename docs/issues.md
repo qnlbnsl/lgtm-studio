@@ -1953,7 +1953,7 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
-## 2101. The gate `review_closed` passes a sprint that never had a product review
+## 2126. The gate `review_closed` passes a sprint that never had a product review
 
 Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether a product review is required.
 The gate `review_closed` is refused only when a task is in review, a stuck statement waits, or the sprint's product review is neither clean nor accepted.
@@ -1964,7 +1964,7 @@ Where: the `Facts` type and the `GateReviewClosed` case of `Evaluate` in `src/se
 The research note `docs/research/2026-12-08-100x-verification-lessons.md` gives the context.
 It does not block the move.
 
-## 2102. A task of kind "other" skips review and tests, and a tests task skips the test run
+## 2127. A task of kind "other" skips review and tests, and a tests task skips the test run
 
 Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether kind "other" may skip review.
 `goesToReview` sends only build and tests tasks to review, and `kindsOf` lets a builder, a test writer and a reviewer take a task of kind "other".
@@ -1975,7 +1975,7 @@ What must hold: every task that changes product code goes to review, and a tests
 Where: `goesToReview` in `src/server/internal/board/reviews.go`; `kindsOf` and the run check in `FinishTask` in `src/server/internal/board/tasks.go`.
 It does not block the move.
 
-## 2103. The test gate of a build task accepts any passing run of its tree
+## 2128. The test gate of a build task accepts any passing run of its tree
 
 Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether the gate should name the suites.
 `passingTaskRun` looks for a passed run whose tree matches the task's tree.

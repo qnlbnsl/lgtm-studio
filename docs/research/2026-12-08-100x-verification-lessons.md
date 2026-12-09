@@ -6,7 +6,7 @@ It also maps the verification checks of LGTM Studio's Go server as they stood th
 It proposes what the server should take from 100x, and it lists holes found in the server's own gates.
 
 The work this note asks for is recorded in two places.
-The holes in today's gates are issues 2101, 2102 and 2103 in [docs/issues.md](../issues.md).
+The holes in today's gates are issues 2126, 2127 and 2128 in [docs/issues.md](../issues.md).
 The proposals are the section "Verification that the server holds, learned from the 100x engineer skill" in [docs/features.md](../features.md).
 The repository is at `github.com/DeadInternetStudios/100x-engineer-skill`.
 
@@ -60,7 +60,7 @@ No one has published a measurement of the agent pipeline, and the README's bench
 ## Holes in LGTM Studio's gates that this review found
 
 These three were read in the Go code on 2026-12-08.
-They are issues 2101, 2102 and 2103, in the same order.
+They are issues 2126, 2127 and 2128, in the same order.
 
 1. **The review gate passes a sprint that never had a product review.**
    `review_closed` treats a sprint without a product review as having none open.
