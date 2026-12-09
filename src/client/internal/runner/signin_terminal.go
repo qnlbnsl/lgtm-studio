@@ -68,6 +68,7 @@ const (
 	claudeTokenPrefix         = "sk-ant-"
 	claudeTerminalTokenPrefix = "sk-ant-oat01-"
 	claudeTokenShortest       = 78
+	claudeTerminalUnreadable  = "This terminal output could not be read safely. Use Paste a setup token instead."
 )
 
 // errSignInCancelled is the cause of an attempt that CancelSignIn ended.
@@ -288,12 +289,14 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	case request.GetHarness() == codexHarness:
 		outcome, message = r.codexSignIn(ctx, limit, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
-		outcome = r.terminalSignIn(ctx, limit, attempt, request, emit)
-		switch outcome {
-		case linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING:
-			message = "The sign-in program is unavailable on this machine."
-		case linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER:
-			message = "The sign-in program ended before it could save the sign-in."
+		outcome, message = r.terminalSignIn(ctx, limit, attempt, request, emit)
+		if message == "" {
+			switch outcome {
+			case linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING:
+				message = "The sign-in program is unavailable on this machine."
+			case linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER:
+				message = "The sign-in program ended before it could save the sign-in."
+			}
 		}
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
 		if request.GetHarness() == antigravityHarness {
@@ -319,7 +322,7 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 // terminalSignIn runs the harness's login command under the guard in a pseudo-terminal and a new
 // harness folder. The description work folder and journal allow recovery to prove that the group
 // is gone after a crash.
-func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) linkv1.SignInOutcome {
+func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
 	env := r.signInEnvironment()
 	harness := request.GetHarness()
 	var launch adapterLaunch
@@ -332,13 +335,13 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 			launch, err = resolve(ctx, false)
 		}
 		if err != nil || launch.Program == "" {
-			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 		}
 		launch.Harness = harness
 		if harness == antigravityHarness {
 			required := antigravityGoogleFiles | antigravityGoogleTerminal
 			if launch.AntigravityAuth&required != required {
-				return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+				return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 			}
 			launch.Args = []string{"acp", "--login", "--disable-telemetry"}
 		} else {
@@ -348,17 +351,17 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 		var ok bool
 		launch, ok = signInProgramLaunch(env)
 		if !ok {
-			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+			return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 		}
 	}
 	master, terminal, err := pty.Open()
 	if err != nil {
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, ""
 	}
 	defer terminal.Close()
 	if harness == antigravityHarness && disableAntigravityEcho(terminal) != nil {
 		_ = master.Close()
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, ""
 	}
 	// The slave's size is the terminal's size. Setting it on the master would make the master's
 	// reads blocking for good.
@@ -405,9 +408,12 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 		outcome = r.verifyAntigravitySignIn(ctx, request, captured)
 	}
 	if errors.Is(err, errGuardAdapter) {
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 	}
-	return outcome
+	if conversation.captureRefused {
+		return outcome, claudeTerminalUnreadable
+	}
+	return outcome, ""
 }
 
 // signInConversation is the client's side of the terminal of one attempt.
@@ -419,10 +425,11 @@ type signInConversation struct {
 	relay   signInRelay
 	code    keeperFilter
 
-	readStarted  bool
-	readDone     chan struct{}
-	stopWrite    chan struct{}
-	claudeScreen *claudeTokenScanner
+	readStarted    bool
+	readDone       chan struct{}
+	stopWrite      chan struct{}
+	claudeScreen   *claudeTokenScanner
+	captureRefused bool
 }
 
 func (c *signInConversation) startIO(ctx context.Context) <-chan []byte {
@@ -455,6 +462,8 @@ func (c *signInConversation) startIO(ctx context.Context) <-chan []byte {
 // stored token runs out. It returns the outcome of the program.
 func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
 	c.claudeScreen = new(claudeTokenScanner)
+	refused := c.claudeScreen.failure()
+	defer c.claudeScreen.close()
 	pieces := c.startIO(ctx)
 	stream := c.runner.opts.Filter.NewText()
 	scanner := c.claudeScreen
@@ -470,10 +479,19 @@ func (c *signInConversation) run(ctx context.Context) linkv1.SignInOutcome {
 			return outcome
 		case <-grace:
 			return outcome
+		case <-refused:
+			c.captureRefused = true
+			return outcome
 		case piece, open = <-pieces:
 		}
 		final := !open
 		relayed, token := scanner.push(piece, final)
+		select {
+		case <-refused:
+			c.captureRefused = true
+			return outcome
+		default:
+		}
 		if token != "" {
 			// The filter learns the token before any output that holds it is screened (rule 74).
 			c.runner.opts.SignInStore.MaskSignIn(token)

@@ -134,3 +134,12 @@ portions copyright Cole Bemis 2013–2022, MIT).
   GitHub mark on the first run's GitHub tab.
   Source path and checksum: third_party/simple-icons/README.md.
   Licence text: third_party/simple-icons/LICENSE.md.
+
+- CVT (https://github.com/charmbracelet/cvt), charm.land/cvt 1.0.0.
+  The Charmbracelet contributors. Apache License, version 2.0.
+  An ordinary Go dependency used for the Claude Code sign-in terminal screen.
+  No implementation source is copied into LGTM Studio's own source tree.
+  The added transitive modules, pinned versions, and source revision are listed
+  in third_party/cvt/README.md.
+  Licence texts: third_party/cvt/LICENSE and
+  third_party/cvt/DEPENDENCY-LICENSES.

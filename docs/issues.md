@@ -2303,19 +2303,41 @@ The server retained output from ended attempts for replay.
 What must hold: only an intact credential on the rendered screen can be stored after the completion message.
 Every credential cell must remain masked through redraws and split reads.
 Ended attempts must replay no output.
-The fix uses a bounded terminal screen with cursor addressing, erasure, persistent credential-cell masks, and automatic wrapping.
+The second review found incorrect right-margin cursor edits in the original terminal screen.
+It also found that spinner snapshots exhausted the output allowance before the authorization prompt.
+Unsupported output disabled capture without ending the attempt.
+The correction uses the maintained `charm.land/cvt` terminal emulator, pinned at version 1.0.0.
+The suggested predecessor, `github.com/charmbracelet/x/vt`, is deprecated in favor of that module.
+The emulator owns cursor addressing, tab stops, delayed wrapping, erasure, and scrolling.
+The adapter retains persistent credential-cell masks and records observed automatic wraps.
+Its supported subset excludes width-changing glyphs and controls whose cell provenance is not supported.
 It joins only soft-wrapped rows.
 It requires the versioned token prefix, between 78 and 4,096 token characters, and the completion message after the credential.
 It refuses ambiguous credentials, unsupported screen operations, interrupted displays, and resizing after a credential appears.
 The credential display is withheld until its rendered layout proves complete.
 Cells repainted after the credential prefix stay private, except for the verified completion message.
-Only the completed masked screen and earlier prompt snapshots reach the website.
+Only changed masked rows reach the website.
+Each mask preserves its cell width so a partial prefix cannot overwrite another prompt row.
+Spinner redraws therefore leave room for the authorization address and the code prompt.
+A refused capture ends the guarded program immediately.
+The website receives a clear message directing the owner to Paste a setup token.
+A refused resize also wakes an attempt that is waiting for terminal output.
 Later output is suppressed so credential copies at new positions cannot escape.
 Visible hyperlink metadata is screened separately.
-No third-party emulator code was copied.
+The emulator and its added dependency versions are credited in `NOTICE` and `third_party/cvt/README.md`.
+Their licence texts are retained under `third_party/cvt/`.
+No implementation source was copied into the repository.
 `TestReviewPartialRedraw` and `TestReviewSplitPartialRedraw` fail without the screen correction.
 `TestReviewOverwrittenTokenAndCopiedLabel` covers both concatenation errors.
 `TestReviewInterruptedPlainDisplay` covers the interrupted credential.
+`TestSecondReviewRightMarginStoresWrongToken` fails without correct backspace and cursor-left semantics at the margin.
+`TestSecondReviewSnapshotsPreservePrompt` fails without the bounded row relay.
+`TestSecondReviewUnsupportedOutputStops` fails without immediate refusal and the specific fallback message.
+The guard-backed refusal checks also cover short tokens, unknown token versions, and ambiguous displays.
+`TestClaudeScreenEmulatorWrapProvenance` covers bottom-of-screen scrolling, tab stops, and saved cursor positions.
+`TestClaudeScreenRefusalNotification` covers split glyphs, malformed controls, bounds, interrupted controls, and quiet resizing.
+`TestClaudeScreenResizeClearsTheWebsite` checks that a resized display drops old prompt rows.
+`TestClaudeScreenMasksPreserveColumns` checks that a short-prefix mask cannot wrap into the next row.
 `TestClaudeTokenScannerWrappedTerminalOutput` covers automatic wrapping and split controls.
 The earlier wrapping fixtures erased rows instead of wrapping them.
 The corrected fixtures use actual automatic wraps.

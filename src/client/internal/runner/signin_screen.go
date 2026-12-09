@@ -5,24 +5,26 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"charm.land/cvt"
 )
 
-// This small terminal implements the sequences in the pinned setup-token capture:
-// cursor addressing, save/restore, erase, scrolling, rendition and OSC hyperlinks.
-// It also tracks delayed automatic wrapping. Unknown screen-changing sequences,
-// excessive input and resizes after a credential appears fail closed. No terminal
-// input bytes are ever relayed. The only output is a masked rendering of the cells.
-// Keeping the subset here lets unsupported behavior refuse credentials explicitly.
+// The maintained emulator owns all cursor, tab, erasure and delayed-wrap
+// behavior. This adapter bounds and admits the terminal operations whose cell
+// provenance we can prove. It adds credential taint and soft-wrap metadata;
+// it never relays the program's terminal bytes or the emulator's styled Render.
 type claudeTokenScanner struct {
-	mu                                 sync.Mutex
-	rows                               []signInScreenRow
-	x, y, savedX, savedY, cols, height int
-	pending                            []byte
-	link                               string
-	read                               int
-	paint, credentialAt                uint64
-	found, discard, credential         bool
-	last                               string
+	mu                         sync.Mutex
+	term                       *cvt.Emulator
+	rows                       []signInScreenRow
+	cols, height               int
+	pending                    []byte
+	read                       int
+	paint, credentialAt        uint64
+	found, discard, credential bool
+	last                       []string
+	reset                      bool
+	refused                    chan struct{}
 }
 
 type signInScreenCell struct {
@@ -38,32 +40,78 @@ type signInScreenRow struct {
 }
 
 func (s *claudeTokenScanner) init() {
+	if s.refused == nil {
+		s.refused = make(chan struct{})
+	}
 	if s.cols == 0 {
 		s.setSize(signInTerminalColumns, signInTerminalRows)
 	}
 }
 
 func (s *claudeTokenScanner) setSize(cols, rows int) {
+	if s.term != nil {
+		_ = s.term.Close()
+	}
 	s.cols, s.height = cols, rows
+	s.term = cvt.NewEmulator(cols, rows)
+	s.term.SetScrollbackSize(1)
+	s.term.SetLogger(s)
 	s.rows = make([]signInScreenRow, rows)
+	s.last = make([]string, rows)
+	s.reset = true
 	for i := range s.rows {
 		s.rows[i].cells = make([]signInScreenCell, cols)
 	}
-	s.x, s.y, s.savedX, s.savedY = 0, 0, 0, 0
+}
+
+// Printf receives emulator diagnostics, never writes them to a log, and turns
+// unhandled sequences into a refusal. They may contain private terminal bytes.
+func (s *claudeTokenScanner) Printf(format string, _ ...any) {
+	if strings.HasPrefix(format, "unhandled sequence:") {
+		s.refuse()
+	}
+}
+
+// Call only while holding mu. Closing refused also wakes a conversation that
+// is blocked waiting for output when a concurrent window resize is refused.
+func (s *claudeTokenScanner) refuse() {
+	if !s.discard {
+		s.discard = true
+		close(s.refused)
+	}
+	s.pending, s.rows = nil, nil
+	if s.term != nil {
+		_ = s.term.Close()
+	}
+}
+
+func (s *claudeTokenScanner) failure() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.init()
+	return s.refused
+}
+
+func (s *claudeTokenScanner) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.term != nil {
+		_ = s.term.Close()
+	}
 }
 
 func (s *claudeTokenScanner) resize(cols, rows int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.init()
-	if cols == s.cols && rows == s.height {
+	if s.discard || s.found || cols == s.cols && rows == s.height {
 		return
 	}
 	if cols < 10 || cols > 500 || rows < 5 || rows > 300 || s.credential {
-		s.discard = true
+		s.refuse()
 		return
 	}
-	// The program redraws after SIGWINCH. Do not guess how old rows reflow.
+	// The program redraws after the window changes. Never guess a reflow.
 	s.setSize(cols, rows)
 }
 
@@ -73,7 +121,7 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 	s.init()
 	s.read += len(piece)
 	if s.read > 16*signInOutputLimit {
-		s.discard = true
+		s.refuse()
 	}
 	// The one completed masked screen is the last terminal output. No later
 	// repaint can disclose a credential copied to a previously unrelated cell.
@@ -86,14 +134,15 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 		if n == 0 {
 			break
 		}
-		s.pending = s.pending[n:]
+		if !s.discard {
+			s.pending = s.pending[n:]
+		}
 	}
 	if len(s.pending) > signInAddressLimit+256 || final && len(s.pending) != 0 {
-		s.discard = true
+		s.refuse()
 	}
 	if s.discard {
-		s.pending, s.rows = nil, nil
-		return []byte("\x1b[H\x1b[2J[redacted]"), ""
+		return nil, ""
 	}
 	plain, cells := s.logical()
 	// Temporary masks cover a prefix split after its first character. Permanent
@@ -150,48 +199,69 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 	// Once a credential starts, do not publish speculative continuation rows.
 	// Hard-wrapped or malformed displays may contain private words with no prefix.
 	if s.credential && (credentials != 1 || candidate == "") {
-		if final {
-			s.discard = true
-			s.rows, s.pending = nil, nil
-			return []byte("\x1b[H\x1b[2J[redacted]"), ""
+		if final || strings.Contains(plain, "Store this token securely.") {
+			s.refuse()
 		}
 		return nil, ""
 	}
 	var rendered strings.Builder
+	if s.reset {
+		rendered.WriteString("\x1b[H\x1b[2J")
+		s.reset = false
+	}
+	if s.last == nil {
+		s.last = make([]string, s.height)
+	}
 	for y := range s.rows {
 		var row strings.Builder
-		redacting := false
-		for x := range s.rows[y].cells {
+
+		private := func(cell *signInScreenCell) bool {
+			// After a prefix appears, only the verified completion text may
+			// become newly public. Taint also survives erasure and repainting.
+			return !instructions[cell] && (cell.private || mask[cell] || s.credential && cell.paint >= s.credentialAt)
+		}
+		for x := 0; x < s.cols; {
 			cell := &s.rows[y].cells[x]
-			// A repaint can copy only a suffix into entirely different cells.
-			// After the first credential prefix, only the known completion text
-			// may become newly public. Earlier prompt cells remain readable.
-			if !instructions[cell] && (cell.private || mask[cell] || s.credential && cell.paint >= s.credentialAt) {
-				if !redacting {
-					row.WriteString("[redacted]")
+			if private(cell) {
+				end := x + 1
+				for end < s.cols && private(&s.rows[y].cells[end]) {
+					end++
 				}
-				redacting = true
+				// Preserve the exact number of cells. Expanding a one-cell prefix
+				// to a label could wrap and overwrite the next prompt row.
+				n := end - x
+				const marker = "[redacted]"
+				if n >= len(marker) {
+					row.WriteString(marker)
+					n -= len(marker)
+				}
+				row.WriteString(strings.Repeat("*", n))
+				x = end
 			} else {
-				redacting = false
 				if cell.char == 0 {
 					row.WriteByte(' ')
 				} else {
 					row.WriteRune(cell.char)
 				}
+				x++
 			}
 		}
-		rendered.WriteString(strings.TrimRight(row.String(), " "))
-		rendered.WriteString("\r\n")
+		text := strings.TrimRight(row.String(), " ")
+		if text != s.last[y] {
+			// Address and clear only changed rows. A spinner costs one short row,
+			// instead of another copy of the entire welcome screen.
+			rendered.WriteString("\x1b[" + strconv.Itoa(y+1) + ";1H\x1b[2K")
+			rendered.WriteString(text)
+			s.last[y] = text
+		}
 	}
-	text := strings.TrimRight(rendered.String(), "\r\n")
-	var out []byte
-	if text != s.last {
-		s.last = text
-		out = []byte("\x1b[H\x1b[2J" + text)
-	}
+	out := []byte(rendered.String())
 	if !s.found && credentials == 1 && candidate != "" {
 		s.found = true
 		return out, candidate
+	}
+	if final {
+		s.refuse()
 	}
 	return out, ""
 }
@@ -203,7 +273,7 @@ func (s *claudeTokenScanner) logical() (string, []*signInScreenCell) {
 	var cells []*signInScreenCell
 	for y := range s.rows {
 		for x := range s.rows[y].cells {
-			c := &s.rows[y].cells[x]
+			c := s.cell(x, y)
 			ch := byte(' ')
 			if c.char > 0 && c.char < 128 {
 				ch = byte(c.char)
@@ -238,16 +308,34 @@ func (s *claudeTokenScanner) hyperlink() string {
 	return ""
 }
 
-func (s *claudeTokenScanner) newline(soft bool) {
-	s.rows[s.y].soft = soft
-	s.y++
-	if s.y == s.height {
-		copy(s.rows, s.rows[1:])
-		s.rows[s.height-1] = signInScreenRow{cells: make([]signInScreenCell, s.cols)}
-		s.y--
+// cell refreshes visible text from the emulator and preserves only our taint
+// and paint metadata. Erased or overwritten bytes cannot be reconstructed.
+func (s *claudeTokenScanner) cell(x, y int) *signInScreenCell {
+	c := &s.rows[y].cells[x]
+	c.char, c.link = 0, ""
+	if visible := s.term.CellAt(x, y); visible != nil {
+		c.char, _ = utf8.DecodeRuneInString(visible.Content)
+		if visible.Content == "" {
+			c.char = 0
+		}
+		c.link = visible.Link.URL
+	}
+	return c
+}
+
+func (s *claudeTokenScanner) scrollMetadata() {
+	copy(s.rows, s.rows[1:])
+	s.rows[s.height-1] = signInScreenRow{cells: make([]signInScreenCell, s.cols)}
+}
+
+func (s *claudeTokenScanner) writeTerminal(b []byte) {
+	if _, err := s.term.Write(b); err != nil {
+		s.refuse()
 	}
 }
 
+// Frame complete operations before sending them to the emulator. Incomplete
+// controls are bounded, and a split Unicode rune is never guessed at EOF.
 func (s *claudeTokenScanner) consume(b []byte) int {
 	if b[0] == 0x1b {
 		if len(b) < 2 {
@@ -257,7 +345,7 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 		case '[':
 			for i := 2; i < len(b); i++ {
 				if b[i] >= 0x40 && b[i] <= 0x7e {
-					s.csi(string(b[2:i]), b[i])
+					s.control(b[:i+1])
 					return i + 1
 				}
 			}
@@ -271,72 +359,85 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 				if b[i] == 0x1b && i+1 < len(b) && b[i+1] == '\\' {
 					end = i + 2
 				}
+				if b[i] == 0x1b && i+1 < len(b) && b[i+1] != '\\' || b[i] < 32 && b[i] != '\a' && b[i] != 0x1b {
+					s.refuse()
+					return i + 1
+				}
 				if end != 0 {
 					osc := string(b[2:i])
+					// Only hyperlinks affect the cells we publish. Color and capability
+					// queries from the pinned capture are nonvisual and need no reply.
 					if strings.HasPrefix(osc, "8;") {
-						_, target, ok := strings.Cut(osc[2:], ";")
-						if ok {
-							s.link = target
-						}
+						s.writeTerminal(b[:end])
+					} else if osc != "11;?" && osc != "7501;?" {
+						s.refuse()
 					}
 					return end
 				}
 			}
 			return 0
-		case '7':
-			s.savedX, s.savedY = s.x, s.y
-		case '8':
-			s.x, s.y = s.savedX, s.savedY
+		case '7', '8':
+			s.writeTerminal(b[:2])
 		default:
-			s.discard = true
+			s.refuse()
 		}
 		return 2
 	}
 	switch b[0] {
-	case '\r':
-		s.x = 0
+	case '\r', '\b', '\t', '\a':
+		s.writeTerminal(b[:1])
 	case '\n':
-		s.x = min(s.x, s.cols-1)
-		s.newline(false)
-	case '\b':
-		s.x = max(0, s.x-1)
-	case '\t':
-		s.x = min(s.cols-1, (s.x/8+1)*8)
-	case '\a':
+		before := s.term.CursorPosition()
+		s.rows[before.Y].soft = false
+		s.writeTerminal(b[:1])
+		if before.Y == s.height-1 {
+			s.scrollMetadata()
+		}
 	default:
 		if b[0] < 32 || b[0] == 127 {
-			s.discard = true
+			s.refuse()
 			return 1
 		}
 		if !utf8.FullRune(b) {
 			return 0
 		}
 		r, n := utf8.DecodeRune(b)
+		// Width-changing and combining glyphs need provenance beyond this
+		// adapter's single-cell trace. Refuse them, including across split reads.
 		if r == utf8.RuneError || r > 127 && !strings.ContainsRune("✓✔✢✶✻✽·…╭─╮│╰╯", r) {
-			s.discard = true
+			s.refuse()
 			return n
 		}
-		if s.x == s.cols {
-			s.newline(true)
-			s.x = 0
+		before := s.term.CursorPosition()
+		s.writeTerminal(b[:n])
+		if s.discard {
+			return n
 		}
-		cell := &s.rows[s.y].cells[s.x]
-		cell.char, cell.link = r, s.link
+		after := s.term.CursorPosition()
+		x, y := before.X, before.Y
+		// With single-cell glyphs and the admitted full-screen modes, the
+		// emulator moves from the margin to column 2 only on an automatic wrap.
+		if before.X == s.cols-1 && after.X == 1 {
+			if before.Y == s.height-1 {
+				s.scrollMetadata()
+				s.rows[s.height-2].soft = true
+			} else {
+				s.rows[before.Y].soft = true
+			}
+			x, y = 0, after.Y
+		}
 		s.paint++
-		cell.paint = s.paint
+		s.cell(x, y).paint = s.paint
 		if r < 128 && claudeTokenCharacter(byte(r)) {
-			s.markCredential()
+			s.markCredential(x, y)
 		}
-		s.x++
 		return n
 	}
 	return 1
 }
 
-// Mark while painting, including within one read that later erases or replaces
-// the prefix. Screening only once per read would miss that history.
-func (s *claudeTokenScanner) markCredential() {
-	y, x := s.y, s.x
+// Mark while painting, including within one read that later erases the prefix.
+func (s *claudeTokenScanner) markCredential(x, y int) {
 	var tail []*signInScreenCell
 	for len(tail) < len(claudeTokenPrefix)+1 {
 		if x < 0 {
@@ -346,7 +447,7 @@ func (s *claudeTokenScanner) markCredential() {
 			y--
 			x = s.cols - 1
 		}
-		tail = append(tail, &s.rows[y].cells[x])
+		tail = append(tail, s.cell(x, y))
 		x--
 	}
 	current := tail[0]
@@ -370,26 +471,35 @@ func (s *claudeTokenScanner) markCredential() {
 	}
 }
 
-func (s *claudeTokenScanner) erase(y, start, end int) {
-	for x := start; x < end; x++ {
-		// Taint survives erase and repaint; isolated suffixes have no prefix.
-		s.rows[y].cells[x].char, s.rows[y].cells[x].link = 0, ""
-	}
-}
-
-func (s *claudeTokenScanner) csi(raw string, command byte) {
-	// These private modes only affect input or cursor visibility in the capture.
+// Admit operations for which the provenance trace is unambiguous. All terminal
+// mutations, including cursor clamping at the margin, are performed by CVT.
+func (s *claudeTokenScanner) control(b []byte) {
+	raw, command := string(b[2:len(b)-1]), b[len(b)-1]
 	if strings.HasPrefix(raw, "?") && (command == 'h' || command == 'l') {
 		for _, mode := range strings.Split(raw[1:], ";") {
 			switch mode {
 			case "25", "2004", "2031", "1004":
 			default:
-				s.discard = true
+				s.refuse()
+				return
 			}
 		}
+		s.writeTerminal(b)
 		return
 	}
-	if command == 'm' || command == 'c' || command == 'q' || command == 'u' && raw == "?" {
+	// These capability probes cannot change screen cells. Suppress replies;
+	// setup-token has always received no synthetic terminal input from Studio.
+	if command == 'c' && (raw == "" || raw == "0") || command == 'q' && raw == ">0" || command == 'u' && raw == "?" {
+		return
+	}
+	if command == 'm' {
+		for _, c := range raw {
+			if c != ';' && c != ':' && (c < '0' || c > '9') {
+				s.refuse()
+				return
+			}
+		}
+		s.writeTerminal(b)
 		return
 	}
 	parts := strings.Split(raw, ";")
@@ -400,83 +510,43 @@ func (s *claudeTokenScanner) csi(raw string, command byte) {
 		}
 		n, err := strconv.Atoi(part)
 		if err != nil || n < 0 || n > 100000 {
-			s.discard = true
+			s.refuse()
 			return
 		}
 		args[i] = n
 	}
-	n := max(1, args[0])
+	pos := s.term.CursorPosition()
 	switch command {
-	case 'A':
-		s.y = max(0, s.y-n)
-	case 'B':
-		s.y = min(s.height-1, s.y+n)
-	case 'C':
-		s.x = min(s.cols-1, s.x+n)
-	case 'D':
-		s.x = max(0, s.x-n)
-	case 'E':
-		s.y, s.x = min(s.height-1, s.y+n), 0
-	case 'F':
-		s.y, s.x = max(0, s.y-n), 0
-	case 'G':
-		s.x = min(s.cols-1, n-1)
-	case 'd':
-		s.y = min(s.height-1, n-1)
-	case 'H', 'f':
-		s.y, s.x = min(s.height-1, n-1), 0
-		if len(args) > 1 {
-			s.x = min(s.cols-1, max(1, args[1])-1)
-		}
+	case 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'd', 'H', 'f':
 	case 'K':
-		switch args[0] {
-		case 0:
-			s.erase(s.y, min(s.x, s.cols), s.cols)
-			s.rows[s.y].soft = false
-		case 1:
-			s.erase(s.y, 0, min(s.x+1, s.cols))
-		case 2:
-			s.erase(s.y, 0, s.cols)
-			s.rows[s.y].soft = false
-		default:
-			s.discard = true
+		if args[0] > 2 {
+			s.refuse()
+			return
+		}
+		if args[0] != 1 {
+			s.rows[pos.Y].soft = false
 		}
 	case 'J':
+		// CVT's prefix erasure clears the whole current row, and its
+		// scrollback erasure also clears visible cells. Neither can prove
+		// the same final credential as the website, so decline those modes.
+		if args[0] != 0 && args[0] != 2 {
+			s.refuse()
+			return
+		}
 		for y := range s.rows {
-			switch args[0] {
-			case 0:
-				if y > s.y {
-					s.erase(y, 0, s.cols)
-					s.rows[y].soft = false
-				}
-				if y == s.y {
-					s.erase(y, min(s.x, s.cols), s.cols)
-					s.rows[y].soft = false
-				}
-			case 1:
-				if y < s.y {
-					s.erase(y, 0, s.cols)
-					s.rows[y].soft = false
-				}
-				if y == s.y {
-					s.erase(y, 0, min(s.x+1, s.cols))
-				}
-			case 2, 3:
-				s.erase(y, 0, s.cols)
+			if args[0] == 2 || y >= pos.Y {
 				s.rows[y].soft = false
-			default:
-				s.discard = true
 			}
 		}
-	case 'r':
+	case 'r', 's', 'u':
 		if raw != "" {
-			s.discard = true
-		} // Full-height region in the capture.
-	case 's':
-		s.savedX, s.savedY = s.x, s.y
-	case 'u':
-		s.x, s.y = s.savedX, s.savedY
+			s.refuse()
+			return
+		}
 	default:
-		s.discard = true
+		s.refuse()
+		return
 	}
+	s.writeTerminal(b)
 }

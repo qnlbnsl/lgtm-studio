@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/cvt"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -239,9 +240,13 @@ printf '%s\n\nStore this token securely.\n' "at01-`+strings.TrimPrefix(signInScr
 			t.Fatalf("the attempt ended %v, want signed in; output %q", got, reports.text(t))
 		}
 		text := reports.text(t)
+		display := cvt.NewEmulator(signInTerminalColumns, signInTerminalRows)
+		defer display.Close()
+		_, _ = display.WriteString(text)
+		visible := strings.ReplaceAll(display.String(), "\n", "")
 		for _, want := range []string{"code=code-1234", "term=xterm-256color", "tty=yes", "[redacted]", "Store this token securely.",
 			"home=" + filepath.Join(state, "harness-homes", "describe-")} {
-			if !strings.Contains(strings.ReplaceAll(text, "\r\n", ""), want) {
+			if !strings.Contains(visible, want) {
 				t.Errorf("the output %q does not hold %q", text, want)
 			}
 		}
