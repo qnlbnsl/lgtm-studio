@@ -2901,6 +2901,23 @@ Recorded on 2026-12-03 as an idea of the owner, far down the road, after LGTM St
 
 - **A terminal interface that replaces Herdr** (idea of the owner): LGTM Studio gets its own terminal user interface (TUI), built on the server's contract and friendly to the mouse and to programmers. Herdr is then removed completely. A terminal cannot show pictures, so pictures and other rich content stay on the website.
 
+## Verification that the server holds, learned from the 100x engineer skill
+
+Recorded on 2026-12-08 at the owner's request, after a review of the open-source 100x engineer skill.
+Each item is an idea, not agreed, and none is built.
+The research note [docs/research/2026-12-08-100x-verification-lessons.md](research/2026-12-08-100x-verification-lessons.md) gives the evidence, the loopholes found in 100x, and what not to copy.
+The common thread is that 100x checks these rules over files the agent can write, and LGTM Studio's server can hold them where no agent can write.
+Issues 2126, 2127 and 2128 record holes in today's gates that the same review found.
+
+- **Mutation testing that the server runs** (idea): the server plants one small edit at a time in a copy of the commit, from its own fixed list of edits, with a fixed seed and a cap, and reruns the task's tests. It reports a score and every edit the tests did not notice. A gate requires a minimum score, and each unnoticed edit goes to the reviewer as a finding. This replaces the lead's step of breaking risky tests on a temporary branch. The agent never supplies the edits. It belongs in the Actions of part 9, and it needs an edit list for Go and one for TypeScript.
+- **A ledger of properties tied to end-result statements** (idea): each statement that carries logic gets one or more properties, each a sentence that can be false, with the files it covers and the command that checks it. The server computes a hash of the covered files at each checked commit. A change to a covered file makes the property stale, and a stale property blocks `review_closed`. The proof that a property's check can fail comes from the server's own mutation run.
+- **Approval for every change to a property** (idea): syncing a stale property, changing its promise, retiring it and waiving code are events in the server's log. Each needs a reviewer of another vendor to approve the note against the diff. In 100x a false sync note brought a property back to "holds" with a bug in the code.
+- **A gate for changed code that no rule covers** (idea): on the move from 4 Build to 5 Verify, changed files that hold branches or comparisons need a property or an approved waiver. A waiver over a whole folder is refused.
+- **Answers to review findings that the server checks** (idea): every finding gets a decision; a finding with no severity counts as a blocker; a blocker cannot be deferred; a rejection needs a longer reason than an acceptance. A cited commit must exist and touch the finding's file, a cited path must exist, and a cited command is rerun. When a builder rejects more than half of a round's findings, a second agent rereads the rejections.
+- **Rules for the review loop** (idea): a series stops as stalled after three ship tests in a row that are no better than the best so far; only the line in the verdict section counts as the answer; the reviewer writes first findings within a third of its time; the brief carries the builder's earlier answers with the instruction to check them; a round with no findings needs a recheck under another lens before it counts as clean.
+- **The model that ran, recorded beside the model asked for** (idea): the server records the model and effort that the harness reports for each reviewer, and a mismatch voids that review round. Two names that differ only in an effort word are different choices.
+- **Blind comparisons for the evaluation rounds** (idea): when "Evaluation rounds that update the model ledger" is designed, it uses the 100x bake-off rules: one model and one time limit for both arms, each pair judged twice with the sides swapped, a pick that follows the position counted as a tie, a planted control pair and an identical pair for each judge, and no verdict below six decisive pairs and a two-sided sign test under 0.05.
+
 ## Judging a repository's instructions file
 
 Agreed on 2026-12-08, for later.
