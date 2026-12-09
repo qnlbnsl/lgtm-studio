@@ -134,18 +134,62 @@ It retains observed choices separately from requested choices.
 A later adapter configuration discrepancy blocks further prompts and steering.
 Git-message generation carries the same launch policy and requires a matching observed reply before returning text.
 
-## The remaining acceptance work
+## Native sessions and ad hoc test writers
 
 Governed Claude Code native sessions wait for authenticated model and effort observations before sending their goal.
 They pin effort and disable fast mode through the program controls.
 Unknown or changed observations block prompts and completion.
 The existing native capability check still applies to the selected machine and harness.
-Unpaired ad hoc test writers are refused because they cannot prove a distinct builder reservation.
-Board-backed test writers use the durable pair reservation path.
-Automatic new attempts after a definitive post-command quota or account refusal remain unimplemented.
-Transport failures also need explicit durable uncertain-outcome reconciliation before automatic retry can be added.
-The immutable command is never changed to another model during transport replay.
-A refused public start can still roll back its resolution and fallback attention with the enclosing project or tool write.
-That failure history needs a durable boundary that preserves the refusal without committing partial launch work.
-The remaining acceptance races also need integration coverage through the actual queues.
-These limitations keep issue 2122 open.
+A configured native mode cannot silently become an Agent Client Protocol start.
+Verified model aliases use the same approved canonical mapping on the client and server.
+
+An ad hoc test writer names a saved builder assignment through `paired_assignment_id`.
+The builder must have a verified process in the same project.
+The pair resolver fixes that builder's actual selection and reserves a distinct test-writer model.
+The builder's original resolution remains immutable.
+A discrepancy from either seat blocks both assignments.
+A definitive refusal can replace the unstarted test seat while preserving its builder and pair identity.
+A test writer without a verified builder reference remains invalid.
+
+## Definitive refusals and uncertain outcomes
+
+Each durable resolution has a separate attempt outcome record.
+Dispatch marks the attempt uncertain before transport.
+A numbered verified start confirms its own attempt.
+A numbered pre-start cleanup can end an attempt without claiming an eligibility refusal.
+A pre-start observation is retained without confirming a successful launch.
+An uncertain attempt prevents a new attempt under its launch, including after a server restart.
+
+A structured quota or account refusal after proven cleanup automatically resolves another immutable attempt under the same launch.
+The resolver excludes the refused machine, account, credential revision, and affected model or account.
+The original command and resolution remain unchanged.
+A duplicate refusal returns the same retry.
+An exact user grant does not transfer to a different selection.
+Diagnostic prose, timeouts, and disconnects never establish a definitive quota refusal.
+
+Governed text generation requires client policy version 2.
+The client writes a private pending receipt before execution and durably retains its screened reply and observation.
+A reconnect reads that receipt through a nonexecuting outcome query.
+An interrupted pending receipt requires proof from the exact machine's guard journal before it becomes a terminal failure.
+Missing or unreadable cleanup evidence keeps the outcome uncertain.
+An outcome query for a missing original call fences that call before reporting no execution.
+A late original call therefore cannot start another process.
+
+A refused public start rolls back its enclosing operation before retaining its bounded failure resolution and fallback attention.
+Retention runs in a separate transaction and is idempotent for the authenticated request identity.
+It recreates no project, policy edit, grant, agent, folder hold, or launch command.
+Ordinary writes preserve their existing transaction and feed behavior.
+
+## Integration regressions
+
+`TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce` exercises the agent report and replacement command path.
+`TestGovernedPublicStartUsesConfiguredNativeMode` checks the authenticated project request and native command.
+`TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder` checks worker creation, independent identities, and pair completion gates.
+The application installs policy before background sweeps read it.
+Link shape regressions admit definitive pre-start refusal reasons while rejecting them as ordinary process endings.
+`TestGeneratedCommitMessageRetriesOnlyDefinitiveRefusals` exercises automatic quota fallback and uncertain-call reconciliation through the Git service.
+`TestRefusedPublicProjectStartKeepsFailureHistoryWithoutPartialWork` exercises the authenticated public project start and its replay.
+`TestGovernedWorkerContinuationAndDriftStop` retires a stale queued wake with its original recipient refusal.
+`TestFinishTaskAndObservedDriftSerializeWithoutCompletionCredit` races real task completion against drift in both orders.
+It also withdraws eligibility from an unclaimed dependent.
+Runner regressions exercise a governed native goal, later drift, durable generation replay, interrupted receipts, and late-call fencing.

@@ -2323,7 +2323,7 @@ It does not block the move.
 
 ## 2122. Agent launches and generated Git messages do not enforce the resolved model policy
 
-Found on 2026-12-08 during Models stage 3. State: in progress.
+Found on 2026-12-08 during Models stage 3. State: fixed on 2026-12-08 on branch `wt/models-build-3`.
 The shared contract describes a resolved launch policy.
 The runner ignored that policy before opening a process.
 Text generation returned only text, so its caller could not verify the observed model or account.
@@ -2340,12 +2340,23 @@ Board replies retain the original author's assignment binding.
 `TestGovernedPostValidatesEachRecipientAndKeepsOriginalReplyAuthority` exercises per-recipient wakes and a reply after the original author changes assignments.
 The website task responses preserve classifications and blocked assignment resolutions.
 Discrepancy-driven task changes publish through the board feed.
-The full acceptance work remains in progress.
-Governed native interactive launches and unpaired ad hoc test writers currently fail closed.
-Automatic new attempts after definitive post-command quota refusals and durable uncertain-outcome reconciliation remain open.
-A refused public start can roll back its failure resolution and fallback attention with the enclosing write.
-That refusal history needs a separate durable boundary without partial launch work.
-Some assignment, completion, discrepancy, and queued-delivery races still need integration coverage.
+Governed Claude Code native launches verify their observed model and effort before sending the goal.
+Ad hoc test writers reserve a distinct model against a verified saved builder assignment.
+`TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder` exercises actual worker starts and blocks both seats after builder drift.
+`TestGovernedPublicStartUsesConfiguredNativeMode` checks the authenticated public request and executable native command.
+The application installs launch policy before starting its agent sweep.
+Definitive quota and account refusals automatically resolve immutable attempts under the same launch.
+The link admits both bounded failure report types before dispatching them to the agent service.
+Uncertain attempts remain durable across restarts and cannot advance without reconciliation.
+Generated text uses durable client receipts and a nonexecuting outcome query.
+A missing original call is fenced before a late transport replay can execute it.
+A refused public start retains only its failure resolution and attention after the operation rolls back.
+`TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce` fails without automatic agent retries.
+`TestGeneratedCommitMessageRetriesOnlyDefinitiveRefusals` fails without generation retry and reconciliation.
+`TestRefusedPublicProjectStartKeepsFailureHistoryWithoutPartialWork` fails without durable refusal evidence.
+`TestFinishTaskAndObservedDriftSerializeWithoutCompletionCredit` races completion and drift in both orders and checks a queued dependent.
+The queue regression retires stale recipient wakes with their refusal evidence.
+The client receipt regressions prove replay after restart, cleanup gating, and late-call fencing.
 Where: `src/client/internal/runner/model_policy.go`; `src/client/internal/runner/generate.go`; `src/server/internal/modelpolicy/`.
 
 ## 2123. Repository and board tool fixtures omit the model classification contract
