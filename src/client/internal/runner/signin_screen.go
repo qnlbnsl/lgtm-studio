@@ -414,6 +414,16 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 			return 0
 		case '7', '8':
 			s.writeTerminal(b[:2])
+		case '(':
+			// Claude Code's paste prompt resets G0 to US ASCII, which it already
+			// is. Any other character set could redraw cells, so refuse it.
+			if len(b) < 3 {
+				return 0
+			}
+			if b[2] != 'B' {
+				s.refuse()
+			}
+			return 3
 		default:
 			s.refuse()
 		}
@@ -425,6 +435,9 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 		s.writeTerminal(b[:1])
 	case '\b', '\t', '\a':
 		s.writeTerminal(b[:1])
+	case 0x0f:
+		// Shift In selects G0, which only ever holds US ASCII here (Shift Out and
+		// other character sets are refused), so it changes nothing.
 	case '\n':
 		s.pendingWrap = false
 		before := s.term.CursorPosition()
