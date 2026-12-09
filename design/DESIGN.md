@@ -164,20 +164,20 @@ The connection screen accepts a server address. Its actions are “Connect”
 and “Use sample data”. The login screen has an owner secret field and a
 visibility toggle. It exposes connection, rejection, and loading states.
 
-### Agents, repositories and done
+### Agents, Models, repositories and done
 
 First run opens after sign-in on a newly synchronized server with no
 repository when setup has not been marked complete. A wide screen shows a
-step rail with “Agents”, “Repositories” and “Done” beside one content
+step rail with “Agents”, “Models”, “Repositories” and “Done” beside one content
 column of 540 pixels, with Back and the step’s actions in a foot bar. The
 rail opens any step already reached and ends with “Skip setup”. A phone
-hides the rail and shows “Step N of 3” with “Skip setup” above the step,
+hides the rail and shows “Step N of 4” with “Skip setup” above the step,
 and the primary action spans the foot. The welcome opens as the step
 before Agents when the tab has not passed it.
 
 The agent step, “Choose your agents”, is drawn the same way on the sample
 and on a server. A desk shows the path and the step above the title, as
-“Personal · step 1 of 3”. It lists every agent of the Agent Client
+“Personal · step 1 of 4”. It lists every agent of the Agent Client
 Protocol (ACP) registry, as the owner decided on 2026-12-07. The agents
 found on the machine come first, under a line such as “On this computer ·
 2 ready · 1 needs a sign-in”. Each row has the agent's mark, its name, a
@@ -195,6 +195,11 @@ that hosts the server, which the server marks from the token of its own
 command, under the name that the approval card offers; any other machine
 that waits shows its approval card above the agents. “Skip for now”
 advances without a ready sign-in.
+
+The owner decided on 2026-12-08 that Models follows Agents on every guided
+path. Models uses a wider content column for its matrix. “Back” returns
+to Agents with the draft intact. The repository step's “Back” returns to
+Models. Skipping sign-in still opens Models with an empty state.
 
 The repository step, “Add repositories”, has the tabs Folders, GitHub and
 Git link, which add to one selection; the primary action counts it, as
@@ -225,11 +230,127 @@ clone goes ahead without a signed-in agent, and its row says that the
 agent starts when the person chooses one on the repository page.
 “Start your first project” opens the first project, which takes a goal
 and shows the repository, machine, and lead in its summary. It includes
-the supported run-mode and Git message choices. Repository file approval
+the supported run-mode choices. The Git-message writer belongs to the
+Small jobs ladder in Models. Repository file approval
 can appear when the server offers it. “Open Home” and “Skip setup”
 record completion and open Home. Creating the first project opens its
 “End result”, with an “Open project” action when the setup flow first
 presents repository file approvals.
+
+## Models, set on 2026-12-08
+
+### The shared page and its reading order
+
+“Models for your work” appears in the guided first run and in service,
+project and repository Settings. The introduction distinguishes the
+read-only evaluation from the choices Studio launches. The list version
+opens evidence notes. A scoped page names its project or repository
+above Guide. The page uses the normal type, spacing, border and focus tokens.
+
+Guide comes before Defaults. At widths of at least 1,024 pixels, Guide
+is a table with one work label per row and one signed-in harness per
+column. Its column headers and work labels stay visible inside the
+scrolling table. At narrower widths, Guide uses expandable work cards
+with a labelled line for each harness. Neither layout makes Guide editable.
+A cell shows the evaluated model and effort. “Provisional” and “Not
+evaluated” are text labels. Evidence details explain the limits of the
+evaluation. Current unavailability is separate from the evaluated winner.
+Changing availability never replaces that winner with the launch fallback.
+
+Defaults has five expandable groups: Leads, Builders, Test writers,
+Reviewers and Small jobs. Leads starts expanded. Each group reports its
+inherited work count and explicit override count. Builders has 27 area
+and complexity slots. Test writers and Reviewers each have three
+complexity slots. The lead roles can expose their work-area overrides.
+The two sections have separate filters and “Expand all” controls.
+
+### Ladders, scope inheritance and launch previews
+
+A ladder is an ordered list of concrete harness, model and effort choices.
+Each rung shows its origin and any provisional mark. A work override
+starts with the inherited ladder. “Use group default” removes that exact
+override. A group edit preserves explicit work overrides, including one
+whose choices happen to equal the group.
+
+The server resolves project, repository, service and shipped choices in
+that order. An exact work override takes precedence over its group only
+within the same scope. An empty or exhausted override remains visible
+as “Overridden”. The preview names the skipped scope and its reason.
+It then names the replacement scope. The selected preview says “Studio
+would use” and gives the model, effort, rung, machine and account.
+A preview is not launch confirmation. An actual fallback creates a
+durable attention item and launch history on the server.
+
+“Inherit” at project or repository scope previews the configured
+replacement before removing the local choice. “Inherit all” affects only
+that editing scope. A repository's “Preview in project” names the selected
+project. The project preview can mask the repository's saved ladder
+without changing it. Settings remains available before a repository has
+its first checkout.
+
+The test-writer explanation requires a different model from the builder.
+The reviewer explanation requires another vendor unless the owner grants
+an exception for the recorded scope. Small jobs chooses one writer for
+commit and pull request messages. Model capability tags determine which
+choices are allowed. A disabled choice explains the missing permission
+or current availability reason.
+
+### Editors, saves and list comparisons
+
+The ladder editor offers model and effort controls, Add rung, Remove,
+Move up and Move down. Every ordering control names its work and rung
+in its accessible label. A group editor lists the slots that will change.
+Its preview lists the explicit work overrides that will remain.
+“Apply to draft” changes the local draft. The page's Save action writes
+the complete edit atomically.
+
+At a desk, the editor is a dialog up to 760 pixels wide. Below 1,024
+pixels, it fills the viewport as a sheet with a scrolling body and
+reachable footer. The heading can wrap. Controls have visible keyboard
+focus. Phone targets are at least 44 pixels. The page and sheet keep
+long labels within the viewport at 390 pixels.
+
+An unsaved-change count remains visible when filtering. Back to Agents
+retains the draft. Leaving an editing scope asks before discarding a
+draft or an unapplied ladder edit. Failed saves retain the draft.
+Concurrent changes offer a comparison with the latest choices. An
+unknown save outcome retains its original request until a retry recovers
+that outcome. A new user session does not inherit the previous session's draft.
+
+Guide reflects the current evaluated list. Saved Defaults remain concrete
+choices until the person accepts a suggestion and saves. The comparison
+places each saved ladder beside Studio's suggestion. Checkboxes select
+the classification slots to accept. Explicit work overrides remain
+listed as preserved. Acknowledging a list version changes no ladder.
+
+The guided primary action saves the initial fill or the edited draft
+before continuing to Repositories. Models does not complete setup.
+Done still owns completion. No onboarding, list or settings action
+sends telemetry.
+
+### Machine scope in each deployment mode
+
+In single node local mode (SNLM), availability comes from the one local
+client and its eligible Studio sign-ins. In single node remote mode
+(SNRM), it comes from the person's one client rather than the hosted
+server's installed programs. Neither case needs a machine selector.
+
+In multi node local mode (MNLM), the preview identifies an eligible
+client on the local network and its account. In multi node remote mode
+(MNRM), it identifies an eligible client connected to the hosted server
+and its account. “On machine” constrains the preview when there is more
+than one client. An explicit machine constraint cannot silently move
+the launch to another client. The browser supplies no model inventory.
+Scope precedence and capability rules are the same in all four modes.
+
+### Website controls that remain unfinished
+
+The server records structured owner grants and coalesced fallback history.
+The website does not yet expose grant issuance or a Models attention
+history page. Issue 2141 records those gaps. The Models browser walks
+therefore check those server boundaries through the real contract and
+disposable database. They do not establish that those missing controls
+are available to a person using only the website.
 
 ## Visual foundations, set on 2026-11-08
 
@@ -574,7 +695,7 @@ sign-ins and their configuration have their own “Harnesses” page.
 The first group in Settings contains “Machines”, “Harnesses”,
 “Notifications”, and “Workflows”, followed by “Agent files” when
 offered. The settings sections under that group are “Appearance”,
-“Defaults”, “Remote access”, “Stall watch”, “Workflow”, “Git messages”,
+“Defaults”, “Models”, “Remote access”, “Stall watch”, “Workflow”,
 “Connections”, and “About”.
 
 Appearance has the theme, density, sidebar fold setting, and a preview.
@@ -584,13 +705,13 @@ their own available controls and save states.
 Defaults covers starting choices for new agents. Remote access can show
 requested and effective website settings as well as a check-in interval.
 Stall watch covers stall detection and failure handling. Workflow exposes
-the build loop’s defaults and overrides. Git messages holds the model
-choice for commit and pull request messages. Connections manages the
+the build loop’s defaults and overrides. Models holds the ranked
+choices for agents and Git messages. Connections manages the
 supported accounts. About shows service information.
 
 ### Project settings
 
-Project settings can show “General”, “Agents”, “Workflow”, “Previews”,
+Project settings can show “General”, “Agents”, “Models”, “Workflow”, “Previews”,
 and “Agent files”. General holds the project’s name and goal. It shows
 its code placement and identifiers. Project actions include archive,
 restore, and delete when available.

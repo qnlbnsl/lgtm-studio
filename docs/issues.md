@@ -2692,6 +2692,69 @@ The capability picker and repository-preview save checks in `model-defaults.spec
 These rules are the same in all four deployment modes.
 Where: `src/contracts/proto/lgtm/v1/model_defaults.proto`; `src/server/internal/modelpolicy/projection.go`; `src/server/internal/modelpolicy/editor.go`; `src/server/internal/modelpolicy/service.go`; `src/mock-server/src/models.ts`.
 
+## 2141. Models has no website controls for grants or fallback history
+
+Found on 2026-12-08 during the Models stage 5 browser walks. State: open.
+The server stores structured owner grants and per-launch fallback history.
+The website has no grant control on a user message or a task's model card.
+It also has no Models attention page for the coalesced item and its history.
+What must hold: a person can issue a scoped grant through the website and inspect each confirmed fallback outcome.
+The history must retain the launch count, replacement, reason, occurrence and superseded revision.
+The next fix adds those controls through the existing Protocol Buffers contract.
+The missing attention read contract must be designed before the website consumes it.
+The stage 5 walk checks grant enforcement through the authenticated public service.
+It checks coalescing and verified replacements by reading the disposable database.
+Those checks do not establish a complete website journey for these controls.
+A browser check that issues a grant from either website surface or opens a Models attention item would fail until the controls exist.
+This limitation applies in every deployment mode.
+Where: `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/components.tsx`; `src/server/internal/modelpolicy/grants.go`; `src/server/internal/modelpolicy/attention.go`; `src/contracts/proto/lgtm/v1/model_defaults.proto`.
+
+## 2142. The Models acceptance walks do not prove every deployment or provider
+
+Found on 2026-12-08 during Models stage 5. State: open.
+The real-server browser fixture runs one server and one client on the test host.
+Its harness and account are stand-ins.
+A phone viewport does not make that fixture a multiple-client deployment.
+What must hold: release acceptance separately walks single node local mode (SNLM), multi node local mode (MNLM), single node remote mode (SNRM) and multi node remote mode (MNRM).
+The remaining checks need real machines with different inventories and a hosted server where the mode requires one.
+Real subscription renewal, provider quota and profile-supplied harness behavior also need their own authorized verification.
+Scoped read-only users and permission revocation are covered with injected authority in server tests because the live application has one owner identity.
+The browser upgrade fixture reconstructs earlier saved version stamps against the current embedded list.
+The server acceptance test changes the evaluated list and verifies selective acceptance without rewriting saved overrides.
+Neither check runs an older installed binary through a real deployment upgrade.
+A real screen-reader session remains outside the automated label and keyboard checks.
+The next verification records the actual topology and provider evidence without treating a selected welcome path as proof of deployment.
+No paid call or existing deployment was used for the stage 5 checks.
+Where: `deploy/test/realserver/models_test.go`; `src/frontend/e2e/real-server/models.spec.ts`; `src/server/modeldefaults/journey_acceptance_test.go`; `src/server/internal/modelpolicy/list_upgrade_acceptance_test.go`; `docs/modes.md`.
+
+## 2143. Models acceptance walks expose routing, save and display defects
+
+Found on 2026-12-08 during the Models stage 5 real-server walks. State: fixed on 2026-12-08.
+The public router omitted the project-intent, grant and revocation procedures.
+All three calls returned an unimplemented response before their service handlers ran.
+The website also hid the preview of an inherited exact work override.
+Its group preview could therefore show a different model without showing the work's actual resolved choice.
+An empty Builders group could also exceed the saved reply budget because each fallback preview repeated its source ladder.
+The save rolled back and the website reported an unknown outcome for a valid edit.
+Guide also omitted current unavailability even when the server had rejected its evaluated choice.
+What must hold: authenticated grant calls reach their handlers through the normal origin, session, decoding and request-size gates.
+Every work row must show its own server preview when it differs from its group.
+The fix registers the three grant procedures and gives project-intent goals the existing long-text request budget.
+The fix shows inherited work previews alongside their source labels.
+The fix bounds immutable save receipts by omitting derived display fields and, when needed, the local record.
+The contract documents those omissions.
+The website refreshes the full projection through its watch after saving.
+Guide uses the matching server-supplied editor choice to mark current unavailability without changing its evaluated winner.
+The new grant cases in `TestAgentRouterRoutesAndDiscovery` fail without the routing fix.
+The new request-body cases check both binary and browser encodings.
+The inherited-work case in `model-defaults.spec.ts` fails without the preview fix.
+The real-server grant walk rejects an ungranted lead choice and verifies the exact granted launch.
+`TestEmptyBuilderGroupSaveKeepsBoundedReplayReceipt` fails without the reply-budget fix.
+The bounded-receipt browser cases verify full watch recovery and renewed editing.
+The real-server quota assertion fails without the Guide warning.
+These rules are identical in all four deployment modes.
+Where: `src/server/internal/api/server.go`; `src/server/internal/api/agents_test.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/list_upgrade_acceptance_test.go`; `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/server/model-defaults.ts`; `src/frontend/e2e/model-defaults.spec.ts`; `src/frontend/e2e/real-server/models.spec.ts`; `src/contracts/proto/lgtm/v1/model_defaults.proto`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

@@ -74,7 +74,17 @@ export function useModelDefaults(target: ModelDefaultsScope, machineId = '', pro
     try {
       const reply = await session.clients.settings.setModelDefaults(body, { ...actionOptions(session, draft.pending.key, session.signal), timeoutMs: 30_000 });
       if (!session.isCurrent()) return false;
-      draft.base = reply.view; draft.latest = reply.view; draft.edits = []; draft.pending = undefined;
+      // Large saves return a bounded receipt; the watch supplies the full
+      // projection. Keep available display data until that replacement arrives.
+      const prior = draft.latest ?? base;
+      const saved = reply.view;
+      draft.base = saved?.local ? { ...saved,
+        guide: saved.guide.length ? saved.guide : prior.guide,
+        previews: saved.previews.length ? saved.previews : prior.previews,
+        inherited: saved.inherited.length ? saved.inherited : prior.inherited,
+        suggestedUpdates: saved.suggestedUpdates.length ? saved.suggestedUpdates : prior.suggestedUpdates,
+      } : undefined;
+      draft.latest = draft.base; draft.edits = []; draft.pending = undefined;
       restart(0);
       return true;
     } catch (error) {

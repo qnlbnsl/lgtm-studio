@@ -116,6 +116,20 @@ modelTest('repository Models offers a labelled project preview and local inherit
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+modelTest('an inherited work override has its own preview beside a different group choice', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/r/lgtm/settings/models');
+  await page.getByRole('button', { name: 'Override this work: Project lead', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Move down: Project lead, rung 1', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
+  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await page.goto(rig.origin + '/#/p/console/settings/models');
+  const work = page.locator('.model-work').filter({ has: page.getByRole('heading', { name: 'Project lead', ...exact }) });
+  await expect(work).toContainText('Inherits from repository');
+  await expect(work).toContainText('Studio would use Codex');
+  await expect(page.getByRole('button', { name: 'Override this work: Project lead', ...exact })).toBeVisible();
+});
+
 modelTest('repository choices save while previewing a project with its own revision', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/p/console/settings/models');
   await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
@@ -317,4 +331,26 @@ modelTest('the phone ladder editor fills the viewport as a sheet', async ({ page
     return { width: Math.round(box.width), height: Math.round(box.height), x: Math.round(box.x), y: Math.round(box.y), radius: getComputedStyle(el).borderRadius };
   })).toEqual({ width: 390, height: 844, x: 0, y: 0, radius: '0px' });
   await expect(editor.getByRole('button', { name: 'Apply to draft', ...exact })).toBeInViewport();
+});
+
+for (const omitLocal of [false, true]) modelTest(`a bounded save receipt restores the full watch projection${omitLocal ? ' without a local record' : ''}`, async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Move down: Leads, rung 1', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
+  await page.route('**/lgtm.v1.SettingsService/SetModelDefaults', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const field of ['guide', 'previews', 'suggestedUpdates', 'inherited', ...(omitLocal ? ['local'] : [])]) delete body.view[field];
+    await route.fulfill({ response, json: body });
+  }, { times: 1 });
+  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  const leads = page.getByRole('group', { name: 'Leads', ...exact });
+  await expect(leads).toContainText('Studio would use Codex');
+  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
+  const editor = page.getByRole('dialog');
+  await expect(editor.getByLabel('Model for Leads, rung 1', exact)).toHaveValue(/Codex/);
+  await expect(editor.getByLabel('Add a model to Leads', exact).locator('option:not([disabled])')).not.toHaveCount(0);
+  await editor.getByRole('button', { name: 'Cancel', ...exact }).click();
 });

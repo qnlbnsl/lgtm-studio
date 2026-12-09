@@ -4200,7 +4200,9 @@ func (x *SetModelDefaultsRequest) GetAcknowledgedListVersion() string {
 type SetModelDefaultsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The saved projection. An identical request-key replay returns this before mutable checks.
-	// Editor choices are omitted to keep the receipt bounded. Read them from WatchModelDefaults.
+	// Editor choices are omitted to keep the receipt bounded. Large projections also omit
+	// derived display fields and, if necessary, local policy. Scope and sources remain.
+	// Read the complete saved projection from WatchModelDefaults.
 	View          *ResolvedModelDefaults `protobuf:"bytes,1,opt,name=view,proto3" json:"view,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

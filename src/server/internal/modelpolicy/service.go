@@ -194,6 +194,15 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 		for _, preview := range saved.Previews {
 			preview.EditorChoices = nil
 		}
+		// Fallbacks repeat their source ladders in each work preview. Even an
+		// empty group override can exceed the receipt budget after inheritance.
+		// Derived display data always comes back through WatchModelDefaults.
+		if proto.Size(saved) > 60*1024 {
+			saved.Guide, saved.Previews, saved.SuggestedUpdates, saved.Inherited = nil, nil, nil, nil
+		}
+		if proto.Size(saved) > 60*1024 {
+			saved.Local = nil
+		}
 		return proto.Marshal(&v1.SetModelDefaultsResponse{View: saved})
 	})
 	if err != nil {
