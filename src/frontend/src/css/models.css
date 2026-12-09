@@ -1,0 +1,68 @@
+/* Shared Models page. Both layouts show the same server projections and saved order. */
+.models-page { display: grid; gap: var(--space-5); min-width: 0; width: 100%; margin: 0; border: 0; padding: var(--space-3); overflow-wrap: anywhere; }
+.models-page h1, .models-page h2, .models-page h3, .models-page h4, .models-page p { margin: 0; }
+.models-page h2 { font-size: var(--text-lg); }
+.model-heading, .model-section, .model-group > div { display: grid; gap: var(--space-3); min-width: 0; }
+.model-section { border-top: 1px solid var(--color-line); padding-top: var(--space-4); }
+.model-section-head, .model-controls, .model-footer { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.model-section-head { justify-content: space-between; }
+.model-guide-table { max-height: 520px; overflow: auto; border: 1px solid var(--color-line); }
+.model-guide-table table { min-width: 100%; }
+.model-guide-table .table th { text-align: left; white-space: normal; min-width: 150px; }
+.model-guide-table thead th { position: sticky; top: 0; z-index: 2; background: var(--color-surface); }
+.model-guide-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-surface); }
+.model-guide-table thead th:first-child { z-index: 3; }
+.model-guide-table .table td { min-width: 240px; white-space: normal; vertical-align: top; padding-block: var(--space-2); }
+.model-guide-table .table tbody th { top: auto; }
+.model-cell { display: grid; gap: var(--space-2); }
+.model-cell strong { font-weight: var(--weight-medium); }
+.model-guide-cards { display: none; }
+.model-group { border: 1px solid var(--color-line); border-radius: var(--radius-md); padding: var(--space-3); min-width: 0; }
+.model-group > summary { cursor: pointer; padding: var(--space-2); }
+.model-group > summary h3 { display: inline; font-size: var(--text-md); }
+.model-group > summary > span { display: block; margin-top: var(--space-1); color: var(--color-muted); }
+.model-group[open] > div { padding-top: var(--space-3); }
+.model-ladder { display: grid; gap: var(--space-3); padding-left: var(--space-6); margin: 0; }
+.model-meta { display: block; color: var(--color-muted); margin-top: var(--space-1); }
+.model-preview, .model-work, .model-change-preview, .model-comparison { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.model-preview { background: var(--color-raised); }
+.model-work + .model-work, .model-comparison + .model-comparison { margin-top: var(--space-3); }
+.model-check { display: flex; align-items: center; gap: var(--space-2); }
+.model-check input { flex: none; }
+.model-footer { padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom)); }
+.model-editor { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.model-editor .dialog-body { display: grid; gap: var(--space-4); min-height: 0; overflow-y: auto; }
+.model-edit-rungs { padding-left: var(--space-6); margin: 0; }
+.model-edit-rungs li { padding: var(--space-3) 0; }
+.model-edit-rungs .field { margin-bottom: var(--space-3); }
+.model-editor .select { width: 100%; min-width: 0; }
+.models-page :focus-visible, .model-editor :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+@media (max-width: 1023px) {
+  .model-guide-table { display: none; }
+  .model-guide-cards { display: grid; gap: var(--space-3); }
+  .model-guide-cards > details { padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+  .model-guide-line { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+  .models-page button, .models-page select, .models-page input, .models-page summary,
+  .model-editor button, .model-editor select, .model-editor input, .model-editor summary { min-height: 44px; }
+  .models-page .model-check input, .model-editor .model-check input { min-height: 24px; min-width: 24px; }
+  .model-check { min-height: 44px; }
+  .models-page .input { width: 100%; min-width: 0; }
+  .model-editor { width: 100vw; max-width: 100vw; max-height: 100dvh; border-radius: 0; align-self: stretch; }
+  .model-editor .dialog-foot { padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); flex-shrink: 0; }
+  .model-editor .dialog-head { flex-shrink: 0; height: auto; }
+  .model-editor .dialog-head h2 { white-space: normal; }
+  .model-editor .dialog-head button { min-width: 44px; }
+}
+.guided:has(.models-page) .gs-foot { display: none; }
+.guided:has(.models-page) .model-footer { position: sticky; bottom: 0; background: var(--color-bg); border-top: 1px solid var(--color-line); z-index: 2; }
+@media (max-width: 1023px) {
+  .guided:has(.models-page) { grid-template-columns: 1fr; }
+  .guided:has(.models-page) .gs-rail { display: block; position: static; height: auto; min-height: 0; padding: var(--space-3); border-right: 0; border-bottom: 1px solid var(--color-line); }
+  .guided:has(.models-page) .gs-brand, .guided:has(.models-page) .gs-rail-foot { display: none; }
+  .guided:has(.models-page) .gs-steps { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .guided:has(.models-page) .gs-steps button { min-height: 44px; }
+  .guided:has(.models-page) .gs-main { min-height: 0; }
+  .guided:has(.models-page) .gs-body { padding: var(--space-3); }
+  .guided:has(.models-page) .gs-mstep { display: flex; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
+  .guided:has(.models-page) .gs-eye { display: none; }
+}

@@ -28,6 +28,14 @@ import { startSetup } from './support/welcome';
 
 const exact = { exact: true };
 
+async function continueModels(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
+  // Legacy fixtures refuse this watch. Let that response settle before its error shifts the footer.
+  await expect(page.getByRole('alert').or(page.getByRole('heading', { name: 'Leads', ...exact })).first()).toBeVisible();
+  await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
+}
+
+
 const guidedTest = test.extend<{ web: string }>({
   web: async ({ website }, use) => {
     const served = await serveWebsite(website);
@@ -43,6 +51,7 @@ async function repositories(page: Page, web: string) {
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  await continueModels(page);
   await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
 }
 const row = (page: Page, name: string | RegExp) => page.getByRole('checkbox', { name });
@@ -74,10 +83,10 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
   if (info.project.name === 'desktop') {
     const steps = page.getByRole('list', { name: 'Setup steps', ...exact });
-    await expect(steps.getByRole('listitem')).toHaveText(['1Agents', '2Repositories', '3Done']);
+    await expect(steps.getByRole('listitem')).toHaveText(['1Agents', '2Models', '3Repositories', '4Done']);
     await expect(steps.getByRole('listitem').first()).toHaveAttribute('aria-current', 'step');
   } else {
-    await expect(page.getByText('Step 1 of 3 · Agents', exact)).toBeVisible();
+    await expect(page.getByText('Step 1 of 4 · Agents', exact)).toBeVisible();
   }
   const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').first();
   await expect(claude).toContainText('Needs sign-in');
@@ -85,6 +94,7 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
   await expect(claude).toContainText('Ready', { timeout: 5000 });
   await expect(claude.getByRole('button')).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue', ...exact }).click();
+  await continueModels(page);
 
   await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
   await expect(row(page, /^atlas-web/)).toHaveAttribute('aria-checked', 'false');
@@ -105,6 +115,7 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
   await page.getByRole('button', { name: 'Start your first project', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Start the first project', ...exact })).toBeVisible();
   await expect(page.getByLabel('Repository', exact)).toHaveValue('folder:/home/maya/projects/atlas-web');
+  await expect(page.getByLabel('Model for commit and pull request messages', exact)).toHaveCount(0);
   await page.getByLabel('Goal', exact).fill('Ship the onboarding.');
   await page.getByRole('button', { name: 'Create project', ...exact }).click();
   await expect(page).toHaveURL(/#\/p\//);
@@ -328,7 +339,7 @@ guidedTest('Agents lists the agents on the machine, then the rest of the ACP reg
   await page.goto(web + '/#/setup');
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
-  if (info.project.name === 'desktop') await expect(page.getByText('Sample · step 1 of 3', exact)).toBeVisible();
+  if (info.project.name === 'desktop') await expect(page.getByText('Sample · step 1 of 4', exact)).toBeVisible();
   await expect(page.getByText('On Workstation · 0 ready · 2 need a sign-in', exact)).toBeVisible();
   // The step shows the agents on the machine, then the agents to add, then a custom ACP agent, and no menu stands in
   // for the registry.
@@ -381,6 +392,7 @@ guidedTest('Agents lists the agents on the machine, then the rest of the ACP reg
   await expect(atlas).toContainText('Ready');
   // A ready custom agent is enough to continue.
   await page.getByRole('button', { name: 'Continue', ...exact }).click();
+  await continueModels(page);
   await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
 });
 
@@ -447,6 +459,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       repositories.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
       await startSetup(page);
       await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+      await continueModels(page);
       await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
       // Both clone tabs disclose the same effective default before a repository is selected.
       for (const cloneTab of ['GitHub', 'Git link']) {
@@ -555,8 +568,8 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect.poll(() => clients.attempts.length).toBeGreaterThan(0);
     clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [pendingHost, laptop] } } });
     await startSetup(page);
-    if (info.project.name === 'desktop') await expect(page.getByText('Personal · step 1 of 3', exact)).toBeVisible();
-    else await expect(page.getByText('Step 1 of 3 · Agents', exact)).toBeVisible();
+    if (info.project.name === 'desktop') await expect(page.getByText('Personal · step 1 of 4', exact)).toBeVisible();
+    else await expect(page.getByText('Step 1 of 4 · Agents', exact)).toBeVisible();
 
     // The computer that hosts the server is approved without a card, under the name that the card offers. The laptop,
     // which joined with a token from the Machines page, still waits for the owner.
@@ -643,6 +656,7 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     // A ready agent is enough to continue.
     await expect(page.getByRole('button', { name: 'Skip for now', ...exact })).toHaveCount(0);
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
+    await continueModels(page);
     await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
   } finally {
     await server.stop();

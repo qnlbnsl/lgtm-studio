@@ -2610,6 +2610,45 @@ Another launch cannot reuse it.
 Both corrections behave the same in every deployment mode.
 Where: `src/server/internal/agents/send_now.go`; `src/server/internal/agents/steer.go`; `src/server/internal/agents/model_dispatch.go`; `src/server/internal/agents/model_integration_test.go`; `src/server/internal/modelpolicy/grants.go`; `src/server/internal/modelpolicy/resolve.go`; `src/server/modeldefaults/resolve.go`.
 
+## 2137. The website does not expose the server’s ranked model defaults
+
+Found on 2026-12-08 during Models stage 4. State: fixed on 2026-12-08.
+The server exposes separate Guide results and ranked Defaults ladders.
+The first run previously moved directly from Agents to Repositories.
+Settings still offered separate model pickers without scope inheritance or ordered fallback previews.
+What must hold: the first run and the service, project, and repository settings expose the same Models page.
+Guide remains read only.
+Defaults preserves explicit work overrides when a group changes.
+A failed save retains the draft.
+An unavailable override remains visible beside the server’s fallback explanation.
+The page now shows the server projections as a desktop table and phone cards.
+The ladder editor supports ordered rungs, scoped inheritance, replacement previews, and selective list updates.
+Drafts stay within their server, user session, and editing scope.
+The first run visits Models after Agents, including when sign-in is skipped.
+Repository settings remain available before the first checkout exists.
+The existing Done action still completes setup.
+`model-defaults.test.ts` checks display inheritance, empty overrides, comparison, and the sample projection.
+`model-defaults.spec.ts` fails without the shared page and checks group preservation, retries, inheritance, draft navigation, and inventory conflicts at both widths.
+The touched first-run and Settings browser tests check their Models handoffs.
+These screens use the server’s placement and account previews in every deployment mode.
+Where: `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/server/model-defaults.ts`; `src/frontend/src/model-policy.ts`; `src/mock-server/src/models.ts`.
+
+## 2138. The Settings permission browser checks cannot create their project
+
+Found on 2026-12-08 during Models stage 4. State: open.
+The permission checks fill the new-project goal and click Create project.
+That button remains disabled before the tests reach their Settings assertions.
+The fixture check fails at both desktop and phone widths.
+The real-server permission check fails at the same step.
+Both failures also reproduce with the unchanged website from base commit `7db74ded`.
+What must hold: each test supplies the readiness evidence that allows its project to start before it checks permission settings.
+The cause still needs investigation.
+No production readiness rule was relaxed for these checks.
+`permission-settings.spec.ts` and `real-server/permissions.spec.ts` reproduce the failure.
+This prevents those checks from verifying Settings permissions during this assignment.
+The touched Settings fixture suites and the real-server first-run folder checks run separately.
+Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; the new-project form in `src/frontend/src/dialogs.tsx`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

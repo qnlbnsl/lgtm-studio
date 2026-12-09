@@ -1,4 +1,7 @@
-// The login page and the three first-run pages. LGTM Studio has one user and one password,
+import { hasModelDraft, discardModelDraft } from '../server/model-defaults';
+import { ModelsPage } from './model-defaults';
+import { sampleModelHarnesses } from '../server/api';
+// The login page and the guided first run. LGTM Studio has one user and one password,
 // so there is no user name, no account and no pairing here.
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { Icon, cx, update, go, href, live, refuse, FRAMED } from '../lib';
@@ -13,12 +16,11 @@ import { useSignIns } from '../signins';
 import { emptyHarnessesText } from '../auth-copy';
 import { create } from '@bufbuild/protobuf';
 import type { FolderFacts } from '@lgtm/api/projects';
-import { GitMessagesModelSchema, type ServiceSettings } from '@lgtm/api/settings';
+import { type ServiceSettings } from '@lgtm/api/settings';
 import { expireSession, type SessionScope } from '../server/sync';
 import { addRepository, defaultFolderMachine, folderFailure, folderIntent, folderRejected, inspectFolder, type FolderIntent } from '../server/folders';
 import { createProject, projectIntent, type ProjectIntent } from '../server/agent-actions';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
-import { currentChoices } from '../server/agent-records';
 import { saveServiceSettings, serviceSettings, settingsOffered } from '../server/settings';
 import type { RunMode } from '@lgtm/api/harness_settings';
 import { leadRunMode } from '../server/interactive';
@@ -30,7 +32,6 @@ import * as alertsLive from '../live/alerts';
 import type { ComponentChildren, TargetedEvent } from 'preact';
 import type { Loose, State } from '../types';
 import { t } from '../texts';
-import { choiceSignedIn } from '../server/harness-signin';
 import {
   DoneList, Guided, RepositoriesStep, Welcome, addLabel, doneTitle, sampleHome, useAdding, useGuidedSteps, usePicker,
   type AddRow, type GuidedStep, type Picker,
@@ -185,7 +186,6 @@ function SampleFirstRun({ s }: ScreenProps) {
   const { step, reach, to } = useGuidedSteps(firstStep);
   const installing = (s.ui.installing as string | null) || null;
   const [signin, setSignin] = useState<Record<string, string>>({}); // harness -> 'waiting' | 'done'
-  const [gitModel, setGitModel] = useState(s.settings.gitModel || t('auth.model_names.haiku_5_5'));
   const [goal, setGoal] = useState('');
   const [tried, setTried] = useState(false);
   const [project, setProject] = useState(false);
@@ -206,6 +206,7 @@ function SampleFirstRun({ s }: ScreenProps) {
   const connected = s.server.agentMode ? serverAgents(s, captureSession(), serverSignIns).ready
     : [...Object.keys(signin).filter((h) => signin[h] === 'done'), ...(antigravitySignedIn ? ['antigravity'] : []), ...customReady];
   // A clone without a signed-in agent starts no agent, and Done says so.
+  useEffect(() => sampleModelHarnesses(connected), [connected.join('/')]);
   const adding = useAdding({ s, scope, machine: master, workspace, sampleHarness: connected[0] });
   const startSignin = (h: string) => {
     if (h === 'antigravity') {
@@ -230,10 +231,10 @@ function SampleFirstRun({ s }: ScreenProps) {
     if (goalError || !chosen || !master) return;
     const sub = s.subscriptions.find((x) => x.harness === connected[0] && usableSubscription(x)) || s.subscriptions[0];
     act.setSession('in');
-    update((st) => { st.session.firstRun = false; st.settings.gitModel = gitModel; });
+    update((st) => { st.session.firstRun = false; });
     act.createProject({ repo: chosen.repositoryId!, newRepo: null, goal: goal.trim(), machine: master.id, subscription: sub!.id });
   };
-  const skipAll = () => { act.setSession('in'); go('/home'); };
+  const skipAll = () => { if (hasModelDraft(scope)) { if (!confirm('Discard unsaved model choices and skip setup?')) return; discardModelDraft(scope); } act.setSession('in'); go('/home'); };
 
   if (step === 'welcome') return <Welcome s={s} onPersonal={() => move('agents')} />;
   let body: ComponentChildren, foot: ComponentChildren;
@@ -266,13 +267,16 @@ function SampleFirstRun({ s }: ScreenProps) {
     foot = <>
       <button type="button" class="btn ghost" onClick={() => move('welcome')}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>
       <span class="grow" />
-      {!connected.length && <button type="button" class="btn ghost" disabled={waiting} onClick={() => move('repositories')}>{t('auth.first_run.skip_for_now')}</button>}
-      <button type="button" class="btn primary" disabled={waiting} onClick={() => { setTried(true); if (connected.length) move('repositories'); }}>{t('auth.first_run.continue')}</button>
+      {!connected.length && <button type="button" class="btn ghost" disabled={waiting} onClick={() => move('models')}>{t('auth.first_run.skip_for_now')}</button>}
+      <button type="button" class="btn primary" disabled={waiting} onClick={() => { setTried(true); if (connected.length) move('models'); }}>{t('auth.first_run.continue')}</button>
     </>;
+  } else if (step === 'models') {
+    body = <ModelsPage s={s} onBack={() => move('agents')} onContinue={() => move('repositories')} />;
+    foot = null;
   } else if (step === 'repositories') {
     body = <RepositoriesStep s={s} p={picker} machine={master} workspace={workspace} />;
     foot = repositoriesFoot(picker, {
-      back: () => move('agents'), skip: () => { adding.reset(); move('done'); },
+      back: () => move('models'), skip: () => { adding.reset(); move('done'); },
       add: () => { adding.add(picker.picks()); picker.clear(); setProject(false); move('done'); },
     });
   } else if (!project) {
@@ -299,12 +303,6 @@ function SampleFirstRun({ s }: ScreenProps) {
         <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder={t('auth.first_run.make_a_mock_for_the_lgtm')} onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
         {tried && goalError && <span class="error" role="alert">{goalError}</span>}
       </div>
-      <div class="field">
-        <label for="setup-git">{t('auth.first_run.model_for_commit_and_pull_request')}</label>
-        <select id="setup-git" class="select" value={gitModel} onChange={(e) => setGitModel(e.currentTarget.value)}>
-          {Object.entries(HARNESSES).map(([id, h]) => <optgroup key={id} label={h.name}>{h.models.map((m) => <option key={m} value={m}>{m}</option>)}</optgroup>)}
-        </select>
-      </div>
       <dl class="dl auth-summary">
         <dt>{t('auth.first_run.repository')}</dt>
         <dd>{chosen && t('auth.first_run.path_on_branch', { path: <span class="mono">{chosen.path}</span>, span: (children) => <span class="muted">{children}</span>, branch: chosen.branch ?? 'main' })}</dd>
@@ -320,7 +318,7 @@ function SampleFirstRun({ s }: ScreenProps) {
       <button type="button" class="btn primary" onClick={finish}>{t('auth.first_run.create_project')}</button>
     </>;
   }
-  return <Guided step={step} reach={reach} onStep={move} locked={adding.running} onSkip={skipAll} foot={foot}>
+  return <Guided step={step} reach={reach} onStep={move} wide={step === 'models'} locked={adding.running} onSkip={skipAll} foot={foot}>
     <div class="gs-step" key={step + (project ? ':project' : '')}>{body}</div>
   </Guided>;
 }
@@ -328,8 +326,7 @@ function SampleFirstRun({ s }: ScreenProps) {
 // ---- the first run on a server (sprint E of the rest of the website) ------------------------------------------------
 // The first run opens on a server with no repository whose first run is not done. The agent step is part 6's sign-ins.
 // The repository step scans folders, signs in to GitHub and clones links on an online machine, and the first project
-// stores the model for Git messages and creates the project with the defaults of New project. Finishing or skipping
-// marks the run done.
+// uses the saved Models ladders and creates the project. Finishing or skipping marks the run done.
 
 /** True when the server keeps the mark of the first run and the run is not done. Undefined until the settings arrive. */
 export function serverFirstRunPending(): boolean | undefined {
@@ -340,20 +337,6 @@ export function serverFirstRunPending(): boolean | undefined {
 
 /** True when a server opens the first run: it has no repository, and its first run is not done. */
 export const serverFirstRunOpens = (s: State): boolean => s.server.repositoryMode && s.repos.length === 0 && serverFirstRunPending() === true;
-
-// The model for Git messages that the step offers first: a Haiku model that a signed-in harness describes, as the mock's
-// default, then the first model of a signed-in harness.
-function gitModels(scope: SessionScope | null): { harness: string; models: { id: string; label: string }[] }[] {
-  const byHarness = new Map<string, Map<string, string>>();
-  for (const choice of (scope && currentChoices(scope)) || []) {
-    if (choice.result.case !== 'description' || !choiceSignedIn(choice)) continue;
-    const models = byHarness.get(choice.harness) ?? new Map<string, string>();
-    for (const m of choice.result.value.models) models.set(m.id, m.label || m.id);
-    byHarness.set(choice.harness, models);
-  }
-  return [...byHarness].map(([harness, models]) => ({ harness, models: [...models].map(([id, label]) => ({ id, label })) }));
-}
-const modelKey = (harness: string, id: string) => harness + '\n' + id;
 
 function ServerFirstRun({ s }: ScreenProps) {
   const [scope] = useState(captureSession);
@@ -386,11 +369,6 @@ function ServerFirstRun({ s }: ScreenProps) {
   const [goal, setGoal] = useState('');
   const [createdProject, setCreatedProject] = useState('');
   const [working, setWorking] = useState(false);
-  const models = gitModels(scope);
-  const first = models.flatMap((g) => g.models.map((m) => ({ harness: g.harness, ...m })));
-  const preferred = first.find((m) => /haiku/i.test(m.label)) ?? first[0];
-  const [gitModel, setGitModel] = useState<string | null>(null);
-  const model = gitModel ?? (preferred ? modelKey(preferred.harness, preferred.id) : '');
   const [feedback, setFeedback] = useState('');
   const creation = useRef<ProjectIntent | null>(null);
   const goalError = !goal.trim() ? t('auth.first_run.write_the_goal') : null;
@@ -400,8 +378,7 @@ function ServerFirstRun({ s }: ScreenProps) {
   const runMode = leadRunMode(lead?.interactiveSupport, defaults?.harnesses.find((item) => item.harness === lead?.harness)?.runMode, pickedMode);
   const markDone = (edit: (next: ServiceSettings) => void = () => {}) => saveServiceSettings((next) => { edit(next); next.firstRunDone = true; });
   const openProject = async (projectId: string) => {
-    const [harness = '', modelId = ''] = model.split('\n');
-    const saved = await markDone((settings) => { if (harness && modelId) settings.gitMessages = create(GitMessagesModelSchema, { harness, modelId }); });
+    const saved = await markDone();
     if (saved.refused) act.toast(saved.refused, 'error');
     go(`/p/${projectId}/end-result`);
   };
@@ -434,6 +411,7 @@ function ServerFirstRun({ s }: ScreenProps) {
     }
   };
   const skipAll = async () => {
+    if (hasModelDraft(scope)) { if (!confirm('Discard unsaved model choices and skip setup?')) return; discardModelDraft(scope); }
     setWorking(true);
     const saved = await markDone().finally(() => setWorking(false));
     if (saved.refused) { act.toast(saved.refused, 'error'); return; }
@@ -452,9 +430,12 @@ function ServerFirstRun({ s }: ScreenProps) {
     foot = <>
       <button type="button" class="btn ghost" onClick={() => move('welcome')}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>
       <span class="grow" />
-      {!connected.length && <button type="button" class="btn ghost" onClick={() => move('repositories')}>{t('auth.first_run.skip_for_now')}</button>}
-      <button type="button" class="btn primary" onClick={() => { setTried(true); if (connected.length) move('repositories'); }}>{t('auth.first_run.continue')}</button>
+      {!connected.length && <button type="button" class="btn ghost" onClick={() => move('models')}>{t('auth.first_run.skip_for_now')}</button>}
+      <button type="button" class="btn primary" onClick={() => { setTried(true); if (connected.length) move('models'); }}>{t('auth.first_run.continue')}</button>
     </>;
+  } else if (step === 'models') {
+    body = <ModelsPage s={s} onBack={() => move('agents')} onContinue={() => move('repositories')} />;
+    foot = null;
   } else if (step === 'repositories') {
     const machines = allowedMachines.length > 1 && <div class="field gs-machine">
       <label for="setup-machine">{t('auth.first_run.machine')}</label>
@@ -464,7 +445,7 @@ function ServerFirstRun({ s }: ScreenProps) {
     </div>;
     body = <RepositoriesStep s={s} p={picker} machine={machine} workspace={workspace} machines={machines} />;
     foot = repositoriesFoot(picker, {
-      back: () => move('agents'), skip: () => { adding.reset(); move('done'); },
+      back: () => move('models'), skip: () => { adding.reset(); move('done'); },
       add: () => { adding.add(picker.picks()); picker.clear(); setProject(false); move('done'); },
     });
   } else if (!project) {
@@ -490,15 +471,6 @@ function ServerFirstRun({ s }: ScreenProps) {
           {tried && goalError && <span class="error" role="alert">{goalError}</span>}
         </div>
         <LeadRunModeField id="setup-run-mode" support={lead?.interactiveSupport} value={runMode} onChange={setPickedMode} />
-        <div class="field">
-          <label for="setup-git">{t('auth.first_run.model_for_commit_and_pull_request')}</label>
-          <select id="setup-git" class="select" value={model} onChange={(e) => setGitModel(e.currentTarget.value)}>
-            {!first.length && <option value="">{t('settings.git.not_chosen')}</option>}
-            {models.map((g) => <optgroup key={g.harness} label={harnessName(g.harness)}>
-              {g.models.map((m) => <option key={m.id} value={modelKey(g.harness, m.id)}>{m.label}</option>)}
-            </optgroup>)}
-          </select>
-        </div>
         <dl class="dl auth-summary">
           <dt>{t('auth.first_run.repository')}</dt>
           <dd>{added && t('auth.first_run.path_on_branch', { path: <span class="mono">{added.path}</span>, span: (children) => <span class="muted">{children}</span>, branch: added.branch })}</dd>
@@ -518,7 +490,7 @@ function ServerFirstRun({ s }: ScreenProps) {
       </button>
     </>;
   }
-  return <Guided step={step} reach={reach} onStep={move} locked={adding.running || working || !!createdProject} onSkip={createdProject ? undefined : () => void skipAll()} skipping={working} foot={foot}>
+  return <Guided step={step} reach={reach} onStep={move} wide={step === 'models'} locked={adding.running || working || !!createdProject} onSkip={createdProject ? undefined : () => void skipAll()} skipping={working} foot={foot}>
     <div class="gs-step" key={step + (project ? ':project' : '')}>{body}</div>
   </Guided>;
 }

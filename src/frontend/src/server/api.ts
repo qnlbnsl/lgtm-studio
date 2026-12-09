@@ -56,10 +56,12 @@ export interface Api {
   actions: Client<typeof ActionService>;
   connections: Client<typeof ConnectionService>;
 }
-export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse; reopenWatches?: () => void }
+export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse; reopenWatches?: () => void; setModelHarnesses?: (harnesses: string[]) => void }
 let current: ServerCandidate | null = null;
 
 export function selectServer(candidate: ServerCandidate | null): void { current = candidate; }
+
+export function sampleModelHarnesses(harnesses: string[]): void { current?.setModelHarnesses?.(harnesses); }
 
 /** True when the selected server names the service in its discovery reply. */
 export function offers(typeName: string): boolean { return !!current?.server.services.includes(typeName); }
@@ -81,10 +83,13 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
   let transport: Transport;
   let sharing: ReturnType<typeof sharingTransport> | undefined;
   let reopenWatches: (() => void) | undefined;
+  let setModelHarnesses: ((harnesses: string[]) => void) | undefined;
   if (url === SAMPLE) {
     // The sample engine is loaded only when it is used, so a website for a real server does not carry it.
     const { createEngine } = await import('@lgtm/mock-server/engine');
-    transport = createRouterTransport(createEngine({ inPage: true, signedIn: sample.signedIn }).routes);
+    const engine = createEngine({ inPage: true, signedIn: sample.signedIn });
+    setModelHarnesses = engine.setModelHarnesses;
+    transport = createRouterTransport(engine.routes);
   } else {
     // The session is a cookie of the server, so each call sends the server's cookies.
     // A browser keeps six HTTP/1.1 connections to a server, so the watches share one of them when the server offers it.
@@ -134,5 +139,5 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));
   if (server.contract !== CONTRACT) throw new WrongServer(t('server.api.open_server.the_server_speaks_revision_contract_of', { contract: server.contract, contract_2: CONTRACT }));
   sharing?.enable(offersSharedStreams(server.services));
-  return { url, clients, server, reopenWatches };
+  return { url, clients, server, reopenWatches, setModelHarnesses };
 }

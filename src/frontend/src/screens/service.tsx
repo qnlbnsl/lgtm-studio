@@ -1,3 +1,4 @@
+import { ModelsPage } from './model-defaults';
 import { FolderPickerDialog } from '../folder-picker';
 import { errorText } from '../live/reads';
 import { copyText } from '../secure-context';
@@ -66,7 +67,6 @@ import { onServer } from '../server/api';
 import { terminalsOffered } from '../server/terminals';
 import { create } from '@bufbuild/protobuf';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { GitMessagesModelSchema } from '@lgtm/api/settings';
 import { StallWatchSchema } from '@lgtm/api/settings';
 import * as wf from '../server/workflows';
 import { MachineSignInCount, stateWord } from '../signins';
@@ -1639,7 +1639,7 @@ export function Harnesses({ s }: ScreenProps) {
       {live.on && (liveGit.busy('subscriptions') || liveGit.busy('settings')) && <span role="status">{tx('service.harnesses.saving')}</span>}
       <fieldset disabled={s.server.repositoryMode || live.on && liveGit.busy('subscriptions')} style="border:0;padding:0;margin:0;min-width:0" aria-busy={live.on && liveGit.busy('read-service')}>
         <div data-main>
-          {ready && <div class="svc-card svc-card-defaults"><Section title={tx('service.harnesses.defaults_for_new_project_leads')}><HarnessDefaults s={s} /></Section></div>}
+          {ready && <div class="svc-card svc-card-defaults"><Section title={tx('service.harnesses.defaults_for_new_project_leads')}><a class="link" href={href('/settings?section=models')}>Choose ranked model defaults in Models</a></Section></div>}
           {harnesses.map(([hid, h]) => { const list = s.subscriptions.filter((x) => x.harness === hid);
       const save = (patch: Partial<Harness>) => { if (live.on) return liveGit.harnessSetting(hid, patch); update(() => Object.assign(h, patch)); markSaved(); };
       return <section key={hid} id={'harness-' + hid} class="svc-harness svc-card" aria-label={h.name}>
@@ -1669,18 +1669,7 @@ export function Harnesses({ s }: ScreenProps) {
                 <option value="interactive">{tx('service.harnesses.interactive')}</option>
               </select>
             </Row>
-            <Row label={tx('service.harnesses.default_model')} id={'hmodel-' + hid}>
-              {h.models.length ? <select id={'hmodel-' + hid} class="select" value={h.defaultModel || ''} onChange={(e) => save({ defaultModel: e.currentTarget.value })}>
-            <option value="">{tx('service.harnesses.harness_default')}</option>
-            {h.models.map((m) => <option value={m}>{h.modelLabels?.[m] || m}</option>)}
-          </select> : <span class="muted">{h.reason || tx('service.harnesses.this_harness_did_not_report_model')}</span>}
-            </Row>
-            <Row label={tx('service.harnesses.default_effort')} id={'heffort-' + hid}>
-              {h.efforts.length ? <select id={'heffort-' + hid} class="select" value={h.defaultEffort || ''} onChange={(e) => save({ defaultEffort: e.currentTarget.value })}>
-            <option value="">{tx('service.harnesses.harness_default')}</option>
-            {h.efforts.map((e) => <option value={e}>{h.effortLabels?.[e] || e}</option>)}
-          </select> : <span class="muted">{h.effortReason || tx('service.harnesses.this_harness_did_not_report_effort')}</span>}
-            </Row>
+            <a class="link" href={href('/settings?section=models')}>Choose model defaults in Models</a>
           </div>
         </div>
         <div class="svc-seg">
@@ -2728,73 +2717,7 @@ function ServerTerminalSwitch() {
     </Row>
   </div>;
 }
-// The models that the machines describe, by harness, for the model of Git messages. A model that two machines describe
-// is listed once, with the efforts of its latest description.
-function describedModels(): { harness: string; signedIn: boolean; models: { id: string; label: string; efforts: { id: string; label: string }[] }[] }[] {
-  const scope = server.captureSession();
-  const byHarness = new Map<string, { harness: string; signedIn: boolean; models: Map<string, { id: string; label: string; efforts: { id: string; label: string }[] }> }>();
-  for (const choice of (scope && currentChoices(scope)) || []) {
-    if (choice.result.case !== 'description') continue;
-    const d = choice.result.value;
-    const entry = byHarness.get(choice.harness) ?? { harness: choice.harness, signedIn: false, models: new Map() };
-    entry.signedIn ||= choiceSignedIn(choice);
-    for (const m of d.models) entry.models.set(m.id, { id: m.id, label: m.label || m.id, efforts: m.efforts.map((e) => ({ id: e.id, label: e.label || e.id })) });
-    byHarness.set(choice.harness, entry);
-  }
-  return [...byHarness.values()].map((x) => ({ ...x, models: [...x.models.values()] }));
-}
-function GitMessageExample() {
-  return <Row label={tx('service.git_messages.example')} top>
-    <pre class="code svc-example">{act.commitMessage(['packages/web/src/shell/Sidebar.tsx', 'packages/web/src/shell/NavRail.tsx'])}</pre>
-  </Row>;
-}
-const gitModelKey = (harness: string, model: string) => harness + '\n' + model;
-function ServerGitMessages(_: ScreenProps) {
-  const { record, saving, save } = useServiceSettings();
-  const chosen = record?.settings.gitMessages;
-  const groups = describedModels();
-  const value = chosen ? gitModelKey(chosen.harness, chosen.modelId) : '';
-  const offered = groups.find((g) => g.harness === chosen?.harness)?.models.find((m) => m.id === chosen?.modelId);
-  const choose = (v: string) => {
-    const [harness = '', modelId = ''] = v.split('\n');
-    void save((n) => { n.gitMessages = harness && modelId ? create(GitMessagesModelSchema, { harness, modelId }) : undefined; });
-  };
-  const chooseEffort = (effortId: string) => {
-    if (!chosen) return;
-    void save((n) => { n.gitMessages = create(GitMessagesModelSchema, { harness: chosen.harness, modelId: chosen.modelId, ...(effortId && { effortId }) }); });
-  };
-  return <fieldset disabled={!record || saving} aria-busy={!record || saving} style={settingsFieldset}>
-    <div class="svc-rows">
-      <Row label={tx('service.git_messages.model')} id="gm-model" hint={tx('service.git_messages.writes_commit_messages_from_the_staged')}>
-        <select id="gm-model" class="select" style="width:240px" value={value} onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = value; if (v !== value) choose(v); }}>
-          <option value="">{tx('settings.git.not_chosen')}</option>
-          {chosen && !offered && <option value={value} disabled>{chosen.modelId}</option>}
-          {groups.map((g) => <optgroup key={g.harness} label={g.signedIn ? harnessName(g.harness) : tx('settings.git.signed_out', { harness: harnessName(g.harness) })}>
-            {g.models.map((m) => <option key={m.id} value={gitModelKey(g.harness, m.id)} disabled={!g.signedIn}>{m.label}</option>)}
-          </optgroup>)}
-        </select>
-      </Row>
-      {chosen && (offered?.efforts.length ?? 0) > 0 && <Row label={tx('service.harness_defaults.effort')} id="gm-effort">
-        <select id="gm-effort" class="select" style="width:240px" value={chosen.effortId ?? ''} onChange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = chosen.effortId ?? ''; chooseEffort(v); }}>
-          <option value="">{tx('settings.git.default_effort')}</option>
-          {offered!.efforts.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-        </select>
-      </Row>}
-      <Row label={tx('service.git_messages.runs_on')}><span>{chosen ? harnessName(chosen.harness) : ''}</span></Row>
-      <Row label={tx('service.git_messages.commit_message')}>
-        <span class="row" style="gap:6px">
-          <span class="badge outline">{tx('service.git_messages.one_line')}</span>
-          <span class="badge outline">{tx('service.git_messages.no_attribution')}</span>
-        </span>
-      </Row>
-      <Row label={tx('service.git_messages.pull_request_title')} id="gm-limit">
-        <span class="row" style="gap:6px"><span class="num">{act.PR_TITLE_LIMIT}</span><span class="muted">{tx('service.git_messages.characters_at_most')}</span></span>
-      </Row>
-      <GitMessageExample />
-    </div>
-  </fieldset>;
-}
-// Connections on a server: whose account pushes and opens pull requests, the bot or the owner.
+
 function GitHubAs() {
   const { record, saving, save } = useServiceSettings();
   const as = record?.settings.githubAs === settings.GithubAs.OWNER ? 'me' : 'bot';
@@ -2876,7 +2799,7 @@ function ServerAbout({ s }: ScreenProps) {
 }
 // The sections of Settings that a server makes real. The other sections are not connected.
 const SERVER_SECTIONS: Record<string, ComponentType<ScreenProps>> = { 'stall-watch': ServerStandingRules };
-const SETTINGS_SECTIONS: Record<string, ComponentType<ScreenProps>> = { remote: ServerRemote, git: ServerGitMessages, about: ServerAbout };
+const SETTINGS_SECTIONS: Record<string, ComponentType<ScreenProps>> = { models: ModelsPage, remote: ServerRemote, git: GitModelLink, about: ServerAbout };
 /** The section of Settings that a server draws: Connections with its connections, Defaults and the sections of sprint B with its settings, the others with its requests. */
 const serverSection = (id: string): ComponentType<ScreenProps> | undefined =>
   id === 'stall-watch' && settings.settingsOffered() ? ServerStallWatch
@@ -3539,33 +3462,10 @@ function RealConnections({ s }: ScreenProps) {
     {hasSettings && (mode === GithubMode.APP || (!connections && savedMode !== GithubMode.TOKEN)) && <GitHubAs />}
   </div>;
 }
-function GitMessages({ s }: ScreenProps) {
-  const set = s.settings; const m = set.gitModel || (live.on ? '' : 'Haiku 5.5'); const h = harnessOfModel(m) || (live.on ? '' : 'claude');
-  const usable = new Set(s.subscriptions.filter(usableSubscription).map((x) => x.harness));
-  const signed = new Set(s.subscriptions.filter((x) => x.signedIn).map((x) => x.harness));
-  return <div class="svc-rows">
-    <Row label={tx('service.git_messages.model')} id="gm-model" hint={tx('service.git_messages.writes_commit_messages_from_the_staged')}>
-      <select id="gm-model" class="select" style="width:240px" value={m} onChange={(e) => setS({ gitModel: e.currentTarget.value })}>
-        {live.on && <option value="" />}
-        {Object.entries(HARNESSES).map(([id, x]) => <optgroup label={x.name + (signed.has(id) ? '' : usable.has(id) ? ' (Not reported)' : ' (signed out)')}>
-          {x.models.map((mo) => <option value={mo} disabled={!usable.has(id)}>{mo}</option>)}
-        </optgroup>)}
-      </select>
-    </Row>
-    <Row label={tx('service.git_messages.runs_on')}><span>{HARNESSES[h]?.name || ''}</span></Row>
-    <Row label={tx('service.git_messages.commit_message')}>
-      <span class="row" style="gap:6px">
-        <span class="badge outline">{tx('service.git_messages.conventional_commit')}</span>
-        <span class="badge outline">{tx('service.git_messages.one_line')}</span>
-        <span class="badge outline">{tx('service.git_messages.no_attribution')}</span>
-      </span>
-    </Row>
-    <Row label={tx('service.git_messages.pull_request_title')} id="gm-limit">
-      <span class="row" style="gap:6px"><span class="num">{act.PR_TITLE_LIMIT}</span><span class="muted">{tx('service.git_messages.characters_at_most')}</span></span>
-    </Row>
-    <GitMessageExample />
-  </div>;
+function GitModelLink() {
+  return <p>Choose one writer for commit and pull request messages in the <a class="link" href={href('/settings?section=models')}>Small jobs ladder</a>.</p>;
 }
+
 function About({ s }: ScreenProps) {
   const set = s.settings; const [chk, setChk] = useState<string | null>(null); const master = s.machines.find((m) => m.role === 'master');
   return <div class="svc-rows">
@@ -3606,7 +3506,8 @@ const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<Sc
   ['remote', 'Remote access', 'wifi', Remote, 'Access from other devices.'],
   ['stall-watch', 'Stall watch', 'timer', StallWatch, 'Detection of stalled agents.'],
   ['workflow', 'Workflow', 'workflow', WorkflowSettings, 'The build loop and its overrides.'],
-  ['git', 'Git messages', 'git-commit-horizontal', GitMessages, 'Model for commit and pull request messages.'],
+  ['models', 'Models', 'sliders-horizontal', ModelsPage, 'Guide and ranked defaults for each kind of work.'],
+  ['git', 'Git messages', 'git-commit-horizontal', GitModelLink, 'One writer for commit and pull request messages.'],
   ['connections', 'Connections', 'plug', Connections, 'Connected accounts and services.'],
   ['about', 'About', 'info', About, 'Version and service status.'],
 ];
@@ -4057,7 +3958,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
       </div>
       {!interactive && menus?.pending && <span class="muted" role="status">{tx('ui.composer.model_and_effort_apply_from_the')}</span>}
     </Section>
-    <ModelsOfWork key={p.id} projectId={p.id} />
+    {settings.settingsOffered() ? <a class="link" href={href(`/p/${p.id}/settings/models`)}>Models for this project</a> : <ModelsOfWork key={p.id} projectId={p.id} />}
     <Section title={tx('service.project_settings.permissions')}>
       <div class="svc-rows">
         <ProjectSettingRow label={tx('permissions.settings.project_lead')} id={interactive ? undefined : "ps-lead-level"} hint={tx('permissions.settings.project_lead_hint')}>
