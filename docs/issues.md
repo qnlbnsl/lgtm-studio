@@ -2183,6 +2183,19 @@ The browser cases cover the sample server, machine choice, navigation, refusal m
 The Go browser cases in `real-server/folder-picker.spec.ts` passed on 2026-12-08 through the authorized disposable test wrapper.
 They cover navigation, adding a folder, missing paths, files, keyboard focus, and a disconnect at desktop and phone widths.
 Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
+
+### Deployment modes for issue 2112, added on 2026-12-08
+
+The owner's [four deployment modes](modes.md) determine which client the folder picker browses.
+In single node local mode (SNLM), Personal browses the person's only local client without a machine choice.
+In multi node local mode (MNLM), the person chooses an allowed client on the local network.
+In single node remote mode (SNRM), the picker browses the person's one client rather than the hosted server.
+In multi node remote mode (MNRM), the person chooses an allowed client and the picker identifies that machine.
+In every mode, breadcrumbs, typed paths, scan roots and clone destinations refer to the chosen client's filesystem.
+Opening the website on another computer does not change that filesystem.
+The selected client remains identified when it disconnects.
+The picker must explain the disconnect instead of switching to another filesystem.
+
 ## 2118. I was signed in but it looked like it was not true
 
 Found on 2026-12-08 while starting a repository agent with Claude Code. State: fixed on 2026-12-08.

@@ -284,3 +284,22 @@ The missing-path distinction adds `FOLDER_REFUSAL_NOT_FOUND` to the client link 
 Both additions use new enum numbers and preserve the existing values.
 The link stays at revision 4 under the existing amendment convention.
 Issue 2112 records the implementation and its tests.
+
+## Deployment modes, added on 2026-12-08
+
+The owner defined [four deployment modes](../modes.md) on 2026-12-08.
+These notes apply that distinction to the first run without replacing the earlier decisions.
+
+| Mode | First-run behavior |
+|---|---|
+| Single node local mode (SNLM) | Personal promises the server and its only client on the person's computer. Agents, scans and clones refer to that computer. There is no machine choice. The desktop app's local startup remains future work under “What comes later” in [its README](../../src/desktop/README.md#what-comes-later). |
+| Multi node local mode (MNLM) | Studio server connects to a server on the local network. Agents and repository operations identify the chosen client machine. A join token must name an address that the joining machine can reach. |
+| Single node remote mode (SNRM) | Studio server connects to the hosted server. Agents, scans and clone destinations belong to the person's one client machine. The hosted server's folders are not the person's folders. |
+| Multi node remote mode (MNRM) | Studio server connects to the hosted server. Machine selection identifies where harnesses run and where scans and clones take place. A path on one client is not a path on every client. |
+
+The owner's first-run test used MNLM while Personal promised SNLM.
+Choosing Personal currently continues against the server behind the website rather than creating a local deployment.
+That choice cannot establish that a reported machine, login or folder belongs to the computer displaying the page.
+The machine that hosts a server and the computer displaying its website may differ.
+The existing host-approval rule therefore does not prove the Personal promise.
+The folder picker follows the selected client, as issue 2112 requires.
