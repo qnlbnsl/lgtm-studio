@@ -26,13 +26,9 @@ const repositoryFileLimit = 32768
 // large for any replacement to bring under the limit.
 const repositoryFileReadLimit = 1 << 20
 
-// repositoryFileNames returns the names that a harness reads, in order (rule 30). Claude Code reads
-// CLAUDE.md first, and Codex AGENTS.md.
-func repositoryFileNames(harness string) []string {
-	if harness == codexHarness {
-		return []string{"AGENTS.md", "CLAUDE.md"}
-	}
-	return []string{"CLAUDE.md", "AGENTS.md"}
+// repositoryFileNames returns the shared selection order for every harness (rule 30).
+func repositoryFileNames(_ string) []string {
+	return []string{"AGENTS.md", "CLAUDE.md"}
 }
 
 // readRepositoryFile reads the repository file of a start from its working folder. It returns the

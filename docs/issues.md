@@ -2535,41 +2535,47 @@ Where: `TestBoardToolResults` in `src/client/internal/runner/tools_board_test.go
 
 ## 2124. The repository instructions approval reads like an edit awaiting review
 
-Found on 2026-12-08 during the owner's first-run review. State: open.
+Found on 2026-12-08 during the owner's first-run review. State: fixed on 2026-12-09.
 The approval request felt like an edit waiting for review.
 The owner decided on 2026-12-08 that the repository agent introduces the file in the conversation after import.
 What must hold: the agent says that the file exists and summarises what it says.
 It asks the owner to let agents use it, with "Approve", "Refuse" and "Open file".
-The required change connects this conversation to the existing exact-text approval request.
+The conversation now uses the existing exact-text approval request.
 The bell and Needs attention remain the fallback, labelled "Let agents use this repository's instructions file?".
 Opening the file does not approve it.
 An agent starts without the unapproved instructions.
 An import without a signed-in harness gets the conversation when the repository agent starts later.
 The approval requirement and the need to approve changed text remain unchanged.
-No new implementation test was run for this documentation change.
-The required browser checks must fail without the conversation, the fallback wording and a shared decision across both surfaces.
-They must cover opening without approval, refusal, changed text and an agent that starts after import.
+The repository role and the import message now ask for a summary of the file as material awaiting approval.
+The conversation offers the three choices directly.
+The browser cases in `agent-files.spec.ts` fail without the conversation, permission wording and shared decision.
+They cover opening without approval, approval, refusal, changed text and an agent that starts after import.
+`TestRepositoryInstructionsWalkthrough` checks the shipped role instructions.
+These rules are identical in all four deployment modes.
 Where: [the guided onboarding design](specs/2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08); rules 34a to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
 
 ## 2125. The repository instructions selection differs by harness
 
-Found on 2026-12-08 while recording the owner's decisions. State: open.
+Found on 2026-12-08 while recording the owner's decisions. State: fixed on 2026-12-09.
 Rule 30 of the guardrail design selected `CLAUDE.md` first for Claude Code and `AGENTS.md` first for Codex.
 The owner decided on 2026-12-08 that one repository file applies equally to every harness.
 What must hold: Studio selects `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
 Every harness receives the same selected text after the existing one-level `@` import replacement and exact-text approval.
-The required change replaces the per-harness file choice with this shared selection.
+The runner now uses this shared selection in both automatic and interactive starts.
 The approval gate and the import restriction to regular files inside the working folder remain unchanged.
-No new implementation test was run for this documentation change.
-The required client checks must fail if harnesses select different files when both files exist.
-They must also cover the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
+`TestRepositoryFileSharedSelection` fails if any of the four harnesses selects different text.
+It also covers the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
 The owner added on 2026-12-08 that the repository agent recommends one real file.
 With only `CLAUDE.md`, it recommends renaming it to `AGENTS.md` and linking `CLAUDE.md` to it.
 With two different files, it shows the difference and recommends merging them into `AGENTS.md`.
 It changes files only after the owner agrees, through the repository's normal route to its base branch.
 Studio follows a `CLAUDE.md` link only when it resolves to a regular file inside the working folder.
-The checks must also cover a linked `CLAUDE.md`, a link that leaves the working folder, and a checkout without symbolic links.
+`TestRepositoryFileClaudeLink` covers an in-folder link, a link that leaves the folder, and a link to a directory.
+The shared-selection check covers a checkout that uses the import line without symbolic links.
+The repository role recommends the rename, merge or optional link and requires a separate agreement before changing files.
+The first-run report changes no file.
+These rules are identical in all four deployment modes.
 Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
 
@@ -2917,6 +2923,46 @@ The bounded-receipt browser cases verify full watch recovery and renewed editing
 The real-server quota assertion fails without the Guide warning.
 These rules are identical in all four deployment modes.
 Where: `src/server/internal/api/server.go`; `src/server/internal/api/agents_test.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/list_upgrade_acceptance_test.go`; `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/server/model-defaults.ts`; `src/frontend/e2e/model-defaults.spec.ts`; `src/frontend/e2e/real-server/models.spec.ts`; `src/contracts/proto/lgtm/v1/model_defaults.proto`.
+
+## 2147. The instructions permission loses its difference when the selected filename changes
+
+Found on 2026-12-09 while implementing the shared repository instructions selection. State: fixed on 2026-12-09.
+The website looked for an approved version with the same filename as the pending file.
+A repository moving from `CLAUDE.md` to `AGENTS.md` therefore lost the difference from its approved text.
+What must hold: the pending permission compares with the repository's last approved text, even when the filename changes.
+The fix selects the most recent approved content across both filenames.
+The Home permission case in `stage-two-leftovers.spec.ts` now starts with approved `CLAUDE.md` text and pending `AGENTS.md` text.
+Its difference assertion fails without the fix.
+These rules are identical in all four deployment modes.
+Where: `src/frontend/src/repository-file-approvals.ts`; `src/frontend/src/agent-files.tsx`; `src/frontend/e2e/stage-two-leftovers.spec.ts`.
+
+## 2148. The instructions approval acceptance fixtures cannot start their first lead
+
+Found on 2026-12-09 while checking issues 2124 and 2125. State: fixed on 2026-12-09.
+The real-server instructions browser check leaves Create project disabled after its goal is filled.
+It stops before the repository-file assertions.
+The paired client and server check also stops at its first project creation.
+The server refuses that check with the selected agent choice unavailable on the machine.
+What must hold: these fixtures provide an available lead choice before checking repository instructions.
+The acceptance startup fixes for issue 2138 supply the Studio account and the initial Models save.
+The verification on 2026-12-09 also reproduced a phone fixture failure after project creation.
+The navigation drawer remained open and covered the agent controls.
+The shared helper now closes that drawer through its scrim before returning the project.
+The phone check then exposed a bell assertion with a timeout equal to the approval polling interval.
+The assertion now allows another poll and the server's reply.
+The phone case in `agent-files-setup.spec.ts` reproduced both failures before these fixture corrections.
+No production readiness rule was relaxed for these checks.
+The real-server browser check now passes its repository-file assertions at desktop and phone widths.
+`TestAgentFilesRepositoryFileNeedsApproval` now passes through the disposable PostgreSQL wrapper.
+It checks the shared filename, withheld text, exact-text approval, changed imported text, and oversized-file refusal.
+The paired `TestAgentFiles*` run passes 14 cases with a fresh website build.
+The runner sweep passes all 505 tests.
+The agent-files and stage-two-leftovers browser suites pass all 24 checks across both widths.
+The frontend typecheck, the private-details check, and the difference whitespace check pass.
+`TestAgentFilesCursorDocumentReachesTheAgent` still reaches the known unsupported-start refusal recorded in issue 2138.
+That case remains unchanged while the owner decision is pending.
+These fixture rules are identical in all four deployment modes.
+Where: `src/frontend/e2e/real-server/agent-files-setup.spec.ts`; `src/frontend/e2e/real-server/agent-files.ts`; `src/linktest/agent_files_test.go`; `src/linktest/agent_files_fixture_test.go`.
 
 ## Waits for the owner
 
