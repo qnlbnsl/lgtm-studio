@@ -4,14 +4,17 @@ import { clone, create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { SettingsService } from '@lgtm/api/settings';
 import { ModelDefaultsScopeSchema, ModelLadderSourceSchema, ModelRungRejectionSchema, ModelPlacementSchema, WatchModelDefaultsRequestSchema, ModelOrigin, ModelRejectionCode as R, ResolvedModelDefaultsSchema,
-  ScopedModelOverridesSchema, SetModelDefaultsRequestSchema, type ModelDefaultsScope, type ModelGroupSlot,
+  ScopedModelOverridesSchema, SetModelDefaultsRequestSchema, ModelSourceRevisionsSchema, type ModelDefaultsScope, type ModelGroupSlot,
   type ModelWorkKey, type ModelLadderSource, type ModelScopeFallback, type ScopedModelOverrides,
   type WatchModelDefaultsRequest, type ModelLadder, type ModelLaunchPreview, type ModelRungRejection,
 } from '@lgtm/api/model_defaults';
 import fixture from './model-sample.json' with { type: 'json' };
+// Frozen sample permissions from the same shipped release. Production supplies these in its projection.
+import editorFixture from './model-editor-sample.json' with { type: 'json' };
 import { sampleProjects } from './identifiers.ts';
 
 const base = () => fromJsonString(ResolvedModelDefaultsSchema, JSON.stringify(fixture));
+const editorSample = fromJsonString(ResolvedModelDefaultsSchema, JSON.stringify(editorFixture));
 const keyId = (k?: ModelWorkKey) => k && `${k.workKind}/${k.workArea}/${k.complexity}`;
 const slotId = (s: ModelGroupSlot) => `${s.group}/${s.workArea}/${s.complexity}`;
 const groupFor = (k: ModelWorkKey) => k.workKind <= 3 ? 1 : k.workKind - 2;
@@ -50,12 +53,13 @@ export function sampleModels(initialHarnesses = ['claude', 'codex']) {
     out.sources!.inventoryRevision = `sample-${revision}`;
     out.sources!.serviceRevision = local(scope('serviceId', 'service')).revision;
     out.sources!.repositoryRevision = repositoryId ? local(scope('repositoryId', repositoryId)).revision : 0n;
-    out.sources!.projectRevision = project ? local(scope('projectId', project.id)).revision : 0n;
+    out.sources!.projectRevision = target.target.case === 'projectId' ? local(target).revision : 0n;
     out.signedInHarnesses = [...harnesses];
     out.guide = out.guide.filter((cell) => harnesses.includes(cell.harness));
     out.suggestedUpdates.forEach((s) => { s.ladder!.rungs = s.ladder!.rungs.filter((r) => harnesses.includes(r.selection!.harness)); });
     const keys = [...new Map(base().guide.map((c) => [keyId(c.key), c.key!])).values()];
     out.previews = keys.map((key): ModelLaunchPreview => {
+      const editorChoices = editorSample.previews.find((p) => p.key?.workKind === key.workKind)?.editorChoices.filter((c) => harnesses.includes(c.selection!.harness)) ?? [];
       const fallbacks: ModelScopeFallback[] = [];
       const scopes = req.previewProjectId ? [out.inherited[0]!, out.local!, ...out.inherited.slice(1)] : [out.local!, ...out.inherited];
       const attempts: { ladder?: ModelLadder; source: ModelLadderSource }[] = scopes.flatMap((s) => {
@@ -69,13 +73,15 @@ export function sampleModels(initialHarnesses = ['claude', 'codex']) {
         for (const [i, r] of (a.ladder?.rungs ?? []).entries()) {
           if (!harnesses.includes(r.selection!.harness)) { rejections.push(create(ModelRungRejectionSchema, { rungId: r.rungId, rank: i + 1, code: R.NO_SIGN_IN, detail: 'This harness is not signed in.' })); continue; }
           const resolution = create(ResolvedModelDefaultsSchema, { previews: [{ key, resolution: { key, selection: r.selection, winningSource: a.source, rungRank: i + 1,
+            sources: { ...out.sources!, projectRevision: req.previewProjectId ? local(scope('projectId', req.previewProjectId)).revision : out.sources!.projectRevision },
             placement: create(ModelPlacementSchema, { machineId: req.targetMachineId || 'workstation', signInId: 'sample-account' }), rejections, scopeFallbacks: fallbacks } }] }).previews[0]!;
+          resolution.editorChoices = editorChoices;
           return resolution;
         }
         if (a.source.scope) fallbacks.push(create(ResolvedModelDefaultsSchema, { previews: [{ resolution: { scopeFallbacks: [{ source: a.source,
           rejections: rejections.length ? rejections : [create(ModelRungRejectionSchema, { code: R.NO_CONFIGURED_RUNGS, detail: 'This override has no configured model.' })] }] } }] }).previews[0]!.resolution!.scopeFallbacks[0]!);
       }
-      return create(ResolvedModelDefaultsSchema, { previews: [{ key, resolution: { key, failure: R.NO_ELIGIBLE_RUNG, scopeFallbacks: fallbacks } }] }).previews[0]!;
+      return create(ResolvedModelDefaultsSchema, { previews: [{ key, editorChoices, resolution: { key, failure: R.NO_ELIGIBLE_RUNG, scopeFallbacks: fallbacks } }] }).previews[0]!;
     });
     return out;
   };
@@ -110,7 +116,7 @@ export function sampleModels(initialHarnesses = ['claude', 'codex']) {
         const stored = local(req.scope);
         if (stored.revision !== req.baseRevision) throw new ConnectError('Model settings changed elsewhere.', Code.Aborted);
         const current = view(create(WatchModelDefaultsRequestSchema, { scope: req.scope }));
-        if (current.sources!.inventoryRevision !== req.previewSources?.inventoryRevision) throw new ConnectError('Model availability changed.', Code.FailedPrecondition);
+        if (!req.previewSources || toJsonString(ModelSourceRevisionsSchema, current.sources!) !== toJsonString(ModelSourceRevisionsSchema, req.previewSources)) throw new ConnectError('Model availability changed.', Code.FailedPrecondition);
         if (req.initialFill && !filled) { stored.groupSlots = current.suggestedUpdates; filled = true; }
         for (const { change: c } of req.edits) {
           if (c.case === 'resetAll') { stored.groupSlots = []; stored.workOverrides = []; }
@@ -127,6 +133,7 @@ export function sampleModels(initialHarnesses = ['claude', 'codex']) {
         for (const g of stored.groupSlots) if (g.ladder) { g.ladder.origin = req.initialFill ? ModelOrigin.INITIAL_FILL : ModelOrigin.USER_EDIT; }
         notify();
         const saved = view(create(WatchModelDefaultsRequestSchema, { scope: req.scope }));
+        for (const preview of saved.previews) preview.editorChoices = [];
         replays.set(key, { json, view: saved });
         return { view: saved };
       });

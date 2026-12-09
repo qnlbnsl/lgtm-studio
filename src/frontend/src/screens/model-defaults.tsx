@@ -1,18 +1,16 @@
 import { clone, create } from '@bufbuild/protobuf';
-import { useEffect, useId, useMemo, useState } from 'preact/hooks';
+import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { ModelDefaultsEditSchema, ModelGroupSlotSchema, ModelLadderSchema, ModelLadderRungSchema,
-  ModelOrigin, ModelWorkOverrideSchema, ModelGuideStatus, ModelLaunchTier, ModelEffort,
+  ModelOrigin, ModelWorkOverrideSchema, ModelGuideStatus, ModelEffort, ModelCapability,
   type ModelDefaultsEdit, type ModelGroupSlot, type ModelLadder, type ModelSelection,
   type ModelWorkKey, type ResolvedModelDefaults, type ModelGuideCell, type ModelResolution,
-  type ModelDefaultsScope,
+  type ModelDefaultsScope, type ModelEditorChoice,
 } from '@lgtm/api/model_defaults';
 import { HARNESSES } from '../data';
 import { Dialog } from '../ui';
 import { beforeRouteChange, href } from '../lib';
-import { currentChoices } from '../server/agent-records';
-import { choiceSignedIn } from '../server/harness-signin';
 import { serviceSettings } from '../server/settings';
-import { hasModelDraft, modelScope, useModelDefaults } from '../server/model-defaults';
+import { modelScope, useModelDefaults } from '../server/model-defaults';
 import { applyEdits, atScope, configuredGroup, configuredLadder, groupOf, groups, keyId, sameLadder, slotFor, slotId, slotLabel, workLabel } from '../model-policy';
 import type { State } from '../types';
 import '../css/models.css';
@@ -58,11 +56,29 @@ function GuideCell({ cell }: { cell?: ModelGuideCell }) {
   </div>;
 }
 interface Editor { title: string; ladder: ModelLadder; slots?: ModelGroupSlot[]; key?: ModelWorkKey }
-function LadderEditor({ edit, view, options, onApply, onClose }: { edit: Editor; view: ResolvedModelDefaults; options: ModelSelection[];
-  onApply: (edits: ModelDefaultsEdit[]) => void; onClose: () => void }) {
+const capabilityName = (tag: ModelCapability) => ({ [ModelCapability.WRITES_CODE]: 'Writes code', [ModelCapability.WRITES_TESTS]: 'Writes tests',
+  [ModelCapability.WRITES_MESSAGES]: 'Writes messages', [ModelCapability.READ_ONLY_SCOUTING]: 'Read-only scouting',
+  [ModelCapability.COORDINATES]: 'Coordinates', [ModelCapability.REVIEWS]: 'Reviews', [ModelCapability.UNSPECIFIED]: 'Unknown capability' })[tag] ?? 'Unknown capability';
+function editorChoices(edit: Editor, view: ResolvedModelDefaults): ModelEditorChoice[] {
+  const previews = view.previews.filter((p) => edit.key ? keyId(p.key) === keyId(edit.key) :
+    p.key && edit.slots?.some((s) => slotId(s) === slotId(slotFor(p.key!))));
+  // A group choice must be permitted for every slot it changes. Missing permission never allows it.
+  return (previews[0]?.editorChoices ?? []).map((choice) => {
+    const peers = previews.map((p) => p.editorChoices.find((c) => selectionLabel(c.selection) === selectionLabel(choice.selection)));
+    const unavailable = peers.find((c) => !c?.allowed);
+    return peers.every((c) => c?.allowed) ? choice : { ...choice, allowed: false,
+      unavailableReason: unavailable?.unavailableReason || 'Studio has not supplied permission for this work.' };
+  });
+}
+function LadderEditor({ edit, view, onApply, onClose, onDirty }: { edit: Editor; view: ResolvedModelDefaults;
+  onApply: (edits: ModelDefaultsEdit[]) => void; onClose: () => void; onDirty: (dirty: boolean) => void }) {
   const [ladder, setLadder] = useState(() => clone(ModelLadderSchema, edit.ladder));
   const [pick, setPick] = useState('');
   const id = useId();
+  useEffect(() => { onDirty(!sameLadder(ladder, edit.ladder)); }, [ladder, edit.ladder]);
+  const choices = editorChoices(edit, view);
+  const options = choices.flatMap((c) => c.allowed && c.selection ? [c.selection] : []);
+  const optionLabel = (c: ModelEditorChoice) => `${selectionLabel(c.selection)}${c.allowed ? '' : ` · ${c.unavailableReason || 'Unavailable'}`}`;
   const change = (fn: (next: ModelLadder) => void) => setLadder((old) => { const next = clone(ModelLadderSchema, old); fn(next); return next; });
   const group = edit.slots?.[0]?.group;
   const overrides = view.local?.workOverrides.filter((w) => w.key && groupOf(w.key) === group) ?? [];
@@ -86,8 +102,8 @@ function LadderEditor({ edit, view, options, onApply, onClose }: { edit: Editor;
           const selected = options.find((s) => selectionLabel(s) === e.currentTarget.value);
           if (selected) change((next) => { next.rungs[i]!.selection = { ...selected }; next.rungs[i]!.origin = ModelOrigin.USER_EDIT; });
         }}>
-          {!options.some((s) => selectionLabel(s) === selectionLabel(r.selection)) && <option>{selectionLabel(r.selection)}</option>}
-          {options.map((s) => <option key={selectionLabel(s)} value={selectionLabel(s)}>{selectionLabel(s)}</option>)}
+          {!choices.some((c) => selectionLabel(c.selection) === selectionLabel(r.selection)) && <option disabled value={selectionLabel(r.selection)}>{selectionLabel(r.selection)} · Saved choice, currently unavailable</option>}
+          {choices.map((c) => <option key={selectionLabel(c.selection)} value={selectionLabel(c.selection)} disabled={!c.allowed}>{optionLabel(c)}</option>)}
         </select>
       </div>
       <div class="field"><label for={`${id}-${i}-effort`}>Effort for {edit.title}, rung {i + 1}</label>
@@ -95,12 +111,12 @@ function LadderEditor({ edit, view, options, onApply, onClose }: { edit: Editor;
           const selected = options.find((s) => s.harness === r.selection?.harness && s.modelId === r.selection?.modelId && s.effortId === e.currentTarget.value);
           if (selected) change((next) => { next.rungs[i]!.selection = { ...selected }; });
         }}>
-          <option value={r.selection?.effortId}>{effortName(r.selection!)}</option>
-          {options.filter((s) => s.harness === r.selection?.harness && s.modelId === r.selection?.modelId && s.effortId !== r.selection?.effortId)
-            .map((s) => <option value={s.effortId}>{effortName(s)}</option>)}
+          {!choices.some((c) => selectionLabel(c.selection) === selectionLabel(r.selection)) && <option disabled value={r.selection?.effortId}>{effortName(r.selection!)}</option>}
+          {choices.filter((c) => c.selection?.harness === r.selection?.harness && c.selection?.modelId === r.selection?.modelId)
+            .map((c) => <option value={c.selection!.effortId} disabled={!c.allowed}>{effortName(c.selection!)}{!c.allowed && ` · ${c.unavailableReason || 'Unavailable'}`}</option>)}
         </select>
       </div>
-      {!options.some((s) => s.harness === r.selection?.harness && s.modelId === r.selection?.modelId) && <p>This model is not currently offered by a signed-in agent. Your saved choice remains.</p>}
+      {!options.some((s) => selectionLabel(s) === selectionLabel(r.selection)) && <p>{choices.find((c) => selectionLabel(c.selection) === selectionLabel(r.selection))?.unavailableReason || 'This model is not currently offered by a signed-in agent.'} Your saved choice remains.</p>}
       <div class="model-controls">
         <button type="button" class="btn" disabled={i === 0} aria-label={`Move up: ${edit.title}, rung ${i + 1}`} onClick={() => change((next) => { [next.rungs[i - 1], next.rungs[i]] = [next.rungs[i]!, next.rungs[i - 1]!]; })}>Move up</button>
         <button type="button" class="btn" disabled={i === ladder.rungs.length - 1} aria-label={`Move down: ${edit.title}, rung ${i + 1}`} onClick={() => change((next) => { [next.rungs[i + 1], next.rungs[i]] = [next.rungs[i]!, next.rungs[i + 1]!]; })}>Move down</button>
@@ -110,14 +126,18 @@ function LadderEditor({ edit, view, options, onApply, onClose }: { edit: Editor;
     {!ladder.rungs.length && <p>This override has no configured model. Studio will try the next scope.</p>}
     <div class="field"><label for={id + '-add'}>Add a model to {edit.title}</label>
       <select class="select" id={id + '-add'} value={pick} onChange={(e) => setPick(e.currentTarget.value)}><option value="">Choose a model</option>
-        {options.map((s) => <option value={selectionLabel(s)}>{selectionLabel(s)}</option>)}
+        {choices.map((c) => <option value={selectionLabel(c.selection)} disabled={!c.allowed}>{optionLabel(c)}</option>)}
       </select>
       <button type="button" class="btn" disabled={!pick || ladder.rungs.length >= 32} onClick={() => {
         const selection = options.find((s) => selectionLabel(s) === pick);
         if (selection) change((next) => { next.rungs.push(create(ModelLadderRungSchema, { rungId: `user-${crypto.randomUUID()}`, selection, origin: ModelOrigin.USER_EDIT })); });
       }}>Add rung</button>
     </div>
-    <p>Studio checks capability tags, effort limits, and availability when you save.</p>
+    {!choices.length && <p>Studio has not supplied any permitted choices for this work.</p>}
+    <details><summary>Choice capabilities and availability</summary><ul>{choices.map((c) => <li key={selectionLabel(c.selection)}>
+      {selectionLabel(c.selection)}. Tags: {c.capabilities.map(capabilityName).join(', ') || 'None supplied'}. {c.allowed ? 'Available for this work.' : c.unavailableReason || 'Unavailable.'}
+    </li>)}</ul></details>
+    <p>Studio rechecks capability tags, effort limits, and availability when you save.</p>
     {edit.slots && <div class="model-change-preview" aria-label="Group change preview">
       <details><summary>Inherited work that will change ({inheriting.length})</summary><ul>{inheriting.map((name) => <li key={name}>{name}</li>)}</ul></details>
       <h3>Preserved overrides</h3>{overrides.length ? <ul>{overrides.map((w) => <li key={keyId(w.key)}>{workLabel(w.key!)}</li>)}</ul> : <p>No explicit work overrides.</p>}
@@ -138,6 +158,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
   const [expand, setExpand] = useState(false);
   const [changedOnly, setChangedOnly] = useState(false);
   const [edit, setEdit] = useState<Editor>();
+  const [editorDirty, setEditorDirty] = useState(false);
   const [compare, setCompare] = useState(false);
   const [conflicts, setConflicts] = useState(false);
   const [accepted, setAccepted] = useState<string[]>([]);
@@ -147,9 +168,11 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
   const base = model.base;
   // Refresh untouched suggestions while retaining the draft’s original write revisions.
   const live = model.latest ?? base;
-  const view = base && applyEdits({ ...base, suggestedUpdates: live?.suggestedUpdates ?? base.suggestedUpdates }, model.edits);
+  const view = base && applyEdits({ ...base, suggestedUpdates: live?.suggestedUpdates ?? base.suggestedUpdates, previews: live?.previews ?? base.previews }, model.edits);
   const keys = live?.previews.flatMap((p) => p.key ? [p.key] : []) ?? [];
   const dirty = model.edits.length > 0;
+  const unsavedChanges = useRef(false);
+  unsavedChanges.current = dirty || editorDirty || !!model.pending;
   const slots = view?.suggestedUpdates ?? [];
   const machine = s.machines.filter((m) => m.status === 'online' || m.id === machineId);
   const project = s.projects.find((p) => p.id === projectId);
@@ -158,50 +181,36 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
   const visibleKeys = keys.filter((k) => leadAreas || k.workKind > 3 || k.workArea === 1);
   const matches = (k: ModelWorkKey, filter: string) => workLabel(k).toLowerCase().includes(filter.toLowerCase());
   const filterKeys = visibleKeys.filter((k) => matches(k, guideFilter));
-  const selections = new Map<string, ModelSelection>();
-  const add = (selection?: ModelSelection) => { if (selection && live?.signedInHarnesses.includes(selection.harness)) selections.set(selectionLabel(selection), selection); };
-  for (const slot of live?.suggestedUpdates ?? []) for (const r of slot.ladder?.rungs ?? []) add(r.selection);
-  for (const choice of (model.session && currentChoices(model.session)) || []) {
-    if (choice.result.case !== 'description' || !choiceSignedIn(choice) || (machineId && choice.clientId !== machineId)) continue;
-    for (const m of choice.result.value.models) {
-      if (!m.canonicalModel || !m.launchTiers.includes(ModelLaunchTier.STANDARD)) continue;
-      for (const effort of m.efforts) {
-        const normalized = ({ low: ModelEffort.LOW, medium: ModelEffort.MEDIUM, high: ModelEffort.HIGH } as Record<string, ModelEffort>)[effort.id];
-        if (normalized) add(create(ModelLadderRungSchema, { selection: { harness: choice.harness, modelId: m.id, canonicalModel: m.canonicalModel,
-          effort: normalized, effortId: effort.id, launchTier: ModelLaunchTier.STANDARD, vendor: m.modelProvider } }).selection);
-      }
-    }
-  }
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !editorDirty && !model.pending) return;
     const before = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     const navigate = (event: MouseEvent) => {
       const anchor = (event.target as Element)?.closest?.('a[href]');
-      if (anchor && hasModelDraft(model.session, target)) {
-        if (model.saving) { event.preventDefault(); event.stopImmediatePropagation(); return; }
-        if (confirm('Discard unsaved model choices before leaving this scope?')) model.discard();
+      if (anchor && unsavedChanges.current) {
+        if (model.saving || model.pending) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+        if (confirm('Discard unsaved model choices before leaving this scope?')) { unsavedChanges.current = false; model.discard(); setEdit(undefined); setEditorDirty(false); }
         else { event.preventDefault(); event.stopImmediatePropagation(); }
       }
     };
     const here = location.hash;
     const hereState = history.state;
     const removeGuard = beforeRouteChange(() => {
-      if (location.hash === here || !hasModelDraft(model.session, target)) return true;
-      if (!model.saving && confirm('Discard unsaved model choices before leaving this scope?')) { model.discard(); return true; }
+      if (location.hash === here || !unsavedChanges.current) return true;
+      if (!model.saving && !model.pending && confirm('Discard unsaved model choices before leaving this scope?')) { unsavedChanges.current = false; model.discard(); setEdit(undefined); setEditorDirty(false); return true; }
       history.replaceState(hereState, '', here);
       return false;
     });
     addEventListener('beforeunload', before);
     document.addEventListener('click', navigate, true);
     return () => { removeEventListener('beforeunload', before); document.removeEventListener('click', navigate, true); removeGuard(); };
-  }, [dirty, model.saving]);
-  const stage = (edits: ModelDefaultsEdit[]) => { model.stage(edits); setSaved(false); setEdit(undefined); };
+  }, [dirty, editorDirty, model.saving, model.pending, target]);
+  const stage = (edits: ModelDefaultsEdit[]) => { model.stage(edits); setSaved(false); setEdit(undefined); setEditorDirty(false); };
   const save = async () => {
     const initialFill = !!onContinue && scopeKind === 'service' && !serviceSettings()?.settings.modelDefaults?.initialSignInSnapshotId;
     const ok = await model.save(initialFill);
     if (ok) { setSaved(true); onContinue?.(); }
   };
-  const open = (title: string, ladder?: ModelLadder, selectedSlots?: ModelGroupSlot[], key?: ModelWorkKey) => setEdit({ title, ladder: ladder ? clone(ModelLadderSchema, ladder) : create(ModelLadderSchema), slots: selectedSlots, key });
+  const open = (title: string, ladder?: ModelLadder, selectedSlots?: ModelGroupSlot[], key?: ModelWorkKey) => { setEditorDirty(false); setEdit({ title, ladder: ladder ? clone(ModelLadderSchema, ladder) : create(ModelLadderSchema), slots: selectedSlots, key }); };
   const label = (key: ModelWorkKey, isGroup = false) => {
     if (!view) return '';
     const own = isGroup ? (view.local?.groupSlots.some((s) => slotId(s) === slotId(slotFor(key))) ? { work: false, ladder: configuredGroup(view, slotFor(key)).ladder } : undefined) : atScope(view.local, key);
@@ -227,6 +236,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
       <option value="">Repository only</option>{s.projects.filter((p) => p.repo === repositoryId).map((p) => <option value={p.id}>{p.name}</option>)}
     </select>{previewProject && <p>Previewing project: {s.projects.find((p) => p.id === previewProject)?.name || previewProject}</p>}</div>}
     {model.error && <div role="alert"><p>{model.error}</p><button class="btn" type="button" onClick={model.refresh}>Refresh</button><button class="btn" type="button" onClick={() => setConflicts(true)}>Review latest choices</button></div>}
+    {model.pending && !model.saving && <p role="status">The save outcome is unknown. Try again to recover the original save before editing or discarding this draft.</p>}
     {model.changedElsewhere && <p role="alert">Model settings changed elsewhere. Your draft remains. Review the latest choices before saving. <button type="button" class="btn" onClick={() => setConflicts(true)}>Review latest choices</button></p>}
     {!live && <p role="status">Reading the models your agents offer…</p>}
     <section aria-label="Guide" class="model-section">
@@ -248,6 +258,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
       {!onContinue && <label class="model-check"><input type="checkbox" checked={changedOnly} onChange={(e) => setChangedOnly(e.currentTarget.checked)} />Changed from Studio’s suggestions</label>}
       <p role="status">{dirty ? `${model.edits.length} unsaved ${model.edits.length === 1 ? 'change' : 'changes'}.` : saved ? 'Model choices saved.' : 'No unsaved changes.'}</p>
       {live && !live.signedInHarnesses.length && <p>No eligible rungs can be prefilled. You can continue to repository setup.</p>}
+      <fieldset class="model-draft-controls" disabled={model.saving || !!model.pending}>
       {view && groups.map(([group, name]) => {
         const groupKeys = visibleKeys.filter((k) => groupOf(k) === group);
         const shownKeys = groupKeys.filter((k) => matches(k, defaultFilter) && (!changedOnly || !sameLadder(configuredLadder(view, k).ladder, slots.find((slot) => slotId(slot) === slotId(slotFor(k)))?.ladder)));
@@ -300,17 +311,18 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
         <button type="button" class="btn" onClick={() => setReset(true)}>{scopeKind === 'service' ? 'Use all Studio suggestions' : 'Inherit all'}</button>
         {scopeKind === 'service' && <button type="button" class="btn" disabled={model.saving || dirty} onClick={() => void model.save(false, true)}>Acknowledge list version</button>}
       </div>}
+      </fieldset>
     </section>
     <div class="model-footer">
       {onBack && <button type="button" class="btn" onClick={onBack}>Back</button>}
-      {dirty && <button class="btn" type="button" onClick={() => { if (confirm('Discard unsaved model choices?')) model.discard(); }}>Discard draft</button>}
-      {view && !model.readOnly && (!onContinue || !!live?.signedInHarnesses.length) && <button type="button" class="btn primary" disabled={model.saving || model.changedElsewhere || (!onContinue && !dirty)} onClick={() => void save()}>
+      {dirty && <button class="btn" type="button" disabled={model.saving || !!model.pending} onClick={() => { if (confirm('Discard unsaved model choices?')) model.discard(); }}>Discard draft</button>}
+      {view && !model.readOnly && (!onContinue || !!live?.signedInHarnesses.length) && <button type="button" class="btn primary" disabled={model.saving || (model.changedElsewhere && !model.pending) || (!onContinue && !dirty && !model.pending)} onClick={() => void save()}>
         {onContinue ? dirty ? 'Save and continue' : 'Keep defaults and continue' : 'Save model choices'}
       </button>}
       {onContinue && (model.error || !live || !live.signedInHarnesses.length) && <button type="button" class="btn" onClick={onContinue}>Continue without changing models</button>}
       {!onContinue && <a class="link" href={href('/harnesses')}>Manage agent sign-ins</a>}
     </div>
-    {edit && view && <LadderEditor key={edit.title} edit={edit} view={view} options={[...selections.values()]} onApply={stage} onClose={() => setEdit(undefined)} />}
+    {edit && view && <LadderEditor key={edit.title} edit={edit} view={view} onApply={stage} onDirty={setEditorDirty} onClose={() => { setEdit(undefined); setEditorDirty(false); }} />}
     {compare && view && <Dialog title="Compare Studio’s suggestions" size="model-editor" onClose={() => setCompare(false)} foot={<>
       <button class="btn" type="button" onClick={() => setCompare(false)}>Cancel</button><button class="btn primary" type="button" disabled={!accepted.length} onClick={() => {
         stage(slots.filter((slot) => accepted.includes(slotId(slot))).map((slot) => create(ModelDefaultsEditSchema, { change: { case: 'groupSlot', value: slot } }))); setCompare(false);
@@ -325,9 +337,10 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
     </Dialog>}
     {conflicts && view && model.latest && <Dialog title="Review model changes" size="model-editor" onClose={() => setConflicts(false)} foot={<>
       <button type="button" class="btn" onClick={() => setConflicts(false)}>Cancel</button>
-      <button type="button" class="btn" onClick={() => { model.discard(); setConflicts(false); }}>Use latest saved choices</button>
+      <button type="button" class="btn" disabled={!!model.pending} onClick={() => { model.discard(); setConflicts(false); }}>Use latest saved choices</button>
       <button type="button" class="btn primary" onClick={() => { model.rebase(); setConflicts(false); }}>Keep draft with latest revisions</button>
     </>}>
+      {model.pending && <p>The save outcome is unknown. Keeping the draft preserves the original request so the next save recovers its outcome.</p>}
       <p>Review each changed group or work override before saving against the latest settings.</p>
       {slots.filter((slot) => !sameLadder(configuredGroup(view, slot).ladder, configuredGroup(model.latest!, slot).ladder)).map((slot) =>
         <div class="model-comparison"><h3>{slotLabel(slot)}</h3><h4>Your draft</h4><Ladder ladder={configuredGroup(view, slot).ladder} />

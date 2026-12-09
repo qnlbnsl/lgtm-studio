@@ -2649,6 +2649,49 @@ This prevents those checks from verifying Settings permissions during this assig
 The touched Settings fixture suites and the real-server first-run folder checks run separately.
 Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; the new-project form in `src/frontend/src/dialogs.tsx`.
 
+## 2139. Models can replay an uncertain save as a second write and lose an open ladder edit
+
+Found on 2026-12-08 during the stage 4 Models review. State: fixed on 2026-12-08.
+A committed save with a lost reply becomes disabled after its watch update arrives.
+Keeping the draft during conflict review clears its request key and permits a second write.
+An unapplied ladder edit also disappears when the person changes editing scope.
+The phone editor inherits the base dialog's narrow width and rounded corners.
+What must hold: an uncertain save replays its original body and key until its outcome is known.
+An open ladder edit must prompt before navigation discards it.
+The phone editor must fill the viewport with reachable actions and its own scrolling body.
+The fix retains the unresolved request through watch updates, refresh, and conflict review.
+The fix treats internal errors and interrupted replies as uncertain outcomes.
+Further edits and discard actions wait for that outcome.
+The navigation guard includes unapplied editor changes.
+The sheet rules now override the base dialog explicitly.
+The committed-save, unapplied-edit navigation, and phone-sheet checks in `model-defaults.spec.ts` fail without these fixes.
+These rules are the same in all four deployment modes.
+Where: `src/frontend/src/server/model-defaults.ts`; `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/css/models.css`.
+
+## 2140. Models mixes project preview revisions with repository saves and omits choice permissions
+
+Found on 2026-12-08 during the stage 4 Models review. State: fixed on 2026-12-08.
+Selecting a project preview adds its revision to a repository save's evidence.
+The server compares repository-only evidence and refuses that save.
+The ladder editor combines all suggestions without per-choice capability permissions.
+A forbidden test-writer rung receives only a generic invalid-request error.
+What must hold: save evidence belongs to the editing scope.
+A project preview keeps its own project evidence separately.
+Every editor offers only server-approved choices for its kind of work.
+A disabled choice explains its missing capability tags.
+A rejected save names the forbidden rung and its missing tag.
+The fix adds per-work choice permissions and capability tags to the public website contract.
+The server applies the same approved policy and inventory validation used by a new save.
+The website intersects those permissions across every slot changed by a group edit.
+The server supplies the editing revisions separately from each launch preview's revisions.
+Editor permissions arrive through the watch because repeating them in a save receipt exceeds its 64 kibibyte limit with multiple signed-in harnesses.
+The save receipt preserves its previous size budget and identical replay behavior.
+`models_editor_review_test.go` covers repository preview saves, missing-tag errors, permission withdrawal, and bounded receipt replay.
+Its repository-preview and missing-tag reproductions fail before the fix.
+The capability picker and repository-preview save checks in `model-defaults.spec.ts` cover both website widths.
+These rules are the same in all four deployment modes.
+Where: `src/contracts/proto/lgtm/v1/model_defaults.proto`; `src/server/internal/modelpolicy/projection.go`; `src/server/internal/modelpolicy/editor.go`; `src/server/internal/modelpolicy/service.go`; `src/mock-server/src/models.ts`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

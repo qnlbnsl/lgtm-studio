@@ -30,7 +30,7 @@
 .model-check { display: flex; align-items: center; gap: var(--space-2); }
 .model-check input { flex: none; }
 .model-footer { padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom)); }
-.model-editor { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.dialog.model-editor { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
 .model-editor .dialog-body { display: grid; gap: var(--space-4); min-height: 0; overflow-y: auto; }
 .model-edit-rungs { padding-left: var(--space-6); margin: 0; }
 .model-edit-rungs li { padding: var(--space-3) 0; }
@@ -47,7 +47,7 @@
   .models-page .model-check input, .model-editor .model-check input { min-height: 24px; min-width: 24px; }
   .model-check { min-height: 44px; }
   .models-page .input { width: 100%; min-width: 0; }
-  .model-editor { width: 100vw; max-width: 100vw; max-height: 100dvh; border-radius: 0; align-self: stretch; }
+  .dialog.model-editor { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; }
   .model-editor .dialog-foot { padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); flex-shrink: 0; }
   .model-editor .dialog-head { flex-shrink: 0; height: auto; }
   .model-editor .dialog-head h2 { white-space: normal; }
@@ -66,3 +66,5 @@
   .guided:has(.models-page) .gs-mstep { display: flex; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
   .guided:has(.models-page) .gs-eye { display: none; }
 }
+
+.model-draft-controls { display: grid; gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }

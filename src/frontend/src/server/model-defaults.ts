@@ -1,11 +1,10 @@
 import { compactEdits } from '../model-policy';
-import { create, toJsonString } from '@bufbuild/protobuf';
+import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { useEffect, useReducer } from 'preact/hooks';
 import { ModelDefaultsScopeSchema, SetModelDefaultsRequestSchema, type ModelDefaultsScope,
   type ModelDefaultsEdit, type ResolvedModelDefaults, type SetModelDefaultsRequest } from '@lgtm/api/model_defaults';
 import { actionOptions, requestKey } from './agent-actions';
-import { agentActionUnresolved } from './agent-copy';
 import { captureSession, expireSession, followWatch, reason, type SessionScope } from './sync';
 
 export const modelScope = (projectId?: string, repositoryId?: string) => create(ModelDefaultsScopeSchema, {
@@ -52,33 +51,37 @@ export function useModelDefaults(target: ModelDefaultsScope, machineId = '', pro
       const view = change.case === 'all' ? change.value.views[0] : change.case === 'saved' ? change.value : undefined;
       if (view) {
         draft.latest = view;
-        if (!draft.edits.length && !draft.saving) draft.base = view;
+        if (!draft.edits.length && !draft.saving && !draft.pending) draft.base = view;
         render(0);
       }
     });
     return () => feed.controller.abort();
   }, [session, id, machineId, projectId, reload]);
-  const stage = (edits: ModelDefaultsEdit[]) => { draft.edits = compactEdits([...draft.edits, ...edits]); render(0); };
-  const discard = () => { draft.edits = []; draft.base = draft.latest; draft.pending = undefined; draft.error = ''; render(0); };
-  const rebase = () => { draft.base = draft.latest; draft.pending = undefined; draft.error = ''; render(0); };
+  const stage = (edits: ModelDefaultsEdit[]) => { if (draft.pending) return; draft.edits = compactEdits([...draft.edits, ...edits]); render(0); };
+  const discard = () => { if (draft.pending) return; draft.edits = []; draft.base = draft.latest; draft.error = ''; render(0); };
+  const rebase = () => { if (draft.pending) return; draft.base = draft.latest; draft.error = ''; render(0); };
   const save = async (initialFill = false, acknowledge = false) => {
     if (!session?.isCurrent() || !draft.base || draft.saving) return false;
     const base = draft.base;
-    const body: SetModelDefaultsRequest = create(SetModelDefaultsRequestSchema, { scope: base.scope, baseRevision: base.local?.revision,
+    // An unresolved operation owns its immutable body and key until a definitive reply.
+    // Watch updates and conflict review must never turn a retry into a second write.
+    const body: SetModelDefaultsRequest = draft.pending ? fromJsonString(SetModelDefaultsRequestSchema, draft.pending.json) : create(SetModelDefaultsRequestSchema, { scope: base.scope, baseRevision: base.local?.revision,
       previewSources: base.sources, edits: draft.edits, initialFill,
       acknowledgedListVersion: acknowledge ? base.sources?.listVersion : undefined });
     const json = toJsonString(SetModelDefaultsRequestSchema, body);
-    draft.pending = draft.pending?.json === json ? draft.pending : { json, key: requestKey() };
+    draft.pending ??= { json, key: requestKey() };
     draft.saving = true; draft.error = ''; render(0);
     try {
       const reply = await session.clients.settings.setModelDefaults(body, { ...actionOptions(session, draft.pending.key, session.signal), timeoutMs: 30_000 });
       if (!session.isCurrent()) return false;
       draft.base = reply.view; draft.latest = reply.view; draft.edits = []; draft.pending = undefined;
+      restart(0);
       return true;
     } catch (error) {
       expireSession(session, error);
-      if (!agentActionUnresolved(error)) draft.pending = undefined;
       const code = ConnectError.from(error).code;
+      // A transport or internal failure does not prove that the transaction rolled back.
+      if (![Code.Canceled, Code.Unknown, Code.DeadlineExceeded, Code.Internal, Code.Unavailable, Code.DataLoss].includes(code)) draft.pending = undefined;
       if (code === Code.PermissionDenied) draft.readOnly = true;
       draft.error = code === Code.Aborted || code === Code.FailedPrecondition
         ? 'Model settings changed elsewhere. Review the latest choices.' : 'Your model choices were not saved. Try again. ' + reason(error);
@@ -97,5 +100,5 @@ export function hasModelDraft(session: SessionScope | null, target = modelScope(
 }
 export function discardModelDraft(session: SessionScope | null, target = modelScope()): void {
   const draft = session && sessions.get(session)?.get(`${target.target.case}/${target.target.value}`);
-  if (draft) { draft.edits = []; draft.base = draft.latest; draft.pending = undefined; draft.error = ''; }
+  if (draft && !draft.pending) { draft.edits = []; draft.base = draft.latest; draft.error = ''; }
 }

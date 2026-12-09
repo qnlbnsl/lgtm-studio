@@ -619,19 +619,34 @@ message AgentModelSelection {
   string recovery_resolution_id = 5;
 }
 
+// ModelEditorChoice carries server-approved permissions for one exact choice and work key.
+message ModelEditorChoice {
+  ModelSelection selection = 1;
+  // The approved capability tags. Runtime inventory never supplies permissions.
+  repeated ModelCapability capabilities = 2;
+  // True only when current policy and the selected inventory allow a new rung.
+  bool allowed = 3;
+  repeated ModelCapability missing_capabilities = 4;
+  // The public-safe explanation when the choice is unavailable, at most 512 bytes.
+  string unavailable_reason = 5;
+}
+
 // ModelLaunchPreview is a bounded model-policy record.
 message ModelLaunchPreview {
   // The work being previewed.
   ModelWorkKey key = 1;
   // A selection preview, never evidence of a running process.
   ModelResolution resolution = 2;
+  // Approved choices for this work, including disabled choices with their reasons.
+  // At most 512 exact model and effort combinations are returned.
+  repeated ModelEditorChoice editor_choices = 3;
 }
 
 // ResolvedModelDefaults is a bounded model-policy record.
 message ResolvedModelDefaults {
   // The editing scope.
   ModelDefaultsScope scope = 1;
-  // The revisions to echo on write.
+  // The editing-scope revisions to echo on write. A project preview does not change them.
   ModelSourceRevisions sources = 2;
   // The Guide columns.
   repeated string signed_in_harnesses = 3;
@@ -707,6 +722,7 @@ message SetModelDefaultsRequest {
 // SetModelDefaultsResponse is a bounded model-policy record.
 message SetModelDefaultsResponse {
   // The saved projection. An identical request-key replay returns this before mutable checks.
+  // Editor choices are omitted to keep the receipt bounded. Read them from WatchModelDefaults.
   ResolvedModelDefaults view = 1;
 }
 

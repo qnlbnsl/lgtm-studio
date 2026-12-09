@@ -3,6 +3,8 @@ package modelpolicy
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -35,6 +37,7 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 		return nil, publicError(invalid)
 	}
 	digest := sha256.Sum256(encoded)
+	var editRejection error
 	reply, err := s.options.Store.WriteOnce(ctx, store.Request{Caller: actor, Key: keys[0], Procedure: lgtmv1connect.SettingsServiceSetModelDefaultsProcedure, ReceiptSafe: true, FingerprintVersion: 1, Fingerprints: map[int16][]byte{1: digest[:]}}, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		actor, e := s.authorize(ctx, tx, r.Msg.Scope, true)
 		if e != nil {
@@ -128,8 +131,8 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 				}
 				m := slot(g)
 				req.Key = slotWorkKey(m)
-				if e = s.validateEditedLadder(req, g.Ladder, next, m, nil); e != nil {
-					return nil, e
+				if editRejection = s.validateEditedLadderDetail(req, g.Ladder, next, m, nil); editRejection != nil {
+					return nil, invalid
 				}
 				stamp(g.Ladder)
 				next.GroupSlots = slices.DeleteFunc(next.GroupSlots, func(v *v1.ModelGroupSlot) bool { return slotID(slot(v)) == slotID(m) })
@@ -140,8 +143,8 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 					return nil, invalid
 				}
 				req.Key = workKey(w.Key)
-				if e = s.validateEditedLadder(req, w.Ladder, next, md.Slot{}, w.Key); e != nil {
-					return nil, e
+				if editRejection = s.validateEditedLadderDetail(req, w.Ladder, next, md.Slot{}, w.Key); editRejection != nil {
+					return nil, invalid
 				}
 				stamp(w.Ladder)
 				next.WorkOverrides = slices.DeleteFunc(next.WorkOverrides, func(v *v1.ModelWorkOverride) bool { return proto.Equal(v.Key, w.Key) })
@@ -186,9 +189,19 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 		if e != nil {
 			return nil, e
 		}
+		// Editor permissions are refreshed by the watch. Keep the immutable save receipt
+		// within its 64 KiB budget even when many model and work combinations are offered.
+		for _, preview := range saved.Previews {
+			preview.EditorChoices = nil
+		}
 		return proto.Marshal(&v1.SetModelDefaultsResponse{View: saved})
 	})
 	if err != nil {
+		// The store accepts only fixed domain sentinels across a transaction boundary.
+		// Keep this request's safe validation detail outside it, without changing store sanitization.
+		if errors.Is(err, invalid) && editRejection != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, editRejection)
+		}
 		ce := publicError(err)
 		if connect.CodeOf(ce) == connect.CodeFailedPrecondition {
 			var fresh *v1.ResolvedModelDefaults
@@ -219,6 +232,13 @@ func slotWorkKey(s md.Slot) md.Key {
 	return k
 }
 func (s *Service) validateEditedLadder(req md.Request, l *v1.ModelLadder, current *v1.ScopedModelOverrides, g md.Slot, k *v1.ModelWorkKey) error {
+	if s.validateEditedLadderDetail(req, l, current, g, k) != nil {
+		return invalid
+	}
+	return nil
+}
+
+func (s *Service) validateEditedLadderDetail(req md.Request, l *v1.ModelLadder, current *v1.ScopedModelOverrides, g md.Slot, k *v1.ModelWorkKey) error {
 	// A retained choice may be unavailable now. Only newly introduced choices need positive inventory.
 	var old *v1.ModelLadder
 	if k != nil {
@@ -252,6 +272,9 @@ func (s *Service) validateEditedLadder(req md.Request, l *v1.ModelLadder, curren
 		}
 		if !retained {
 			if err := s.list.ValidateNewLadder(req, md.Ladder{Rungs: []md.Rung{r}}); err != nil {
+				if _, missing := s.choiceCapabilities(req, r); len(missing) > 0 {
+					return fmt.Errorf("%w Rung %q: Missing: %s.", invalid, r.ID, missingCapabilityLabels(missing))
+				}
 				return invalid
 			}
 		}

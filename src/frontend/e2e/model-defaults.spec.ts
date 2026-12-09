@@ -116,6 +116,26 @@ modelTest('repository Models offers a labelled project preview and local inherit
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+modelTest('repository choices save while previewing a project with its own revision', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/p/console/settings/models');
+  await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
+  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '/r/lgtm/settings/models'; });
+  await page.getByLabel('Preview in project', exact).selectOption('console');
+  await expect(page.getByText('Previewing project: Console project', exact)).toBeVisible();
+  await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
+  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  const req = create(WatchModelDefaultsRequestSchema, { scope: { target: { case: 'repositoryId', value: 'lgtm' } }, previewProjectId: 'console' });
+  const view = rig.models.view(req);
+  expect(view.local?.revision).toBe(2n);
+  expect(view.sources?.projectRevision).toBe(0n);
+  expect(view.previews[0]?.resolution?.sources?.projectRevision).toBe(2n);
+});
+
 modelTest('list comparison accepts a group suggestion while preserving explicit work overrides after reload', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/settings?section=models');
   await page.getByRole('button', { name: 'Override this work: Project lead', ...exact }).click();
@@ -218,7 +238,7 @@ modelTest('inventory changes require an explicit review while preserving the dra
   rig.models.setHarnesses(['codex']);
   await expect(page.getByRole('alert')).toContainText('Model settings changed elsewhere.');
   await expect(page.getByRole('button', { name: 'Save model choices', ...exact })).toBeDisabled();
-  await page.getByRole('button', { name: 'Review latest choices', ...exact }).click();
+  await page.getByRole('button', { name: 'Review latest choices', ...exact }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Review model changes', ...exact });
   await expect(dialog).toContainText('Your draft');
   await expect(dialog).toContainText('Latest saved ladder');
@@ -227,4 +247,74 @@ modelTest('inventory changes require an explicit review while preserving the dra
   await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
   const view = rig.models.view(create(WatchModelDefaultsRequestSchema, { scope: { target: { case: 'serviceId', value: 'service' } } }));
   expect(view.local?.groupSlots[0]?.ladder?.rungs.map((r) => r.selection?.harness)).toEqual(['codex', 'claude']);
+});
+
+for (const failure of ['lost reply', 'internal error']) for (const review of [false, true]) modelTest(`a committed save with ${failure === 'internal error' ? 'an' : 'a'} ${failure} replays once${review ? ' after keeping the reviewed draft' : ''}`, async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Move down: Leads, rung 1', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
+  await page.route('**/lgtm.v1.SettingsService/SetModelDefaults', async (route) => {
+    await route.fetch(); // The server commits and publishes before the browser loses the reply.
+    if (failure === 'lost reply') await route.abort('connectionfailed');
+    else await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'internal', message: 'The reply could not be delivered.' }) });
+  }, { times: 1 });
+  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Try again' })).toBeVisible();
+  const req = create(WatchModelDefaultsRequestSchema, { scope: { target: { case: 'serviceId', value: 'service' } } });
+  expect(rig.models.view(req).local?.revision).toBe(2n);
+  if (review) {
+    await page.getByRole('button', { name: 'Review latest choices', ...exact }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Keep draft with latest revisions', ...exact }).click();
+  }
+  await expect(page.getByRole('button', { name: 'Save model choices', ...exact })).toBeEnabled();
+  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(rig.keys).toHaveLength(2);
+  expect(rig.keys[1]).toBe(rig.keys[0]);
+  expect(rig.models.view(req).local?.revision).toBe(2n);
+});
+
+modelTest('an unapplied ladder edit guards scope navigation and survives a cancelled discard', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/p/console/settings/models');
+  await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
+  const editor = page.getByRole('dialog');
+  await editor.getByRole('button', { name: 'Move down: Leads, rung 1', ...exact }).click();
+  const first = editor.getByLabel('Model for Leads, rung 1', exact);
+  const reordered = await first.inputValue();
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.evaluate(() => { location.hash = '/r/lgtm/settings/models'; });
+  await expect(page).toHaveURL(/#\/p\/console\/settings\/models$/);
+  await expect(first).toHaveValue(reordered);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.evaluate(() => { location.hash = '/r/lgtm/settings/models'; });
+  await expect(page.getByText('Repository: Studio repository', exact)).toBeVisible();
+  await expect(editor).toHaveCount(0);
+  expect(rig.keys).toHaveLength(0);
+});
+
+modelTest('Test writers disables a choice missing Writes tests and explains its tags', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await page.getByRole('heading', { name: 'Test writers', ...exact }).click();
+  await page.getByRole('button', { name: 'Edit group: Test writers', ...exact }).click();
+  const editor = page.getByRole('dialog');
+  const option = editor.getByLabel('Add a model to Test writers', exact).locator('option').filter({ hasText: 'claude-haiku' }).first();
+  await expect(option).toBeDisabled();
+  await expect(option).toContainText('Missing: Writes tests');
+  await editor.getByText('Choice capabilities and availability', exact).click();
+  await expect(editor.locator('details').filter({ has: page.getByText('Choice capabilities and availability', exact) }).getByRole('listitem').filter({ hasText: 'claude-haiku' }).first()).toContainText('Tags:');
+  await expect(editor.locator('details').filter({ has: page.getByText('Choice capabilities and availability', exact) }).getByRole('listitem').filter({ hasText: 'claude-haiku' }).first()).toContainText('Missing: Writes tests');
+});
+
+modelTest('the phone ladder editor fills the viewport as a sheet', async ({ page, rig }, info) => {
+  test.skip(info.project.name !== 'phone', 'The sheet is the phone layout.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
+  const editor = page.getByRole('dialog');
+  await expect(editor).toBeVisible();
+  await expect.poll(() => editor.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return { width: Math.round(box.width), height: Math.round(box.height), x: Math.round(box.x), y: Math.round(box.y), radius: getComputedStyle(el).borderRadius };
+  })).toEqual({ width: 390, height: 844, x: 0, y: 0, radius: '0px' });
+  await expect(editor.getByRole('button', { name: 'Apply to draft', ...exact })).toBeInViewport();
 });
