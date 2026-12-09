@@ -39,6 +39,8 @@ The design in progress is in `docs/specs/`, in the newest file about the Go rewr
 
 ## Writing style for documents
 
+Every design says how it behaves in each mode where it differs. See [the deployment modes](docs/modes.md).
+
 Documents in this repository are read by a person with ADHD on a black-and-white terminal.
 Write in full sentences with articles and commas.
 Make headings name their content.
