@@ -39,7 +39,7 @@ import (
 // Options configures the client lifecycle.
 type Options struct {
 	// DebugOutput is a temporary observer of captured agent and adapter reports.
-	DebugOutput func(*linkv1.Event, []string)
+	DebugOutput func(*linkv1.Event, func() ([]string, bool))
 	StateDir    string
 	Version     string
 	Getenv      func(string) string

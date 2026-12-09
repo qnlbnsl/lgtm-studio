@@ -2868,9 +2868,18 @@ The server and client accept matching destination, certificate pin, credential-f
 The desktop accepts the shared session identifier too.
 The stack launcher passes the setting through an explicit Compose override.
 The client observes accepted reports without changing the keeper protocol or giving keepers a collector dependency.
-The observer takes a nonblocking snapshot of already registered secrets.
+The observer queues a private copy of each accepted report.
+The background worker retries a nonblocking snapshot of already registered secrets.
 It never refreshes credential files from the debug path.
-The producer screens text and correlation fields before queue admission with the shared matchers.
+The producer copies raw input into a bounded queue that stays inside the process.
+The background worker screens text and correlation fields before admission to the encoded shipping queue.
+The local input queue holds at most 256 waiting entries.
+Its byte budget is eight mebibytes, including the input being processed.
+The producer counts rejected input in the loss summary.
+The server also mirrors its default structured logger while shipping is enabled.
+Closing the attachment restores the original default logger.
+A report whose secret snapshot is busy waits in the background worker.
+Shutdown counts any report whose snapshot remains unavailable.
 It also registers the structured logger's JavaScript Object Notation (JSON) spelling of each secret.
 The forwarder rescreens complete messages independently when agent fragments are interleaved.
 The queue and source tables remain bounded.
@@ -2878,7 +2887,13 @@ A temporary capture command attaches existing database, vault, editor, and keepe
 `TestProcessSourcesShareSessionAndScreenBeforeQueue` fails without the additional source mappings.
 `TestProcessSourcesKeepSplitSecretsSeparate` fails when late screening discards interleaved fragments.
 `TestStructuredProcessOutputMasksJSONEscapedSecrets` fails when structured logger escaping bypasses masking.
-`TestDebugSecretsNeverRefreshOrWait` protects the nonblocking observation path.
+`TestDebugSecretsNeverRefreshOrWait` protects the nonblocking snapshot operation.
+The review corrections were made on 2026-12-09.
+`TestProcessLargeRegistryDoesNotDelayCaller` fails when masking or encoding runs on the caller.
+`TestServerDebugMirrorsFullNormalOutputAndMasksConfiguredSecrets` fails when default sweep warnings bypass capture.
+`TestDebugObserverRetainsReportDuringSecretContention` fails when snapshot contention silently discards a report.
+`TestProcessUnavailableSnapshotCountsLossAtShutdown` verifies the summary for a snapshot that never becomes available.
+`TestProcessShutdownInterruptsExpensiveMasking` protects the shutdown bound during background screening.
 The command integration tests verify that captured output reaches the shared session without changing normal output.
 The deployment instructions and `src/debuglog/STAGE2-ACCEPTANCE.md` record attachment and removal.
 Where: `src/debuglog/`; the server and client command modules; the client application, link, and runner attachment modules; `deploy/up.sh`; `deploy/compose.debug.yaml`.
@@ -2895,6 +2910,8 @@ What must hold: the image contains every source package that its server and dist
 The fix adds `src/debuglog` to the source allow-list.
 The exact allow-list assertion now includes both the shared screening package and the temporary debug package.
 `server_image_context_is_allow_listed` fails before the debug directory is included.
+The 2026-12-09 review corrections keep the worker and default logger attachment inside the already allowed source directories.
+The server command race suite verifies that the corrected attachment builds and runs with a disposable database.
 Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`.
 It does not block the move.
 

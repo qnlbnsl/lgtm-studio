@@ -79,6 +79,7 @@ type sourceState struct {
 }
 type Forwarder struct {
 	mu                                sync.Mutex
+	stop                              <-chan struct{}
 	session, build                    string
 	secrets                           []string
 	secretBytes                       int
@@ -164,7 +165,17 @@ func (f *Forwarder) disable() {
 func (f *Forwarder) mask(text string, final bool) (string, string) {
 	var out strings.Builder
 	pos := 0
+	nextCheck := 0
 	for pos < len(text) {
+		if pos >= nextCheck {
+			nextCheck = pos + 256
+			select {
+			case <-f.stop:
+				f.disable()
+				return "", ""
+			default:
+			}
+		}
 		tail := text[pos:]
 		if !utf8.FullRuneInString(tail) {
 			break
@@ -355,6 +366,11 @@ func (f *Forwarder) capture(in Input) {
 	}
 	created = source.created
 	text, rest := f.mask(source.pending+in.Message, in.Final)
+	if f.stats.Disabled {
+		f.stats.InputChunks++
+		f.stats.InputDropBytes += uint64(len(in.Message))
+		return
+	}
 	source.pending = strings.Clone(rest)
 	if in.Boundary && rest == "" {
 		in.Final = true
@@ -586,8 +602,18 @@ func (f *Forwarder) rescreenGroup(group []*Queued) {
 	for _, q := range group {
 		pending += q.Record.Message
 		pos := 0
+		nextCheck := 0
 		var masked strings.Builder
 		for pos < len(pending) {
+			if pos >= nextCheck {
+				nextCheck = pos + 256
+				select {
+				case <-f.stop:
+					f.disable()
+					return
+				default:
+				}
+			}
 			n, hold := screening.SecretSpan(pending[pos:], slices.Values(f.secrets), false)
 			if hold {
 				if q.Record.FinalFragment {

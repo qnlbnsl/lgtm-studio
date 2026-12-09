@@ -11,6 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 func installClientDebug(args []string, opts *app.Options, stdout, stderr io.Writer) ([]string, io.Writer, io.Writer, func(), error) {
@@ -32,39 +33,49 @@ func installClientDebug(args []string, opts *app.Options, stdout, stderr io.Writ
 	if p == nil {
 		return remaining, stdout, stderr, func() {}, nil
 	}
-	opts.DebugOutput = func(e *linkv1.Event, secrets []string) {
-		if !p.Register(secrets) {
-			return
-		}
-		data, err := protojson.Marshal(e)
-		if err != nil {
-			return
-		}
-		var fields map[string]json.RawMessage
-		var agent, start string
-		if json.Unmarshal(data, &fields) == nil {
-			for _, value := range fields {
-				var ids struct {
-					Agent string `json:"agentId"`
-					Start string `json:"startId"`
+	opts.DebugOutput = func(event *linkv1.Event, snapshot func() ([]string, bool)) {
+		p.CaptureDeferred(proto.Size(event), func() func() ([]debuglog.Input, []string, bool) {
+			e := proto.CloneOf(event)
+			return func() ([]debuglog.Input, []string, bool) {
+				var secrets []string
+				if snapshot != nil {
+					var ok bool
+					secrets, ok = snapshot()
+					if !ok {
+						return nil, nil, false
+					}
 				}
-				if json.Unmarshal(value, &ids) == nil && ids.Agent != "" {
-					agent, start = ids.Agent, ids.Start
-					break
+				data, err := protojson.Marshal(e)
+				if err != nil {
+					return nil, secrets, true
 				}
+				var fields map[string]json.RawMessage
+				var agent, start string
+				if json.Unmarshal(data, &fields) == nil {
+					for _, value := range fields {
+						var ids struct {
+							Agent string `json:"agentId"`
+							Start string `json:"startId"`
+						}
+						if json.Unmarshal(value, &ids) == nil && ids.Agent != "" {
+							agent, start = ids.Agent, ids.Start
+							break
+						}
+					}
+				}
+				inputs := []debuglog.Input{{Component: "adapter", Agent: agent, Start: start, Message: string(data), Final: true}}
+				if out := e.GetThreadOutput(); out != nil {
+					if text := out.GetText(); text != nil {
+						inputs = append(inputs, debuglog.Input{Component: "agent", Agent: agent, Start: start, Message: text.GetText(), Final: true})
+					}
+					if text := out.GetToolOutput(); text != nil {
+						inputs = append(inputs, debuglog.Input{Component: "agent", Agent: agent, Start: start, Message: text.GetText(), Final: true})
+					}
+				}
+				return inputs, secrets, true
 			}
-		}
-		if out := e.GetThreadOutput(); out != nil {
-			if text := out.GetText(); text != nil {
-				p.Capture("agent", agent, start, text.GetText())
-			}
-			if text := out.GetToolOutput(); text != nil {
-				p.Capture("agent", agent, start, text.GetText())
-			}
-		}
-		// Adapter reports retain every captured field, including diagnostics and
-		// arbitrary tool metadata. There is no diagnostic message catalogue here.
-		p.Capture("adapter", agent, start, string(data))
+		})
 	}
+
 	return remaining, p.Writer(stdout, "client", "stdout"), p.Writer(stderr, "client", "stderr"), p.Close, nil
 }

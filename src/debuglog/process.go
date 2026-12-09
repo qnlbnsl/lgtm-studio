@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -56,11 +57,24 @@ func ProcessArgs(args []string, lookup func(string) (string, bool)) ([]string, *
 }
 
 type ProcessProducer struct {
-	f       *Forwarder
-	process string
-	cancel  context.CancelFunc
-	done    chan struct{}
-	once    sync.Once
+	f             *Forwarder
+	process       string
+	cancel        context.CancelFunc
+	done          chan struct{}
+	once          sync.Once
+	input         chan processInput
+	inputMu       sync.Mutex
+	inputBytes    atomic.Int64
+	closed        bool
+	stopWork      context.CancelFunc
+	shutdownUntil time.Time
+}
+
+// Raw input stays inside this process. Only the worker may mask and encode it.
+type processInput struct {
+	in      Input
+	size    int
+	prepare func() ([]Input, []string, bool)
 }
 
 // StartProcess performs local validation only. Resolution and collector requests
@@ -80,10 +94,13 @@ func StartProcess(cfg *ProcessConfig, secrets []string) (*ProcessProducer, error
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &ProcessProducer{f: NewForwarder(cfg.Session, cfg.Build), process: RandomID(), cancel: cancel, done: make(chan struct{})}
+	workCtx, stopWork := context.WithCancel(context.Background())
+	p := &ProcessProducer{f: NewForwarder(cfg.Session, cfg.Build), process: RandomID(), cancel: cancel, done: make(chan struct{}), input: make(chan processInput, 256), stopWork: stopWork}
+	p.f.stop = workCtx.Done()
 	p.f.Register(append(secrets, credential))
 	go func() {
 		defer close(p.done)
+		defer stopWork()
 		defer client.CloseIdleConnections()
 		ticker := time.NewTicker(20 * time.Millisecond)
 		defer ticker.Stop()
@@ -92,10 +109,17 @@ func StartProcess(cfg *ProcessConfig, secrets []string) (*ProcessProducer, error
 		lastSummary := time.Now()
 		for {
 			select {
+			case item := <-p.input:
+				p.consume(workCtx, item)
+				continue
 			case <-ctx.Done():
+				until := p.shutdownUntil
+				for len(p.input) > 0 {
+					p.consume(workCtx, <-p.input)
+				}
 				p.f.FlushSources()
+				p.f.Summary()
 				p.f.Revoke()
-				until := time.Now().Add(1500 * time.Millisecond)
 				for time.Now().Before(until) {
 					batch := p.f.Batch(time.Now())
 					if len(batch) == 0 {
@@ -140,7 +164,16 @@ func (p *ProcessProducer) Close() {
 	if p == nil {
 		return
 	}
-	p.once.Do(func() { p.cancel(); <-p.done })
+	p.once.Do(func() {
+		p.inputMu.Lock()
+		p.closed = true
+		p.inputMu.Unlock()
+		p.shutdownUntil = time.Now().Add(1500 * time.Millisecond)
+		timer := time.AfterFunc(1400*time.Millisecond, p.stopWork)
+		defer timer.Stop()
+		p.cancel()
+		<-p.done
+	})
 }
 func (p *ProcessProducer) Register(values []string) bool {
 	if p == nil {
@@ -161,11 +194,13 @@ func (p *ProcessProducer) Capture(component, agent, start, text string) {
 	if p == nil {
 		return
 	}
-	p.f.TryCapture(Input{Process: p.process, Component: component, Agent: agent, Start: start, MessageID: RandomID(), Message: text, Final: true})
+	p.enqueue(len(text), func() processInput {
+		return processInput{in: Input{Component: component, Agent: agent, Start: start, Message: strings.Clone(text), Final: true}}
+	})
 }
 
-// Writer mirrors normal writes. It retains only the bounded matcher suffix and
-// never waits for a pipe, network request, acknowledgement, or sender mutex.
+// Writer mirrors normal writes and copies accepted bytes into a bounded local
+// queue. Screening, fragment encoding, and transport run only in the worker.
 func (p *ProcessProducer) Writer(normal io.Writer, component, stream string) io.Writer {
 	return p.Stream(normal, component, stream, "", "")
 }
@@ -194,16 +229,93 @@ func (w *processWriter) Write(b []byte) (int, error) {
 		return n, err
 	}
 	defer w.mu.Unlock()
-	if !w.p.f.mu.TryLock() {
-		w.p.f.contentionChunks.Add(1)
-		w.p.f.contentionBytes.Add(uint64(n))
-		return n, err
-	}
-	defer w.p.f.mu.Unlock()
-	for b = b[:n]; len(b) > 0; {
-		size := min(len(b), 128<<10)
-		w.p.f.capture(Input{Process: w.p.process, Component: w.component, Agent: w.agent, Start: w.start, Stream: w.stream, MessageID: w.message, Continuous: true, Boundary: b[size-1] == '\n', Message: string(b[:size])})
-		b = b[size:]
-	}
+	w.p.enqueue(n, func() processInput {
+		return processInput{in: Input{Component: w.component, Agent: w.agent, Start: w.start, Stream: w.stream, MessageID: w.message, Continuous: true, Message: string(b[:n])}}
+	})
 	return n, err
+}
+
+func (p *ProcessProducer) lost(size int) {
+	p.f.contentionChunks.Add(1)
+	p.f.contentionBytes.Add(uint64(size))
+}
+
+func (p *ProcessProducer) enqueue(size int, copyInput func() processInput) bool {
+	if !p.inputMu.TryLock() {
+		p.lost(size)
+		return false
+	}
+	defer p.inputMu.Unlock()
+	if p.closed || size < 0 || size > QueueBytes || p.inputBytes.Load()+int64(size) > QueueBytes || len(p.input) == cap(p.input) {
+		p.lost(size)
+		return false
+	}
+	item := copyInput()
+	item.size = size
+	item.in.CapturedNS, _ = monotonicNanos()
+	p.inputBytes.Add(int64(size))
+	p.input <- item
+	return true
+}
+
+// CaptureDeferred admits a bounded, privately owned copy of a report. prepare
+// runs only in the worker. A false result retries a temporarily busy secret
+// snapshot; shutdown counts any input that still cannot be screened as a loss.
+// The callback must not block, and size must include all retained report bytes.
+func (p *ProcessProducer) CaptureDeferred(size int, copyReport func() func() ([]Input, []string, bool)) bool {
+	if p == nil {
+		return false
+	}
+	return p.enqueue(size, func() processInput { return processInput{prepare: copyReport()} })
+}
+
+func (p *ProcessProducer) consume(ctx context.Context, item processInput) {
+	defer p.inputBytes.Add(-int64(item.size))
+	inputs := []Input{item.in}
+	if item.prepare != nil {
+		for {
+			if ctx.Err() != nil {
+				p.lost(item.size)
+				return
+			}
+			prepared, secrets, ready := item.prepare()
+			if ready {
+				p.f.Register(secrets)
+				inputs = prepared
+				if len(inputs) == 0 {
+					p.lost(item.size)
+				}
+				break
+			}
+			select {
+			case <-ctx.Done():
+				p.lost(item.size)
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	for _, in := range inputs {
+		if ctx.Err() != nil {
+			p.lost(len(in.Message))
+			continue
+		}
+		in.Process = p.process
+		if in.MessageID == "" {
+			in.MessageID = RandomID()
+		}
+		in.CapturedNS = item.in.CapturedNS
+		if !in.Continuous {
+			p.f.Capture(in)
+			continue
+		}
+		text := in.Message
+		for len(text) > 0 {
+			size := min(len(text), 128<<10)
+			in.Message = text[:size]
+			in.Boundary = text[size-1] == '\n'
+			p.f.Capture(in)
+			text = text[size:]
+		}
+	}
 }

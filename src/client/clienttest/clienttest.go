@@ -26,7 +26,7 @@ var refuseAdapterArchive = func(context.Context, string) (io.ReadCloser, error) 
 // Options configures a client with an explicit disposable state folder.
 type Options struct {
 	// DebugOutput mirrors the temporary observer of app.Options.
-	DebugOutput func(*linkv1.Event, []string)
+	DebugOutput func(*linkv1.Event, func() ([]string, bool))
 	StateDir    string
 	Version     string
 	Getenv      func(string) string

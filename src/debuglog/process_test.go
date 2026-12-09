@@ -2,6 +2,7 @@ package debuglog
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -105,5 +106,61 @@ func TestStructuredProcessOutputMasksJSONEscapedSecrets(t *testing.T) {
 		if strings.Contains(string(q.Encoded), "quoted") {
 			t.Fatal("structured logger escaping bypassed screening")
 		}
+	}
+}
+
+func TestProcessLargeRegistryDoesNotDelayCaller(t *testing.T) {
+	f := NewForwarder(sid, "test")
+	secrets := make([]string, 2000)
+	for i := range secrets {
+		secrets[i] = fmt.Sprintf("credential-%08d", i)
+	}
+	f.Register(secrets)
+	p := &ProcessProducer{f: f, process: pid, input: make(chan processInput, 256)}
+	message := strings.Repeat("ordinary output ", 8192)
+	for _, capture := range []struct {
+		name string
+		run  func()
+	}{
+		{"writer", func() { _, _ = p.Writer(io.Discard, "server", "stderr").Write([]byte(message)) }},
+		{"report", func() { p.Capture("agent", "", "", message) }},
+	} {
+		t.Run(capture.name, func(t *testing.T) {
+			begin := time.Now()
+			capture.run()
+			elapsed := time.Since(begin)
+			t.Logf("caller returned in %v", elapsed)
+			if elapsed >= 5*time.Millisecond {
+				t.Errorf("caller spent %v masking or encoding", elapsed)
+			}
+		})
+	}
+	if len(p.input) != 2 || p.Stats().InputChunks != 0 {
+		t.Fatal("latency test did not admit both inputs")
+	}
+}
+
+func TestProcessInputQueueBoundsAndCopies(t *testing.T) {
+	p := &ProcessProducer{f: NewForwarder(sid, "test"), process: pid, input: make(chan processInput, 256)}
+	data := []byte("private raw bytes")
+	w := p.Writer(io.Discard, "client", "stderr")
+	_, _ = w.Write(data)
+	data[0] = 'X'
+	item := <-p.input
+	if item.in.Message != "private raw bytes" {
+		t.Fatal("input was not copied")
+	}
+	p.inputBytes.Add(-int64(item.size))
+	for range 256 {
+		p.Capture("agent", "", "", "queued")
+	}
+	p.Capture("agent", "", "", "dropped")
+	if s := p.Stats(); s.InputChunks != 1 || s.InputDropBytes != 7 {
+		t.Fatalf("uncounted overflow: %+v", s)
+	}
+	p.inputBytes.Store(QueueBytes)
+	p.Capture("agent", "", "", "byte cap")
+	if p.Stats().InputChunks != 2 {
+		t.Fatal("byte cap did not count loss")
 	}
 }

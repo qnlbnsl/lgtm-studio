@@ -36,7 +36,7 @@ func TestClientDebugCapturedReportsReachSharedSession(t *testing.T) {
 	if len(args) != 1 || opts.DebugOutput == nil {
 		t.Fatal("client did not attach")
 	}
-	opts.DebugOutput(&linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{AgentId: "agent-one", StartId: "start-one", Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: "full arbitrary output planted/+secret="}}}}}, []string{"planted/+secret="})
+	opts.DebugOutput(&linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{AgentId: "agent-one", StartId: "start-one", Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: "full arbitrary output planted/+secret="}}}}}, func() ([]string, bool) { return []string{"planted/+secret="}, true })
 	close()
 	for _, component := range []string{"agent", "adapter"} {
 		data, err := os.ReadFile(filepath.Join(dir, "development", session, component+".jsonl"))

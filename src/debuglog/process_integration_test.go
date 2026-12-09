@@ -2,6 +2,7 @@ package debuglog
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,7 +37,15 @@ func TestProcessCollectorCoverageAndFullOutput(t *testing.T) {
 	if err := os.WriteFile(cfg.CredentialFile, []byte("test-token"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	now := time.Now()
+	c.mu.Lock()
+	c.now = func() time.Time { return now }
+	c.mu.Unlock()
 	for _, component := range []string{"desktop", "renderer", "server", "client", "adapter", "agent", "database", "vault", "editor"} {
+		// This test covers source fidelity, independently of the sender rate limit.
+		c.mu.Lock()
+		now = now.Add(time.Second)
+		c.mu.Unlock()
 		p, err := StartProcess(cfg, []string{secret})
 		if err != nil {
 			t.Fatal(err)
@@ -45,7 +54,7 @@ func TestProcessCollectorCoverageAndFullOutput(t *testing.T) {
 		p.Close()
 		data, err := os.ReadFile(filepath.Join(c.dir, "sender", sid, component+".jsonl"))
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v; producer stats: %+v", component, err, p.Stats())
 		}
 		var joined strings.Builder
 		for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
@@ -119,5 +128,65 @@ func TestProcessStalledCollectorDoesNotBlockLoggingOrQuit(t *testing.T) {
 	p.Close()
 	if time.Since(begin) > 1900*time.Millisecond {
 		t.Fatal("quit exceeded two-second shipping budget")
+	}
+}
+
+func TestProcessUnavailableSnapshotCountsLossAtShutdown(t *testing.T) {
+	c := collector(t)
+	cfg, _ := processFixture(t, c)
+	if err := os.WriteFile(cfg.CredentialFile, []byte("test-token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := StartProcess(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.CaptureDeferred(64, func() func() ([]Input, []string, bool) {
+		return func() ([]Input, []string, bool) { return nil, nil, false }
+	}) {
+		t.Fatal("report was not admitted")
+	}
+	begin := time.Now()
+	p.Close()
+	if time.Since(begin) > 1900*time.Millisecond {
+		t.Fatal("snapshot retry blocked shutdown")
+	}
+	if s := p.Stats(); s.InputChunks != 1 || s.InputDropBytes != 64 {
+		t.Fatalf("uncounted report loss: %+v", s)
+	}
+	data, err := os.ReadFile(filepath.Join(c.dir, "sender", sid, "forwarder.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("InputChunks:1")) {
+		t.Fatal("loss was absent from shipped summary")
+	}
+}
+
+func TestProcessShutdownInterruptsExpensiveMasking(t *testing.T) {
+	cfg, _ := processFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	secrets := make([]string, 2000)
+	for i := range secrets {
+		secrets[i] = fmt.Sprintf("credential-%08d", i)
+	}
+	p, err := StartProcess(cfg, secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	p.CaptureDeferred(128<<10, func() func() ([]Input, []string, bool) {
+		return func() ([]Input, []string, bool) {
+			close(started)
+			return []Input{{Component: "server", Message: "x" + strings.Repeat(strings.Repeat("x", 254)+"λ", 511), Final: true}}, nil, true
+		}
+	})
+	<-started
+	begin := time.Now()
+	p.Close()
+	if time.Since(begin) > 1900*time.Millisecond {
+		t.Fatal("expensive background masking blocked shutdown")
+	}
+	if s := p.Stats(); s.InputChunks == 0 {
+		t.Fatal("interrupted masking lost its input without a count")
 	}
 }
