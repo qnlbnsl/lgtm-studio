@@ -24,6 +24,7 @@ type claudeTokenScanner struct {
 	found, discard, credential bool
 	last                       []string
 	reset                      bool
+	pendingWrap                bool
 	refused                    chan struct{}
 }
 
@@ -59,6 +60,7 @@ func (s *claudeTokenScanner) setSize(cols, rows int) {
 	s.rows = make([]signInScreenRow, rows)
 	s.last = make([]string, rows)
 	s.reset = true
+	s.pendingWrap = false
 	for i := range s.rows {
 		s.rows[i].cells = make([]signInScreenCell, cols)
 	}
@@ -337,6 +339,12 @@ func (s *claudeTokenScanner) writeTerminal(b []byte) {
 // Frame complete operations before sending them to the emulator. Incomplete
 // controls are bounded, and a split Unicode rune is never guessed at EOF.
 func (s *claudeTokenScanner) consume(b []byte) int {
+	// Terminals disagree on controls issued during delayed wrap. Refuse the
+	// whole class before parsing even a split escape, on every screen row.
+	if s.pendingWrap && b[0] != '\r' && b[0] != '\n' && (b[0] < 32 || b[0] == 127) {
+		s.refuse()
+		return 1
+	}
 	if b[0] == 0x1b {
 		if len(b) < 2 {
 			return 0
@@ -384,9 +392,13 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 		return 2
 	}
 	switch b[0] {
-	case '\r', '\b', '\t', '\a':
+	case '\r':
+		s.pendingWrap = false
+		s.writeTerminal(b[:1])
+	case '\b', '\t', '\a':
 		s.writeTerminal(b[:1])
 	case '\n':
+		s.pendingWrap = false
 		before := s.term.CursorPosition()
 		s.rows[before.Y].soft = false
 		s.writeTerminal(b[:1])
@@ -426,6 +438,9 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 			}
 			x, y = 0, after.Y
 		}
+		// Reaching the last column does not itself start delayed wrap. Only
+		// painting that column does; another character then wraps normally.
+		s.pendingWrap = x == s.cols-1
 		s.paint++
 		s.cell(x, y).paint = s.paint
 		if r < 128 && claudeTokenCharacter(byte(r)) {

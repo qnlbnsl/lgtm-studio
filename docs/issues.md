@@ -2311,6 +2311,10 @@ The suggested predecessor, `github.com/charmbracelet/x/vt`, is deprecated in fav
 The emulator owns cursor addressing, tab stops, delayed wrapping, erasure, and scrolling.
 The adapter retains persistent credential-cell masks and records observed automatic wraps.
 Its supported subset excludes width-changing glyphs and controls whose cell provenance is not supported.
+The third review found that erasure and saved cursor positions during a pending wrap could still store a different token from the website's display.
+On 2026-12-08, the capture was changed to refuse every control or escape sequence during a pending wrap, except for a carriage return or a line feed.
+The rule applies to every screen row, including each credential continuation row.
+Printing another character continues the automatic wrap normally.
 It joins only soft-wrapped rows.
 It requires the versioned token prefix, between 78 and 4,096 token characters, and the completion message after the credential.
 It refuses ambiguous credentials, unsupported screen operations, interrupted displays, and resizing after a credential appears.
@@ -2326,11 +2330,17 @@ Later output is suppressed so credential copies at new positions cannot escape.
 Visible hyperlink metadata is screened separately.
 The emulator and its added dependency versions are credited in `NOTICE` and `third_party/cvt/README.md`.
 Their licence texts are retained under `third_party/cvt/`.
+The unchanged upstream version 1.0.0 attribution is retained in `third_party/cvt/NOTICE` and the repository's `NOTICE`.
 No implementation source was copied into the repository.
 `TestReviewPartialRedraw` and `TestReviewSplitPartialRedraw` fail without the screen correction.
 `TestReviewOverwrittenTokenAndCopiedLabel` covers both concatenation errors.
 `TestReviewInterruptedPlainDisplay` covers the interrupted credential.
-`TestSecondReviewRightMarginStoresWrongToken` fails without correct backspace and cursor-left semantics at the margin.
+`TestSecondReviewRightMarginStoresWrongToken` fails without refusal of backspace and cursor-left operations during a pending wrap.
+`TestThirdReviewMarginMatchesWebsite` fails without refusal of both erase-to-end-of-line and cursor save and restore during a pending wrap.
+`TestClaudeScreenPendingWrapRefusesControls` covers every control byte and the admitted escape sequences at widths of 10, 80, and 500 columns.
+It checks immediate refusal on public rows, credential rows, and credential continuation rows, including split reads.
+`TestClaudeScreenPendingWrapAllowsTextAndLineBreaks` preserves printing, carriage returns, line feeds, and controls after a pending wrap is cleared.
+`TestClaudeSignInAddressFromTerminalCapture` preserves the recorded Claude Code authorization screen and its extended hyperlink.
 `TestSecondReviewSnapshotsPreservePrompt` fails without the bounded row relay.
 `TestSecondReviewUnsupportedOutputStops` fails without immediate refusal and the specific fallback message.
 The guard-backed refusal checks also cover short tokens, unknown token versions, and ambiguous displays.

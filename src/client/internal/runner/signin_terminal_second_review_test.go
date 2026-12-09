@@ -38,9 +38,8 @@ func TestSecondReviewRightMarginStoresWrongToken(t *testing.T) {
 			wire := signInScriptToken + "YZ" + left + "X\r\nStore this token securely."
 			store, reports, outcome := secondReviewConversation(t, wire)
 			_, puts, _ := store.state()
-			want := signInScriptToken + "XZ"
-			if outcome != linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN || len(puts) != 1 || puts[0].GetClaudeToken() != want {
-				t.Fatalf("the stored credential differs from the visible right-margin edit: outcome %v, puts %d", outcome, len(puts))
+			if outcome != linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER || len(puts) != 0 {
+				t.Fatalf("a pending-wrap edit was not refused: outcome %v, puts %d", outcome, len(puts))
 			}
 			if strings.Contains(reports.text(t), signInScriptToken[40:]) {
 				t.Fatal("credential cells reached the website")
@@ -72,10 +71,12 @@ func TestSecondReviewSnapshotsPreservePrompt(t *testing.T) {
 func TestSecondReviewUnsupportedOutputStops(t *testing.T) {
 	helper := buildSignInHelper(t)
 	for name, output := range map[string]string{"wide character": "界", "insert line": "\\033[L",
-		"unknown control":   "\\033[99z",
-		"invalid token":     signInScriptToken[:50] + "\\r\\nStore this token securely.",
-		"unknown version":   strings.Replace(signInScriptToken, "oat01", "oat02", 1) + "\\r\\nStore this token securely.",
-		"ambiguous display": signInScriptToken + "\\r\\nprivate-continuation\\r\\nStore this token securely."} {
+		"unknown control":    "\\033[99z",
+		"invalid token":      signInScriptToken[:50] + "\\r\\nStore this token securely.",
+		"unknown version":    strings.Replace(signInScriptToken, "oat01", "oat02", 1) + "\\r\\nStore this token securely.",
+		"pending-wrap erase": signInScriptToken + "YZ\\033[K",
+		"pending-wrap save":  signInScriptToken + "YZ\\0337\\0338",
+		"ambiguous display":  signInScriptToken + "\\r\\nprivate-continuation\\r\\nStore this token securely."} {
 		t.Run(name, func(t *testing.T) {
 			bin := signInStandIn(t, "printf '"+output+"'\nIFS= read -r input\n")
 			store := &signInStoreDouble{stored: true}

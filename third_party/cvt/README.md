@@ -7,6 +7,7 @@ This licence is compatible with the repository's GNU Affero General Public Licen
 The module is an ordinary Go dependency.
 No implementation source is copied into this folder.
 The emulator's unchanged licence text is in `LICENSE`.
+The unchanged upstream attribution from the version 1.0.0 tag is in `NOTICE` and the repository's `NOTICE`.
 The unchanged licence texts of the added transitive dependencies are in `DEPENDENCY-LICENSES`.
 The checksums are pinned in `go.sum`.
 
@@ -18,6 +19,8 @@ The adapter calls `NewEmulator`, `Write`, `CellAt`, `CursorPosition`, `SetScroll
 The emulator handles cursor movement, tabs, erasure, scrolling, and delayed wrapping.
 The adapter admits only the operations for which its credential-cell provenance is supported.
 Wide or combining glyphs and unsupported controls end the attempt with instructions to paste a setup token.
+While a printed character at the right margin leaves an automatic wrap pending, any control or escape sequence other than a carriage return or a line feed also ends the attempt.
+This rule applies to every row, including credential continuation rows.
 The adapter reads final screen cells and joins only observed automatic wraps.
 It never publishes the emulator's raw rendering or terminal replies.
 A one-line scrollback limit bounds unused history.
