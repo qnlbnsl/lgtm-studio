@@ -78,3 +78,77 @@ func TestModelPolicyChecksFetchedCredentialRevision(t *testing.T) {
 		}
 	}
 }
+
+func TestGovernedSessionRetainsFirstObservedDrift(t *testing.T) {
+	s := &acpSession{}
+	s.setModelPolicy(policyStart())
+	if err := s.recordGovernedChoices(acpCurrentChoices{model: "gpt-6-luna", effort: "high"}); err == nil {
+		t.Fatal("model drift did not end the session")
+	}
+	_ = s.recordGovernedChoices(acpCurrentChoices{model: "gpt-6.1-sol", effort: "high"})
+	if o := s.modelObservation(); o.GetSelection().GetModelId() != "gpt-6-luna" {
+		t.Fatalf("matching later update erased drift: %v", o)
+	}
+}
+
+func TestGovernedPolicyChecksLatestConfigurationBeforePrompt(t *testing.T) {
+	s := &acpSession{}
+	s.choices.configure(acpConfig{Current: "gpt-6-luna"}, acpConfig{Current: "high"})
+	if err := s.setModelPolicy(policyStart()); err == nil {
+		t.Fatal("A configuration change before policy attachment escaped observation.")
+	}
+	if s.checkModelPolicy() == nil || s.modelObservation().GetSelection().GetModelId() != "gpt-6-luna" {
+		t.Fatal("The drift did not block subsequent prompts.")
+	}
+}
+
+func TestModelPolicyFixedEffortRequiresVerifiedCeiling(t *testing.T) {
+	s := policyStart()
+	s.EffortId = proto.String("fixed")
+	s.LaunchPolicy.NormalizedEffort = v1.ModelEffort_MODEL_EFFORT_FIXED
+	s.LaunchPolicy.ApprovedModel.Efforts = []v1.ModelEffort{v1.ModelEffort_MODEL_EFFORT_FIXED}
+	if validateModelPolicy(s) == nil {
+		t.Fatal("Unknown fixed effort semantics bypassed the effort ceiling.")
+	}
+	s.LaunchPolicy.ApprovedModel.FixedEffortSemantics = v1.ModelEffort_MODEL_EFFORT_HIGH
+	if err := validateModelPolicy(s); err != nil {
+		t.Fatalf("Verified fixed effort was refused: %v", err)
+	}
+}
+
+func TestGovernedACPConfigurationDriftStopsFutureInput(t *testing.T) {
+	build := buildACPFixture(t)
+	update := acpFields{"method": "session/update", "params": acpFields{"sessionId": acpFixtureSession, "update": acpFields{"sessionUpdate": "config_option_update", "configOptions": acpFixtureConfig("auto", "remote", "high")}}}
+	f := build.start(t, acpAutoScript().turn(acpFixtureGoal).frame(update))
+	session := f.autoSession(t)
+	start := policyStart()
+	start.ModelId = proto.String("local")
+	start.EffortId = proto.String("medium")
+	start.LaunchPolicy.NormalizedEffort = v1.ModelEffort_MODEL_EFFORT_MEDIUM
+	start.LaunchPolicy.ApprovedModel.Model.ModelId = "local"
+	start.LaunchPolicy.ApprovedModel.Efforts = []v1.ModelEffort{v1.ModelEffort_MODEL_EFFORT_MEDIUM}
+	if err := session.setModelPolicy(start); err != nil {
+		t.Fatal(err)
+	}
+	requireACPPrompt(t, f, session, acpFixtureGoal, OutputOptions{})
+	select {
+	case <-session.done:
+	case <-f.ctx.Done():
+		t.Fatal("The session did not stop after configuration drift.")
+	}
+	if o := session.modelObservation(); o.GetSelection().GetModelId() != "remote" || o.GetSelection().GetEffortId() != "high" {
+		t.Fatalf("The adapter's actual configuration was lost: %v", o)
+	}
+	if _, err := session.prompt(f.ctx, "Another task.", OutputOptions{}); err == nil {
+		t.Fatal("A prompt reached the discrepant session.")
+	}
+	prompts := 0
+	for _, frame := range f.wire.frames(t) {
+		if frame.Method == "session/prompt" {
+			prompts++
+		}
+	}
+	if prompts != 1 {
+		t.Fatalf("The discrepant adapter received %d prompts, want only its original prompt.", prompts)
+	}
+}

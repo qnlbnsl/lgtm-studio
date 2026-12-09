@@ -13,6 +13,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 // The ten tools of the agent of a repository, in the order of the tool server's list (item
@@ -128,7 +129,7 @@ func TestRepositoryToolRequests(t *testing.T) {
 func TestRepositoryToolSchemas(t *testing.T) {
 	request := (&linkv1.CallToolRequest{}).ProtoReflect().Descriptor()
 	required := map[string][]string{
-		"start_project": {"goal", "harness", "complexity"}, "list_projects": nil, "read_project": {"project_id"},
+		"start_project": {"goal"}, "list_projects": nil, "read_project": {"project_id"},
 		"message_project": {"project_id", "text"}, "stop_project": {"project_id"}, "merge_project": {"project_id"},
 		"archive_project": {"project_id"}, "list_plan": nil, "set_plan_goal": {"title"}, "remove_plan_goal": {"goal_id"},
 	}
@@ -158,8 +159,15 @@ func TestRepositoryToolSchemas(t *testing.T) {
 			t.Fatalf("the schema of %s requires %q, want %q", name, got, want)
 		}
 		properties, _ := schema["properties"].(map[string]any)
-		if len(properties) != field.Message().Fields().Len() {
-			t.Fatalf("the schema of %s offers %d arguments, and its request has %d fields", name, len(properties), field.Message().Fields().Len())
+		fields := field.Message().Fields()
+		advertised := 0
+		for i := range fields.Len() {
+			if !fields.Get(i).Options().(*descriptorpb.FieldOptions).GetDeprecated() {
+				advertised++
+			}
+		}
+		if len(properties) != advertised {
+			t.Fatalf("the schema of %s offers %d arguments, and its request has %d current fields", name, len(properties), advertised)
 		}
 		for key, value := range properties {
 			node, _ := value.(map[string]any)

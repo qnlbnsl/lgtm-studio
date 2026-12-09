@@ -40,6 +40,9 @@ func validateModelPolicy(s *linkv1.StartAgent) error {
 	if normalizedPolicyEffort(s.GetEffortId()) != p.NormalizedEffort || p.NormalizedEffort == v1.ModelEffort_MODEL_EFFORT_UNSPECIFIED {
 		return acpChoiceRefused
 	}
+	if p.NormalizedEffort == v1.ModelEffort_MODEL_EFFORT_FIXED && (m.FixedEffortSemantics < v1.ModelEffort_MODEL_EFFORT_LOW || m.FixedEffortSemantics > v1.ModelEffort_MODEL_EFFORT_HIGH) || m.RequiresInteractive && !interactiveStart(s) {
+		return acpChoiceRefused
+	}
 	model := strings.ToLower(s.GetModelId())
 	if !HarnessModelAllowed(s.Harness, s.GetModelId()) || strings.Contains(model, "fast") || strings.Contains(model, "turbo") {
 		return acpChoiceRefused
@@ -70,6 +73,8 @@ func normalizedPolicyEffort(e string) v1.ModelEffort {
 		return v1.ModelEffort_MODEL_EFFORT_MEDIUM
 	case "high":
 		return v1.ModelEffort_MODEL_EFFORT_HIGH
+	case "fixed":
+		return v1.ModelEffort_MODEL_EFFORT_FIXED
 	}
 	return v1.ModelEffort_MODEL_EFFORT_UNSPECIFIED
 }
@@ -82,11 +87,15 @@ func observeModelPolicy(s *linkv1.StartAgent, c sessionChoices) (*v1.ModelObserv
 	if err := validateModelPolicy(s); err != nil {
 		return nil, err
 	}
-	// A requested alias alone is no evidence of canonical identity.
-	if c.ModelID != s.GetModelId() || (c.ModelID != p.CanonicalModel && !slices.Contains(p.ApprovedModel.VerifiedAliases, c.ModelID)) || normalizedPolicyEffort(c.EffortID) != p.NormalizedEffort {
-		return nil, acpChoiceRefused
+	canonical := ""
+	if c.ModelID == p.CanonicalModel || slices.Contains(p.ApprovedModel.VerifiedAliases, c.ModelID) || c.ModelID == p.ApprovedModel.GetModel().GetModelId() {
+		canonical = p.CanonicalModel
 	}
-	return &v1.ModelObservedSelection{ResolutionId: p.ResolutionId, Selection: &v1.ModelSelection{Harness: s.Harness, ModelId: c.ModelID, CanonicalModel: p.CanonicalModel, Effort: normalizedPolicyEffort(c.EffortID), EffortId: c.EffortID, LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, Placement: proto.CloneOf(p.Placement), ObservedAt: timestamppb.Now()}, nil
+	o := &v1.ModelObservedSelection{ResolutionId: p.ResolutionId, Selection: &v1.ModelSelection{Harness: s.Harness, ModelId: c.ModelID, CanonicalModel: canonical, Effort: normalizedPolicyEffort(c.EffortID), EffortId: c.EffortID, LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, Placement: proto.CloneOf(p.Placement), ObservedAt: timestamppb.Now()}
+	if c.ModelID != s.GetModelId() || canonical == "" || normalizedPolicyEffort(c.EffortID) != p.NormalizedEffort {
+		return o, acpChoiceRefused
+	}
+	return o, nil
 }
 
 func generationStart(q *linkv1.GenerateText) *linkv1.StartAgent {
@@ -119,4 +128,48 @@ func validatePolicyCredentials(s *linkv1.StartAgent, material *harnessSignIn) er
 		return acpChoiceRefused
 	}
 	return nil
+}
+
+// The first discrepancy survives later matching configuration reports until this process ends.
+func (s *acpSession) setModelPolicy(start *linkv1.StartAgent) error {
+	s.choices.mu.Lock()
+	defer s.choices.mu.Unlock()
+	s.choices.policy = proto.CloneOf(start)
+	if s.choices.configured {
+		return s.recordGovernedChoicesLocked(s.choices.current)
+	}
+	return nil
+}
+func (s *acpSession) recordGovernedChoices(c acpCurrentChoices) error {
+	s.choices.mu.Lock()
+	defer s.choices.mu.Unlock()
+	return s.recordGovernedChoicesLocked(c)
+}
+func (s *acpSession) recordGovernedChoicesLocked(c acpCurrentChoices) error {
+	if s.choices.policy == nil || s.choices.policy.LaunchPolicy == nil {
+		return nil
+	}
+	if s.choices.policyBlocked {
+		return acpChoiceRefused
+	}
+	o, err := observeModelPolicy(s.choices.policy, sessionChoices{ModelID: c.model, EffortID: c.effort})
+	s.choices.observation = o
+	s.choices.policyBlocked = err != nil
+	return err
+}
+func (s *acpSession) checkModelPolicy() error {
+	s.choices.mu.Lock()
+	defer s.choices.mu.Unlock()
+	if s.choices.policyBlocked {
+		return acpChoiceRefused
+	}
+	return nil
+}
+func (s *acpSession) modelObservation() *v1.ModelObservedSelection {
+	if s == nil {
+		return nil
+	}
+	s.choices.mu.Lock()
+	defer s.choices.mu.Unlock()
+	return proto.CloneOf(s.choices.observation)
 }

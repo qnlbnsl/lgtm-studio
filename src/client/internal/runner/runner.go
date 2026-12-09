@@ -647,7 +647,13 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if err != nil {
 		return r.finishStartupFailure(ctx, l, err)
 	}
+	if err := session.setModelPolicy(request); err != nil {
+		return r.finishStartupFailure(ctx, l, err)
+	}
 	observed, err := observeModelPolicy(request, choices)
+	if err == nil {
+		err = session.checkModelPolicy()
+	}
 	if err != nil {
 		return r.finishStartupFailure(ctx, l, err)
 	}
@@ -1402,12 +1408,12 @@ func (r *Runner) releaseEvent(l *lead, evidence releaseEvidence) *linkv1.Event {
 	if evidence.BeforeStart {
 		event.Report = &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
-			WorktreeRemoved: evidence.WorktreeRemoved, ErrorMessage: evidence.ErrorMessage, AdapterRefusal: evidence.AdapterRefusal,
+			ObservedSelection: l.session.modelObservation(), WorktreeRemoved: evidence.WorktreeRemoved, ErrorMessage: evidence.ErrorMessage, AdapterRefusal: evidence.AdapterRefusal,
 		}}
 	} else {
 		event.Report = &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
-			WorktreeRemoved: evidence.WorktreeRemoved,
+			ObservedSelection: l.session.modelObservation(), WorktreeRemoved: evidence.WorktreeRemoved,
 		}}
 	}
 	return event

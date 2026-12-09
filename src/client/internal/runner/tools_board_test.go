@@ -415,7 +415,7 @@ func TestBoardToolResults(t *testing.T) {
 			Outcome:   linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
 			`{"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
 				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"classification_revision":0,"complexity":"medium","complexity_reason":"","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
-				`"label":"1.1","paired_assignment_id":"","required_capabilities":[],"reviewed_subject_id":"","state":"claimed","task_id":"t-1","title":"Lexer","work_area":"unspecified"}}`},
+				`"label":"1.1","paired_assignment_id":"","read_only_boundary":false,"required_capabilities":[],"reviewed_subject_id":"","state":"claimed","task_id":"t-1","title":"Lexer","whole_flow_review":false,"work_area":"unspecified"}}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MoveSprint{MoveSprint: &linkv1.MoveSprintResult{
 			PhaseId: "build", Lane: linkv1.SprintLane_SPRINT_LANE_IN_PROGRESS}}},
 			`{"lane":"in_progress","phase_id":"build"}`},

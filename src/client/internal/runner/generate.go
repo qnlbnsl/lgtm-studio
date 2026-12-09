@@ -160,6 +160,9 @@ func (d *describer) generateObserved(ctx context.Context, request *linkv1.Genera
 		if err != nil {
 			return err
 		}
+		if err := session.setModelPolicy(generationStart(request)); err != nil {
+			return err
+		}
 		turn, err := session.prompt(ctx, request.GetPrompt(), OutputOptions{
 			AgentID: "generate", StartID: "generate", RunID: "generate", Turn: 1,
 			Filter: d.filter, TryEmit: text.add,
@@ -175,7 +178,8 @@ func (d *describer) generateObserved(ctx context.Context, request *linkv1.Genera
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		return nil
+		observed = session.modelObservation()
+		return session.checkModelPolicy()
 	})
 	if err != nil {
 		return "", nil, err

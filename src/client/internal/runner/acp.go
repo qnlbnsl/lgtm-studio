@@ -729,6 +729,9 @@ func (s *acpSession) prompt(ctx context.Context, text string, opts OutputOptions
 }
 
 func (s *acpSession) promptWithHooks(ctx context.Context, text string, opts OutputOptions, hooks acpPromptHooks) (<-chan linkv1.TurnOutcome, error) {
+	if err := s.checkModelPolicy(); err != nil {
+		return nil, err
+	}
 	if !s.ready {
 		return nil, acpSetupFailed
 	}

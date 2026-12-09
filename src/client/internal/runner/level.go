@@ -348,6 +348,8 @@ func (s *acpSession) readModeUpdate(ctx context.Context, reader *bufio.Reader, p
 	}
 	d := acpDecoder{ctx: ctx, reader: reader, sink: &s.controlCredit, skipRecording: true}
 	var version, mode string
+	var sawConfig bool
+	var reported acpCurrentChoices
 	var config []acpConfig
 	err := acpReadFields(&d, 0, func(key string) (bool, error) {
 		switch key {
@@ -367,12 +369,15 @@ func (s *acpSession) readModeUpdate(ctx context.Context, reader *bufio.Reader, p
 						}
 						return true, err
 					case "configOptions":
+						sawConfig = true
 						if s.harness == antigravityHarness {
 							options, err := readAntigravityOptions(&d, 3)
-							config, mode = options, antigravityCurrentChoices(options).mode
+							reported = antigravityCurrentChoices(options)
+							config, mode = options, reported.mode
 							return true, err
 						}
 						current, err := readCurrentChoices(&d, 3)
+						reported = current
 						if current.mode != "" {
 							mode = current.mode
 						}
@@ -389,6 +394,14 @@ func (s *acpSession) readModeUpdate(ctx context.Context, reader *bufio.Reader, p
 	}
 	if s.harness == antigravityHarness {
 		s.recordAntigravityOptions(config)
+	}
+	if sawConfig {
+		if reported.model != "" || reported.effort != "" {
+			s.recordChoices(reported)
+		}
+		if err := s.recordGovernedChoices(reported); err != nil {
+			return true, err
+		}
 	}
 	return true, s.judgeMode(mode, pending)
 }
