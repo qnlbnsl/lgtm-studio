@@ -508,3 +508,16 @@ filesTest('an instructions request appears when the repository agent starts late
   await page.goto(`${rig.websiteOrigin}/#/home`);
   await expect(page.getByRole('row').filter({ hasText: permission })).toHaveCount(0);
 });
+
+filesTest('Home search finds an instructions permission by its filename and repository', async ({ page, rig }) => {
+  await enter(page, rig, '/home');
+  const row = page.getByRole('row').filter({ hasText: permission });
+  await expect(row).toHaveCount(1);
+  const search = page.getByRole('textbox', { name: 'Search requests', ...exact });
+  for (const term of [waitingFile.name!, repository.name]) {
+    await search.fill(term);
+    await expect(row).toHaveCount(1);
+  }
+  await search.fill('no such request');
+  await expect(row).toHaveCount(0);
+});

@@ -159,7 +159,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
   const filesInScope = (skip?: string) => files.filter((file) => !f.project
     && (skip === 'kind' || !kind || kind === REPOSITORY_FILE)
     && (skip === 'repo' || !f.repo || file.repositoryId === f.repo)
-    && (!q || `${file.label} ${fileKind}`.toLowerCase().includes(q.toLowerCase())));
+    && (!q || `${file.label} ${file.row.name} ${file.repositoryName} ${fileKind}`.toLowerCase().includes(q.toLowerCase())));
   const inScope = (r: Request, skip?: string) => {
     const p = projectOf(s, r.project);
     if (skip !== 'kind' && kind && r.kind !== kind) return false;
