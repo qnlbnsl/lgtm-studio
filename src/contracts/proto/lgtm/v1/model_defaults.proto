@@ -479,6 +479,22 @@ message ModelGrantScope {
   string reviewed_subject_id = 6;
 }
 
+// CreateModelProjectIntentRequest binds a future project grant to the exact requested work.
+message CreateModelProjectIntentRequest {
+  // The repository requiring current policy write authority.
+  string repository_id = 1;
+  // The exact project goal, at most 32,768 bytes.
+  string goal = 2;
+  // The lead's work area. Unspecified means none.
+  ModelWorkArea work_area = 3;
+}
+
+// CreateModelProjectIntentResponse supplies the server-issued identifier used in both grant scope fields.
+message CreateModelProjectIntentResponse {
+  // The saved intent, which expires after one hour and authorizes only one launch.
+  string intent_id = 1;
+}
+
 // ModelOverrideGrant is a bounded model-policy record.
 message ModelOverrideGrant {
   // The server-issued opaque grant identifier.

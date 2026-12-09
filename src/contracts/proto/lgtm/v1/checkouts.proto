@@ -5,6 +5,7 @@ package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/common.proto";
+import "lgtm/v1/model_defaults.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
@@ -824,6 +825,8 @@ message GenerateCommitMessageRequest {
 
 // GenerateCommitMessageResponse holds the written message. Sprint B.
 message GenerateCommitMessageResponse {
-  // The message.
+  // The message from a verified generation.
   string message = 1;
+  ModelResolution model_resolution = 2;
+  ModelObservedSelection observed_selection = 3;
 }

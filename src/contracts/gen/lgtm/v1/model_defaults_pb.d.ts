@@ -1207,6 +1207,60 @@ export declare type ModelGrantScope = Message<"lgtm.v1.ModelGrantScope"> & {
 export declare const ModelGrantScopeSchema: GenMessage<ModelGrantScope>;
 
 /**
+ * CreateModelProjectIntentRequest binds a future project grant to the exact requested work.
+ *
+ * @generated from message lgtm.v1.CreateModelProjectIntentRequest
+ */
+export declare type CreateModelProjectIntentRequest = Message<"lgtm.v1.CreateModelProjectIntentRequest"> & {
+  /**
+   * The repository requiring current policy write authority.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * The exact project goal, at most 32,768 bytes.
+   *
+   * @generated from field: string goal = 2;
+   */
+  goal: string;
+
+  /**
+   * The lead's work area. Unspecified means none.
+   *
+   * @generated from field: lgtm.v1.ModelWorkArea work_area = 3;
+   */
+  workArea: ModelWorkArea;
+};
+
+/**
+ * Describes the message lgtm.v1.CreateModelProjectIntentRequest.
+ * Use `create(CreateModelProjectIntentRequestSchema)` to create a new message.
+ */
+export declare const CreateModelProjectIntentRequestSchema: GenMessage<CreateModelProjectIntentRequest>;
+
+/**
+ * CreateModelProjectIntentResponse supplies the server-issued identifier used in both grant scope fields.
+ *
+ * @generated from message lgtm.v1.CreateModelProjectIntentResponse
+ */
+export declare type CreateModelProjectIntentResponse = Message<"lgtm.v1.CreateModelProjectIntentResponse"> & {
+  /**
+   * The saved intent, which expires after one hour and authorizes only one launch.
+   *
+   * @generated from field: string intent_id = 1;
+   */
+  intentId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.CreateModelProjectIntentResponse.
+ * Use `create(CreateModelProjectIntentResponseSchema)` to create a new message.
+ */
+export declare const CreateModelProjectIntentResponseSchema: GenMessage<CreateModelProjectIntentResponse>;
+
+/**
  * ModelOverrideGrant is a bounded model-policy record.
  *
  * @generated from message lgtm.v1.ModelOverrideGrant

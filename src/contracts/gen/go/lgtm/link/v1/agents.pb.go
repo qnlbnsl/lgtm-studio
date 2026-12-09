@@ -3365,8 +3365,10 @@ type AgentStartFailed struct {
 	// The guard's fixed diagnostic when it refused the launch for an account check.
 	// This is only used with reason OTHER and is at most 1,024 bytes.
 	AdapterRefusal string `protobuf:"bytes,8,opt,name=adapter_refusal,json=adapterRefusal,proto3" json:"adapter_refusal,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The last observed selection, retaining the first discrepancy when present.
+	ObservedSelection *v1.ModelObservedSelection `protobuf:"bytes,9,opt,name=observed_selection,json=observedSelection,proto3" json:"observed_selection,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *AgentStartFailed) Reset() {
@@ -3453,6 +3455,13 @@ func (x *AgentStartFailed) GetAdapterRefusal() string {
 		return x.AdapterRefusal
 	}
 	return ""
+}
+
+func (x *AgentStartFailed) GetObservedSelection() *v1.ModelObservedSelection {
+	if x != nil {
+		return x.ObservedSelection
+	}
+	return nil
 }
 
 // ThreadOutput is a text append, tool update or fixed note for a matching known turn.
@@ -4027,8 +4036,10 @@ type TurnEnded struct {
 	ErrorMessage string `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	// The terminal turn's identifier when the server did not send its prompt. Turn is zero.
 	TerminalTurnId *string `protobuf:"bytes,8,opt,name=terminal_turn_id,json=terminalTurnId,proto3,oneof" json:"terminal_turn_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The last observed selection, retaining the first discrepancy when present.
+	ObservedSelection *v1.ModelObservedSelection `protobuf:"bytes,9,opt,name=observed_selection,json=observedSelection,proto3" json:"observed_selection,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TurnEnded) Reset() {
@@ -4117,6 +4128,13 @@ func (x *TurnEnded) GetTerminalTurnId() string {
 	return ""
 }
 
+func (x *TurnEnded) GetObservedSelection() *v1.ModelObservedSelection {
+	if x != nil {
+		return x.ObservedSelection
+	}
+	return nil
+}
+
 // AgentEnded confirms a natural end, a stop or cleanup after settlement only after the
 // client excludes concurrent launch, observes the guard and the full managed group gone
 // and durably refuses later use of the start.
@@ -4142,8 +4160,10 @@ type AgentEnded struct {
 	// True when the runner removed the worktree of this start's agent before this report. False when
 	// the start had no worktree of its own, or when the worktree was kept.
 	WorktreeRemoved bool `protobuf:"varint,6,opt,name=worktree_removed,json=worktreeRemoved,proto3" json:"worktree_removed,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The last observed selection, retaining the first discrepancy when present.
+	ObservedSelection *v1.ModelObservedSelection `protobuf:"bytes,7,opt,name=observed_selection,json=observedSelection,proto3" json:"observed_selection,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *AgentEnded) Reset() {
@@ -4216,6 +4236,13 @@ func (x *AgentEnded) GetWorktreeRemoved() bool {
 		return x.WorktreeRemoved
 	}
 	return false
+}
+
+func (x *AgentEnded) GetObservedSelection() *v1.ModelObservedSelection {
+	if x != nil {
+		return x.ObservedSelection
+	}
+	return nil
 }
 
 var File_lgtm_link_v1_agents_proto protoreflect.FileDescriptor
@@ -4432,7 +4459,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06sha256\x18\x03 \x01(\fR\x06sha256\x12\x14\n" +
 	"\x05given\x18\x04 \x01(\bR\x05given\x12\x17\n" +
 	"\x04text\x18\x05 \x01(\tH\x00R\x04text\x88\x01\x01B\a\n" +
-	"\x05_text\"\xca\x02\n" +
+	"\x05_text\"\x9a\x03\n" +
 	"\x10AgentStartFailed\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4441,7 +4468,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12)\n" +
 	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemoved\x12#\n" +
 	"\rerror_message\x18\a \x01(\tR\ferrorMessage\x12'\n" +
-	"\x0fadapter_refusal\x18\b \x01(\tR\x0eadapterRefusalB\x0f\n" +
+	"\x0fadapter_refusal\x18\b \x01(\tR\x0eadapterRefusal\x12N\n" +
+	"\x12observed_selection\x18\t \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelectionB\x0f\n" +
 	"\r_first_commit\"\xda\x06\n" +
 	"\fThreadOutput\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
@@ -4490,7 +4518,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.lgtm.link.v1.OutputNoteKindR\x04kind\x12\x1d\n" +
 	"\asubject\x18\x02 \x01(\tH\x00R\asubject\x88\x01\x01B\n" +
 	"\n" +
-	"\b_subject\"\xbe\x02\n" +
+	"\b_subject\"\x8e\x03\n" +
 	"\tTurnEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4499,8 +4527,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\aoutcome\x18\x05 \x01(\x0e2\x19.lgtm.link.v1.TurnOutcomeR\aoutcome\x122\n" +
 	"\x05usage\x18\x06 \x03(\v2\x1c.lgtm.link.v1.TurnModelUsageR\x05usage\x12#\n" +
 	"\rerror_message\x18\a \x01(\tR\ferrorMessage\x12-\n" +
-	"\x10terminal_turn_id\x18\b \x01(\tH\x00R\x0eterminalTurnId\x88\x01\x01B\x13\n" +
-	"\x11_terminal_turn_id\"\xf6\x01\n" +
+	"\x10terminal_turn_id\x18\b \x01(\tH\x00R\x0eterminalTurnId\x88\x01\x01\x12N\n" +
+	"\x12observed_selection\x18\t \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelectionB\x13\n" +
+	"\x11_terminal_turn_id\"\xc6\x02\n" +
 	"\n" +
 	"AgentEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
@@ -4508,7 +4537,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x127\n" +
 	"\x06reason\x18\x04 \x01(\x0e2\x1f.lgtm.link.v1.AgentReportReasonR\x06reason\x12&\n" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12)\n" +
-	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemovedB\x0f\n" +
+	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemoved\x12N\n" +
+	"\x12observed_selection\x18\a \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelectionB\x0f\n" +
 	"\r_first_commit*f\n" +
 	"\fAgentRunMode\x12\x1e\n" +
 	"\x1aAGENT_RUN_MODE_UNSPECIFIED\x10\x00\x12\x16\n" +
@@ -4710,23 +4740,26 @@ var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	35, // 25: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
 	47, // 26: lgtm.link.v1.AgentStarted.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
 	11, // 27: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
-	8,  // 28: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
-	38, // 29: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
-	39, // 30: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
-	41, // 31: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
-	40, // 32: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
-	47, // 33: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	13, // 34: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
-	7,  // 35: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
-	9,  // 36: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
-	10, // 37: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
-	51, // 38: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
-	11, // 39: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
-	40, // [40:40] is the sub-list for method output_type
-	40, // [40:40] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	47, // 28: lgtm.link.v1.AgentStartFailed.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	8,  // 29: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
+	38, // 30: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
+	39, // 31: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
+	41, // 32: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
+	40, // 33: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
+	47, // 34: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	13, // 35: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
+	7,  // 36: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
+	9,  // 37: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
+	10, // 38: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
+	51, // 39: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
+	47, // 40: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	11, // 41: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
+	47, // 42: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	43, // [43:43] is the sub-list for method output_type
+	43, // [43:43] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_agents_proto_init() }
