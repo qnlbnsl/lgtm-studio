@@ -43,7 +43,7 @@ func installServerDebug(cfg *debuglog.ProcessConfig, lookup func(string) (string
 		if path == "" {
 			continue
 		}
-		value, err := debuglog.ReadCredential(path)
+		value, err := debuglog.ReadMaskValue(path)
 		if err != nil {
 			return stdout, stderr, func() {}, errors.New("debug secret screening unavailable")
 		}

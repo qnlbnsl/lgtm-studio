@@ -41,6 +41,31 @@ func ReadCredential(path string) (string, error) {
 	return value, nil
 }
 
+// ReadMaskValue reads a value that is only screened out of shipped output, such as a
+// database password file the deployment shares between containers by group. Unlike
+// ReadCredential it accepts any owner and group-readable modes, because the value is
+// never sent anywhere; it still refuses links, devices and oversized files.
+func ReadMaskValue(path string) (string, error) {
+	file, e := os.OpenFile(path, os.O_RDONLY|noFollow|noBlock, 0)
+	if e != nil {
+		return "", errors.New("screening file unavailable")
+	}
+	defer file.Close()
+	info, e := file.Stat()
+	if e != nil || !info.Mode().IsRegular() || info.Size() > 16384 {
+		return "", errors.New("screening file must be a regular file")
+	}
+	b, e := io.ReadAll(io.LimitReader(file, 16385))
+	if e != nil || len(b) > 16384 {
+		return "", errors.New("screening file unreadable")
+	}
+	value := strings.TrimSpace(string(b))
+	if value == "" {
+		return "", errors.New("screening file empty")
+	}
+	return value, nil
+}
+
 type HelperConfig struct {
 	Destination, Pin, CredentialFile, SecretFile, Session, Generation, Build string
 	Public                                                                   bool
@@ -73,7 +98,7 @@ func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io
 	f := NewForwarder(cfg.Session, cfg.Build)
 	f.Register([]string{credential})
 	if cfg.SecretFile != "" {
-		secret, err := ReadCredential(cfg.SecretFile)
+		secret, err := ReadMaskValue(cfg.SecretFile)
 		if err != nil {
 			return errors.New("development password screening unavailable")
 		}
@@ -115,7 +140,7 @@ func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io
 			}
 			if in.SecretFile != "" {
 				f.Capture(Input{InputDrops: in.InputDrops, InputDropBytes: in.InputDropBytes})
-				secret, err := ReadCredential(in.SecretFile)
+				secret, err := ReadMaskValue(in.SecretFile)
 				if in.SecretFile != cfg.SecretFile || err != nil {
 					f.mu.Lock()
 					f.disable()
