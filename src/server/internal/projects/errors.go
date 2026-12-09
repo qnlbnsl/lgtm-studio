@@ -62,6 +62,8 @@ func folderOperationError(err error) error {
 
 func storedFolderFailure(failure string) error {
 	switch failure {
+	case "not_found":
+		return projectError(connect.CodeFailedPrecondition, "Nothing exists at this path.")
 	case "not_a_folder":
 		return projectError(connect.CodeFailedPrecondition, "The path is not a folder.")
 	case "not_a_git_repository":

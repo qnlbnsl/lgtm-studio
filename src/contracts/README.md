@@ -112,6 +112,10 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-07, a fix to the guided first run amended revision 4 in place again with the same base. `FolderScanned` gained `worktrees_left_out`, the number of linked Git worktrees that a scan found and did not report, and the comment of `ScanFolder` says how the client tells a linked worktree. The public `ScannedFolder` gained the same field, so that the website can say how many worktrees it left out.
 - Every message, field and call has a comment that says what it is for.
 
+On 2026-12-08, issue 2112 amended revision 4 in place with the same base.
+`FolderRefusal` gained `FOLDER_REFUSAL_NOT_FOUND` to distinguish a missing path from a file.
+The website enum `FolderScanRefusal` gained `FOLDER_SCAN_REFUSAL_NOT_FOUND`.
+
 ## What a server must do beyond the messages
 
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.

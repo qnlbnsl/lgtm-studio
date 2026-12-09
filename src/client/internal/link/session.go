@@ -1064,6 +1064,7 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		return (l.approved() || retained) && haveEvents && handedThrough-ackedThrough < maxUnackedEvents
 	}
 	sendEvent := func(event *linkv1.Event) {
+		folderRefusalForServer(event, s.welcome.GetMissingFolderRefusal())
 		timingMu.Lock()
 		send <- &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: event}}
 		handedThrough = event.GetNumber()

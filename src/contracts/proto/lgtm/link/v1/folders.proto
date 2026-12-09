@@ -112,7 +112,7 @@ message FolderFacts {
 enum FolderRefusal {
   // An unspecified reason is invalid.
   FOLDER_REFUSAL_UNSPECIFIED = 0;
-  // The path does not name a folder.
+  // The path names a file rather than a folder.
   FOLDER_REFUSAL_NOT_A_FOLDER = 1;
   // The folder is outside a Git working tree.
   FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY = 2;
@@ -127,6 +127,9 @@ enum FolderRefusal {
   // The attached folder holds another repository than the saved one. Only the log of a branch
   // reports it (issue 2033).
   FOLDER_REFUSAL_OTHER_REPOSITORY = 7;
+  // Nothing exists at the path. Send this only when Welcome.missing_folder_refusal is true.
+  // Otherwise send FOLDER_REFUSAL_NOT_A_FOLDER, including during replay to an older server.
+  FOLDER_REFUSAL_NOT_FOUND = 8;
 }
 
 // MakeRepository creates one empty repository directly under the configured repository root.
@@ -521,7 +524,7 @@ message FolderScanned {
   // same on every page, and empty for a refusal.
   string resolved_path = 5;
   // The fixed reason that the folder could not be scanned. Unspecified when it was scanned. Only
-  // FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+  // FOLDER_REFUSAL_NOT_FOUND, FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
   // valid.
   FolderRefusal refusal = 6;
   // The repositories of this page, sorted by path.
@@ -576,7 +579,7 @@ message ChildrenListed {
   // same on every page, and empty for a refusal.
   string resolved_path = 5;
   // The fixed reason that the folder could not be listed. Unspecified when it was listed. Only
-  // FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+  // FOLDER_REFUSAL_NOT_FOUND, FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
   // valid.
   FolderRefusal refusal = 6;
   // The child folders of this page, sorted by name in byte order. Hidden folders are included. A

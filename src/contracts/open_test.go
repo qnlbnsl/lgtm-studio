@@ -210,3 +210,16 @@ func TestProofExamplesHoldTogether(t *testing.T) {
 		t.Errorf("the machine's signature verifies against the server's text")
 	}
 }
+
+// The capability is absent on an older server and is ignored by an older client.
+func TestPickerMissingPathCapability(t *testing.T) {
+	welcome := newMessage(t, "lgtm.link.v1.Welcome")
+	field := messageField(t, welcome, "missing_folder_refusal")
+	if field.Number() != 6 || field.Kind() != protoreflect.BoolKind || welcome.Get(field).Bool() {
+		t.Fatal("The missing-folder capability must use field 6 and default to false.")
+	}
+	welcome.Set(field, protoreflect.ValueOfBool(true))
+	if !wireRoundTrip(t, welcome).Get(field).Bool() {
+		t.Fatal("The missing-folder capability must survive the handshake wire format.")
+	}
+}

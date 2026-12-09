@@ -144,4 +144,4 @@ The immutable command is never changed to another model during transport replay.
 A refused public start can still roll back its resolution and fallback attention with the enclosing project or tool write.
 That failure history needs a durable boundary that preserves the refusal without committing partial launch work.
 The remaining acceptance races also need integration coverage through the actual queues.
-These limitations keep issue 2120 open.
+These limitations keep issue 2122 open.

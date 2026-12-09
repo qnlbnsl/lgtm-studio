@@ -1599,9 +1599,14 @@ type Welcome struct {
 	// says how the machine uses it.
 	ServerTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
 	// The revision of this package that the server speaks, which is 4.
-	LinkRevision  uint32 `protobuf:"varint,5,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	LinkRevision uint32 `protobuf:"varint,5,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
+	// True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
+	// 2026-12-08. An absent or false value requires the client to send the older
+	// FOLDER_REFUSAL_NOT_A_FOLDER instead. This applies at handoff on every stream, including
+	// replay, without rewriting the retained report. Older clients ignore this capability.
+	MissingFolderRefusal bool `protobuf:"varint,6,opt,name=missing_folder_refusal,json=missingFolderRefusal,proto3" json:"missing_folder_refusal,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Welcome) Reset() {
@@ -1667,6 +1672,13 @@ func (x *Welcome) GetLinkRevision() uint32 {
 		return x.LinkRevision
 	}
 	return 0
+}
+
+func (x *Welcome) GetMissingFolderRefusal() bool {
+	if x != nil {
+		return x.MissingFolderRefusal
+	}
+	return false
 }
 
 var File_lgtm_link_v1_link_proto protoreflect.FileDescriptor
@@ -1766,14 +1778,15 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +
 	"\x05Proof\x12+\n" +
-	"\x11machine_signature\x18\x01 \x01(\fR\x10machineSignature\"\xf4\x01\n" +
+	"\x11machine_signature\x18\x01 \x01(\fR\x10machineSignature\"\xaa\x02\n" +
 	"\aWelcome\x12)\n" +
 	"\x10connection_token\x18\x01 \x01(\tR\x0fconnectionToken\x120\n" +
 	"\x05state\x18\x02 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\x12*\n" +
 	"\x11last_event_number\x18\x03 \x01(\x04R\x0flastEventNumber\x12;\n" +
 	"\vserver_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\x12#\n" +
-	"\rlink_revision\x18\x05 \x01(\rR\flinkRevision*R\n" +
+	"\rlink_revision\x18\x05 \x01(\rR\flinkRevision\x124\n" +
+	"\x16missing_folder_refusal\x18\x06 \x01(\bR\x14missingFolderRefusal*R\n" +
 	"\bPushPath\x12\x19\n" +
 	"\x15PUSH_PATH_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rPUSH_PATH_GIT\x10\x01\x12\x18\n" +

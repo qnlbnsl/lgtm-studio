@@ -1113,7 +1113,7 @@ export declare type FolderScanned = Message<"lgtm.link.v1.FolderScanned"> & {
 
   /**
    * The fixed reason that the folder could not be scanned. Unspecified when it was scanned. Only
-   * FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+   * FOLDER_REFUSAL_NOT_FOUND, FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
    * valid.
    *
    * @generated from field: lgtm.link.v1.FolderRefusal refusal = 6;
@@ -1275,7 +1275,7 @@ export declare type ChildrenListed = Message<"lgtm.link.v1.ChildrenListed"> & {
 
   /**
    * The fixed reason that the folder could not be listed. Unspecified when it was listed. Only
-   * FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
+   * FOLDER_REFUSAL_NOT_FOUND, FOLDER_REFUSAL_NOT_A_FOLDER, FOLDER_REFUSAL_NOT_READABLE and FOLDER_REFUSAL_PATH_NOT_USABLE are
    * valid.
    *
    * @generated from field: lgtm.link.v1.FolderRefusal refusal = 6;
@@ -1409,7 +1409,7 @@ export enum FolderRefusal {
   UNSPECIFIED = 0,
 
   /**
-   * The path does not name a folder.
+   * The path names a file rather than a folder.
    *
    * @generated from enum value: FOLDER_REFUSAL_NOT_A_FOLDER = 1;
    */
@@ -1443,6 +1443,14 @@ export enum FolderRefusal {
    * @generated from enum value: FOLDER_REFUSAL_OTHER_REPOSITORY = 7;
    */
   OTHER_REPOSITORY = 7,
+
+  /**
+   * Nothing exists at the path. Send this only when Welcome.missing_folder_refusal is true.
+   * Otherwise send FOLDER_REFUSAL_NOT_A_FOLDER, including during replay to an older server.
+   *
+   * @generated from enum value: FOLDER_REFUSAL_NOT_FOUND = 8;
+   */
+  NOT_FOUND = 8,
 }
 
 /**

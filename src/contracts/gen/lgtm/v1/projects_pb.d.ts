@@ -2616,6 +2616,13 @@ export enum FolderScanRefusal {
    * @generated from enum value: FOLDER_SCAN_REFUSAL_PATH_NOT_USABLE = 3;
    */
   PATH_NOT_USABLE = 3,
+
+  /**
+   * Nothing exists at the path.
+   *
+   * @generated from enum value: FOLDER_SCAN_REFUSAL_NOT_FOUND = 4;
+   */
+  NOT_FOUND = 4,
 }
 
 /**
@@ -2754,6 +2761,7 @@ export declare const GithubAsSchema: GenEnum<GithubAs>;
  * | Same key for a different request | already_exists | That request key was already used for a different request. |
  * | Unknown machine | not_found | The machine was not found. |
  * | Unknown explicit repository at attachment, even if the folder is already saved elsewhere | not_found | The repository was not found. |
+ * | FOLDER_REFUSAL_NOT_FOUND | failed_precondition | Nothing exists at this path. |
  * | FOLDER_REFUSAL_NOT_A_FOLDER | failed_precondition | The path is not a folder. |
  * | FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY | failed_precondition | The folder is not a Git repository. |
  * | FOLDER_REFUSAL_NOT_READABLE | failed_precondition | The folder cannot be read. |

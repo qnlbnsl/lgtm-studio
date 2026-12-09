@@ -148,17 +148,23 @@ guidedTest('Folders scans the Studio folder with nothing selected, selects all o
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Add folder', ...exact });
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/Documents');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog.getByRole('alert')).toHaveText('No .git folder in ~/Documents or the 3 levels below.');
   // A folder of worktrees alone says so, and points at the repositories' own folders.
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/worktrees');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog.getByRole('alert')).toHaveText('~/worktrees holds only 2 worktrees, second working trees of repositories. Add the folders of the repositories themselves.');
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/nowhere');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('~/nowhere is not a folder on Workstation.');
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Nothing exists at ~/nowhere on Workstation.');
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/code');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('In ~/code', exact)).toBeVisible();
   await expect(row(page, /^acme-portal/)).toContainText('~/code/clients/acme-portal');
@@ -173,7 +179,9 @@ guidedTest('Folders filters a folder of many repositories and adds the two that 
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Add folder', ...exact });
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/archive');
-  await dialog.getByRole('button', { name: 'Add', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog).toBeHidden();
   const archive = page.getByRole('group', { name: '~/archive', ...exact });
   await expect(archive.getByRole('checkbox')).toHaveCount(12);
@@ -253,9 +261,7 @@ guidedTest('Git link names the clone after the link until the name is edited, an
   const destination = page.getByText('Clones go to ~/projects on Workstation.', exact);
   await expect(destination).toBeVisible();
   await expect(destination.locator('.mono')).toHaveText('~/projects');
-  const tree = page.getByRole('tree', { name: 'Clone into', ...exact });
-  await expect(tree.getByRole('treeitem', { name: /projects/ }).first()).toHaveAttribute('aria-selected', 'true');
-  await expect(tree.getByText('atlas-web', exact)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose…', ...exact })).toBeVisible();
 
   const link = page.getByRole('textbox', { name: 'Repository link', ...exact });
   const name = page.getByRole('textbox', { name: 'Folder name', ...exact });
@@ -286,7 +292,9 @@ guidedTest('Git link names the clone after the link until the name is edited, an
   await page.getByRole('button', { name: 'Choose…', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Choose a folder', ...exact });
   await dialog.getByLabel('Folder on Workstation', exact).fill('~/code');
-  await dialog.getByRole('button', { name: 'Choose', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('~/code/test-not-repo-name', exact)).toBeVisible();
   const changedDestination = page.getByText('Clones go to ~/code on Workstation.', exact);
@@ -294,11 +302,15 @@ guidedTest('Git link names the clone after the link until the name is edited, an
   await expect(changedDestination.locator('.mono')).toHaveText('~/code');
   await expect(destination).toBeHidden();
   await expect(page.getByText('Outside your Studio folder.', exact)).toBeVisible();
-  await expect(tree.getByText('design-system', exact)).toBeVisible();
+
   // A clash is checked against the chosen folder.
   await name.fill('mobile-app');
   await expect(page.getByRole('alert')).toHaveText('~/code already has a folder named mobile-app.');
-  await tree.getByRole('treeitem', { name: /projects/ }).first().click();
+  await page.getByRole('button', { name: 'Choose…', ...exact }).click();
+  await dialog.getByLabel('Folder on Workstation', exact).fill('~/projects');
+  await dialog.getByRole('button', { name: 'Go', ...exact }).click();
+  await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
   await expect(page.getByText('Outside your Studio folder.', exact)).toBeHidden();
   await expect(page.getByRole('alert')).toBeHidden();
 });
@@ -441,9 +453,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
         await page.getByRole('tab', { name: cloneTab, ...exact }).click();
         await expect(page.getByText(`Clones go to ${destination} on Build machine.`, exact)).toBeVisible();
       }
-      const tree = page.getByRole('tree', { name: 'Clone into', ...exact });
-      await expect(tree.getByRole('treeitem').filter({ hasText: destination === '~/projects' ? /^projects/ : destination }).first())
-        .toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('button', { name: 'Choose…', ...exact })).toBeVisible();
       await page.getByRole('tab', { name: tab, ...exact }).click();
       if (tab === 'Git link') await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill(tracked.cloneLink);
       else await row(page, /^acme\/infra/).click();
@@ -561,14 +571,14 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect.poll(() => approvals.map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'host', name: 'Buildserver' }, { id: 'laptop', name: 'Laptop' }]);
     await expect(waiting).toHaveCount(0);
 
-    await expect(page.getByText('On this computer · 2 ready · 1 needs a sign-in', exact)).toBeVisible();
+    await expect(page.getByText('On this computer · 1 ready · 2 need a sign-in', exact)).toBeVisible();
     const found = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem');
     await expect(found.locator('b')).toHaveText(['Claude Code', 'Codex', 'Cursor']);
     const claude = found.filter({ hasText: 'Claude Code' });
     await expect(claude).toContainText('Through the claude-agent-acp adapter 0.113.0');
-    await expect(claude).toContainText('Ready');
-    // A ready agent offers a second account, such as another subscription, and no sign-in.
-    await expect(claude.getByRole('button')).toHaveText(['Add account']);
+    await expect(claude).toContainText('Needs sign-in');
+    await expect(claude).toContainText('Signed in on this machine. Studio needs its own sign-in to run agents.');
+    await expect(claude.getByRole('button')).toHaveText(['Sign in']);
     const codex = found.filter({ hasText: 'Codex' });
     await expect(codex).toContainText('Version 0.172.0');
     await expect(codex).toContainText('Needs sign-in');
@@ -622,9 +632,9 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await page.keyboard.press('Escape');
     await expect(addAccount).toBeHidden();
 
-    // Another account signs in anew: the sign-in on the computer is the first account's.
-    await claude.getByRole('button', { name: 'Add another Claude Code account', ...exact }).click();
-    const second = page.getByRole('dialog', { name: 'Add another Claude Code account', ...exact });
+    // The machine's own Claude login still needs a Studio sign-in.
+    await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
+    const second = page.getByRole('dialog', { name: 'Sign in to Claude Code', ...exact });
     await expect(second).toBeVisible();
     await expect(second.getByRole('list', { name: 'Ways to sign in', ...exact }).getByRole('listitem').locator('b')).toHaveText(['Log in from the terminal']);
     await page.keyboard.press('Escape');

@@ -34,6 +34,7 @@ const folderRefusals: Partial<Record<Code, readonly string[]>> = {
   ],
   [Code.NotFound]: [t('server.folders.folder_refusals.the_machine_was_not_found'), folderRepositoryMissing, folderMachineRemoved],
   [Code.FailedPrecondition]: [
+    t('server.folders.failed_precondition.not_found'),
     t('server.folders.failed_precondition.the_path_is_not_a_folder'), t('server.folders.failed_precondition.the_folder_is_not_a_git'), t('server.folders.failed_precondition.the_folder_cannot_be_read'),
     t('server.folders.failed_precondition.the_folder_path_cannot_be_used'), t('server.folders.failed_precondition.the_folder_does_not_belong_to'),
     t('server.folders.failed_precondition.the_folder_at_this_path_holds'),
@@ -117,6 +118,7 @@ export function listFolders(clientId: string, path: string, { client, signal }: 
 /** The sentence of a folder that could not be scanned or listed. */
 export function folderScanRefusal(refusal: FolderScanRefusal, path: string, machine: string): string {
   switch (refusal) {
+    case FolderScanRefusal.NOT_FOUND: return t('server.folders.scan.not_found', { path, machine });
     case FolderScanRefusal.NOT_A_FOLDER: return t('server.folders.scan.not_a_folder', { path, machine });
     case FolderScanRefusal.NOT_READABLE: return t('server.folders.scan.not_readable', { path, machine });
     default: return t('server.folders.scan.path_not_usable', { path });

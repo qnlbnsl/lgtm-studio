@@ -2148,6 +2148,104 @@ The fix keeps the first code and placement and appends distinct later codes, as 
 Both tests check distinct codes, repeated refusals and the primary placement.
 Where: `Prefill` in `src/server/modeldefaults/resolve.go`.
 
+## 2112. Choosing a folder requires knowing a path on the client machine
+
+Found on 2026-12-08 during the guided first run. State: fixed on 2026-12-08 on branch `wt/folder-picker`.
+The Folders tab required a typed path, so a person who mistyped it could not browse to the intended folder.
+The client reported a missing path as a file, and the website said that the path was not a folder.
+The owner decided on 2026-12-08 that a folder picker browses the machine that runs the client.
+Personal uses its one computer without a machine choice.
+A server installation lets the person choose an available machine that they may use, including their own computer.
+The picker must show breadcrumbs, an Up action, Git repository markers, and a hidden-folder toggle that starts off.
+The picker must report a cut list, a refusal, and a disconnected machine plainly.
+A typed path must remain available as a navigation shortcut.
+The review on 2026-12-08 found that a pending listing erased a later typed shortcut.
+A successful listing now updates the folder list while preserving the typed path.
+The delayed-response case in `folder-picker.spec.ts` fails without that correction.
+A missing path must say that nothing exists there, while a file must still say that it is not a folder.
+The fix reuses one picker in the Folders tab, the clone destination, and the add-repository dialogs.
+It lists only the opened folder through `ProjectService.ListFolders`, which already marks repositories and bounds the result at 1,000 children.
+Adding a scan root still requires the person to select its repositories.
+The picker fills the phone screen and keeps the shared dialog's keyboard focus behavior.
+The review on 2026-12-08 found that opening a folder removed the focused button.
+Navigation now focuses the stable path input before replacing the listing.
+The keyboard case in `folder-picker.spec.ts` fails without that correction.
+It covers opening a child, going Up, following a breadcrumb, and closing with Escape at both widths.
+The contract gains missing-path values in `FolderRefusal` and `FolderScanRefusal`, because neither enum previously distinguished a missing path.
+The review on 2026-12-08 found that an older server discarded the new refusal value.
+The server now advertises support through `Welcome.missing_folder_refusal`.
+A client talking to an older server sends the former not-a-folder refusal instead.
+The client chooses the wire value on every stream without changing retained reports.
+`TestPickerMissingPathNegotiatesOnReplay` fails without that correction.
+It covers inspection, scanning, and listing across server upgrades and rollbacks.
+`TestPickerDistinguishesMissingPathFromFile` and `folder-picker.spec.ts` fail without the fix.
+The browser cases cover the sample server, machine choice, navigation, refusal messages, a cut list, and a disconnect at desktop and phone widths.
+The Go browser cases in `real-server/folder-picker.spec.ts` passed on 2026-12-08 through the authorized disposable test wrapper.
+They cover navigation, adding a folder, missing paths, files, keyboard focus, and a disconnect at desktop and phone widths.
+Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
+
+### Deployment modes for issue 2112, added on 2026-12-08
+
+The owner's [four deployment modes](modes.md) determine which client the folder picker browses.
+In single node local mode (SNLM), Personal browses the person's only local client without a machine choice.
+In multi node local mode (MNLM), the person chooses an allowed client on the local network.
+In single node remote mode (SNRM), the picker browses the person's one client rather than the hosted server.
+In multi node remote mode (MNRM), the person chooses an allowed client and the picker identifies that machine.
+In every mode, breadcrumbs, typed paths, scan roots and clone destinations refer to the chosen client's filesystem.
+Opening the website on another computer does not change that filesystem.
+The selected client remains identified when it disconnects.
+The picker must explain the disconnect instead of switching to another filesystem.
+
+## 2118. I was signed in but it looked like it was not true
+
+Found on 2026-12-08 while starting a repository agent with Claude Code. State: fixed on 2026-12-08.
+The machine reported its own Claude Code login as signed in.
+Studio cannot use that login folder for an agent after issue 2099.
+Settings showed a successful sign-in, and the first run and lead picker treated that report as ready.
+The agent then failed because Studio had no sign-in for it.
+What must hold: a machine login that Studio cannot use remains visible without counting as a usable Studio sign-in.
+The fix distinguishes a machine login from a description that names a Studio sign-in.
+Settings offers terminal sign-in beside the machine.
+Its readiness count also accepts enabled Studio accounts that work on the machine.
+The first run, lead picker, and Git message model picker use the same distinction.
+The repository agent's failure notification now explains the required Studio sign-in.
+It opens the Claude Code section of Harnesses.
+The browser tests for a machine Claude login, enabled Studio sign-ins, the server's Agents step, and machine-only lead choices fail without the fix.
+`TestRepositoryAgentSignInNotificationPointsToStudio` fails without the notification fix.
+Where: `src/frontend/src/server/harness-signin.ts`, `src/frontend/src/harnesses.tsx`, `src/frontend/src/screens/agents-step.tsx`, `src/frontend/src/project-lead.tsx`, and `src/server/internal/notify/notifier.go`.
+
+### The server also requires the Studio sign-in
+
+Found on 2026-12-08. State: Fixed.
+
+A machine-only Claude Code login enabled Resume and allowed server launch paths to queue a start without Studio credentials.
+The client gives such a start a private home without those credentials.
+Claude Code must have a usable Studio sign-in before a new start or a resume is queued.
+The readiness predicate now requires that association.
+The lead, worker, and resume paths refuse a missing Studio account.
+The model-policy inventory also excludes machine-only Claude accounts.
+Codex and Antigravity keep their existing login behavior.
+The machine-only launch and resume regression tests fail without these guards.
+The positive fixtures now supply Studio accounts explicitly.
+
+Where: `src/server/internal/agents/collection_watch.go`, `lead.go`, `workers.go`, `resume.go`, and `src/server/internal/modelpolicy/inventory.go`.
+
+
+## 2119. Login from the Terminal is disabled
+
+Found on 2026-12-08 in the Add account dialog for Claude Code. State: fixed on 2026-12-08.
+The Name field opened empty, so the terminal sign-in button and Add account button were disabled.
+The reason for the disabled buttons appeared only after the name contained text.
+The terminal sign-in therefore looked broken.
+What must hold: a new account starts with a sensible unique name, and every disabled sign-in action shows its reason beside the button.
+The fix suggests Personal, then Personal 2, and continues numbering past existing names within the harness.
+It preserves an edited name when the account watch updates.
+The server and sample dialogs show visible reasons and accessible descriptions for blocked actions.
+The reasons cover an empty or duplicate name, a missing token or key, an unavailable machine, loading, and a sign-in already in progress.
+The browser test for a unique new account name fails without the fix.
+The sample dialog test also fails without the default name and disabled-button explanation.
+The real Go server browser checks cover these controls at desktop and phone widths.
+Where: `AddSignIn` in `src/frontend/src/signins.tsx`, `AddSubscription` in `src/frontend/src/screens/service.tsx`, and `suggestSignInName` in `src/frontend/src/server/harness-signin.ts`.
 ## 2113. Model defaults have no durable scoped server policy
 
 Found on 2026-12-08 during the second Models implementation stage. State: fixed on 2026-12-08 on branch `wt/models-build-2`.
@@ -2223,23 +2321,7 @@ They preserve a 34-rung import, show its rejection, repair one work key, and cle
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
-## 2118. Claude machine login was treated as usable without a Studio sign-in
-
-Found on 2026-12-08. State: Fixed.
-
-A machine-only Claude Code login enabled Resume and allowed server launch paths to queue a start without Studio credentials.
-The client gives such a start a private home without those credentials.
-Claude Code must have a usable Studio sign-in before a new start or a resume is queued.
-The readiness predicate now requires that association.
-The lead, worker, and resume paths refuse a missing Studio account.
-The model-policy inventory also excludes machine-only Claude accounts.
-Codex and Antigravity keep their existing login behavior.
-The machine-only launch and resume regression tests fail without these guards.
-The positive fixtures now supply Studio accounts explicitly.
-
-Where: `src/server/internal/agents/collection_watch.go`, `lead.go`, `workers.go`, `resume.go`, and `src/server/internal/modelpolicy/inventory.go`.
-
-## 2120. Agent launches and generated Git messages do not enforce the resolved model policy
+## 2122. Agent launches and generated Git messages do not enforce the resolved model policy
 
 Found on 2026-12-08 during Models stage 3. State: in progress.
 The shared contract describes a resolved launch policy.
@@ -2266,7 +2348,7 @@ That refusal history needs a separate durable boundary without partial launch wo
 Some assignment, completion, discrepancy, and queued-delivery races still need integration coverage.
 Where: `src/client/internal/runner/model_policy.go`; `src/client/internal/runner/generate.go`; `src/server/internal/modelpolicy/`.
 
-## 2121. Repository and board tool fixtures omit the model classification contract
+## 2123. Repository and board tool fixtures omit the model classification contract
 
 Found on 2026-12-08. State: Fixed.
 
@@ -2282,6 +2364,40 @@ The request test also checks that both arguments reach the server request.
 `TestBoardToolResults` and `TestRepositoryToolSchemas` fail without these updates.
 
 Where: `src/client/internal/runner/tools.go`, `tools_board_test.go`, and `tools_repository_test.go`.
+
+## 2124. The repository instructions approval reads like an edit awaiting review
+
+Found on 2026-12-08 during the owner's first-run review. State: open.
+The approval request felt like an edit waiting for review.
+The owner decided on 2026-12-08 that the repository agent introduces the file in the conversation after import.
+What must hold: the agent says that the file exists and summarises what it says.
+It asks the owner to let agents use it, with "Approve", "Refuse" and "Open file".
+The required change connects this conversation to the existing exact-text approval request.
+The bell and Needs attention remain the fallback, labelled "Let agents use this repository's instructions file?".
+Opening the file does not approve it.
+An agent starts without the unapproved instructions.
+An import without a signed-in harness gets the conversation when the repository agent starts later.
+The approval requirement and the need to approve changed text remain unchanged.
+No new implementation test was run for this documentation change.
+The required browser checks must fail without the conversation, the fallback wording and a shared decision across both surfaces.
+They must cover opening without approval, refusal, changed text and an agent that starts after import.
+Where: [the guided onboarding design](specs/2026-12-07-guided-onboarding-design.md#repository-instructions-after-import-decided-on-2026-12-08); rules 34a to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
+It does not block the move.
+
+## 2125. The repository instructions selection differs by harness
+
+Found on 2026-12-08 while recording the owner's decisions. State: open.
+Rule 30 of the guardrail design selected `CLAUDE.md` first for Claude Code and `AGENTS.md` first for Codex.
+The owner decided on 2026-12-08 that one repository file applies equally to every harness.
+What must hold: Studio selects `AGENTS.md` first, then `CLAUDE.md` if `AGENTS.md` is absent.
+Every harness receives the same selected text after the existing one-level `@` import replacement and exact-text approval.
+The required change replaces the per-harness file choice with this shared selection.
+The approval gate and the import restriction to regular files inside the working folder remain unchanged.
+No new implementation test was run for this documentation change.
+The required client checks must fail if harnesses select different files when both files exist.
+They must also cover the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
+Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
+It does not block the move.
 
 ## Waits for the owner
 

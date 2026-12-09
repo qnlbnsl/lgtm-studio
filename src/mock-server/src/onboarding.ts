@@ -63,6 +63,13 @@ const CHILDREN: Record<string, [string, boolean][]> = {
   Documents: [],
 };
 
+// Repository folders and hidden folders can also be opened by the picker.
+for (const [parent, repositories] of Object.entries(SCANS)) {
+  for (const at of Object.keys(repositories)) CHILDREN[`${parent}/${at}`] ??= [];
+}
+CHILDREN['.cache'] = [];
+CHILDREN['.config'] = [];
+
 /** The folder below the home folder that a typed path names, or undefined for a path outside it. */
 function relativeToHome(path: string): string | undefined {
   const trimmed = path.trim().replace(/\/+$/, '');
@@ -80,11 +87,11 @@ export function scanFolders(req: ScanFoldersRequest): MessageInitShape<typeof Sc
   const folders = req.folders.map((path) => {
     const under = relativeToHome(path);
     const known = under !== undefined && under in CHILDREN;
-    if (!known) return create(ScannedFolderSchema, { path, refusal: FolderScanRefusal.NOT_A_FOLDER });
+    if (!known) return create(ScannedFolderSchema, { path, refusal: FolderScanRefusal.NOT_FOUND });
     const resolved = under ? `${HOME}/${under}` : HOME;
     const repositories = Object.entries(SCANS)
       .flatMap(([parent, list]) => Object.entries(list).map(([at, r]) => ({ at: `${parent}/${at}`, r })))
-      .filter(({ at }) => !under || at.startsWith(under + '/'))
+      .filter(({ at }) => !under || at === under || at.startsWith(under + '/'))
       .sort((a, b) => a.at.localeCompare(b.at))
       .map(({ at, r }) => create(ScannedRepositorySchema, {
         path: `${HOME}/${at}`, name: r.name, clean: r.clean,
@@ -101,9 +108,12 @@ export function scanFolders(req: ScanFoldersRequest): MessageInitShape<typeof Sc
 /** ListFolders: the child folders of one folder, hidden ones included. */
 export function listFolders(req: ListFoldersRequest): MessageInitShape<typeof ListFoldersResponseSchema> {
   if (!usablePath(req.path)) throw new ConnectError('The machine, repository or folder path is invalid.', Code.InvalidArgument);
+  if (req.path === '/' || req.path === '/home') return {
+    resolvedPath: req.path, folders: [{ name: req.path === '/' ? 'home' : 'maya', isRepository: false }],
+  };
   const under = relativeToHome(req.path);
   // A folder that the sample does not list is not on the sample machine.
-  if (under === undefined || !(under in CHILDREN)) return { refusal: FolderScanRefusal.NOT_A_FOLDER };
+  if (under === undefined || !(under in CHILDREN)) return { refusal: FolderScanRefusal.NOT_FOUND };
   const children = CHILDREN[under]!;
   return {
     resolvedPath: under ? `${HOME}/${under}` : HOME,

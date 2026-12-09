@@ -1,3 +1,4 @@
+import { FolderPickerDialog } from '../folder-picker';
 import { errorText } from '../live/reads';
 import { copyText } from '../secure-context';
 import { AddHarness, SUPPORTED, installCommands } from './harness-catalog';
@@ -29,6 +30,7 @@ import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { agentChoicesPending, agentLevelPending, permissionSettingsPending, setAgentChoicesOnServer, setPermissionSettingsOnServer } from '../server/agent-actions';
 import { agentChoiceMenus, currentChoices, currentMachine, repositoryAgentOf, retainedAgent } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
+import { choiceSignedIn, suggestSignInName } from '../server/harness-signin';
 import {
   authorizeGitHubApp, connectGitHub as connectAccount, connectionsOffered, disconnectGitHub, githubRepositoryOwner,
   githubWebAddress, listGitHubAccounts, QUERY_BYTES, readGitHubConnections, searchGitHub, startGitHubApp, TOKEN_BYTES,
@@ -747,6 +749,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     return { clientId, path: machine?.workspace && known ? `${machine.workspace}/${known.name}` : '' };
   });
   const { clientId, path } = input;
+  const [browsing, setBrowsing] = useState(false);
   const m = byId(s.machines, clientId);
   const online = m?.status === 'online';
   const valid = path.startsWith('/') || path === '~' || path.startsWith('~/');
@@ -978,6 +981,9 @@ function WatchedAddRepository({ s, d }: DialogProps) {
       <input id="ar-path" class="input mono" value={path} onInput={(e) => edit({ clientId, path: e.currentTarget.value })}
         placeholder={m ? tx('service.watched_add_repository.workspace_my_repository', { workspace: m.workspace }) : undefined} autofocus spellcheck={false} />
     </div>
+    <button type="button" class="btn" onClick={() => setBrowsing(true)}>{tx('folder_picker.browse')}</button>
+    {browsing && <FolderPickerDialog title={tx('folder_picker.browse')} machine={m} scope={scope} initialPath={path || m?.workspace}
+      onPick={(path) => { edit({ clientId, path }); return ''; }} onClose={() => setBrowsing(false)} />}
     <dl class="dl svc-detected">
       <dt>{tx('service.watched_add_repository.base_branch')}</dt>
       <dd class="mono" style="overflow-wrap:anywhere">{facts ? facts.mainBranch || '—' : pendingFact}</dd>
@@ -995,6 +1001,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
 }
 
 function CompatibilityAddRepository({ s, d }: DialogProps) {
+  const [browsing, setBrowsing] = useState(false);
   const known = d.repo ? byId(s.repos, d.repo) : null;
   const [machine, setMachine] = useState(live.on ? 'local' : d.machine || 'studio'); const m = machineOf(s, machine);
   const [path, setPath] = useState(() => `${machineOf(s, live.on ? 'local' : d.machine || 'studio').workspace}/${known ? known.name : ''}`);
@@ -1041,6 +1048,9 @@ function CompatibilityAddRepository({ s, d }: DialogProps) {
       <label for="ar-path">{tx('service.compatibility_add_repository.folder_on_name', { name: m.name })}</label>
       <input id="ar-path" class="input mono" value={path} onInput={(e) => setPath(e.currentTarget.value)} placeholder={tx('service.compatibility_add_repository.workspace_my_repository', { workspace: m.workspace })} autofocus spellcheck={'false' as unknown as boolean} />
     </div>
+    <button type="button" class="btn" onClick={() => setBrowsing(true)}>{tx('folder_picker.browse')}</button>
+    {browsing && <FolderPickerDialog title={tx('folder_picker.browse')} machine={m} initialPath={path || m?.workspace}
+      onPick={(path) => { setPath(path); return ''; }} onClose={() => setBrowsing(false)} />}
     <dl class="dl svc-detected">
       <dt>{tx('service.compatibility_add_repository.base_branch')}</dt>
       <dd class="mono">{found ? found.main : <span class="faint">{live.on ? '' : valid ? tx('service.compatibility_add_repository.detecting') : '—'}</span>}</dd>
@@ -1704,7 +1714,7 @@ export const Subscriptions = Harnesses;
 interface InstallResult { state: string; installation?: { installed?: boolean; version?: string }; output?: string; reason?: string }
 function AddSubscription({ s, d }: DialogProps) {
   const harness: string = d.harness || Object.keys(HARNESSES)[0], h = HARNESSES[harness]!;
-  const [name, setName] = useState(''), [home, setHome] = useState(''), [machine, setMachine] = useState('studio');
+  const [name, setName] = useState(() => suggestSignInName(harness, s.subscriptions)), [home, setHome] = useState(''), [machine, setMachine] = useState('studio');
   const [recipe, setRecipe] = useState<HarnessRecipe | null | undefined>(live.on ? null : h.recipe), [result, setResult] = useState<InstallResult | null>(null), [step, setStep] = useState(h.installed ? 'account' : 'install');
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [account, setAccount] = useState<Subscription | null>(null);
   const antigravity = harness === 'antigravity';
@@ -1730,6 +1740,8 @@ function AddSubscription({ s, d }: DialogProps) {
   const dup = s.subscriptions.some((x) => x.id !== account?.id && x.harness === harness && (live.on || x.machine === machine) && x.name.toLowerCase() === name.trim().toLowerCase());
   const selectedMachine = machineOf(s, machine);
   const why = !live.on && selectedMachine?.status !== 'online' ? selectedMachine?.name ? tx('service.add_subscription.name_is_offline', { name: selectedMachine?.name }) : tx('service.add_subscription.this_machine_is_offline') : !live.on && !selectedMachine?.harnesses?.[harness] ? selectedMachine?.name ? tx('service.add_subscription.name_is_not_installed_on_name', { name: h.name, name_2: selectedMachine?.name }) : tx('service.add_subscription.name_is_not_installed_on_this', { name: h.name }) : !name.trim() ? tx('service.add_subscription.give_the_account_a_name') : dup ? tx('service.add_subscription.this_harness_already_has_an_account') : folder === 'advanced' && !home.startsWith('/') ? tx('service.add_subscription.use_an_absolute_login_folder') : '';
+  const terminalWhy = why || (pending || terminal.pending ? tx('signins.saving') : terminal.running ? tx('signins.attempt_in_progress') : '');
+  const submitWhy = why || (pending ? tx('signins.saving') : account ? tx('signins.account_added') : '');
   const add = async (run = false) => { if (why || step !== 'account' || pending) return; setPending(true); setError('');
     const scope = server.captureSession();
     const current = () => store.state === s && s.dialog === d && (scope?.isCurrent() ?? true);
@@ -1747,7 +1759,10 @@ function AddSubscription({ s, d }: DialogProps) {
         <button type="button" class="btn primary" disabled={pending || !recipe?.automatic} onClick={install}>
           {pending ? tx('service.add_subscription.installing') : tx('service.add_subscription.install')}
         </button>
-      </> : !terminal.session && !terminal.error && <button type="submit" class="btn primary" disabled={!!why || pending || !!account}>{tx('service.add_subscription.add_account')}</button>}
+      </> : !terminal.session && !terminal.error && <>
+        {submitWhy && <span id="as-submit-why">{submitWhy}</span>}
+        <button type="submit" class="btn primary" disabled={!!submitWhy} aria-describedby={submitWhy ? 'as-submit-why' : undefined}>{tx('service.add_subscription.add_account')}</button>
+      </>}
     </>}>
     {step === 'install' ? <>
       {antigravity ? <p>{tx('harness_catalog.install_harness.version')} <span class="num">{SUPPORTED.antigravity!.version}</span></p>
@@ -1768,7 +1783,7 @@ function AddSubscription({ s, d }: DialogProps) {
         <div class="field">
           <label for="as-name">{tx('service.add_subscription.name')}</label>
           <input id="as-name" class="input" disabled={!!account} value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus />
-          {name && why && <span class="error">{why}</span>}
+          {why && <span class="error">{why}</span>}
         </div>
         {!live.on && <div class="field">
         <label for="as-machine">{tx('service.add_subscription.machine')}</label>
@@ -1797,9 +1812,10 @@ function AddSubscription({ s, d }: DialogProps) {
         </fieldset>}
         {harness === 'claude' && <p>{tx('signins.claude_terminal_required')}</p>}
         <CodeBox text={h.signInCommand || h.recipe?.signInCommand || 'Use the harness’s own sign-in command.'} label={tx('service.add_subscription.sign_in_command')} />
-        <button type="button" class="btn primary" disabled={!!why || pending || terminal.pending || terminal.running} onClick={() => add(true)}>
+        <button type="button" class="btn primary" disabled={!!terminalWhy} aria-describedby={terminalWhy ? 'as-terminal-why' : undefined} onClick={() => add(true)}>
           {tx(harness === 'claude' ? 'setup.agents.signin.terminal' : 'service.add_subscription.sign_in_here')}
         </button>
+        {terminalWhy && <span id="as-terminal-why">{terminalWhy}</span>}
         {h.recipe?.signInSource && <p><a class="link" href={h.recipe.signInSource} target="_blank" rel="noreferrer">{tx('service.add_subscription.official_sign_in_documentation')}</a></p>}
       </>}
     <signInUi.LocalSignInPanel terminal={terminal} harness={harness} account={account?.name || name.trim()} retry={() => void add(true)} />
@@ -2721,7 +2737,7 @@ function describedModels(): { harness: string; signedIn: boolean; models: { id: 
     if (choice.result.case !== 'description') continue;
     const d = choice.result.value;
     const entry = byHarness.get(choice.harness) ?? { harness: choice.harness, signedIn: false, models: new Map() };
-    entry.signedIn ||= d.signedIn;
+    entry.signedIn ||= choiceSignedIn(choice);
     for (const m of d.models) entry.models.set(m.id, { id: m.id, label: m.label || m.id, efforts: m.efforts.map((e) => ({ id: e.id, label: e.label || e.id })) });
     byHarness.set(choice.harness, entry);
   }

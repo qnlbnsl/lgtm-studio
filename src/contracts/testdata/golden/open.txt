@@ -32,3 +32,4 @@ message lgtm.link.v1.Welcome
   3 last_event_number uint64
   4 server_time google.protobuf.Timestamp
   5 link_revision uint32
+  6 missing_folder_refusal bool

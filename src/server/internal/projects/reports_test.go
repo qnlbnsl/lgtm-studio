@@ -600,6 +600,7 @@ func testProjectReportRefusals(t *testing.T) {
 		key, sentence string
 		refusal       linkv1.FolderRefusal
 	}{
+		{"not_found", "Nothing exists at this path.", linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND},
 		{"not_a_folder", "The path is not a folder.", linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_FOLDER},
 		{"not_a_git_repository", "The folder is not a Git repository.", linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY},
 		{"not_readable", "The folder cannot be read.", linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE},

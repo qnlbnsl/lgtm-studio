@@ -21,6 +21,15 @@ Synapse fork. It is at `docs/message-board/features.md` in the
 
 ## The next piece: installation and configuration
 
+- **A desktop app containing the Personal installation** (agreed, 2026-12-08).
+  Single node local mode (SNLM) puts the server and its only client on the person's computer.
+  The desktop app contains everything needed for that Personal installation.
+  It starts the local server and client itself.
+  It opens the website and uses the local server secret so the person needs no Studio password.
+  Packaging covers macOS, Windows and Linux, as listed under “What comes later” in [the desktop README](../src/desktop/README.md#what-comes-later).
+  The current development window does not provide that lifecycle.
+  The separate [desktop app design](specs/2026-12-08-snlm-desktop-app-design.md) defines the implementation.
+  See [the deployment modes](modes.md) for the distinction from a server with separately joined clients.
 - **Standalone installer and startup at login** (agreed, 2026-11-05).
   Install the `lgtm` command and let the owner start the service at login.
   The engine, board, and website run without Herdr.
@@ -2891,3 +2900,11 @@ Recorded on 2026-12-03 from the owner's answers to `docs/specs/2026-12-03-bot-id
 Recorded on 2026-12-03 as an idea of the owner, far down the road, after LGTM Studio works.
 
 - **A terminal interface that replaces Herdr** (idea of the owner): LGTM Studio gets its own terminal user interface (TUI), built on the server's contract and friendly to the mouse and to programmers. Herdr is then removed completely. A terminal cannot show pictures, so pictures and other rich content stay on the website.
+
+## Judging a repository's instructions file
+
+Agreed on 2026-12-08, for later.
+Studio will offer a way to judge whether a repository's instructions file is good.
+The owner will build the evaluation outside this repository first.
+The owner plans to bring engineering skills such as this evaluation into Studio as workflows later.
+There is no design yet.
