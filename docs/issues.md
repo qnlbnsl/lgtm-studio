@@ -2335,6 +2335,12 @@ The approval gate and the import restriction to regular files inside the working
 No new implementation test was run for this documentation change.
 The required client checks must fail if harnesses select different files when both files exist.
 They must also cover the `CLAUDE.md` fallback, one-level imports, changed imported text requiring approval, and the absence of either file.
+The owner added on 2026-12-08 that the repository agent recommends one real file.
+With only `CLAUDE.md`, it recommends renaming it to `AGENTS.md` and linking `CLAUDE.md` to it.
+With two different files, it shows the difference and recommends merging them into `AGENTS.md`.
+It changes files only after the owner agrees, through the repository's normal route to its base branch.
+Studio follows a `CLAUDE.md` link only when it resolves to a regular file inside the working folder.
+The checks must also cover a linked `CLAUDE.md`, a link that leaves the working folder, and a checkout without symbolic links.
 Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
 
