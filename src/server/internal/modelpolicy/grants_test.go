@@ -6,6 +6,7 @@ import (
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
+	"google.golang.org/protobuf/proto"
 	"testing"
 )
 
@@ -166,5 +167,47 @@ func TestProjectGrantRequiresSavedExactCreationIntent(t *testing.T) {
 	run.AssignmentID = "another-lead"
 	if consume("Build the interface.") == nil {
 		t.Fatal("intent authorized another assignment")
+	}
+}
+
+func TestReviewSameVendorOnlyGrant(t *testing.T) {
+	s, db := fixture(t)
+	s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error { return nil }
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "CREATE TABLE tasks(id text PRIMARY KEY,project_id text,classification_revision bigint NOT NULL DEFAULT 1); INSERT INTO tasks(id,project_id) VALUES('review','project')")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	request := connect.NewRequest(&v1.GrantModelOverrideRequest{Scope: &v1.ModelGrantScope{PolicyScope: projectScope(), TaskId: "review", ReviewedSubjectId: "subject"}, AllowSameVendorReview: true, AuthoritySurface: v1.ModelGrantSurface_MODEL_GRANT_SURFACE_TASK_MODEL_CARD})
+	request.Header().Set(store.RequestKeyHeader, "same-vendor-only")
+	granted, err := s.GrantModelOverride(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.Reviewer, Area: md.Any, Complexity: md.Medium}, RunMode: "acp", ReviewedSubjectID: "subject", AuthorVendors: []string{"openai"}}, TaskID: "review", ClassificationRevision: 1, AssignmentID: "review-assignment", LaunchID: "review-launch"}
+	consume := func() (*v1.ModelResolution, error) {
+		var out *v1.ModelResolution
+		err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			out, err = s.ResolveGranted(ctx, tx, run, granted.Msg.Grant.Id)
+			return err
+		})
+		return out, err
+	}
+	out, err := consume()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.GetSelection().GetHarness() != "codex" || out.ReviewExceptionGrantId != granted.Msg.Grant.Id || out.UserModelGrantId != "" || out.WinningSource == nil || out.WinningSource.Scope != nil {
+		t.Fatalf("The review exception did not resolve from the default ladder: %v", out)
+	}
+	replay, err := consume()
+	if err != nil || !proto.Equal(replay, out) {
+		t.Fatalf("The original launch did not replay: %v", err)
+	}
+	run.LaunchID = "another-launch"
+	if _, err := consume(); err == nil {
+		t.Fatal("The exception authorized another launch.")
 	}
 }

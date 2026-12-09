@@ -298,10 +298,21 @@ func (l *List) validate(complete bool) error {
 		}
 	}
 	pairs := map[string]bool{}
+	adapterAliases := map[string]bool{}
 	for _, h := range l.HarnessModels {
 		pair := h.Harness + "/" + h.ModelID
 		if !identifier(h.Harness) || len(h.Harness) > 32 || !identifier(h.ModelID) || !models[h.Canonical] || pairs[pair] || !identifier(h.PolicyRevision) || len(h.Tags) == 0 || len(h.Efforts) == 0 || len(h.Tiers) == 0 {
 			return errors.New("incomplete or duplicate harness-model metadata")
+		}
+		if len(h.AdapterAliases) > 16 {
+			return errors.New("too many adapter aliases")
+		}
+		for _, alias := range h.AdapterAliases {
+			key := h.Harness + "/" + alias.AdapterVersion + "/" + alias.ModelID
+			if !identifier(alias.AdapterVersion) || !identifier(alias.ModelID) || adapterAliases[key] {
+				return errors.New("invalid or ambiguous adapter alias")
+			}
+			adapterAliases[key] = true
 		}
 		pairs[pair] = true
 		if h.TagSource != "shipped" && h.TagSource != "profile" {
@@ -332,6 +343,15 @@ func (l *List) validate(complete bool) error {
 			}
 		}
 	}
+	// A versioned alias cannot shadow another approved exact launch identifier.
+	for _, h := range l.HarnessModels {
+		for _, alias := range h.AdapterAliases {
+			if pairs[h.Harness+"/"+alias.ModelID] {
+				return errors.New("adapter alias shadows an exact model identifier")
+			}
+		}
+	}
+
 	checkRefs := func(r Rung) error {
 		if len(r.Evidence) == 0 {
 			return errors.New("candidate lacks evidence")
@@ -580,6 +600,7 @@ func (l *List) WithProfile(p Profile) (*List, error) {
 	// Freeze both retained and profile metadata at this approval revision.
 	for i := range copy.HarnessModels {
 		h := &copy.HarnessModels[i]
+		h.AdapterAliases = slices.Clone(h.AdapterAliases)
 		h.Tags = slices.Clone(h.Tags)
 		h.Efforts = slices.Clone(h.Efforts)
 		h.Tiers = slices.Clone(h.Tiers)

@@ -224,6 +224,8 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 		return nil, denied
 	}
 	r.Request.GrantID = g.Id
+	r.Request.ExactChoice = nil
+	r.Request.ReviewException = nil
 	if c := g.Selection; c != nil {
 		r.Request.ExactChoice = &md.Rung{ID: g.Id, Harness: c.Harness, ModelID: c.ModelId, Canonical: c.CanonicalModel, Effort: c.EffortId, Tier: "standard"}
 	}

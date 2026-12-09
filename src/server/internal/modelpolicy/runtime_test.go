@@ -210,3 +210,23 @@ func TestNativeObservationAcceptsOnlyVerifiedHarnessAliases(t *testing.T) {
 		t.Fatal("canonical claim authorised an unverified alias")
 	}
 }
+
+func TestVersionedAliasObservation(t *testing.T) {
+	s, _ := fixture(t)
+	r := &v1.ModelResolution{Id: "resolution", AttemptId: "attempt", Selection: &v1.ModelSelection{Harness: "claude", ModelId: "claude-opus-5-5", CanonicalModel: "claude-opus-5-5", Effort: v1.ModelEffort_MODEL_EFFORT_MEDIUM, EffortId: "medium", LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, Placement: &v1.ModelPlacement{MachineId: "machine", SignInId: "account", CredentialRevision: 1, RunMode: "acp"}}
+	policy, err := s.LaunchPolicy(r)
+	if err != nil || len(policy.GetApprovedModel().GetAdapterAliases()) != 1 {
+		t.Fatalf("The launch contract lost the verified adapter mapping: %v", err)
+	}
+	for _, version := range []string{"0.113.0", "0.114.0", ""} {
+		observed := &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: proto.CloneOf(r.Selection), Placement: proto.CloneOf(r.Placement), AdapterVersion: version}
+		observed.Selection.ModelId = "opus"
+		if s.MatchesObservation(r, observed) != (version == "0.113.0") {
+			t.Fatalf("Alias observation accepted the wrong version %q.", version)
+		}
+		observed.Selection.ModelId = "claude-opus-5-5"
+		if !s.MatchesObservation(r, observed) {
+			t.Fatal("An exact identity depended on its adapter version.")
+		}
+	}
+}

@@ -19,22 +19,23 @@ type AdvertisedModel struct {
 }
 
 type Placement struct {
-	MachineID          string
-	SignInID           string // A server sign-in or an explicit machine-local account identity.
-	CredentialRevision uint64
-	Harness            string
-	RunMode            string
-	ConfiguredRunMode  string // The selected harness setting, independent of its supported modes.
-	InventoryRevision  string
-	EligibleMachine    bool
-	SignedIn           bool
-	Authorized         bool
-	Blocked            bool
-	QuotaExhausted     bool
-	ExhaustedModels    []string
-	Cut                bool
-	Priority           int // The caller's existing machine and preferred-account ordering, lower first.
-	Models             []AdvertisedModel
+	MachineID           string
+	SignInID            string // A server sign-in or an explicit machine-local account identity.
+	CredentialRevision  uint64
+	Harness             string
+	RunMode             string
+	ConfiguredRunMode   string // The selected harness setting, independent of its supported modes.
+	InventoryRevision   string
+	EligibleMachine     bool
+	SignedIn            bool
+	Authorized          bool
+	Blocked             bool
+	QuotaExhausted      bool
+	ExhaustedModels     []string
+	UnknownAliasMapping bool
+	Cut                 bool
+	Priority            int // The caller's existing machine and preferred-account ordering, lower first.
+	Models              []AdvertisedModel
 }
 
 type ReviewException struct{ GrantID, ProjectID, RepositoryID, SubjectID string }
@@ -198,7 +199,7 @@ func validateContext(req Request) error {
 		}
 		seen[scope.Kind] = true
 	}
-	if (req.ExactChoice != nil) != (req.GrantID != "") {
+	if req.ExactChoice != nil && req.GrantID == "" || req.GrantID != "" && req.ExactChoice == nil && (req.Key.Kind != Reviewer || !reviewExceptionMatches(req) || req.ReviewException.GrantID != req.GrantID) {
 		return errors.New("exact selection requires validated grant reference")
 	}
 	for _, tag := range req.Required {
@@ -359,6 +360,9 @@ func (l *List) placementCheck(req Request, r Rung, p Placement) string {
 			}
 			return ""
 		}
+	}
+	if p.UnknownAliasMapping {
+		return "unknown_alias_mapping"
 	}
 	if p.Cut {
 		return "incomplete_inventory"

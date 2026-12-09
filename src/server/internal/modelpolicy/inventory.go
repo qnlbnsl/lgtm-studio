@@ -171,23 +171,23 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				for _, tier := range m.LaunchTiers {
 					am.Tiers = append(am.Tiers, enumWord(tier.String(), "MODEL_LAUNCH_TIER_"))
 				}
-				// Exact approved identifiers carry their verified mapping. Older descriptions
-				// cannot add capabilities or turn an unknown identifier into an approved model.
-				for _, approved := range s.list.HarnessModels {
-					if approved.Harness == d.harness && approved.ModelID == m.Id {
-						if am.Canonical == "" {
-							am.Canonical = approved.Canonical
-						}
-						if len(am.Tiers) == 0 {
-							am.Tiers = []string{"standard"}
-						}
-						if am.NormalizedEffort == "" && approved.EncodedEffort != "" {
-							am.NormalizedEffort = approved.EncodedEffort
-						}
+				// An alias supplies availability only through the approved, versioned identity bridge.
+				if approved, ok := s.list.AdvertisedIdentity(d.harness, desc.AdapterVersion, m.Id); ok {
+					am.ModelID = approved.ModelID
+					if am.Canonical == "" {
+						am.Canonical = approved.Canonical
 					}
+					if len(am.Tiers) == 0 {
+						am.Tiers = []string{"standard"}
+					}
+					if am.NormalizedEffort == "" && approved.EncodedEffort != "" {
+						am.NormalizedEffort = approved.EncodedEffort
+					}
+				} else {
+					p.UnknownAliasMapping = true
 				}
-				if exists && accountUsage.Blocks(now, m.Id) {
-					p.ExhaustedModels = append(p.ExhaustedModels, m.Id)
+				if exists && (accountUsage.Blocks(now, m.Id) || accountUsage.Blocks(now, am.ModelID)) {
+					p.ExhaustedModels = append(p.ExhaustedModels, am.ModelID)
 				}
 				p.Models = append(p.Models, am)
 			}

@@ -152,3 +152,64 @@ func TestGovernedACPConfigurationDriftStopsFutureInput(t *testing.T) {
 		t.Fatalf("The discrepant adapter received %d prompts, want only its original prompt.", prompts)
 	}
 }
+
+// The launch contract names the canonical model. The pinned adapter still receives its alias.
+func TestGovernedClaudeAliasConfiguration(t *testing.T) {
+	build := buildACPFixture(t)
+	for _, tc := range []struct {
+		name, version, offered string
+		ok                     bool
+	}{
+		{"verified alias", "0.113.0", "opus", true},
+		{"unknown adapter version", "0.114.0", "opus", false},
+		{"missing adapter version", "", "opus", false},
+		{"exact identifier", "0.114.0", "claude-opus-5-5", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := func(mode, model string) []acpFields {
+				c := acpFixtureConfig(mode, model, "medium")
+				c[1] = acpSelect("model", "model", model, acpChoice("default", "Default"), acpChoice(tc.offered, "Opus 5.5"))
+				return c
+			}
+			script := acpScript{}.initializeVersion(tc.version).expect("session/new", nil).
+				reply(acpFields{"sessionId": acpFixtureSession, "configOptions": config("default", "default")}).
+				config("mode", "auto", config("auto", "default"))
+			if tc.ok {
+				script = script.config("model", tc.offered, config("auto", tc.offered)).config("effort", "medium", config("auto", tc.offered)).turn(acpFixtureGoal).reply(acpFields{"stopReason": "end_turn"})
+			}
+			f := build.start(t, script)
+			start := policyStart()
+			start.Harness = "claude"
+			start.ModelId = proto.String("claude-opus-5-5")
+			start.EffortId = proto.String("medium")
+			start.PermissionLevel = linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+			start.LaunchPolicy.CanonicalModel = "claude-opus-5-5"
+			start.LaunchPolicy.NormalizedEffort = v1.ModelEffort_MODEL_EFFORT_MEDIUM
+			start.LaunchPolicy.Placement.SignInId = "studio-account"
+			start.SignInId = proto.String("studio-account")
+			start.LaunchPolicy.ApprovedModel.Model = &v1.ModelSelection{Harness: "claude", ModelId: "claude-opus-5-5", CanonicalModel: "claude-opus-5-5"}
+			start.LaunchPolicy.ApprovedModel.Efforts = []v1.ModelEffort{v1.ModelEffort_MODEL_EFFORT_MEDIUM}
+			start.LaunchPolicy.ApprovedModel.AdapterAliases = []*v1.ModelAdapterAlias{{AdapterVersion: "0.113.0", ModelId: "opus"}}
+			session, err := openSession(f.ctx, f.guard, f.dir)
+			requireACPSession(t, session, err)
+			choices, err := session.configure(f.ctx, start)
+			if !tc.ok {
+				if err == nil {
+					t.Fatal("An unknown adapter version accepted the alias.")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := session.setModelPolicy(start); err != nil {
+				t.Fatal(err)
+			}
+			observed, err := observeModelPolicy(start, choices)
+			if err != nil || observed.Selection.ModelId != tc.offered || observed.Selection.CanonicalModel != "claude-opus-5-5" || observed.AdapterVersion != tc.version {
+				t.Fatalf("The raw adapter identity or version was lost: %v %v", observed, err)
+			}
+			requireACPPrompt(t, f, session, acpFixtureGoal, OutputOptions{})
+		})
+	}
+}

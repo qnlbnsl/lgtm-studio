@@ -28,6 +28,9 @@ func (s *Service) LaunchPolicy(r *v1.ModelResolution) (*v1.ModelLaunchPolicy, er
 			continue
 		}
 		m := &v1.HarnessModelPolicy{Model: proto.CloneOf(r.Selection), PolicyRevision: h.PolicyRevision, ProfileId: h.ProfileID, ProfileRevision: h.ProfileRevision, RequiresInteractive: h.RequiresInteractive, EffortEncodedInModelId: h.EncodedEffort != "", FixedEffortSemantics: effort(h.FixedSemantics)}
+		for _, alias := range h.AdapterAliases {
+			m.AdapterAliases = append(m.AdapterAliases, &v1.ModelAdapterAlias{AdapterVersion: alias.AdapterVersion, ModelId: alias.ModelID})
+		}
 		for _, c := range h.Tags {
 			m.Capabilities = append(m.Capabilities, v1.ModelCapability(v1.ModelCapability_value["MODEL_CAPABILITY_"+upper(string(c))]))
 		}
@@ -286,6 +289,9 @@ func (s *Service) MatchesObservation(r *v1.ModelResolution, o *v1.ModelObservedS
 			canonical = m.Canonical
 			verifiedIdentifier = b.ModelId == m.Canonical || slices.Contains(m.Aliases, b.ModelId)
 		}
+	}
+	if mapped, ok := s.list.AdvertisedIdentity(b.Harness, o.AdapterVersion, b.ModelId); ok && mapped.Canonical == canonical {
+		verifiedIdentifier = true
 	}
 	approved := false
 	for _, m := range s.list.HarnessModels {

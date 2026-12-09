@@ -293,3 +293,47 @@ func TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder(t *testing.T) {
 		t.Fatalf("a discrepant pair retained test completion: %v", err)
 	}
 }
+
+func TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement(t *testing.T) {
+	f := newSteerFixture(t)
+	lead := f.idleLead(t, f.connected)
+	f.send(t, lead, "Start the work.", 2, 2)
+	f.send(t, lead, "Keep the owner's queued follow-up.", 2, 3)
+	f.settleSteer(t, lead, 0, link.OutcomeUnsupported)
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true}))
+	f.turnEnd(t, lead, lead.run, 2, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	f.requireAgent(t, lead, "working", 3)
+	f.requireMessage(t, lead, 3, 3, "owner", "sent")
+	prompts := f.agentCommands(t, lead, link.CommandPrompt)
+	if len(prompts) != 2 || prompts[1].GetPrompt().GetText() != "Keep the owner's queued follow-up." {
+		t.Fatal("The upgrade discarded the owner's queued message.")
+	}
+	// Messages written after the upgrade have the same owner authority.
+	f.send(t, lead, "An owner can always continue the conversation.", 3, 4)
+}
+
+func TestOwnerMessagesDoNotValidateModelBinding(t *testing.T) {
+	f := newSteerFixture(t)
+	lead := f.idleLead(t, f.connected)
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := proto.Marshal(&v1.AgentModelSelection{ModelDiscrepancy: true, Requested: &v1.ModelResolution{Id: "blocked-resolution", Selection: &v1.ModelSelection{Harness: "claude", ModelId: "claude-opus-5-5", CanonicalModel: "claude-opus-5-5"}, Placement: &v1.ModelPlacement{MachineId: lead.machine, RunMode: "acp"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.observer, "INSERT INTO model_policy_agent_selections(agent_id,start_id,selection) VALUES($1,$2,$3)", lead.agent, lead.start, raw)
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true}))
+	f.send(t, lead, "The owner can address a blocked agent.", 2, 2)
+	f.send(t, lead, "The owner's follow-up must also reach it.", 2, 3)
+	f.settleSteer(t, lead, 0, link.OutcomeUnsupported)
+	f.requireAgent(t, lead, "working", 2)
+	f.requireMessage(t, lead, 3, 2, "owner", "sent")
+	f.requireWaiting(t, lead, 3)
+	if prompts := f.agentCommands(t, lead, link.CommandPrompt); len(prompts) != 1 {
+		t.Fatal("A blocked binding intercepted an owner message.")
+	}
+}

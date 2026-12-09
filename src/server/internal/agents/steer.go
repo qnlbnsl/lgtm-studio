@@ -99,7 +99,7 @@ func validDeliveredText(text string) bool {
 // may not waits with errUsageHeld.
 func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment, sendNow, queue bool) (DeliveredMessage, error) {
 	var validation *webv1.ModelContinuationValidation
-	governed := s.modelPolicy != nil
+	governed := s.modelPolicy != nil && origin.Kind != webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER
 	if governed && origin.Binding == nil && origin.Kind != webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT {
 		selection, err := s.modelPolicy.Selection(ctx, tx, lead.agentID, "")
 		if err != nil {

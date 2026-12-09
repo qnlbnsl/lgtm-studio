@@ -432,6 +432,33 @@ export declare type ModelDefaults = Message<"lgtm.v1.ModelDefaults"> & {
 export declare const ModelDefaultsSchema: GenMessage<ModelDefaults>;
 
 /**
+ * ModelAdapterAlias binds a launch alias to one adapter release.
+ *
+ * @generated from message lgtm.v1.ModelAdapterAlias
+ */
+export declare type ModelAdapterAlias = Message<"lgtm.v1.ModelAdapterAlias"> & {
+  /**
+   * The adapter release whose mapping was verified.
+   *
+   * @generated from field: string adapter_version = 1;
+   */
+  adapterVersion: string;
+
+  /**
+   * The exact model option advertised by that release.
+   *
+   * @generated from field: string model_id = 2;
+   */
+  modelId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ModelAdapterAlias.
+ * Use `create(ModelAdapterAliasSchema)` to create a new message.
+ */
+export declare const ModelAdapterAliasSchema: GenMessage<ModelAdapterAlias>;
+
+/**
  * HarnessModelPolicy is a bounded model-policy record.
  *
  * @generated from message lgtm.v1.HarnessModelPolicy
@@ -520,6 +547,13 @@ export declare type HarnessModelPolicy = Message<"lgtm.v1.HarnessModelPolicy"> &
    * @generated from field: string policy_revision = 12;
    */
   policyRevision: string;
+
+  /**
+   * Version-specific aliases of the approved model.
+   *
+   * @generated from field: repeated lgtm.v1.ModelAdapterAlias adapter_aliases = 15;
+   */
+  adapterAliases: ModelAdapterAlias[];
 
   /**
    * Whether a whole-flow reviewer requires a separately reserved independent provider.
@@ -1590,6 +1624,13 @@ export declare type ModelObservedSelection = Message<"lgtm.v1.ModelObservedSelec
    * @generated from field: google.protobuf.Timestamp observed_at = 4;
    */
   observedAt?: Timestamp | undefined;
+
+  /**
+   * The adapter release that establishes a version-specific alias identity.
+   *
+   * @generated from field: string adapter_version = 5;
+   */
+  adapterVersion: string;
 };
 
 /**

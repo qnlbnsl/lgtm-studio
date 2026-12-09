@@ -2535,6 +2535,56 @@ The checks must also cover a linked `CLAUDE.md`, a link that leaves the working 
 Where: rules 30 to 34e in [the guardrail design](specs/2026-12-02-guardrail-files-design.md#the-repository-file).
 It does not block the move.
 
+## 2134. Claude adapter aliases cannot satisfy canonical model defaults
+
+Found on 2026-12-08 during the Models stage 3 review. State: fixed on 2026-12-08.
+The pinned Claude adapter advertises `opus`, `sonnet`, and `haiku`.
+The shipped policy requires the corresponding canonical 5.5 identifiers.
+A signed-in Claude-only machine therefore cannot start a project without saved defaults.
+What must hold: the approved identity bridge connects each alias to its canonical model only for the verified adapter release.
+Exact approved identifiers remain usable.
+An unknown alias mapping is refused with a clear explanation.
+The registry now records the mappings for adapter 0.113.0.
+The registry package documentation records their pinned sources and the Codex and Antigravity checks.
+The inventory normalizes verified availability without widening model permissions.
+The launch contract carries versioned aliases.
+The client selects the advertised alias and reports its raw identity with the adapter version.
+The server checks the same mapping when it validates the observation.
+Native launches retain the canonical identifier.
+The behavior is the same in every deployment mode.
+`TestReviewClaudeAdvertisedAliasesLaunch` fails without the fix.
+It covers the public project start in both run modes, an exact identifier, and the explained refusal of an unknown adapter version.
+`TestGovernedClaudeAliasConfiguration` checks the executable adapter requests and their observations.
+`TestVersionedAdapterIdentity` and `TestVersionedAliasObservation` cover version and harness boundaries.
+The full contract suite also found stale link freeze hashes and a stage 2 descriptor snapshot.
+`TestLinkIsFrozenAtItsRevision` and `TestStageTwoMatchesItsDescription` fail with the branch's original generated bindings as well.
+Those existing snapshots are outside this bounded correction.
+Where: `src/server/internal/teams/selection/registry.json`; `src/server/modeldefaults/identity.go`; `src/server/modeldefaults/README.md`; `src/server/internal/modelpolicy/inventory.go`; `src/server/internal/modelpolicy/runtime.go`; `src/client/internal/runner/acp.go`; `src/contracts/proto/lgtm/v1/model_defaults.proto`.
+
+## 2135. Model enforcement rejects owner messages and review-only grants
+
+Found on 2026-12-08 during the Models stage 3 review. State: fixed on 2026-12-08.
+An upgrade enables model enforcement for existing agents without assignment bindings.
+Dispatch then settles their queued owner messages as not delivered.
+What must hold: an owner message requires no model binding at enqueue or dispatch.
+The message origin now exempts owner messages from those checks.
+Agent-origin messages retain their continuation checks.
+`TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement` fails without the dispatch fix.
+`TestOwnerMessagesDoNotValidateModelBinding` checks direct delivery and queueing against a blocked model binding.
+A model discrepancy still stops the process through its existing report path.
+
+The grant endpoint also accepts a same-vendor review exception without an exact selection.
+The resolver previously rejected that grant when it was consumed.
+What must hold: a scoped review exception can authorize the normal default ladder.
+The resolver now accepts a grant reference without an exact selection only when its review exception matches the same grant and reviewed subject.
+Consumption derives the choice and exception exclusively from the saved grant.
+The resulting resolution records the review exception separately from an exact-model grant.
+The original launch can replay its consumed grant.
+Another launch cannot reuse it.
+`TestReviewSameVendorOnlyGrant` fails without the fix.
+Both corrections behave the same in every deployment mode.
+Where: `src/server/internal/agents/send_now.go`; `src/server/internal/agents/steer.go`; `src/server/internal/modelpolicy/grants.go`; `src/server/internal/modelpolicy/resolve.go`; `src/server/modeldefaults/resolve.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

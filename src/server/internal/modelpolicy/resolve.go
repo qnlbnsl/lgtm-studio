@@ -110,7 +110,9 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	if err != nil {
 		return nil, err
 	}
-	out.UserModelGrantId = req.GrantID
+	if req.ExactChoice != nil {
+		out.UserModelGrantId = req.GrantID
+	}
 	if req.ReviewException != nil {
 		out.ReviewExceptionGrantId = req.ReviewException.GrantID
 	}

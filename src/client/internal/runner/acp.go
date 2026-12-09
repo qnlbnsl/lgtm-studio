@@ -192,9 +192,10 @@ func (p *acpPending) needsProof() bool {
 }
 
 type sessionChoices struct {
-	ModeID   string
-	ModelID  string
-	EffortID string
+	AdapterVersion string
+	ModeID         string
+	ModelID        string
+	EffortID       string
 }
 
 type acpReply struct {
@@ -679,8 +680,17 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	if err := s.setConfig(ctx, "mode", mode); err != nil {
 		return sessionChoices{}, err
 	}
+	requestedModel := start.GetModelId()
+	if start.ModelId != nil && !s.selectConfig("model").offers(requestedModel) {
+		for _, alias := range start.GetLaunchPolicy().GetApprovedModel().GetAdapterAliases() {
+			if alias.AdapterVersion == s.version && s.selectConfig("model").offers(alias.ModelId) {
+				requestedModel = alias.ModelId
+				break
+			}
+		}
+	}
 	if start.ModelId != nil {
-		if err := s.setConfig(ctx, "model", start.GetModelId()); err != nil {
+		if err := s.setConfig(ctx, "model", requestedModel); err != nil {
 			return sessionChoices{}, err
 		}
 	}
@@ -698,11 +708,11 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	model, effort := s.selectConfig("model"), s.selectConfig("thought_level")
 	if !actualMode.offers(mode) || !HarnessModelAllowed(s.harness, model.Current) ||
 		s.harness == antigravityHarness && (!model.offers(model.Current) || len(effort.Options) != 0 && !effort.offers(effort.Current)) ||
-		start.ModelId != nil && (model.Current != start.GetModelId() || !model.offers(model.Current)) ||
+		start.ModelId != nil && (model.Current != requestedModel || !model.offers(model.Current)) ||
 		start.EffortId != nil && (effort.Current != start.GetEffortId() || !effort.offers(effort.Current)) {
 		return sessionChoices{}, acpChoiceRefused
 	}
-	choices := sessionChoices{ModeID: mode}
+	choices := sessionChoices{ModeID: mode, AdapterVersion: s.version}
 	s.requests.setLevel(start.GetPermissionLevel())
 	s.choices.configure(model, effort)
 	s.levels.configure(start.GetPermissionLevel(), actualMode)

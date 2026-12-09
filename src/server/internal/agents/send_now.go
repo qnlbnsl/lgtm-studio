@@ -48,16 +48,16 @@ UPDATE agent_waiting_messages SET usage_held = true WHERE agent_id = $1 AND star
 		}
 	}
 	var item int64
-	var text, machineID string
+	var text, machineID, origin string
 	var references []string
 	var repeat bool
 	err := tx.QueryRow(ctx, `
-SELECT w.item, t.text, a.machine_id, t.message_references, w.sends > 0
+SELECT w.item, t.text, a.machine_id, t.message_references, w.sends > 0, t.origin
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 JOIN agents a ON a.id = w.agent_id
 WHERE w.agent_id = $1 AND w.start_id = $2 AND w.item <> $3 AND NOT w.dispatched AND a.handoff_mode IS NULL
-ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references, &repeat)
+ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references, &repeat, &origin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -65,7 +65,7 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 		return false, err
 	}
 
-	if s.modelPolicy != nil {
+	if s.modelPolicy != nil && origin != "owner" {
 		binding, err := s.modelPolicy.MessageBinding(ctx, tx, agentID, uint64(item))
 		if err == nil {
 			_, err = s.modelPolicy.ValidateContinuation(ctx, tx, binding)
