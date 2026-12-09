@@ -1369,6 +1369,7 @@ func (b *Board) ownerAddTask(ctx context.Context, tx *store.Tx, sprintID string,
 		Title: spec.GetTitle(), Brief: spec.GetBrief(), Kind: linkv1.TaskKind(spec.GetKind()), Files: spec.GetFiles(),
 		DependsOn: spec.GetDependsOn(), DoneWhen: spec.GetDoneWhen(),
 		Complexity: linkv1.WorkerComplexity(spec.GetComplexity()), PlanSection: spec.PlanSection, TestsTaskId: spec.TestsTaskId,
+		WorkArea: spec.WorkArea, ComplexityReason: spec.ComplexityReason, RequiredCapabilities: spec.RequiredCapabilities, PairedAssignmentId: spec.PairedAssignmentId, ReviewedSubjectId: spec.ReviewedSubjectId,
 	}
 	checked, err := checkSpec(ctx, tx, p.ID, linkSpec, 0)
 	var refusal *Refusal

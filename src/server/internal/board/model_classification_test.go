@@ -85,3 +85,16 @@ func TestWebsiteTaskKeepsBlockedAssignmentResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOwnerTaskPreservesModelClassification(t *testing.T) {
+	f := newFixture(t)
+	sprint := f.plan(lead, "Owner classification")
+	spec := &v1.TaskSpec{Title: "Build the boundary", Brief: "Save the owner's classification.", Kind: v1.TaskKind_TASK_KIND_BUILD, Complexity: v1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "A bounded parser change.", RequiredCapabilities: []v1.ModelCapability{v1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE}}
+	id := must(f, "Add the owner's classified task", func(ctx context.Context, tx *store.Tx) (string, error) {
+		return f.board.ownerAddTask(ctx, tx, sprint.SprintId, spec)
+	})
+	got := f.task(id)
+	if got.WorkArea != spec.WorkArea || got.ComplexityReason != spec.ComplexityReason || len(got.RequiredCapabilities) != 1 {
+		t.Fatalf("The owner's classification was discarded: %v", got)
+	}
+}
