@@ -32,15 +32,33 @@ func (s *Service) governedCommitMessage(ctx context.Context, c checkout) (*conne
 	if err != nil {
 		return nil, generationPolicyError(err)
 	}
-	result, err := s.machines.Call(ctx, c.machineID, machinecalls.Request{Call: call})
-	if err != nil {
-		return nil, callTransportError(err)
-	}
-	if result.EndError != nil {
-		return nil, callError(result.EndError, overrides{})
-	}
-	if failure := result.Reply.GetError(); failure != nil {
-		return nil, callError(failure, overrides{})
+	var result machinecalls.Result
+	for {
+		result, err = s.machines.Call(ctx, c.machineID, machinecalls.Request{Call: call})
+		if err != nil {
+			return nil, callTransportError(err)
+		}
+		failure := result.EndError
+		if failure == nil {
+			failure = result.Reply.GetError()
+		}
+		if failure == nil {
+			break
+		}
+		var next *linkv1.MachineCall
+		var nextResolution *v1.ModelResolution
+		err = s.store.Write(context.WithoutCancel(ctx), func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			next, nextResolution, err = s.modelPolicy.GenerationFailure(ctx, tx, resolution, failure)
+			return err
+		})
+		if err != nil {
+			return nil, generationPolicyError(err)
+		}
+		if next == nil {
+			return nil, callError(failure, overrides{})
+		}
+		call, resolution = next, nextResolution
 	}
 	reply := result.Reply.GetGenerateText()
 	if reply == nil {
@@ -49,7 +67,7 @@ func (s *Service) governedCommitMessage(ctx context.Context, c checkout) (*conne
 	var verified bool
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		verified, err = s.modelPolicy.ObserveGeneration(ctx, tx, call.CallId, reply.ObservedSelection)
+		verified, err = s.modelPolicy.ObserveGeneration(ctx, tx, generationCallID(call), reply.ObservedSelection)
 		return err
 	})
 	if err != nil {
@@ -69,4 +87,11 @@ func generationPolicyError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	return err
+}
+
+func generationCallID(call *linkv1.MachineCall) string {
+	if query := call.GetGenerationOutcome(); query != nil {
+		return query.OriginalCallId
+	}
+	return call.CallId
 }

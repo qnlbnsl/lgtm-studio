@@ -25,8 +25,17 @@ func (s *Service) resolveAdHocPair(ctx context.Context, tx *store.Tx, r ResolveR
 	if err := json.Unmarshal(original, &saved); err != nil {
 		return md.Result{}, "", err
 	}
-	if b.TaskId != "" || saved.Request.Key.Kind != md.Builder || saved.Request.ProjectID != test.ProjectID || state != "active" && state != "completed" || pairID != "" {
+	if b.TaskId != "" || saved.Request.Key.Kind != md.Builder || saved.Request.ProjectID != test.ProjectID || state != "active" && state != "completed" || pairID != "" && r.RetryOf == "" {
 		return md.Result{}, "", ErrAssignment
+	}
+	if pairID != "" {
+		var valid bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_assignments a JOIN model_policy_attempts o ON o.resolution_id=a.resolution_id WHERE a.pair_id=$1 AND a.resolution_id=$2 AND a.state='cancelled' AND o.state='refused')`, pairID, r.RetryOf).Scan(&valid); err != nil {
+			return md.Result{}, "", err
+		}
+		if !valid {
+			return md.Result{}, "", ErrAssignment
+		}
 	}
 	if err := s.VerifiedProcess(ctx, tx, agent, start); err != nil {
 		return md.Result{}, "", err
@@ -47,6 +56,14 @@ func (s *Service) resolveAdHocPair(ctx context.Context, tx *store.Tx, r ResolveR
 	pair, err := s.list.ResolvePair(build, test)
 	if err != nil || pair.Builder.Selection == nil || pair.Tests.Selection == nil {
 		return md.Result{}, "", ErrAssignment
+	}
+	if pairID != "" {
+		data, err := json.Marshal(pair)
+		if err != nil {
+			return md.Result{}, "", err
+		}
+		_, err = tx.Exec(ctx, `UPDATE model_policy_pairs SET tests_assignment_id=$2,result=$3 WHERE id=$1 AND NOT blocked`, pairID, r.AssignmentID, data)
+		return pair.Tests, pairID, err
 	}
 	id, err := store.NewID()
 	if err != nil {

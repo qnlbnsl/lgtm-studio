@@ -215,6 +215,15 @@ func (s *Service) checkTaskBinding(ctx context.Context, q Querier, r *v1.ModelRe
 
 // Observe records every observation. A matching later report cannot clear an earlier block.
 func (s *Service) Observe(ctx context.Context, tx *store.Tx, agent, start string, o *v1.ModelObservedSelection) error {
+	return s.observe(ctx, tx, agent, start, o, true)
+}
+
+// ObserveStartFailure preserves pre-start evidence without confirming a successful launch.
+func (s *Service) ObserveStartFailure(ctx context.Context, tx *store.Tx, agent, start string, o *v1.ModelObservedSelection) error {
+	return s.observe(ctx, tx, agent, start, o, false)
+}
+
+func (s *Service) observe(ctx context.Context, tx *store.Tx, agent, start string, o *v1.ModelObservedSelection, confirm bool) error {
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
@@ -259,7 +268,10 @@ func (s *Service) Observe(ctx context.Context, tx *store.Tx, agent, start string
 		}
 		return s.invalidateProcessTasks(ctx, tx, agent, start)
 	}
-	return s.ConfirmAttempt(ctx, tx, r.Id, r.AttemptId)
+	if confirm {
+		return s.ConfirmAttempt(ctx, tx, r.Id, r.AttemptId)
+	}
+	return nil
 }
 
 func (s *Service) MatchesObservation(r *v1.ModelResolution, o *v1.ModelObservedSelection) bool {
@@ -268,14 +280,16 @@ func (s *Service) MatchesObservation(r *v1.ModelResolution, o *v1.ModelObservedS
 	}
 	a, b := r.Selection, o.Selection
 	canonical := ""
+	verifiedIdentifier := false
 	for _, m := range s.list.Models {
 		if m.Canonical == b.CanonicalModel || slices.Contains(m.Aliases, b.CanonicalModel) {
 			canonical = m.Canonical
+			verifiedIdentifier = b.ModelId == m.Canonical || slices.Contains(m.Aliases, b.ModelId)
 		}
 	}
 	approved := false
 	for _, m := range s.list.HarnessModels {
-		if m.Harness == b.Harness && m.ModelID == b.ModelId && m.Canonical == canonical {
+		if m.Harness == b.Harness && m.Canonical == canonical && (m.ModelID == b.ModelId || m.ModelID == a.GetModelId() && verifiedIdentifier) {
 			approved = true
 		}
 	}

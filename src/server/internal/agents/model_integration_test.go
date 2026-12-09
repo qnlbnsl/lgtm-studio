@@ -103,10 +103,49 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The post stand-in supplies the Board projection while this test drives the real agent queue.
+	// The queued wake must retain its refusal when the placement changes before release.
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE posts(id text PRIMARY KEY,project_id text)`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO posts VALUES('queued-post',$1)`, f.leadReport.project); err != nil {
+			return err
+		}
+		if _, err := p.SaveWake(ctx, tx, "queued-post", worker.ID, binding); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE thread_items SET post_id='queued-post' WHERE agent_id=$1 AND number=(SELECT max(item) FROM agent_waiting_messages WHERE agent_id=$1)`, worker.ID)
+		return err
+	})
+	credentialRevision++
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyTurnEnded(ctx, tx, f.connected, &linkv1.TurnEnded{AgentId: worker.ID, StartId: worker.StartID, RunId: report.run, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: started.ObservedSelection})
+	})
+	if n := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id=$1", worker.ID); n != 0 {
+		t.Fatalf("stale wake left %d queued messages", n)
+	}
+	if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		outcomes, err := p.WakeOutcomes(ctx, tx, "queued-post")
+		if err != nil {
+			return err
+		}
+		if len(outcomes) != 1 || outcomes[0].Refusal == 0 {
+			t.Fatal("the queue retired its message without retaining the recipient refusal")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	credentialRevision--
+	if err := deliver(binding); err != nil {
+		t.Fatal(err)
+	}
+	driftTurn := storetest.Scalar[uint64](t, f.observer, "SELECT active_turn FROM agents WHERE id=$1", worker.ID)
 	bad := proto.CloneOf(started.ObservedSelection)
 	bad.Selection.ModelId, bad.Selection.CanonicalModel = "gpt-6-luna", "gpt-6-luna"
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-		return f.service.ApplyTurnEnded(ctx, tx, f.connected, &linkv1.TurnEnded{AgentId: worker.ID, StartId: worker.StartID, RunId: report.run, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: bad})
+		return f.service.ApplyTurnEnded(ctx, tx, f.connected, &linkv1.TurnEnded{AgentId: worker.ID, StartId: worker.StartID, RunId: report.run, Turn: driftTurn, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: bad})
 	})
 	if !storetest.Scalar[bool](t, f.observer, "SELECT EXISTS(SELECT FROM agent_stop_intents WHERE agent_id=$1 AND owner_requested_by='model_discrepancy')", worker.ID) {
 		t.Fatal("Observed drift did not request a process stop.")
@@ -134,5 +173,58 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 	replacement := f.lastStart(t)
 	if replacement.GetLaunchPolicy().GetResolutionId() == r.Id || replacement.GetLaunchPolicy().GetPlacement().GetCredentialRevision() != credentialRevision || replacement.GetResumeSessionId() != "" {
 		t.Fatal("A replacement under changed credentials reused the old resolution or session.")
+	}
+}
+
+func TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce(t *testing.T) {
+	f := newWorkersFixture(t, 16)
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
+	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", f.connected)
+	// Two independently bound accounts make quota fallback observable without changing harnesses.
+	p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+		inv := modelpolicy.Inventory{Revision: "snapshot"}
+		for i, id := range []string{"first", "second"} {
+			inv.Placements = append(inv.Placements, md.Placement{MachineID: f.connected, SignInID: "local:" + f.connected + ":codex:" + id, CredentialRevision: 1, Harness: "codex", RunMode: "acp", Priority: i, EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}})
+		}
+		return inv, nil
+	}})
+	f.service.SetModelPolicy(p)
+	request := WorkerStart{LeadID: f.leadReport.agent, Role: v1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, InLeadCheckout: true, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "A bounded parser change."}
+	worker, err := f.start(t, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := f.lastStart(t)
+	// A failed start can retain an earlier native mode when the next harness resolves to ACP.
+	// Its replacement must use the new immutable placement rather than that saved mode.
+	storetest.Exec(t, f.observer, "UPDATE agents SET run_mode=$2 WHERE id=$1", worker.ID, modeInteractive)
+	report := f.workerReport(t, worker)
+	failure := &linkv1.AgentStartFailed{AgentId: worker.ID, StartId: worker.StartID, RunId: report.run, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED, ObservedSelection: &v1.ModelObservedSelection{ResolutionId: first.LaunchPolicy.ResolutionId, Selection: proto.CloneOf(first.LaunchPolicy.ApprovedModel.Model), Placement: proto.CloneOf(first.LaunchPolicy.Placement)}}
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStartFailed(ctx, tx, f.connected, failure)
+	})
+	starts := f.resumeStarts(t, f.connected)
+	if len(starts) != 2 {
+		t.Fatalf("queued %d starts after definitive refusal, want two", len(starts))
+	}
+	second := starts[1].GetStartAgent()
+	if second.RunMode == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE || second.AgentId != first.AgentId || second.LaunchPolicy.AttemptId == first.LaunchPolicy.AttemptId || second.LaunchPolicy.Placement.SignInId == first.LaunchPolicy.Placement.SignInId {
+		t.Fatalf("retry did not retain the logical agent with a fresh attempt and binding: %v", second)
+	}
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStartFailed(ctx, tx, f.connected, failure)
+	})
+	if n := len(f.resumeStarts(t, f.connected)); n != 2 {
+		t.Fatalf("duplicate failure queued %d starts", n)
+	}
+	var n int
+	if err = f.observer.QueryRow(t.Context(), `SELECT count(DISTINCT launch_id) FROM model_policy_resolutions`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("retry split %d logical launches", n)
 	}
 }

@@ -89,6 +89,7 @@ func TestAdHocTestsUseTheSavedBuilderAndBlockBothSeats(t *testing.T) {
 	s.options.Inventory = func(ctx context.Context, q Querier) (Inventory, error) {
 		i, e := load(ctx, q)
 		i.Placements[0].Models = append(i.Placements[0].Models, md.AdvertisedModel{ModelID: "gpt-6-luna", Canonical: "gpt-6-luna", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}})
+		i.Placements = append(i.Placements, md.Placement{MachineID: "machine", SignInID: "studio-claude", CredentialRevision: 1, Harness: "claude", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "claude-sonnet-5-5", Canonical: "claude-sonnet-5-5", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}})
 		return i, e
 	}
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -120,7 +121,22 @@ func TestAdHocTestsUseTheSavedBuilderAndBlockBothSeats(t *testing.T) {
 		if e = s.BindAssignment(ctx, tx, "test-agent", "test-start", tests); e != nil {
 			return e
 		}
-		if e = s.Observe(ctx, tx, "test-agent", "test-start", &v1.ModelObservedSelection{ResolutionId: tests.Id, Selection: tests.Selection, Placement: tests.Placement}); e != nil {
+		// A quota refusal before startup may replace the test seat without changing its builder.
+		if e = s.RefuseAttempt(ctx, tx, tests.Id, "quota_exhausted"); e != nil {
+			return e
+		}
+		next, e := s.RetryAttempt(ctx, tx, tests.Id)
+		if e != nil {
+			return e
+		}
+		if next.Selection == nil || next.PairedAssignmentId != tests.PairedAssignmentId || next.Selection.CanonicalModel == tests.Selection.CanonicalModel {
+			t.Fatalf("paired quota retry lost its separation: %v", next)
+		}
+		tests = next
+		if e = s.BindAssignment(ctx, tx, "test-agent", "retry-start", tests); e != nil {
+			return e
+		}
+		if e = s.Observe(ctx, tx, "test-agent", "retry-start", &v1.ModelObservedSelection{ResolutionId: tests.Id, Selection: tests.Selection, Placement: tests.Placement}); e != nil {
 			return e
 		}
 		if e = s.CheckCompletion(ctx, tx, "test-agent", ""); e != nil {

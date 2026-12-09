@@ -54,6 +54,7 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 	r.Request.ProjectID = project
 	r.Request.TargetMachine = machine
 	r.Request.TargetSignIn = ""
+	r.Request.UseConfiguredRunModes = false
 	r.Request.RunMode = "acp"
 	if mode == modeInteractive {
 		r.Request.RunMode = "interactive"
@@ -69,7 +70,7 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 		return nil, err
 	}
 	if out.Selection == nil {
-		return nil, modelpolicy.ErrAssignment
+		return nil, s.modelPolicy.RefusedStart(ctx, tx, out, modelpolicy.ErrAssignment)
 	}
 	return out, nil
 }
@@ -98,9 +99,24 @@ func (s *Service) retireGovernedWaiting(ctx context.Context, tx *store.Tx, agent
 		return err
 	}
 	for _, w := range pending {
+		if err = s.refuseQueuedWake(ctx, tx, agent, w.item); err != nil {
+			return err
+		}
 		if _, _, err = settleWaitingMessage(ctx, tx, agent, w.start, w.item, "not_delivered", false); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *Service) refuseQueuedWake(ctx context.Context, tx *store.Tx, agent string, item int64) error {
+	var post *string
+	if err := tx.QueryRow(ctx, `SELECT post_id FROM thread_items WHERE agent_id=$1 AND number=$2`, agent, item).Scan(&post); err != nil {
+		return err
+	}
+	if post == nil {
+		return nil
+	}
+	_, err := s.modelPolicy.ValidateWake(ctx, tx, *post, agent)
+	return err
 }

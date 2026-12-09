@@ -191,6 +191,7 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				}
 				p.Models = append(p.Models, am)
 			}
+			p.ConfiguredRunMode = p.RunMode
 			// Configured mode is first for trusted new lead starts and settings projections.
 			// ACP workers and explicit native starts retain independent placements.
 			native := harnesssettings.Support(d.harness, d.harnesses) == v1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE

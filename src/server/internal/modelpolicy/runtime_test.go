@@ -126,7 +126,7 @@ func TestClientPolicyCapabilitiesAreIndependent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ start, text uint32 }{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+	for _, tc := range []struct{ start, text uint32 }{{0, 0}, {1, 0}, {0, 1}, {1, 1}, {0, 2}, {1, 2}} {
 		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			if _, err := tx.Exec(ctx, "INSERT INTO link_connections VALUES('machine',$1,$2) ON CONFLICT(machine_id) DO UPDATE SET start_agent_policy_version=$1,generate_text_policy_version=$2", tc.start, tc.text); err != nil {
 				return err
@@ -134,7 +134,7 @@ func TestClientPolicyCapabilitiesAreIndependent(t *testing.T) {
 			if (CheckClient(ctx, tx, "machine", false) == nil) != (tc.start == 1) {
 				t.Error("start capability used generation version")
 			}
-			if (CheckClient(ctx, tx, "machine", true) == nil) != (tc.text == 1) {
+			if (CheckClient(ctx, tx, "machine", true) == nil) != (tc.text >= 2) {
 				t.Error("generation capability used start version")
 			}
 			return nil
@@ -189,5 +189,24 @@ func TestGovernedNativePlacement(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNativeObservationAcceptsOnlyVerifiedHarnessAliases(t *testing.T) {
+	s := New(Options{})
+	for i, m := range s.list.Models {
+		if m.Canonical == "gpt-6.1-sol" {
+			s.list.Models[i].Aliases = append(m.Aliases, "verified-sol")
+		}
+	}
+	r := &v1.ModelResolution{Id: "resolution", Selection: &v1.ModelSelection{Harness: "codex", ModelId: "gpt-6.1-sol", CanonicalModel: "gpt-6.1-sol", Effort: v1.ModelEffort_MODEL_EFFORT_MEDIUM, EffortId: "medium", LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, Placement: &v1.ModelPlacement{MachineId: "machine", SignInId: "account", CredentialRevision: 1, RunMode: "interactive"}}
+	o := &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: proto.CloneOf(r.Selection), Placement: r.Placement}
+	o.Selection.ModelId = "verified-sol"
+	if !s.MatchesObservation(r, o) {
+		t.Fatal("verified alias was refused")
+	}
+	o.Selection.ModelId = "unverified-sol"
+	if s.MatchesObservation(r, o) {
+		t.Fatal("canonical claim authorised an unverified alias")
 	}
 }

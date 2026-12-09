@@ -131,6 +131,7 @@ func (s *Service) resumeAgent(ctx context.Context, tx *store.Tx, agentID, messag
 
 // resumeRequest says how a final agent resumes.
 type resumeRequest struct {
+	modelRetry *webv1.ModelResolution
 	// message is the owner's message. It is empty for the carry-on message of LGTM Studio.
 	message string
 	// automatic is a resume that LGTM Studio begins by itself after a restart of the machine or
@@ -214,11 +215,20 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		if err != nil {
 			return 0, err
 		}
-		resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode)
+		resolution = req.modelRetry
+		if resolution == nil {
+			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode)
+		}
 		if err != nil {
 			return 0, err
 		}
 		c := resolution.Selection
+		if req.modelRetry != nil {
+			mode = modeACP
+			if resolution.Placement.RunMode == "interactive" {
+				mode = modeInteractive
+			}
+		}
 		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(previous.GetRequested().GetPlacement(), resolution.Placement))
 		if changedAuthority || c.Harness != lead.harness || c.ModelId != valueOrBlank(lead.modelID) || c.EffortId != valueOrBlank(lead.effortID) {
 			if handoff {

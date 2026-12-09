@@ -53,7 +53,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		return err
 	}
 	if r.Selection == nil {
-		return projects.ErrLeadChoiceUnavailable
+		return s.modelPolicy.RefusedStart(ctx, tx, r, projects.ErrLeadChoiceUnavailable)
 	}
 	if fromAgent && (msg.Harness != "" && msg.Harness != r.Selection.Harness || msg.ModelId != nil && *msg.ModelId != r.Selection.ModelId || msg.EffortId != nil && *msg.EffortId != r.Selection.EffortId) {
 		return modelpolicy.ErrAssignment
@@ -101,6 +101,9 @@ func (s *Service) syncModelSelection(ctx context.Context, tx *store.Tx, agent, s
 	}
 	machine, err := s.registry.Lock(ctx, tx, a.MachineID)
 	if err != nil {
+		return err
+	}
+	if err = s.retireGovernedWaiting(ctx, tx, agent); err != nil {
 		return err
 	}
 	return s.stopForSignIn(ctx, tx, machine, a, "model_discrepancy")

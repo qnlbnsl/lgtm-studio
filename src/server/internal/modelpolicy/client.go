@@ -12,7 +12,10 @@ func CheckClient(ctx context.Context, q Querier, machine string, generation bool
 		return ErrAssignment
 	}
 	if generation {
-		start = text
+		if text < 2 {
+			return ErrAssignment
+		}
+		return nil
 	}
 	if start < 1 {
 		return ErrAssignment
@@ -27,7 +30,10 @@ func checkClientFacts(data []byte, generation bool) error {
 	}
 	version := f.StartAgentModelPolicyVersion
 	if generation {
-		version = f.GenerateTextModelPolicyVersion
+		if f.GenerateTextModelPolicyVersion < 2 {
+			return ErrAssignment
+		}
+		return nil
 	}
 	if version < 1 {
 		return ErrAssignment

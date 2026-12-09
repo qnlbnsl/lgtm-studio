@@ -18,6 +18,7 @@ import (
 // Task and project relationships are reloaded before policy selection. Saved task classifications
 // and pair reservations are derived by TaskRequest and the assignment integration.
 type ResolveRequest struct {
+	RetryOf                                                     string
 	Request                                                     md.Request
 	LaunchID, AttemptID                                         string
 	TaskID, AssignmentID, PairedAssignmentID, ReviewedSubjectID string
@@ -64,6 +65,13 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
+	var unreconciled bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_resolutions r JOIN model_policy_attempts a ON a.resolution_id=r.id WHERE r.launch_id=$1 AND a.state IN ('prepared','uncertain','started'))`, r.LaunchID).Scan(&unreconciled); err != nil {
+		return nil, err
+	}
+	if unreconciled {
+		return nil, ErrAssignment
+	}
 	if err = s.lockInventory(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -80,6 +88,9 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	}
 	req, src, err := s.request(ctx, tx, r.Request)
 	if err != nil {
+		return nil, err
+	}
+	if err = s.applyAttemptRefusals(ctx, tx, r.LaunchID, &req); err != nil {
 		return nil, err
 	}
 	var result md.Result
@@ -124,6 +135,13 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 		return nil, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO model_policy_resolutions(id,launch_id,attempt_id,request,resolution) VALUES($1,$2,$3,$4,$5)`, out.Id, r.LaunchID, r.AttemptID, fingerprint, data); err != nil {
+		return nil, err
+	}
+	state := "prepared"
+	if out.Selection == nil {
+		state = "exhausted"
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO model_policy_attempts(resolution_id,state) VALUES($1,$2)`, out.Id, state); err != nil {
 		return nil, err
 	}
 	contextData, err := json.Marshal(r)

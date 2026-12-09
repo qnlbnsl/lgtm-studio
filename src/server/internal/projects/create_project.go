@@ -716,6 +716,9 @@ func isIsolationUnavailable(err error) bool {
 }
 
 func createProjectError(err error) error {
+	if errors.Is(err, ErrLeadChoiceUnavailable) {
+		return connect.NewError(connect.CodeFailedPrecondition, ErrLeadChoiceUnavailable)
+	}
 	if isIsolationUnavailable(err) {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}

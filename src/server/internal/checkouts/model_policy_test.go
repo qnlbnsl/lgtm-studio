@@ -20,7 +20,7 @@ func TestGeneratedCommitMessageRequiresVerifiedPolicyObservation(t *testing.T) {
 		t.Run(observation, func(t *testing.T) {
 			f := newFixture(t)
 			f.exec("ALTER TABLE repositories ADD COLUMN removed boolean NOT NULL DEFAULT false; CREATE TABLE link_connections(machine_id text PRIMARY KEY,start_agent_policy_version integer,generate_text_policy_version integer)")
-			f.exec("INSERT INTO link_connections VALUES($1,0,1)", machine)
+			f.exec("INSERT INTO link_connections VALUES($1,0,2)", machine)
 			if err := f.db.Migrate(t.Context(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 				t.Fatal(err)
 			}
@@ -68,6 +68,97 @@ func TestGeneratedCommitMessageRequiresVerifiedPolicyObservation(t *testing.T) {
 				}
 				if blocked != (observation != "matching") {
 					t.Fatal("The generation outcome lost its discrepancy evidence.")
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestGeneratedCommitMessageRetriesOnlyDefinitiveRefusals(t *testing.T) {
+	for _, outcome := range []string{"quota", "disconnect"} {
+		t.Run(outcome, func(t *testing.T) {
+			f := newFixture(t)
+			f.exec("ALTER TABLE repositories ADD COLUMN removed boolean NOT NULL DEFAULT false; CREATE TABLE link_connections(machine_id text PRIMARY KEY,start_agent_policy_version integer,generate_text_policy_version integer)")
+			f.exec("INSERT INTO link_connections VALUES($1,0,2)", machine)
+			if err := f.db.Migrate(t.Context(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+				t.Fatal(err)
+			}
+			p := modelpolicy.New(modelpolicy.Options{Store: f.db, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+				return modelpolicy.Inventory{Revision: "inventory", Placements: []md.Placement{{MachineID: machine, SignInID: "local:" + machine + ":codex", CredentialRevision: 1, Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{
+					{ModelID: "gpt-6-luna", Canonical: "gpt-6-luna", Efforts: []string{"high"}, Tiers: []string{"standard"}},
+					{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}},
+				}}, {MachineID: machine, SignInID: "studio-claude", CredentialRevision: 1, Harness: "claude", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "claude-haiku-5-5", Canonical: "claude-haiku-5-5", Efforts: []string{"medium"}, Tiers: []string{"standard"}}}}}}, nil
+			}})
+			f.git.SetModelPolicy(p)
+			var first *linkv1.MachineCall
+			generations, queries := 0, 0
+			f.machines.answer = func(c machineCall) (machinecalls.Result, error) {
+				result := &linkv1.CallReply{}
+				switch {
+				case c.req.Call.GetGitStatus() != nil:
+					result.Result = &linkv1.CallReply_GitStatus{GitStatus: &linkv1.GitStatusReply{Changes: []*linkv1.GitChange{{Path: "parser.go", Index: "M", Worktree: " "}}}}
+				case c.req.Call.GetGitDiff() != nil:
+					result.Result = &linkv1.CallReply_GitDiff{GitDiff: &linkv1.GitDiffReply{Binary: true}}
+				default:
+					call := c.req.Call
+					if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error { return p.ValidateGeneration(ctx, tx, machine, call) }); err != nil {
+						t.Fatal(err)
+					}
+					q := call.GetGenerateText()
+					if query := call.GetGenerationOutcome(); query != nil {
+						queries++
+						if outcome != "disconnect" || first == nil || query.OriginalCallId != first.CallId || !proto.Equal(query.OriginalRequest, first.GetGenerateText()) {
+							t.Fatal("reconciliation lost its original request")
+						}
+						q = query.OriginalRequest
+					} else {
+						generations++
+						if first == nil {
+							first = proto.CloneOf(call)
+							if outcome == "disconnect" {
+								return machinecalls.Result{}, machinecalls.NotConnected()
+							}
+							return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED}}}}, nil
+						}
+						if call.CallId == first.CallId || q.LaunchPolicy.ResolutionId == first.GetGenerateText().LaunchPolicy.ResolutionId || q.ModelId == first.GetGenerateText().ModelId {
+							t.Fatal("quota retry reused the refused attempt")
+						}
+					}
+					result.Result = &linkv1.CallReply_GenerateText{GenerateText: &linkv1.GenerateTextReply{Text: "Update the parser.", ObservedSelection: &v1.ModelObservedSelection{ResolutionId: q.LaunchPolicy.ResolutionId, Selection: proto.CloneOf(q.LaunchPolicy.ApprovedModel.Model), Placement: proto.CloneOf(q.LaunchPolicy.Placement)}}}
+				}
+				return machinecalls.Result{Reply: result}, nil
+			}
+			request := connect.NewRequest(&v1.GenerateCommitMessageRequest{Checkout: agentRef(lead)})
+			response, err := f.git.GenerateCommitMessage(t.Context(), request)
+			if outcome == "disconnect" {
+				if connect.CodeOf(err) != connect.CodeUnavailable {
+					t.Fatalf("disconnect = %v", err)
+				}
+				response, err = f.git.GenerateCommitMessage(t.Context(), request)
+			}
+			if err != nil || response.Msg.Message != "Update the parser" {
+				t.Fatalf("generation = %v, %v", response, err)
+			}
+			want := 2
+			if outcome == "disconnect" {
+				want = 1
+				if queries != 1 {
+					t.Fatal("uncertain outcome was not reconciled")
+				}
+			}
+			if generations != want {
+				t.Fatalf("executed %d generations, want %d", generations, want)
+			}
+			if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+				var attempts, launches int
+				if err := tx.QueryRow(ctx, "SELECT count(*),count(DISTINCT launch_id) FROM model_policy_resolutions").Scan(&attempts, &launches); err != nil {
+					return err
+				}
+				if attempts != want || launches != 1 {
+					t.Fatalf("saved %d attempts across %d launches", attempts, launches)
 				}
 				return nil
 			}); err != nil {

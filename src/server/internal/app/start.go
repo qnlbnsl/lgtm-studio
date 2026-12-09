@@ -866,7 +866,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	checkoutService.SetModelPolicy(modelPolicy)
 	state.SetCommandPolicy(agentService.CheckCommandModel)
 	machineCalls.SetDispatch(func(ctx context.Context, machine, stream string, call *linkv1.MachineCall, send func() error) error {
-		if call.GetGenerateText() == nil {
+		if call.GetGenerateText() == nil && call.GetGenerationOutcome() == nil {
 			return send()
 		}
 		return s.Write(ctx, func(ctx context.Context, tx *store.Tx) error {

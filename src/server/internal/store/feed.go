@@ -173,32 +173,45 @@ func (s *Store) Write(ctx context.Context, write func(context.Context, *Tx) erro
 // writeFeed runs write and flushes its recorded changes before commit.
 // WriteOnce inserts its receipt inside write, so the receipt precedes the feed rows.
 func (s *Store) writeFeed(ctx context.Context, write func(context.Context, *Tx) error) error {
-	var refusal error
-	err := s.withWrite(ctx, func(ctx context.Context, ptx pgx.Tx) error {
-		tx := &Tx{tx: ptx}
-		err := tx.Savepoint(ctx, func(child *Tx) error { return write(ctx, child) })
+	finish := func(ctx context.Context, tx *Tx) error {
 		if tx.err != nil {
 			return tx.err
 		}
-		if err != nil {
-			if retainedRefusal(err) == nil {
-				return err
-			}
-			refusal = err
-		}
-		hooks, _ := ptx.Conn().Config().Tracer.(feedTestHooks)
-		if err := flushFeed(ctx, ptx, tx.changes, tx.removals, hooks); err != nil {
+		hooks, _ := tx.tx.Conn().Config().Tracer.(feedTestHooks)
+		if err := flushFeed(ctx, tx.tx, tx.changes, tx.removals, hooks); err != nil {
 			return err
 		}
 		if hooks != nil {
-			return hooks.beforeCommit(ctx, ptx)
+			return hooks.beforeCommit(ctx, tx.tx)
 		}
 		return nil
-	})
-	if err != nil {
-		return err
 	}
-	return refusal
+	var refusal error
+	err := s.withWrite(ctx, func(ctx context.Context, ptx pgx.Tx) error {
+		tx := &Tx{tx: ptx}
+		if err := write(ctx, tx); err != nil {
+			if retainedRefusal(err) != nil {
+				refusal = err
+			}
+			return err
+		}
+		return finish(ctx, tx)
+	})
+	if evidence := retainedRefusal(refusal); evidence != nil {
+		// The failed operation has fully rolled back. Retain only its bounded audit
+		// evidence in a separate transaction, without changing ordinary write semantics.
+		if retainErr := s.withWrite(context.WithoutCancel(ctx), func(ctx context.Context, ptx pgx.Tx) error {
+			tx := &Tx{tx: ptx}
+			if err := evidence.RetainRefusal(ctx, tx); err != nil {
+				return err
+			}
+			return finish(ctx, tx)
+		}); retainErr != nil {
+			return retainErr
+		}
+		return refusal
+	}
+	return err
 }
 
 // flushFeed allocates feed positions under a transaction-level advisory lock.

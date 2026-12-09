@@ -71,6 +71,9 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 			_, err = s.modelPolicy.ValidateContinuation(ctx, tx, binding)
 		}
 		if errors.Is(err, modelpolicy.ErrAssignment) {
+			if err = s.refuseQueuedWake(ctx, tx, agentID, item); err != nil {
+				return false, err
+			}
 			if _, _, err = settleWaitingMessage(ctx, tx, agentID, startID, item, "not_delivered", false); err != nil {
 				return false, err
 			}

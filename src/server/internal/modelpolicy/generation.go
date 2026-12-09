@@ -19,6 +19,9 @@ func (s *Service) PrepareGeneration(ctx context.Context, tx *store.Tx, project, 
 	if err := CheckClient(ctx, tx, machine, true); err != nil {
 		return nil, nil, err
 	}
+	if call, r, err := s.pendingGeneration(ctx, tx, project, repository, machine, path, prompt); err != nil || call != nil {
+		return call, r, err
+	}
 	id, err := store.NewID()
 	if err != nil {
 		return nil, nil, err
@@ -28,8 +31,12 @@ func (s *Service) PrepareGeneration(ctx context.Context, tx *store.Tx, project, 
 		return nil, nil, err
 	}
 	if r.Selection == nil {
-		return nil, nil, ErrAssignment
+		return nil, nil, s.RefusedStart(ctx, tx, r, ErrAssignment)
 	}
+	return s.generationCall(ctx, tx, id, machine, path, prompt, r)
+}
+
+func (s *Service) generationCall(ctx context.Context, tx *store.Tx, id, machine, path, prompt string, r *v1.ModelResolution) (*linkv1.MachineCall, *v1.ModelResolution, error) {
 	p, err := s.LaunchPolicy(r)
 	if err != nil {
 		return nil, nil, err
@@ -47,6 +54,9 @@ func (s *Service) PrepareGeneration(ctx context.Context, tx *store.Tx, project, 
 	return call, r, err
 }
 func (s *Service) ValidateGeneration(ctx context.Context, tx *store.Tx, machine string, call *linkv1.MachineCall) error {
+	if call.GetGenerationOutcome() != nil {
+		return s.validateGenerationQuery(ctx, tx, machine, call)
+	}
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
@@ -77,7 +87,10 @@ func (s *Service) ValidateGeneration(ctx context.Context, tx *store.Tx, machine 
 	if err != nil {
 		return err
 	}
-	return s.validateExact(ctx, tx, original, r)
+	if err := s.validateExact(ctx, tx, original, r); err != nil {
+		return err
+	}
+	return s.DispatchAttempt(ctx, tx, r.Id)
 }
 
 // ObserveGeneration commits discrepancy evidence before the caller refuses the generated text.

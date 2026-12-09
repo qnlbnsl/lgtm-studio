@@ -61,7 +61,31 @@ func (s *Service) resolveTaskPair(ctx context.Context, tx *store.Tx, r ResolveRe
 			return pair.Tests, id, nil
 		}
 		if held {
-			return md.Result{}, "", ErrAssignment
+			// A cleaned-up retry may replace its own unstarted seat while retaining the counterpart.
+			var failed bool
+			if r.RetryOf != "" {
+				if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_assignments a JOIN model_policy_attempts o ON o.resolution_id=a.resolution_id WHERE a.pair_id=$1 AND a.resolution_id=$2 AND a.state='cancelled' AND o.state='refused')`, id, r.RetryOf).Scan(&failed); err != nil {
+					return md.Result{}, "", err
+				}
+			}
+			otherSame := samePairSeat(old.Builder.Selection, pair.Builder.Selection)
+			if req.Key.Kind == md.Builder {
+				otherSame = samePairSeat(old.Tests.Selection, pair.Tests.Selection)
+			}
+			if !failed || blocked || !otherSame {
+				return md.Result{}, "", ErrAssignment
+			}
+			data, err = json.Marshal(pair)
+			if err != nil {
+				return md.Result{}, "", err
+			}
+			if _, err = tx.Exec(ctx, `UPDATE model_policy_pairs SET result=$2 WHERE id=$1`, id, data); err != nil {
+				return md.Result{}, "", err
+			}
+			if req.Key.Kind == md.Builder {
+				return pair.Builder, id, nil
+			}
+			return pair.Tests, id, nil
 		}
 	}
 	id, err = store.NewID()
@@ -239,4 +263,8 @@ func (s *Service) bindPairRequest(ctx context.Context, q Querier, r *v1.ModelRes
 	}
 	req.BuilderModel = pair.Builder.Selection.Canonical
 	return nil
+}
+
+func samePairSeat(x, y *md.Selection) bool {
+	return x != nil && y != nil && x.Canonical == y.Canonical && x.Rung.Harness == y.Rung.Harness && x.Rung.ModelID == y.Rung.ModelID && x.Rung.Effort == y.Rung.Effort
 }

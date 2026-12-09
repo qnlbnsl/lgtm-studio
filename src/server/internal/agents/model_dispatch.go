@@ -62,7 +62,7 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 			return false, err
 		}
 		if post != nil {
-			if _, err = s.modelPolicy.SaveWake(ctx, tx, *post, agent, nil); err != nil {
+			if _, err = s.modelPolicy.ValidateWake(ctx, tx, *post, agent); err != nil {
 				return false, err
 			}
 		}

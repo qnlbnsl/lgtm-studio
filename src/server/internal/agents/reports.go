@@ -17,6 +17,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
@@ -198,6 +199,23 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		!validOptionalLeadReportText(report.FirstCommit, 128) {
 		return nil
 	}
+	var retryResolution string
+	if s.modelPolicy != nil && (reason == "quota_exhausted" || reason == "account_blocked") {
+		lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
+		if err != nil || lead == nil || lead.runID != nil || !lead.holdsFolder {
+			return err
+		}
+		selection, err := s.modelPolicy.Selection(ctx, tx, report.AgentId, report.StartId)
+		if err != nil {
+			return err
+		}
+		if selection != nil {
+			retryResolution = selection.Requested.Id
+			if err := s.modelPolicy.RefuseAttempt(ctx, tx, retryResolution, reason); err != nil {
+				return err
+			}
+		}
+	}
 	if err := clearRemovedWorktree(ctx, tx, machineID, report.AgentId, report.StartId, report.WorktreeRemoved); err != nil {
 		return err
 	}
@@ -206,15 +224,44 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		if err != nil || lead == nil || lead.runID != nil {
 			return err
 		}
-		if err := s.modelPolicy.Observe(ctx, tx, report.AgentId, report.StartId, report.ObservedSelection); err != nil {
+		if err := s.modelPolicy.ObserveStartFailure(ctx, tx, report.AgentId, report.StartId, report.ObservedSelection); err != nil {
 			return err
 		}
 		if err := s.syncModelSelection(ctx, tx, report.AgentId, report.StartId); err != nil {
 			return err
 		}
 	}
+	if s.modelPolicy != nil && reason != "quota_exhausted" && reason != "account_blocked" {
+		lead, err := readLeadForReport(ctx, tx, machineID, report.AgentId, report.StartId)
+		if err != nil || lead == nil || lead.runID != nil || !lead.holdsFolder {
+			return err
+		}
+		selection, err := s.modelPolicy.Selection(ctx, tx, report.AgentId, report.StartId)
+		if err != nil {
+			return err
+		}
+		if selection != nil {
+			if err = s.modelPolicy.EndAttempt(ctx, tx, selection.Requested.Id); err != nil {
+				return err
+			}
+		}
+	}
 	message := cmp.Or(report.GetAdapterRefusal(), report.GetErrorMessage())
 	if err := s.applyLeadRelease(ctx, tx, machineID, report.AgentId, report.StartId, reason, report.FirstCommit, true, message); err != nil {
+		return err
+	}
+	if retryResolution != "" {
+		r, err := s.modelPolicy.RetryAttempt(ctx, tx, retryResolution)
+		if errors.Is(err, modelpolicy.ErrAssignment) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if r.Selection == nil {
+			return nil
+		}
+		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
 		return err
 	}
 	if reason == "signed_out" {
@@ -618,6 +665,10 @@ func validOptionalLeadReportText(text *string, limit int) bool {
 
 func startFailureReason(reason linkv1.AgentReportReason) string {
 	switch reason {
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED:
+		return "quota_exhausted"
+	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED:
+		return "account_blocked"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING:
 		return "adapter_missing"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED:

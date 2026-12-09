@@ -417,7 +417,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			return StartedWorker{}, err
 		}
 		if resolution.GetSelection() == nil {
-			return StartedWorker{}, errWorkerChoice
+			return StartedWorker{}, s.modelPolicy.RefusedStart(ctx, tx, resolution, errWorkerChoice)
 		}
 		c := resolution.Selection
 		p := resolution.Placement

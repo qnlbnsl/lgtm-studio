@@ -24,6 +24,7 @@ type Placement struct {
 	CredentialRevision uint64
 	Harness            string
 	RunMode            string
+	ConfiguredRunMode  string // The selected harness setting, independent of its supported modes.
 	InventoryRevision  string
 	EligibleMachine    bool
 	SignedIn           bool
@@ -332,7 +333,7 @@ func (l *List) placementCheck(req Request, r Rung, p Placement) string {
 	if p.QuotaExhausted || slices.Contains(p.ExhaustedModels, r.ModelID) {
 		return "quota_exhausted"
 	}
-	if p.RunMode != "acp" && p.RunMode != "interactive" || !req.UseConfiguredRunModes && p.RunMode != req.RunMode {
+	if p.RunMode != "acp" && p.RunMode != "interactive" || !req.UseConfiguredRunModes && p.RunMode != req.RunMode || req.UseConfiguredRunModes && p.ConfiguredRunMode != "" && p.RunMode != p.ConfiguredRunMode {
 		return "unsupported_run_mode"
 	}
 	if h, _ := l.metadata(r); h.RequiresInteractive && p.RunMode != "interactive" {

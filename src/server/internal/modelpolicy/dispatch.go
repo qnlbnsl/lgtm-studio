@@ -69,7 +69,10 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err = json.Unmarshal(request, &original); err != nil {
 		return err
 	}
-	return s.validateExact(ctx, tx, original, r)
+	if err := s.validateExact(ctx, tx, original, r); err != nil {
+		return err
+	}
+	return s.DispatchAttempt(ctx, tx, r.Id)
 }
 
 func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original ResolveRequest, r *v1.ModelResolution) error {

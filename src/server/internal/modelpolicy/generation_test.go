@@ -34,7 +34,7 @@ func TestGenerationRequiresIndependentCapabilityAndMatchingObservation(t *testin
 		t.Fatal("start-only client accepted generation policy")
 	}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE link_connections SET generate_text_policy_version=1")
+		_, err := tx.Exec(ctx, "UPDATE link_connections SET generate_text_policy_version=2")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -68,6 +68,48 @@ func TestGenerationRequiresIndependentCapabilityAndMatchingObservation(t *testin
 		}
 		return nil
 	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGenerationUncertainReplayUsesNonexecutingReconciliation(t *testing.T) {
+	s, db := fixture(t)
+	load := s.options.Inventory
+	s.options.Inventory = func(ctx context.Context, q Querier) (Inventory, error) {
+		i, e := load(ctx, q)
+		i.Placements[0].Models = append(i.Placements[0].Models, md.AdvertisedModel{ModelID: "gpt-6-luna", Canonical: "gpt-6-luna", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}})
+		return i, e
+	}
+
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, e := tx.Exec(ctx, `CREATE TABLE link_connections(machine_id text PRIMARY KEY,start_agent_policy_version integer,generate_text_policy_version integer);INSERT INTO link_connections VALUES('machine',1,2)`); e != nil {
+			return e
+		}
+		call, r, e := s.PrepareGeneration(ctx, tx, "project", "", "machine", "/fixture", "Write the message.")
+		if e != nil {
+			return e
+		}
+		if e = s.ValidateGeneration(ctx, tx, "machine", call); e != nil {
+			return e
+		}
+		query, again, e := s.PrepareGeneration(ctx, tx, "project", "", "machine", "/fixture", "Write the message.")
+		if e != nil {
+			return e
+		}
+		if query.GetGenerationOutcome().GetOriginalCallId() != call.CallId || again.Id != r.Id {
+			t.Fatalf("uncertain generation was executed again: %v", query)
+		}
+		if e = s.ValidateGeneration(ctx, tx, "machine", query); e != nil {
+			return e
+		}
+		changed := proto.CloneOf(query)
+		changed.GetGenerationOutcome().OriginalRequest.Prompt = "Another prompt"
+		if s.ValidateGeneration(ctx, tx, "machine", changed) == nil {
+			t.Fatal("reconciliation accepted another request")
+		}
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 }
