@@ -1,0 +1,2 @@
+# Preserve the Protocol Buffers generator's trailing separator in this namespace.
+src/contracts/gen/lgtm/debug/v1/* whitespace=-blank-at-eof

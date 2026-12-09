@@ -2408,6 +2408,20 @@ The request test also checks that both arguments reach the server request.
 
 Where: `src/client/internal/runner/tools.go`, `tools_board_test.go`, and `tools_repository_test.go`.
 
+## 2136. The development desktop cannot ship its normal output to a coordinator
+
+Found on 2026-12-08 while implementing the desktop diagnostic design. State: fixed on 2026-12-08 on branch `wt/debug-collector`.
+The development desktop previously wrote its diagnostics only on the machine running the app.
+A coordinator could not read the main and renderer output through the independent collector described by stage 1.
+An ordinary launch must open no diagnostic connection.
+An explicitly enabled launch must preserve the normal output after screening secrets.
+The fix adds the temporary desktop and website modules, an independent Go forwarder and collector, and the debug contract.
+The collector prints the complete command that provisions the laptop credential through standard input and launches the app.
+`TestFragmentRedactionAndLateSecrets`, `TestInputChunkRedaction`, and the headless desktop acceptance check fail without the shipping implementation.
+The tooling applies to the current development desktop in every deployment mode.
+It does not start or instrument the server, client, or native services.
+Where: `src/desktop/debug-shipping.mjs`, `src/frontend/src/debug-shipping.ts`, `src/debuglog/`, and `src/contracts/proto/lgtm/debug/v1/`.
+
 ## 2120. Terminal sign-in truncates Claude Code tokens and exposes continuation rows
 
 Found on 2026-12-08 while retrying an agent with a stored Studio sign-in. State: fixed on 2026-12-08 on branch `wt/fix-claude-token`.
