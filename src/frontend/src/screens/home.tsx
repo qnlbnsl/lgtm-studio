@@ -116,6 +116,7 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
 }
 
 function RepositoryFileRow({ file, ex, toggle }: { file: RepositoryFileBellEntry; ex: boolean; toggle: () => void }) {
+  const now = useNow(30_000);
   return <>
     <tr class={cx('click rq s-warn', ex && 'expanded')} aria-expanded={ex} onClick={toggle}>
       <td class="state-cell rq-title">
@@ -129,7 +130,7 @@ function RepositoryFileRow({ file, ex, toggle }: { file: RepositoryFileBellEntry
       <td class="rq-project" />
       <td />
       <td />
-      <td class="num rq-wait">{file.hint}</td>
+      <td class="num rq-wait">{file.seenAt ? ago(file.seenAt, now) : ''}</td>
     </tr>
     {ex && <tr class="rq-detail"><td colspan={COLS.length}>
       <ul class="af-approvals">

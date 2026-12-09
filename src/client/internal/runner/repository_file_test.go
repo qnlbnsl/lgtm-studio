@@ -45,10 +45,10 @@ func TestRepositoryFileNeedsTheOwnersApproval(t *testing.T) {
 
 	t.Run("a file that is not approved becomes a request", func(t *testing.T) {
 		report, given := readRepositoryFile(dir, claudeHarness, [][]byte{sum("an earlier content")})
-		if report == nil || report.GetName() != "CLAUDE.md" || report.GetGiven() || given != "" {
-			t.Fatalf("the report is %v and the agent got %q, want CLAUDE.md not given", report, given)
+		if report == nil || report.GetName() != "AGENTS.md" || report.GetGiven() || given != "" {
+			t.Fatalf("the report is %v and the agent got %q, want AGENTS.md not given", report, given)
 		}
-		// The import line is replaced by the text of AGENTS.md; the approval covers that text.
+		// The shared selection uses AGENTS.md, and the approval covers its exact text.
 		if report.GetText() != strings.TrimSuffix(agents, "\n")+"\n" || !bytes.Equal(report.GetSha256(), sum(report.GetText())) ||
 			report.GetSize() != uint64(len(report.GetText())) {
 			t.Fatalf("the report holds %q of %d bytes", report.GetText(), report.GetSize())
@@ -94,7 +94,7 @@ func TestRepositoryFileNeedsTheOwnersApproval(t *testing.T) {
 		large := strings.Repeat("x", repositoryFileLimit+1)
 		for name, files := range map[string]map[string]string{
 			"too large":           {"CLAUDE.md": large},
-			"too large by import": {"CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": large},
+			"too large by import": {"AGENTS.md": "@rules.md\n", "rules.md": large},
 			"not UTF-8":           {"CLAUDE.md": "\xff\xfe"},
 		} {
 			report, given := readRepositoryFile(plantRepository(t, files), claudeHarness, [][]byte{sum(files["CLAUDE.md"])})
@@ -136,7 +136,7 @@ func TestStartReportsItsRepositoryFile(t *testing.T) {
 	f.admit(t, command, nil).require(t, runnerDone)
 	started := f.waitReport(t, func(event *linkv1.Event) bool { return event.GetAgentStarted() != nil }).GetAgentStarted()
 	file := started.GetRepositoryFile()
-	if file == nil || file.GetName() != "CLAUDE.md" || !file.GetGiven() || file.GetSize() != uint64(len(text)) || file.Text != nil {
+	if file == nil || file.GetName() != "AGENTS.md" || !file.GetGiven() || file.GetSize() != uint64(len(text)) || file.Text != nil {
 		t.Fatalf("AgentStarted names the repository file %v", file)
 	}
 	f.runner.mu.Lock()
@@ -148,5 +148,82 @@ func TestStartReportsItsRepositoryFile(t *testing.T) {
 	f.runner.mu.Unlock()
 	if instructions != text {
 		t.Errorf("the session's system prompt is %q, want the approved file", instructions)
+	}
+}
+
+// Issues 2124 and 2125: every harness uses the same expanded, approved content.
+func TestRepositoryFileSharedSelection(t *testing.T) {
+	for _, harness := range []string{claudeHarness, codexHarness, antigravityHarness, cursorHarness} {
+		t.Run(harness, func(t *testing.T) {
+			for name, files := range map[string]map[string]string{
+				"different files":   {"AGENTS.md": "Shared rules.\n", "CLAUDE.md": "Other rules.\n"},
+				"fallback":          {"CLAUDE.md": "Shared rules.\n"},
+				"one level":         {"AGENTS.md": "@rules.md\n", "rules.md": "Shared rules.\n@nested.md\n", "nested.md": "Do not expand.\n"},
+				"no symbolic links": {"CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": "Shared rules.\n"},
+			} {
+				t.Run(name, func(t *testing.T) {
+					dir := plantRepository(t, files)
+					wantName := "AGENTS.md"
+					if _, ok := files[wantName]; !ok {
+						wantName = "CLAUDE.md"
+					}
+					want := "Shared rules.\n"
+					if name == "one level" {
+						want += "@nested.md\n"
+					}
+					report, given := readRepositoryFile(dir, harness, nil)
+					if report.GetName() != wantName || report.GetText() != want || report.GetGiven() || given != "" {
+						t.Fatalf("unapproved selection: %v, given %q", report, given)
+					}
+					report, given = readRepositoryFile(dir, harness, [][]byte{sum(want)})
+					if !report.GetGiven() || given != want {
+						t.Fatalf("approved selection: %v, given %q", report, given)
+					}
+					if name == "one level" {
+						if err := os.WriteFile(filepath.Join(dir.Name(), "rules.md"), []byte("Changed.\n"), 0o600); err != nil {
+							t.Fatal(err)
+						}
+						report, given = readRepositoryFile(dir, harness, [][]byte{sum(want)})
+						if report.GetGiven() || given != "" || report.GetText() != "Changed.\n" {
+							t.Fatalf("changed import reused approval: %v", report)
+						}
+					}
+				})
+			}
+			if report, given := readRepositoryFile(plantRepository(t, nil), harness, nil); report != nil || given != "" {
+				t.Fatal("missing files must not request approval")
+			}
+		})
+	}
+}
+
+func TestRepositoryFileClaudeLink(t *testing.T) {
+	for _, target := range []string{"inside", "outside", "directory"} {
+		t.Run(target, func(t *testing.T) {
+			dir := plantRepository(t, map[string]string{"rules.md": "Shared rules.\n"})
+			path := "rules.md"
+			if target == "outside" {
+				path = filepath.Join(t.TempDir(), "rules.md")
+				if err := os.WriteFile(path, []byte("Outside.\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if target == "directory" {
+				path = "."
+			}
+			if err := os.Symlink(path, filepath.Join(dir.Name(), "CLAUDE.md")); err != nil {
+				t.Skipf("symbolic links unavailable: %v", err)
+			}
+			for _, harness := range []string{claudeHarness, codexHarness, antigravityHarness, cursorHarness} {
+				report, given := readRepositoryFile(dir, harness, [][]byte{sum("Shared rules.\n")})
+				if target == "inside" {
+					if report.GetName() != "CLAUDE.md" || !report.GetGiven() || given != "Shared rules.\n" {
+						t.Fatalf("in-folder link: %v, given %q", report, given)
+					}
+				} else if report != nil || given != "" {
+					t.Fatalf("invalid link was selected: %v", report)
+				}
+			}
+		})
 	}
 }

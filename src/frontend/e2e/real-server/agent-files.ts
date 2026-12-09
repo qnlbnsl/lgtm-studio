@@ -44,6 +44,8 @@ export async function commitRepositoryFile(request: APIRequestContext, name: str
 /** Creates a project of the disposable repository through New project and returns its identifier. */
 export async function newProject(page: Page, goal: string): Promise<string> {
   await page.goto('/#/home');
+  const navigation = page.getByRole('button', { name: 'Open navigation', ...exact });
+  if (await navigation.isVisible()) await navigation.click();
   const tree = page.getByRole('navigation', { name: 'Repositories', ...exact });
   await tree.getByRole('link', { name: 'browser-repository', ...exact }).hover();
   await tree.getByRole('button', { name: 'New project in browser-repository', ...exact }).click();

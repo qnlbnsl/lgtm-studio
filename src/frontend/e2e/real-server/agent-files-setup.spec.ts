@@ -10,6 +10,9 @@ import {
 } from './agent-files';
 import { exact, signIn } from './support';
 
+// Run each viewport against a fresh disposable stack.
+if (process.env.LGTM_REAL_SERVER_PHONE === '1') test.use({ viewport: { width: 390, height: 844 } });
+
 const global = 'H1 global rule: every agent writes plain sentences.';
 const changed = 'H6 global rule after the change.';
 const own = 'H2 project rule.';
@@ -30,7 +33,7 @@ test('H1 to H8: the owner sets agent files, approves a repository file and reads
   await saveDocument(page, 'Claude Code settings', settings);
   await addSkill(page, 'review', skillText('review', 'Review the change.'));
 
-  // H5: the repository holds CLAUDE.md, which imports AGENTS.md, before the first agent starts.
+  // H5: every harness selects AGENTS.md, even when CLAUDE.md imports it.
   await commitRepositoryFile(request, 'AGENTS.md', agentsRule + '\n');
   await commitRepositoryFile(request, 'CLAUDE.md', '@AGENTS.md\n');
 
@@ -51,7 +54,7 @@ test('H1 to H8: the owner sets agent files, approves a repository file and reads
     .toBe(first.systemPrompt.trim());
   await expect(setup.getByLabel('settings.json', exact)).toContainText('Bash(ls:*)');
   await expect(setup.getByLabel('skills/review/SKILL.md', exact)).toContainText('Review the change.');
-  await expect(setup.getByRole('region', { name: 'Repository file', ...exact })).toContainText('CLAUDE.md');
+  await expect(setup.getByRole('region', { name: 'Repository file', ...exact })).toContainText('AGENTS.md');
   await expect(setup.getByRole('region', { name: 'Repository file', ...exact })).toContainText('Not given: not approved');
   await expect(setup.getByRole('region', { name: "LGTM Studio's keys", ...exact })).toContainText('disableRemoteControl');
   await expect(setup.getByText('Changed since this start', exact)).toHaveCount(0);
@@ -61,10 +64,10 @@ test('H1 to H8: the owner sets agent files, approves a repository file and reads
   const bell = page.getByRole('button', { name: /1 repository file waits for approval/ });
   await expect(bell).toBeVisible();
   await bell.click();
-  await page.getByRole('menuitem', { name: /CLAUDE\.md of browser-repository waits for approval/ }).click();
+  await page.getByRole('menuitem', { name: /Let agents use this repository.s instructions file\?/ }).click();
   await expect(page).toHaveURL(/#\/r\/[^/]+\/settings$/);
   const files = part(page, 'Repository file');
-  const waiting = files.getByRole('group', { name: /^CLAUDE\.md / });
+  const waiting = files.getByRole('group', { name: /^AGENTS\.md / });
   await expect(waiting).toContainText('Waiting');
   await expect(waiting).toContainText(agentsRule);
   await waiting.getByRole('button', { name: 'Approve', ...exact }).click();

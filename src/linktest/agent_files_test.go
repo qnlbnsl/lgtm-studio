@@ -268,9 +268,9 @@ func TestAgentFilesSkillsReachBothHarnesses(t *testing.T) {
 
 // H5. The repository file reaches the agent, its settings do not. A first Claude Code agent starts
 // without the repository file, and one request with the file's text reaches the owner. A second
-// start opens no second request. After "Approve", the next start gets the text of AGENTS.md through
-// the import line of CLAUDE.md, after the guardrail text. A change of AGENTS.md opens a new request,
-// and agents start without the file until it is approved. Setup names CLAUDE.md with its size. The
+// start opens no second request. After "Approve", the next start gets the text imported by AGENTS.md,
+// after the guardrail text. A change of the imported rules opens a new request, and agents start
+// without the file until it is approved. Setup names AGENTS.md with its size. The
 // repository's hook does not run. A repository file over 32,768 bytes is named in Setup as not
 // given.
 //
@@ -287,7 +287,8 @@ func TestAgentFilesRepositoryFileNeedsApproval(t *testing.T) {
 	repository, _ := m.addRepository(t, func(checkout string) {
 		hook := `{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": ": > ` + hookMarker + `"}]}]}}`
 		if os.WriteFile(filepath.Join(checkout, "CLAUDE.md"), []byte("@AGENTS.md\n"), 0o600) != nil ||
-			os.WriteFile(filepath.Join(checkout, "AGENTS.md"), []byte(agents+"\n"), 0o600) != nil ||
+			os.WriteFile(filepath.Join(checkout, "AGENTS.md"), []byte("@rules.md\n"), 0o600) != nil ||
+			os.WriteFile(filepath.Join(checkout, "rules.md"), []byte(agents+"\n"), 0o600) != nil ||
 			os.MkdirAll(filepath.Join(checkout, ".claude"), 0o700) != nil ||
 			os.WriteFile(filepath.Join(checkout, ".claude", "settings.json"), []byte(hook), 0o600) != nil {
 			t.Fatal("Could not write the repository's files.")
@@ -300,8 +301,8 @@ func TestAgentFilesRepositoryFileNeedsApproval(t *testing.T) {
 		t.Error("The first agent got the repository file before the owner approved it.")
 	}
 	f.idle(t, lead, "the first start without the repository file")
-	if file := f.waitRepositoryFile(t, lead, first); file.GetName() != "CLAUDE.md" || file.GetGiven() {
-		t.Errorf("The first start's Setup names the repository file %v, want CLAUDE.md not given.", file)
+	if file := f.waitRepositoryFile(t, lead, first); file.GetName() != "AGENTS.md" || file.GetGiven() {
+		t.Errorf("The first start's Setup names the repository file %v, want AGENTS.md not given.", file)
 	}
 	var waiting *webv1.RepositoryFileApproval
 	waitFor(t, filesWait, "one request of the repository file", func() bool {
@@ -312,9 +313,9 @@ func TestAgentFilesRepositoryFileNeedsApproval(t *testing.T) {
 		waiting = approvals[0]
 		return true
 	})
-	if waiting.GetDecision() != webv1.RepositoryFileDecision_REPOSITORY_FILE_DECISION_WAITING || waiting.GetName() != "CLAUDE.md" ||
+	if waiting.GetDecision() != webv1.RepositoryFileDecision_REPOSITORY_FILE_DECISION_WAITING || waiting.GetName() != "AGENTS.md" ||
 		!strings.Contains(waiting.GetText(), agents) {
-		t.Errorf("The request is %v, want CLAUDE.md waiting with the text of AGENTS.md.", waiting)
+		t.Errorf("The request is %v, want AGENTS.md waiting with the text of AGENTS.md.", waiting)
 	}
 
 	second := f.restartAgent(t, lead)
@@ -335,8 +336,8 @@ func TestAgentFilesRepositoryFileNeedsApproval(t *testing.T) {
 		t.Error("After the approval, the agent does not get the text of AGENTS.md after the guardrail text.")
 	}
 	file := f.waitRepositoryFile(t, lead, approved)
-	if file.GetName() != "CLAUDE.md" || !file.GetGiven() || file.GetSize() != uint64(len(waiting.GetText())) {
-		t.Errorf("The approved start's Setup names %v, want CLAUDE.md given with the size of its text.", file)
+	if file.GetName() != "AGENTS.md" || !file.GetGiven() || file.GetSize() != uint64(len(waiting.GetText())) {
+		t.Errorf("The approved start's Setup names %v, want AGENTS.md given with the size of its text.", file)
 	}
 	report := m.report(t, approved)
 	if !slices.Equal(report.SettingSources, []string{"user"}) || len(report.Hooks) != 0 {
@@ -347,8 +348,8 @@ func TestAgentFilesRepositoryFileNeedsApproval(t *testing.T) {
 	}
 	f.idle(t, lead, "the start with the approved repository file")
 
-	if os.WriteFile(filepath.Join(opening.CWD, "AGENTS.md"), []byte(changed+"\n"), 0o600) != nil {
-		t.Fatal("Could not change AGENTS.md.")
+	if os.WriteFile(filepath.Join(opening.CWD, "rules.md"), []byte(changed+"\n"), 0o600) != nil {
+		t.Fatal("Could not change rules.md.")
 	}
 	changedStart := f.restartAgent(t, lead)
 	if strings.Contains(m.opening(t, changedStart).SystemPrompt, changed) {
@@ -362,14 +363,14 @@ func TestAgentFilesRepositoryFileNeedsApproval(t *testing.T) {
 		})
 	})
 
-	if os.WriteFile(filepath.Join(opening.CWD, "CLAUDE.md"), []byte(strings.Repeat("A long rule.\n", 3000)), 0o600) != nil {
-		t.Fatal("Could not write a large CLAUDE.md.")
+	if os.WriteFile(filepath.Join(opening.CWD, "AGENTS.md"), []byte(strings.Repeat("A long rule.\n", 3000)), 0o600) != nil {
+		t.Fatal("Could not write a large AGENTS.md.")
 	}
 	large := f.restartAgent(t, lead)
 	m.report(t, large)
 	file = f.waitRepositoryFile(t, lead, large)
-	if file.GetName() != "CLAUDE.md" || file.GetGiven() || file.GetSize() <= 32768 {
-		t.Errorf("The Setup of a start with a large CLAUDE.md names %v, want it not given with its size.", file)
+	if file.GetName() != "AGENTS.md" || file.GetGiven() || file.GetSize() <= 32768 {
+		t.Errorf("The Setup of a start with a large AGENTS.md names %v, want it not given with its size.", file)
 	}
 	f.idle(t, lead, "the start with the large repository file")
 }
