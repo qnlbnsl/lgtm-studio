@@ -214,6 +214,7 @@ message lgtm.v1.CreatePostRequest
   6 needs_reply bool
   7 reply_to_post_id string optional
   8 task_id string optional
+  9 continuations lgtm.v1.ModelContinuationBinding repeated
 message lgtm.v1.CreatePostResponse
   1 post lgtm.v1.Post
 message lgtm.v1.SetPostAnsweredRequest

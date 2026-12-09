@@ -27,7 +27,7 @@ import (
 func TestInteractiveLeadReportsBothTerminalTurns(t *testing.T) {
 	const goal = "The keeper types the first prompt."
 	const owner = "Continue the terminal transcript check."
-	f := newAccountUsageFixture(t)
+	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
 	id, _, _ := f.createLead(t, goal)
 	defer runModeExplain(t, f, id)()

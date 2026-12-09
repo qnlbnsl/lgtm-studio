@@ -3689,7 +3689,10 @@ type CreatePostRequest struct {
 	// The post that this post answers. Absent without one.
 	ReplyToPostId *string `protobuf:"bytes,7,opt,name=reply_to_post_id,json=replyToPostId,proto3,oneof" json:"reply_to_post_id,omitempty"`
 	// The task that the post names. Absent without one.
-	TaskId        *string `protobuf:"bytes,8,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
+	TaskId *string `protobuf:"bytes,8,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
+	// The exact watched assignment and launch for each recipient, at most 16.
+	// A missing or stale binding preserves the post and refuses that recipient's wake.
+	Continuations []*ModelContinuationBinding `protobuf:"bytes,9,rep,name=continuations,proto3" json:"continuations,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3778,6 +3781,13 @@ func (x *CreatePostRequest) GetTaskId() string {
 		return *x.TaskId
 	}
 	return ""
+}
+
+func (x *CreatePostRequest) GetContinuations() []*ModelContinuationBinding {
+	if x != nil {
+		return x.Continuations
+	}
+	return nil
 }
 
 // CreatePostResponse returns the stored post.
@@ -7874,7 +7884,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x05limit\x18\x04 \x01(\rR\x05limit\"`\n" +
 	"\x11ListPostsResponse\x12#\n" +
 	"\x05posts\x18\x01 \x03(\v2\r.lgtm.v1.PostR\x05posts\x12&\n" +
-	"\x0fhas_older_posts\x18\x02 \x01(\bR\rhasOlderPosts\"\xd0\x02\n" +
+	"\x0fhas_older_posts\x18\x02 \x01(\bR\rhasOlderPosts\"\x99\x03\n" +
 	"\x11CreatePostRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\"\n" +
@@ -7887,7 +7897,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\vneeds_reply\x18\x06 \x01(\bR\n" +
 	"needsReply\x12,\n" +
 	"\x10reply_to_post_id\x18\a \x01(\tH\x01R\rreplyToPostId\x88\x01\x01\x12\x1c\n" +
-	"\atask_id\x18\b \x01(\tH\x02R\x06taskId\x88\x01\x01B\r\n" +
+	"\atask_id\x18\b \x01(\tH\x02R\x06taskId\x88\x01\x01\x12G\n" +
+	"\rcontinuations\x18\t \x03(\v2!.lgtm.v1.ModelContinuationBindingR\rcontinuationsB\r\n" +
 	"\v_channel_idB\x13\n" +
 	"\x11_reply_to_post_idB\n" +
 	"\n" +
@@ -8509,122 +8520,123 @@ var file_lgtm_v1_work_proto_depIdxs = []int32{
 	106, // 45: lgtm.v1.Post.author_continuation:type_name -> lgtm.v1.ModelContinuationBinding
 	40,  // 46: lgtm.v1.ListPostsResponse.posts:type_name -> lgtm.v1.Post
 	11,  // 47: lgtm.v1.CreatePostRequest.kind:type_name -> lgtm.v1.PostKind
-	40,  // 48: lgtm.v1.CreatePostResponse.post:type_name -> lgtm.v1.Post
-	40,  // 49: lgtm.v1.SetPostAnsweredResponse.post:type_name -> lgtm.v1.Post
-	40,  // 50: lgtm.v1.PurgePostResponse.post:type_name -> lgtm.v1.Post
-	24,  // 51: lgtm.v1.MoveSprintResponse.sprint:type_name -> lgtm.v1.Sprint
-	24,  // 52: lgtm.v1.RankSprintResponse.sprint:type_name -> lgtm.v1.Sprint
-	57,  // 53: lgtm.v1.AddTaskRequest.task:type_name -> lgtm.v1.TaskSpec
-	31,  // 54: lgtm.v1.AddTaskResponse.task:type_name -> lgtm.v1.Task
-	8,   // 55: lgtm.v1.TaskSpec.kind:type_name -> lgtm.v1.TaskKind
-	14,  // 56: lgtm.v1.TaskSpec.complexity:type_name -> lgtm.v1.WorkerComplexity
-	102, // 57: lgtm.v1.TaskSpec.work_area:type_name -> lgtm.v1.ModelWorkArea
-	103, // 58: lgtm.v1.TaskSpec.required_capabilities:type_name -> lgtm.v1.ModelCapability
-	61,  // 59: lgtm.v1.GetWorkflowResponse.workflow:type_name -> lgtm.v1.Workflow
-	6,   // 60: lgtm.v1.GetWorkflowResponse.source:type_name -> lgtm.v1.WorkflowSource
-	60,  // 61: lgtm.v1.GetWorkflowResponse.problems:type_name -> lgtm.v1.WorkflowProblem
-	6,   // 62: lgtm.v1.WorkflowProblem.source:type_name -> lgtm.v1.WorkflowSource
-	62,  // 63: lgtm.v1.Workflow.phases:type_name -> lgtm.v1.WorkflowPhase
-	64,  // 64: lgtm.v1.Workflow.moves:type_name -> lgtm.v1.WorkflowMove
-	65,  // 65: lgtm.v1.Workflow.settings:type_name -> lgtm.v1.WorkflowSettings
-	3,   // 66: lgtm.v1.WorkflowPhase.scope:type_name -> lgtm.v1.PhaseScope
-	13,  // 67: lgtm.v1.WorkflowPhase.lane:type_name -> lgtm.v1.SprintLane
-	63,  // 68: lgtm.v1.WorkflowPhase.blocks:type_name -> lgtm.v1.WorkflowBlock
-	107, // 69: lgtm.v1.WorkflowBlock.role:type_name -> lgtm.v1.AgentRole
-	4,   // 70: lgtm.v1.WorkflowMove.by:type_name -> lgtm.v1.MoveActor
-	5,   // 71: lgtm.v1.WorkflowSettings.review_vendor:type_name -> lgtm.v1.ReviewVendorRule
-	68,  // 72: lgtm.v1.WatchTeamsResponse.all:type_name -> lgtm.v1.TeamList
-	69,  // 73: lgtm.v1.WatchTeamsResponse.saved:type_name -> lgtm.v1.Team
-	100, // 74: lgtm.v1.WatchTeamsResponse.position:type_name -> lgtm.v1.FeedPosition
-	69,  // 75: lgtm.v1.TeamList.teams:type_name -> lgtm.v1.Team
-	101, // 76: lgtm.v1.Team.created_at:type_name -> google.protobuf.Timestamp
-	69,  // 77: lgtm.v1.SetTeamNeedToKnowResponse.team:type_name -> lgtm.v1.Team
-	76,  // 78: lgtm.v1.WatchProjectStagesResponse.all:type_name -> lgtm.v1.ProjectStageList
-	77,  // 79: lgtm.v1.WatchProjectStagesResponse.saved:type_name -> lgtm.v1.ProjectStage
-	100, // 80: lgtm.v1.WatchProjectStagesResponse.position:type_name -> lgtm.v1.FeedPosition
-	77,  // 81: lgtm.v1.ProjectStageList.stages:type_name -> lgtm.v1.ProjectStage
-	101, // 82: lgtm.v1.ProjectStage.phase_entered_at:type_name -> google.protobuf.Timestamp
-	25,  // 83: lgtm.v1.ProjectStage.outputs:type_name -> lgtm.v1.PhaseOutput
-	78,  // 84: lgtm.v1.ProjectStage.end_result:type_name -> lgtm.v1.EndResult
-	101, // 85: lgtm.v1.EndResult.agreed_at:type_name -> google.protobuf.Timestamp
-	79,  // 86: lgtm.v1.EndResult.statements:type_name -> lgtm.v1.Statement
-	80,  // 87: lgtm.v1.Statement.earlier:type_name -> lgtm.v1.EarlierWording
-	101, // 88: lgtm.v1.EarlierWording.until:type_name -> google.protobuf.Timestamp
-	77,  // 89: lgtm.v1.AgreeEndResultResponse.stage:type_name -> lgtm.v1.ProjectStage
-	77,  // 90: lgtm.v1.ReopenEndResultResponse.stage:type_name -> lgtm.v1.ProjectStage
-	77,  // 91: lgtm.v1.MoveProjectResponse.stage:type_name -> lgtm.v1.ProjectStage
-	89,  // 92: lgtm.v1.WatchReviewsResponse.all:type_name -> lgtm.v1.ReviewSeriesList
-	90,  // 93: lgtm.v1.WatchReviewsResponse.saved:type_name -> lgtm.v1.ReviewSeries
-	100, // 94: lgtm.v1.WatchReviewsResponse.position:type_name -> lgtm.v1.FeedPosition
-	90,  // 95: lgtm.v1.ReviewSeriesList.series:type_name -> lgtm.v1.ReviewSeries
-	17,  // 96: lgtm.v1.ReviewSeries.kind:type_name -> lgtm.v1.ReviewSeriesKind
-	19,  // 97: lgtm.v1.ReviewSeries.state:type_name -> lgtm.v1.ReviewSeriesState
-	91,  // 98: lgtm.v1.ReviewSeries.rounds:type_name -> lgtm.v1.ReviewRound
-	95,  // 99: lgtm.v1.ReviewSeries.stuck:type_name -> lgtm.v1.StuckStatement
-	18,  // 100: lgtm.v1.ReviewRound.mode:type_name -> lgtm.v1.ReviewRoundMode
-	92,  // 101: lgtm.v1.ReviewRound.findings:type_name -> lgtm.v1.FindingRecord
-	94,  // 102: lgtm.v1.ReviewRound.scores:type_name -> lgtm.v1.StatementScore
-	101, // 103: lgtm.v1.ReviewRound.opened_at:type_name -> google.protobuf.Timestamp
-	101, // 104: lgtm.v1.ReviewRound.closed_at:type_name -> google.protobuf.Timestamp
-	93,  // 105: lgtm.v1.FindingRecord.finding:type_name -> lgtm.v1.Finding
-	20,  // 106: lgtm.v1.FindingRecord.settled:type_name -> lgtm.v1.FindingSeverity
-	20,  // 107: lgtm.v1.Finding.severity:type_name -> lgtm.v1.FindingSeverity
-	7,   // 108: lgtm.v1.StuckStatement.decision:type_name -> lgtm.v1.StatementDecision
-	101, // 109: lgtm.v1.StuckStatement.decided_at:type_name -> google.protobuf.Timestamp
-	7,   // 110: lgtm.v1.DecideStatementRequest.decision:type_name -> lgtm.v1.StatementDecision
-	90,  // 111: lgtm.v1.DecideStatementResponse.series:type_name -> lgtm.v1.ReviewSeries
-	90,  // 112: lgtm.v1.ApproveReviewRoundResponse.series:type_name -> lgtm.v1.ReviewSeries
-	21,  // 113: lgtm.v1.WorkService.WatchSprints:input_type -> lgtm.v1.WatchSprintsRequest
-	28,  // 114: lgtm.v1.WorkService.WatchTasks:input_type -> lgtm.v1.WatchTasksRequest
-	33,  // 115: lgtm.v1.WorkService.WatchChannels:input_type -> lgtm.v1.WatchChannelsRequest
-	37,  // 116: lgtm.v1.WorkService.WatchPosts:input_type -> lgtm.v1.WatchPostsRequest
-	41,  // 117: lgtm.v1.WorkService.ListPosts:input_type -> lgtm.v1.ListPostsRequest
-	43,  // 118: lgtm.v1.WorkService.CreatePost:input_type -> lgtm.v1.CreatePostRequest
-	45,  // 119: lgtm.v1.WorkService.SetPostAnswered:input_type -> lgtm.v1.SetPostAnsweredRequest
-	47,  // 120: lgtm.v1.WorkService.PurgePost:input_type -> lgtm.v1.PurgePostRequest
-	49,  // 121: lgtm.v1.WorkService.MarkChannelRead:input_type -> lgtm.v1.MarkChannelReadRequest
-	51,  // 122: lgtm.v1.WorkService.MoveSprint:input_type -> lgtm.v1.MoveSprintRequest
-	53,  // 123: lgtm.v1.WorkService.RankSprint:input_type -> lgtm.v1.RankSprintRequest
-	55,  // 124: lgtm.v1.WorkService.AddTask:input_type -> lgtm.v1.AddTaskRequest
-	58,  // 125: lgtm.v1.WorkService.GetWorkflow:input_type -> lgtm.v1.GetWorkflowRequest
-	66,  // 126: lgtm.v1.WorkService.WatchTeams:input_type -> lgtm.v1.WatchTeamsRequest
-	72,  // 127: lgtm.v1.WorkService.DeleteTeam:input_type -> lgtm.v1.DeleteTeamRequest
-	70,  // 128: lgtm.v1.WorkService.SetTeamNeedToKnow:input_type -> lgtm.v1.SetTeamNeedToKnowRequest
-	74,  // 129: lgtm.v1.WorkService.WatchProjectStages:input_type -> lgtm.v1.WatchProjectStagesRequest
-	81,  // 130: lgtm.v1.WorkService.AgreeEndResult:input_type -> lgtm.v1.AgreeEndResultRequest
-	83,  // 131: lgtm.v1.WorkService.ReopenEndResult:input_type -> lgtm.v1.ReopenEndResultRequest
-	85,  // 132: lgtm.v1.WorkService.MoveProject:input_type -> lgtm.v1.MoveProjectRequest
-	87,  // 133: lgtm.v1.WorkService.WatchReviews:input_type -> lgtm.v1.WatchReviewsRequest
-	96,  // 134: lgtm.v1.WorkService.DecideStatement:input_type -> lgtm.v1.DecideStatementRequest
-	98,  // 135: lgtm.v1.WorkService.ApproveReviewRound:input_type -> lgtm.v1.ApproveReviewRoundRequest
-	22,  // 136: lgtm.v1.WorkService.WatchSprints:output_type -> lgtm.v1.WatchSprintsResponse
-	29,  // 137: lgtm.v1.WorkService.WatchTasks:output_type -> lgtm.v1.WatchTasksResponse
-	34,  // 138: lgtm.v1.WorkService.WatchChannels:output_type -> lgtm.v1.WatchChannelsResponse
-	38,  // 139: lgtm.v1.WorkService.WatchPosts:output_type -> lgtm.v1.WatchPostsResponse
-	42,  // 140: lgtm.v1.WorkService.ListPosts:output_type -> lgtm.v1.ListPostsResponse
-	44,  // 141: lgtm.v1.WorkService.CreatePost:output_type -> lgtm.v1.CreatePostResponse
-	46,  // 142: lgtm.v1.WorkService.SetPostAnswered:output_type -> lgtm.v1.SetPostAnsweredResponse
-	48,  // 143: lgtm.v1.WorkService.PurgePost:output_type -> lgtm.v1.PurgePostResponse
-	50,  // 144: lgtm.v1.WorkService.MarkChannelRead:output_type -> lgtm.v1.MarkChannelReadResponse
-	52,  // 145: lgtm.v1.WorkService.MoveSprint:output_type -> lgtm.v1.MoveSprintResponse
-	54,  // 146: lgtm.v1.WorkService.RankSprint:output_type -> lgtm.v1.RankSprintResponse
-	56,  // 147: lgtm.v1.WorkService.AddTask:output_type -> lgtm.v1.AddTaskResponse
-	59,  // 148: lgtm.v1.WorkService.GetWorkflow:output_type -> lgtm.v1.GetWorkflowResponse
-	67,  // 149: lgtm.v1.WorkService.WatchTeams:output_type -> lgtm.v1.WatchTeamsResponse
-	73,  // 150: lgtm.v1.WorkService.DeleteTeam:output_type -> lgtm.v1.DeleteTeamResponse
-	71,  // 151: lgtm.v1.WorkService.SetTeamNeedToKnow:output_type -> lgtm.v1.SetTeamNeedToKnowResponse
-	75,  // 152: lgtm.v1.WorkService.WatchProjectStages:output_type -> lgtm.v1.WatchProjectStagesResponse
-	82,  // 153: lgtm.v1.WorkService.AgreeEndResult:output_type -> lgtm.v1.AgreeEndResultResponse
-	84,  // 154: lgtm.v1.WorkService.ReopenEndResult:output_type -> lgtm.v1.ReopenEndResultResponse
-	86,  // 155: lgtm.v1.WorkService.MoveProject:output_type -> lgtm.v1.MoveProjectResponse
-	88,  // 156: lgtm.v1.WorkService.WatchReviews:output_type -> lgtm.v1.WatchReviewsResponse
-	97,  // 157: lgtm.v1.WorkService.DecideStatement:output_type -> lgtm.v1.DecideStatementResponse
-	99,  // 158: lgtm.v1.WorkService.ApproveReviewRound:output_type -> lgtm.v1.ApproveReviewRoundResponse
-	136, // [136:159] is the sub-list for method output_type
-	113, // [113:136] is the sub-list for method input_type
-	113, // [113:113] is the sub-list for extension type_name
-	113, // [113:113] is the sub-list for extension extendee
-	0,   // [0:113] is the sub-list for field type_name
+	106, // 48: lgtm.v1.CreatePostRequest.continuations:type_name -> lgtm.v1.ModelContinuationBinding
+	40,  // 49: lgtm.v1.CreatePostResponse.post:type_name -> lgtm.v1.Post
+	40,  // 50: lgtm.v1.SetPostAnsweredResponse.post:type_name -> lgtm.v1.Post
+	40,  // 51: lgtm.v1.PurgePostResponse.post:type_name -> lgtm.v1.Post
+	24,  // 52: lgtm.v1.MoveSprintResponse.sprint:type_name -> lgtm.v1.Sprint
+	24,  // 53: lgtm.v1.RankSprintResponse.sprint:type_name -> lgtm.v1.Sprint
+	57,  // 54: lgtm.v1.AddTaskRequest.task:type_name -> lgtm.v1.TaskSpec
+	31,  // 55: lgtm.v1.AddTaskResponse.task:type_name -> lgtm.v1.Task
+	8,   // 56: lgtm.v1.TaskSpec.kind:type_name -> lgtm.v1.TaskKind
+	14,  // 57: lgtm.v1.TaskSpec.complexity:type_name -> lgtm.v1.WorkerComplexity
+	102, // 58: lgtm.v1.TaskSpec.work_area:type_name -> lgtm.v1.ModelWorkArea
+	103, // 59: lgtm.v1.TaskSpec.required_capabilities:type_name -> lgtm.v1.ModelCapability
+	61,  // 60: lgtm.v1.GetWorkflowResponse.workflow:type_name -> lgtm.v1.Workflow
+	6,   // 61: lgtm.v1.GetWorkflowResponse.source:type_name -> lgtm.v1.WorkflowSource
+	60,  // 62: lgtm.v1.GetWorkflowResponse.problems:type_name -> lgtm.v1.WorkflowProblem
+	6,   // 63: lgtm.v1.WorkflowProblem.source:type_name -> lgtm.v1.WorkflowSource
+	62,  // 64: lgtm.v1.Workflow.phases:type_name -> lgtm.v1.WorkflowPhase
+	64,  // 65: lgtm.v1.Workflow.moves:type_name -> lgtm.v1.WorkflowMove
+	65,  // 66: lgtm.v1.Workflow.settings:type_name -> lgtm.v1.WorkflowSettings
+	3,   // 67: lgtm.v1.WorkflowPhase.scope:type_name -> lgtm.v1.PhaseScope
+	13,  // 68: lgtm.v1.WorkflowPhase.lane:type_name -> lgtm.v1.SprintLane
+	63,  // 69: lgtm.v1.WorkflowPhase.blocks:type_name -> lgtm.v1.WorkflowBlock
+	107, // 70: lgtm.v1.WorkflowBlock.role:type_name -> lgtm.v1.AgentRole
+	4,   // 71: lgtm.v1.WorkflowMove.by:type_name -> lgtm.v1.MoveActor
+	5,   // 72: lgtm.v1.WorkflowSettings.review_vendor:type_name -> lgtm.v1.ReviewVendorRule
+	68,  // 73: lgtm.v1.WatchTeamsResponse.all:type_name -> lgtm.v1.TeamList
+	69,  // 74: lgtm.v1.WatchTeamsResponse.saved:type_name -> lgtm.v1.Team
+	100, // 75: lgtm.v1.WatchTeamsResponse.position:type_name -> lgtm.v1.FeedPosition
+	69,  // 76: lgtm.v1.TeamList.teams:type_name -> lgtm.v1.Team
+	101, // 77: lgtm.v1.Team.created_at:type_name -> google.protobuf.Timestamp
+	69,  // 78: lgtm.v1.SetTeamNeedToKnowResponse.team:type_name -> lgtm.v1.Team
+	76,  // 79: lgtm.v1.WatchProjectStagesResponse.all:type_name -> lgtm.v1.ProjectStageList
+	77,  // 80: lgtm.v1.WatchProjectStagesResponse.saved:type_name -> lgtm.v1.ProjectStage
+	100, // 81: lgtm.v1.WatchProjectStagesResponse.position:type_name -> lgtm.v1.FeedPosition
+	77,  // 82: lgtm.v1.ProjectStageList.stages:type_name -> lgtm.v1.ProjectStage
+	101, // 83: lgtm.v1.ProjectStage.phase_entered_at:type_name -> google.protobuf.Timestamp
+	25,  // 84: lgtm.v1.ProjectStage.outputs:type_name -> lgtm.v1.PhaseOutput
+	78,  // 85: lgtm.v1.ProjectStage.end_result:type_name -> lgtm.v1.EndResult
+	101, // 86: lgtm.v1.EndResult.agreed_at:type_name -> google.protobuf.Timestamp
+	79,  // 87: lgtm.v1.EndResult.statements:type_name -> lgtm.v1.Statement
+	80,  // 88: lgtm.v1.Statement.earlier:type_name -> lgtm.v1.EarlierWording
+	101, // 89: lgtm.v1.EarlierWording.until:type_name -> google.protobuf.Timestamp
+	77,  // 90: lgtm.v1.AgreeEndResultResponse.stage:type_name -> lgtm.v1.ProjectStage
+	77,  // 91: lgtm.v1.ReopenEndResultResponse.stage:type_name -> lgtm.v1.ProjectStage
+	77,  // 92: lgtm.v1.MoveProjectResponse.stage:type_name -> lgtm.v1.ProjectStage
+	89,  // 93: lgtm.v1.WatchReviewsResponse.all:type_name -> lgtm.v1.ReviewSeriesList
+	90,  // 94: lgtm.v1.WatchReviewsResponse.saved:type_name -> lgtm.v1.ReviewSeries
+	100, // 95: lgtm.v1.WatchReviewsResponse.position:type_name -> lgtm.v1.FeedPosition
+	90,  // 96: lgtm.v1.ReviewSeriesList.series:type_name -> lgtm.v1.ReviewSeries
+	17,  // 97: lgtm.v1.ReviewSeries.kind:type_name -> lgtm.v1.ReviewSeriesKind
+	19,  // 98: lgtm.v1.ReviewSeries.state:type_name -> lgtm.v1.ReviewSeriesState
+	91,  // 99: lgtm.v1.ReviewSeries.rounds:type_name -> lgtm.v1.ReviewRound
+	95,  // 100: lgtm.v1.ReviewSeries.stuck:type_name -> lgtm.v1.StuckStatement
+	18,  // 101: lgtm.v1.ReviewRound.mode:type_name -> lgtm.v1.ReviewRoundMode
+	92,  // 102: lgtm.v1.ReviewRound.findings:type_name -> lgtm.v1.FindingRecord
+	94,  // 103: lgtm.v1.ReviewRound.scores:type_name -> lgtm.v1.StatementScore
+	101, // 104: lgtm.v1.ReviewRound.opened_at:type_name -> google.protobuf.Timestamp
+	101, // 105: lgtm.v1.ReviewRound.closed_at:type_name -> google.protobuf.Timestamp
+	93,  // 106: lgtm.v1.FindingRecord.finding:type_name -> lgtm.v1.Finding
+	20,  // 107: lgtm.v1.FindingRecord.settled:type_name -> lgtm.v1.FindingSeverity
+	20,  // 108: lgtm.v1.Finding.severity:type_name -> lgtm.v1.FindingSeverity
+	7,   // 109: lgtm.v1.StuckStatement.decision:type_name -> lgtm.v1.StatementDecision
+	101, // 110: lgtm.v1.StuckStatement.decided_at:type_name -> google.protobuf.Timestamp
+	7,   // 111: lgtm.v1.DecideStatementRequest.decision:type_name -> lgtm.v1.StatementDecision
+	90,  // 112: lgtm.v1.DecideStatementResponse.series:type_name -> lgtm.v1.ReviewSeries
+	90,  // 113: lgtm.v1.ApproveReviewRoundResponse.series:type_name -> lgtm.v1.ReviewSeries
+	21,  // 114: lgtm.v1.WorkService.WatchSprints:input_type -> lgtm.v1.WatchSprintsRequest
+	28,  // 115: lgtm.v1.WorkService.WatchTasks:input_type -> lgtm.v1.WatchTasksRequest
+	33,  // 116: lgtm.v1.WorkService.WatchChannels:input_type -> lgtm.v1.WatchChannelsRequest
+	37,  // 117: lgtm.v1.WorkService.WatchPosts:input_type -> lgtm.v1.WatchPostsRequest
+	41,  // 118: lgtm.v1.WorkService.ListPosts:input_type -> lgtm.v1.ListPostsRequest
+	43,  // 119: lgtm.v1.WorkService.CreatePost:input_type -> lgtm.v1.CreatePostRequest
+	45,  // 120: lgtm.v1.WorkService.SetPostAnswered:input_type -> lgtm.v1.SetPostAnsweredRequest
+	47,  // 121: lgtm.v1.WorkService.PurgePost:input_type -> lgtm.v1.PurgePostRequest
+	49,  // 122: lgtm.v1.WorkService.MarkChannelRead:input_type -> lgtm.v1.MarkChannelReadRequest
+	51,  // 123: lgtm.v1.WorkService.MoveSprint:input_type -> lgtm.v1.MoveSprintRequest
+	53,  // 124: lgtm.v1.WorkService.RankSprint:input_type -> lgtm.v1.RankSprintRequest
+	55,  // 125: lgtm.v1.WorkService.AddTask:input_type -> lgtm.v1.AddTaskRequest
+	58,  // 126: lgtm.v1.WorkService.GetWorkflow:input_type -> lgtm.v1.GetWorkflowRequest
+	66,  // 127: lgtm.v1.WorkService.WatchTeams:input_type -> lgtm.v1.WatchTeamsRequest
+	72,  // 128: lgtm.v1.WorkService.DeleteTeam:input_type -> lgtm.v1.DeleteTeamRequest
+	70,  // 129: lgtm.v1.WorkService.SetTeamNeedToKnow:input_type -> lgtm.v1.SetTeamNeedToKnowRequest
+	74,  // 130: lgtm.v1.WorkService.WatchProjectStages:input_type -> lgtm.v1.WatchProjectStagesRequest
+	81,  // 131: lgtm.v1.WorkService.AgreeEndResult:input_type -> lgtm.v1.AgreeEndResultRequest
+	83,  // 132: lgtm.v1.WorkService.ReopenEndResult:input_type -> lgtm.v1.ReopenEndResultRequest
+	85,  // 133: lgtm.v1.WorkService.MoveProject:input_type -> lgtm.v1.MoveProjectRequest
+	87,  // 134: lgtm.v1.WorkService.WatchReviews:input_type -> lgtm.v1.WatchReviewsRequest
+	96,  // 135: lgtm.v1.WorkService.DecideStatement:input_type -> lgtm.v1.DecideStatementRequest
+	98,  // 136: lgtm.v1.WorkService.ApproveReviewRound:input_type -> lgtm.v1.ApproveReviewRoundRequest
+	22,  // 137: lgtm.v1.WorkService.WatchSprints:output_type -> lgtm.v1.WatchSprintsResponse
+	29,  // 138: lgtm.v1.WorkService.WatchTasks:output_type -> lgtm.v1.WatchTasksResponse
+	34,  // 139: lgtm.v1.WorkService.WatchChannels:output_type -> lgtm.v1.WatchChannelsResponse
+	38,  // 140: lgtm.v1.WorkService.WatchPosts:output_type -> lgtm.v1.WatchPostsResponse
+	42,  // 141: lgtm.v1.WorkService.ListPosts:output_type -> lgtm.v1.ListPostsResponse
+	44,  // 142: lgtm.v1.WorkService.CreatePost:output_type -> lgtm.v1.CreatePostResponse
+	46,  // 143: lgtm.v1.WorkService.SetPostAnswered:output_type -> lgtm.v1.SetPostAnsweredResponse
+	48,  // 144: lgtm.v1.WorkService.PurgePost:output_type -> lgtm.v1.PurgePostResponse
+	50,  // 145: lgtm.v1.WorkService.MarkChannelRead:output_type -> lgtm.v1.MarkChannelReadResponse
+	52,  // 146: lgtm.v1.WorkService.MoveSprint:output_type -> lgtm.v1.MoveSprintResponse
+	54,  // 147: lgtm.v1.WorkService.RankSprint:output_type -> lgtm.v1.RankSprintResponse
+	56,  // 148: lgtm.v1.WorkService.AddTask:output_type -> lgtm.v1.AddTaskResponse
+	59,  // 149: lgtm.v1.WorkService.GetWorkflow:output_type -> lgtm.v1.GetWorkflowResponse
+	67,  // 150: lgtm.v1.WorkService.WatchTeams:output_type -> lgtm.v1.WatchTeamsResponse
+	73,  // 151: lgtm.v1.WorkService.DeleteTeam:output_type -> lgtm.v1.DeleteTeamResponse
+	71,  // 152: lgtm.v1.WorkService.SetTeamNeedToKnow:output_type -> lgtm.v1.SetTeamNeedToKnowResponse
+	75,  // 153: lgtm.v1.WorkService.WatchProjectStages:output_type -> lgtm.v1.WatchProjectStagesResponse
+	82,  // 154: lgtm.v1.WorkService.AgreeEndResult:output_type -> lgtm.v1.AgreeEndResultResponse
+	84,  // 155: lgtm.v1.WorkService.ReopenEndResult:output_type -> lgtm.v1.ReopenEndResultResponse
+	86,  // 156: lgtm.v1.WorkService.MoveProject:output_type -> lgtm.v1.MoveProjectResponse
+	88,  // 157: lgtm.v1.WorkService.WatchReviews:output_type -> lgtm.v1.WatchReviewsResponse
+	97,  // 158: lgtm.v1.WorkService.DecideStatement:output_type -> lgtm.v1.DecideStatementResponse
+	99,  // 159: lgtm.v1.WorkService.ApproveReviewRound:output_type -> lgtm.v1.ApproveReviewRoundResponse
+	137, // [137:160] is the sub-list for method output_type
+	114, // [114:137] is the sub-list for method input_type
+	114, // [114:114] is the sub-list for extension type_name
+	114, // [114:114] is the sub-list for extension extendee
+	0,   // [0:114] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_work_proto_init() }

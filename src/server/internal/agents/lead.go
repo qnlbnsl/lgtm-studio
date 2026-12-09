@@ -188,6 +188,9 @@ WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
 					return err
 				}
 			}
+			if err := s.syncModelSelection(ctx, tx, agentID, startID); err != nil {
+				return err
+			}
 		}
 	}
 	// The goal that opens the agent's first turn belongs to its first start, as every later message

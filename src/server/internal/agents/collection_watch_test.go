@@ -20,7 +20,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -177,10 +179,13 @@ func (h collectionRoutesDouble) WatchHarnessChoices(ctx context.Context, req *co
 	return h.service.WatchHarnessChoices(ctx, req, stream)
 }
 
-func serveCollections(t *testing.T, f *leadRecordsFixture, blocked map[string]*blockedCollectionWriter) (lgtmv1connect.AgentServiceClient, string, *auth.Sessions) {
+func serveCollections(t *testing.T, f *leadRecordsFixture, blocked map[string]*blockedCollectionWriter, policies ...*modelpolicy.Service) (lgtmv1connect.AgentServiceClient, string, *auth.Sessions) {
 	t.Helper()
-	requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), auth.Migrations(),
-		link.Migrations(), projects.Migrations()), "The collection fixture could not migrate the session schema.")
+	parts := []store.Migrations{machines.Migrations(), Migrations(), auth.Migrations(), link.Migrations(), projects.Migrations()}
+	if len(policies) != 0 {
+		parts = append(parts, settings.Migrations(), modelpolicy.Migrations())
+	}
+	requireRecordsWrite(t, f.db.Migrate(t.Context(), parts...), "The collection fixture could not migrate the session schema.")
 	follower, err := store.StartFollower(t.Context(), f.db, nil)
 	if err != nil {
 		t.Fatal("The collection fixture could not start the Store follower.")
@@ -196,6 +201,9 @@ func serveCollections(t *testing.T, f *leadRecordsFixture, blocked map[string]*b
 		t.Fatal("The collection fixture could not create the origin policy.")
 	}
 	service := NewService(f.db, sessions, f.registry, nil, nil, follower, t.Context())
+	if len(policies) != 0 {
+		service.SetModelPolicy(policies[0])
+	}
 	router := api.NewHandler(api.Options{Origins: origins, Sessions: sessions, Agents: collectionRoutesDouble{service: service}})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if held := blocked[r.URL.Path]; held != nil && held.attached.CompareAndSwap(false, true) {

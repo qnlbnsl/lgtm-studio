@@ -486,6 +486,16 @@ func TestDeviceCodeAttemptStoresTheSession(t *testing.T) {
 		return nil
 	})
 	signIn := f.add(t, HarnessCodex, "ChatGPT", "")
+	requireCredentialRevision := func(want int64) {
+		t.Helper()
+		var got int64
+		err := f.store.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			return tx.QueryRow(ctx, "SELECT revision FROM sign_ins WHERE id=$1", signIn.GetId()).Scan(&got)
+		})
+		if err != nil || got != want {
+			t.Fatalf("The account credential revision is %d, want %d: %v", got, want, err)
+		}
+	}
 	device := lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE
 
 	folder := "/home/owner/.codex"
@@ -541,6 +551,7 @@ func TestDeviceCodeAttemptStoresTheSession(t *testing.T) {
 	if len(handedOver) != 0 {
 		t.Fatalf("The first session of a machine was handed to living agents %v, want none.", handedOver)
 	}
+	requireCredentialRevision(1)
 	states := map[string]lgtmv1.SignInMachineState{}
 	for _, m := range f.snapshot(t)[0].GetMachines() {
 		states[m.GetClientId()] = m.GetState()
@@ -578,6 +589,7 @@ func TestDeviceCodeAttemptStoresTheSession(t *testing.T) {
 	if len(handedOver) != 1 || handedOver[0] != signIn.GetId() {
 		t.Fatalf("The replaced session was handed to living agents %v, want once for the sign-in.", handedOver)
 	}
+	requireCredentialRevision(2)
 	dump := f.dump(t)
 	for _, secret := range []string{"deviceAccessOfTheOwner", "replacedAccessOfTheOwner"} {
 		if strings.Contains(dump, secret) {

@@ -689,7 +689,7 @@ func (b *Board) ownerCreatePost(ctx context.Context, tx *store.Tx, req *webv1.Cr
 	if err != nil {
 		return "", ownerRefusal(err)
 	}
-	d := draft{project: p, kind: int32(req.GetKind()), text: req.GetText(), needsReply: req.GetNeedsReply(), task: task}
+	d := draft{project: p, kind: int32(req.GetKind()), text: req.GetText(), needsReply: req.GetNeedsReply(), task: task, continuations: req.Continuations}
 	var named []Agent
 	for _, id := range req.GetToAgentIds() {
 		agent, err := ReadAgent(ctx, tx, id)

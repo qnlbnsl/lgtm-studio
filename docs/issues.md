@@ -2741,12 +2741,76 @@ The fixture check fails at both desktop and phone widths.
 The real-server permission check fails at the same step.
 Both failures also reproduce with the unchanged website from base commit `7db74ded`.
 What must hold: each test supplies the readiness evidence that allows its project to start before it checks permission settings.
-The cause still needs investigation.
-No production readiness rule was relaxed for these checks.
-`permission-settings.spec.ts` and `real-server/permissions.spec.ts` reproduce the failure.
-This prevents those checks from verifying Settings permissions during this assignment.
-The touched Settings fixture suites and the real-server first-run folder checks run separately.
-Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; the new-project form in `src/frontend/src/dialogs.tsx`.
+The startup gates were fixed on 2026-12-09.
+The browser fixtures advertised a machine login for Claude Code without a Studio account.
+The paired fixtures also lacked approved model identities, medium effort, and the initial Models save.
+The fix supplies a Studio account through the sign-in service and completes the initial Models save through the settings service.
+The scripted permission servers now publish a working Studio account and its account-specific harness choice.
+The permission-level fixture uses encrypted transport so its long watches do not exhaust the browser's connection limit.
+The real-server permission walk now runs at desktop and phone widths.
+Each walk resets the standing-rules switch and uses distinct stand-in markers.
+The paired worker calls now classify their work and let Models select the harness.
+The interactive stand-in reports the selected model and effort through its hooks and transcript.
+No production readiness rule was relaxed.
+The broader checks exposed a product defect in a first device sign-in.
+Its machine session was stored successfully, but its account credential revision remained zero.
+Models correctly refused that credential.
+The fix establishes a positive account revision on the first stored session.
+A replacement still advances the revision and refreshes living agents.
+A migration repairs existing stored credentials without changing Antigravity's machine-specific revisions.
+`TestDeviceCodeAttemptStoresTheSession` fails without the revision fix.
+`TestSessionCredentialMigrationRepairsOnlyStoredCredentials` checks the repair and its idempotence.
+The fixture permission suites pass with 21 checks and seven existing skips.
+The real-server permission walk passes at both widths.
+The real-server Models first-run checks and agent-files setup check also pass.
+`TestAgentFilesRepositoryFileNeedsApproval` now reaches and passes its approval assertions.
+Issue 2148 is not present on this base, so its startup findings are recorded here.
+The remaining acceptance failures keep this issue open.
+The follow-up investigation on 2026-12-09 reproduced all four paired failures and the roster failure before changing them.
+The two mode-change failures were product defects.
+The session comparison treated the requested run-mode change as a change of authority.
+It also rejected a fresh inventory revision when the resolved machine, account, credential, model, and effort remained the same.
+The fix compares the concrete session authority after Models resolves the requested mode against current eligibility.
+`TestGovernedModeChangePreservesSessionAuthority` fails without these fixes in both directions.
+It also checks that a changed credential still refuses the saved session.
+The worker-post failure was a test defect.
+The scripted worker omitted the continuation binding returned by its tools.
+The test now reads and returns that binding and waits for an idle lead before checking delivery through its input box.
+The stand-in also let a long answer preview wrap and move the editor away from its fixed cursor row.
+`TestNativeScreenLongAnswerKeepsTheEditorAtItsCursor` fails without the preview clipping fix.
+The roster's missing screen decision was a test defect.
+The stand-in now records the required decision after the owner agrees to the end result.
+Its worker request supplies the work area and lets Models choose the harness.
+Its model assertion now checks the refusal of a legacy edit to a governed assignment.
+The resumed roster test exposed a product defect in the website's Nudge action.
+The website omitted the exact continuation binding needed to wake its recipient.
+The contract and agent watch now expose that binding, and owner posts return it for validation before enqueue and delivery.
+The browser retry retains the original binding with the original request body.
+The roster's lost-receipt check fails without the binding.
+The server checks valid, missing, duplicate, and stale owner bindings and preserves refused posts and their wake outcomes.
+The review on 2026-12-09 found that a retained agent could still have a projection written before the continuation field existed.
+The kept-process inventory did not refresh that projection after a server restart.
+The agent watch now reads the active assignment binding in the same read transaction as each snapshot or saved record.
+A completed assignment clears any binding left in the stored projection.
+`TestKeptGovernedAgentWatchRestoresContinuationAfterRestart` fails without the watch fix.
+It reconciles an idle kept worker with its old projection, opens a fresh watch service, and uses the watched binding to wake the worker.
+The review also found that the contract description omitted field 9 of `CreatePostRequest`.
+`TestOwnerPostContinuationDescriptionAndOlderWebsite` fails without the golden description update.
+It also checks that an older website can omit the binding in binary and JavaScript Object Notation requests.
+An older binary peer preserves the added field when it forwards the request.
+The website contract stays at revision 1, and the link source hashes do not change.
+The fixture permission suites pass with 21 checks and seven existing skips.
+The real-server permission, agent-files setup, Models, and roster suites pass with seven browser checks.
+The assigned paired run now passes 29 cases and fails only the Cursor case.
+`TestAgentFilesCursorDocumentReachesTheAgent` remains blocked by an owner decision.
+This is a test defect because it requests an unsupported Cursor lead.
+The recorded adapter offers the approved Grok choice only as a fast variant in Agent Client Protocol (ACP) mode.
+The approved policy requires a proven non-fast interactive Cursor launch.
+It has no evaluated Cursor lead default, and the client has no proven interactive Cursor path.
+The policy must not be weakened and the fixture must not invent support to make this check pass.
+The exact owner question is: Should the Cursor agent-files check require a new approved Cursor lead policy and a proven non-fast interactive launch, or should its file-composition assertions move to client-level coverage and the paired case assert the unsupported-start refusal?
+The account and Models readiness requirements are the same in every deployment mode.
+Where: `src/frontend/e2e/permission-settings.spec.ts`; `src/frontend/e2e/sprint-ten-permission.spec.ts`; `src/frontend/e2e/real-server/permissions.spec.ts`; `deploy/test/realserver/realserver_test.go`; `src/linktest/model_policy_fixture_test.go`; `src/linktest/agent_files_fixture_test.go`; `src/server/internal/signins/attempts.go`; `src/server/internal/signins/migrations/0006_session_credential_revision.sql`; `src/server/internal/agents/resume.go`; `src/server/internal/agents/model_mode_change_test.go`; `src/linktest/run_mode_change_test.go`; `src/linktest/testdata/stand-in/native_screen.go`; `src/frontend/e2e/real-server/agent-roster.spec.ts`; `src/frontend/src/server/work-records.ts`; `src/server/internal/board/model_posts_test.go`; `src/contracts/proto/lgtm/v1/work.proto`; `src/server/internal/agents/collection_watch.go`; `src/server/internal/agents/model_restart_watch_test.go`; `src/contracts/testdata/golden/work.txt`; `src/contracts/post_continuation_test.go`; `src/contracts/README.md`.
 
 ## 2139. Models can replay an uncertain save as a second write and lose an open ladder edit
 

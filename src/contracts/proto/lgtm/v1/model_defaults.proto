@@ -617,6 +617,9 @@ message AgentModelSelection {
   string blocking_reason = 4;
   // A verified new launch and rerun are required before restoring completion credit.
   string recovery_resolution_id = 5;
+  // The exact assignment and launch to return with a post that wakes this agent.
+  // The server revalidates it before enqueue and delivery.
+  ModelContinuationBinding continuation_binding = 6;
 }
 
 // ModelEditorChoice carries server-approved permissions for one exact choice and work key.

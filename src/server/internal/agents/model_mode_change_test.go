@@ -1,0 +1,102 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
+)
+
+func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
+	for _, target := range []v1.RunMode{modeInteractive, modeACP} {
+		for _, change := range []string{"same-credential", "changed-inventory", "changed-credential"} {
+			t.Run(target.String()+"/"+change, func(t *testing.T) {
+				f, _, lead := newInteractiveAgent(t)
+				if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), terminals.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+					t.Fatal(err)
+				}
+				storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", lead.machine)
+				credentialRevision := uint64(1)
+				inventoryRevision := "snapshot"
+				signInID := storetest.Scalar[string](t, f.observer, "SELECT sign_in_id FROM agents WHERE id=$1", lead.agent)
+				p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+					inv := modelpolicy.Inventory{Revision: inventoryRevision}
+					for _, mode := range []string{"acp", "interactive"} {
+						inv.Placements = append(inv.Placements, md.Placement{MachineID: lead.machine, SignInID: signInID, CredentialRevision: credentialRevision, InventoryRevision: inventoryRevision, Harness: "claude", RunMode: mode, EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "claude-opus-5-5", Canonical: "claude-opus-5-5", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}})
+					}
+					return inv, nil
+				}})
+				f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+					if err := f.projects.ReleaseLeadFolder(ctx, tx, lead.agent, nil); err != nil {
+						return err
+					}
+					return projects.RemoveFolderHold(ctx, tx, lead.agent, lead.start)
+				})
+				f.service.SetModelPolicy(p)
+				var original *v1.ModelResolution
+				initial := modeACP
+				if target == modeACP {
+					initial = modeInteractive
+				}
+				f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+					req, err := modelpolicy.WorkRequest(v1.AgentRole_AGENT_ROLE_PROJECT_LEAD, v1.ModelWorkArea_MODEL_WORK_AREA_NONE, 0, nil)
+					if err != nil {
+						return err
+					}
+					req.ProjectID, req.TargetMachine = lead.project, lead.machine
+					if initial == modeInteractive {
+						req.RunMode = "interactive"
+					}
+					original, err = p.ResolveInTx(ctx, tx, modelpolicy.ResolveRequest{Request: req, AssignmentID: lead.agent, LaunchID: lead.start})
+					if err != nil {
+						return err
+					}
+					if err = p.BindAssignment(ctx, tx, lead.agent, lead.start, original); err != nil {
+						return err
+					}
+					_, err = tx.Exec(ctx, "UPDATE agents SET state='idle',active_turn=NULL,holds_folder=false,writer_closed=true,model_id=$2,effort_id=$3,run_mode=$4,start_mode=$4 WHERE id=$1", lead.agent, original.Selection.ModelId, original.Selection.EffortId, initial)
+					return err
+				})
+				if change == "changed-credential" {
+					credentialRevision++
+				}
+				if change == "changed-inventory" {
+					inventoryRevision = "refreshed-snapshot"
+				}
+				err := f.write(t, lead.machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+					_, err := f.service.resumeLocked(ctx, tx, lead.machine, lead.agent, resumeRequest{handoffMode: &target})
+					return err
+				})
+				if change == "changed-credential" {
+					if !errors.Is(err, errModeSession) || len(f.resumeStarts(t, lead.machine)) != 0 {
+						t.Fatalf("A credential replacement must refuse the old session: %v", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("A run-mode change with the same credential must retain its session: %v", err)
+				}
+				starts := f.resumeStarts(t, lead.machine)
+				if len(starts) != 1 {
+					t.Fatalf("Queued %d replacements, want one", len(starts))
+				}
+				start := starts[0].GetStartAgent()
+				if start.GetResumeSessionId() != "scripted-session" || start.GetOpeningTurn() != 0 || start.GetGoal() != "" || start.GetLaunchPolicy().GetResolutionId() == original.Id || (start.GetRunMode() == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) != (target == modeInteractive) {
+					t.Fatalf("The handoff must bind a fresh resolution to the same idle session in the requested mode: %v", start)
+				}
+			})
+		}
+	}
+}

@@ -800,9 +800,12 @@ RETURNING session_revision`, r.id, r.harness, machineID).Scan(&revision); err !=
 			return nil, err
 		}
 		// Antigravity starts record the machine's session revision. The other harnesses use the
-		// sign-in revision to refresh living agents after a replacement.
+		// sign-in revision to refresh living agents after a replacement. Their first credential
+		// also needs a positive revision so that Models can bind a launch to it.
 		if _, err := tx.Exec(ctx, `
-UPDATE sign_ins SET revision = revision + CASE WHEN $2 THEN 1 ELSE 0 END, secret_changed_at = clock_timestamp()
+UPDATE sign_ins SET revision = CASE WHEN harness = 'antigravity' THEN revision
+    ELSE greatest(1, revision + CASE WHEN $2 THEN 1 ELSE 0 END) END,
+    secret_changed_at = clock_timestamp()
 WHERE id = $1`, r.id, replaced && r.harness != HarnessAntigravity); err != nil {
 			return nil, err
 		}

@@ -92,10 +92,17 @@ func playNative(dir string, args []string, input io.Reader, output io.Writer) er
 	if err != nil {
 		return err
 	}
+	if model := nativeFlag(args, "--model"); model != "" {
+		transcript.model = model
+	}
 	// Each event runs its own hook (native_hooks.go). Every hook names the transcript and the
 	// permission mode, as the pinned program's hooks do.
 	hooks := newNativeHookSet(dir, nativeFlag(args, "--settings"), session)
 	hooks.common = map[string]any{"transcript_path": transcript.path, "permission_mode": nativeFlag(args, "--permission-mode")}
+	if effort := nativeFlag(args, "--effort"); effort != "" {
+		hooks.common["model"] = transcript.model
+		hooks.common["effort"] = map[string]string{"level": effort}
+	}
 	hook := func(event string, extra map[string]string) error {
 		values := make(map[string]any, len(extra))
 		for key, value := range extra {

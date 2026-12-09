@@ -62,7 +62,7 @@ func attachDelivery(t *testing.T, f *accountUsageFixture, terminalID string) del
 // startDeliveryLead starts an interactive lead and waits until it finished its goal.
 func startDeliveryLead(t *testing.T, goal string) (*accountUsageFixture, string, deliveryTerminal) {
 	t.Helper()
-	f := newAccountUsageFixture(t)
+	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
 	lead, _, _ := f.createLead(t, goal)
 	_, start := f.startAgentOf(t, lead)
