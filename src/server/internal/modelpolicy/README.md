@@ -59,7 +59,9 @@ An injected approved list can include profiles validated by `modeldefaults.WithP
 Its profile revisions participate in preview checks.
 
 Settings fills use each placement's configured run mode.
-A durable resolution requires an explicit run mode.
+A durable worker resolution requires an explicit run mode.
+A new lead can use the trusted configured mode on its selected machine.
+The inventory keeps separate placements for the available native and Agent Client Protocol modes.
 Neither operation changes a harness's saved run mode.
 The database inventory tables remain locked during a durable operation.
 The service settings row serializes model edits, resolution, recovery, and reopening.
@@ -134,8 +136,10 @@ Git-message generation carries the same launch policy and requires a matching ob
 
 ## The remaining acceptance work
 
-Governed native interactive launches are refused because their observed selection cannot yet be verified.
-They are excluded from eligible placements.
+Governed Claude Code native sessions wait for authenticated model and effort observations before sending their goal.
+They pin effort and disable fast mode through the program controls.
+Unknown or changed observations block prompts and completion.
+The existing native capability check still applies to the selected machine and harness.
 Unpaired ad hoc test writers are refused because they cannot prove a distinct builder reservation.
 Board-backed test writers use the durable pair reservation path.
 Automatic new attempts after a definitive post-command quota or account refusal remain unimplemented.

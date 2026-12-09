@@ -167,3 +167,27 @@ func TestContinuationRequiresVerifiedProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGovernedNativePlacement(t *testing.T) {
+	s, db := fixture(t)
+	s.options.RequireClientPolicy = true
+	s.options.Inventory = func(context.Context, Querier) (Inventory, error) {
+		return Inventory{Revision: "native", Placements: []md.Placement{{MachineID: "machine", SignInID: "studio-claude", CredentialRevision: 1, Harness: "claude", RunMode: "interactive", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "claude-opus-5-5", Canonical: "claude-opus-5-5", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}}}, nil
+	}
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE link_connections(machine_id text PRIMARY KEY,start_agent_policy_version integer,generate_text_policy_version integer); INSERT INTO link_connections VALUES('machine',1,1)`); err != nil {
+			return err
+		}
+		r, err := s.ResolveInTx(ctx, tx, ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, UseConfiguredRunModes: true}, LaunchID: "native", AssignmentID: "native"})
+		if err != nil {
+			return err
+		}
+		if r.Selection == nil || r.Placement.RunMode != "interactive" {
+			t.Fatalf("The native placement was excluded: %v", r)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

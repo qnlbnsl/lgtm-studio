@@ -337,6 +337,9 @@ func (s *nativeSession) expireGoal(goal *nativeTurn) {
 // from the moment the keeper decides to type until the delivery's receipt, or until the delivery is
 // given up (endHold), and at most until the receipt's deadline.
 func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text string, turn *nativeTurn, canStart func() bool) error {
+	if err := s.checkModelPolicy(); err != nil {
+		return err
+	}
 	ticker := time.NewTicker(nativeHookPoll)
 	defer ticker.Stop()
 	allowedToType := func() bool {
@@ -362,6 +365,9 @@ func (s *nativeSession) typeNativePrompt(ctx, editorWait context.Context, text s
 		case <-s.exited:
 			return errInteractiveEnded
 		case <-timer.C:
+		}
+		if err := s.checkModelPolicy(); err != nil {
+			return err
 		}
 		if turn != nil {
 			// The Return follows at once, under the same input lock, unless the owner's input

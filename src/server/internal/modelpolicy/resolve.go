@@ -29,9 +29,6 @@ type ResolveRequest struct {
 // ResolveInTx persists one immutable selection or refusal and its fallback attention history.
 // The caller can queue its command in this same transaction. This method never queues work.
 func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveRequest) (*v1.ModelResolution, error) {
-	if r.Request.UseConfiguredRunModes {
-		return nil, invalid
-	}
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -89,6 +86,8 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	var pairID string
 	if r.TaskID != "" && r.PairedTaskID != "" && (req.Key.Kind == md.Builder || req.Key.Kind == md.TestWriter) {
 		result, pairID, err = s.resolveTaskPair(ctx, tx, r, req)
+	} else if r.TaskID == "" && req.Key.Kind == md.TestWriter && r.PairedAssignmentID != "" {
+		result, pairID, err = s.resolveAdHocPair(ctx, tx, r, req)
 	} else {
 		result, err = s.list.Resolve(req)
 	}
@@ -172,7 +171,7 @@ func (s *Service) request(ctx context.Context, q Querier, req md.Request) (md.Re
 				supported[p.MachineID] = CheckClient(ctx, q, p.MachineID, req.Key.Kind == md.GitMessages) == nil
 				checked[p.MachineID] = true
 			}
-			req.Inventory[i].EligibleMachine = req.Inventory[i].EligibleMachine && supported[p.MachineID] && p.RunMode != "interactive"
+			req.Inventory[i].EligibleMachine = req.Inventory[i].EligibleMachine && supported[p.MachineID]
 		}
 	}
 	req.InventoryRevision = inv.Revision

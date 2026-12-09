@@ -12,6 +12,7 @@ import (
 	"time"
 
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 )
@@ -29,14 +30,14 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 		slices.Sort(inv.SignedInHarnesses)
 		return s.withProfileRevisions(inv), err
 	}
-	rows, err := q.Query(ctx, `SELECT c.machine_id,c.harness,c.result,m.hosts_server,m.approval,m.runs_agents
+	rows, err := q.Query(ctx, `SELECT c.machine_id,c.harness,c.result,m.hosts_server,m.approval,m.runs_agents,m.harnesses
  FROM harness_choices c JOIN machines m ON m.id=c.machine_id WHERE c.present ORDER BY m.hosts_server DESC,c.machine_id,c.harness`)
 	if err != nil {
 		return Inventory{}, err
 	}
 	type description struct {
 		machine, harness string
-		data             []byte
+		data, harnesses  []byte
 		server, approved bool
 		runsAgents       bool
 	}
@@ -44,7 +45,7 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 	for rows.Next() {
 		var d description
 		var approval string
-		if err := rows.Scan(&d.machine, &d.harness, &d.data, &d.server, &approval, &d.runsAgents); err != nil {
+		if err := rows.Scan(&d.machine, &d.harness, &d.data, &d.server, &approval, &d.runsAgents, &d.harnesses); err != nil {
 			rows.Close()
 			return Inventory{}, err
 		}
@@ -190,7 +191,19 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				}
 				p.Models = append(p.Models, am)
 			}
-			inv.Placements = append(inv.Placements, p)
+			// Configured mode is first for trusted new lead starts and settings projections.
+			// ACP workers and explicit native starts retain independent placements.
+			native := harnesssettings.Support(d.harness, d.harnesses) == v1.InteractiveSupport_INTERACTIVE_SUPPORT_AVAILABLE
+			if p.RunMode != "interactive" || native {
+				inv.Placements = append(inv.Placements, p)
+			}
+			if p.RunMode == "interactive" {
+				p.RunMode = "acp"
+				inv.Placements = append(inv.Placements, p)
+			} else if native {
+				p.RunMode = "interactive"
+				inv.Placements = append(inv.Placements, p)
+			}
 			if p.SignedIn && !p.Blocked && !slices.Contains(inv.SignedInHarnesses, p.Harness) {
 				inv.SignedInHarnesses = append(inv.SignedInHarnesses, p.Harness)
 			}

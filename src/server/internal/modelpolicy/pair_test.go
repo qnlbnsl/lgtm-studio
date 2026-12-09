@@ -82,3 +82,64 @@ func TestTestsFirstReservesDistinctBuilderBeforeEitherStart(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAdHocTestsUseTheSavedBuilderAndBlockBothSeats(t *testing.T) {
+	s, db := fixture(t)
+	load := s.options.Inventory
+	s.options.Inventory = func(ctx context.Context, q Querier) (Inventory, error) {
+		i, e := load(ctx, q)
+		i.Placements[0].Models = append(i.Placements[0].Models, md.AdvertisedModel{ModelID: "gpt-6-luna", Canonical: "gpt-6-luna", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}})
+		return i, e
+	}
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		req := ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.Builder, Area: "backend", Complexity: md.Medium}, RunMode: "acp"}, LaunchID: "builder", AssignmentID: "builder"}
+		b, e := s.ResolveInTx(ctx, tx, req)
+		if e != nil {
+			return e
+		}
+		if b.Selection == nil {
+			t.Fatal("builder refused")
+		}
+		if e = s.BindAssignment(ctx, tx, "build-agent", "build-start", b); e != nil {
+			return e
+		}
+		if e = s.Observe(ctx, tx, "build-agent", "build-start", &v1.ModelObservedSelection{ResolutionId: b.Id, Selection: b.Selection, Placement: b.Placement}); e != nil {
+			return e
+		}
+		req.Request.Key.Kind = md.TestWriter
+		req.LaunchID = "tests"
+		req.AssignmentID = "tests"
+		req.PairedAssignmentID = "builder"
+		tests, e := s.ResolveInTx(ctx, tx, req)
+		if e != nil {
+			return e
+		}
+		if tests.Selection == nil || tests.Selection.CanonicalModel == b.Selection.CanonicalModel || tests.PairedAssignmentId == "" {
+			t.Fatalf("ad hoc test writer was not separated: %v", tests)
+		}
+		if e = s.BindAssignment(ctx, tx, "test-agent", "test-start", tests); e != nil {
+			return e
+		}
+		if e = s.Observe(ctx, tx, "test-agent", "test-start", &v1.ModelObservedSelection{ResolutionId: tests.Id, Selection: tests.Selection, Placement: tests.Placement}); e != nil {
+			return e
+		}
+		if e = s.CheckCompletion(ctx, tx, "test-agent", ""); e != nil {
+			return e
+		}
+		// The builder's immutable resolution predates the pair. Its later drift must still block both.
+		if e = s.Observe(ctx, tx, "build-agent", "build-start", &v1.ModelObservedSelection{ResolutionId: b.Id, Selection: tests.Selection, Placement: b.Placement}); e != nil {
+			return e
+		}
+		var n int
+		if e = tx.QueryRow(ctx, "SELECT count(*) FROM model_policy_assignments WHERE state='blocked'").Scan(&n); e != nil {
+			return e
+		}
+		if n != 2 {
+			t.Fatalf("blocked %d seats, want two", n)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

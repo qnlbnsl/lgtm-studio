@@ -161,6 +161,7 @@ func (s *Service) ValidateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	req.GrantID = r.Id
 	req.TargetMachine = r.Placement.MachineId
 	req.TargetSignIn = r.Placement.SignInId
+	req.UseConfiguredRunModes = false
 	req.RunMode = r.Placement.RunMode
 	result, err := s.list.Resolve(req)
 	if err != nil || result.Selection == nil || !samePlacement(r.Placement, placementPB(result.Selection.Placement)) {

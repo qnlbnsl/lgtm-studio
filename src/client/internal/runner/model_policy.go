@@ -92,7 +92,7 @@ func observeModelPolicy(s *linkv1.StartAgent, c sessionChoices) (*v1.ModelObserv
 		canonical = p.CanonicalModel
 	}
 	o := &v1.ModelObservedSelection{ResolutionId: p.ResolutionId, Selection: &v1.ModelSelection{Harness: s.Harness, ModelId: c.ModelID, CanonicalModel: canonical, Effort: normalizedPolicyEffort(c.EffortID), EffortId: c.EffortID, LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, Placement: proto.CloneOf(p.Placement), ObservedAt: timestamppb.Now()}
-	if c.ModelID != s.GetModelId() || canonical == "" || normalizedPolicyEffort(c.EffortID) != p.NormalizedEffort {
+	if canonical == "" || normalizedPolicyEffort(c.EffortID) != p.NormalizedEffort {
 		return o, acpChoiceRefused
 	}
 	return o, nil

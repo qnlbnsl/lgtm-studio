@@ -36,6 +36,9 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	req.ProjectID = lead.ProjectId
 	req.TargetMachine = lead.ClientId
 	req.TargetSignIn = msg.GetSignInId()
+	if msg.GetRunMode() == v1.RunMode_RUN_MODE_UNSPECIFIED {
+		req.UseConfiguredRunModes, req.RunMode = true, ""
+	}
 	if msg.GetRunMode() == v1.RunMode_RUN_MODE_INTERACTIVE {
 		req.RunMode = "interactive"
 	}

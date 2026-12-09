@@ -87,17 +87,31 @@ func samePairIdentity(a, b md.PairResult) bool {
 	return same(a.Builder.Selection, b.Builder.Selection) && same(a.Tests.Selection, b.Tests.Selection)
 }
 func (s *Service) checkAssignmentPair(ctx context.Context, q Querier, r *v1.ModelResolution) error {
-	if r.PairedAssignmentId == "" {
+	id, err := effectivePairID(ctx, q, r)
+	if err != nil {
+		return err
+	}
+	if id == "" {
 		return nil
 	}
 	var blocked bool
-	var build, test string
+	var build, test, ba, ta string
 	var br, tr uint64
-	if err := q.QueryRow(ctx, `SELECT blocked,build_task_id,tests_task_id,build_revision,tests_revision FROM model_policy_pairs WHERE id=$1`, r.PairedAssignmentId).Scan(&blocked, &build, &test, &br, &tr); err != nil {
+	if err := q.QueryRow(ctx, `SELECT blocked,build_task_id,tests_task_id,build_revision,tests_revision,build_assignment_id,tests_assignment_id FROM model_policy_pairs WHERE id=$1`, id).Scan(&blocked, &build, &test, &br, &tr, &ba, &ta); err != nil {
 		return err
 	}
 	if blocked {
 		return ErrAssignment
+	}
+	if ba != "" {
+		var valid bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT FROM model_policy_assignments WHERE id=$1 AND pair_id=$2 AND state IN ('active','completed'))`, ba, id).Scan(&valid); err != nil {
+			return err
+		}
+		if !valid {
+			return ErrAssignment
+		}
+		return nil
 	}
 	var currentB, currentT uint64
 	if err := q.QueryRow(ctx, `SELECT b.classification_revision,t.classification_revision FROM tasks b,tasks t WHERE b.id=$1 AND t.id=$2`, build, test).Scan(&currentB, &currentT); err != nil {
@@ -110,12 +124,16 @@ func (s *Service) checkAssignmentPair(ctx context.Context, q Querier, r *v1.Mode
 }
 
 func (s *Service) revalidateObservedPair(ctx context.Context, tx *store.Tx, r *v1.ModelResolution) error {
-	if r.PairedAssignmentId == "" {
+	id, err := effectivePairID(ctx, tx, r)
+	if err != nil {
+		return err
+	}
+	if id == "" {
 		return nil
 	}
 	var data []byte
-	var buildID, testID string
-	if err := tx.QueryRow(ctx, `SELECT result,build_task_id,tests_task_id FROM model_policy_pairs WHERE id=$1 FOR UPDATE`, r.PairedAssignmentId).Scan(&data, &buildID, &testID); err != nil {
+	var buildID, testID, ba, ta string
+	if err := tx.QueryRow(ctx, `SELECT result,build_task_id,tests_task_id,build_assignment_id,tests_assignment_id FROM model_policy_pairs WHERE id=$1 FOR UPDATE`, id).Scan(&data, &buildID, &testID, &ba, &ta); err != nil {
 		return err
 	}
 	pair := md.PairResult{}
@@ -126,7 +144,7 @@ func (s *Service) revalidateObservedPair(ctx context.Context, tx *store.Tx, r *v
 		agent, start string
 		r            *v1.ModelResolution
 	}
-	rows, err := tx.Query(ctx, `SELECT agent_id,start_id,resolution FROM model_policy_assignments WHERE pair_id=$1 AND state IN ('active','completed','blocked') ORDER BY created_at,id`, r.PairedAssignmentId)
+	rows, err := tx.Query(ctx, `SELECT agent_id,start_id,resolution FROM model_policy_assignments WHERE pair_id=$1 AND state IN ('active','completed','blocked') ORDER BY created_at,id`, id)
 	if err != nil {
 		return err
 	}
@@ -166,19 +184,19 @@ func (s *Service) revalidateObservedPair(ctx context.Context, tx *store.Tx, r *v
 		if o.LaunchTier != v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD {
 			invalid = true
 		}
-		if seat.r.TaskId == buildID {
+		if ba != "" && seat.r.AssignmentId == ba || ba == "" && seat.r.TaskId == buildID {
 			build = rung
-		} else if seat.r.TaskId == testID {
+		} else if ta != "" && seat.r.AssignmentId == ta || ta == "" && seat.r.TaskId == testID {
 			test = rung
 		}
 	}
 	if !invalid && s.list.CheckPair(build, test, pair.Builder.Key, pair.Tests.Key) == nil {
 		return nil
 	}
-	if _, err = tx.Exec(ctx, `UPDATE model_policy_pairs SET blocked=true WHERE id=$1`, r.PairedAssignmentId); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE model_policy_pairs SET blocked=true WHERE id=$1`, id); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='blocked',blocking_reason='The observed builder and test identities cannot satisfy this pair. Both seats require a verified rerun.' WHERE pair_id=$1 AND state IN ('active','completed')`, r.PairedAssignmentId); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='blocked',blocking_reason='The observed builder and test identities cannot satisfy this pair. Both seats require a verified rerun.' WHERE pair_id=$1 AND state IN ('active','completed')`, id); err != nil {
 		return err
 	}
 	for _, seat := range seats {

@@ -518,9 +518,6 @@ func (r *Runner) Start(ctx context.Context, id string, request *linkv1.StartAgen
 }
 
 func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func() bool) (action, error) {
-	if request.GetLaunchPolicy() != nil && interactiveStart(request) {
-		return nil, errRunnerCommand
-	}
 	if request.GetLaunchPolicy() != nil && (r.opts.MachineID == "" || r.opts.MachineID != request.LaunchPolicy.Placement.GetMachineId()) || !validTarget(request.GetAgentId(), id) || !knownHarness(request.GetHarness()) || validateModelPolicy(request) != nil {
 		return nil, errRunnerCommand
 	}
@@ -1408,12 +1405,12 @@ func (r *Runner) releaseEvent(l *lead, evidence releaseEvidence) *linkv1.Event {
 	if evidence.BeforeStart {
 		event.Report = &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
-			ObservedSelection: l.session.modelObservation(), WorktreeRemoved: evidence.WorktreeRemoved, ErrorMessage: evidence.ErrorMessage, AdapterRefusal: evidence.AdapterRefusal,
+			ObservedSelection: l.modelObservation(), WorktreeRemoved: evidence.WorktreeRemoved, ErrorMessage: evidence.ErrorMessage, AdapterRefusal: evidence.AdapterRefusal,
 		}}
 	} else {
 		event.Report = &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
 			AgentId: l.agent, StartId: l.id, RunId: l.run, Reason: evidence.Reason, FirstCommit: first,
-			ObservedSelection: l.session.modelObservation(), WorktreeRemoved: evidence.WorktreeRemoved,
+			ObservedSelection: l.modelObservation(), WorktreeRemoved: evidence.WorktreeRemoved,
 		}}
 	}
 	return event
