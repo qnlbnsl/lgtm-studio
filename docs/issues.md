@@ -2912,7 +2912,25 @@ The exact allow-list assertion now includes both the shared screening package an
 `server_image_context_is_allow_listed` fails before the debug directory is included.
 The 2026-12-09 review corrections keep the worker and default logger attachment inside the already allowed source directories.
 The server command race suite verifies that the corrected attachment builds and runs with a disposable database.
-Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`.
+The second review on 2026-12-09 found that structured attributes bypassed the raw queue's byte charge.
+The queued record retained every original attribute despite a fixed reservation.
+Warnings with distinct one-mebibyte string attributes retained about 32 million bytes against the eight-mebibyte budget.
+What must hold: retained structured strings count toward the raw queue budget without formatting values on the caller.
+The fix copies and caps each retained string with a truncation marker.
+It charges string values, attribute keys, group names, messages, and attribute storage recursively.
+It also charges the attributes inherited through the handler.
+The queued callback retains only the bounded debug decorations.
+It does not retain the normal handler's original attributes.
+Opaque values keep deferred formatting with a fixed reservation per value.
+The worker caps its formatted output at the per-input budget.
+An oversized record counts as input loss.
+`TestServerDebugStalledCollectorBoundsAttributeMemory` fails without bounded string copies and byte charges.
+Its cases cover direct attributes, handler attributes, nested groups, multiple strings, and substrings of larger allocations.
+`TestServerDebugWorkerBoundsFormattedAttributes` fails when oversized formatted output is discarded instead of truncated.
+`TestServerDebugAttributesDoNotFormatOnCaller` protects deferred formatting and the loss count for oversized opaque reservations.
+`TestServerDebugTruncationPreservesUnicode` protects character boundaries at the truncation point.
+`TestServerDebugSnapshotsAttrsBeforeNormalHandlerConsumesThem` protects the debug snapshot before the normal handler takes ownership of the attribute slice.
+Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`; `src/server/cmd/lgtm-server/debug_shipping.go`; `src/server/cmd/lgtm-server/debug_shipping_test.go`.
 It does not block the move.
 
 ## 2146. Four server integration tests cannot create their fixture projects
