@@ -444,7 +444,8 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 		r, n := utf8.DecodeRune(b)
 		// Width-changing and combining glyphs need provenance beyond this
 		// adapter's single-cell trace. Refuse them, including across split reads.
-		if r == utf8.RuneError || r > 127 && !strings.ContainsRune("✓✔✢✶✻✽·…╭─╮│╰╯", r) {
+		// Block elements (U+2580–U+259F) are single-cell; the welcome art uses them.
+		if r == utf8.RuneError || r > 127 && !strings.ContainsRune("✓✔✢✶✻✽·…╭─╮│╰╯", r) && !(r >= 0x2580 && r <= 0x259f) {
 			s.refuse()
 			return n
 		}
