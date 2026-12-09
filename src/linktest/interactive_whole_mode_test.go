@@ -139,7 +139,16 @@ func TestInteractiveWholeMode(t *testing.T) {
 
 	// Step 3, second half: builder A's notice reaches the lead's keeper, which stops at its gate of
 	// the editor because the input box holds the owner's draft (rule 12).
-	interactiveCheckpoint(t, f, "native-prompt-waits-for-editor", lead, func(uint64) bool { return true })
+	var noticeANumber uint64
+	f.waitThread(t, lead, "builder A's notice to appear in the lead's thread", func(items []*webv1.ThreadItem) bool {
+		notices := sprintSevenNotices(items, builderA)
+		if len(notices) != 1 {
+			return false
+		}
+		noticeANumber = notices[0].GetNumber()
+		return true
+	})
+	interactiveCheckpoint(t, f, "native-prompt-waits-for-editor", lead, func(number uint64) bool { return number == noticeANumber })
 	draftAt := interactiveRequireDraft(t, f.scripts, owner)
 	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, opening) {
 		t.Fatalf("While the owner's draft was in the input box, the lead's program read %q, want only its opening input (rule 12).", prompts)

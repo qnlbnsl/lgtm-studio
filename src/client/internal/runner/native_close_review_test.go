@@ -67,7 +67,7 @@ func TestStartOfAChangeKeepsTheCheckout(t *testing.T) {
 func TestRecoveryKeepsTheCheckoutOfAChange(t *testing.T) {
 	boot, err := nativeGuardBoot()
 	if err != nil {
-		t.Skip("the boot identity is proven on Linux only")
+		t.Skip("the operating system did not report its boot identity")
 	}
 	for _, keep := range []bool{true, false} {
 		w := newWorktreeFixture(t)
@@ -279,7 +279,7 @@ func TestCloseWhenIdleWaitsForAPageKey(t *testing.T) {
 // start's worktree and its ignored files stay.
 func TestChangeToACPDiscardsTheOwnersDraft(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	limit, settle := nativeCloseLimit, nativeInputSettle
 	nativeCloseLimit, nativeInputSettle = 10*time.Second, 300*time.Millisecond

@@ -158,7 +158,7 @@ func closeWhenIdle(id string) *linkv1.Command {
 func newNativeCloseFixture(t *testing.T, options ...func(*Options)) (*runnerFixture, *linkv1.AgentStarted) {
 	t.Helper()
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	build := buildACPFixture(t)
 	native := nativeFixture(t)

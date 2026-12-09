@@ -180,7 +180,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 // program reports wrapped in <pasted_content>, begins and ends the keeper's turn as a short one does.
 func TestInteractiveKeeperTypesMessagesInTheProgramsForms(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	build := buildACPFixture(t)
 	native := nativeFixture(t)

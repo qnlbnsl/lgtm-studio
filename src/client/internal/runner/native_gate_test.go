@@ -345,7 +345,7 @@ func TestNativeReadsNoUnapprovedInstructionFile(t *testing.T) {
 // types in the terminal opens a request and takes a steered message as a typed turn does.
 func TestInteractiveGateAndInbox(t *testing.T) {
 	if !InteractiveHarness(claudeHarness) {
-		t.Skip("the interactive mode is proven on Linux only")
+		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
 	build := buildACPFixture(t)
 	native := nativeFixture(t)
