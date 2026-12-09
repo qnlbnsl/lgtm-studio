@@ -222,6 +222,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 		hook(ctx, machineID)
 	}
 	announcement := RunAnnouncement{
+		StartAgentPolicyVersion: hello.GetStartAgentModelPolicyVersion(), GenerateTextPolicyVersion: hello.GetGenerateTextModelPolicyVersion(),
 		ID: hello.GetRunId(), FirstEventNumber: hello.GetFirstEventNumber(),
 		AcknowledgedEventNumber: hello.GetAcknowledgedEventNumber(), LastEventNumber: hello.GetLastEventNumber(),
 	}

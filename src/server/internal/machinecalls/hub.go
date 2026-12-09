@@ -46,7 +46,8 @@ type Result struct {
 
 // Hub holds the service stream of each machine and the calls open on it.
 type Hub struct {
-	limits Limits
+	dispatch func(context.Context, string, string, *linkv1.MachineCall, func() error) error
+	limits   Limits
 
 	mu    sync.Mutex
 	conns map[string]*conn
@@ -61,6 +62,7 @@ func NewHub(limits Limits) *Hub {
 
 // conn is one service stream of a machine.
 type conn struct {
+	machineID    string
 	ctx          context.Context
 	cancel       context.CancelCauseFunc
 	stream       Stream
@@ -177,7 +179,7 @@ func (h *Hub) ServeForLink(ctx context.Context, machineID, linkStreamID string, 
 	}
 	life, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	c := &conn{ctx: life, cancel: cancel, stream: stream, calls: make(map[string]*openCall), ready: make(chan struct{}),
+	c := &conn{machineID: machineID, ctx: life, cancel: cancel, stream: stream, calls: make(map[string]*openCall), ready: make(chan struct{}),
 		linkStreamID: linkStreamID, gitRemote: first.GetOpen().GetGitRemote()}
 
 	h.mu.Lock()
@@ -349,7 +351,7 @@ type waiter struct {
 }
 
 func (w waiter) run(req Request) (Result, error) {
-	if err := w.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_Call{Call: req.Call}}); err != nil {
+	if err := w.h.sendCall(w.ctx, w.c, req.Call); err != nil {
 		return Result{}, err
 	}
 	var result Result
@@ -592,7 +594,7 @@ func (h *Hub) Open(ctx context.Context, machineID string, call *linkv1.MachineCa
 
 // awaitReply sends the call and waits for its reply within the reply limit.
 func (l *Long) awaitReply(ctx context.Context, call *linkv1.MachineCall) (*linkv1.CallReply, error) {
-	if err := l.c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_Call{Call: call}}); err != nil {
+	if err := l.h.sendCall(ctx, l.c, call); err != nil {
 		return nil, err
 	}
 	w := waiter{h: l.h, c: l.c, ctx: ctx, call: l.call, id: l.id}
@@ -831,4 +833,16 @@ func (l *Long) Done() <-chan struct{} { return l.finished }
 // call opened, such as a terminal, until another call ends it.
 func (l *Long) Close() {
 	l.stop.Do(func() { close(l.closed) })
+}
+
+// SetDispatch installs a transaction-aware last check before a machine call reaches transport.
+func (h *Hub) SetDispatch(dispatch func(context.Context, string, string, *linkv1.MachineCall, func() error) error) {
+	h.dispatch = dispatch
+}
+func (h *Hub) sendCall(ctx context.Context, c *conn, call *linkv1.MachineCall) error {
+	send := func() error { return c.send(&linkv1.ServeResponse{Down: &linkv1.ServeResponse_Call{Call: call}}) }
+	if h.dispatch != nil {
+		return h.dispatch(ctx, c.machineID, c.linkStreamID, call, send)
+	}
+	return send()
 }

@@ -232,6 +232,14 @@ func (h *Hub) Holds(machineID, streamID string) bool {
 	return h.holds(machineID, streamID, false)
 }
 
+// Online reports a current admitted agent-command connection.
+func (h *Hub) Online(machineID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	m := h.machines[machineID]
+	return m != nil && !m.removed && m.current != nil && m.current.ctx.Err() == nil && m.current.finished
+}
+
 func (h *Hub) holds(machineID, streamID string, watching bool) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
