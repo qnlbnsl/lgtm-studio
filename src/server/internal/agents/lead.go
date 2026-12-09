@@ -121,11 +121,10 @@ func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agen
 			}
 			return err
 		}
-		lead.RunMode = webv1.RunMode_RUN_MODE_UNSPECIFIED
-		if mode == modeInteractive {
-			lead.RunMode = mode
-		}
-
+	}
+	lead.RunMode = webv1.RunMode_RUN_MODE_UNSPECIFIED
+	if mode == modeInteractive {
+		lead.RunMode = mode
 	}
 	const firstTurn, firstRevision int64 = 1, 1
 	_, err = tx.Exec(ctx, `

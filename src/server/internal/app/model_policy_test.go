@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -82,5 +83,44 @@ func TestRefusedPublicProjectStartKeepsFailureHistoryWithoutPartialWork(t *testi
 	}
 	if n := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM model_default_scopes WHERE project_id IS NOT NULL"); n != 0 {
 		t.Fatal("refused start committed its project defaults")
+	}
+}
+
+func TestGovernedPublicStartUsesConfiguredNativeMode(t *testing.T) {
+	f := startProjectApp(t)
+	machine, peer, request := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
+	request.Goal = "Start the governed native lead."
+	request.Harness = ""
+	inventory, err := proto.Marshal(&linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: "claude", Version: proto.String("1.0.0"), Interactive: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.obs, "UPDATE machines SET harnesses=$2 WHERE id=$1", machine.ID, inventory)
+	settings, err := proto.Marshal(&webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{{Harness: "claude", RunMode: webv1.RunMode_RUN_MODE_INTERACTIVE}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.obs, "UPDATE harness_settings SET settings=$1 WHERE id=1", settings)
+	id, err := store.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.obs, "INSERT INTO sign_ins(id,harness,name,position,has_token,revision,added_at,secret_changed_at) VALUES($1,'claude','Native fixture',0,true,1,transaction_timestamp(),transaction_timestamp())", id)
+	choice, err := proto.Marshal(&webv1.HarnessChoice{Id: id, ClientId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: "fixture", SignedIn: true, Modes: []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}}, Models: []*webv1.HarnessModel{{Id: "claude-opus-5-5", CanonicalModel: proto.String("claude-opus-5-5"), Efforts: []*webv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}}, LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.obs, "INSERT INTO harness_choices(id,machine_id,harness,present,describe_command_id,result) VALUES($1,$2,'claude',true,$1,$3)", id, machine.ID, choice)
+	response, err := f.web.CreateProject(t.Context(), projectRequest(request, "governed-native-start"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Msg.ModelResolution.Placement.RunMode != "interactive" {
+		t.Fatal("configured native mode was not resolved")
+	}
+	command := peer.receive(t).GetCommand()
+	start := command.GetStartAgent()
+	if start == nil || start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE || start.LaunchPolicy.Placement.RunMode != "interactive" {
+		t.Fatal("native placement did not reach the executable command")
 	}
 }

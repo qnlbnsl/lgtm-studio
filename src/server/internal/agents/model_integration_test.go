@@ -228,3 +228,68 @@ func TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce(t *testing.T) {
 		t.Fatalf("retry split %d logical launches", n)
 	}
 }
+
+func TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder(t *testing.T) {
+	f := newWorkersFixture(t, 16)
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}, "gpt-6-luna": {"medium", "high"}}, "gpt-6.1-sol")
+	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", f.connected)
+	p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+		return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{{MachineID: f.connected, SignInID: "local:" + f.connected + ":codex", CredentialRevision: 1, Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{
+			{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}},
+			{ModelID: "gpt-6-luna", Canonical: "gpt-6-luna", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}},
+		}}}}, nil
+	}})
+	f.service.SetModelPolicy(p)
+	request := WorkerStart{LeadID: f.leadReport.agent, Role: v1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, InLeadCheckout: true, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "A bounded parser change."}
+	builder, err := f.start(t, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testsRequest := request
+	testsRequest.Role = v1.AgentRole_AGENT_ROLE_TEST_WRITER
+	testsRequest.Task = "Write independent tests for the parser."
+	testsRequest.PairedAssignmentID = builder.Resolution.AssignmentId
+	before := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agents")
+	if _, err := f.start(t, testsRequest); err == nil {
+		t.Fatal("unobserved builder acquired a test writer")
+	}
+	if storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agents") != before {
+		t.Fatal("refused pair left a partial worker")
+	}
+	observe := func(worker StartedWorker) (reportLead, *linkv1.AgentStarted) {
+		report := f.workerReport(t, worker)
+		started := report.started(report.run)
+		started.ModelId, started.EffortId = proto.String(worker.ModelID), proto.String(worker.EffortID)
+		started.ObservedSelection = &v1.ModelObservedSelection{ResolutionId: worker.Resolution.Id, Selection: proto.CloneOf(worker.Resolution.Selection), Placement: proto.CloneOf(worker.Resolution.Placement)}
+		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyAgentStarted(ctx, tx, f.connected, started)
+		})
+		return report, started
+	}
+	builderReport, builderStarted := observe(builder)
+	tests, err := f.start(t, testsRequest)
+	if err != nil {
+		t.Fatalf("a governed ad hoc test writer did not start: %v", err)
+	}
+	if tests.Resolution.Selection.CanonicalModel == builder.Resolution.Selection.CanonicalModel || tests.Resolution.PairedAssignmentId == "" || f.lastStart(t).LaunchPolicy.ResolutionId != tests.Resolution.Id {
+		t.Fatal("test writer lost its independent reservation or launch policy")
+	}
+	observe(tests)
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error { return p.CheckCompletion(ctx, tx, tests.ID, "") })
+	bad := proto.CloneOf(builderStarted.ObservedSelection)
+	bad.Selection.ModelId, bad.Selection.CanonicalModel = "gpt-6-luna", "gpt-6-luna"
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyTurnEnded(ctx, tx, f.connected, &linkv1.TurnEnded{AgentId: builder.ID, StartId: builder.StartID, RunId: builderReport.run, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: bad})
+	})
+	if storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM model_policy_assignments WHERE state='blocked'") != 2 {
+		t.Fatal("builder drift did not block both ad hoc seats")
+	}
+	if err := f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+		return p.CheckCompletion(ctx, tx, tests.ID, "")
+	}); !errors.Is(err, modelpolicy.ErrAssignment) {
+		t.Fatalf("a discrepant pair retained test completion: %v", err)
+	}
+}

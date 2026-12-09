@@ -392,6 +392,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		WaitFirst: seams.Limits.WorkerWaitFirst, WaitRepeat: seams.Limits.WorkerWaitRepeat,
 		Dialog: seams.Limits.TerminalDialog,
 	})
+	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
+	agentService.SetModelPolicy(modelPolicy)
+	state.SetCommandPolicy(agentService.CheckCommandModel)
 	projectService.SetAgentLifecycle(agentService)
 	// A lead hears of every change of its workers in a notice, stored in the write of the change.
 	// The Board part hears of each change too, so a task shows whether its holder ended.
@@ -485,6 +488,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	workflows := workflow.NewService(s, workflow.New(workflowFolder, log))
 	work := board.New(s, registry, workflows)
+	work.SetModelPolicy(modelPolicy)
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
 	})
@@ -759,13 +763,6 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Unsent: seams.Limits.AttachmentUnsent, Sweep: seams.Limits.AttachmentSweep,
 	})
 	st.workers.Go(func() { attachmentService.RunSweep(st.life, report) })
-	// release waits for this worker before it closes the follower and the Store.
-	st.workers.Go(func() {
-		agentService.RunSweep(st.life, report)
-		if agentSeams.afterAgentSweep != nil {
-			agentSeams.afterAgentSweep(s)
-		}
-	})
 
 	public := identity.SigningKey.Public().(ed25519.PublicKey)
 	tokens := machines.NewTokens(s, registry, machines.Issuer{PublicURL: cfg.PublicURL, ServerKey: public})
@@ -860,11 +857,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
 	})
 	st.restarter = settings.NewRestarter(func() { st.cancel(errRestart) }, os.Exit)
-	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
-	agentService.SetModelPolicy(modelPolicy)
-	work.SetModelPolicy(modelPolicy)
 	checkoutService.SetModelPolicy(modelPolicy)
-	state.SetCommandPolicy(agentService.CheckCommandModel)
 	machineCalls.SetDispatch(func(ctx context.Context, machine, stream string, call *linkv1.MachineCall, send func() error) error {
 		if call.GetGenerateText() == nil && call.GetGenerationOutcome() == nil {
 			return send()
@@ -885,6 +878,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			}
 			return send()
 		})
+	})
+	// Install launch authority and all agent sweep dependencies before the sweep can read them.
+	// release waits for this worker before it closes the follower and the Store.
+	st.workers.Go(func() {
+		agentService.RunSweep(st.life, report)
+		if agentSeams.afterAgentSweep != nil {
+			agentSeams.afterAgentSweep(s)
+		}
 	})
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
 		ModelDefaults:    modelPolicy,
