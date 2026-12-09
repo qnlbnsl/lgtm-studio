@@ -66,6 +66,14 @@ func (tx *Tx) Savepoint(ctx context.Context, write func(*Tx) error) error {
 		err = child.err
 	}
 	if err != nil {
+		if evidence := retainedRefusal(err); evidence != nil {
+			if rollbackErr := nested.Rollback(ctx); rollbackErr != nil {
+				return sanitizeError(ctx, rollbackErr)
+			}
+			if retainErr := evidence.RetainRefusal(ctx, tx); retainErr != nil {
+				return retainErr
+			}
+		}
 		return err
 	}
 	if len(tx.changes)+len(child.changes) > MaxWriteChanges {
@@ -165,14 +173,18 @@ func (s *Store) Write(ctx context.Context, write func(context.Context, *Tx) erro
 // writeFeed runs write and flushes its recorded changes before commit.
 // WriteOnce inserts its receipt inside write, so the receipt precedes the feed rows.
 func (s *Store) writeFeed(ctx context.Context, write func(context.Context, *Tx) error) error {
-	return s.withWrite(ctx, func(ctx context.Context, ptx pgx.Tx) error {
+	var refusal error
+	err := s.withWrite(ctx, func(ctx context.Context, ptx pgx.Tx) error {
 		tx := &Tx{tx: ptx}
-		err := write(ctx, tx)
+		err := tx.Savepoint(ctx, func(child *Tx) error { return write(ctx, child) })
 		if tx.err != nil {
 			return tx.err
 		}
 		if err != nil {
-			return err
+			if retainedRefusal(err) == nil {
+				return err
+			}
+			refusal = err
 		}
 		hooks, _ := ptx.Conn().Config().Tracer.(feedTestHooks)
 		if err := flushFeed(ctx, ptx, tx.changes, tx.removals, hooks); err != nil {
@@ -183,6 +195,10 @@ func (s *Store) writeFeed(ctx context.Context, write func(context.Context, *Tx) 
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return refusal
 }
 
 // flushFeed allocates feed positions under a transaction-level advisory lock.
