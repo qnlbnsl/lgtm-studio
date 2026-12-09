@@ -13,7 +13,7 @@ func TestGrantConsumptionIsScopedAtomicAndChecksCurrentAuthority(t *testing.T) {
 	s, db := fixture(t)
 	// The task-card surface derives its project from the saved task.
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "CREATE TABLE tasks(id text PRIMARY KEY,project_id text); INSERT INTO tasks VALUES('task','project'),('other-task','project')")
+		_, err := tx.Exec(ctx, "CREATE TABLE tasks(id text PRIMARY KEY,project_id text,classification_revision bigint NOT NULL DEFAULT 1); INSERT INTO tasks(id,project_id) VALUES('task','project'),('other-task','project')")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestGrantConsumptionIsScopedAtomicAndChecksCurrentAuthority(t *testing.T) {
 		}
 		return nil
 	}
-	run := ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, RunMode: "acp"}, TaskID: "task", AssignmentID: "assignment", LaunchID: "launch"}
+	run := ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, RunMode: "acp"}, TaskID: "task", ClassificationRevision: 1, AssignmentID: "assignment", LaunchID: "launch"}
 	consume := func(r ResolveRequest, rollback bool) error {
 		return db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			_, err := s.ResolveGranted(ctx, tx, r, granted.Msg.Grant.Id)
@@ -52,6 +52,23 @@ func TestGrantConsumptionIsScopedAtomicAndChecksCurrentAuthority(t *testing.T) {
 	wrong.TaskID = "other-task"
 	if consume(wrong, false) == nil {
 		t.Fatal("grant moved to another task")
+	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE tasks SET classification_revision=2 WHERE id='task'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	changed := run
+	changed.ClassificationRevision = 2
+	if consume(changed, false) == nil {
+		t.Fatal("A grant authorized changed task boundaries.")
+	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE tasks SET classification_revision=1 WHERE id='task'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if consume(run, true) == nil {
 		t.Fatal("test rollback failed")

@@ -70,7 +70,7 @@ func (s *Service) ReviewContext(ctx context.Context, q Querier, req *md.Request,
 			return ErrAssignment
 		}
 		if err = s.VerifiedProcess(ctx, q, e.agent, e.start); err != nil {
-			if !e.author {
+			if !e.author && errors.Is(err, ErrAssignment) {
 				continue
 			} // An unverified reservation supplies no independent-review evidence.
 			return err

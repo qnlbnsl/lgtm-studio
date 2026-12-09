@@ -206,7 +206,7 @@ func (p *Part) repositoryReply(ctx context.Context, tx *store.Tx, repositories R
 		case project.LeadState == "stopped" || project.LeadState == "failed":
 			return nil, errProjectLeadEnded
 		}
-		delivered, err := repositories.MessageLead(ctx, tx, machineID, caller.id, project.LeadID, request.GetText())
+		delivered, err := repositories.MessageLead(agents.WithModelContinuation(ctx, request.Continuation), tx, machineID, caller.id, project.LeadID, request.GetText())
 		if err != nil {
 			return nil, err
 		}
@@ -279,7 +279,7 @@ func startProject(ctx context.Context, tx *store.Tx, repositories Repositories, 
 	if !validToolText(request.GetGoal()) {
 		return nil, errProjectGoal
 	}
-	if !validToolChoice(&request.Harness) || !validToolChoice(request.ModelId) || !validToolChoice(request.EffortId) {
+	if request.Harness != "" && !validToolChoice(&request.Harness) || !validToolChoice(request.ModelId) || !validToolChoice(request.EffortId) {
 		return nil, errProjectChoice
 	}
 	if _, known := linkv1.WorkerComplexity_name[int32(request.GetComplexity())]; !known {
@@ -297,6 +297,16 @@ func startProject(ctx context.Context, tx *store.Tx, repositories Repositories, 
 		MachineID: machineID, RepositoryID: caller.repositoryID, StartedBy: caller.id,
 		Goal: request.GetGoal(), Harness: request.GetHarness(), Permission: permission,
 		MergeTarget: request.MergeTarget, PlanGoalID: request.PlanGoalId,
+	}
+	start.WorkArea = request.WorkArea
+	start.UserModelGrantID = request.GetUserModelGrantId()
+	if governed, ok := repositories.(interface{ ModelPolicyEnabled() bool }); ok && governed.ModelPolicyEnabled() {
+		start.ModelID, start.EffortID = request.ModelId, request.EffortId
+		started, err := repositories.StartProject(ctx, tx, start)
+		if err != nil {
+			return nil, err
+		}
+		return &linkv1.StartProjectResult{ProjectId: started.ProjectID, Name: started.Name, LeadId: started.LeadID, Branch: started.Branch, ModelId: started.Resolution.GetSelection().GetModelId(), EffortId: started.Resolution.GetSelection().GetEffortId(), ModelResolution: started.Resolution}, nil
 	}
 	registry, err := selection.ForProject(ctx, tx, caller.projectID)
 	if err != nil {
@@ -462,7 +472,7 @@ func (r serviceRepositories) ReadProject(ctx context.Context, tx *store.Tx, repo
 // as DeliverMessage does, with the origin that names the repository agent. The call arrived on the
 // machine's current link, so the machine is connected, and Link's write holds its lock.
 func (r serviceRepositories) MessageLead(ctx context.Context, tx *store.Tx, machineID, callerID, leadID, text string) (agents.DeliveredMessage, error) {
-	origin := agents.MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: callerID}
+	origin := agents.MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: callerID, Binding: agents.ModelContinuation(ctx)}
 	delivered, err := r.agents.DeliverMessage(ctx, tx, machineID, leadID, origin, text)
 	if agents.CannotReceive(err) {
 		return agents.DeliveredMessage{}, errProjectLeadBusy
@@ -493,3 +503,5 @@ func (r serviceRepositories) SetPlanGoal(ctx context.Context, tx *store.Tx, repo
 func (r serviceRepositories) RemovePlanGoal(ctx context.Context, tx *store.Tx, repositoryID, goalID string) error {
 	return r.projects.RemovePlanGoal(ctx, tx, repositoryID, goalID)
 }
+
+func (r serviceRepositories) ModelPolicyEnabled() bool { return r.agents.ModelPolicyEnabled() }

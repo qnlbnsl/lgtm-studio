@@ -77,6 +77,9 @@ func (s *Service) BindAssignment(ctx context.Context, tx *store.Tx, agentID, sta
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO model_policy_agent_selections(agent_id,start_id,selection) VALUES($1,$2,$3) ON CONFLICT(agent_id,start_id) DO NOTHING`, agentID, startID, selection)
+	if err == nil && r.TaskId != "" && s.taskChanged != nil {
+		err = s.taskChanged(ctx, tx, r.TaskId)
+	}
 	return err
 }
 
@@ -351,11 +354,25 @@ func (s *Service) invalidateProcessTasks(ctx context.Context, tx *store.Tx, agen
 		return nil
 	}
 	// Completion and dependency credit is withdrawn in the same serialized write as the report.
-	_, err = tx.Exec(ctx, `WITH RECURSIVE affected(id) AS (
+	rows, err = tx.Query(ctx, `WITH RECURSIVE affected(id) AS (
  SELECT id FROM tasks WHERE id=ANY($1)
  UNION SELECT t.id FROM tasks t JOIN affected a ON a.id=ANY(t.depends_on) OR t.tests_task_id=a.id OR t.subject_task_id=a.id OR t.paired_build_task_id=a.id
- ) UPDATE tasks SET state='blocked',outcome=NULL,completed_by_agent_id=NULL WHERE id IN(SELECT id FROM affected) AND state<>'dropped'`, tasks)
-	return err
+ ) UPDATE tasks SET state='blocked',outcome=NULL,completed_by_agent_id=NULL WHERE id IN(SELECT id FROM affected) AND state<>'dropped' RETURNING id`, tasks)
+	if err != nil {
+		return err
+	}
+	changed, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if s.taskChanged != nil {
+		for _, task := range changed {
+			if err := s.taskChanged(ctx, tx, task); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Selection returns the preserved launch request and its bounded observation history.
@@ -371,4 +388,24 @@ func (s *Service) Selection(ctx context.Context, q Querier, agent, start string)
 	out := &v1.AgentModelSelection{}
 	err = proto.Unmarshal(data, out)
 	return out, err
+}
+
+// TaskResolution returns the latest preserved assignment, including a blocked request.
+func (s *Service) TaskResolution(ctx context.Context, q Querier, task string) (*v1.ModelResolution, error) {
+	var data []byte
+	err := q.QueryRow(ctx, `SELECT resolution FROM model_policy_assignments WHERE task_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, task).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.ModelResolution{}
+	err = proto.Unmarshal(data, out)
+	return out, err
+}
+
+// SetTaskChanged installs the board feed writer before requests are served.
+func (s *Service) SetTaskChanged(write func(context.Context, *store.Tx, string) error) {
+	s.taskChanged = write
 }

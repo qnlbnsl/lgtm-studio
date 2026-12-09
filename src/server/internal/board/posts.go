@@ -18,6 +18,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 )
@@ -130,16 +131,18 @@ func (p postRow) addressedTo(agentID string) bool {
 
 // draft is a post whose channel and addressees are settled, before it is stored.
 type draft struct {
-	project    project
-	channel    channelRow
-	author     *Agent // Absent for the owner.
-	toAgents   []string
-	toOwner    bool
-	kind       int32
-	text       string
-	needsReply bool
-	replyTo    *postRow
-	task       *taskRow
+	continuations []*webv1.ModelContinuationBinding
+	authorBinding *webv1.ModelContinuationBinding
+	project       project
+	channel       channelRow
+	author        *Agent // Absent for the owner.
+	toAgents      []string
+	toOwner       bool
+	kind          int32
+	text          string
+	needsReply    bool
+	replyTo       *postRow
+	task          *taskRow
 }
 
 var (
@@ -196,6 +199,11 @@ func addAgent(list []string, id string) []string {
 // for a post to the team or to several addressees; otherwise the direct channel of the caller and
 // its one addressee. A reply that names no addressee is for the author of the post that it answers.
 func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.PostRequest) (*linkv1.PostResult, error) {
+	if b.modelPolicy != nil {
+		if err := modelpolicy.Lock(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	caller, err := ReadAgent(ctx, tx, callerID)
 	if err != nil {
 		return nil, err
@@ -213,7 +221,7 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	}
 	team := teamOf(caller)
 	d := draft{project: p, author: &caller, toOwner: req.GetToOwner(), kind: int32(req.GetKind()), text: req.GetText(),
-		needsReply: req.GetNeedsReply(), task: task}
+		needsReply: req.GetNeedsReply(), task: task, continuations: req.Continuations, authorBinding: req.AuthorContinuation}
 
 	// The named addressees must belong to the caller's team.
 	named := slices.Clone(req.GetToAgentIds())
@@ -360,7 +368,14 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	if err != nil {
 		return nil, err
 	}
-	return &linkv1.PostResult{PostId: id, WokenAgentIds: woken}, nil
+	result := &linkv1.PostResult{PostId: id, WokenAgentIds: woken}
+	if b.modelPolicy != nil {
+		result.WakeOutcomes, err = b.modelPolicy.WakeOutcomes(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
 // writePost stores a post whose channel and addressees are settled, answers the post that it
@@ -407,6 +422,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		return "", nil, err
 	}
 
+	if b.modelPolicy != nil && d.author != nil {
+		if err := b.modelPolicy.SavePostAuthor(ctx, tx, id, authorID, d.authorBinding); err != nil {
+			return "", nil, err
+		}
+	}
 	// A reply from an addressee answers an open post, and wakes the agent that asked.
 	wake := []string{}
 	if d.needsReply {
@@ -425,6 +445,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			wake = addAgent(wake, *asker)
 		}
 	}
+	if b.modelPolicy != nil && d.replyTo != nil && d.replyTo.addressedTo(authorID) && d.replyTo.Author != nil && *d.replyTo.Author != authorID {
+		wake = addAgent(wake, *d.replyTo.Author)
+	}
 	if err := recordPost(tx, d.project.ID, id); err != nil {
 		return "", nil, err
 	}
@@ -434,7 +457,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 
 	woken := []string{}
 	deliver := b.wakeFunc()
-	if deliver == nil || len(wake) == 0 {
+	if len(wake) == 0 {
 		return id, woken, nil
 	}
 	authorName := ownerName
@@ -443,6 +466,34 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 	}
 	for _, agentID := range wake {
 		if agentID == authorID {
+			continue
+		}
+		if b.modelPolicy != nil {
+			var binding *webv1.ModelContinuationBinding
+			for _, candidate := range d.continuations {
+				if candidate.GetRecipientAgentId() == agentID {
+					if binding != nil {
+						binding = nil
+						break
+					}
+					binding = candidate
+				}
+			}
+			if d.replyTo != nil && d.replyTo.Author != nil && *d.replyTo.Author == agentID {
+				binding, err = b.modelPolicy.PostAuthor(ctx, tx, d.replyTo.ID)
+				if err != nil {
+					return "", nil, err
+				}
+			}
+			outcome, err := b.modelPolicy.SaveWake(ctx, tx, id, agentID, binding)
+			if err != nil {
+				return "", nil, err
+			}
+			if outcome.Refusal != 0 {
+				continue
+			}
+		}
+		if deliver == nil {
 			continue
 		}
 		text := wakeText(id, authorName, d, answered && d.replyTo.Author != nil && *d.replyTo.Author == agentID)
@@ -558,6 +609,16 @@ ORDER BY `+order+` LIMIT $5`, caller.ProjectID, caller.ID, teamOf(caller), req.G
 		}
 		if view.FromOwner {
 			view.AuthorName = ownerName
+		}
+		if b.modelPolicy != nil {
+			view.AuthorContinuation, err = b.modelPolicy.PostAuthor(ctx, tx, r.post.ID)
+			if err != nil {
+				return nil, err
+			}
+			view.WakeOutcomes, err = b.modelPolicy.WakeOutcomes(ctx, tx, r.post.ID)
+			if err != nil {
+				return nil, err
+			}
 		}
 		size += proto.Size(view) + 4
 		if i == limit || size > maxListBytes {
@@ -838,10 +899,18 @@ func (s *Service) WatchPosts(ctx context.Context, req *connect.Request[webv1.Wat
 	source := watch.Source[*webv1.Post]{
 		Topic: topicPosts, Scope: projectID,
 		Snapshot: func(ctx context.Context, tx *store.ReadTx) ([]*webv1.Post, error) {
-			return watchedPosts(ctx, tx, projectID)
+			posts, err := watchedPosts(ctx, tx, projectID)
+			if err == nil {
+				err = s.board.fillPostModels(ctx, tx, posts)
+			}
+			return posts, err
 		},
 		Load: func(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Post, bool, error) {
-			return loadPost(ctx, tx, id)
+			post, found, err := loadPost(ctx, tx, id)
+			if err == nil && found {
+				err = s.board.fillPostModels(ctx, tx, []*webv1.Post{post})
+			}
+			return post, found, err
 		},
 	}
 	return serveWatch(ctx, s, source, func(m watch.Message[*webv1.Post]) error {
@@ -880,6 +949,9 @@ func (s *Service) ListPosts(ctx context.Context, req *connect.Request[webv1.List
 		found = true
 		response.Posts, response.HasOlderPosts, err = olderPosts(ctx, tx, req.Msg.GetProjectId(),
 			req.Msg.GetChannelId(), req.Msg.GetBeforeSequence(), limit)
+		if err == nil {
+			err = s.board.fillPostModels(ctx, tx, response.Posts)
+		}
 		return err
 	})
 	if err != nil {
@@ -935,4 +1007,18 @@ func (s *Service) SetPostAnswered(ctx context.Context, req *connect.Request[webv
 		return nil, err
 	}
 	return connect.NewResponse(&webv1.SetPostAnsweredResponse{Post: post}), nil
+}
+
+func (b *Board) fillPostModels(ctx context.Context, q querier, posts []*webv1.Post) error {
+	if b.modelPolicy == nil {
+		return nil
+	}
+	for _, post := range posts {
+		var err error
+		post.WakeOutcomes, err = b.modelPolicy.WakeOutcomes(ctx, q, post.Id)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

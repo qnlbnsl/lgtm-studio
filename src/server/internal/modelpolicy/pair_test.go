@@ -11,6 +11,9 @@ import (
 
 func TestTestsFirstReservesDistinctBuilderBeforeEitherStart(t *testing.T) {
 	s, db := fixture(t)
+
+	changed := map[string]int{}
+	s.taskChanged = func(_ context.Context, _ *store.Tx, task string) error { changed[task]++; return nil }
 	load := s.options.Inventory
 	s.options.Inventory = func(ctx context.Context, q Querier) (Inventory, error) {
 		i, err := load(ctx, q)
@@ -62,6 +65,10 @@ func TestTestsFirstReservesDistinctBuilderBeforeEitherStart(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if changed["build"] < 2 || changed["tests"] < 2 {
+		t.Fatalf("Assignment or discrepancy changes were not published: %v", changed)
 	}
 	err = db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		var n int

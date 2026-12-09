@@ -62,7 +62,14 @@ func (s *Service) GrantModelOverride(ctx context.Context, req *connect.Request[v
 		if err != nil {
 			return nil, err
 		}
-		if _, err = tx.Exec(ctx, "INSERT INTO model_policy_grants(id,grant_record,thread_agent_id,user_message_item) VALUES($1,$2,$3,$4)", id, encoded, g.ThreadAgentId, g.UserMessageItem); err != nil {
+
+		var classification uint64
+		if g.Scope.TaskId != "" {
+			if err = tx.QueryRow(ctx, "SELECT classification_revision FROM tasks WHERE id=$1", g.Scope.TaskId).Scan(&classification); err != nil {
+				return nil, err
+			}
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO model_policy_grants(id,grant_record,thread_agent_id,user_message_item,classification_revision) VALUES($1,$2,$3,$4,$5)", id, encoded, g.ThreadAgentId, g.UserMessageItem, classification); err != nil {
 			return nil, err
 		}
 		return proto.Marshal(&v1.GrantModelOverrideResponse{Grant: g})
@@ -192,7 +199,8 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 	}
 	var data []byte
 	var consumed *string
-	if err := tx.QueryRow(ctx, "SELECT grant_record,consumed_resolution_id FROM model_policy_grants WHERE id=$1 FOR UPDATE", id).Scan(&data, &consumed); err != nil {
+	var classification uint64
+	if err := tx.QueryRow(ctx, "SELECT grant_record,consumed_resolution_id,classification_revision FROM model_policy_grants WHERE id=$1 FOR UPDATE", id).Scan(&data, &consumed, &classification); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, denied
 		}
@@ -234,6 +242,15 @@ func (s *Service) ResolveGranted(ctx context.Context, tx *store.Tx, r ResolveReq
 			return nil, denied
 		}
 		return s.ResolveInTx(ctx, tx, r)
+	}
+	if g.Scope.TaskId != "" {
+		var current uint64
+		if err = tx.QueryRow(ctx, "SELECT classification_revision FROM tasks WHERE id=$1", g.Scope.TaskId).Scan(&current); err != nil {
+			return nil, err
+		}
+		if classification == 0 || classification != current || r.ClassificationRevision != current {
+			return nil, denied
+		}
 	}
 	var now time.Time
 	if err = tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&now); err != nil {

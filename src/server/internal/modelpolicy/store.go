@@ -65,6 +65,7 @@ type Options struct {
 	List           *md.List
 }
 type Service struct {
+	taskChanged func(context.Context, *store.Tx, string) error
 	appliedNote func(context.Context, *store.Tx, *v1.ModelOverrideGrant, *v1.ModelResolution) error
 	options     Options
 	list        *md.List
