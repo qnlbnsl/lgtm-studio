@@ -40,7 +40,9 @@ export function parseDebugArgs(argv, env = {}) {
   if (!/^sha256\/[A-Za-z\d+/]{43}=$/.test(pin)) throw new Error('invalid debug certificate pin');
   const credentialFile = value('--debug-credential-file', env.LGTM_DEBUG_CREDENTIAL_FILE);
   if (!credentialFile) throw new Error('debug credential file is required');
-  return Object.freeze({ destination, pin, credentialFile, publicAllowed });
+  const session = value('--debug-session');
+  if (session && !/^[a-f\d]{32}$/.test(session)) throw new Error('invalid debug session');
+  return Object.freeze({ destination, pin, credentialFile, publicAllowed, session });
 }
 
 // Credits include pipe bytes and the helper's undecided suffix. Until the helper
@@ -88,7 +90,7 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
   let config, error = '', helper, input, status = 'Connecting', stats = {}, disposed = false;
   let secondary = false;
   try { config = parseDebugArgs(argv, env); } catch (e) { error = e.message; }
-  const sessionID=config?id():undefined,generation=config?id():undefined,mainProcess=config?id():undefined;
+  const sessionID=config?(config.session || id()):undefined,generation=config?id():undefined,mainProcess=config?id():undefined;
   const state = () => {
     if (!config && !error) return 'Debug off' + (secondary ? ' — Relaunch required to change debug arguments' : '');
     const dropped = stats.Drops || {};
@@ -96,7 +98,7 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
     const inputByteLoss=Math.max(0,(stats.InputDropBytes||0)-(stats.ReportedInputBytes||0))+(input?.losses().bytes||0)+earlyDropBytes;
     const buffered=(stats.Bytes||0)+(input?.bufferedBytes()||0)+earlyBytes[0]+earlyBytes[1];
     const totals = Object.values(dropped).reduce((n, x) => ({ fragments: n.fragments + (x.Fragments || x.fragments || 0), bytes: n.bytes + (x.Bytes || x.bytes || 0) }), { fragments: 0, bytes: 0 });
-    return `${error ? 'Debug unavailable' : 'Debug on'} ${config?.destination || ''} — ${error || status} — ${buffered} buffered bytes — ${totals.fragments} dropped fragments, ${totals.bytes} dropped bytes — ${inputLoss} input chunks and ${inputByteLoss} input bytes lost — best effort; other sources: Not attached` + (secondary ? ' — Relaunch required to change debug arguments' : '');
+    return `${error ? 'Debug unavailable' : 'Debug on'} ${config?.destination || ''} session ${sessionID || ''} — ${error || status} — ${buffered} buffered bytes — ${totals.fragments} dropped fragments, ${totals.bytes} dropped bytes — ${inputLoss} input chunks and ${inputByteLoss} input bytes lost — best effort; external sources: explicitly attached by their own launch settings` + (secondary ? ' — Relaunch required to change debug arguments' : '');
   };
   const update = () => { for (const win of windows.keys()) if (!win.isDestroyed()) win.setTitle(`LGTM Studio — ${state()}`); };
   const listeners = [];

@@ -96,3 +96,9 @@ test('the temporary module owns the second-invocation exit', () => {
  const dispose=installDebugShipping({app,argv:['--debug=invalid'],env:{}});
  assert.equal(exited,0);assert.equal(typeof dispose,'function');
 });
+
+test('a desktop launch can attach to the same explicit session as server and client', () => {
+ const base=['--debug=localhost:456','--debug-pin=sha256/'+'A'.repeat(43)+'=','--debug-credential-file=file'];
+ assert.equal(parseDebugArgs([...base,'--debug-session='+'a'.repeat(32)],{}).session,'a'.repeat(32));
+ assert.throws(()=>parseDebugArgs([...base,'--debug-session=invalid'],{}),/session/);
+});

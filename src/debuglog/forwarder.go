@@ -3,11 +3,13 @@ package debuglog
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -16,9 +18,13 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-// Input is a private pipe frame. Only desktop and renderer are accepted in stage 1.
+// Input is a temporary capture frame. Components identify trusted capture boundaries.
 // Register frames have no message. The generation is immutable for one helper lifetime.
 type Input struct {
+	Continuous     bool     `json:"continuous,omitempty"`
+	Boundary       bool     `json:"boundary,omitempty"`
+	Agent          string   `json:"agent,omitempty"`
+	Start          string   `json:"start,omitempty"`
 	CapturedNS     uint64   `json:"capturedNs,string,omitempty"`
 	MessageBase64  string   `json:"messageBase64,omitempty"`
 	SecretFile     string   `json:"secretFile,omitempty"`
@@ -59,33 +65,35 @@ type Queued struct {
 	pinned     bool
 }
 type sourceState struct {
-	process, message string
-	pending          string
-	fragment         uint32
-	chunk            uint64
-	sequence         uint64
-	started          time.Time
-	created          time.Time
-	broken           bool
-	final            bool
-	stream, level    string
+	process, message                   string
+	component, agent, start, streamKey string
+	pending                            string
+	fragment                           uint32
+	chunk                              uint64
+	sequence                           uint64
+	started                            time.Time
+	created                            time.Time
+	broken                             bool
+	final                              bool
+	stream, level                      string
 }
 type Forwarder struct {
-	mu                            sync.Mutex
-	session, build                string
-	secrets                       []string
-	secretBytes                   int
-	generation                    uint64
-	queue                         []*Queued
-	bytes, highBytes, highRecords int
-	sources                       [4]sourceState
-	stats                         ForwardStats
-	revoked                       bool
-	summarySequence               uint64
-	summaryProcess                string
-	sequenceProcess               [2]string
-	sequenceNumber                [2]uint64
-	processStarted                [2]time.Time
+	mu                                sync.Mutex
+	session, build                    string
+	secrets                           []string
+	secretBytes                       int
+	generation                        uint64
+	queue                             []*Queued
+	bytes, highBytes, highRecords     int
+	sources                           [256]sourceState
+	stats                             ForwardStats
+	revoked                           bool
+	contentionChunks, contentionBytes atomic.Uint64
+	summarySequence                   uint64
+	summaryProcess                    string
+	sequenceProcess                   [256]string
+	sequenceNumber                    [256]uint64
+	processStarted                    [256]time.Time
 }
 
 func RandomID() string {
@@ -98,19 +106,39 @@ func RandomID() string {
 func NewForwarder(session, build string) *Forwarder {
 	return &Forwarder{session: session, build: build, summaryProcess: RandomID(), generation: 1, queue: make([]*Queued, 0, QueueRecords)}
 }
+
+// TryRegister fails closed when screening cannot be updated without waiting.
+func (f *Forwarder) TryRegister(values []string) bool {
+	if !f.mu.TryLock() {
+		f.contentionChunks.Add(1)
+		return false
+	}
+	defer f.mu.Unlock()
+	f.register(values)
+	return !f.stats.Disabled && !f.revoked
+}
+
 func (f *Forwarder) Register(values []string) { f.mu.Lock(); defer f.mu.Unlock(); f.register(values) }
 func (f *Forwarder) register(values []string) {
-	for _, value := range values {
-		if value == "" || slices.Contains(f.secrets, value) {
-			continue
+	for _, raw := range values {
+		forms := []string{raw}
+		encoded, _ := json.Marshal(raw)
+		spelling := string(encoded[1 : len(encoded)-1])
+		if spelling != raw {
+			forms = append(forms, spelling)
 		}
-		if len(value) > 16<<10 || len(f.secrets) >= 4096 || f.secretBytes+len(value) > 1<<20 {
-			f.disable()
-			return
+		for _, value := range forms {
+			if value == "" || slices.Contains(f.secrets, value) {
+				continue
+			}
+			if len(value) > 16<<10 || len(f.secrets) >= 4096 || f.secretBytes+len(value) > 1<<20 {
+				f.disable()
+				return
+			}
+			f.secrets = append(f.secrets, value)
+			f.secretBytes += len(value)
+			f.generation++
 		}
-		f.secrets = append(f.secrets, value)
-		f.secretBytes += len(value)
-		f.generation++
 	}
 }
 func (f *Forwarder) disable() {
@@ -174,6 +202,23 @@ func (f *Forwarder) mask(text string, final bool) (string, string) {
 func (f *Forwarder) Capture(in Input) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.capture(in)
+}
+
+// TryCapture never waits for the sender or another producer. A contended input
+// is counted and discarded before it enters any shipping buffer.
+func (f *Forwarder) TryCapture(in Input) bool {
+	if !f.mu.TryLock() {
+		f.contentionChunks.Add(1)
+		f.contentionBytes.Add(uint64(len(in.Message)))
+		return false
+	}
+	defer f.mu.Unlock()
+	f.capture(in)
+	return true
+}
+
+func (f *Forwarder) capture(in Input) {
 	if f.revoked {
 		return
 	}
@@ -185,21 +230,58 @@ func (f *Forwarder) Capture(in Input) {
 		f.register(in.Secrets)
 		return
 	}
-	index := 0
-	if in.Component == "renderer" {
-		index = 3
-	} else if in.Component != "desktop" {
+	if !validID(in.Process) || !validID(in.MessageID) || len(in.Message) > InputBytes {
+		f.stats.InputChunks++
+		f.stats.InputDropBytes += uint64(len(in.Message))
 		return
 	}
-	if in.Component == "desktop" {
-		if in.Stream == "stderr" {
-			index = 1
+	component, ok := captureComponents[in.Component]
+	if !ok {
+		return
+	}
+	if len(in.Agent) > 128 || len(in.Start) > 128 {
+		f.stats.InputChunks++
+		f.stats.InputDropBytes += uint64(len(in.Message))
+		return
+	}
+	in.Agent, _ = f.mask(in.Agent, true)
+	in.Start, _ = f.mask(in.Start, true)
+	index := -1
+	oldest := -1
+	for i := range f.sources {
+		v := &f.sources[i]
+		if v.process == in.Process && v.component == in.Component && v.agent == in.Agent && v.streamKey == in.Stream {
+			index = i
+			break
 		}
-		if in.Stream == "runtime_error" {
-			index = 2
+		if v.process == "" {
+			oldest = i
+		} else if oldest < 0 && (v.final || v.broken) && v.pending == "" {
+			oldest = i
 		}
 	}
+	if index < 0 {
+		index = oldest
+		if index >= 0 {
+			f.sources[index] = sourceState{process: in.Process, component: in.Component, agent: in.Agent, start: in.Start, streamKey: in.Stream, started: time.Now()}
+		}
+	}
+	if index < 0 {
+		f.stats.InputChunks++
+		f.stats.InputDropBytes += uint64(len(in.Message))
+		return
+	}
 	source := &f.sources[index]
+	if in.Continuous {
+		if source.message == "" || source.final || source.broken {
+			in.MessageID = RandomID()
+			in.Chunk = 0
+		} else {
+			in.MessageID = source.message
+			in.Chunk = source.chunk
+		}
+	}
+
 	now := time.Now()
 	created := now
 	if in.CapturedNS != 0 {
@@ -220,13 +302,25 @@ func (f *Forwarder) Capture(in Input) {
 			created = now.Add(-time.Duration(age))
 		}
 	}
-	processIndex := 0
-	if index == 3 {
-		processIndex = 1
+	processIndex := -1
+	empty := -1
+	for i, process := range f.sequenceProcess {
+		if process == in.Process {
+			processIndex = i
+			break
+		}
+		if process == "" {
+			empty = i
+		}
 	}
-	if f.sequenceProcess[processIndex] != in.Process {
+	if processIndex < 0 {
+		processIndex = empty
+		if processIndex < 0 {
+			f.stats.InputChunks++
+			f.stats.InputDropBytes += uint64(len(in.Message))
+			return
+		}
 		f.sequenceProcess[processIndex] = in.Process
-		f.sequenceNumber[processIndex] = 0
 		f.processStarted[processIndex] = now
 	}
 	if f.stats.Disabled || len(in.Message)+len(source.pending) > InputBytes || !validID(in.Process) || !validID(in.MessageID) {
@@ -261,18 +355,28 @@ func (f *Forwarder) Capture(in Input) {
 	}
 	created = source.created
 	text, rest := f.mask(source.pending+in.Message, in.Final)
-	source.pending = rest
-	held := len(rest)
-	if index < 3 {
-		held = len(f.sources[0].pending) + len(f.sources[1].pending) + len(f.sources[2].pending)
+	source.pending = strings.Clone(rest)
+	if in.Boundary && rest == "" {
+		in.Final = true
+		source.final = true
+	}
+
+	held := 0
+	for i := range f.sources {
+		held += len(f.sources[i].pending)
 	}
 	if held > 64<<10 {
 		f.disable()
 		return
 	}
-	component := debugv1.Component_COMPONENT_DESKTOP
-	if index == 3 {
-		component = debugv1.Component_COMPONENT_RENDERER
+	agent, _ := f.mask(in.Agent, true)
+	start, _ := f.mask(in.Start, true)
+	correlation := map[string]string{}
+	if agent != "" {
+		correlation["agent_id"] = agent
+	}
+	if start != "" {
+		correlation["start_id"] = start
 	}
 	level := debugv1.Level_LEVEL_INFO
 	switch in.Level {
@@ -297,7 +401,7 @@ func (f *Forwarder) Capture(in Input) {
 	// Screen before fragmentation. Encoded envelopes, including escaping, choose boundaries.
 	for len(text) > 0 || in.Final {
 		f.sequenceNumber[processIndex]++
-		r := &debugv1.DebugRecord{SchemaVersion: 1, SessionId: f.session, ProcessInstance: in.Process, Sequence: f.sequenceNumber[processIndex], Component: component, Level: level, Time: now.UTC().Format(time.RFC3339Nano), ElapsedMs: uint64(now.Sub(f.processStarted[processIndex]).Milliseconds()), MessageId: in.MessageID, FragmentIndex: source.fragment, Stream: stream, Build: f.build}
+		r := &debugv1.DebugRecord{SchemaVersion: 1, SessionId: f.session, ProcessInstance: in.Process, Sequence: f.sequenceNumber[processIndex], Component: component, Correlation: correlation, Level: level, Time: now.UTC().Format(time.RFC3339Nano), ElapsedMs: uint64(now.Sub(f.processStarted[processIndex]).Milliseconds()), MessageId: in.MessageID, FragmentIndex: source.fragment, Stream: stream, Build: f.build}
 		n := len(text)
 		if n > 12000 {
 			n = 12000
@@ -418,107 +522,25 @@ func (f *Forwarder) expire(now time.Time) {
 // rescreen scans a message across its existing fragment boundaries. Replacements
 // keep their byte length, so identifiers and encoded-size bounds remain valid.
 func (f *Forwarder) rescreen() {
-	for sourceIndex := range 2 {
-		component := debugv1.Component_COMPONENT_DESKTOP
-		if sourceIndex == 1 {
-			component = debugv1.Component_COMPONENT_RENDERER
+	stale := false
+	for _, q := range f.queue {
+		if q.generation != f.generation {
+			stale = true
+			break
 		}
-		var group []*Queued
-		finish := func() {
-			if len(group) == 0 {
-				return
-			}
-			stale := false
-			for _, q := range group {
-				stale = stale || q.generation != f.generation
-			}
-			if !stale {
-				group = group[:0]
-				return
-			}
-			if group[0].Record.FragmentIndex != 0 {
-				for _, q := range group {
-					q.generation = 0
-				}
-				group = group[:0]
-				return
-			}
-			// Only the suffix plus one record is transient. Match spans can cross records.
-			pending := ""
-			output := ""
-			target := 0
-			for _, q := range group {
-				pending += q.Record.Message
-				pos := 0
-				var masked strings.Builder
-				for pos < len(pending) {
-					n, hold := screening.SecretSpan(pending[pos:], slices.Values(f.secrets), false)
-					if hold {
-						if q.Record.FinalFragment {
-							n, _ = screening.SecretSpan(pending[pos:], slices.Values(f.secrets), true)
-							if n == 0 {
-								break
-							}
-						} else {
-							break
-						}
-					}
-					if n > 0 {
-						masked.WriteString(strings.Repeat("*", n))
-						pos += n
-					} else {
-						_, w := utf8.DecodeRuneInString(pending[pos:])
-						masked.WriteString(pending[pos : pos+w])
-						pos += w
-					}
-				}
-				output += masked.String()
-				pending = pending[pos:]
-				if len(pending) > 64<<10 {
-					for _, q := range group {
-						q.generation = 0
-					}
-					group = group[:0]
-					return
-				}
-				for target < len(group) && len(output) >= len(group[target].Record.Message) {
-					item := group[target]
-					n := len(item.Record.Message)
-					item.Record.Message = output[:n]
-					output = output[n:]
-					oldSize := len(item.Encoded)
-					item.Encoded, _ = protojson.Marshal(item.Record)
-					item.Encoded = append(item.Encoded, '\n')
-					f.stats.RescreenedBytesSaved += uint64(max(0, oldSize-len(item.Encoded)))
-					item.generation = f.generation
-					target++
-				}
-			}
-			// A final possible secret is discarded conservatively, along with affected fragments.
-			for target < len(group) {
-				group[target].generation = 0
-				target++
-			}
-			group = group[:0]
-		}
-		last := ""
-		var previous uint32
-		for _, q := range f.queue {
-			if q.Record.Component != component {
-				continue
-			}
-			if last != q.Record.MessageId || len(group) > 0 && q.Record.FragmentIndex != previous+1 {
-				finish()
-			}
-			last = q.Record.MessageId
-			previous = q.Record.FragmentIndex
-			group = append(group, q)
-			if q.Record.FinalFragment {
-				finish()
-			}
-		}
-		finish()
 	}
+	if !stale {
+		return
+	}
+	groups := make(map[[2]string][]*Queued)
+	for _, q := range f.queue {
+		key := [2]string{q.Record.ProcessInstance, q.Record.MessageId}
+		groups[key] = append(groups[key], q)
+	}
+	for _, group := range groups {
+		f.rescreenGroup(group)
+	}
+
 	f.bytes = 0
 	for i := len(f.queue) - 1; i >= 0; i-- {
 		q := f.queue[i]
@@ -529,6 +551,91 @@ func (f *Forwarder) rescreen() {
 	f.bytes = 0
 	for _, q := range f.queue {
 		f.bytes += len(q.Encoded)
+	}
+}
+func (f *Forwarder) rescreenGroup(group []*Queued) {
+	for i := 1; i < len(group); i++ {
+		if group[i].Record.FragmentIndex != group[i-1].Record.FragmentIndex+1 {
+			for _, q := range group {
+				q.generation = 0
+			}
+			return
+		}
+	}
+
+	if len(group) == 0 {
+		return
+	}
+	stale := false
+	for _, q := range group {
+		stale = stale || q.generation != f.generation
+	}
+	if !stale {
+		return
+	}
+	if group[0].Record.FragmentIndex != 0 {
+		for _, q := range group {
+			q.generation = 0
+		}
+		return
+	}
+	// Only the suffix plus one record is transient. Match spans can cross records.
+	pending := ""
+	output := ""
+	target := 0
+	for _, q := range group {
+		pending += q.Record.Message
+		pos := 0
+		var masked strings.Builder
+		for pos < len(pending) {
+			n, hold := screening.SecretSpan(pending[pos:], slices.Values(f.secrets), false)
+			if hold {
+				if q.Record.FinalFragment {
+					n, _ = screening.SecretSpan(pending[pos:], slices.Values(f.secrets), true)
+					if n == 0 {
+						break
+					}
+				} else {
+					break
+				}
+			}
+			if n > 0 {
+				masked.WriteString(strings.Repeat("*", n))
+				pos += n
+			} else {
+				_, w := utf8.DecodeRuneInString(pending[pos:])
+				masked.WriteString(pending[pos : pos+w])
+				pos += w
+			}
+		}
+		output += masked.String()
+		pending = pending[pos:]
+		if len(pending) > 64<<10 {
+			for _, q := range group {
+				q.generation = 0
+			}
+			return
+		}
+		for target < len(group) && len(output) >= len(group[target].Record.Message) {
+			item := group[target]
+			n := len(item.Record.Message)
+			item.Record.Message = output[:n]
+			output = output[n:]
+			oldSize := len(item.Encoded)
+			item.generation = f.generation
+			for key, value := range item.Record.Correlation {
+				item.Record.Correlation[key], _ = f.mask(value, true)
+			}
+			item.Encoded, _ = protojson.Marshal(item.Record)
+			item.Encoded = append(item.Encoded, '\n')
+			f.stats.RescreenedBytesSaved += uint64(max(0, oldSize-len(item.Encoded)))
+			target++
+		}
+	}
+	// A final possible secret is discarded conservatively, along with affected fragments.
+	for target < len(group) {
+		group[target].generation = 0
+		target++
 	}
 }
 func (f *Forwarder) Batch(now time.Time) []*Queued {
@@ -574,6 +681,8 @@ func (f *Forwarder) Stats() ForwardStats {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := f.stats
+	s.InputChunks += f.contentionChunks.Load()
+	s.InputDropBytes += f.contentionBytes.Load()
 	s.Bytes = f.bytes
 	s.Records = len(f.queue)
 	s.HighBytes = f.highBytes
@@ -599,7 +708,7 @@ func (f *Forwarder) ScreeningAvailable() error {
 }
 func (f *Forwarder) LossSummary() string {
 	s := f.Stats()
-	return fmt.Sprintf("loss-summary: %+v; server, client, adapter, agent, database, vault, editor: Not attached", s)
+	return fmt.Sprintf("loss-summary: %+v", s)
 }
 
 // ReleaseBatch drops transport references before expired records can leave the queue.
@@ -631,14 +740,18 @@ func (f *Forwarder) FlushSources() {
 	f.mu.Lock()
 	sources := f.sources
 	f.mu.Unlock()
-	for i, s := range sources {
+	for _, s := range sources {
 		if s.message == "" || s.final || s.broken {
 			continue
 		}
-		component := "desktop"
-		if i == 3 {
-			component = "renderer"
-		}
-		f.Capture(Input{Process: s.process, Component: component, MessageID: s.message, Chunk: s.chunk, Final: true, Stream: s.stream, Level: s.level})
+		f.Capture(Input{Process: s.process, Component: s.component, Agent: s.agent, Start: s.start, MessageID: s.message, Chunk: s.chunk, Final: true, Stream: s.stream, Level: s.level})
 	}
+}
+
+var captureComponents = map[string]debugv1.Component{
+	"desktop": debugv1.Component_COMPONENT_DESKTOP, "renderer": debugv1.Component_COMPONENT_RENDERER,
+	"server": debugv1.Component_COMPONENT_SERVER, "client": debugv1.Component_COMPONENT_CLIENT,
+	"adapter": debugv1.Component_COMPONENT_ADAPTER, "agent": debugv1.Component_COMPONENT_AGENT,
+	"database": debugv1.Component_COMPONENT_DATABASE, "vault": debugv1.Component_COMPONENT_VAULT,
+	"editor": debugv1.Component_COMPONENT_EDITOR,
 }

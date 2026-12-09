@@ -10,6 +10,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // errNoAdapterArchive refuses every adapter download of a client in a test.
@@ -24,10 +25,12 @@ var refuseAdapterArchive = func(context.Context, string) (io.ReadCloser, error) 
 
 // Options configures a client with an explicit disposable state folder.
 type Options struct {
-	StateDir string
-	Version  string
-	Getenv   func(string) string
-	Stderr   io.Writer
+	// DebugOutput mirrors the temporary observer of app.Options.
+	DebugOutput func(*linkv1.Event, []string)
+	StateDir    string
+	Version     string
+	Getenv      func(string) string
+	Stderr      io.Writer
 	// OnFolderInspectionStart observes a read with its context, operation ID and command ID.
 	OnFolderInspectionStart func(context.Context, string, string)
 	// AfterFolderReport receives the durable event number before handoff or receipt completion.

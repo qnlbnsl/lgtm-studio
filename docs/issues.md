@@ -2854,6 +2854,68 @@ The real-server quota assertion fails without the Guide warning.
 These rules are identical in all four deployment modes.
 Where: `src/server/internal/api/server.go`; `src/server/internal/api/agents_test.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/list_upgrade_acceptance_test.go`; `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/server/model-defaults.ts`; `src/frontend/e2e/model-defaults.spec.ts`; `src/frontend/e2e/real-server/models.spec.ts`; `src/contracts/proto/lgtm/v1/model_defaults.proto`.
 
+## 2144. The debug collector cannot read the server, client, or captured agent output
+
+Found on 2026-12-09 during the second stage of desktop debug shipping. State: fixed on 2026-12-09.
+The first stage accepts only desktop and renderer capture frames.
+The server and client have no per-launch collector attachment.
+Their output therefore cannot join the development desktop's collector session.
+What must hold: an explicit launch setting attaches normal server and client logs, captured adapter reports, and captured agent and tool text to one session.
+An ordinary invocation must open no collector connection.
+The fix adds a shared temporary producer under `src/debuglog/`.
+Each product package keeps its attachment in a removable `debug_shipping.go` module.
+The server and client accept matching destination, certificate pin, credential-file, and session settings.
+The desktop accepts the shared session identifier too.
+The stack launcher passes the setting through an explicit Compose override.
+The client observes accepted reports without changing the keeper protocol or giving keepers a collector dependency.
+The observer takes a nonblocking snapshot of already registered secrets.
+It never refreshes credential files from the debug path.
+The producer screens text and correlation fields before queue admission with the shared matchers.
+It also registers the structured logger's JavaScript Object Notation (JSON) spelling of each secret.
+The forwarder rescreens complete messages independently when agent fragments are interleaved.
+The queue and source tables remain bounded.
+A temporary capture command attaches existing database, vault, editor, and keeper streams explicitly.
+`TestProcessSourcesShareSessionAndScreenBeforeQueue` fails without the additional source mappings.
+`TestProcessSourcesKeepSplitSecretsSeparate` fails when late screening discards interleaved fragments.
+`TestStructuredProcessOutputMasksJSONEscapedSecrets` fails when structured logger escaping bypasses masking.
+`TestDebugSecretsNeverRefreshOrWait` protects the nonblocking observation path.
+The command integration tests verify that captured output reaches the shared session without changing normal output.
+The deployment instructions and `src/debuglog/STAGE2-ACCEPTANCE.md` record attachment and removal.
+Where: `src/debuglog/`; the server and client command modules; the client application, link, and runner attachment modules; `deploy/up.sh`; `deploy/compose.debug.yaml`.
+It does not block the move.
+
+## 2145. The server image excludes the temporary debug producer package
+
+Found on 2026-12-09 while the second-stage debug attachment was checked against the deployment build. State: fixed on 2026-12-09.
+The server image copies only explicitly allowed source directories into its build context.
+The new server and client command modules import `src/debuglog`.
+That directory was not allowed into the build context.
+A server image built from the new commands would therefore fail to compile.
+What must hold: the image contains every source package that its server and distributed client binaries import.
+The fix adds `src/debuglog` to the source allow-list.
+The exact allow-list assertion now includes both the shared screening package and the temporary debug package.
+`server_image_context_is_allow_listed` fails before the debug directory is included.
+Where: `deploy/server.Dockerfile.dockerignore`; `deploy/test/server-image.sh`.
+It does not block the move.
+
+## 2146. Four server integration tests cannot create their fixture projects
+
+Found on 2026-12-09 during the second-stage debug shipping verification. State: open.
+The full server race sweep reports four failing top-level tests out of 1,359 tests across 47 packages.
+`TestLimitsProjectStart` fails while creating its project.
+`TestLimitsAgentTurn` fails at the same operation.
+`TestLimitsAgentStopAndSweep` also fails at project creation.
+`TestServerLinkRevisionThreeFeedBudget` fails while creating a backlog project.
+Each operation returns `failed_precondition`.
+The same four tests fail when rerun together without the other server packages.
+All four also fail in a disposable, unchanged copy of the baseline revision `d71bd898`.
+The debug command tests pass.
+What must hold: these scripted fixtures satisfy the current project admission requirements before exercising their timing and feed assertions.
+The next investigation should identify the rejected project precondition and compare the scripted machine and harness reports with the current admission rules.
+The debug shipping assignment does not change those fixtures or project admission.
+Where: `src/server/servertest/limits_test.go`; `src/server/servertest/link_v3_test.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

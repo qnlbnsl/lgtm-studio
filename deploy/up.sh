@@ -181,7 +181,12 @@ elif ! command -v jq >/dev/null 2>&1; then
 fi
 
 compose() {
-    docker compose -f "$here/compose.yaml" "$@"
+    # Temporary debug attachment. No saved stack settings enable this override.
+    local -a debug=()
+    if [[ -n ${LGTM_DEBUG_DESTINATION:-} ]]; then
+        debug=(-f "$here/compose.debug.yaml")
+    fi
+    docker compose -f "$here/compose.yaml" "${debug[@]}" "$@"
 }
 
 # The launcher and stack-prepare.sh share private copies until the launcher exits.

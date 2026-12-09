@@ -119,6 +119,24 @@ Read the files through the receiving computer's ordinary filesystem access.
 Delete `debug-shipping.mjs`, the website's `debug-shipping.ts`, their installation calls, and the `start-debug` script to remove desktop shipping.
 The independent helper, collector, tests, and contract live under `src/debuglog/` and `src/contracts/proto/lgtm/debug/v1/`.
 
+### Attach the server and client to this launch
+
+The collector's printed command includes `--debug-session=<32-lowercase-hex-session-identifier>`.
+The desktop title also displays that session identifier throughout the debug launch.
+Use the same identifier when starting the server and client as documented in `deploy/README.md`, under "Temporary debug log shipping".
+A manually assembled desktop command can supply that flag too.
+Without it, the desktop creates a fresh session identifier for its own launch.
+An ordinary desktop launch still ignores debug environment variables and ships nothing.
+The server and client accept an explicit destination environment variable for their foreground launches.
+
+The collector's `server.jsonl`, `client.jsonl`, `adapter.jsonl`, and `agent.jsonl` files then sit beside `desktop.jsonl` and `renderer.jsonl` in the same session directory.
+The client attaches captured adapter reports and agent and tool text.
+Agent records retain the agent and start identifiers.
+Existing database, vault, editor, and keeper streams have explicit capture commands in the deployment instructions.
+These processes do not attach merely because the desktop has a debug flag.
+This development attachment behavior is the same in all deployment modes.
+It does not start the later packaged single-node installation.
+
 ## What comes later
 
 - The app starts the server and the client of the Personal path itself.

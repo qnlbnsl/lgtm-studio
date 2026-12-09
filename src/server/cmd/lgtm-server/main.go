@@ -41,6 +41,14 @@ func main() {
 
 // run dispatches the command line. No argument serves until ctx ends.
 func run(ctx context.Context, args []string, lookup func(string) (string, bool), stdout, stderr io.Writer) int {
+	// Temporary debug installation. The removable module owns configuration and transport.
+	args, stdout, stderr, closeDebug, debugErr := serverDebugLaunch(args, lookup, stdout, stderr)
+	if debugErr != nil {
+		fmt.Fprintln(stderr, debugErr)
+		return exitUsage
+	}
+	defer closeDebug()
+
 	if len(args) == 0 {
 		return serve(ctx, lookup, stdout, stderr)
 	}

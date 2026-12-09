@@ -1,0 +1,16 @@
+# Temporary, explicit attachment for one development server launch.
+# up.sh includes this file only when its shell has LGTM_DEBUG_DESTINATION.
+services:
+  server:
+    environment:
+      LGTM_DEBUG_DESTINATION: ${LGTM_DEBUG_DESTINATION:?A debug collector destination is required.}
+      LGTM_DEBUG_PIN: ${LGTM_DEBUG_PIN:?A debug certificate pin is required.}
+      LGTM_DEBUG_SESSION: ${LGTM_DEBUG_SESSION:?A shared debug session is required.}
+      LGTM_DEBUG_CREDENTIAL_FILE: /run/lgtm/debug.credential
+    volumes:
+      - type: bind
+        source: ${LGTM_DEBUG_CREDENTIAL_FILE:?A private debug credential file is required.}
+        target: /run/lgtm/debug.credential
+        read_only: true
+        bind:
+          create_host_path: false
