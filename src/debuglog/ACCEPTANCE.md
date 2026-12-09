@@ -53,7 +53,7 @@ Run the focused matcher and keeper-screening tests with the race detector when c
 go test -race ./src/client/internal/runner -run 'TestKeeper.*(Screen|Split|Secret)|Test.*(Overlap|Escaped|Spelling)' -count=1
 ```
 
-The full runner suite has two pre-existing expectation failures recorded as ISSUE-B in `docs/issues.md`.
+The full runner suite has two pre-existing expectation failures recorded as issue 2121 and fixed by Models stage 3 (issue 2123).
 Both failures were reproduced with the original matcher restored from the base revision.
 They are `TestBoardToolResults` and `TestRepositoryToolSchemas`.
 They are outside this assignment.

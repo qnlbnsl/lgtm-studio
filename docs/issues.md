@@ -2304,7 +2304,7 @@ They preserve a 34-rung import, show its rejection, repair one work key, and cle
 Where: `src/server/modeldefaults/validate.go`; `src/server/modeldefaults/resolve.go`; `src/server/internal/modelpolicy/service.go`; `src/server/internal/modelpolicy/compatibility.go`.
 It does not block the move.
 
-## ISSUE-A. The development desktop cannot ship its normal output to a coordinator
+## 2136. The development desktop cannot ship its normal output to a coordinator
 
 Found on 2026-12-08 while implementing the desktop diagnostic design. State: fixed on 2026-12-08 on branch `wt/debug-collector`.
 The development desktop previously wrote its diagnostics only on the machine running the app.
@@ -2317,19 +2317,6 @@ The collector prints the complete command that provisions the laptop credential 
 The tooling applies to the current development desktop in every deployment mode.
 It does not start or instrument the server, client, or native services.
 Where: `src/desktop/debug-shipping.mjs`, `src/frontend/src/debug-shipping.ts`, `src/debuglog/`, and `src/contracts/proto/lgtm/debug/v1/`.
-
-## ISSUE-B. Two runner expectations lag behind the existing tool contract
-
-Found on 2026-12-08 during the debug collector race checks. State: open.
-`TestBoardToolResults` expects task output without the existing classification and paired-assignment fields.
-`TestRepositoryToolSchemas` expects eight project-start arguments while the request has ten fields.
-Both tests fail with the original secret matcher from the base revision.
-The same failures occur after extracting that matcher into the shared screening package.
-The runner suite must describe the current tool contract before it can give a clean regression result.
-The next fix must reconcile these expectations with the intended contract rather than changing debug shipping.
-The existing secret-screening regression tests pass separately with the race detector.
-These failures are independent of the deployment mode.
-Where: `src/client/internal/runner/tools_board_test.go` and `src/client/internal/runner/tools_repository_test.go`.
 
 ## Waits for the owner
 
