@@ -77,6 +77,9 @@ type Options struct {
 }
 
 // NewService returns the Sign-ins service.
+// Each startup creates a fresh output cache. No relayed terminal output is read
+// from storage. Migration 0005 also invalidates legacy Claude terminal attempts,
+// so queued reports for them cannot repopulate this cache after the upgrade.
 func NewService(options Options) *Service {
 	return &Service{
 		store: options.Store, sessions: options.Sessions, secrets: options.Secrets, registry: options.Registry,

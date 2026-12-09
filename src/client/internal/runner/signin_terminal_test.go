@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/cvt"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -239,9 +240,13 @@ printf '%s\n\nStore this token securely.\n' "at01-`+strings.TrimPrefix(signInScr
 			t.Fatalf("the attempt ended %v, want signed in; output %q", got, reports.text(t))
 		}
 		text := reports.text(t)
+		display := cvt.NewEmulator(signInTerminalColumns, signInTerminalRows)
+		defer display.Close()
+		_, _ = display.WriteString(text)
+		visible := strings.ReplaceAll(display.String(), "\n", "")
 		for _, want := range []string{"code=code-1234", "term=xterm-256color", "tty=yes", "[redacted]", "Store this token securely.",
 			"home=" + filepath.Join(state, "harness-homes", "describe-")} {
-			if !strings.Contains(text, want) {
+			if !strings.Contains(visible, want) {
 				t.Errorf("the output %q does not hold %q", text, want)
 			}
 		}
@@ -257,6 +262,32 @@ printf '%s\n\nStore this token securely.\n' "at01-`+strings.TrimPrefix(signInScr
 			Document: &linkv1.PutSignInRequest_ClaudeToken{ClaudeToken: signInScriptToken}}
 		if len(puts) != 1 || !proto.Equal(puts[0], want) || !maskedFirst[0] {
 			t.Fatalf("PutSignIn received %v, masked first %v", puts, maskedFirst)
+		}
+		requireNoAttemptFolders(t, state)
+	})
+
+	t.Run("a wrapped colored token is stored whole and never relayed", func(t *testing.T) {
+		store := &signInStoreDouble{stored: true}
+		token := signInScriptToken + strings.Repeat("x", 32)
+		bin := signInStandIn(t, `IFS= read -r code
+printf 'Your OAuth token (valid for 1 year):\r\n'
+printf '\033[38;5;150m%s' '`+token[:77]+`'
+sleep 0.1
+printf '\033[38;5;150m%s\r\n\033[39mStore this token securely.\r\n' '`+token[77:]+`'
+`)
+		r, reports, state := newSignInAttemptRunner(t, helper, bin+":/usr/bin:/bin", store)
+		r.BeginSignIn(terminalBegin(), reports.emit)
+		r.SignInInput(&linkv1.SignInInput{AttemptId: signInAttemptID, Sequence: 1, Data: []byte("code\r")})
+		if got := reports.wait(t); got != linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN {
+			t.Fatalf("the wrapped-token attempt ended %v", got)
+		}
+		masked, puts, maskedFirst := store.state()
+		if len(puts) != 1 || puts[0].GetClaudeToken() != token || !maskedFirst[0] || !slices.Contains(masked, token) {
+			t.Fatal("the complete wrapped token was not masked and stored once")
+		}
+		text := reports.text(t)
+		if strings.Contains(text, token[:77]) || strings.Contains(text, token[77:]) {
+			t.Fatal("a wrapped token fragment reached the website")
 		}
 		requireNoAttemptFolders(t, state)
 	})
@@ -463,41 +494,77 @@ func TestSignInAttemptAdmission(t *testing.T) {
 	}
 }
 
-// TestClaudeTokenScanner checks that the scanner holds back every byte that can begin a token until
-// the token ends, so that the filter learns the whole token first.
+// The scanner renders cells, masks incomplete prefixes, and requires completion.
 func TestClaudeTokenScanner(t *testing.T) {
 	var s claudeTokenScanner
-	var relayed string
-	push := func(piece string, final bool) string {
-		out, token := s.push([]byte(piece), final)
-		relayed += string(out)
-		if strings.Contains(relayed, "sk-ant-oat") && token == "" && !s.found {
-			t.Fatalf("a part of the token was released before it ended: %q", relayed)
+	var relayed strings.Builder
+	for _, piece := range []string{"token:\r\n sk-an", "t-oat01-" + signInScriptToken[13:40], signInScriptToken[40:] + "\r\nStore this token securely."} {
+		out, token := s.push([]byte(piece), false)
+		relayed.Write(out)
+		if token != "" && token != signInScriptToken {
+			t.Fatal("stored a partial token")
 		}
-		return token
 	}
-	if push("token:\n sk-an", false) != "" || relayed != "token:\n " {
-		t.Fatalf("relayed %q", relayed)
+	if !s.found || strings.Contains(relayed.String(), "sk-an") || !strings.Contains(relayed.String(), "[redacted]") {
+		t.Fatal("the scanner did not capture and mask the rendered token")
 	}
-	if push("t-oat01-"+signInScriptToken[13:40], false) != "" || relayed != "token:\n " {
-		t.Fatalf("relayed %q", relayed)
+	for _, wire := range []string{"see sk-ant-oat01-short\r\nStore this token securely.", signInScriptToken} {
+		var scanner claudeTokenScanner
+		if _, token := scanner.push([]byte(wire), true); token != "" {
+			t.Fatal("accepted a short or uncompleted token")
+		}
 	}
-	if token := push(signInScriptToken[40:]+"\r\nStore it.", false); token != signInScriptToken {
-		t.Fatalf("found %q", token)
-	}
-	if !strings.HasSuffix(relayed, signInScriptToken+"\r\nStore it.") {
-		t.Fatalf("relayed %q", relayed)
-	}
+}
 
-	var short claudeTokenScanner
-	if out, token := short.push([]byte("see sk-ant-oat01-short\n"), false); token != "" || string(out) != "see sk-ant-oat01-short\n" {
-		t.Fatalf("a short text was taken as the token %q", token)
+// Automatic wrapping joins cells. Carriage returns and erasure never do.
+func TestClaudeTokenScannerWrappedTerminalOutput(t *testing.T) {
+	token := "sk-ant-oat01-" + strings.Repeat("abcdefgh", 12)
+	for _, columns := range []int{10, 18, 77, 80, 500} {
+		wire := "\x1b[32m" + token + "\r\n\x1b[0mStore this token securely.\r\n"
+		for _, chunk := range []int{1, 17, len(wire)} {
+			var scanner claudeTokenScanner
+			scanner.resize(columns, 24)
+			var relayed strings.Builder
+			var stored []string
+			for i := 0; i < len(wire); i += chunk {
+				out, found := scanner.push([]byte(wire[i:min(i+chunk, len(wire))]), false)
+				relayed.Write(out)
+				if found != "" {
+					stored = append(stored, found)
+				}
+			}
+			out, found := scanner.push(nil, true)
+			relayed.Write(out)
+			if found != "" {
+				stored = append(stored, found)
+			}
+			if len(stored) != 1 || stored[0] != token {
+				t.Fatalf("width %d, chunk %d: token was not captured whole once", columns, chunk)
+			}
+			if strings.Contains(relayed.String(), "abcdefgh") || strings.Contains(relayed.String(), "sk-ant") {
+				t.Fatal("a token fragment escaped")
+			}
+		}
 	}
-	var last claudeTokenScanner
-	if _, token := last.push([]byte(signInScriptToken), false); token != "" {
-		t.Fatal("a token was believed before it ended")
+}
+
+func TestClaudeTokenScannerRefusesIncompleteAndOversizedDisplays(t *testing.T) {
+	for _, wire := range []string{
+		signInScriptToken[:50] + "\r\nStore this token securely.",
+		signInScriptToken,
+		claudeTokenPrefix + strings.Repeat("x", claudeTokenLimit) + "\r\nStore this token securely.",
+	} {
+		var scanner claudeTokenScanner
+		if _, token := scanner.push([]byte(wire), true); token != "" {
+			t.Fatal("accepted an incomplete or oversized credential")
+		}
 	}
-	if _, token := last.push(nil, true); token != signInScriptToken {
-		t.Fatalf("the token at the end of the output was %q", token)
+	var scanner claudeTokenScanner
+	out, token := scanner.push([]byte(strings.Repeat("x", 16*signInOutputLimit+1)), false)
+	if token != "" || !scanner.discard || len(out) != 0 {
+		t.Fatal("the terminal input was not bounded")
+	}
+	if out, token := scanner.push([]byte("private-fragment"), true); len(out) != 0 || token != "" {
+		t.Fatal("output escaped after refusal")
 	}
 }
