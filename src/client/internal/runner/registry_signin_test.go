@@ -328,6 +328,17 @@ func TestRegistryMenuAcceptsButtonAfterInvalidTerminalInput(t *testing.T) {
 	}
 }
 
+func TestRegistryLoginEndsWhenMenuCannotBeDelivered(t *testing.T) {
+	flow := registryLogin{d: describer{filter: fixtureFilter()}}
+	flow.relay.emit = func(context.Context, *linkv1.Event) (uint64, error) {
+		return 0, io.ErrClosedPipe
+	}
+	_, err := flow.choose(t.Context(), []acpAuthMethod{{ID: "one", Name: "One"}, {ID: "two", Name: "Two"}})
+	if !errors.Is(err, errRegistryMenuUnavailable) {
+		t.Fatalf("missing menu returned %v", err)
+	}
+}
+
 func TestRegistryCodexHomeKeepsOnlySelectedAccount(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, ".codex")

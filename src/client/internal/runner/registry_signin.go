@@ -43,6 +43,7 @@ func (r *Runner) registrySignIn(ctx context.Context, attempt *signInAttempt, req
 	if err != nil {
 		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, "The client could not install a compatible distribution of this agent."
 	}
+	relay.send(ctx, "Starting the registry agent to check its sign-in methods…\r\n")
 	return r.loginWithRegistryAgent(ctx, attempt, request, relay, launch)
 }
 
@@ -109,6 +110,9 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 		if errors.Is(err, errNoRegistryAuth) {
 			return failure, "This agent did not advertise an interactive ACP sign-in method."
 		}
+		if errors.Is(err, errRegistryMenuUnavailable) {
+			return failure, "Studio could not deliver the sign-in choices. Start the sign-in again."
+		}
 		return failure, "The agent could not complete its login method."
 	}
 	document, err := captureRegistryHome(folder, request.Harness)
@@ -163,6 +167,7 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 }
 
 var errNoRegistryAuth = errors.New("no interactive authentication method")
+var errRegistryMenuUnavailable = errors.New("could not deliver sign-in prompt")
 
 func (flow *registryLogin) choose(ctx context.Context, methods []acpAuthMethod) (acpAuthMethod, error) {
 	if len(methods) == 0 {
@@ -187,6 +192,9 @@ func (flow *registryLogin) choose(ctx context.Context, methods []acpAuthMethod) 
 	for {
 		flow.relay.methods = labels
 		flow.relay.send(ctx, menu.String()+"Enter the method number and press Return.\r\n")
+		if flow.relay.stopped {
+			return acpAuthMethod{}, errRegistryMenuUnavailable
+		}
 		line, err := flow.line(ctx)
 		if err != nil {
 			return acpAuthMethod{}, err
@@ -323,6 +331,9 @@ func (w *registryWire) call(ctx context.Context, method string, params, result a
 				}
 				w.flow.relay.methods = []string{"I have approved the sign-in"}
 				w.flow.relay.sendOutput(ctx, w.flow.d.display(message)+"\r\nOpen the authorization page. Press Return after you approve the sign-in.\r\n", p.URL)
+				if w.flow.relay.stopped {
+					return errRegistryMenuUnavailable
+				}
 				if _, err := w.flow.line(ctx); err != nil {
 					return err
 				}
