@@ -22,7 +22,9 @@ export LGTM_DISPLAY_PORTS=18890-18909 LGTM_DISPLAY_PLAIN_PORTS=18930-18949
 revision=$(git rev-parse --short=12 HEAD)
 export LGTM_WEB_PUBLIC_ORIGIN='' LGTM_IMAGE_TAG="desktop-$revision"
 export LGTM_BUILD_REVISION="$LGTM_IMAGE_TAG"
-compose() { docker compose -f "$deploy/compose.yaml" "$@"; }
+# Build for the local engine. The editor alone uses its pinned x86-64 distribution.
+unset DOCKER_DEFAULT_PLATFORM
+compose() { docker compose -f "$deploy/compose.yaml" -f "$deploy/compose.desktop.yaml" "$@"; }
 phase() { printf 'Studio startup: %s\n' "$1" >&2; }
 
 # Publish the password atomically so an interrupted first boot can be retried.
@@ -45,11 +47,13 @@ phase 'preparing the OpenBao seal'
 ./stack-prepare.sh seal
 phase 'starting OpenBao'
 compose up -d openbao
+phase 'initializing OpenBao'
 compose --profile setup run --rm --no-deps -T openbao-init
-phase 'starting the website and server'
 if ! docker image inspect "lgtm-server:$LGTM_IMAGE_TAG" "lgtm-editor:$LGTM_IMAGE_TAG" "lgtm-web:$LGTM_IMAGE_TAG" >/dev/null 2>&1; then
-    compose build server web editor
+    phase 'building the website, server and editor'
+    compose --progress plain build server web editor
 fi
+phase 'waiting for the local services to become healthy'
 compose up -d --no-build --wait --wait-timeout 600 web
 compose exec -T web cat /data/caddy/pki/authorities/local/root.crt > "$data/website.crt.new"
 mv -f "$data/website.crt.new" "$data/website.crt"

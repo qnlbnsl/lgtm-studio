@@ -1,18 +1,15 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { readFile, unlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from 'node:https';
-import { promisify } from 'node:util';
 import { X509Certificate } from 'node:crypto';
 
 export const localWebsite = 'https://127.0.0.1:18878';
 
 // Docker output can include credentials and signed download URLs. Only show recognized causes.
-function startupFailure(error) {
-  const stderr = String(error.stderr || '');
-  const phase = [...stderr.matchAll(/^Studio startup: ([a-zA-Z ]{1,60})$/gm)].at(-1);
-  const output = (phase ? stderr.slice(phase.index) : stderr) + '\n' + String(error.stdout || '');
+function startupFailure(step, output) {
   const causes = [
     [/This desktop has no packaged client/, 'This computer has no packaged Studio client.'],
     [/docker: command not found|docker: not found/i, 'The launcher could not find the Docker command.'],
@@ -35,10 +32,52 @@ function startupFailure(error) {
     [/failed to (fetch|resolve|download)|network is unreachable|no such host|timeout|timed out|proxyconnect|connection reset/i, 'The network request failed.'],
   ];
   const cause = causes.find(([pattern]) => pattern.test(output))?.[1] || 'The startup command failed.';
-  const step = phase?.[1] || 'starting local services';
   const retry = step === 'checking the PostgreSQL image'
     ? '\nFrom the repository root, run “docker compose -f deploy/compose.yaml pull postgres” to see Docker’s error for the exact image.' : '';
   return new Error(`Studio stopped while ${step}. ${cause}${retry}`);
+}
+
+const startupSteps = new Set([
+  'checking the PostgreSQL image', 'preparing PostgreSQL files', 'starting the PostgreSQL container',
+  'connecting to PostgreSQL', 'preparing the OpenBao seal', 'starting OpenBao', 'initializing OpenBao',
+  'building the website, server and editor', 'waiting for the local services to become healthy',
+  'starting the local client',
+]);
+
+function prepareStack(here, data, signal, onProgress) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('bash', [join(here, 'single-node.sh'), data, join(here, '../../deploy')], {
+      signal, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let step = 'starting local services';
+    let diagnostic = '';
+    const builds = new Map();
+    function read(line, fromShell) {
+      const marker = 'Studio startup: ';
+      if (fromShell && line.startsWith(marker) && startupSteps.has(line.slice(marker.length))) {
+        step = line.slice(marker.length);
+        diagnostic = '';
+        builds.clear();
+        onProgress(step[0].toUpperCase() + step.slice(1) + '…');
+        return;
+      }
+      // Keep enough for the failure classifier without retaining the entire build output.
+      diagnostic = (diagnostic + '\n' + line.slice(-8192)).slice(-65536);
+      if (step !== 'building the website, server and editor') return;
+      // Only pass known service names and numeric counters from BuildKit to the window.
+      const stage = /^#\d+ \[(web|server|editor) (?:[\w.-]+ )?(\d{1,3})\/(\d{1,3})\]/.exec(line);
+      if (!stage) return;
+      const [, service, current, total] = stage;
+      const label = `${service === 'web' ? 'website' : service}: step ${current} of ${total}`;
+      if (builds.get(service) === label) return;
+      builds.set(service, label);
+      onProgress('Building local images — ' + [...builds.values()].join(', '));
+    }
+    createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', line => read(line, false));
+    createInterface({ input: child.stderr, crlfDelay: Infinity }).on('line', line => read(line, true));
+    child.once('error', reject);
+    child.once('close', code => code === 0 ? resolve() : reject(startupFailure(step, diagnostic)));
+  });
 }
 
 // Each handshake uses the authority copied from this desktop's Compose project.
@@ -71,12 +110,8 @@ function exchange(ca, path, body, cookie, requestKey) {
   });
 }
 
-export async function startSingleNode(here, data, signal, onExit, clientEnv = process.env) {
-  try {
-    await promisify(execFile)('bash', [join(here, 'single-node.sh'), data, join(here, '../../deploy')], { signal, maxBuffer: 32 << 20 });
-  } catch (error) {
-    throw startupFailure(error);
-  }
+export async function startSingleNode(here, data, signal, onExit, clientEnv = process.env, onProgress = () => {}) {
+  await prepareStack(here, data, signal, onProgress);
   const ca = await readFile(join(data, 'website.crt'));
   const approval = join(data, 'approve-local');
   if (existsSync(approval)) {
