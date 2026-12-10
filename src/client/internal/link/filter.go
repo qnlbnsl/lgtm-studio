@@ -11,6 +11,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -959,7 +961,7 @@ func validSignInOutput(output *linkv1.SignInOutput) bool {
 	data := output.GetData()
 	return output != nil && validCommandID(output.GetAttemptId()) && len(data) > 0 && len(data) <= signInOutputLimit &&
 		output.GetOffset() <= signInOffsetLimit-uint64(len(data)) &&
-		validReportString(output.GetAuthorizationUrl(), 8192)
+		registryhome.ValidMethodLabels(output.GetAuthMethods()) && validReportString(output.GetAuthorizationUrl(), 8192)
 }
 
 // validSignInFinished checks the end of an attempt: its attempt and an outcome of the fixed list.

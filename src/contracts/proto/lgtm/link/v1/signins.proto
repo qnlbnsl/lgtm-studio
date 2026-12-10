@@ -10,6 +10,8 @@
 // at most 24,000 bytes. The receiver validates the document for the sign-in's harness and
 // rejects duplicate or unknown fields in an Antigravity session.
 //
+// A registry session document carries acpRegistryAccount (the registry ID) and files, mapping
+// relative paths in a private login home to base64 file contents. Its limit is 32,768 bytes.
 // GetSignInResponse, PutSignInRequest and GetPushTokenResponse are the only link messages that hold
 // a secret. None is stored in the client's event buffer, the server's command table, or a log, and
 // the server logs none of their calls' bodies.
@@ -36,6 +38,8 @@ message BeginSignIn {
   // The absolute login folder for the method of an existing folder, at most 8,192 bytes. Absent
   // for the harness's own folder of the owner.
   optional string login_folder = 5;
+  // Verify the vault-backed registry account on this client.
+  bool restore_existing = 6;
 }
 
 // SignInMethod is how a machine signs a harness in.
@@ -48,6 +52,8 @@ enum SignInMethod {
   SIGN_IN_METHOD_DEVICE_CODE = 2;
   // The machine takes the sign-in that a login folder already holds.
   SIGN_IN_METHOD_EXISTING_FOLDER = 3;
+  // Resolve the registry agent on the client and negotiate its advertised login methods.
+  SIGN_IN_METHOD_REGISTRY = 4;
 }
 
 // CancelSignIn ends a waiting attempt. The command expires after 2 minutes.
@@ -94,6 +100,8 @@ message SignInOutput {
   bytes data = 3;
   // The program's full browser authorization address, when found in the masked output.
   string authorization_url = 4;
+  // Display labels of the available login methods, in terminal input order.
+  repeated string auth_methods = 5;
 }
 
 // SignInFinished reports how an attempt ended.
@@ -186,6 +194,8 @@ message PutSignInRequest {
     bytes session_document = 4;
     // The token that claude setup-token printed in the sign-in terminal.
     string claude_token = 5;
+    // The client verified this delivered revision in a fresh ACP session.
+    uint64 verified_revision = 6;
   }
 }
 

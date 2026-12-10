@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"google.golang.org/protobuf/proto"
 	"math"
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
@@ -135,7 +137,8 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 			}},
 		}, nil
 	case *linkv1.Command_DescribeHarness:
-		if action == nil || !agentHarness(action.DescribeHarness.GetHarness()) ||
+		if action == nil || !(agentHarness(action.DescribeHarness.GetHarness()) || registryhome.ValidID(action.DescribeHarness.GetHarness()) && action.DescribeHarness.GetRegistryId() != "") ||
+			(action.DescribeHarness.GetRegistryId() != "" && (!registryhome.ValidID(action.DescribeHarness.GetRegistryId()) || action.DescribeHarness.GetSignInId() == "")) ||
 			!validOptionalSignInID(action.DescribeHarness.SignInId) {
 			break
 		}
@@ -143,7 +146,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 			Action: &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{
 				Harness:  action.DescribeHarness.Harness,
 				SignInId: copyOptionalString(action.DescribeHarness.SignInId),
-				Install:  action.DescribeHarness.Install,
+				Install:  action.DescribeHarness.Install, RegistryId: action.DescribeHarness.RegistryId,
 			}},
 		}, nil
 	case *linkv1.Command_MakeRepository:

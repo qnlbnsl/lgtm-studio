@@ -452,6 +452,8 @@ func validPutSignIn(request *linkv1.PutSignInRequest) bool {
 		return false
 	}
 	switch document := request.GetDocument().(type) {
+	case *linkv1.PutSignInRequest_VerifiedRevision:
+		return request.AttemptId != nil && document.VerifiedRevision > 0
 	case *linkv1.PutSignInRequest_SessionDocument:
 		return len(document.SessionDocument) > 0 && len(document.SessionDocument) <= sessionDocumentLimit
 	case *linkv1.PutSignInRequest_ClaudeToken:

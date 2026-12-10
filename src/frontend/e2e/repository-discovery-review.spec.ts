@@ -139,7 +139,7 @@ workspaceTest('sample setup signs Antigravity in through its two steps', async (
   await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Sample Google account');
   await dialog.getByRole('button', { name: 'Sign in here', exact: true }).click();
   await expect(dialog.getByRole('link', { name: 'Open the sign-in page of Google', exact: true })).toBeVisible();
-  await dialog.getByLabel('Code from that page', { exact: true }).fill('sample-google-code');
+  await dialog.getByLabel('Authorization code', { exact: true }).fill('sample-google-code');
   await dialog.getByRole('button', { name: 'Finish sign-in', exact: true }).click();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(harness).toContainText('Ready');

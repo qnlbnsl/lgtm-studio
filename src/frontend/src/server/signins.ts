@@ -272,9 +272,9 @@ async function secretIntent(secret: SignInSecret | undefined): Promise<unknown> 
 }
 
 /** Adds a sign-in, last in the order of its harness. */
-export async function addSignIn(scope: SessionScope, harness: string, name: string, secret?: SignInSecret): Promise<SignIn | undefined> {
-  const intent = JSON.stringify(['add', harness, name, await secretIntent(secret)]);
-  const reply = await keyed(scope, intent, (options) => scope.clients.signIns.addSignIn({ harness, name, secret }, options));
+export async function addSignIn(scope: SessionScope, harness: string, name: string, secret?: SignInSecret, registryId?: string): Promise<SignIn | undefined> {
+  const intent = JSON.stringify(['add', harness, name, await secretIntent(secret), registryId]);
+  const reply = await keyed(scope, intent, (options) => scope.clients.signIns.addSignIn({ harness, name, secret, syncSession: !secret, registryId }, options));
   return reply.signIn;
 }
 
@@ -335,11 +335,12 @@ export async function cancelMachineSignIn(scope: SessionScope, attemptId: string
  * Follows the masked output of an attempt until it ends or the signal aborts. A reconnect reads the output again from
  * the start, and the offsets drop what this page already showed.
  */
-export async function followOutput(scope: SessionScope, attemptId: string, signal: AbortSignal, onData: (data: Uint8Array) => void, onAddress: (address: string) => void): Promise<void> {
+export async function followOutput(scope: SessionScope, attemptId: string, signal: AbortSignal, onData: (data: Uint8Array) => void, onAddress: (address: string) => void, onMethods?: (labels: string[]) => void): Promise<void> {
   let shown = 0n;
   const both = AbortSignal.any([scope.signal, signal]);
   for await (const piece of scope.clients.signIns.followSignInOutput({ attemptId }, { signal: both })) {
     if (piece.authorizationUrl) onAddress(piece.authorizationUrl);
+    if (piece.authMethods.length) onMethods?.(piece.authMethods);
     const end = piece.offset + BigInt(piece.data.length);
     if (end <= shown) continue;
     onData(piece.offset >= shown ? piece.data : piece.data.subarray(Number(shown - piece.offset)));

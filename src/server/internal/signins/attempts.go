@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/pgtype"
 	"google.golang.org/protobuf/proto"
@@ -65,6 +67,7 @@ const (
 
 // The methods of an attempt as the table stores them.
 const (
+	methodRegistry       = "registry"
 	methodTerminal       = "terminal"
 	methodExistingFolder = "existing_folder"
 	methodDeviceCode     = "device_code"
@@ -341,6 +344,11 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidFolder)
 		}
 		method = methodExistingFolder
+	case lgtmv1.SignInMethod_SIGN_IN_METHOD_REGISTRY:
+		if msg.LoginFolder != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidFolder)
+		}
+		method = methodRegistry
 	case lgtmv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
 		if msg.LoginFolder != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidFolder)
@@ -374,17 +382,17 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 		if r.harness == HarnessClaude && method == methodExistingFolder {
 			return nil, errClaudeFolder
 		}
-		if r.kind != subscriptionKind || !methodOffered(r.harness, method) {
+		if ((method == methodRegistry) != (r.registryID != "")) || r.kind != subscriptionKind || !methodOffered(r.harness, method) {
 			return nil, errMethodLater
 		}
-		if r.harness == HarnessAntigravity && !r.enabled {
+		if !r.enabled {
 			return nil, errTurnedOff
 		}
 		installed, err := installedMachines(ctx, tx, r.harness)
 		if err != nil {
 			return nil, err
 		}
-		if !slices.Contains(installed, machineID) {
+		if method != methodRegistry && !slices.Contains(installed, machineID) {
 			return nil, errNotInstalled
 		}
 		presence, err := s.commands.Presence(ctx, tx, []string{machineID})
@@ -426,13 +434,19 @@ VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::i
 		}
 		linkMethod := linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL
 		switch method {
+		case methodRegistry:
+			linkMethod = linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY
 		case methodExistingFolder:
 			linkMethod = linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER
 		case methodDeviceCode:
 			linkMethod = linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE
 		}
+		launcher := r.harness
+		if method == methodRegistry {
+			launcher = r.registryID
+		}
 		command := &linkv1.Command{Action: &linkv1.Command_BeginSignIn{BeginSignIn: &linkv1.BeginSignIn{
-			AttemptId: attemptID, SignInId: id, Harness: r.harness, Method: linkMethod, LoginFolder: msg.LoginFolder,
+			AttemptId: attemptID, SignInId: id, Harness: launcher, Method: linkMethod, LoginFolder: msg.LoginFolder, RestoreExisting: method == methodRegistry && r.documentRevision > 0,
 		}}}
 		if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, attemptLifetime); err != nil {
 			return nil, err
@@ -460,6 +474,8 @@ VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::i
 // methodOffered reports which harnesses use each machine sign-in method.
 func methodOffered(harness, method string) bool {
 	switch method {
+	case methodRegistry:
+		return registryhome.ValidID(harness)
 	case methodExistingFolder:
 		return harness == HarnessCodex || harness == HarnessAntigravity
 	case methodTerminal:
@@ -563,7 +579,7 @@ func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtm
 		if err != nil {
 			return nil, err
 		}
-		if a.method != methodTerminal {
+		if a.method != methodTerminal && a.method != methodRegistry {
 			return nil, errNoTerminal
 		}
 		if !a.open {
@@ -639,7 +655,7 @@ func (s *Service) FollowSignInOutput(ctx context.Context, req *connect.Request[l
 				return connect.NewError(connect.CodeUnauthenticated, errUnauthorized)
 			}
 			for _, p := range pieces {
-				response := &lgtmv1.FollowSignInOutputResponse{Offset: p.offset, Data: p.data, AuthorizationUrl: p.authorizationURL}
+				response := &lgtmv1.FollowSignInOutputResponse{Offset: p.offset, Data: p.data, AuthorizationUrl: p.authorizationURL, AuthMethods: p.methods}
 				if err := transport.Send(ctx, func() error { return stream.Send(response) }); err != nil {
 					return followError(ctx, err)
 				}
@@ -727,7 +743,7 @@ func (s *Service) ApplySignInOutput(ctx context.Context, tx *store.Tx, machineID
 	if err != nil {
 		return err
 	}
-	s.outputs.put(a.id, output.GetOffset(), output.GetData(), output.GetAuthorizationUrl())
+	s.outputs.put(a.id, output.GetOffset(), output.GetData(), output.GetAuthorizationUrl(), output.GetAuthMethods()...)
 	return nil
 }
 
@@ -789,6 +805,31 @@ func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machine
 // AttemptsRunChanged ends the attempts that a machine's earlier run of its client held: a new run
 // holds none of their programs. An attempt whose BeginSignIn has not settled waits for it.
 func (s *Service) AttemptsRunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
+	if change.PreviousRunID != change.RunID && s.commands != nil {
+		rows, err := tx.Query(ctx, `SELECT `+recordColumns+` FROM sign_ins s WHERE s.registry_id<>'' AND s.enabled AND s.document_revision>0
+            AND NOT EXISTS(SELECT FROM sign_in_machines m WHERE m.machine_id=$1 AND m.sign_in_id=s.id AND m.state='works' AND m.session_revision=s.document_revision) ORDER BY s.id`, change.MachineID)
+		if err != nil {
+			return err
+		}
+		var accounts []record
+		for rows.Next() {
+			r, err := scanRecord(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			accounts = append(accounts, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, r := range accounts {
+			if err := s.queueSignInCheck(ctx, tx, change.MachineID, r); err != nil {
+				return err
+			}
+		}
+	}
 	if change.PreviousRunID == "" || change.PreviousRunID == change.RunID {
 		return nil
 	}
@@ -839,7 +880,16 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 		return nil, refused
 	}
 	descriptionMachines := []string{machineID}
-	if _, token := req.GetDocument().(*linkv1.PutSignInRequest_ClaudeToken); token {
+	account, err := readRecord(ctx, tx, a.signInID)
+	if err != nil {
+		return nil, err
+	}
+	if a.method == methodRegistry {
+		descriptionMachines, err = lockApprovedMachines(ctx, tx, "", false)
+		if err != nil {
+			return nil, err
+		}
+	} else if _, token := req.GetDocument().(*linkv1.PutSignInRequest_ClaudeToken); token || account.syncSession {
 		descriptionMachines, err = s.lockDescriptionMachines(ctx, tx, "", false)
 		if err != nil {
 			return nil, err
@@ -853,10 +903,24 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 		return nil, err
 	}
 	var revision int64
+	if !r.enabled {
+		return nil, refused
+	}
 	var sharedMaterial, sessionMaterial []byte
+	var sharedDocument bool
 	// replaced is false only for the first session of a machine, which no living agent holds.
 	replaced := true
 	switch document := req.GetDocument().(type) {
+	case *linkv1.PutSignInRequest_VerifiedRevision:
+		row, found, err := lockMachineRow(ctx, tx, r.id, machineID)
+		if err != nil {
+			return nil, err
+		}
+		if a.method != methodRegistry || !found || r.documentRevision == 0 || uint64(r.documentRevision) != document.VerifiedRevision || row.sessionRevision != r.documentRevision {
+			return nil, refused
+		}
+		revision = r.documentRevision
+		replaced = false
 	case *linkv1.PutSignInRequest_ClaudeToken:
 		if a.method != methodTerminal || r.harness != HarnessClaude {
 			return nil, refused
@@ -871,8 +935,23 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 		if !methodOffered(r.harness, a.method) || (a.method == methodTerminal && r.harness == HarnessClaude) {
 			return nil, refused
 		}
-		if !validSession(r.harness, document.SessionDocument) {
+		if !r.validSessionDocument(document.SessionDocument) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
+		}
+		if r.syncSession {
+			if a.method == methodRegistry && r.documentRevision > 0 && !a.stored {
+				return nil, refused
+			}
+			if a.stored {
+				if r.documentRevision == 0 {
+					return nil, refused
+				}
+				return &linkv1.PutSignInResponse{Revision: uint64(r.documentRevision), Stored: true}, nil
+			}
+			sharedMaterial = document.SessionDocument
+			sharedDocument = true
+			replaced = r.hasToken
+			break
 		}
 		previous, found, err := lockMachineRow(ctx, tx, r.id, machineID)
 		if err != nil {
@@ -911,7 +990,16 @@ WHERE id = $1`, r.id, replaced && r.harness != HarnessAntigravity); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
 	}
 	if sharedMaterial != nil {
-		revision, err = advanceSharedSecret(ctx, tx, r.id)
+		if sharedDocument {
+			err = tx.QueryRow(ctx, `UPDATE sign_ins SET has_token=true,
+                revision=revision + 1, document_revision=greatest(revision, document_revision) + 1,
+                secret_changed_at=clock_timestamp() WHERE id=$1 RETURNING document_revision`, r.id).Scan(&revision)
+			if err == nil {
+				err = recordSessionDelivery(ctx, tx, r, machineID, revision)
+			}
+		} else {
+			revision, err = advanceSharedSecret(ctx, tx, r.id)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -923,11 +1011,31 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_
 	if _, err := tx.Exec(ctx, `UPDATE sign_in_attempts SET stored = true WHERE id = $1`, a.id); err != nil {
 		return nil, err
 	}
-	if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
-		return nil, err
+	if a.method != methodRegistry {
+		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {
+			return nil, err
+		}
+	} else if sharedDocument {
+		for _, target := range descriptionMachines {
+			if target != machineID {
+				if err := s.queueSignInCheck(ctx, tx, target, r); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
-	if r.harness == HarnessAntigravity && s.refreshDescription != nil {
-		// A freshly signed-in alternate account also needs its own checked model choices.
+	if a.method == methodRegistry {
+		// The client opened a fresh ACP session using only the restored home before publishing it.
+		if _, err := tx.Exec(ctx, `UPDATE sign_in_machines SET state='works', checked_at=clock_timestamp() WHERE sign_in_id=$1 AND machine_id=$2`, r.id, machineID); err != nil {
+			return nil, err
+		}
+		if s.prepareProfile != nil {
+			if err := s.prepareProfile(ctx, tx, machineID, r.harness, r.registryID); err != nil {
+				return nil, err
+			}
+		}
+	} else if s.refreshDescription != nil {
+		// Check the account that just signed in even when another is the machine default.
 		preferred, found, err := Preferred(ctx, tx, machineID, r.harness)
 		if err != nil {
 			return nil, err
@@ -939,7 +1047,7 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_
 		}
 	}
 	if replaced {
-		if r.harness == HarnessAntigravity {
+		if r.harness == HarnessAntigravity && !r.syncSession {
 			if s.machineSecretChanged != nil {
 				if err := s.machineSecretChanged(ctx, tx, r.id, machineID, revision); err != nil {
 					return nil, err
@@ -991,6 +1099,7 @@ type outputPiece struct {
 	offset           uint64
 	data             []byte
 	authorizationURL string
+	methods          []string
 }
 
 // attemptOutput is the output of one attempt in memory.
@@ -1045,7 +1154,7 @@ func (o *attemptOutputs) open(id string) {
 
 // put keeps a piece. A piece that repeats a kept piece, or that would pass 64 KiB in all, is
 // dropped.
-func (o *attemptOutputs) put(id string, offset uint64, data []byte, authorizationURL string) {
+func (o *attemptOutputs) put(id string, offset uint64, data []byte, authorizationURL string, methods ...string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	out := o.get(id)
@@ -1053,14 +1162,14 @@ func (o *attemptOutputs) put(id string, offset uint64, data []byte, authorizatio
 		return
 	}
 	for _, p := range out.pieces {
-		if p.offset == offset && bytes.Equal(p.data, data) && p.authorizationURL == authorizationURL {
+		if p.offset == offset && bytes.Equal(p.data, data) && p.authorizationURL == authorizationURL && slices.Equal(p.methods, methods) {
 			return
 		}
 	}
 	if out.size+len(data) > link.SignInOutputLimit {
 		return
 	}
-	out.pieces = append(out.pieces, outputPiece{offset: offset, data: bytes.Clone(data), authorizationURL: authorizationURL})
+	out.pieces = append(out.pieces, outputPiece{offset: offset, data: bytes.Clone(data), authorizationURL: authorizationURL, methods: slices.Clone(methods)})
 	out.size += len(data)
 	out.changed()
 }

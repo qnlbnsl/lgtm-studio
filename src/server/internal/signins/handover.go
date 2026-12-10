@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"connectrpc.com/connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -43,7 +44,7 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 	if !named {
 		return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
 	}
-	if r.kind != subscriptionKind || r.hasToken || r.harness == HarnessAntigravity {
+	if r.syncSession || r.kind != subscriptionKind || r.hasToken || r.harness == HarnessAntigravity {
 		// Serialize the vault read with replacement so the material matches the row's revision.
 		r, err = lockRecord(ctx, tx, id)
 		if errors.Is(err, errNoSignIn) || (err == nil && !r.enabled) {
@@ -61,6 +62,15 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 			return nil, connect.NewError(connect.CodeUnavailable, errVault)
 		case !found:
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSecret)
+		}
+		if r.documentRevision > 0 {
+			if !r.validSessionDocument(material) {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSecret)
+			}
+			if err := recordSessionDelivery(ctx, tx, r, machineID, r.documentRevision); err != nil {
+				return nil, err
+			}
+			return &linkv1.GetSignInResponse{Revision: uint64(r.documentRevision), Material: &linkv1.GetSignInResponse_SessionDocument{SessionDocument: append([]byte(nil), material...)}}, nil
 		}
 		response := &linkv1.GetSignInResponse{Revision: uint64(r.revision)}
 		switch r.kind {
@@ -124,6 +134,13 @@ WHERE machine_id = $1 AND outcome IS NULL AND action = ANY($2)`, machineID, nami
 		return false, err
 	}
 	rows.Close()
+	var signing bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_in_attempts WHERE sign_in_id=$1 AND machine_id=$2 AND method='registry' AND ended_at IS NULL AND expires_at>clock_timestamp())`, id, machineID).Scan(&signing); err != nil {
+		return false, err
+	}
+	if signing {
+		return true, nil
+	}
 	if s.currentStart == nil {
 		return false, nil
 	}
@@ -178,7 +195,7 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
 	if r.kind != subscriptionKind {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
 	}
-	if r.harness == HarnessAntigravity {
+	if r.syncSession || r.harness == HarnessAntigravity {
 		r, err = lockRecord(ctx, tx, id)
 		if errors.Is(err, errNoSignIn) || (err == nil && !r.enabled) {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
@@ -187,12 +204,31 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
 			return nil, err
 		}
 	}
-	if !validSession(r.harness, session.SessionDocument) {
+	if !r.validSessionDocument(session.SessionDocument) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
 	}
 	row, found, err := lockMachineRow(ctx, tx, id, machineID)
 	if err != nil {
 		return nil, err
+	}
+	if r.syncSession {
+		if !found || row.sessionRevision == 0 || r.documentRevision == 0 || req.GetBaseRevision() == 0 {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
+		}
+		if req.GetBaseRevision() != uint64(r.documentRevision) || row.sessionRevision != r.documentRevision {
+			return &linkv1.PutSignInResponse{Revision: uint64(r.documentRevision)}, nil
+		}
+		var revision int64
+		if err := tx.QueryRow(ctx, `UPDATE sign_ins SET document_revision = document_revision + 1 WHERE id=$1 RETURNING document_revision`, id).Scan(&revision); err != nil {
+			return nil, err
+		}
+		if err := recordSessionDelivery(ctx, tx, r, machineID, revision); err != nil {
+			return nil, err
+		}
+		if err := s.secrets.WriteSecret(ctx, tokenName(id), session.SessionDocument); err != nil {
+			return nil, connect.NewError(connect.CodeUnavailable, errVault)
+		}
+		return &linkv1.PutSignInResponse{Revision: uint64(revision), Stored: true}, nil
 	}
 	if !found || !row.hasSession {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
@@ -213,12 +249,27 @@ WHERE sign_in_id = $1 AND machine_id = $2 RETURNING session_revision`, id, machi
 	return &linkv1.PutSignInResponse{Revision: uint64(revision), Stored: true}, nil
 }
 
+// A client can renew only the version it actually received for an authorized launch.
+func recordSessionDelivery(ctx context.Context, tx *store.Tx, r record, machineID string, revision int64) error {
+	_, err := tx.Exec(ctx, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,session_revision)
+        VALUES ($1,$2,$3,$4) ON CONFLICT(sign_in_id,machine_id) DO UPDATE SET session_revision=EXCLUDED.session_revision`, r.id, r.harness, machineID, revision)
+	return err
+}
+
 func advanceSharedSecret(ctx context.Context, tx *store.Tx, id string) (int64, error) {
 	var revision int64
 	err := tx.QueryRow(ctx, `
-UPDATE sign_ins SET has_token = true, revision = revision + 1, secret_changed_at = clock_timestamp()
+UPDATE sign_ins SET has_token = true, revision = greatest(revision, document_revision) + 1, document_revision = 0, secret_changed_at = clock_timestamp()
 WHERE id = $1 RETURNING revision`, id).Scan(&revision)
 	return revision, err
+}
+
+func (r record) validSessionDocument(document []byte) bool {
+	if r.registryID != "" {
+		doc, ok := registryhome.Decode(document)
+		return ok && doc.Agent == r.registryID
+	}
+	return validSession(r.harness, document)
 }
 
 // validSession checks the size and the shape of the harness's session document.
@@ -226,6 +277,7 @@ func validSession(harness string, document []byte) bool {
 	if len(document) == 0 || len(document) > maxSessionBytes {
 		return false
 	}
+
 	if harness == HarnessAntigravity {
 		return validAntigravityPair(document)
 	}

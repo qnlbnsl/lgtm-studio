@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -138,7 +140,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 	id := request.GetAttemptId()
 	ctx, cancel := context.WithCancelCause(r.ctx)
 	attempt := &signInAttempt{
-		cancel: cancel, terminal: request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL,
+		cancel: cancel, terminal: request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL || request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY,
 		input: make(chan *linkv1.SignInInput, signInHeldInputs), next: 1, held: make(map[uint64]*linkv1.SignInInput),
 	}
 	attempts := &r.signInAttempts
@@ -271,6 +273,9 @@ func (a *signInAttempt) queue(input *linkv1.SignInInput) bool {
 // existing folder, for Claude Code. A login folder is absolute and clean, and only an existing
 // folder names one.
 func validSignInBegin(request *linkv1.BeginSignIn) bool {
+	if request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY {
+		return validSignInID(request.GetSignInId()) && validSignInID(request.GetAttemptId()) && registryhome.ValidID(request.GetHarness()) && request.LoginFolder == nil
+	}
 	if request.GetHarness() == cursorHarness {
 		return validSignInID(request.GetSignInId()) && request.GetAttemptId() != "" &&
 			request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL && request.LoginFolder == nil
@@ -302,6 +307,8 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	var message string
 	var refusalRule string
 	switch {
+	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY:
+		outcome, message = r.registrySignIn(ctx, attempt, request, emit)
 	case request.GetHarness() == codexHarness:
 		outcome, message = r.codexSignIn(ctx, limit, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
@@ -646,6 +653,7 @@ func (c *signInConversation) close() {
 // signInRelay numbers the masked output of an attempt in pieces, at most signInOutputLimit bytes in
 // all. The client keeps no other copy of it. A piece that cannot be numbered ends the relay.
 type signInRelay struct {
+	methods []string
 	attempt string
 	emit    SignInEmitter
 	offset  uint64
@@ -670,12 +678,13 @@ func (o *signInRelay) sendOutput(ctx context.Context, text, address string) {
 	for len(data) > 0 {
 		piece := data[:min(len(data), signInPieceLimit)]
 		_, err := o.emit(ctx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInOutput{
-			SignInOutput: &linkv1.SignInOutput{AttemptId: o.attempt, Offset: o.offset, Data: piece, AuthorizationUrl: address},
+			SignInOutput: &linkv1.SignInOutput{AttemptId: o.attempt, Offset: o.offset, Data: piece, AuthorizationUrl: address, AuthMethods: o.methods},
 		}})
 		if err != nil {
 			o.stopped = true
 			return
 		}
+		o.methods = nil
 		address = ""
 		o.offset += uint64(len(piece))
 		data = data[len(piece):]
@@ -801,6 +810,10 @@ func readClaudeCredentials(path string) ([]byte, []string, bool) {
 	if err != nil || len(document) == 0 || len(document) > claudeSessionLimit {
 		return nil, nil, false
 	}
+	return claudeCredentials(document)
+}
+
+func claudeCredentials(document []byte) ([]byte, []string, bool) {
 	var credentials struct {
 		ClaudeAiOauth *struct {
 			AccessToken  string `json:"accessToken"`

@@ -555,6 +555,12 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 			members = append(members, path)
 		}
 	}
+	if launch.Registry && launch.RegistryBundle != "" {
+		members = append(members, launch.RegistryBundle)
+	}
+	if launch.Registry && launch.RegistryRuntime != "" {
+		members = append(members, launch.RegistryRuntime)
+	}
 	slices.Sort(members)
 	spec := sandbox.Spec{
 		StateFolder: box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
@@ -600,7 +606,15 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 			return nil, nil, err
 		}
 	}
-	command, err := sandbox.Wrap(box.Program, plan, append([]string{launch.Program}, launch.Args...))
+	argv := append([]string{launch.Program}, launch.Args...)
+	if launch.Registry {
+		argv, err = registryArgv(launch, argv)
+		if err != nil {
+			plan.Close()
+			return nil, nil, err
+		}
+	}
+	command, err := sandbox.Wrap(box.Program, plan, argv)
 	if err != nil {
 		plan.Close()
 		return nil, nil, err

@@ -27,12 +27,16 @@ import (
 // refuses a replacement with the same bytes. A member without an identity is
 // checked by its bytes only.
 type adapterLaunch struct {
-	Program        string
-	Args           []string
-	Version        string
-	Members        map[string][32]byte
-	ClaudeOverride string
-	Identities     map[string]adapterFileIdentity
+	RegistryBundle  string            `json:",omitempty"`
+	RegistryRuntime string            `json:",omitempty"`
+	Registry        bool              `json:",omitempty"`
+	RegistryEnv     map[string]string `json:",omitempty"`
+	Program         string
+	Args            []string
+	Version         string
+	Members         map[string][32]byte
+	ClaudeOverride  string
+	Identities      map[string]adapterFileIdentity
 	// Harness names the adapter's harness. Empty means Claude Code.
 	Harness                  string          `json:",omitempty"`
 	AntigravityAuth          antigravityAuth `json:",omitempty"`

@@ -84,11 +84,9 @@ func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, m
 func (s *Service) RefreshHarnessSignIn(ctx context.Context, tx *store.Tx, machineID, harness string, signInID *string) (bool, error) {
 	var changed bool
 	err := tx.QueryRow(ctx, `
-SELECT hc.sign_in_id IS DISTINCT FROM $3 OR (
-    $2 = 'antigravity' AND EXISTS (
+SELECT hc.sign_in_id IS DISTINCT FROM $3 OR EXISTS (
         SELECT FROM sign_in_machines AS m
         WHERE m.machine_id = $1 AND m.sign_in_id = $3 AND m.state = 'not_checked'
-    )
 )
 FROM harness_choices AS hc
 WHERE hc.machine_id = $1 AND hc.harness = $2 AND hc.present`, machineID, harness, signInID).Scan(&changed)
@@ -126,6 +124,20 @@ SELECT EXISTS (
 		return "", err
 	}
 	return s.queueHarnessDescription(ctx, tx, machineID, harness, startSignInID(signIn), true)
+}
+
+// PrepareRegistryProfile installs the Studio runtime for registry accounts with
+// a native profile. Other agents continue to use their published ACP runtime.
+func (s *Service) PrepareRegistryProfile(ctx context.Context, tx *store.Tx, machineID, harness, registryID string) error {
+	if map[string]string{"codex": "codex-acp", "claude": "claude-acp"}[harness] != registryID || registryID == "" {
+		return nil
+	}
+	choice, err := s.chooseLeadSignIn(ctx, tx, machineID, harness, nil)
+	if err != nil {
+		return err
+	}
+	_, err = s.queueHarnessDescription(ctx, tx, machineID, harness, startSignInID(choice), true)
+	return err
 }
 
 func (s *Service) queueHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, signInID *string, install bool) (string, error) {
@@ -166,6 +178,26 @@ RETURNING id`, id, machineID, choiceHarness, commandID, signInID).Scan(&id)
 // A description that ran with a sign-in records its outcome for that sign-in on the machine, also
 // a check of the Sign-ins part that is not the newest description (rule 40 of stage 2, part 6).
 func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.HarnessDescribed) error {
+	if check := report.GetRegistryAccount(); check != nil {
+		if check.Revision == 0 || s.signIns.Outcome == nil {
+			return nil
+		}
+		command, err := link.PendingHarnessDescription(ctx, tx, machineID, report.GetHarness(), report.GetCommandId())
+		if err != nil {
+			return err
+		}
+		if command.GetRegistryId() == "" {
+			return nil
+		}
+		var current bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id WHERE s.id=$1 AND s.registry_id=$2 AND s.enabled AND s.document_revision=$3 AND m.machine_id=$4 AND m.session_revision=$3)`, command.GetSignInId(), command.RegistryId, check.Revision, machineID).Scan(&current); err != nil || !current {
+			return err
+		}
+		if err := s.signIns.Outcome(ctx, tx, machineID, command.GetSignInId(), check.Works, nil); err != nil || !check.Works {
+			return err
+		}
+		return s.PrepareRegistryProfile(ctx, tx, machineID, command.Harness, command.RegistryId)
+	}
 	if !leadHarness(report.GetHarness()) || report.GetCommandId() == "" {
 		return nil
 	}

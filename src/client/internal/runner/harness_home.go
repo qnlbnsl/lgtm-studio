@@ -1,7 +1,9 @@
 package runner
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
 
 // The sign-ins of a harness that the server holds, stage 2, part 6. The server keeps every sign-in,
@@ -51,6 +54,7 @@ type harnessSignIn struct {
 	SignInID            string         `json:",omitempty"`
 	CredentialRevision  uint64         `json:",omitempty"`
 	Home                string         `json:",omitempty"`
+	ClaudeCredentials   []byte         `json:"-"`
 	ClaudeToken         string         `json:",omitempty"`
 	AntigravitySignIn   string         `json:",omitempty"`
 	AntigravityRevision uint64         `json:",omitempty"`
@@ -239,6 +243,11 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 		signIn = fetched
 	}
 	signIn.Home = home
+	if request.GetHarness() == claudeHarness {
+		if err := prepareClaudeCredentials(home, signIn.ClaudeCredentials); err != nil {
+			return harnessSignIn{}, acpSetupFailed
+		}
+	}
 	if request.GetHarness() == antigravityHarness {
 		if err := prepareAntigravityHome(ctx, r.opts.StateDir, signIn, r.opts.SignIns, r.opts.SignInStore); err != nil {
 			return harnessSignIn{}, err
@@ -303,7 +312,7 @@ func (s *harnessSignIn) material() harnessSignIn {
 	}
 	return harnessSignIn{
 		SignInID: s.SignInID, CredentialRevision: s.CredentialRevision,
-		ClaudeToken: s.ClaudeToken, CodexSession: s.CodexSession, APIKey: s.APIKey,
+		ClaudeToken: s.ClaudeToken, ClaudeCredentials: s.ClaudeCredentials, CodexSession: s.CodexSession, APIKey: s.APIKey,
 		CloudEnv: s.CloudEnv, CloudFile: s.CloudFile, CursorSession: s.CursorSession,
 		AntigravitySignIn: s.AntigravitySignIn, AntigravityRevision: s.AntigravityRevision, AntigravityDocument: s.AntigravityDocument,
 	}
@@ -325,6 +334,12 @@ func fetchHarnessSignIn(ctx context.Context, fetcher SignInFetcher, stateDir, ha
 	switch {
 	case response.GetApiKey() != "" && validClaudeToken(response.GetApiKey()) && signInHarness(harness):
 		return &harnessSignIn{APIKey: response.GetApiKey()}, nil
+	case harness == claudeHarness && len(response.GetSessionDocument()) > 0:
+		doc, ok := registryhome.Decode(response.GetSessionDocument())
+		if _, _, valid := claudeCredentials(doc.Files[registryClaudeAuth]); !ok || doc.Agent != "claude-acp" || !valid {
+			return nil, acpSignedOut
+		}
+		return &harnessSignIn{ClaudeCredentials: doc.Files[registryClaudeAuth]}, nil
 	case harness == claudeHarness && validClaudeToken(response.GetClaudeToken()):
 		return &harnessSignIn{ClaudeToken: response.GetClaudeToken()}, nil
 	case (harness == claudeHarness || harness == antigravityHarness) && response.GetPlatform() != nil:
@@ -364,6 +379,9 @@ func (d *describer) describeSignIn(ctx context.Context, command *linkv1.Describe
 // new harness folder, with the token that the launch holds. The returned function removes the
 // folder; keep says that the folder must stay, because its process group was not proven gone.
 func (d *describer) withDescriptionHome(ctx context.Context, launch adapterLaunch) (adapterLaunch, func(keep bool), error) {
+	if launch.Registry && launch.SignIn != nil && isPrivateHarnessFolder(launch.SignIn.Home) {
+		return launch, func(bool) {}, nil
+	}
 	if launch.Harness != "" && !signInHarness(launch.Harness) {
 		return launch, func(bool) {}, nil
 	}
@@ -373,6 +391,10 @@ func (d *describer) withDescriptionHome(ctx context.Context, launch adapterLaunc
 	}
 	signIn := launch.SignIn.material()
 	signIn.Home = home
+	if launch.Harness == claudeHarness && prepareClaudeCredentials(home, signIn.ClaudeCredentials) != nil {
+		_ = os.RemoveAll(home)
+		return adapterLaunch{}, nil, errHarnessHome
+	}
 	if launch.Harness == codexHarness && prepareCodexHome(home, signIn.CodexSession, signIn.APIKey != "") != nil {
 		_ = os.RemoveAll(home)
 		return adapterLaunch{}, nil, errHarnessHome
@@ -410,4 +432,72 @@ func (d *describer) withDescriptionHome(ctx context.Context, launch adapterLaunc
 			_ = os.RemoveAll(home)
 		}
 	}, nil
+}
+
+// A native Claude profile receives only its credential file. Settings, hooks and
+// other files from the login sandbox never become executable project configuration.
+func prepareClaudeCredentials(home string, document []byte) error {
+	const name = ".credentials.json"
+	if len(document) > 0 {
+		return writePrivateFile(home, name, document)
+	}
+	err := os.Remove(filepath.Join(home, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+const registryClaudeAuth = ".claude/.credentials.json"
+
+// A native profile may atomically replace its credential file. Send only that
+// file into the account revision that this running profile actually received.
+func (r *Runner) syncLiveClaudeProfiles(ctx context.Context) {
+	if r.opts.SignIns == nil || r.opts.SignInStore == nil {
+		return
+	}
+	r.mu.Lock()
+	active := map[*lead]*harnessSignIn{}
+	for _, l := range r.leads {
+		if l.signIn != nil && len(l.signIn.ClaudeCredentials) > 0 {
+			active[l] = l.signIn
+		}
+	}
+	r.mu.Unlock()
+	for l, account := range active {
+		document, err := readPrivateFile(filepath.Join(account.Home, ".credentials.json"), claudeSessionLimit)
+		if err != nil || bytes.Equal(document, account.ClaudeCredentials) {
+			continue
+		}
+		_, secrets, valid := claudeCredentials(document)
+		if !valid {
+			continue
+		}
+		r.opts.SignInStore.MaskSignIn(secrets...)
+		saved, err := r.opts.SignIns.GetSignIn(ctx, account.SignInID)
+		if err != nil || saved.GetRevision() != account.CredentialRevision {
+			continue
+		}
+		home, ok := registryhome.Decode(saved.GetSessionDocument())
+		if !ok || home.Agent != "claude-acp" || !bytes.Equal(home.Files[registryClaudeAuth], account.ClaudeCredentials) {
+			continue
+		}
+		home.Files[registryClaudeAuth] = document
+		updated, err := json.Marshal(home)
+		if err != nil || len(updated) > registryhome.Limit {
+			continue
+		}
+		reply, err := r.opts.SignInStore.PutSignIn(ctx, &linkv1.PutSignInRequest{SignInId: account.SignInID, BaseRevision: saved.Revision, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: updated}})
+		clear(updated)
+		if err != nil || !reply.GetStored() {
+			continue
+		}
+		r.mu.Lock()
+		if l.signIn == account {
+			next := *account
+			next.ClaudeCredentials, next.CredentialRevision = document, reply.Revision
+			l.signIn = &next
+		}
+		r.mu.Unlock()
+	}
 }

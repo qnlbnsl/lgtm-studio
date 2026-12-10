@@ -63,12 +63,12 @@ func cacheCursorSession(state, id string, response *linkv1.GetSignInResponse) (s
 	}
 	cursorSessionsMu.Lock()
 	defer cursorSessionsMu.Unlock()
-	folder := filepath.Join(cursorSessionRoot(state), id)
-	for _, path := range []string{filepath.Dir(cursorSessionRoot(state)), cursorSessionRoot(state), folder,
-		filepath.Dir(cursorSessionPath(folder))} {
-		if _, err := privateHarnessFolder(path); err != nil {
-			return "", acpSetupFailed
-		}
+	folder, err := signInHome(state, cursorHarness, id)
+	if err != nil {
+		return "", acpSetupFailed
+	}
+	if _, err := privateHarnessFolder(filepath.Dir(cursorSessionPath(folder))); err != nil {
+		return "", acpSetupFailed
 	}
 	record, recorded := readCodexSessionRecord(folder)
 	if local, err := readPrivateFile(cursorSessionPath(folder), cursorSessionLimit); err == nil &&

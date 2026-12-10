@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
@@ -43,6 +45,7 @@ type CurrentStartFunc func(ctx context.Context, tx *store.Tx, machineID, signInI
 
 // Service implements the generated SignInService and answers the two link calls of sign-ins.
 type Service struct {
+	catalogue      registryIndexCache
 	store          *store.Store
 	sessions       *auth.Sessions
 	secrets        Secrets
@@ -58,6 +61,7 @@ type Service struct {
 	secretChanged        SecretChangedFunc
 	machineSecretChanged func(context.Context, *store.Tx, string, string, int64) error
 	currentStart         CurrentStartFunc
+	prepareProfile       func(context.Context, *store.Tx, string, string, string) error
 	refreshDescription   func(context.Context, *store.Tx, string, string, *string) (bool, error)
 
 	// outputs keeps the output of each attempt in memory only (rule 74).
@@ -119,8 +123,29 @@ func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.Add
 		return nil, err
 	}
 	msg := req.Msg
-	if !validHarness(msg.GetHarness()) {
+	if msg.GetSyncSession() && msg.GetSecret() != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidSecret)
+	}
+	published := msg.GetRegistryId()
+	if published != "" && (!msg.GetSyncSession() || published != msg.GetHarness() && !(validHarness(msg.GetHarness()) && published == msg.GetHarness()+"-acp")) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidHarness)
+	}
+	if published == "" && !validHarness(msg.GetHarness()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidHarness)
+	}
+	if published != "" {
+		if !registryhome.ValidID(published) || msg.GetSecret() != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidHarness)
+		}
+	}
+	if published != "" {
+		agents, err := s.catalogue.list(ctx)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeUnavailable, errRegistry)
+		}
+		if !slices.ContainsFunc(agents, func(a *lgtmv1.RegistryAgent) bool { return a.Id == published }) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidHarness)
+		}
 	}
 	if !validName(msg.GetName()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidName)
@@ -150,6 +175,9 @@ func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.Add
 		return nil, publicError(err)
 	}
 	fields := []string{msg.GetHarness(), msg.GetName(), strconv.FormatBool(material != nil)}
+	if msg.GetSyncSession() {
+		fields = append(fields, "sync_session", msg.GetRegistryId())
+	}
 	if input.kind != subscriptionKind {
 		fields = append(fields, input.kind, input.platform.GetPlatform())
 	}
@@ -180,9 +208,9 @@ SELECT EXISTS (SELECT FROM sign_ins WHERE harness = $1 AND name = $2),
 			}
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO sign_ins (id, harness, name, position, enabled, has_token, revision, added_at, secret_changed_at, kind, platform)
-VALUES ($1, $2, $3, $4, true, $5, $6, clock_timestamp(), clock_timestamp(), $7, nullif($8, ''))`,
-			id, msg.GetHarness(), msg.GetName(), count, material != nil, revision, input.kind, input.platform.GetPlatform())
+INSERT INTO sign_ins (id, harness, name, position, enabled, has_token, revision, added_at, secret_changed_at, kind, platform, sync_session, registry_id)
+VALUES ($1, $2, $3, $4, true, $5, $6, clock_timestamp(), clock_timestamp(), $7, nullif($8, ''), $9,$10)`,
+			id, msg.GetHarness(), msg.GetName(), count, material != nil, revision, input.kind, input.platform.GetPlatform(), msg.GetSyncSession(), msg.GetRegistryId())
 		if err != nil {
 			return nil, err
 		}
@@ -295,7 +323,7 @@ func (s *Service) ReplaceSignInSecret(ctx context.Context, req *connect.Request[
 			}
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE sign_ins SET has_token = true, revision = revision + 1, secret_changed_at = clock_timestamp()
+UPDATE sign_ins SET has_token = true, revision = greatest(revision, document_revision) + 1, document_revision = 0, secret_changed_at = clock_timestamp()
 WHERE id = $1`, id); err != nil {
 			return nil, err
 		}
@@ -600,7 +628,7 @@ func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.C
 // queueSignInCheck describes a named account without changing the machine's preferred choice.
 func (s *Service) queueSignInCheck(ctx context.Context, tx *store.Tx, machineID string, r record) error {
 	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
-		DescribeHarness: &linkv1.DescribeHarness{Harness: r.harness, SignInId: &r.id},
+		DescribeHarness: &linkv1.DescribeHarness{Harness: r.harness, RegistryId: r.registryID, SignInId: &r.id},
 	}}
 	_, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, describeLifetime)
 	return err
@@ -608,7 +636,13 @@ func (s *Service) queueSignInCheck(ctx context.Context, tx *store.Tx, machineID 
 
 // checkTargets returns the online machines that have the sign-in's harness and can use it.
 func (s *Service) checkTargets(ctx context.Context, tx *store.Tx, r record) ([]string, error) {
-	installed, err := installedMachines(ctx, tx, r.harness)
+	var installed []string
+	var err error
+	if r.registryID != "" {
+		installed, err = collectIDs(ctx, tx, `SELECT id FROM machines WHERE approval='approved' ORDER BY id`)
+	} else {
+		installed, err = installedMachines(ctx, tx, r.harness)
+	}
 	if err != nil || len(installed) == 0 {
 		return nil, err
 	}
@@ -683,7 +717,7 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[lgtmv1.SignI
 				return nil, errVault
 			}
 			if _, err := tx.Exec(ctx, `
-UPDATE sign_ins SET has_token = false, revision = revision + 1, secret_changed_at = clock_timestamp()
+UPDATE sign_ins SET has_token = false, revision = greatest(revision, document_revision) + 1, document_revision = 0, secret_changed_at = clock_timestamp()
 WHERE id = $1`, id); err != nil {
 				return nil, err
 			}

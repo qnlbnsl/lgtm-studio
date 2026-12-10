@@ -17,12 +17,15 @@ import (
 // record is one row of sign_ins.
 type record struct {
 	id, harness, name string
+	registryID        string
 	kind              string
 	platform          *string
 	position          int32
 	enabled           bool
 	defaultModel      *string
 	hasToken          bool
+	syncSession       bool
+	documentRevision  int64
 	revision          int64
 	addedAt           time.Time
 	secretChangedAt   time.Time
@@ -38,14 +41,14 @@ type machineRow struct {
 }
 
 const recordColumns = `id, harness, name, position, enabled, default_model_id, has_token, revision, added_at, secret_changed_at,
-    kind, platform`
+    kind, platform, sync_session, document_revision, registry_id`
 
 const machineColumns = `sign_in_id, machine_id, state, checked_at, account, preferred, has_session, session_revision`
 
 func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 	var r record
 	err := row.Scan(&r.id, &r.harness, &r.name, &r.position, &r.enabled, &r.defaultModel, &r.hasToken,
-		&r.revision, &r.addedAt, &r.secretChangedAt, &r.kind, &r.platform)
+		&r.revision, &r.addedAt, &r.secretChangedAt, &r.kind, &r.platform, &r.syncSession, &r.documentRevision, &r.registryID)
 	return r, err
 }
 
@@ -234,7 +237,7 @@ WHERE $1 = '' OR sign_in_id = $1 ORDER BY sign_in_id, machine_id`, onlyID)
 // have its harness, then every other machine that has a row of it.
 func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgtmv1.SignIn {
 	out := &lgtmv1.SignIn{
-		Id: r.id, Harness: r.harness, Name: r.name, Enabled: r.enabled, Position: uint32(r.position),
+		Id: r.id, Harness: r.harness, RegistryId: r.registryID, Name: r.name, Enabled: r.enabled, Position: uint32(r.position),
 		DefaultModelId: r.defaultModel, AddedAt: timestamppb.New(r.addedAt),
 		SecretChangedAt: timestamppb.New(r.secretChangedAt), Kind: methodKind(r.kind), Platform: r.platform,
 	}

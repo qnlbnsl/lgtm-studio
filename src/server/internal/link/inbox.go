@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
@@ -760,7 +762,7 @@ func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {
 }
 
 func validHarnessDescribed(report *linkv1.HarnessDescribed) bool {
-	if report == nil || !runUUID.MatchString(report.CommandId) || !agentHarness(report.Harness) {
+	if report == nil || !runUUID.MatchString(report.CommandId) || (report.GetRegistryAccount() == nil && !agentHarness(report.GetHarness()) || report.GetRegistryAccount() != nil && !registryhome.ValidID(report.GetHarness())) {
 		return false
 	}
 	if report.GetAdapterRefusal() != "" &&
@@ -769,6 +771,8 @@ func validHarnessDescribed(report *linkv1.HarnessDescribed) bool {
 		return false
 	}
 	switch result := report.Result.(type) {
+	case *linkv1.HarnessDescribed_RegistryAccount:
+		return result != nil && result.RegistryAccount != nil && (!result.RegistryAccount.Works || result.RegistryAccount.Revision > 0)
 	case *linkv1.HarnessDescribed_Description:
 		return result != nil && validHarnessDescription(result.Description) &&
 			validDescribedAccount(report.Harness, result.Description)

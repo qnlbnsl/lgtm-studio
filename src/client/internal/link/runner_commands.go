@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -251,7 +253,7 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 		}
 		return runnerCloseWhenIdle, nil
 	case *linkv1.Command_DescribeHarness:
-		if action == nil || action.DescribeHarness == nil || !commandString(action.DescribeHarness.GetHarness(), harnessSlugLimit) ||
+		if action == nil || action.DescribeHarness == nil || !commandString(action.DescribeHarness.GetHarness(), 128) ||
 			!optionalSignInID(action.DescribeHarness.SignInId) {
 			return 0, ErrInvalidCommand
 		}
@@ -334,7 +336,13 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 // judges whether it offers the harness and the method.
 func validBeginSignIn(begin *linkv1.BeginSignIn) bool {
 	if begin == nil || !validCommandID(begin.GetAttemptId()) || !validCommandID(begin.GetSignInId()) ||
-		!commandString(begin.GetHarness(), harnessSlugLimit) {
+		!commandString(begin.GetHarness(), 128) {
+		return false
+	}
+	if begin.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY {
+		return registryhome.ValidID(begin.GetHarness()) && begin.LoginFolder == nil
+	}
+	if begin.GetRestoreExisting() || !commandString(begin.GetHarness(), harnessSlugLimit) {
 		return false
 	}
 	if begin.GetHarness() == "antigravity" && begin.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE {
@@ -562,7 +570,7 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 	case runnerDescribe:
 		request := msg.GetDescribeHarness()
 		switch {
-		case h.runner.describe == nil || !describedHarness(request.GetHarness()):
+		case h.runner.describe == nil || (!describedHarness(request.GetHarness()) && request.GetRegistryId() == ""):
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}
 		h.work[attempt.id] = work

@@ -1,0 +1,268 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
+	for _, mode := range []string{"agent", "terminal", "failed exit", "unusable session"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			state := t.TempDir()
+			var homes []string
+			var calls []string
+			start := func(_ context.Context, spec guardSpec) (*guardProcess, error) {
+				home := spec.Launch.SignIn.Home
+				if !slices.Contains(homes, home) {
+					homes = append(homes, home)
+				}
+				reader, stdin := io.Pipe()
+				stdout, writer := io.Pipe()
+				control, closer, _ := os.Pipe()
+				proc := &guardProcess{Input: stdin, Output: stdout, control: control, done: make(chan struct{})}
+				if spec.Terminal != nil {
+					if !slices.Equal(spec.Launch.Args, []string{"stdio", "login"}) || spec.Launch.RegistryEnv["ACP_LOGIN"] != "1" {
+						t.Error("terminal did not reproduce the configured launch")
+					}
+					fd, err := unix.Dup(int(spec.Terminal.Fd()))
+					if err != nil {
+						return nil, err
+					}
+					terminal := os.NewFile(uintptr(fd), "fixture-terminal")
+					calls = append(calls, "terminal")
+					go func() {
+						defer close(proc.done)
+						defer closer.Close()
+						defer writer.Close()
+						defer reader.Close()
+						defer terminal.Close()
+						_, _ = terminal.WriteString("Login complete\r\n")
+						if err := os.WriteFile(filepath.Join(home, "session.json"), []byte(`{"fixture":"account-one"}`), 0600); err != nil {
+							t.Error(err)
+						}
+						proc.commandSucceeded = mode != "failed exit"
+					}()
+					return proc, nil
+				}
+				go func() {
+					defer close(proc.done)
+					defer closer.Close()
+					defer writer.Close()
+					defer reader.Close()
+					dec := json.NewDecoder(reader)
+					enc := json.NewEncoder(writer)
+					for {
+						var msg struct {
+							ID     int
+							Method string
+							Params map[string]json.RawMessage
+						}
+						if dec.Decode(&msg) != nil {
+							return
+						}
+						calls = append(calls, msg.Method)
+						var result any = map[string]any{}
+						switch msg.Method {
+						case "initialize":
+							method := map[string]any{"id": "browser", "name": "Browser"}
+							if mode == "terminal" || mode == "failed exit" {
+								method["type"] = "terminal"
+								method["args"] = []string{"login"}
+								method["env"] = map[string]string{"ACP_LOGIN": "1"}
+							}
+							result = map[string]any{"protocolVersion": 1, "authMethods": []any{method}}
+						case "authenticate":
+							if string(msg.Params["methodId"]) != `"browser"` {
+								t.Error("wrong login method")
+							}
+							if err := os.WriteFile(filepath.Join(home, "session.json"), []byte(`{"fixture":"account-one"}`), 0600); err != nil {
+								t.Error(err)
+							}
+						case "session/new":
+							file, err := os.ReadFile(filepath.Join(home, "session.json"))
+							if err != nil || !bytes.Contains(file, []byte("account-one")) {
+								t.Error("verification did not receive the signed-in account")
+							}
+							if mode != "unusable session" {
+								result = map[string]string{"sessionId": "verified"}
+							}
+						default:
+							t.Errorf("unexpected method %q", msg.Method)
+						}
+						if enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result}) != nil {
+							return
+						}
+					}
+				}()
+				return proc, nil
+			}
+			sink := &signInStoreDouble{stored: true}
+			runner := Runner{opts: Options{StateDir: state, Filter: fixtureFilter(), StartGuard: start, SignInStore: sink}}
+			request := &linkv1.BeginSignIn{Harness: "fixture-acp", SignInId: "00000000-0000-0000-0000-000000000001", AttemptId: "00000000-0000-0000-0000-000000000002"}
+			attempt := &signInAttempt{input: make(chan *linkv1.SignInInput, 1)}
+			relay := signInRelay{attempt: request.AttemptId, emit: func(_ context.Context, e *linkv1.Event) (uint64, error) {
+				if strings.Contains(string(e.GetSignInOutput().GetData()), "account-one") {
+					t.Error("session reached terminal output")
+				}
+				return 1, nil
+			}}
+			outcome, diagnostic := runner.loginWithRegistryAgent(ctx, attempt, request, relay, adapterLaunch{Registry: true, Harness: request.Harness, Args: []string{"stdio"}})
+			success := mode == "terminal" || mode == "agent"
+			if (outcome == linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN) != success || (len(sink.puts) == 1) != success {
+				t.Fatalf("outcome %s, writes %d, %s; methods %s", outcome, len(sink.puts), diagnostic, fmt.Sprint(calls))
+			}
+			if success && (len(homes) != 2 || calls[len(calls)-1] != "session/new") {
+				t.Fatalf("login did not verify a restored account: %v", calls)
+			}
+		})
+	}
+}
+
+// Set LGTM_TEST_REGISTRY_AGENT to smoke-test a published distribution with a fresh,
+// empty account. LGTM_TEST_REGISTRY_LOGIN_METHOD also checks the provider URL
+// and cancels immediately, before a user can authorize the account.
+func TestPublishedRegistryAuthenticationMethods(t *testing.T) {
+	id := os.Getenv("LGTM_TEST_REGISTRY_AGENT")
+	if id == "" {
+		t.Skip("live registry smoke test")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	defer cancel()
+	layout := newSandboxTestLayout(t)
+	helper := buildACPFixture(t).helper
+	iso := NewIsolation(ctx, IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: helper, SearchPath: "/usr/bin:/bin", Bubblewrap: testSandboxProgram(t)})
+	if result := iso.Probe(ctx); result.State != sandbox.StateWorks {
+		t.Fatalf("isolation: %v", result.State)
+	}
+	r := Runner{opts: Options{StateDir: layout.state}}
+	entry, err := lookupRegistryEntry(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch, err := r.registryLaunch(ctx, entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := signInHome(layout.state, id, "00000000-0000-0000-0000-000000000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, err := os.MkdirTemp(account, "login-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch.SignIn = &harnessSignIn{Home: folder}
+	flow := registryLogin{launch: launch, d: describer{stateDir: layout.state, helper: helper, env: []string{"PATH=/usr/bin:/bin"}, filter: fixtureFilter(), start: sandboxStartGuard(iso, startGuard)}}
+	selected := os.Getenv("LGTM_TEST_REGISTRY_LOGIN_METHOD")
+	var terminal *acpAuthMethod
+	reachedProvider := false
+	flow.request = &linkv1.BeginSignIn{AttemptId: "00000000-0000-0000-0000-000000000002"}
+	flow.runner = &r
+	flow.attempt = &signInAttempt{input: make(chan *linkv1.SignInInput)}
+	flow.relay = signInRelay{emit: func(_ context.Context, e *linkv1.Event) (uint64, error) {
+		if registryWebAddress(e.GetSignInOutput().GetAuthorizationUrl()) {
+			reachedProvider = true
+			cancel()
+		}
+		return 1, nil
+	}}
+	err = flow.wire(ctx, func(w *registryWire, methods []acpAuthMethod) error {
+		if len(methods) == 0 {
+			return errNoRegistryAuth
+		}
+		for _, m := range methods {
+			t.Logf("%s %s advertises %s (%s)", id, entry.Version, m.ID, m.Type)
+			if selected == m.ID {
+				if m.Type == "agent" {
+					return w.call(ctx, "authenticate", map[string]string{"methodId": m.ID}, &struct{}{})
+				}
+				terminal = &m
+			}
+		}
+		return nil
+	})
+	if terminal != nil && err == nil {
+		err = flow.terminal(ctx, *terminal)
+	}
+	if selected != "" {
+		if !reachedProvider {
+			t.Fatalf("provider approval address not received: %v", err)
+		}
+		t.Log("Received the provider approval address and canceled before consent.")
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNativeProfilesRenewTheSelectedRegistryAccount(t *testing.T) {
+	for _, harness := range []string{codexHarness, claudeHarness} {
+		t.Run(harness, func(t *testing.T) {
+			member := registryCodexAuth
+			before, after := codexTestSession("before"), codexTestSession("after")
+			if harness == claudeHarness {
+				member = registryClaudeAuth
+				before = []byte(`{"claudeAiOauth":{"accessToken":"before-access","refreshToken":"before-refresh"}}`)
+				after = []byte(`{"claudeAiOauth":{"accessToken":"after-access","refreshToken":"after-refresh"}}`)
+			}
+			doc := registryhome.Document{Agent: harness + "-acp", Files: map[string][]byte{member: before, "account-id": []byte("account-one")}}
+			data, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fetcher := &signInFetcherDouble{reply: codexSessionReply(data, 7)}
+			store := &signInStoreDouble{stored: true}
+			r := &Runner{opts: Options{StateDir: t.TempDir(), SignIns: fetcher, SignInStore: store}, leads: map[string]*lead{}}
+			l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
+			m, err := r.leadSignIn(t.Context(), l, signInStartRequest(harness, proto.String(signInTestID)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(m.Home, ".credentials.json")
+			if harness == codexHarness {
+				path = filepath.Join(m.CodexSession, codexAuthName)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, before) {
+				t.Fatal("selected profile did not receive this account")
+			}
+			if err := os.WriteFile(path, after, 0600); err != nil {
+				t.Fatal(err)
+			}
+			r.mu.Lock()
+			r.leads[l.id] = l
+			r.mu.Unlock()
+			if harness == codexHarness {
+				r.sendRenewedCodexSessions(t.Context())
+			} else {
+				r.syncLiveClaudeProfiles(t.Context())
+			}
+			_, writes, _ := store.state()
+			if len(writes) != 1 || writes[0].GetSignInId() != signInTestID || writes[0].BaseRevision != 7 {
+				t.Fatal("refresh did not preserve account and base revision")
+			}
+			renewed, ok := registryhome.Decode(writes[0].GetSessionDocument())
+			if !ok || renewed.Agent != doc.Agent || !bytes.Equal(renewed.Files[member], after) || !bytes.Equal(renewed.Files["account-id"], doc.Files["account-id"]) {
+				t.Fatal("refresh lost part of the original account")
+			}
+		})
+	}
+}
