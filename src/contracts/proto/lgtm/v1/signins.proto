@@ -377,6 +377,8 @@ message SendSignInInputRequest {
   uint32 rows = 5;
   // Data holds a complete authorization code and one Return.
   bool authorization_code = 6;
+  // A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older clients.
+  uint32 registry_choice = 7;
 }
 
 // SendSignInInputResponse is the empty receipt of the input.

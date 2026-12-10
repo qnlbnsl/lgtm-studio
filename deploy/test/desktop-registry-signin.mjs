@@ -33,8 +33,10 @@ async function signInFromWebsite(browser, password, harness, method, provider, r
     await dialog.locator('#registry-account-name').fill(harness + ' browser test');
     await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
     const choice = dialog.getByRole('button', { name: method });
-    await choice.first().click({ timeout: 180000 });
     const approval = dialog.getByRole('link', {name: /Open the sign-in page/});
+    // An agent that advertises one method can open the provider directly.
+    await choice.first().or(approval).first().waitFor({ timeout: 180000 });
+    if (!(await approval.isVisible())) await choice.first().click();
     await approval.waitFor({ timeout: 120000 });
     const address = new URL(await approval.getAttribute('href'));
     if (address.protocol !== 'https:' || !provider.test(address.hostname)) throw new Error('Unexpected provider approval destination.');

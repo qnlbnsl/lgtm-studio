@@ -199,6 +199,9 @@ func (r *Runner) SignInInput(request *linkv1.SignInInput) linkv1.CommandOutcome 
 
 // ValidSignInInput checks the ordered input shape at both the client link and the runner.
 func ValidSignInInput(request *linkv1.SignInInput) bool {
+	if !registryhome.ValidChoice(request.GetRegistryChoice(), request.GetData(), request.GetAuthorizationCode()) {
+		return false
+	}
 	if sequence := request.GetSequence(); sequence == 0 || sequence > 1<<63-1 {
 		return false
 	}
@@ -578,6 +581,10 @@ func (c *signInConversation) write() {
 	for {
 		select {
 		case input := <-c.attempt.input:
+			// A late menu click is never typed into a provider terminal.
+			if input.GetRegistryChoice() != 0 {
+				continue
+			}
 			if input.GetCols() != 0 {
 				c.resize(input.GetCols(), input.GetRows())
 				continue

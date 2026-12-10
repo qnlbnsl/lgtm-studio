@@ -113,7 +113,14 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 	}
 	document, err := captureRegistryHome(folder, request.Harness)
 	if err != nil {
-		return failure, "The login did not produce a portable account home."
+		switch {
+		case errors.Is(err, errRegistryHomeSize):
+			return failure, "The saved account exceeds Studio’s session storage limit."
+		case errors.Is(err, errRegistryHomeEmpty):
+			return failure, "The provider login ended without saving an account file in this account’s private home."
+		default:
+			return failure, "Studio could not read the account files created by the login."
+		}
 	}
 	defer clear(document)
 	if saved, ok := registryhome.Decode(document); ok {
@@ -164,6 +171,7 @@ func (flow *registryLogin) choose(ctx context.Context, methods []acpAuthMethod) 
 	if len(methods) == 1 {
 		return methods[0], nil
 	}
+	var labels []string
 	var menu strings.Builder
 	menu.WriteString("Choose a sign-in method:\r\n")
 	for i, method := range methods {
@@ -173,10 +181,11 @@ func (flow *registryLogin) choose(ctx context.Context, methods []acpAuthMethod) 
 			}
 			return c
 		}, flow.d.display(method.Name))
-		flow.relay.methods = append(flow.relay.methods, name)
+		labels = append(labels, name)
 		fmt.Fprintf(&menu, "%d. %s\r\n", i+1, name)
 	}
 	for {
+		flow.relay.methods = labels
 		flow.relay.send(ctx, menu.String()+"Enter the method number and press Return.\r\n")
 		line, err := flow.line(ctx)
 		if err != nil {
@@ -184,6 +193,7 @@ func (flow *registryLogin) choose(ctx context.Context, methods []acpAuthMethod) 
 		}
 		n, err := strconv.Atoi(line)
 		if err == nil && n >= 1 && n <= len(methods) {
+			flow.relay.send(ctx, "Starting "+labels[n-1]+"…\r\n")
 			return methods[n-1], nil
 		}
 	}
@@ -196,6 +206,9 @@ func (flow *registryLogin) line(ctx context.Context) (string, error) {
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case input := <-flow.attempt.input:
+			if choice := input.GetRegistryChoice(); choice != 0 {
+				return strconv.FormatUint(uint64(choice), 10), nil
+			}
 			for _, ch := range input.Data {
 				switch ch {
 				case '\r', '\n':

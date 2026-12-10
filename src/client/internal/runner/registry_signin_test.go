@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -205,6 +206,22 @@ func TestPublishedRegistryAuthenticationMethods(t *testing.T) {
 		if !reachedProvider {
 			t.Fatalf("provider approval address not received: %v", err)
 		}
+		if id == "codex-acp" {
+			// Exercise the actual first-run directory layout without using a provider account.
+			auth := filepath.Join(folder, registryCodexAuth)
+			if err := os.MkdirAll(filepath.Dir(auth), 0700); err != nil {
+				t.Fatal(err)
+			}
+			sample := codexTestSession("registry-smoke")
+			if err := os.WriteFile(auth, sample, 0600); err != nil {
+				t.Fatal("could not create the fixture account")
+			}
+			data, err := captureRegistryHome(folder, id)
+			doc, ok := registryhome.Decode(data)
+			if err != nil || !ok || !bytes.Equal(doc.Files[registryCodexAuth], sample) {
+				t.Fatalf("could not save fixture account from the real first-run layout: %v", err)
+			}
+		}
 		t.Log("Received the provider approval address and canceled before consent.")
 		return
 	}
@@ -282,5 +299,71 @@ func TestRegistryCaptureWithLargeFirstRunDatabase(t *testing.T) {
 	doc, ok := registryhome.Decode(data)
 	if !ok || len(doc.Files) != 1 || string(doc.Files["auth.json"]) != "fixture only" {
 		t.Fatal("the agent's first-run database crowded out the portable credential")
+	}
+}
+
+func TestRegistryMenuAcceptsButtonAfterInvalidTerminalInput(t *testing.T) {
+	input := make(chan *linkv1.SignInInput, 3)
+	input <- &linkv1.SignInInput{Data: []byte("invalid\r")}
+	input <- &linkv1.SignInInput{Data: []byte("\x1b[I")}
+	input <- &linkv1.SignInInput{RegistryChoice: 1, Data: []byte("1\r")}
+	flow := registryLogin{attempt: &signInAttempt{input: input}, d: describer{filter: fixtureFilter()}}
+	labels := []string{"Subscription", "Console"}
+	menus := 0
+	flow.relay.emit = func(_ context.Context, e *linkv1.Event) (uint64, error) {
+		out := e.GetSignInOutput()
+		if strings.Contains(string(out.Data), "Choose a sign-in method") {
+			menus++
+			if !slices.Equal(out.AuthMethods, labels) {
+				t.Error("the menu was displayed without its buttons")
+			}
+		}
+		return 1, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	method, err := flow.choose(ctx, []acpAuthMethod{{ID: "subscription", Name: labels[0]}, {ID: "console", Name: labels[1]}})
+	if err != nil || method.ID != "subscription" || menus != 2 {
+		t.Fatalf("selection %q after %d menus: %v", method.ID, menus, err)
+	}
+}
+
+func TestRegistryCodexHomeKeepsOnlySelectedAccount(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureRegistryHome(home, "codex-acp"); !errors.Is(err, errRegistryHomeEmpty) {
+		t.Fatal("empty profile mistaken for an account")
+	}
+	account := codexTestSession("isolated")
+	if err := os.WriteFile(filepath.Join(home, registryCodexAuth), account, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "helper"), []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(dir, "helper"), filepath.Join(dir, "credential-helper")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index"), make([]byte, registryhome.Limit*2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := captureRegistryHome(home, "codex-acp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, ok := registryhome.Decode(doc)
+	if !ok || len(saved.Files) != 1 || !bytes.Equal(saved.Files[registryCodexAuth], account) {
+		t.Fatal("the portable profile must contain only the selected account")
+	}
+	restored := t.TempDir()
+	if err := restoreRegistryHome(restored, "codex-acp", doc); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(restored, registryCodexAuth))
+	if err != nil || !bytes.Equal(got, account) {
+		t.Fatal("restored account differs from signed-in account")
 	}
 }

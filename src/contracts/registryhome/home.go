@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -82,4 +83,9 @@ func ValidMethodLabels(labels []string) bool {
 		}
 	}
 	return true
+}
+
+// ValidChoice checks the button and its compatible terminal representation together.
+func ValidChoice(choice uint32, data []byte, code bool) bool {
+	return choice == 0 || (!code && choice <= 16 && string(data) == strconv.FormatUint(uint64(choice), 10)+"\r")
 }

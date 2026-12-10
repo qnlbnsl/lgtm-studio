@@ -595,11 +595,14 @@ signInTest('a registry-only harness can start a second account on a client with 
   const menu = {offset: 0n, data: prompt, authMethods: ['Device approval', 'Browser login']};
   rig.output.attempts[0]!.send(menu);
   await dialog.getByRole('button',{name:'Device approval',exact:true}).click();
-  await expect.poll(() => rig.calls.input.some(({body}) => new TextDecoder().decode(body.data) === '1\r')).toBe(true);
+  await expect.poll(() => rig.calls.input.some(({body}) => body.registryChoice === 1 && new TextDecoder().decode(body.data) === '1\r')).toBe(true);
   rig.output.attempts[0]!.send(Code.Unavailable);
   await expect.poll(() => rig.output.attempts.length).toBe(2);
   rig.output.attempts[1]!.send(menu);
-  rig.output.attempts[1]!.send({ offset: BigInt(prompt.length), data: new TextEncoder().encode('Approve in your browser.'),
+  rig.output.attempts[1]!.send({ ...menu, offset: BigInt(prompt.length) });
+  await dialog.getByRole('button',{name:'Browser login',exact:true}).click();
+  await expect.poll(() => rig.calls.input.some(({body}) => body.registryChoice === 2 && new TextDecoder().decode(body.data) === '2\r')).toBe(true);
+  rig.output.attempts[1]!.send({ offset: BigInt(2 * prompt.length), data: new TextEncoder().encode('Approve in your browser.'),
     authorizationUrl: 'https://accounts.example.test/authorize', authMethods: ['I have approved the sign-in'] });
   await expect(dialog.getByRole('link', {name: /Open the sign-in page/})).toHaveAttribute('href', 'https://accounts.example.test/authorize');
   await expect(dialog.getByRole('button', {name: 'Device approval', exact:true})).toHaveCount(0);

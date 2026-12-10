@@ -490,7 +490,11 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
   // sign-in. Its outcome arrives through the sign-in watch and remains visible in the list.
   const leave = () => { follow.current?.abort(); };
   const panel = own && !device ? { stop, write, output, running, resize: (cols: number, rows: number) => enqueue({ cols, rows }) } : undefined;
-  return { start, stop, leave, panel, own, address, device, running, pending, error, methods, choose(index: number) { setMethods([]); write(String(index + 1) + "\r"); } };
+  return { start, stop, leave, panel, own, address, device, running, pending, error, methods, choose(index: number) {
+    const choice = index + 1;
+    setMethods([]);
+    enqueue({ registryChoice: choice, data: new TextEncoder().encode(choice + "\r") });
+  } };
 }
 
 function failedAttempt(attempt: SignInAttempt | undefined): string {

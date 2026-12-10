@@ -554,16 +554,20 @@ func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtm
 	if !lowerUUID.MatchString(attemptID) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidAttempt)
 	}
-	if msg.GetSequence() == 0 || !link.ValidSignInInput(msg.GetData(), msg.GetCols(), msg.GetRows(), msg.GetAuthorizationCode()) {
+	if msg.GetSequence() == 0 || !link.ValidSignInInput(msg.GetData(), msg.GetCols(), msg.GetRows(), msg.GetAuthorizationCode(), msg.GetRegistryChoice()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidInput)
 	}
 	if s.commands == nil || s.registry == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part sends commands to machines."))
 	}
 	digest := sha256.Sum256(msg.GetData())
-	write := receipt(key, lgtmv1connect.SignInServiceSendSignInInputProcedure, attemptID,
+	fields := []string{attemptID,
 		strconv.FormatUint(msg.GetSequence(), 10), hex.EncodeToString(digest[:]),
-		strconv.FormatUint(uint64(msg.GetCols()), 10), strconv.FormatUint(uint64(msg.GetRows()), 10), strconv.FormatBool(msg.GetAuthorizationCode()))
+		strconv.FormatUint(uint64(msg.GetCols()), 10), strconv.FormatUint(uint64(msg.GetRows()), 10), strconv.FormatBool(msg.GetAuthorizationCode())}
+	if choice := msg.GetRegistryChoice(); choice != 0 {
+		fields = append(fields, strconv.FormatUint(uint64(choice), 10))
+	}
+	write := receipt(key, lgtmv1connect.SignInServiceSendSignInInputProcedure, fields...)
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		current, err := readAttempt(ctx, tx, attemptID)
 		if err != nil {
@@ -579,7 +583,7 @@ func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtm
 		if err != nil {
 			return nil, err
 		}
-		if a.method != methodTerminal && a.method != methodRegistry {
+		if (a.method != methodTerminal && a.method != methodRegistry) || (msg.GetRegistryChoice() != 0 && a.method != methodRegistry) {
 			return nil, errNoTerminal
 		}
 		if !a.open {
@@ -587,7 +591,7 @@ func (s *Service) SendSignInInput(ctx context.Context, req *connect.Request[lgtm
 		}
 		command := &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
 			AttemptId: attemptID, Sequence: msg.GetSequence(), Data: bytes.Clone(msg.GetData()),
-			Cols: msg.GetCols(), Rows: msg.GetRows(), AuthorizationCode: msg.GetAuthorizationCode(),
+			Cols: msg.GetCols(), Rows: msg.GetRows(), AuthorizationCode: msg.GetAuthorizationCode(), RegistryChoice: msg.GetRegistryChoice(),
 		}}}
 		if _, err := s.commands.EnqueueCommand(ctx, tx, a.machineID, command, attemptCommandLifetime); err != nil {
 			return nil, err
