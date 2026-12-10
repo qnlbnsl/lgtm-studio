@@ -8,6 +8,39 @@ import { X509Certificate } from 'node:crypto';
 
 export const localWebsite = 'https://127.0.0.1:18878';
 
+// Docker output can include credentials and signed download URLs. Only show recognized causes.
+function startupFailure(error) {
+  const stderr = String(error.stderr || '');
+  const phase = [...stderr.matchAll(/^Studio startup: ([a-zA-Z ]{1,60})$/gm)].at(-1);
+  const output = (phase ? stderr.slice(phase.index) : stderr) + '\n' + String(error.stdout || '');
+  const causes = [
+    [/This desktop has no packaged client/, 'This computer has no packaged Studio client.'],
+    [/docker: command not found|docker: not found/i, 'The launcher could not find the Docker command.'],
+    [/cannot connect to the docker daemon|permission denied.*docker\.sock/i, 'Studio could not connect to the Docker engine.'],
+    [/error (getting|saving) credentials|credential.*executable file not found/i, 'Docker could not open its configured credential helper.'],
+    [/toomanyrequests|too many requests|pull rate limit/i, 'The container registry rate-limited the download.'],
+    [/unauthorized|pull access denied|authentication required/i, 'The container registry refused authentication.'],
+    [/no matching manifest|does not match the specified platform/i, 'Docker found no image for its selected platform.'],
+    [/manifest unknown|manifest.*not found/i, 'The container registry could not find the requested image manifest.'],
+    [/cannot overwrite digest/i, 'Docker reported a conflicting image in its local cache.'],
+    [/no space left on device/i, 'Docker ran out of storage.'],
+    [/mounts denied|is not shared from the host/i, 'Docker Desktop refused to share a required folder.'],
+    [/bind source path does not exist|error while creating mount source path/i, 'Docker could not mount a required file or folder from this computer.'],
+    [/operation not permitted|permission denied|read-only file system/i, 'A required file or folder could not be accessed with its required permissions.'],
+    [/postgresql reconciliation failed/i, 'PostgreSQL did not accept the initialization or connection check.'],
+    [/restore the matching PostgreSQL password files/i, 'The saved database and its password files do not match.'],
+    [/seal key (missing|invalid)/i, 'The saved vault and its seal key do not match.'],
+    [/port is already allocated|address already in use/i, 'A desktop port is already in use.'],
+    [/certificate signed by unknown authority|x509:/i, 'Docker could not verify a TLS certificate.'],
+    [/failed to (fetch|resolve|download)|network is unreachable|no such host|timeout|timed out|proxyconnect|connection reset/i, 'The network request failed.'],
+  ];
+  const cause = causes.find(([pattern]) => pattern.test(output))?.[1] || 'The startup command failed.';
+  const step = phase?.[1] || 'starting local services';
+  const retry = step === 'checking the PostgreSQL image'
+    ? '\nFrom the repository root, run “docker compose -f deploy/compose.yaml pull postgres” to see Docker’s error for the exact image.' : '';
+  return new Error(`Studio stopped while ${step}. ${cause}${retry}`);
+}
+
 // Each handshake uses the authority copied from this desktop's Compose project.
 // Reading the peer from that verified socket also follows normal leaf renewal.
 function exchange(ca, path, body, cookie, requestKey) {
@@ -42,13 +75,7 @@ export async function startSingleNode(here, data, signal, onExit, clientEnv = pr
   try {
     await promisify(execFile)('bash', [join(here, 'single-node.sh'), data, join(here, '../../deploy')], { signal, maxBuffer: 32 << 20 });
   } catch (error) {
-    const output = String(error.stderr || '') + String(error.stdout || '');
-    const phase = [...output.matchAll(/^Starting (PostgreSQL|OpenBao|the website and server|the local client)$/gm)].at(-1)?.[1] || 'local services';
-    let hint = 'Check the Docker Compose installation and the available disk space.';
-    if (/port is already allocated|address already in use/i.test(output)) hint = 'A desktop port is already in use.';
-    if (/failed to (fetch|resolve|download)|network is unreachable|lookup .* timed out|proxyconnect|too many requests/i.test(output)) hint = 'Docker could not download a required image or build dependency.';
-    if (/permission denied.*docker|cannot connect to the docker daemon/i.test(output)) hint = 'Studio needs access to the running Docker engine.';
-    throw new Error(`Could not start ${phase}. ${hint}`);
+    throw startupFailure(error);
   }
   const ca = await readFile(join(data, 'website.crt'));
   const approval = join(data, 'approve-local');
