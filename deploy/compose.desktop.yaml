@@ -1,0 +1,4 @@
+services:
+  editor:
+    # The pinned Bun, Playwright, Caddy and Rust bootstrap are Linux x86-64 binaries.
+    platform: linux/amd64

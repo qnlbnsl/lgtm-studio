@@ -148,10 +148,16 @@ else app.whenReady().then(async () => {
   if (settings.singleNode) {
     loading = new BrowserWindow({ title: 'LGTM Studio', width: 540, height: 210,
       webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
-    await loading.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px"><h2>Starting LGTM Studio</h2><p>Preparing the website, server, and client on this computer. The first launch also builds the local services.</p></main>'));
+    await loading.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px"><h2>Starting LGTM Studio</h2><p id="status" role="status">Preparing local services…</p></main>'));
     loading.on('closed', () => { if (!verifyLocal) app.quit(); });
     verifyLocal = await startSingleNode(here, settings.data, stopping.signal, () => {
       if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', 'The local client stopped. Reopen Studio to reconnect it.');
+    }, process.env, status => {
+      if (!loading.isDestroyed()) {
+        void loading.webContents.executeJavaScript(
+          `document.getElementById('status').textContent = ${JSON.stringify(status)}`
+        ).catch(() => {});
+      }
     });
   }
   trustOwnCertificate(session.defaultSession, verifyLocal);
