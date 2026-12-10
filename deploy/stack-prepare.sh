@@ -170,7 +170,7 @@ prepare_workflows_folder() {
     folder=$LGTM_STACK_STATE_DIR/workflows
     [ ! -L "$folder" ] || fail 'The folder of workflow files must not be a link.'
     mkdir -p -- "$folder"
-    chmod 0775 -- "$folder"
+    chmod 0775 "$folder"
 }
 
 case "${1:-}" in
