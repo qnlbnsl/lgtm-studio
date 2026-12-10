@@ -179,8 +179,8 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
   </section>;
 }
 
-export function SignInPanel({ terminal, guided, address, harness, account, success, error, retry }: {
-  terminal: SignInTerminal | undefined; guided: boolean; address: string; harness: string; account: string;
+export function SignInPanel({ terminal, guided, registry, address, harness, account, success, error, retry }: {
+  terminal: SignInTerminal | undefined; guided: boolean; registry?: boolean; address: string; harness: string; account: string;
   success: boolean; error: string; retry: () => void;
 }) {
   const [open, setOpen] = useState(!guided);
@@ -204,6 +204,9 @@ export function SignInPanel({ terminal, guided, address, harness, account, succe
   </div>;
   if (!terminal) return null;
   return <div class="signin-flow">
+    {registry && address && <a class="btn primary" href={address} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
+      {tx('signins.open_sign_in_page', { harness })}
+    </a>}
     {guided && <ol class="signin-steps">
         <li>
           {address ? <div class="signin-step-actions">
@@ -236,7 +239,7 @@ export function SignInPanel({ terminal, guided, address, harness, account, succe
     <button type="button" class="btn sm" aria-expanded={open} onClick={() => { setOpened(true); setOpen(!open); }}>
       {open ? tx('signins.hide_terminal') : tx('signins.show_terminal')}
     </button>
-    {opened && <TerminalPanel terminal={terminal} visible={open} address={guided ? undefined : address} />}
+    {opened && <TerminalPanel terminal={terminal} visible={open} address={guided || registry ? undefined : address} />}
   </div>;
 }
 

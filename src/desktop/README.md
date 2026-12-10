@@ -4,9 +4,15 @@ The desktop app opens the website in a window of its own.
 It signs in with the server's password from a file, so the owner types no password.
 A link to another site, such as GitHub's device page, opens in the owner's browser.
 
-This first version runs in development mode only.
-It loads the website from the Vite server of `src/frontend`, so an edit of the website reloads the window at once.
-The Vite server may run on another computer of the local network.
+With a checkout and Docker Compose running, the desktop starts its own website, server, PostgreSQL database, and OpenBao vault.
+It installs and enrolls its local client under the desktop application data directory.
+The first launch builds the service images.
+Later launches reopen the same accounts.
+The local client runs while the desktop is open.
+Selecting a harness in the website starts its installation and login on the chosen client.
+
+Setting a website address opens that website and uses its connected clients.
+This also supports a Vite development server on another computer.
 
 ## What the window trusts
 
@@ -21,7 +27,11 @@ The website's own code never sees the password.
 The window may write to the clipboard for the website's copy buttons.
 It asks for no other permission.
 
-## Run it
+## Start the single-node desktop
+
+From a checkout, run `npm ci` and `npm start` in `src/desktop` with Docker Compose available.
+
+## Connect the desktop to a configured website
 
 The app installs on its own with npm, outside the pnpm workspace.
 A computer that only runs the app needs Node and this folder, and no other package of the repository.

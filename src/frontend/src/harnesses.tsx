@@ -305,6 +305,7 @@ export function RealHarnesses({ s }: { s: State }) {
               <span class={cx('badge outline', !signedIn && 'warn')}>{t('harnesses.card.signed_in_on', { count: signedIn })}</span>
               <span class="grow" />
               {entry ? <button type="button" class="btn sm" disabled={!online} onClick={() => act.openDialog({type:'agent-sign-in', harness, registryId:entry.id, registryName:entry.name, another:true})}>{t('service.harnesses.add_account')}</button>
+                : catalogue.loading || catalogue.error ? <AddSignInButton harness={harness} />
                 : installable.length > 0 && signInsOffered() && (harness === 'claude' || harness === 'codex')
                 ? <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'real-harness-install', harness, forAccount: true })}>
                   <Icon name="plus" size={13} />{t('service.harnesses.add_account')}

@@ -12,12 +12,13 @@ export function useRegistry(scope: SessionScope | null) {
   const [agents, setAgents] = useState<RegistryAgent[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
+  const available = signInsOffered();
   const [revision, retry] = useState(0);
   useEffect(() => {
     setAgents([]);
     setError('');
     setLoaded(false);
-    if (!scope || !signInsOffered()) return;
+    if (!scope || !available) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([scope.signal, controller.signal]);
     void scope.clients.signIns.listRegistryAgents({}, { signal }).then((reply) => {
@@ -28,6 +29,6 @@ export function useRegistry(scope: SessionScope | null) {
       setLoaded(true);
     });
     return () => controller.abort();
-  }, [scope, revision]);
-  return { agents, loaded, error, retry: () => retry((n) => n + 1) };
+  }, [scope, revision, available]);
+  return { agents, loaded, loading: !!scope && available && !loaded, error, retry: () => retry((n) => n + 1) };
 }

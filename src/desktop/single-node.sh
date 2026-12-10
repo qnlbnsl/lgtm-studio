@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Bootstrap this desktop's own Compose project and enroll its host client.
+set +x
+set -euo pipefail
+umask 077
+data=$1
+deploy=$2
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) platform=linux-amd64 ;;
+    Linux-aarch64|Linux-arm64) platform=linux-arm64 ;;
+    Darwin-arm64) platform=darwin-arm64 ;;
+    *) echo 'This desktop has no packaged client for its platform.' >&2; exit 1 ;;
+esac
+mkdir -p -m 0700 "$data" "$data/bin" "$data/client"
+cd "$deploy"
+project=$(printf '%s' "$data" | openssl dgst -sha256 -r)
+export COMPOSE_PROJECT_NAME="lgtm-desktop-${project:0:12}"
+export COMPOSE_DISABLE_ENV_FILE=1 COMPOSE_ENV_FILES='' COMPOSE_PROFILES=''
+export LGTM_STACK_STATE_DIR="$data/stack" LGTM_WEB_ADDRESS=127.0.0.1
+export LGTM_WEB_PORT=18877 LGTM_WEB_HTTPS_PORT=18878
+export LGTM_DISPLAY_PORTS=18890-18909 LGTM_DISPLAY_PLAIN_PORTS=18930-18949
+revision=$(git rev-parse --short=12 HEAD)
+export LGTM_WEB_PUBLIC_ORIGIN='' LGTM_IMAGE_TAG="desktop-$revision"
+export LGTM_BUILD_REVISION="$LGTM_IMAGE_TAG"
+compose() { docker compose -f "$deploy/compose.yaml" "$@"; }
+phase() { echo "Starting $1" >&2; }
+
+# Publish the password atomically so an interrupted first boot can be retried.
+if [[ ! -f "$data/website.password" ]]; then
+    openssl rand -hex 32 > "$data/website.password.new"
+    mv -f "$data/website.password.new" "$data/website.password"
+fi
+IFS= read -r LGTM_WEB_PASSWORD < "$data/website.password"
+[[ $LGTM_WEB_PASSWORD =~ ^[[:xdigit:]]{64}$ ]]
+export LGTM_WEB_PASSWORD
+phase PostgreSQL
+./stack-prepare.sh prepare-db
+compose up -d postgres
+./stack-prepare.sh reconcile-db
+./stack-prepare.sh seal
+phase OpenBao
+compose up -d openbao
+compose --profile setup run --rm --no-deps -T openbao-init
+phase 'the website and server'
+if ! docker image inspect "lgtm-server:$LGTM_IMAGE_TAG" "lgtm-editor:$LGTM_IMAGE_TAG" "lgtm-web:$LGTM_IMAGE_TAG" >/dev/null 2>&1; then
+    compose build server web editor
+fi
+compose up -d --no-build --wait --wait-timeout 600 web
+compose exec -T web cat /data/caddy/pki/authorities/local/root.crt > "$data/website.crt.new"
+mv -f "$data/website.crt.new" "$data/website.crt"
+
+phase 'the local client'
+for binary in lgtm-client lgtm-act; do
+    compose cp "server:/usr/local/share/lgtm-client/$binary-$platform" "$data/bin/$binary.new"
+    chmod 0700 "$data/bin/$binary.new"
+    mv -f "$data/bin/$binary.new" "$data/bin/$binary"
+done
+if [[ ! -f "$data/client/identity.json" ]]; then
+    touch "$data/approve-local"
+    compose exec -T server lgtm-server join-token --hosts-server |
+        env -u LGTM_WEB_PASSWORD LGTM_CLIENT_STATE_DIR="$data/client" "$data/bin/lgtm-client" join "http://127.0.0.1:$LGTM_WEB_PORT" -
+fi

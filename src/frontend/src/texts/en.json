@@ -3710,6 +3710,7 @@
   "signins.copy_code_label": "Copy the code {code}",
   "signins.retry": "Retry",
   "signins.registry_agent": "ACP registry harness",
+  "signins.loading_registry": "Loading available harnesses…",
   "signins.registry_login_detail": "Studio installs the harness on this client and starts its login.",
   "signins.manual_token": "Use an existing token",
   "signins.account_check_refused": "The harness could not use this account on this machine. Sign in again.",

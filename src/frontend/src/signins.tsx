@@ -442,14 +442,19 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
       follow.current = controller;
       const decoder = new TextDecoder();
       let cursorText = '';
+      let advertisedAddress = false;
       void followOutput(scope, begun.id, controller.signal, (data) => {
         setOutput((pieces) => [...pieces, data]);
-        if (harness === 'cursor' || method === SignInMethod.REGISTRY) {
-          cursorText += decoder.decode(data, { stream: true });
+        if (!advertisedAddress && (harness === 'cursor' || method === SignInMethod.REGISTRY)) {
+          cursorText = (cursorText + decoder.decode(data, { stream: true })).slice(-16384);
           const found = outputAddress(cursorText);
           if (found) setAddress(found);
         }
-      }, (found) => { setMethods([]); setAddress(webAddress(found)); }, setMethods).catch((e) => {
+      }, (found) => {
+        advertisedAddress = true;
+        setMethods([]);
+        setAddress(webAddress(found));
+      }, setMethods).catch((e) => {
         if (!controller.signal.aborted && scope.isCurrent()) setError(reason(e));
       });
     } catch (e) {
@@ -506,7 +511,7 @@ function TerminalAttempt({ terminal, harness, signIn, account, retry }: {
   return <>{terminal.running && terminal.methods.length > 0 && <div class="signin-step-actions">
     {terminal.methods.map((label, index) => <button type="button" class={cx('btn', index === 0 && 'primary')} onClick={() => terminal.choose(index)}>{label}</button>)}
   </div>}<SignInPanel key={own?.id} terminal={terminal.panel} address={terminal.address}
-    guided={usesAuthorizationCode(harness)} harness={harness === 'antigravity' ? t('signins.google') : harnessName(harness)} retry={retry} error={failure}
+    registry={harness === 'registry'} guided={usesAuthorizationCode(harness)} harness={harness === 'registry' ? account : harness === 'antigravity' ? t('signins.google') : harnessName(harness)} retry={retry} error={failure}
     success={own?.state === SignInAttemptState.SIGNED_IN}
     account={(own && signIn && machineEntry(signIn, own.clientId)?.account) || account} /></>;
 }
@@ -825,6 +830,11 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
   const [another, setAnother] = useState(!!d.another);
   const signIn = rows.find((x) => x.id === made)
     ?? (made || another ? undefined : rows.find((x) => x.enabled && x.harness === harness && (!registryId || x.registryId === registryId) && signInKind(x) === SignInKind.SUBSCRIPTION));
+  const [customName, setCustomName] = useState<string | null>(null);
+  let suggested = name;
+  for (let n = 2; nameProblem(suggested, harness, rows) === 'taken'; n++) suggested = `${name} ${n}`;
+  const label = customName ?? suggested;
+  const problem = registryId && !made && !signIn && nameProblem(label, harness, rows);
   const own = signIn?.attempt?.clientId === machine ? signIn.attempt : undefined;
   const terminal = useAttempt(scope, own, harness, registryId ? SignInMethod.REGISTRY : machineMethod(harness));
   const [pending, setPending] = useState<AgentWay | null>(null);
@@ -835,15 +845,13 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
   const works = state === SignInMachineState.WORKS;
   const saved = own?.state === SignInAttemptState.SIGNED_IN;
   const verifying = saved && state === SignInMachineState.NOT_CHECKED;
-  const busy = !ready || verifying || !!pending || terminal.pending || terminal.running || (!registryId && attemptOpen(own));
+  const busy = !!problem || !ready || verifying || !!pending || terminal.pending || terminal.running || (!registryId && attemptOpen(own));
   const inTerminal = !saved && !terminal.device && !!(terminal.own || terminal.error || terminal.pending);
   const close = () => { terminal.leave(); act.closeDialog(); };
   const ensure = async (): Promise<string | undefined> => {
     if (made) return made;
     if (signIn) return signIn.id;
-    let label = name;
-    for (let n = 2; nameProblem(label, harness, rows) === 'taken'; n++) label = `${name} ${n}`;
-    const x = await addSignIn(scope!, harness, label, undefined, registryId);
+    const x = await addSignIn(scope!, harness, label.trim(), undefined, registryId);
     if (x) setMade(x.id);
     return x?.id;
   };
@@ -871,7 +879,7 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
       ? <span class="gs-state off"><Icon name="loader-circle" size={14} class="auth-spin" />{t('setup.agents.signin.waiting')}</span>
       : <button type="button" class="btn sm" disabled={offline || busy} onClick={() => void start(which)}>{action}</button>}</span>
   </li>;
-  const addAnother = () => { terminal.leave(); setMade(null); setAnother(true); setError(''); };
+  const addAnother = () => { terminal.leave(); setMade(null); setCustomName(null); setAnother(true); setError(''); };
   return <Dialog title={t(another ? 'setup.agents.signin.title_another' : 'setup.agents.signin.title', { name })} size={inTerminal ? 'signin-wide' : ''} onClose={pending ? () => {} : close} foot={<>
     {!registryId && !works && !inTerminal && <button type="button" class="btn ghost" disabled={busy}
       onClick={() => { terminal.leave(); act.openDialog({ type: 'sign-in-add', harness, machine }); }}>
@@ -888,6 +896,11 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
         <small>{[where, signIn && m && machineEntry(signIn, m.id)?.account].filter(Boolean).join(' · ')}</small></span>
       <span class="gs-end"><span class="gs-state ok"><Icon name="circle-check" size={14} />{t('setup.agents.ready')}</span></span>
     </li></ul> : !inTerminal && <>
+      {registryId && !signIn && !made && <div class="field">
+        <label for="registry-account-name">{t('service.add_subscription.name')}</label>
+        <input id="registry-account-name" class="input" value={label} disabled={!!pending} onInput={(event) => setCustomName(event.currentTarget.value)} />
+        {problem && <small role="status">{t(problem === 'taken' ? 'service.add_subscription.this_harness_already_has_an_account' : problem === 'long' ? 'signins.name_too_long' : 'service.add_subscription.give_the_account_a_name')}</small>}
+      </div>}
       {registryId && s.machines.length > 1 ? <div class="field">
         <label for="registry-client">{t('service.add_subscription.machine')}</label>
         <select class="select" id="registry-client" value={machine} disabled={busy} onChange={(event) => setMachine(event.currentTarget.value)}>
@@ -911,7 +924,18 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
     {(error || (terminal.device && terminal.error)) && <p role="alert" class="error-text">{error || terminal.error}</p>}
   </Dialog>;
 }
-registerDialog('agent-sign-in', AgentSignIn);
+function SelectedAgentSignIn({ s, d }: { s: State; d: DialogState }) {
+  const [scope] = useState(captureSession);
+  const discover = !d.registryId && !d.signIn;
+  const registry = useRegistry(discover ? scope : null);
+  if (discover && (registry.loading || registry.error)) return <Dialog title={t('auth.first_run.sign_in')} onClose={act.closeDialog}>
+    {registry.error ? <p role="alert">{registry.error} <button type="button" class="btn sm" onClick={registry.retry}>{t('signins.retry')}</button></p>
+      : <p role="status">{t('signins.loading_registry')}</p>}
+  </Dialog>;
+  const entry = registry.agents.find((agent) => harnessId(agent) === d.harness);
+  return <AgentSignIn s={s} d={entry ? { ...d, registryId: entry.id, registryName: entry.name } : d} />;
+}
+registerDialog('agent-sign-in', SelectedAgentSignIn);
 
 // ---- Sign in on a machine, or Replace --------------------------------------------------------------
 function MachineSignIn({ s, d }: { s: State; d: DialogState }) {

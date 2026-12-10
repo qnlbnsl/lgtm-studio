@@ -275,6 +275,7 @@ export function ServerAgents({ s }: { s: State }) {
   const scanning = s.machines.some((m) => m.status === 'online' && m.harnesses == null);
   const noSandbox = s.machines.filter((m) => m.status === 'online' && sandboxMissing(scope, m));
   const above = <>
+    {catalogue.loading && <p role="status">{t('signins.loading_registry')}</p>}
     {catalogue.error && <p role="alert">{catalogue.error} <button type="button" class="btn sm" onClick={catalogue.retry}>{t('signins.retry')}</button></p>}
     {noSandbox.length > 0 && <p class="gs-hint err" role="alert">{welcomePath() === 'personal'
       ? t('setup.agents.no_sandbox_here') : t('setup.agents.no_sandbox_on', { machine: noSandbox.map((m) => m.name).join(', ') })}</p>}
@@ -284,5 +285,6 @@ export function ServerAgents({ s }: { s: State }) {
   </>;
   const empty = scanning || approving ? <span class="gs-state off"><Spinner />{t('setup.agents.looking')}</span>
     : s.joining.length ? t('setup.agents.after_approval') : t('auth.first_run.no_harness_detected');
+  if (catalogue.loading || catalogue.error) return above;
   return <AgentsStep where={agentsWhere(s.machines)} rows={rows} registry={registry} customSoon empty={empty} above={above} />;
 }
