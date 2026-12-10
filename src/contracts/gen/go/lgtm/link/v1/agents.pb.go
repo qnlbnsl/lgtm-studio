@@ -4282,10 +4282,13 @@ func (x *AgentEnded) GetObservedSelection() *v1.ModelObservedSelection {
 	return nil
 }
 
+// The client reports whether the restored registry account opened a session.
 type RegistryAccountCheck struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Revision      uint64                 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	Works         bool                   `protobuf:"varint,2,opt,name=works,proto3" json:"works,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The saved account revision that the client checked.
+	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	// True when the restored account opened a session on this client.
+	Works         bool `protobuf:"varint,2,opt,name=works,proto3" json:"works,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

@@ -63,8 +63,8 @@ message lgtm.link.v1.HarnessDescribed
   2 harness string
   3 description lgtm.link.v1.HarnessDescription oneof=result
   4 failure lgtm.link.v1.HarnessDescriptionFailure oneof=result
-  5 adapter_refusal string
   6 registry_account lgtm.link.v1.RegistryAccountCheck oneof=result
+  5 adapter_refusal string
 message lgtm.link.v1.RegistryAccountCheck
   1 revision uint64
   2 works bool

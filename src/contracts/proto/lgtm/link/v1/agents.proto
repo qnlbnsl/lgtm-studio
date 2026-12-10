@@ -1117,7 +1117,10 @@ enum ToolStatus {
   TOOL_STATUS_FAILED = 4;
 }
 
+// The client reports whether the restored registry account opened a session.
 message RegistryAccountCheck {
+  // The saved account revision that the client checked.
   uint64 revision = 1;
+  // True when the restored account opened a session on this client.
   bool works = 2;
 }
