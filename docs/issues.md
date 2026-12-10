@@ -3141,6 +3141,19 @@ What must hold: the client writes the code, waits `signInEnterPause`, and then w
 The behavior is the same in every deployment mode.
 Where: `writeAuthorizationCode` in `src/client/internal/runner/signin_terminal.go`.
 
+## 2153. Claude Code splits a long-lived token across explicit terminal rows
+
+Found on 2026-12-10 while signing in to Claude Code through the website. State: fixed on 2026-12-10 on branch `wt/signin-progress`.
+Claude Code 2.1.322 moved the cursor explicitly when a long-lived token was wider than its box.
+The client read the first row as a short token and the next row as unrelated text, so it refused every real sign-in with rule `credential-shape`.
+Nothing was stored, and no token text reached the website.
+What must hold: the client joins a continuation only when the token fills its row and the next row contains only token characters at the token's starting column.
+The same rule may join another row while the token remains within `claudeTokenLimit`.
+Any other text or a different continuation column still refuses the sign-in with rule `credential-shape`.
+The captured 100-column and 80-column screen structures are checked byte by byte, including the cursor jump inside “Store this token securely.”
+The behavior is the same in every deployment mode.
+Where: `claudeTokenScanner` in `src/client/internal/runner/signin_screen.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

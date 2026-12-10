@@ -201,6 +201,11 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 					for _, cell := range cells[end+completion : end+completion+len("Store this token securely.")] {
 						instructions[cell] = true
 					}
+				} else if joined, completionCells := s.hardWrappedCredential(cells[i]); joined != "" {
+					candidate = joined
+					for _, cell := range completionCells {
+						instructions[cell] = true
+					}
 				}
 			}
 		}
@@ -274,6 +279,105 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 		s.refuse("credential-missing")
 	}
 	return out, ""
+}
+
+// hardWrappedCredential admits the explicit row changes used by Claude Code's
+// token box. The token must fill every row before a continuation, and every
+// continuation must begin at the token's original column with no other text on
+// that row. Only blank rows may separate the token from its completion text.
+func (s *claudeTokenScanner) hardWrappedCredential(first *signInScreenCell) (string, []*signInScreenCell) {
+	startX, y, ok := s.cellPosition(first)
+	if !ok {
+		return "", nil
+	}
+	x := startX
+	hardRows := 0
+	var token strings.Builder
+	for {
+		for x < s.cols && s.claudeCredentialCell(&s.rows[y].cells[x]) {
+			token.WriteByte(byte(s.rows[y].cells[x].char))
+			if token.Len() > claudeTokenLimit {
+				return "", nil
+			}
+			x++
+		}
+		if x < s.cols {
+			if hardRows == 0 || !s.blankScreenCells(y, x, s.cols) {
+				return "", nil
+			}
+			completion, ok := s.completionAfter(y, startX)
+			if !ok || token.Len() < claudeTokenShortest {
+				return "", nil
+			}
+			return token.String(), completion
+		}
+		if s.rows[y].soft {
+			// Automatic wraps are already joined by logical. Mixing them with an
+			// explicit wrap would need a second, unobserved start-column rule.
+			return "", nil
+		}
+		if completion, ok := s.completionAfter(y, startX); ok && hardRows > 0 {
+			if token.Len() < claudeTokenShortest {
+				return "", nil
+			}
+			return token.String(), completion
+		}
+		if y+1 >= s.height || !s.blankScreenCells(y+1, 0, startX) ||
+			!s.claudeCredentialCell(&s.rows[y+1].cells[startX]) {
+			return "", nil
+		}
+		y++
+		x = startX
+		hardRows++
+	}
+}
+
+func (s *claudeTokenScanner) cellPosition(target *signInScreenCell) (int, int, bool) {
+	for y := range s.rows {
+		for x := range s.rows[y].cells {
+			if &s.rows[y].cells[x] == target {
+				return x, y, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+func (s *claudeTokenScanner) claudeCredentialCell(cell *signInScreenCell) bool {
+	return cell.paint >= s.credentialAt && cell.char > 0 && cell.char < 128 && claudeTokenCharacter(byte(cell.char))
+}
+
+func (s *claudeTokenScanner) blankScreenCells(y, start, end int) bool {
+	for x := start; x < end; x++ {
+		if c := s.rows[y].cells[x].char; c != 0 && c != ' ' {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *claudeTokenScanner) completionAfter(tokenY, startX int) ([]*signInScreenCell, bool) {
+	const completion = "Store this token securely."
+	for y := tokenY + 1; y < s.height; y++ {
+		if s.blankScreenCells(y, 0, s.cols) {
+			continue
+		}
+		if startX+len(completion) > s.cols || !s.blankScreenCells(y, 0, startX) {
+			return nil, false
+		}
+		cells := make([]*signInScreenCell, len(completion))
+		for i := range len(completion) {
+			cell := &s.rows[y].cells[startX+i]
+			want := rune(completion[i])
+			if want == ' ' && cell.char != 0 && cell.char != ' ' ||
+				want != ' ' && (cell.paint < s.credentialAt || cell.char != want) {
+				return nil, false
+			}
+			cells[i] = cell
+		}
+		return cells, true
+	}
+	return nil, false
 }
 
 // logical joins only automatic wraps. Hard line breaks and empty cells delimit
