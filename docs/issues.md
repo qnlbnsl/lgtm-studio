@@ -3129,6 +3129,18 @@ The fix carries a bounded refusal-rule code in `SignInFinished` and writes `sign
 The behavior is the same in every deployment mode.
 Where: `src/contracts/proto/lgtm/link/v1/signins.proto`; `src/client/internal/runner/signin_screen.go`; `src/client/internal/runner/signin_terminal.go`; `src/server/internal/signins/attempts.go`.
 
+## 2152. Claude Code never receives the Enter key after a pasted authorization code
+
+Found on 2026-12-10 while signing in to Claude Code through the website. State: fixed on 2026-12-10 on branch `wt/signin-progress`.
+The client wrote the authorization code and its Enter key to the terminal in one write.
+Claude Code 2.1.322 read a full-length code and its Enter key as one paste, and kept the Enter key as text.
+The code stayed at the "Paste code here if prompted" prompt, and the attempt waited until it expired.
+A check on the real program confirmed it: a 92-character code with its Enter key in one write was not submitted, and the same code with the Enter key written half a second later was.
+What must hold: the client writes the code, waits `signInEnterPause`, and then writes the Enter key alone.
+`TestAuthorizationCodeEnterIsWrittenAlone` fails when the code and its Enter key share one write or follow each other too closely.
+The behavior is the same in every deployment mode.
+Where: `writeAuthorizationCode` in `src/client/internal/runner/signin_terminal.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

@@ -49,6 +49,10 @@ const (
 	// signInHeldInputs bounds the inputs that wait for the terminal or for an earlier sequence.
 	signInHeldInputs = 64
 	signInReadSize   = 4096
+	// signInEnterPause separates an authorization code from its Enter key. Claude Code 2.1.322
+	// takes a long code and its Enter in one read as a paste, and keeps the Enter as text, so the
+	// code was never submitted (2026-12-10).
+	signInEnterPause = 500 * time.Millisecond
 	// signInTokenGrace is how long the program may still run after the client stored its token.
 	signInTokenGrace = 5 * time.Second
 	// signInReaderWait is how long the client waits for the reader of the terminal after the
@@ -580,6 +584,12 @@ func (c *signInConversation) write() {
 					c.runner.opts.SignInStore.MaskSignIn(input)
 				}
 			}
+			if input.GetAuthorizationCode() {
+				if writeAuthorizationCode(c.master, data, c.stopWrite) != nil {
+					return
+				}
+				continue
+			}
 			if _, err := c.master.Write(data); err != nil {
 				return
 			}
@@ -806,4 +816,24 @@ func readClaudeCredentials(path string) ([]byte, []string, bool) {
 		secrets = append(secrets, refresh)
 	}
 	return document, secrets, true
+}
+
+// errSignInWriteStopped reports that the attempt ended during the pause before an Enter key.
+var errSignInWriteStopped = errors.New("sign-in input stopped")
+
+// writeAuthorizationCode types a code, then its Enter key after signInEnterPause, so the program
+// reads the Enter key on its own and submits the code. data ends with the Enter key.
+func writeAuthorizationCode(w io.Writer, data []byte, stop <-chan struct{}) error {
+	if _, err := w.Write(data[:len(data)-1]); err != nil {
+		return err
+	}
+	pause := time.NewTimer(signInEnterPause)
+	defer pause.Stop()
+	select {
+	case <-pause.C:
+	case <-stop:
+		return errSignInWriteStopped
+	}
+	_, err := w.Write(data[len(data)-1:])
+	return err
 }
