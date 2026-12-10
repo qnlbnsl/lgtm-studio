@@ -755,6 +755,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	st.workers.Go(func() { connectionService.RunSigningKeys(st.life) })
 	// The server waits for the GitHub sign-ins that are storing their tokens. Issue 2097.
 	st.workers.Go(func() { connectionService.RunSignIns(st.life) })
+	st.workers.Go(func() { signInService.RunExpirySweep(st.life, report) })
 	st.workers.Go(func() { testService.RunSweep(st.life) })
 	st.workers.Go(func() { usageService.RunQuotaSweep(st.life, report) })
 	// The Attachments part keeps the files that the owner attaches to a message, hands them to the

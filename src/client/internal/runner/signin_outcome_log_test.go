@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
@@ -37,6 +38,49 @@ func TestClientLogsOneSafeSignInOutcome(t *testing.T) {
 	}
 	if strings.Contains(output.String(), "token") || strings.Contains(output.String(), "terminal bytes") {
 		t.Fatal("the outcome log contains private sign-in content")
+	}
+}
+
+func TestClientLogsAttemptsRefusedBeforeTheyBegin(t *testing.T) {
+	for _, tc := range []struct {
+		name, rule string
+		prepare    func(*Runner)
+	}{
+		{
+			name: "four attempt limit", rule: signInRefusalAttemptLimit,
+			prepare: func(r *Runner) {
+				r.ctx = context.Background()
+				r.signInAttempts.running = map[string]*signInAttempt{
+					"one": {}, "two": {}, "three": {}, "four": {},
+				}
+			},
+		},
+		{
+			name: "shutdown", rule: signInRefusalShutdown,
+			prepare: func(r *Runner) { r.closing = true },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			r := &Runner{opts: Options{
+				Logger: slog.New(slog.NewJSONHandler(&output, nil)), SignInStore: &signInStoreDouble{},
+			}}
+			tc.prepare(r)
+			if got := r.BeginSignIn(terminalBegin(), func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil }); got != actionFailed {
+				t.Fatalf("BeginSignIn answered %v, want failed", got)
+			}
+			lines := strings.FieldsFunc(strings.TrimSpace(output.String()), func(r rune) bool { return r == '\n' })
+			if len(lines) != 1 {
+				t.Fatalf("wrote %d outcome records, want one: %q", len(lines), output.String())
+			}
+			var record map[string]any
+			if err := json.Unmarshal([]byte(lines[0]), &record); err != nil {
+				t.Fatal(err)
+			}
+			if record["msg"] != "sign_in_attempt_ended" || record["outcome"] != "refused" || record["refusal_rule"] != tc.rule {
+				t.Fatalf("outcome record = %v", record)
+			}
+		})
 	}
 }
 

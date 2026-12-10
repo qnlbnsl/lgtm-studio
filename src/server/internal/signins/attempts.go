@@ -166,7 +166,7 @@ WHERE id = $1 AND ended_at IS NULL`, a.id, state, message)
 	if err := recordChange(tx, a.signInID, store.Saved); err != nil {
 		return err
 	}
-	s.logAttemptOutcome(a, state, refusalRule)
+	tx.AfterCommit(func() { s.logAttemptOutcome(a, state, refusalRule) })
 	return nil
 }
 
@@ -191,6 +191,61 @@ func (s *Service) logAttemptOutcome(a attempt, state, refusalRule string) {
 		"outcome", outcome,
 		"refusal_rule", refusalRule,
 		"duration_ms", time.Since(a.startedAt).Milliseconds())
+}
+
+// SweepExpiredAttempts ends attempts whose clients never reported SignInFinished. The row change,
+// feed entry and post-commit outcome record therefore describe the same committed end.
+func (s *Service) SweepExpiredAttempts(ctx context.Context) (int, error) {
+	ended := 0
+	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+attemptColumns+` FROM sign_in_attempts
+WHERE ended_at IS NULL AND expires_at <= clock_timestamp() ORDER BY expires_at, id FOR UPDATE`)
+		if err != nil {
+			return err
+		}
+		var expired []attempt
+		for rows.Next() {
+			a, err := scanAttempt(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			expired = append(expired, a)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, a := range expired {
+			if err := s.endAttempt(ctx, tx, a, attemptExpired, "", ""); err != nil {
+				return err
+			}
+			aID := a.id
+			tx.AfterCommit(func() { s.outputs.end(aID) })
+			ended++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return ended, nil
+}
+
+// RunExpirySweep checks at startup and once a minute until the server stops.
+func (s *Service) RunExpirySweep(ctx context.Context, report func(error)) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		if _, err := s.SweepExpiredAttempts(ctx); err != nil && ctx.Err() == nil && report != nil {
+			report(err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // publicAttemptState is the state that the website sees. An attempt that passed its expiry without

@@ -435,10 +435,9 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
       sequence.current = 0;
       const begun = await startMachineSignIn(scope, signInId, clientId, method);
       if (!begun) return;
-      if (!mounted.current) {
-        if (!device) await cancelMachineSignIn(scope, begun.id);
-        return;
-      }
+      // Closing the dialog does not end an attempt. A late start reply belongs to the sign-in
+      // watch, which keeps the attempt and its eventual outcome visible after this hook unmounts.
+      if (!mounted.current) return;
       setStarted(begun);
       if (device) return;
       const controller = new AbortController();

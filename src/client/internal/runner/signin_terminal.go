@@ -69,6 +69,9 @@ const (
 	claudeTerminalTokenPrefix = "sk-ant-oat01-"
 	claudeTokenShortest       = 78
 	claudeTerminalUnreadable  = "This terminal output could not be read safely. Use Paste a setup token instead."
+	signInRefusalAttemptLimit = "attempt_limit"
+	signInRefusalShutdown     = "shutdown"
+	signInRefusalUnavailable  = "unavailable"
 )
 
 // errSignInCancelled is the cause of an attempt that CancelSignIn ended.
@@ -112,12 +115,18 @@ type signInAttempt struct {
 // attempt began, or when an attempt of the same identifier runs already. The attempt reports its
 // output and its end through emit, on the runner's own context.
 func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) linkv1.CommandOutcome {
-	if !validSignInBegin(request) || r.opts.SignInStore == nil || emit == nil {
+	started := time.Now()
+	if !validSignInBegin(request) {
+		return actionFailed
+	}
+	if r.opts.SignInStore == nil || emit == nil {
+		r.logSignInOutcome(request, linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, signInRefusalUnavailable, time.Since(started))
 		return actionFailed
 	}
 	r.mu.Lock()
 	if r.closing {
 		r.mu.Unlock()
+		r.logSignInOutcome(request, linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, signInRefusalShutdown, time.Since(started))
 		return actionFailed
 	}
 	r.workers.Add(1)
@@ -146,11 +155,11 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 		if running {
 			return actionDone
 		}
+		r.logSignInOutcome(request, linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, signInRefusalAttemptLimit, time.Since(started))
 		return actionFailed
 	}
 	go func() {
 		defer r.workers.Done()
-		started := time.Now()
 		outcome, message, refusalRule := r.runSignIn(ctx, limit, attempt, request, emit)
 		r.logSignInOutcome(request, outcome, refusalRule, time.Since(started))
 		attempts.mu.Lock()

@@ -87,7 +87,7 @@ async function peer(pageOrigin: string) {
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const signIns = controlledWatch<MessageInitShape<typeof WatchSignInsResponseSchema>>();
   const output = controlledWatch<{ offset: bigint; data: Uint8Array; authorizationUrl?: string }>();
-  const replies = { update: Promise.resolve(), studioSignIn: false };
+  const replies = { update: Promise.resolve(), start: Promise.resolve(), studioSignIn: false };
   const calls = {
     add: [] as Recorded<AddSignInRequest>[], update: [] as Recorded<unknown>[], remove: [] as Recorded<unknown>[],
     preferred: [] as Recorded<unknown>[], start: [] as Recorded<StartMachineSignInRequest>[], input: [] as Recorded<SendSignInInputRequest>[],
@@ -130,8 +130,9 @@ async function peer(pageOrigin: string) {
       router.rpc(SignInService.method.removeSignIn, (body, context) => { calls.remove.push({ body, key: key(context.requestHeader) }); return {}; });
       router.rpc(SignInService.method.checkSignIn, (body, context) => { calls.check.push({ body, key: key(context.requestHeader) }); return {}; });
       router.rpc(SignInService.method.setMachinePreferred, (body, context) => { calls.preferred.push({ body, key: key(context.requestHeader) }); return {}; });
-      router.rpc(SignInService.method.startMachineSignIn, (body, context) => {
+      router.rpc(SignInService.method.startMachineSignIn, async (body, context) => {
         calls.start.push({ body, key: key(context.requestHeader) });
+        await replies.start;
         return { attempt: { id: 'attempt-' + calls.start.length, clientId: body.clientId, state: SignInAttemptState.STARTING, expiresAt: ts(NOW + 15 * MIN) } };
       });
       router.rpc(SignInService.method.followSignInOutput, (_, { signal }) => output.read(signal));
@@ -442,6 +443,29 @@ signInTest('Claude Code has two sign-in steps and submits a pasted code once', a
     attempt: { id: 'attempt-1', clientId: desk.id, state: SignInAttemptState.SIGNED_IN, expiresAt: ts(NOW + 15 * MIN) },
   } } });
   await expect(row(page, 'Team')).toContainText('Signed in');
+});
+
+signInTest('closing Claude Code while its start is slow keeps the late attempt and its outcome', async ({ page, rig }) => {
+  let release = () => {};
+  rig.replies.start = new Promise<void>((done) => { release = done; });
+  await enter(page, rig, '/harnesses');
+  await row(page, 'Team').getByRole('button', { name: 'Sign in', ...exact }).click();
+  const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
+  await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
+  await recorded(rig.calls.start, 0, 'The slow start reached the server.');
+  await expect(dialog.getByText('Starting sign-in…', exact)).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Done', ...exact }).click();
+  await expect(dialog).toHaveCount(0);
+  release();
+  await page.waitForTimeout(100);
+
+  rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+    ...team,
+    attempt: { id: 'attempt-1', clientId: desk.id, state: SignInAttemptState.SIGNED_IN, expiresAt: ts(NOW + 15 * MIN) },
+  } } });
+  await expect(row(page, 'Team')).toContainText('Signed in');
+  expect(rig.calls.cancel, 'The late reply did not cancel the attempt after the dialog closed.').toHaveLength(0);
 });
 
 signInTest('the sign-in list names every terminal attempt outcome', async ({ page, rig }) => {
