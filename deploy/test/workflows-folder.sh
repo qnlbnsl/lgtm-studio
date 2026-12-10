@@ -43,6 +43,17 @@ server_names_the_folder() {
 
 stand_in_docker() {
     mkdir -p -- "$work/bin" || return 1
+    # macOS chmod treats every argument after the mode as a file name.
+    cat >"$work/bin/chmod" <<'SH'
+#!/bin/sh
+mode=$1
+shift
+for file do
+    [ "$file" != -- ] || { echo 'chmod: --: No such file or directory' >&2; exit 1; }
+done
+exec /bin/chmod "$mode" "$@"
+SH
+    chmod +x "$work/bin/chmod" || return 1
     printf '#!/bin/sh\nexit 0\n' >"$work/bin/docker" && chmod +x "$work/bin/docker"
 }
 
