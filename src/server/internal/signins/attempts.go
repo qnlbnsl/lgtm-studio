@@ -197,39 +197,46 @@ func (s *Service) logAttemptOutcome(a attempt, state, refusalRule string) {
 // feed entry and post-commit outcome record therefore describe the same committed end.
 func (s *Service) SweepExpiredAttempts(ctx context.Context) (int, error) {
 	ended := 0
-	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+attemptColumns+` FROM sign_in_attempts
-WHERE ended_at IS NULL AND expires_at <= clock_timestamp() ORDER BY expires_at, id FOR UPDATE`)
-		if err != nil {
-			return err
-		}
-		var expired []attempt
-		for rows.Next() {
-			a, err := scanAttempt(rows)
+	for {
+		batchEnded := 0
+		err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT `+attemptColumns+` FROM sign_in_attempts
+WHERE ended_at IS NULL AND expires_at <= clock_timestamp()
+ORDER BY expires_at, id LIMIT $1 FOR UPDATE`, store.MaxWriteChanges)
 			if err != nil {
-				rows.Close()
 				return err
 			}
-			expired = append(expired, a)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, a := range expired {
-			if err := s.endAttempt(ctx, tx, a, attemptExpired, "", ""); err != nil {
+			var expired []attempt
+			for rows.Next() {
+				a, err := scanAttempt(rows)
+				if err != nil {
+					rows.Close()
+					return err
+				}
+				expired = append(expired, a)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
 				return err
 			}
-			aID := a.id
-			tx.AfterCommit(func() { s.outputs.end(aID) })
-			ended++
+			for _, a := range expired {
+				if err := s.endAttempt(ctx, tx, a, attemptExpired, "", ""); err != nil {
+					return err
+				}
+				aID := a.id
+				tx.AfterCommit(func() { s.outputs.end(aID) })
+				batchEnded++
+			}
+			return nil
+		})
+		if err != nil {
+			return ended, err
 		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
+		ended += batchEnded
+		if batchEnded < store.MaxWriteChanges {
+			return ended, nil
+		}
 	}
-	return ended, nil
 }
 
 // RunExpirySweep checks at startup and once a minute until the server stops.
@@ -693,7 +700,9 @@ func (s *Service) SettleBeginSignIn(ctx context.Context, tx *store.Tx, settlemen
 		if a.state != attemptStarting {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE sign_in_attempts SET state = 'waiting_for_owner' WHERE id = $1`, a.id); err != nil {
+		lifetime := pgtype.Interval{Microseconds: attemptLifetime.Microseconds(), Valid: true}
+		if _, err := tx.Exec(ctx, `UPDATE sign_in_attempts
+SET state = 'waiting_for_owner', expires_at = clock_timestamp() + $2::interval WHERE id = $1`, a.id, lifetime); err != nil {
 			return err
 		}
 		return recordChange(tx, a.signInID, store.Saved)

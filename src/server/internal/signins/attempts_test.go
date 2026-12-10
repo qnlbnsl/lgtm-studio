@@ -157,6 +157,33 @@ func (f *attemptFixture) outputOf(attemptID string) string {
 	return text.String()
 }
 
+func TestBeginSettlementRestartsAttemptExpiry(t *testing.T) {
+	f := newAttemptFixture(t, "signins_begin_settlement_expiry")
+	machine := f.addMachine(t, "studio", HarnessClaude)
+	f.link.online[machine] = true
+	signIn := f.add(t, HarnessClaude, "Personal", "")
+	attempt, err := f.start(t, signIn.GetId(), machine, lgtmv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE sign_in_attempts SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`, attempt.GetId())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.settleBegin(t, machine, f.link.last(t), link.OutcomeDone)
+	settled := f.attemptOf(t, signIn.GetId())
+	if settled.GetState() != lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_WAITING_FOR_OWNER ||
+		time.Until(settled.GetExpiresAt().AsTime()) < 14*time.Minute {
+		t.Fatalf("The settled attempt is %v, want a waiting attempt with a fresh 15-minute expiry.", settled)
+	}
+	if ended, err := f.service.SweepExpiredAttempts(t.Context()); err != nil || ended != 0 {
+		t.Fatalf("The expiry sweep ended %d freshly settled attempts: %v", ended, err)
+	}
+}
+
 // Rules 51, 63, 64 and 74: "Sign in here" sends BeginSignIn with the terminal method, the page's
 // keys travel as SignInInput, the relayed output is kept in memory, the token arrives with
 // PutSignIn and the attempt and becomes the sign-in's token in OpenBao only, and SignInFinished

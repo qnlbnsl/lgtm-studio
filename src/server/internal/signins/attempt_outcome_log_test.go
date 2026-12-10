@@ -83,6 +83,46 @@ func TestExpiredAttemptWritesItsOutcomeWithoutClientFinish(t *testing.T) {
 	}
 }
 
+func TestExpirySweepEndsMoreAttemptsThanOneWriteCanChange(t *testing.T) {
+	f := newAttemptFixture(t, "signins_expired_attempt_batches")
+	const count = store.MaxWriteChanges + 1
+	if err := f.store.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO sign_ins (id, harness, name, position, added_at, secret_changed_at)
+SELECT '10000000-0000-4000-8000-' || lpad(n::text, 12, '0'), 'claude', 'Expired ' || n, n - 1,
+       clock_timestamp(), clock_timestamp()
+FROM generate_series(1, $1) AS n`, count)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+INSERT INTO sign_in_attempts (id, sign_in_id, machine_id, method, state, started_at, expires_at)
+SELECT '20000000-0000-4000-8000-' || lpad(n::text, 12, '0'),
+       '10000000-0000-4000-8000-' || lpad(n::text, 12, '0'),
+       'fixture-machine', 'terminal', 'starting',
+       clock_timestamp() - interval '20 minutes', clock_timestamp() - interval '5 minutes'
+FROM generate_series(1, $1) AS n`, count)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ended, err := f.service.SweepExpiredAttempts(t.Context())
+	if err != nil || ended != count {
+		t.Fatalf("The expiry sweep ended %d of %d attempts: %v", ended, count, err)
+	}
+	var open, expired int
+	if err := f.store.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE ended_at IS NULL),
+count(*) FILTER (WHERE state = 'expired' AND ended_at IS NOT NULL) FROM sign_in_attempts`).Scan(&open, &expired)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if open != 0 || expired != count {
+		t.Fatalf("After the expiry sweep, %d attempts are open and %d are expired; want 0 and %d.", open, expired, count)
+	}
+}
+
 func TestRolledBackAttemptEndDoesNotLogOrDeduplicateOutcome(t *testing.T) {
 	f := newAttemptFixture(t, "signins_rolled_back_attempt_outcome")
 	var output bytes.Buffer
@@ -100,7 +140,7 @@ func TestRolledBackAttemptEndDoesNotLogOrDeduplicateOutcome(t *testing.T) {
 	event := &linkv1.Event{Report: &linkv1.Event_SignInFinished{SignInFinished: &linkv1.SignInFinished{
 		AttemptId: attempt.GetId(), Outcome: linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, RefusalRule: "unknown-escape",
 	}}}
-	rollback := errors.New("roll back after ending the attempt")
+	rollback := store.NewDomainError("The fixture rolls back after ending the attempt.")
 	err = f.store.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if err := f.service.ApplySignInFinished(ctx, tx, machineID, event); err != nil {
 			return err
