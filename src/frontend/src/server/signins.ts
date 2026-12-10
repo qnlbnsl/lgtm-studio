@@ -338,13 +338,23 @@ export async function cancelMachineSignIn(scope: SessionScope, attemptId: string
 export async function followOutput(scope: SessionScope, attemptId: string, signal: AbortSignal, onData: (data: Uint8Array) => void, onAddress: (address: string) => void, onMethods?: (labels: string[]) => void): Promise<void> {
   let shown = 0n;
   const both = AbortSignal.any([scope.signal, signal]);
-  for await (const piece of scope.clients.signIns.followSignInOutput({ attemptId }, { signal: both })) {
-    if (piece.authorizationUrl) onAddress(piece.authorizationUrl);
-    if (piece.authMethods.length) onMethods?.(piece.authMethods);
-    const end = piece.offset + BigInt(piece.data.length);
-    if (end <= shown) continue;
-    onData(piece.offset >= shown ? piece.data : piece.data.subarray(Number(shown - piece.offset)));
-    shown = end;
+  for (let delay = 500; !both.aborted && scope.isCurrent(); delay = Math.min(8000, delay * 2)) {
+    try {
+      for await (const piece of scope.clients.signIns.followSignInOutput({ attemptId }, { signal: both })) {
+        const end = piece.offset + BigInt(piece.data.length);
+        if (end <= shown) continue;
+        if (piece.authorizationUrl) onAddress(piece.authorizationUrl);
+        if (piece.authMethods.length) onMethods?.(piece.authMethods);
+        onData(piece.offset >= shown ? piece.data : piece.data.subarray(Number(shown - piece.offset)));
+        shown = end;
+        delay = 500;
+      }
+      return;
+    } catch (error) {
+      if (both.aborted || expireSession(scope, error)) return;
+      if (![Code.Unavailable, Code.DeadlineExceeded, Code.Unknown].includes(ConnectError.from(error).code)) throw error;
+      await pause(both, delay);
+    }
   }
 }
 
