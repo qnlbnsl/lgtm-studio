@@ -137,3 +137,15 @@ func TestClaudeScreenExplicitTokenWrapRefusesMoreThanTheLimit(t *testing.T) {
 		}
 	})
 }
+
+// A wrapped token keeps the setup-token prefix that a single-row token needs (round 3 review).
+func TestClaudeScreenExplicitTokenWrapRequiresTheSetupTokenPrefix(t *testing.T) {
+	const columns = 80
+	token := claudeTokenPrefix + "unknown-" + strings.Repeat("Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z_-", 3)
+	var scanner claudeTokenScanner
+	scanner.resize(columns, 24)
+	out, stored := scanner.push([]byte(explicitTokenRows(columns, 1, token)), true)
+	if stored != "" || len(out) != 0 || scanner.refusalRule() != "credential-shape" {
+		t.Fatalf("stored %d bytes, published %d bytes, refusal %q", len(stored), len(out), scanner.refusalRule())
+	}
+}

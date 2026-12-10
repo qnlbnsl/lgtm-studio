@@ -306,7 +306,7 @@ func (s *claudeTokenScanner) hardWrappedCredential(first *signInScreenCell) (str
 				return "", nil
 			}
 			completion, ok := s.completionAfter(y, startX)
-			if !ok || token.Len() < claudeTokenShortest {
+			if !ok || token.Len() < claudeTokenShortest || !strings.HasPrefix(token.String(), claudeTerminalTokenPrefix) {
 				return "", nil
 			}
 			return token.String(), completion
@@ -317,7 +317,7 @@ func (s *claudeTokenScanner) hardWrappedCredential(first *signInScreenCell) (str
 			return "", nil
 		}
 		if completion, ok := s.completionAfter(y, startX); ok && hardRows > 0 {
-			if token.Len() < claudeTokenShortest {
+			if token.Len() < claudeTokenShortest || !strings.HasPrefix(token.String(), claudeTerminalTokenPrefix) {
 				return "", nil
 			}
 			return token.String(), completion
