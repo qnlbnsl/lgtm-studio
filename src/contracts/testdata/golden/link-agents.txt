@@ -57,12 +57,17 @@ message lgtm.link.v1.DescribeHarness
   1 harness string
   2 sign_in_id string optional
   3 install bool
+  4 registry_id string
 message lgtm.link.v1.HarnessDescribed
   1 command_id string
   2 harness string
   3 description lgtm.link.v1.HarnessDescription oneof=result
   4 failure lgtm.link.v1.HarnessDescriptionFailure oneof=result
+  6 registry_account lgtm.link.v1.RegistryAccountCheck oneof=result
   5 adapter_refusal string
+message lgtm.link.v1.RegistryAccountCheck
+  1 revision uint64
+  2 works bool
 message lgtm.link.v1.HarnessDescription
   1 adapter_version string
   2 signed_in bool

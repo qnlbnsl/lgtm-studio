@@ -891,6 +891,13 @@ export declare type SendSignInInputRequest = Message<"lgtm.v1.SendSignInInputReq
    * @generated from field: bool authorization_code = 6;
    */
   authorizationCode: boolean;
+
+  /**
+   * A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older clients.
+   *
+   * @generated from field: uint32 registry_choice = 7;
+   */
+  registryChoice: number;
 };
 
 /**

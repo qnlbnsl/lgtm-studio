@@ -3152,6 +3152,16 @@ The same rule may join another row while the token remains within `claudeTokenLi
 Any other text or a different continuation column still refuses the sign-in with rule `credential-shape`.
 The captured 100-column and 80-column screen structures are checked byte by byte, including the cursor jump inside “Store this token securely.”
 The behavior is the same in every deployment mode.
+
+## 2154. A registry sign-in could lose its method buttons or fail to save the account after approval
+
+On 2026-12-10, a single-node desktop repeated the Claude subscription menu after a click and showed no buttons on the second menu.
+Codex reached device approval on the same desktop, and Studio then reported that it could not save a portable account.
+Studio now sends the selected button separately from partial terminal input and offers the buttons again whenever the client repeats the menu.
+The client keeps the agent's state directory in the account home and skips machine-specific helpers when saving that home.
+It restores the saved files in a fresh directory and opens a session before reporting success.
+The website and client use the same flow in single-node and multi-node mode.
+The regression tests use synthetic accounts. Completing personal subscription approval on macOS still needs verification.
 Where: `claudeTokenScanner` in `src/client/internal/runner/signin_screen.go`.
 
 ## Waits for the owner

@@ -498,7 +498,7 @@ func registryEnvironment(source []string, launch adapterLaunch) ([]string, bool)
 		return nil, false
 	}
 	home := launch.SignIn.Home
-	env := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_CACHE_HOME=/tmp/cache", "XDG_STATE_HOME=/tmp/state", "npm_config_cache=/tmp/npm-cache", "UV_CACHE_DIR=/tmp/uv-cache", "TERM=xterm-256color", "LANG=C.UTF-8"}
+	env := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "XDG_CACHE_HOME=/tmp/cache", "XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"), "npm_config_cache=/tmp/npm-cache", "UV_CACHE_DIR=/tmp/uv-cache", "TERM=xterm-256color", "LANG=C.UTF-8"}
 	path := "/usr/local/bin:/usr/bin:/bin"
 	if launch.RegistryRuntime != "" {
 		path = filepath.Dir(launch.Program) + ":" + path

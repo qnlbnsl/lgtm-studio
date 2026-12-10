@@ -76,6 +76,8 @@ message SignInInput {
   uint32 rows = 5;
   // Data holds a complete authorization code and one Return. Mask the code before writing it.
   bool authorization_code = 6;
+  // A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older clients.
+  uint32 registry_choice = 7;
 }
 
 // SignInCode reports the address and the code of a device sign-in.

@@ -54,12 +54,12 @@ func signInCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 	case *linkv1.Command_SignInInput:
 		input := action.SignInInput
 		if input == nil || !runUUID.MatchString(input.GetAttemptId()) || input.GetSequence() == 0 ||
-			!ValidSignInInput(input.GetData(), input.GetCols(), input.GetRows(), input.GetAuthorizationCode()) {
+			!ValidSignInInput(input.GetData(), input.GetCols(), input.GetRows(), input.GetAuthorizationCode(), input.GetRegistryChoice()) {
 			return "", nil, false
 		}
 		return string(CommandSignInInput), &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
 			AttemptId: input.AttemptId, Sequence: input.Sequence, Data: bytes.Clone(input.Data),
-			Cols: input.Cols, Rows: input.Rows, AuthorizationCode: input.AuthorizationCode,
+			Cols: input.Cols, Rows: input.Rows, AuthorizationCode: input.AuthorizationCode, RegistryChoice: input.RegistryChoice,
 		}}}, true
 	case *linkv1.Command_CancelSignIn:
 		cancel := action.CancelSignIn
@@ -124,7 +124,10 @@ func signInReportKind(event *linkv1.Event) ReportKind {
 }
 
 // ValidSignInInput checks keys or a viewport change on an attempt's ordered input stream.
-func ValidSignInInput(data []byte, cols, rows uint32, code bool) bool {
+func ValidSignInInput(data []byte, cols, rows uint32, code bool, choice uint32) bool {
+	if !registryhome.ValidChoice(choice, data, code) {
+		return false
+	}
 	if len(data) == 0 {
 		return !code && cols >= 10 && cols <= 500 && rows >= 5 && rows <= 300
 	}

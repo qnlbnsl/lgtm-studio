@@ -43,6 +43,7 @@ func (r *Runner) registrySignIn(ctx context.Context, attempt *signInAttempt, req
 	if err != nil {
 		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, "The client could not install a compatible distribution of this agent."
 	}
+	relay.send(ctx, "Starting the registry agent to check its sign-in methods…\r\n")
 	return r.loginWithRegistryAgent(ctx, attempt, request, relay, launch)
 }
 
@@ -109,11 +110,21 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 		if errors.Is(err, errNoRegistryAuth) {
 			return failure, "This agent did not advertise an interactive ACP sign-in method."
 		}
+		if errors.Is(err, errRegistryMenuUnavailable) {
+			return failure, "Studio could not deliver the sign-in choices. Start the sign-in again."
+		}
 		return failure, "The agent could not complete its login method."
 	}
 	document, err := captureRegistryHome(folder, request.Harness)
 	if err != nil {
-		return failure, "The login did not produce a portable account home."
+		switch {
+		case errors.Is(err, errRegistryHomeSize):
+			return failure, "The saved account exceeds Studio’s session storage limit."
+		case errors.Is(err, errRegistryHomeEmpty):
+			return failure, "The provider login ended without saving an account file in this account’s private home."
+		default:
+			return failure, "Studio could not read the account files created by the login."
+		}
 	}
 	defer clear(document)
 	if saved, ok := registryhome.Decode(document); ok {
@@ -156,6 +167,7 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 }
 
 var errNoRegistryAuth = errors.New("no interactive authentication method")
+var errRegistryMenuUnavailable = errors.New("could not deliver sign-in prompt")
 
 func (flow *registryLogin) choose(ctx context.Context, methods []acpAuthMethod) (acpAuthMethod, error) {
 	if len(methods) == 0 {
@@ -164,6 +176,7 @@ func (flow *registryLogin) choose(ctx context.Context, methods []acpAuthMethod) 
 	if len(methods) == 1 {
 		return methods[0], nil
 	}
+	var labels []string
 	var menu strings.Builder
 	menu.WriteString("Choose a sign-in method:\r\n")
 	for i, method := range methods {
@@ -173,17 +186,22 @@ func (flow *registryLogin) choose(ctx context.Context, methods []acpAuthMethod) 
 			}
 			return c
 		}, flow.d.display(method.Name))
-		flow.relay.methods = append(flow.relay.methods, name)
+		labels = append(labels, name)
 		fmt.Fprintf(&menu, "%d. %s\r\n", i+1, name)
 	}
 	for {
+		flow.relay.methods = labels
 		flow.relay.send(ctx, menu.String()+"Enter the method number and press Return.\r\n")
+		if flow.relay.stopped {
+			return acpAuthMethod{}, errRegistryMenuUnavailable
+		}
 		line, err := flow.line(ctx)
 		if err != nil {
 			return acpAuthMethod{}, err
 		}
 		n, err := strconv.Atoi(line)
 		if err == nil && n >= 1 && n <= len(methods) {
+			flow.relay.send(ctx, "Starting "+labels[n-1]+"…\r\n")
 			return methods[n-1], nil
 		}
 	}
@@ -196,6 +214,9 @@ func (flow *registryLogin) line(ctx context.Context) (string, error) {
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case input := <-flow.attempt.input:
+			if choice := input.GetRegistryChoice(); choice != 0 {
+				return strconv.FormatUint(uint64(choice), 10), nil
+			}
 			for _, ch := range input.Data {
 				switch ch {
 				case '\r', '\n':
@@ -310,6 +331,9 @@ func (w *registryWire) call(ctx context.Context, method string, params, result a
 				}
 				w.flow.relay.methods = []string{"I have approved the sign-in"}
 				w.flow.relay.sendOutput(ctx, w.flow.d.display(message)+"\r\nOpen the authorization page. Press Return after you approve the sign-in.\r\n", p.URL)
+				if w.flow.relay.stopped {
+					return errRegistryMenuUnavailable
+				}
 				if _, err := w.flow.line(ctx); err != nil {
 					return err
 				}

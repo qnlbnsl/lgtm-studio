@@ -26,6 +26,7 @@ func captureRegistryHome(folder, agent string) ([]byte, error) {
 }
 
 var errRegistryHomeSize = errors.New("portable login exceeds the session document limit")
+var errRegistryHomeEmpty = errors.New("no portable account files")
 
 func collectRegistryFiles(folder, agent string, credentialsOnly bool) ([]byte, error) {
 	root, err := os.OpenRoot(folder)
@@ -57,10 +58,14 @@ func collectRegistryFiles(folder, agent string, credentialsOnly bool) ([]byte, e
 			}
 		}
 		if !registryhome.ValidName(name) {
-			return errHarnessHome
+			return nil
 		}
-		if len(doc.Files) >= 128 {
-			return errRegistryHomeSize
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm()&0111 != 0 {
+			return nil
 		}
 		f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 		if err != nil {
@@ -68,8 +73,15 @@ func collectRegistryFiles(folder, agent string, credentialsOnly bool) ([]byte, e
 		}
 		defer f.Close()
 		var st unix.Stat_t
-		if unix.Fstat(int(f.Fd()), &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != os.Geteuid() || st.Mode&0111 != 0 {
-			return errHarnessHome
+		if err := unix.Fstat(int(f.Fd()), &st); err != nil {
+			return err
+		}
+		if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != os.Geteuid() || st.Mode&0111 != 0 {
+			// An installed helper is not account data. Leave it out of the restored home.
+			return nil
+		}
+		if len(doc.Files) >= 128 {
+			return errRegistryHomeSize
 		}
 		data, err := io.ReadAll(io.LimitReader(f, remaining+1))
 		if err != nil {
@@ -84,6 +96,9 @@ func collectRegistryFiles(folder, agent string, credentialsOnly bool) ([]byte, e
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(doc.Files) == 0 {
+		return nil, errRegistryHomeEmpty
 	}
 	data, err := json.Marshal(doc)
 	if len(data) > registryhome.Limit {

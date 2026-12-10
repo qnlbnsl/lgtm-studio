@@ -2137,15 +2137,21 @@ export declare type AgentEnded = Message<"lgtm.link.v1.AgentEnded"> & {
 export declare const AgentEndedSchema: GenMessage<AgentEnded>;
 
 /**
+ * The client reports whether the restored registry account opened a session.
+ *
  * @generated from message lgtm.link.v1.RegistryAccountCheck
  */
 export declare type RegistryAccountCheck = Message<"lgtm.link.v1.RegistryAccountCheck"> & {
   /**
+   * The saved account revision that the client checked.
+   *
    * @generated from field: uint64 revision = 1;
    */
   revision: bigint;
 
   /**
+   * True when the restored account opened a session on this client.
+   *
    * @generated from field: bool works = 2;
    */
   works: boolean;

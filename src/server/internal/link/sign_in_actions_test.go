@@ -41,6 +41,9 @@ func TestSignInCommandsKeepTheirFields(t *testing.T) {
 		{CommandSignInInput, &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
 			AttemptId: signInAttempt, Sequence: 2, Data: []byte("code\r"), AuthorizationCode: true,
 		}}}},
+		{CommandSignInInput, &linkv1.Command{Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
+			AttemptId: signInAttempt, Sequence: 3, RegistryChoice: 1, Data: []byte("1\r"),
+		}}}},
 		{CommandCancelSignIn, &linkv1.Command{Action: &linkv1.Command_CancelSignIn{CancelSignIn: &linkv1.CancelSignIn{AttemptId: signInAttempt}}}},
 	} {
 		kind, clean, err := commandAction(accepted.command)
@@ -66,8 +69,9 @@ func TestSignInCommandsKeepTheirFields(t *testing.T) {
 		"a terminal and a folder": begin(func(b *linkv1.BeginSignIn) {
 			b.Method, b.LoginFolder = linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, &folder
 		}),
-		"an input without a sequence": {Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{AttemptId: signInAttempt, Data: []byte("k")}}},
-		"an empty input":              {Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{AttemptId: signInAttempt, Sequence: 1}}},
+		"an input without a sequence":                 {Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{AttemptId: signInAttempt, Data: []byte("k")}}},
+		"an empty input":                              {Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{AttemptId: signInAttempt, Sequence: 1}}},
+		"a menu choice with different terminal input": {Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{AttemptId: signInAttempt, Sequence: 1, RegistryChoice: 1, Data: []byte("2\r")}}},
 		"an input too long": {Action: &linkv1.Command_SignInInput{SignInInput: &linkv1.SignInInput{
 			AttemptId: signInAttempt, Sequence: 1, Data: bytes.Repeat([]byte("k"), SignInInputLimit+1),
 		}}},

@@ -359,7 +359,7 @@ export async function followOutput(scope: SessionScope, attemptId: string, signa
 }
 
 /** Sends a key, an authorization code or a viewport change in the attempt’s input order. */
-export async function sendInput(scope: SessionScope, attemptId: string, sequence: number, input: Partial<Pick<SendSignInInputRequest, 'data' | 'cols' | 'rows' | 'authorizationCode'>>): Promise<void> {
+export async function sendInput(scope: SessionScope, attemptId: string, sequence: number, input: Partial<Pick<SendSignInInputRequest, 'data' | 'cols' | 'rows' | 'authorizationCode' | 'registryChoice'>>): Promise<void> {
   await keyed(scope, JSON.stringify(['input', attemptId, sequence]), (options) =>
     scope.clients.signIns.sendSignInInput({ attemptId, sequence: BigInt(sequence), ...input }, options));
 }

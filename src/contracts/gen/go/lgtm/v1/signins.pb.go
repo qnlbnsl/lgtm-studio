@@ -1916,8 +1916,10 @@ type SendSignInInputRequest struct {
 	Rows uint32 `protobuf:"varint,5,opt,name=rows,proto3" json:"rows,omitempty"`
 	// Data holds a complete authorization code and one Return.
 	AuthorizationCode bool `protobuf:"varint,6,opt,name=authorization_code,json=authorizationCode,proto3" json:"authorization_code,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// A registry menu button selected by the owner (1 to 16). Data carries the same number and Return for older clients.
+	RegistryChoice uint32 `protobuf:"varint,7,opt,name=registry_choice,json=registryChoice,proto3" json:"registry_choice,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SendSignInInputRequest) Reset() {
@@ -1990,6 +1992,13 @@ func (x *SendSignInInputRequest) GetAuthorizationCode() bool {
 		return x.AuthorizationCode
 	}
 	return false
+}
+
+func (x *SendSignInInputRequest) GetRegistryChoice() uint32 {
+	if x != nil {
+		return x.RegistryChoice
+	}
+	return 0
 }
 
 // SendSignInInputResponse is the empty receipt of the input.
@@ -2828,7 +2837,7 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x06offset\x18\x01 \x01(\x04R\x06offset\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\x12+\n" +
 	"\x11authorization_url\x18\x03 \x01(\tR\x10authorizationUrl\x12!\n" +
-	"\fauth_methods\x18\x04 \x03(\tR\vauthMethods\"\xbe\x01\n" +
+	"\fauth_methods\x18\x04 \x03(\tR\vauthMethods\"\xe7\x01\n" +
 	"\x16SendSignInInputRequest\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x1a\n" +
@@ -2836,7 +2845,8 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12\x12\n" +
 	"\x04cols\x18\x04 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x05 \x01(\rR\x04rows\x12-\n" +
-	"\x12authorization_code\x18\x06 \x01(\bR\x11authorizationCode\"\x19\n" +
+	"\x12authorization_code\x18\x06 \x01(\bR\x11authorizationCode\x12'\n" +
+	"\x0fregistry_choice\x18\a \x01(\rR\x0eregistryChoice\"\x19\n" +
 	"\x17SendSignInInputResponse\"k\n" +
 	"\x1bSignInServiceSignOutRequest\x12\x1c\n" +
 	"\n" +
