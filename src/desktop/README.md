@@ -149,6 +149,5 @@ It does not start the later packaged single-node installation.
 
 ## What comes later
 
-- The app starts the server and the client of the Personal path itself.
 - The app reads the local secret of the server instead of a password file.
 - The app is packaged for macOS, Windows and Linux.
