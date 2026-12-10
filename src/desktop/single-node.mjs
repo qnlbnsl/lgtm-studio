@@ -38,7 +38,7 @@ function exchange(ca, path, body, cookie, requestKey) {
   });
 }
 
-export async function startSingleNode(here, data, signal, onExit) {
+export async function startSingleNode(here, data, signal, onExit, clientEnv = process.env) {
   try {
     await promisify(execFile)('bash', [join(here, 'single-node.sh'), data, join(here, '../../deploy')], { signal, maxBuffer: 32 << 20 });
   } catch (error) {
@@ -64,7 +64,7 @@ export async function startSingleNode(here, data, signal, onExit) {
     await unlink(approval);
   }
   const client = spawn(join(data, 'bin/lgtm-client'), ['run'], {
-    env: { ...process.env, LGTM_CLIENT_STATE_DIR: join(data, 'client') }, stdio: 'ignore', signal,
+    env: { ...clientEnv, LGTM_CLIENT_STATE_DIR: join(data, 'client') }, stdio: 'ignore', signal,
   });
   client.on('error', () => { if (!signal.aborted) onExit(); });
   client.on('exit', () => { if (!signal.aborted) onExit(); });

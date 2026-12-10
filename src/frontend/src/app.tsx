@@ -1057,7 +1057,7 @@ function App() {
     document.title = name ? tx('app.document_title.page', { page: name }) : tx('app.document_title.default');
   }, [route.parts[0]]);
   // A server with no repository opens its first run after the sign-in, until the run is finished or skipped.
-  useEffect(() => { if (s.server.repositoryMode && s.session.status === 'in' && s.server.synced && top !== 'setup' && serverFirstRunOpens(s)) go('/setup'); });
+  useEffect(() => { if (s.server.repositoryMode && s.session.status === 'in' && s.server.synced && top !== 'setup' && top !== 'harnesses' && serverFirstRunOpens(s)) go('/setup'); });
   // The live website opens Home once the engine says this browser is signed in.
   useEffect(() => { if (live.on && s.session.status === 'in' && (route.parts[0] === 'login' || s.session.firstRun && route.parts[0] !== 'setup')) go(s.session.firstRun ? '/setup' : '/home'); }, [s.session.status, s.session.firstRun, route.path]);
   // Every screen that reads a team names it, so a server's teams stay open for every project.

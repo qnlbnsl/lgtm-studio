@@ -26,7 +26,7 @@ function readSettings() {
   const url = process.env.LGTM_DESKTOP_URL || local.url;
   const data = join(app.getPath('userData'), 'single-node');
   return {
-    data, singleNode: !url, url: new URL(url || localWebsite),
+    data, singleNode: !url, url: new URL(url || localWebsite + '/#/harnesses'),
     certificate: process.env.LGTM_DESKTOP_CERTIFICATE || local.certificate || '',
     passwordFile: url ? process.env.LGTM_DESKTOP_PASSWORD_FILE || local.passwordFile || '' : join(data, 'website.password'),
   };

@@ -266,3 +266,21 @@ func TestNativeProfilesRenewTheSelectedRegistryAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestRegistryCaptureWithLargeFirstRunDatabase(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "first-run.db"), make([]byte, registryhome.Limit*2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte("fixture only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := captureRegistryHome(home, "example-acp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, ok := registryhome.Decode(data)
+	if !ok || len(doc.Files) != 1 || string(doc.Files["auth.json"]) != "fixture only" {
+		t.Fatal("the agent's first-run database crowded out the portable credential")
+	}
+}

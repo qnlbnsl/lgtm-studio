@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -15,6 +16,18 @@ import (
 
 // Capture only the fresh home mounted into the login-only sandbox after its process group exits.
 func captureRegistryHome(folder, agent string) ([]byte, error) {
+	data, err := collectRegistryFiles(folder, agent, false)
+	if errors.Is(err, errRegistryHomeSize) {
+		// Some agents also initialize an index or database on their first launch.
+		// The caller verifies the smaller document in an empty home before saving.
+		return collectRegistryFiles(folder, agent, true)
+	}
+	return data, err
+}
+
+var errRegistryHomeSize = errors.New("portable login exceeds the session document limit")
+
+func collectRegistryFiles(folder, agent string, credentialsOnly bool) ([]byte, error) {
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return nil, err
@@ -37,8 +50,17 @@ func captureRegistryHome(folder, agent string) ([]byte, error) {
 			strings.Contains(path.Base(name), ".sqlite") || strings.HasSuffix(name, ".db-wal") || strings.HasSuffix(name, ".db-shm") {
 			return nil
 		}
-		if !registryhome.ValidName(name) || len(doc.Files) >= 128 {
+		if credentialsOnly {
+			leaf := strings.ToLower(path.Base(name))
+			if !strings.Contains(leaf, "auth") && !strings.Contains(leaf, "credential") && !strings.Contains(leaf, "token") && !strings.Contains(leaf, "session") && !strings.Contains(leaf, "account") {
+				return nil
+			}
+		}
+		if !registryhome.ValidName(name) {
 			return errHarnessHome
+		}
+		if len(doc.Files) >= 128 {
+			return errRegistryHomeSize
 		}
 		f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 		if err != nil {
@@ -50,8 +72,11 @@ func captureRegistryHome(folder, agent string) ([]byte, error) {
 			return errHarnessHome
 		}
 		data, err := io.ReadAll(io.LimitReader(f, remaining+1))
-		if err != nil || int64(len(data)) > remaining {
-			return errHarnessHome
+		if err != nil {
+			return err
+		}
+		if int64(len(data)) > remaining {
+			return errRegistryHomeSize
 		}
 		doc.Files[name] = data
 		remaining -= int64(len(data))
@@ -61,6 +86,9 @@ func captureRegistryHome(folder, agent string) ([]byte, error) {
 		return nil, err
 	}
 	data, err := json.Marshal(doc)
+	if len(data) > registryhome.Limit {
+		return nil, errRegistryHomeSize
+	}
 	if _, ok := registryhome.Decode(data); err != nil || !ok {
 		return nil, errHarnessHome
 	}
