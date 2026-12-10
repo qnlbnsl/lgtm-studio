@@ -10,6 +10,8 @@
 // at most 24,000 bytes. The receiver validates the document for the sign-in's harness and
 // rejects duplicate or unknown fields in an Antigravity session.
 //
+// A registry session document carries acpRegistryAccount (the registry ID) and files, mapping
+// relative paths in a private login home to base64 file contents. Its limit is 32,768 bytes.
 // GetSignInResponse, PutSignInRequest and GetPushTokenResponse are the only link messages that hold
 // a secret. None is stored in the client's event buffer, the server's command table, or a log, and
 // the server logs none of their calls' bodies.
@@ -70,6 +72,13 @@ export declare type BeginSignIn = Message<"lgtm.link.v1.BeginSignIn"> & {
    * @generated from field: optional string login_folder = 5;
    */
   loginFolder?: string | undefined;
+
+  /**
+   * Verify the vault-backed registry account on this client.
+   *
+   * @generated from field: bool restore_existing = 6;
+   */
+  restoreExisting: boolean;
 };
 
 /**
@@ -226,6 +235,13 @@ export declare type SignInOutput = Message<"lgtm.link.v1.SignInOutput"> & {
    * @generated from field: string authorization_url = 4;
    */
   authorizationUrl: string;
+
+  /**
+   * Display labels of the available login methods, in terminal input order.
+   *
+   * @generated from field: repeated string auth_methods = 5;
+   */
+  authMethods: string[];
 };
 
 /**
@@ -260,6 +276,13 @@ export declare type SignInFinished = Message<"lgtm.link.v1.SignInFinished"> & {
    * @generated from field: string error_message = 3;
    */
   errorMessage: string;
+
+  /**
+   * The fixed rule that refused terminal output, or empty. It never contains terminal bytes.
+   *
+   * @generated from field: string refusal_rule = 4;
+   */
+  refusalRule: string;
 };
 
 /**
@@ -462,6 +485,14 @@ export declare type PutSignInRequest = Message<"lgtm.link.v1.PutSignInRequest"> 
      */
     value: string;
     case: "claudeToken";
+  } | {
+    /**
+     * The client verified this delivered revision in a fresh ACP session.
+     *
+     * @generated from field: uint64 verified_revision = 6;
+     */
+    value: bigint;
+    case: "verifiedRevision";
   } | { case: undefined; value?: undefined };
 };
 
@@ -565,6 +596,13 @@ export enum SignInMethod {
    * @generated from enum value: SIGN_IN_METHOD_EXISTING_FOLDER = 3;
    */
   EXISTING_FOLDER = 3,
+
+  /**
+   * Resolve the registry agent on the client and negotiate its advertised login methods.
+   *
+   * @generated from enum value: SIGN_IN_METHOD_REGISTRY = 4;
+   */
+  REGISTRY = 4,
 }
 
 /**

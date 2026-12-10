@@ -4,7 +4,7 @@ import type { Terminal as XTerminal } from '@xterm/xterm';
 import { measureXterm, newXterm } from './terminal';
 import { fitSize } from '../server/terminals';
 import { copyText } from '../secure-context';
-import { live, store, engineWrite, update, uid, persist } from '../lib';
+import { Icon, live, store, engineWrite, update, uid, persist } from '../lib';
 import * as engine from '../engine';
 import * as liveGit from './git';
 import type { Id, Subscription } from '../types';
@@ -179,8 +179,8 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
   </section>;
 }
 
-export function SignInPanel({ terminal, guided, address, harness, account, success, error, retry }: {
-  terminal: SignInTerminal | undefined; guided: boolean; address: string; harness: string; account: string;
+export function SignInPanel({ terminal, guided, registry, address, harness, account, success, error, retry }: {
+  terminal: SignInTerminal | undefined; guided: boolean; registry?: boolean; address: string; harness: string; account: string;
   success: boolean; error: string; retry: () => void;
 }) {
   const [open, setOpen] = useState(!guided);
@@ -204,6 +204,9 @@ export function SignInPanel({ terminal, guided, address, harness, account, succe
   </div>;
   if (!terminal) return null;
   return <div class="signin-flow">
+    {registry && address && <a class="btn primary" href={address} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
+      {tx('signins.open_sign_in_page', { harness })}
+    </a>}
     {guided && <ol class="signin-steps">
         <li>
           {address ? <div class="signin-step-actions">
@@ -229,10 +232,14 @@ export function SignInPanel({ terminal, guided, address, harness, account, succe
           <button type="button" class="btn primary" disabled={!canSend} onClick={send}>{tx('signins.finish_sign_in')}</button>
         </li>
       </ol>}
+    {sent && terminal.running && <p class="row muted" style="gap:8px" role="status" aria-label={tx('signins.signing_in')}>
+      <Icon name="loader-circle" size={14} class="auth-spin" />
+      {tx('signins.signing_in')}
+    </p>}
     <button type="button" class="btn sm" aria-expanded={open} onClick={() => { setOpened(true); setOpen(!open); }}>
       {open ? tx('signins.hide_terminal') : tx('signins.show_terminal')}
     </button>
-    {opened && <TerminalPanel terminal={terminal} visible={open} address={guided ? undefined : address} />}
+    {opened && <TerminalPanel terminal={terminal} visible={open} address={guided || registry ? undefined : address} />}
   </div>;
 }
 

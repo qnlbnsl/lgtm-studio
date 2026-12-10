@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	bolt "go.etcd.io/bbolt"
@@ -810,7 +812,7 @@ func validThreadOutput(output *linkv1.ThreadOutput) bool {
 }
 
 func validHarnessDescribed(described *linkv1.HarnessDescribed) bool {
-	if !validLinkCommandID(described.GetCommandId()) || !describedHarness(described.GetHarness()) {
+	if !validLinkCommandID(described.GetCommandId()) || (described.GetRegistryAccount() == nil && !describedHarness(described.GetHarness()) || described.GetRegistryAccount() != nil && !registryhome.ValidID(described.GetHarness())) {
 		return false
 	}
 	if described.GetAdapterRefusal() != "" &&
@@ -819,6 +821,8 @@ func validHarnessDescribed(described *linkv1.HarnessDescribed) bool {
 		return false
 	}
 	switch result := described.GetResult().(type) {
+	case *linkv1.HarnessDescribed_RegistryAccount:
+		return result != nil && result.RegistryAccount != nil && (!result.RegistryAccount.Works || result.RegistryAccount.Revision > 0)
 	case *linkv1.HarnessDescribed_Description:
 		if result == nil {
 			return false

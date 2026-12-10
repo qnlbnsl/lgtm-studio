@@ -166,7 +166,7 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 	}
 	defer func() {
 		keep := !remove
-		if launch.Harness == antigravityHarness && !keep {
+		if !launch.Registry && launch.Harness == antigravityHarness && !keep {
 			home := launch.SignIn.Home
 			noteAntigravityChange(d.stateDir, home)
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), acpCleanupLimit)
@@ -195,7 +195,7 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 	}
 	defer dir.Close()
 
-	if launch.Harness == antigravityHarness &&
+	if !launch.Registry && launch.Harness == antigravityHarness &&
 		writeAntigravitySettings(launch.SignIn.Home, dir.Name(), "", linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW, launch.SignIn, nil) != nil {
 		return acpSetupFailed
 	}

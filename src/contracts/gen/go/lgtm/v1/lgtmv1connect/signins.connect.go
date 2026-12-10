@@ -35,6 +35,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// SignInServiceListRegistryAgentsProcedure is the fully-qualified name of the SignInService's
+	// ListRegistryAgents RPC.
+	SignInServiceListRegistryAgentsProcedure = "/lgtm.v1.SignInService/ListRegistryAgents"
 	// SignInServiceWatchSignInsProcedure is the fully-qualified name of the SignInService's
 	// WatchSignIns RPC.
 	SignInServiceWatchSignInsProcedure = "/lgtm.v1.SignInService/WatchSignIns"
@@ -76,6 +79,8 @@ const (
 
 // SignInServiceClient is a client for the lgtm.v1.SignInService service.
 type SignInServiceClient interface {
+	// ListRegistryAgents lists the installable agents from the public ACP registry.
+	ListRegistryAgents(context.Context, *connect.Request[v1.ListRegistryAgentsRequest]) (*connect.Response[v1.ListRegistryAgentsResponse], error)
 	// WatchSignIns sends every sign-in, then each change.
 	WatchSignIns(context.Context, *connect.Request[v1.WatchSignInsRequest]) (*connect.ServerStreamForClient[v1.WatchSignInsResponse], error)
 	// AddSignIn adds a sign-in, last in the order of its harness.
@@ -121,6 +126,12 @@ func NewSignInServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 	baseURL = strings.TrimRight(baseURL, "/")
 	signInServiceMethods := v1.File_lgtm_v1_signins_proto.Services().ByName("SignInService").Methods()
 	return &signInServiceClient{
+		listRegistryAgents: connect.NewClient[v1.ListRegistryAgentsRequest, v1.ListRegistryAgentsResponse](
+			httpClient,
+			baseURL+SignInServiceListRegistryAgentsProcedure,
+			connect.WithSchema(signInServiceMethods.ByName("ListRegistryAgents")),
+			connect.WithClientOptions(opts...),
+		),
 		watchSignIns: connect.NewClient[v1.WatchSignInsRequest, v1.WatchSignInsResponse](
 			httpClient,
 			baseURL+SignInServiceWatchSignInsProcedure,
@@ -204,6 +215,7 @@ func NewSignInServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 
 // signInServiceClient implements SignInServiceClient.
 type signInServiceClient struct {
+	listRegistryAgents  *connect.Client[v1.ListRegistryAgentsRequest, v1.ListRegistryAgentsResponse]
 	watchSignIns        *connect.Client[v1.WatchSignInsRequest, v1.WatchSignInsResponse]
 	addSignIn           *connect.Client[v1.AddSignInRequest, v1.AddSignInResponse]
 	replaceSignInSecret *connect.Client[v1.ReplaceSignInSecretRequest, v1.ReplaceSignInSecretResponse]
@@ -217,6 +229,11 @@ type signInServiceClient struct {
 	signOut             *connect.Client[v1.SignInServiceSignOutRequest, v1.SignInServiceSignOutResponse]
 	setMachinePreferred *connect.Client[v1.SetMachinePreferredRequest, v1.SetMachinePreferredResponse]
 	watchSignInMethods  *connect.Client[v1.WatchSignInMethodsRequest, v1.WatchSignInMethodsResponse]
+}
+
+// ListRegistryAgents calls lgtm.v1.SignInService.ListRegistryAgents.
+func (c *signInServiceClient) ListRegistryAgents(ctx context.Context, req *connect.Request[v1.ListRegistryAgentsRequest]) (*connect.Response[v1.ListRegistryAgentsResponse], error) {
+	return c.listRegistryAgents.CallUnary(ctx, req)
 }
 
 // WatchSignIns calls lgtm.v1.SignInService.WatchSignIns.
@@ -286,6 +303,8 @@ func (c *signInServiceClient) WatchSignInMethods(ctx context.Context, req *conne
 
 // SignInServiceHandler is an implementation of the lgtm.v1.SignInService service.
 type SignInServiceHandler interface {
+	// ListRegistryAgents lists the installable agents from the public ACP registry.
+	ListRegistryAgents(context.Context, *connect.Request[v1.ListRegistryAgentsRequest]) (*connect.Response[v1.ListRegistryAgentsResponse], error)
 	// WatchSignIns sends every sign-in, then each change.
 	WatchSignIns(context.Context, *connect.Request[v1.WatchSignInsRequest], *connect.ServerStream[v1.WatchSignInsResponse]) error
 	// AddSignIn adds a sign-in, last in the order of its harness.
@@ -327,6 +346,12 @@ type SignInServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewSignInServiceHandler(svc SignInServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	signInServiceMethods := v1.File_lgtm_v1_signins_proto.Services().ByName("SignInService").Methods()
+	signInServiceListRegistryAgentsHandler := connect.NewUnaryHandler(
+		SignInServiceListRegistryAgentsProcedure,
+		svc.ListRegistryAgents,
+		connect.WithSchema(signInServiceMethods.ByName("ListRegistryAgents")),
+		connect.WithHandlerOptions(opts...),
+	)
 	signInServiceWatchSignInsHandler := connect.NewServerStreamHandler(
 		SignInServiceWatchSignInsProcedure,
 		svc.WatchSignIns,
@@ -407,6 +432,8 @@ func NewSignInServiceHandler(svc SignInServiceHandler, opts ...connect.HandlerOp
 	)
 	return "/lgtm.v1.SignInService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case SignInServiceListRegistryAgentsProcedure:
+			signInServiceListRegistryAgentsHandler.ServeHTTP(w, r)
 		case SignInServiceWatchSignInsProcedure:
 			signInServiceWatchSignInsHandler.ServeHTTP(w, r)
 		case SignInServiceAddSignInProcedure:
@@ -441,6 +468,10 @@ func NewSignInServiceHandler(svc SignInServiceHandler, opts ...connect.HandlerOp
 
 // UnimplementedSignInServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSignInServiceHandler struct{}
+
+func (UnimplementedSignInServiceHandler) ListRegistryAgents(context.Context, *connect.Request[v1.ListRegistryAgentsRequest]) (*connect.Response[v1.ListRegistryAgentsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SignInService.ListRegistryAgents is not implemented"))
+}
 
 func (UnimplementedSignInServiceHandler) WatchSignIns(context.Context, *connect.Request[v1.WatchSignInsRequest], *connect.ServerStream[v1.WatchSignInsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SignInService.WatchSignIns is not implemented"))

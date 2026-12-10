@@ -661,7 +661,7 @@ func cacheAntigravityMachinePair(state, id string, revision uint64, pair antigra
 	if !validSignInID(id) || revision == 0 || !pair.valid() {
 		return errHarnessHome
 	}
-	credentials, err := openPlatformCredentials(state, id)
+	credentials, err := openSignInHome(state, claudeHarness, id)
 	if err != nil {
 		return err
 	}
@@ -673,11 +673,9 @@ func cacheAntigravityMachinePair(state, id string, revision uint64, pair antigra
 	if revision <= revoked {
 		return acpSignedOut
 	}
-	home := antigravityMachineHome(state, id)
-	for _, dir := range []string{filepath.Dir(filepath.Dir(home)), filepath.Dir(home), home} {
-		if _, err := privateHarnessFolder(dir); err != nil {
-			return err
-		}
+	home, err := signInHome(state, antigravityHarness, id)
+	if err != nil {
+		return err
 	}
 	record, valid := readCodexSessionRecord(home)
 	if valid && record.revision > revision {

@@ -255,6 +255,7 @@ message lgtm.link.v1.SignInFinished
   1 attempt_id string
   2 outcome lgtm.link.v1.SignInOutcome
   3 error_message string
+  4 refusal_rule string
 message lgtm.link.v1.GetSignInRequest
   1 sign_in_id string
 message lgtm.link.v1.GetSignInResponse

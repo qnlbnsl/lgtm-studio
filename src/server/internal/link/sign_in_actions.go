@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"path"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -47,7 +49,7 @@ func signInCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		}
 		return string(CommandBeginSignIn), &linkv1.Command{Action: &linkv1.Command_BeginSignIn{BeginSignIn: &linkv1.BeginSignIn{
 			AttemptId: begin.AttemptId, SignInId: begin.SignInId, Harness: begin.Harness, Method: begin.Method,
-			LoginFolder: copyOptionalString(begin.LoginFolder),
+			LoginFolder: copyOptionalString(begin.LoginFolder), RestoreExisting: begin.RestoreExisting,
 		}}}, true
 	case *linkv1.Command_SignInInput:
 		input := action.SignInInput
@@ -89,11 +91,11 @@ func signInCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 // folder only with the method of an existing folder, absolute, clean and at most 8,192 bytes.
 func ValidBeginSignIn(begin *linkv1.BeginSignIn) bool {
 	if !runUUID.MatchString(begin.GetAttemptId()) || !runUUID.MatchString(begin.GetSignInId()) ||
-		!agentHarness(begin.GetHarness()) {
+		!(agentHarness(begin.GetHarness()) || begin.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY && registryhome.ValidID(begin.GetHarness())) {
 		return false
 	}
 	switch begin.GetMethod() {
-	case linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
+	case linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL, linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
 		return begin.LoginFolder == nil
 	case linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
 		return begin.LoginFolder == nil || ValidLoginFolder(begin.GetLoginFolder())
@@ -136,12 +138,13 @@ func ValidSignInInput(data []byte, cols, rows uint32, code bool) bool {
 func validSignInOutput(report *linkv1.SignInOutput) bool {
 	size := uint64(len(report.GetData()))
 	return report != nil && runUUID.MatchString(report.GetAttemptId()) && size >= 1 && size <= SignInOutputPieceLimit &&
-		report.GetOffset() <= SignInOutputLimit-size && validReportText(report.GetAuthorizationUrl(), 8192)
+		report.GetOffset() <= SignInOutputLimit-size && registryhome.ValidMethodLabels(report.GetAuthMethods()) && validReportText(report.GetAuthorizationUrl(), 8192)
 }
 
 // validSignInFinished accepts an outcome from the fixed list.
 func validSignInFinished(report *linkv1.SignInFinished) bool {
-	if report == nil || !runUUID.MatchString(report.GetAttemptId()) || !validReportText(report.GetErrorMessage(), diagnosticMessageLimit) {
+	if report == nil || !runUUID.MatchString(report.GetAttemptId()) || !validReportText(report.GetErrorMessage(), diagnosticMessageLimit) ||
+		!validSignInRefusalRule(report.GetRefusalRule()) {
 		return false
 	}
 	switch report.GetOutcome() {
@@ -151,4 +154,16 @@ func validSignInFinished(report *linkv1.SignInFinished) bool {
 		return true
 	}
 	return false
+}
+
+func validSignInRefusalRule(rule string) bool {
+	if len(rule) > 32 {
+		return false
+	}
+	for _, char := range rule {
+		if char != '-' && (char < 'a' || char > 'z') {
+			return false
+		}
+	}
+	return true
 }

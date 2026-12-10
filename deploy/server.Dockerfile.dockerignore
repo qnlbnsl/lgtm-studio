@@ -5,6 +5,7 @@
 !go.sum
 !src/server/**
 !src/contracts/gen/go/**
+!src/contracts/registryhome/**
 !src/client/**
 !src/screening/**
 !src/debuglog/**

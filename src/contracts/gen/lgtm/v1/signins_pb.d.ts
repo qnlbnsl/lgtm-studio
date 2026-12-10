@@ -114,7 +114,7 @@ export declare type SignIn = Message<"lgtm.v1.SignIn"> & {
   id: string;
 
   /**
-   * The harness slug: claude, codex, antigravity or cursor.
+   * The harness slug, including registered agents without a native Studio profile.
    *
    * @generated from field: string harness = 2;
    */
@@ -196,6 +196,13 @@ export declare type SignIn = Message<"lgtm.v1.SignIn"> & {
    * @generated from field: optional string platform = 13;
    */
   platform?: string | undefined;
+
+  /**
+   * Published ACP registry entry used to launch this account.
+   *
+   * @generated from field: string registry_id = 14;
+   */
+  registryId: string;
 };
 
 /**
@@ -388,6 +395,20 @@ export declare const SecretVariableSchema: GenMessage<SecretVariable>;
  * @generated from message lgtm.v1.AddSignInRequest
  */
 export declare type AddSignInRequest = Message<"lgtm.v1.AddSignInRequest"> & {
+  /**
+   * Store sessions created for this account in the server vault for use on approved clients.
+   *
+   * @generated from field: bool sync_session = 7;
+   */
+  syncSession: boolean;
+
+  /**
+   * Select the published ACP launcher for this account.
+   *
+   * @generated from field: string registry_id = 8;
+   */
+  registryId: string;
+
   /**
    * The harness slug.
    *
@@ -810,6 +831,13 @@ export declare type FollowSignInOutputResponse = Message<"lgtm.v1.FollowSignInOu
    * @generated from field: string authorization_url = 3;
    */
   authorizationUrl: string;
+
+  /**
+   * Display labels of the available login methods, in terminal input order.
+   *
+   * @generated from field: repeated string auth_methods = 4;
+   */
+  authMethods: string[];
 };
 
 /**
@@ -1136,6 +1164,66 @@ export declare type PlatformFields = Message<"lgtm.v1.PlatformFields"> & {
 export declare const PlatformFieldsSchema: GenMessage<PlatformFields>;
 
 /**
+ * ListRegistryAgentsRequest reads the registry available to this server.
+ *
+ * @generated from message lgtm.v1.ListRegistryAgentsRequest
+ */
+export declare type ListRegistryAgentsRequest = Message<"lgtm.v1.ListRegistryAgentsRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.ListRegistryAgentsRequest.
+ * Use `create(ListRegistryAgentsRequestSchema)` to create a new message.
+ */
+export declare const ListRegistryAgentsRequestSchema: GenMessage<ListRegistryAgentsRequest>;
+
+/**
+ * ListRegistryAgentsResponse lists registry entries in publisher order.
+ *
+ * @generated from message lgtm.v1.ListRegistryAgentsResponse
+ */
+export declare type ListRegistryAgentsResponse = Message<"lgtm.v1.ListRegistryAgentsResponse"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.RegistryAgent agents = 1;
+   */
+  agents: RegistryAgent[];
+};
+
+/**
+ * Describes the message lgtm.v1.ListRegistryAgentsResponse.
+ * Use `create(ListRegistryAgentsResponseSchema)` to create a new message.
+ */
+export declare const ListRegistryAgentsResponseSchema: GenMessage<ListRegistryAgentsResponse>;
+
+/**
+ * RegistryAgent identifies one version of a published ACP agent.
+ *
+ * @generated from message lgtm.v1.RegistryAgent
+ */
+export declare type RegistryAgent = Message<"lgtm.v1.RegistryAgent"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string version = 3;
+   */
+  version: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RegistryAgent.
+ * Use `create(RegistryAgentSchema)` to create a new message.
+ */
+export declare const RegistryAgentSchema: GenMessage<RegistryAgent>;
+
+/**
  * SignInKind is what a sign-in holds.
  *
  * @generated from enum lgtm.v1.SignInKind
@@ -1316,6 +1404,13 @@ export enum SignInMethod {
    * @generated from enum value: SIGN_IN_METHOD_EXISTING_FOLDER = 3;
    */
   EXISTING_FOLDER = 3,
+
+  /**
+   * Resolve the registry agent on the client and negotiate its advertised login methods.
+   *
+   * @generated from enum value: SIGN_IN_METHOD_REGISTRY = 4;
+   */
+  REGISTRY = 4,
 }
 
 /**
@@ -1338,6 +1433,16 @@ export declare const SignInMethodSchema: GenEnum<SignInMethod>;
  * @generated from service lgtm.v1.SignInService
  */
 export declare const SignInService: GenService<{
+  /**
+   * ListRegistryAgents lists the installable agents from the public ACP registry.
+   *
+   * @generated from rpc lgtm.v1.SignInService.ListRegistryAgents
+   */
+  listRegistryAgents: {
+    methodKind: "unary";
+    input: typeof ListRegistryAgentsRequestSchema;
+    output: typeof ListRegistryAgentsResponseSchema;
+  },
   /**
    * WatchSignIns sends every sign-in, then each change.
    *

@@ -1,0 +1,118 @@
+package signins
+
+import (
+	"bytes"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
+
+	"connectrpc.com/connect"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+)
+
+func TestSharedAccountSessionFollowsAuthorizedClients(t *testing.T) {
+	f := newAttemptFixture(t, "shared_account_session")
+	first := f.addMachine(t, "studio", HarnessCodex)
+	second := f.addMachine(t, "laptop", HarnessCodex)
+	f.link.online[first] = true
+	account, err := f.service.AddSignIn(t.Context(), request(f.fixture, &webv1.AddSignInRequest{Harness: HarnessCodex, Name: "Personal", SyncSession: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := account.Msg.SignIn.Id
+	attempt, err := f.start(t, id, first, webv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture := &linkv1.PutSignInRequest{SignInId: id, AttemptId: &attempt.Id, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: codexSession("first")}}
+	stored, err := f.receive(t, first, capture)
+	if err != nil || !stored.GetStored() {
+		t.Fatalf("account session was not saved: %v", err)
+	}
+	retry, err := f.receive(t, first, capture)
+	if err != nil || retry.GetRevision() != stored.GetRevision() {
+		t.Fatal("a retried attempt changed its revision")
+	}
+	_, err = f.handOut(t, second, id)
+	requireCode(t, err, connect.CodePermissionDenied)
+	renew := &linkv1.PutSignInRequest{SignInId: id, BaseRevision: stored.Revision, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: codexSession("renewed")}}
+	_, err = f.receive(t, second, renew)
+	requireCode(t, err, connect.CodeFailedPrecondition)
+	f.enqueue(t, second, describe(HarnessCodex, id), "describe_harness")
+	got, err := f.handOut(t, second, id)
+	if err != nil || !bytes.Equal(got.GetSessionDocument(), capture.GetSessionDocument()) {
+		t.Fatalf("new client could not fetch the account session: %v", err)
+	}
+	update, err := f.receive(t, second, renew)
+	if err != nil || !update.GetStored() || update.Revision <= stored.Revision {
+		t.Fatalf("renewal failed: %v", err)
+	}
+	stale, err := f.receive(t, first, renew)
+	if err != nil || stale.GetStored() || stale.Revision != update.Revision {
+		t.Fatalf("stale writer replaced the session: %v", err)
+	}
+	_, err = f.service.SignOut(t.Context(), request(f.fixture, &webv1.SignInServiceSignOutRequest{SignInId: id}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.handOut(t, second, id)
+	requireCode(t, err, connect.CodeFailedPrecondition)
+}
+
+func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
+	f := newAttemptFixture(t, "registry_account_two_clients")
+	if address := os.Getenv("LGTM_TEST_REGISTRY_BAO"); address != "" {
+		secrets, err := vault.Open(address, os.Getenv("LGTM_TEST_REGISTRY_BAO_CREDENTIAL"), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.service.secrets = secrets
+	}
+	first := f.addMachine(t, "first")
+	second := f.addMachine(t, "second")
+	f.link.online[first], f.link.online[second] = true, true
+	const agent = "fixture-acp"
+	f.service.catalogue.agents = []*webv1.RegistryAgent{{Id: agent, Name: "Example", Version: "1"}}
+	f.service.catalogue.checked = time.Now()
+	added, err := f.service.AddSignIn(t.Context(), request(f.fixture, &webv1.AddSignInRequest{Harness: agent, RegistryId: agent, SyncSession: true, Name: "Personal"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := added.Msg.GetSignIn().Id
+	a, err := f.start(t, id, first, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if begin := f.link.last(t).command.GetBeginSignIn(); begin.GetHarness() != agent || begin.GetRestoreExisting() {
+		t.Fatal("new login was not routed to the requested registry entry")
+	}
+	data := []byte(`{"acpRegistryAccount":"fixture-acp","files":{"session":"b25l"}}`)
+	got, err := f.receive(t, first, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: data}})
+	if err != nil || !got.GetStored() {
+		t.Fatalf("first account write: %v", err)
+	}
+	f.report(t, first, finished(a.Id, linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
+	fanout := f.link.last(t)
+	if fanout.machineID != second || fanout.command.GetDescribeHarness().GetRegistryId() != agent || fanout.command.GetDescribeHarness().GetSignInId() != id {
+		t.Fatal("the second client did not receive a check for this account")
+	}
+	f.enqueue(t, second, fanout.command, "describe_harness")
+	material, err := f.handOut(t, second, id)
+	if err != nil || !bytes.Equal(material.GetSessionDocument(), data) {
+		t.Fatalf("restoring on client two: %v", err)
+	}
+	b, err := f.start(t, id, second, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.link.last(t).command.GetBeginSignIn().GetRestoreExisting() {
+		t.Fatal("second client was asked to log in again")
+	}
+	ack, err := f.receive(t, second, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &b.Id, Document: &linkv1.PutSignInRequest_VerifiedRevision{VerifiedRevision: material.Revision}})
+	if err != nil || !ack.GetStored() || ack.GetRevision() != got.GetRevision() {
+		t.Fatalf("restore did not preserve the account revision: %v", err)
+	}
+}

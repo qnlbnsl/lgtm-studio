@@ -1,0 +1,459 @@
+package runner
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/creack/pty"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+)
+
+type registryLogin struct {
+	d       describer
+	launch  adapterLaunch
+	relay   signInRelay
+	attempt *signInAttempt
+	runner  *Runner
+	request *linkv1.BeginSignIn
+}
+
+func (r *Runner) registrySignIn(ctx context.Context, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
+	failure := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+	if r.opts.Isolation == nil || !r.opts.Filter.complete() {
+		return failure, "The client needs working process isolation to sign in."
+	}
+	relay := signInRelay{attempt: request.AttemptId, emit: emit}
+	relay.send(ctx, "Installing the selected registry agent…\r\n")
+	entry, err := lookupRegistryEntry(ctx, request.Harness)
+	if err != nil {
+		return failure, "The client could not load this agent from the ACP registry."
+	}
+	launch, err := r.registryLaunch(ctx, entry)
+	if err != nil {
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, "The client could not install a compatible distribution of this agent."
+	}
+	return r.loginWithRegistryAgent(ctx, attempt, request, relay, launch)
+}
+
+func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAttempt, request *linkv1.BeginSignIn, relay signInRelay, launch adapterLaunch) (linkv1.SignInOutcome, string) {
+	failure := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
+	account, err := signInHome(r.opts.StateDir, request.Harness, request.SignInId)
+	if err != nil {
+		return failure, "The client could not open the account home."
+	}
+	folder, err := os.MkdirTemp(account, "login-")
+	if err != nil {
+		return failure, "The client could not prepare the account home."
+	}
+	flow := registryLogin{launch: launch, relay: relay, attempt: attempt, request: request, runner: r,
+		d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit}}
+	// A failed guard proof retains its directories for client recovery.
+	safe := true
+	defer func() {
+		if safe {
+			_ = os.RemoveAll(folder)
+		}
+	}()
+	flow.launch.SignIn = &harnessSignIn{Home: folder}
+	if request.RestoreExisting {
+		if r.opts.SignIns == nil {
+			return failure, "The client cannot fetch the saved account."
+		}
+		saved, err := r.opts.SignIns.GetSignIn(ctx, request.SignInId)
+		if err != nil || restoreRegistryHome(folder, request.Harness, saved.GetSessionDocument()) != nil {
+			return failure, "The client could not restore the saved account."
+		}
+		err = flow.verify(ctx)
+		if err != nil {
+			safe = !errors.Is(err, errGuardUnproved)
+			return failure, "The saved account could not open a session on this client."
+		}
+		revision, err := r.syncCheckedRegistryHome(ctx, folder, request.SignInId, saved)
+		if err != nil {
+			return failure, "The saved account changed during verification. Try again."
+		}
+		result, err := r.opts.SignInStore.PutSignIn(ctx, &linkv1.PutSignInRequest{AttemptId: &request.AttemptId, SignInId: request.SignInId, Document: &linkv1.PutSignInRequest_VerifiedRevision{VerifiedRevision: revision}})
+		if err != nil || !result.GetStored() {
+			return failure, "The account changed during verification. Try again."
+		}
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN, ""
+	}
+	var selected *acpAuthMethod
+	err = flow.wire(ctx, func(w *registryWire, methods []acpAuthMethod) error {
+		method, err := flow.choose(ctx, methods)
+		if err != nil {
+			return err
+		}
+		selected = &method
+		if method.Type == "terminal" {
+			return nil
+		}
+		return w.call(ctx, "authenticate", map[string]string{"methodId": method.ID}, &struct{}{})
+	})
+	if err == nil && selected != nil && selected.Type == "terminal" {
+		err = flow.terminal(ctx, *selected)
+	}
+	if err != nil {
+		safe = !errors.Is(err, errGuardUnproved)
+		if errors.Is(err, errNoRegistryAuth) {
+			return failure, "This agent did not advertise an interactive ACP sign-in method."
+		}
+		return failure, "The agent could not complete its login method."
+	}
+	document, err := captureRegistryHome(folder, request.Harness)
+	if err != nil {
+		return failure, "The login did not produce a portable account home."
+	}
+	defer clear(document)
+	if saved, ok := registryhome.Decode(document); ok {
+		r.opts.SignInStore.MaskSignIn(saved.SecretValues()...)
+	}
+	verify, err := os.MkdirTemp(account, "login-")
+	if err != nil {
+		return failure, "The client could not prepare to check the account."
+	}
+	defer func() {
+		if safe {
+			_ = os.RemoveAll(verify)
+		}
+	}()
+	if restoreRegistryHome(verify, request.Harness, document) != nil {
+		return failure, "The client could not restore the signed-in home."
+	}
+	flow.launch.SignIn = &harnessSignIn{Home: verify}
+	flow.relay.send(ctx, "Checking the account in a fresh session…\r\n")
+	err = flow.verify(ctx)
+	if err != nil {
+		safe = !errors.Is(err, errGuardUnproved)
+		return failure, "The agent could not open an ACP session with the restored account."
+	}
+	verified, changed, err := refreshedRegistryDocument(verify, document)
+	if err != nil {
+		return failure, "The verified account could not be saved."
+	}
+	if changed {
+		document = verified
+		defer clear(verified)
+		doc, _ := registryhome.Decode(verified)
+		r.opts.SignInStore.MaskSignIn(doc.SecretValues()...)
+	}
+	result, err := r.opts.SignInStore.PutSignIn(ctx, &linkv1.PutSignInRequest{AttemptId: &request.AttemptId, SignInId: request.SignInId, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: document}})
+	if err != nil || !result.GetStored() {
+		return failure, "The server could not save the verified account."
+	}
+	return linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN, ""
+}
+
+var errNoRegistryAuth = errors.New("no interactive authentication method")
+
+func (flow *registryLogin) choose(ctx context.Context, methods []acpAuthMethod) (acpAuthMethod, error) {
+	if len(methods) == 0 {
+		return acpAuthMethod{}, errNoRegistryAuth
+	}
+	if len(methods) == 1 {
+		return methods[0], nil
+	}
+	var menu strings.Builder
+	menu.WriteString("Choose a sign-in method:\r\n")
+	for i, method := range methods {
+		name := strings.Map(func(c rune) rune {
+			if c < 32 || c == 127 {
+				return -1
+			}
+			return c
+		}, flow.d.display(method.Name))
+		flow.relay.methods = append(flow.relay.methods, name)
+		fmt.Fprintf(&menu, "%d. %s\r\n", i+1, name)
+	}
+	for {
+		flow.relay.send(ctx, menu.String()+"Enter the method number and press Return.\r\n")
+		line, err := flow.line(ctx)
+		if err != nil {
+			return acpAuthMethod{}, err
+		}
+		n, err := strconv.Atoi(line)
+		if err == nil && n >= 1 && n <= len(methods) {
+			return methods[n-1], nil
+		}
+	}
+}
+
+func (flow *registryLogin) line(ctx context.Context) (string, error) {
+	var line []byte
+	for {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case input := <-flow.attempt.input:
+			for _, ch := range input.Data {
+				switch ch {
+				case '\r', '\n':
+					return strings.TrimSpace(string(line)), nil
+				case 127, 8:
+					if len(line) > 0 {
+						line = line[:len(line)-1]
+					}
+				default:
+					if len(line) < 32 {
+						line = append(line, ch)
+					}
+				}
+			}
+		}
+	}
+}
+
+func (flow *registryLogin) verify(ctx context.Context) error {
+	return flow.wire(ctx, func(w *registryWire, _ []acpAuthMethod) error {
+		if w.status {
+			var status struct{ State string }
+			if err := w.call(ctx, "auth/status", map[string]any{}, &status); err != nil {
+				return err
+			}
+			if status.State == "unauthenticated" {
+				return acpSignedOut
+			}
+		}
+		var session struct {
+			SessionID string `json:"sessionId"`
+		}
+		err := w.call(ctx, "session/new", map[string]any{"cwd": w.directory, "mcpServers": []any{}}, &session)
+		if err != nil || !acpIdentifier(session.SessionID, 256) {
+			return acpSignedOut
+		}
+		return nil
+	})
+}
+
+func (flow *registryLogin) wire(ctx context.Context, work func(*registryWire, []acpAuthMethod) error) error {
+	return flow.d.guarded(ctx, flow.launch, signInAttemptLimit, func(ctx context.Context, proc *guardProcess, dir *os.File) error {
+		stop := context.AfterFunc(ctx, func() { _ = proc.Output.Close(); _ = proc.Input.Close() })
+		defer stop()
+		w := registryWire{in: json.NewEncoder(proc.Input), out: bufio.NewScanner(proc.Output), flow: flow, directory: dir.Name()}
+		w.out.Buffer(make([]byte, 8192), 1<<20)
+		var init struct {
+			ProtocolVersion   int
+			AuthMethods       []json.RawMessage
+			AgentCapabilities struct{ Auth struct{ Status *struct{} } }
+		}
+		if err := w.call(ctx, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{"auth": map[string]bool{"terminal": true}, "elicitation": map[string]any{"url": map[string]any{}}}}, &init); err != nil {
+			return err
+		}
+		if init.ProtocolVersion != 1 {
+			return acpSetupFailed
+		}
+		w.status = init.AgentCapabilities.Auth.Status != nil
+		return work(&w, parseAuthMethods(init.AuthMethods))
+	})
+}
+
+type registryWire struct {
+	next      int
+	in        *json.Encoder
+	out       *bufio.Scanner
+	flow      *registryLogin
+	directory string
+	status    bool
+}
+
+// Login runs before there is any workspace or agent session. It grants no file or tool requests.
+func (w *registryWire) call(ctx context.Context, method string, params, result any) error {
+	w.next++
+	if err := w.in.Encode(map[string]any{"jsonrpc": "2.0", "id": w.next, "method": method, "params": params}); err != nil {
+		return err
+	}
+	for w.out.Scan() {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var msg struct {
+			Version                   string `json:"jsonrpc"`
+			ID, Params, Error, Result json.RawMessage
+			Method                    string
+		}
+		if json.Unmarshal(w.out.Bytes(), &msg) != nil || msg.Version != "2.0" {
+			return acpSetupFailed
+		}
+		if msg.Method == "" {
+			if string(msg.ID) != strconv.Itoa(w.next) || len(msg.Error) > 0 || len(msg.Result) == 0 || json.Unmarshal(msg.Result, result) != nil {
+				return acpSetupFailed
+			}
+			return nil
+		}
+		if len(msg.ID) == 0 {
+			continue
+		}
+		reply := map[string]any{"jsonrpc": "2.0", "id": msg.ID}
+		if msg.Method == "elicitation/create" {
+			var p struct{ Mode, URL, Message string }
+			action := "decline"
+			if json.Unmarshal(msg.Params, &p) == nil && w.flow.attempt != nil && p.Mode == "url" && registryWebAddress(p.URL) {
+				message := strings.Map(func(c rune) rune {
+					if c < 32 || c == 127 {
+						return ' '
+					}
+					return c
+				}, p.Message)
+				if len(message) > 2048 {
+					message = ""
+				}
+				w.flow.relay.methods = []string{"I have approved the sign-in"}
+				w.flow.relay.sendOutput(ctx, w.flow.d.display(message)+"\r\nOpen the authorization page. Press Return after you approve the sign-in.\r\n", p.URL)
+				if _, err := w.flow.line(ctx); err != nil {
+					return err
+				}
+				action = "accept"
+			}
+			reply["result"] = map[string]string{"action": action}
+		} else {
+			reply["error"] = map[string]any{"code": -32601, "message": "Method unavailable during login"}
+		}
+		if err := w.in.Encode(reply); err != nil {
+			return err
+		}
+	}
+	return io.ErrUnexpectedEOF
+}
+func registryWebAddress(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && len(address) <= signInAddressLimit && u.Scheme == "https" && u.Hostname() != "" && u.User == nil
+}
+
+func (flow *registryLogin) terminal(ctx context.Context, method acpAuthMethod) error {
+	launch := flow.launch
+	launch.Args = append(slices.Clone(launch.Args), method.Args...)
+	launch.RegistryEnv = maps.Clone(launch.RegistryEnv)
+	if launch.RegistryEnv == nil {
+		launch.RegistryEnv = map[string]string{}
+	}
+	maps.Copy(launch.RegistryEnv, method.Env)
+	master, slave, err := pty.Open()
+	if err != nil {
+		return err
+	}
+	defer slave.Close()
+	_ = pty.Setsize(slave, &pty.Winsize{Rows: 24, Cols: 80})
+	// Disable terminal echo for authorization codes and other interactive answers.
+	if err = disableAntigravityEcho(slave); err != nil {
+		master.Close()
+		return err
+	}
+	d := flow.d
+	start := d.start
+	d.start = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+		spec.Terminal = slave
+		spec.CommandFileLimit = registryArchiveLimit
+		p, err := start(ctx, spec)
+		slave.Close()
+		return p, err
+	}
+	c := signInConversation{runner: flow.runner, request: flow.request, attempt: flow.attempt, master: master, readDone: make(chan struct{})}
+	defer c.close()
+	return d.guarded(ctx, launch, signInAttemptLimit, func(ctx context.Context, p *guardProcess, _ *os.File) error {
+		pieces := c.startIO(ctx)
+		filtered := flow.d.filter.NewText()
+		masked := keeperText{filter: &c.code}
+		var link claudeSignInAddress
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case data, open := <-pieces:
+				if !open {
+					flow.relay.send(ctx, masked.Push([]byte(filtered.Flush()))+masked.Flush())
+					if err := p.GroupGone(ctx); err != nil {
+						return err
+					}
+					if !p.commandSucceeded {
+						return acpSetupFailed
+					}
+					return nil
+				}
+				value := masked.Push([]byte(filtered.Push(data)))
+				flow.relay.sendOutput(ctx, value, link.push(value))
+			}
+		}
+	})
+}
+
+// A newly approved client verifies the vault session in the same isolated environment as login.
+func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
+	report := &linkv1.HarnessDescribed{CommandId: id, Harness: cmd.Harness, Result: &linkv1.HarnessDescribed_RegistryAccount{RegistryAccount: &linkv1.RegistryAccountCheck{}}}
+	if r.opts.SignIns == nil || !validSignInID(cmd.GetSignInId()) || !registryhome.ValidID(cmd.RegistryId) {
+		return report, nil
+	}
+	saved, err := r.opts.SignIns.GetSignIn(ctx, cmd.GetSignInId())
+	if err != nil {
+		return report, nil
+	}
+	report.GetRegistryAccount().Revision = saved.GetRevision()
+	entry, err := lookupRegistryEntry(ctx, cmd.RegistryId)
+	if err != nil {
+		return report, nil
+	}
+	launch, err := r.registryLaunch(ctx, entry)
+	if err != nil {
+		return report, nil
+	}
+	root, err := signInHome(r.opts.StateDir, entry.ID, cmd.GetSignInId())
+	if err != nil {
+		return report, nil
+	}
+	home, err := os.MkdirTemp(root, "login-")
+	if err != nil {
+		return report, nil
+	}
+	defer func() {
+		if !errors.Is(err, errGuardUnproved) {
+			_ = os.RemoveAll(home)
+		}
+	}()
+	if restoreRegistryHome(home, entry.ID, saved.GetSessionDocument()) != nil {
+		return report, nil
+	}
+	launch.SignIn = &harnessSignIn{Home: home}
+	flow := registryLogin{launch: launch, d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard}}
+	err = flow.verify(ctx)
+	if errors.Is(err, errGuardUnproved) {
+		return nil, err
+	}
+	if err == nil {
+		var revision uint64
+		revision, err = r.syncCheckedRegistryHome(ctx, home, cmd.GetSignInId(), saved)
+		if err == nil {
+			report.GetRegistryAccount().Revision = revision
+		}
+	}
+	report.GetRegistryAccount().Works = err == nil
+	return report, nil
+}
+
+// Publish rotated credentials against exactly the revision delivered to this client.
+func (r *Runner) syncCheckedRegistryHome(ctx context.Context, folder, id string, saved *linkv1.GetSignInResponse) (uint64, error) {
+	document, changed, err := refreshedRegistryDocument(folder, saved.GetSessionDocument())
+	if !changed || err != nil {
+		return saved.GetRevision(), err
+	}
+	defer clear(document)
+	if r.opts.SignInStore == nil {
+		return 0, acpSetupFailed
+	}
+	doc, _ := registryhome.Decode(document)
+	r.opts.SignInStore.MaskSignIn(doc.SecretValues()...)
+	reply, err := r.opts.SignInStore.PutSignIn(ctx, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: saved.Revision, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: document}})
+	if err != nil || !reply.GetStored() {
+		return 0, acpSetupFailed
+	}
+	return reply.Revision, nil
+}

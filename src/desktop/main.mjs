@@ -1,8 +1,5 @@
-// The desktop app of LGTM Studio, in development mode.
-//
-// The app opens the website in a window of its own. In development the website comes from the Vite
-// server of src/frontend, so an edit of the website reloads the window at once. The Vite server may
-// run on another computer of the local network.
+// A fresh desktop starts a private local stack. A configured website opens in the same window
+// and can be hosted on a different machine, including by the frontend development server.
 //
 // The window signs in with the server's password from a file, so the owner types no password. The
 // sign-in runs in an isolated world of the window: the request carries the website's origin, so the
@@ -13,8 +10,9 @@
 //   LGTM_DESKTOP_CERTIFICATE    the SHA-256 fingerprint of the website's own certificate, as
 //                               "sha256/<base64>"; the window trusts that certificate only
 //   LGTM_DESKTOP_PASSWORD_FILE  a file that holds the server's password
-import { app, BrowserWindow, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, session, shell } from 'electron';
 import { installDebugShipping } from './debug-shipping.mjs';
+import { localWebsite, startSingleNode } from './single-node.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,11 +23,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 function readSettings() {
   const file = join(here, 'local.json');
   const local = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-  const url = process.env.LGTM_DESKTOP_URL || local.url || 'https://127.0.0.1:4179';
+  const url = process.env.LGTM_DESKTOP_URL || local.url;
+  const data = join(app.getPath('userData'), 'single-node');
   return {
-    url: new URL(url),
+    data, singleNode: !url, url: new URL(url || localWebsite + '/#/harnesses'),
     certificate: process.env.LGTM_DESKTOP_CERTIFICATE || local.certificate || '',
-    passwordFile: process.env.LGTM_DESKTOP_PASSWORD_FILE || local.passwordFile || '',
+    passwordFile: url ? process.env.LGTM_DESKTOP_PASSWORD_FILE || local.passwordFile || '' : join(data, 'website.password'),
   };
 }
 
@@ -54,8 +53,12 @@ function openOutside(address) {
  * The window trusts the website's own certificate by its fingerprint, and only for the website's host.
  * Every other certificate gets Chromium's own verification.
  */
-function trustOwnCertificate(ses) {
+function trustOwnCertificate(ses, verifyLocal) {
   ses.setCertificateVerifyProc((request, callback) => {
+    if (verifyLocal && request.hostname === settings.url.hostname) {
+      void verifyLocal(request.certificate).then(ok => callback(ok ? 0 : -2), () => callback(-2));
+      return;
+    }
     const own = request.hostname === settings.url.hostname && settings.certificate !== ''
       && request.certificate.fingerprint === settings.certificate;
     callback(own ? 0 : -3);
@@ -77,6 +80,7 @@ const SIGN_IN_WORLD = 1001;
  * what happened, for the terminal.
  */
 async function signIn(contents) {
+  if (!ownAddress(contents.getURL())) return 'waiting for the Studio website';
   if (!settings.passwordFile) return 'no password file is set, so the website asks for the password';
   let password;
   try { password = readFileSync(settings.passwordFile, 'utf8').trim(); } catch { return 'the password file could not be read'; }
@@ -132,14 +136,32 @@ function createWindow() {
   void win.loadURL(settings.url.href);
 }
 
-app.whenReady().then(async () => {
+const stopping = new AbortController();
+app.on('before-quit', () => stopping.abort());
+if (settings.singleNode && !app.requestSingleInstanceLock()) app.quit();
+else app.whenReady().then(async () => {
   // In development the Vite server renames its prepared modules when its settings change, and a cached copy of the
   // old ones leaves the window blank. The app starts with an empty cache; the session cookie is kept.
   await session.defaultSession.clearCache();
-  trustOwnCertificate(session.defaultSession);
+  let verifyLocal;
+  let loading;
+  if (settings.singleNode) {
+    loading = new BrowserWindow({ title: 'LGTM Studio', width: 540, height: 210,
+      webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
+    await loading.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px"><h2>Starting LGTM Studio</h2><p>Preparing the website, server, and client on this computer. The first launch also builds the local services.</p></main>'));
+    loading.on('closed', () => { if (!verifyLocal) app.quit(); });
+    verifyLocal = await startSingleNode(here, settings.data, stopping.signal, () => {
+      if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', 'The local client stopped. Reopen Studio to reconnect it.');
+    });
+  }
+  trustOwnCertificate(session.defaultSession, verifyLocal);
   limitPermissions(session.defaultSession);
   createWindow();
+  loading?.close();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+}).catch(error => {
+  if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', error.message);
+  app.quit();
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

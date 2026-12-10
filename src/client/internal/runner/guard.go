@@ -615,6 +615,9 @@ func validGuardLaunch(launch adapterLaunch) bool {
 	// A launch names a harness with a profile, or the empty name of Claude Code (stage 2, part 7,
 	// rule 2).
 	profile := harnessProfileOf(launch.Harness)
+	if launch.Registry {
+		return validRegistryLaunch(launch)
+	}
 	if profile == nil {
 		return false
 	}
@@ -698,6 +701,9 @@ func withoutAgentEnvironmentDeclaration(env []string) []string {
 // gives none, declares nothing. The variables that the guard sets for a harness are always its
 // own. The result keeps the declaration, so that the guard's leader passes the same list.
 func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
+	if launch.Registry {
+		return registryEnvironment(source, launch)
+	}
 	chosen := source != nil
 	if source == nil {
 		source = os.Environ()

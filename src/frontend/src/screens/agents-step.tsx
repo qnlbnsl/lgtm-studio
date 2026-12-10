@@ -2,10 +2,7 @@
 // the onboarding mock shows it: the agents on the machine with their state, then a grid that adds more agents of the
 // Agent Client Protocol (ACP) registry, then a custom ACP agent.
 //
-// On a server the rows come from what the server reports. The machine's scan names the harnesses and their versions,
-// the harness descriptions name the adapter and whether the harness is signed in, and the server's sign-ins name the
-// sign-ins that work on a machine. The server runs Claude Code, Codex, Antigravity CLI and Cursor today, so the other
-// agents of the registry and a custom ACP agent show "Coming soon" there, as the owner chose for the hosted plans.
+// The connected server supplies the published registry and the accounts verified on each client.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { HarnessDescriptionFailure, type HarnessChoice } from '@lgtm/api/agents';
@@ -20,6 +17,8 @@ import { harnessSettingsOffered } from '../server/harness-settings';
 import { approveClient, captureSession, reason, type SessionScope } from '../server/sync';
 import { canInstall } from '../harnesses';
 import { useSignIns, workingAnywhere } from '../signins';
+import { harnessId, useRegistry } from '../server/registry';
+import { SignInMachineState, type RegistryAgent } from '@lgtm/api/signins';
 import type { SignIn } from '../server/signins';
 import { BOTH_ROLES } from './tests';
 import { WaitingMachines, offeredName } from './service';
@@ -174,18 +173,18 @@ function harnessState(harness: string, machines: Machine[], choices: readonly Ha
 }
 
 /** What the server reports about the agents: one row for each harness on a machine, and the agents to add. */
-export function serverAgents(s: State, scope: SessionScope | null, signIns: readonly SignIn[]): {
+export function serverAgents(s: State, scope: SessionScope | null, signIns: readonly SignIn[], catalogue: readonly RegistryAgent[] = []): {
   rows: AgentRowView[]; registry: RegistryCardView[]; ready: string[];
 } {
   const choices = (scope && currentChoices(scope)) ?? [];
   const machines = s.machines;
   const reported = machines.flatMap((m) => [...Object.keys(m.harnesses ?? {}), ...choices.filter((c) => c.clientId === m.id).map((c) => c.harness)]);
-  const ids = [...new Set([...HARNESS_ORDER, ...reported])];
+  const ids = [...new Set([...HARNESS_ORDER, ...reported, ...signIns.map((account) => account.harness)])];
   const rows: AgentRowView[] = [];
   const registry: RegistryCardView[] = [];
   for (const harness of ids) {
-    const on = machines.filter((m) => hasHarness(m, harness, choices));
-    const name = HARNESSES[harness]?.name ?? SUPPORTED[harness]?.name ?? harness;
+    const on = machines.filter((m) => hasHarness(m, harness, choices) || signIns.some((account) => account.registryId && account.harness === harness && account.machines.some((check) => check.clientId === m.id && check.state === SignInMachineState.WORKS)));
+    const name = HARNESSES[harness]?.name ?? catalogue.find((entry) => harnessId(entry) === harness)?.name ?? SUPPORTED[harness]?.name ?? harness;
     if (!on.length) {
       if (!HARNESS_ORDER.includes(harness)) continue;
       // The server installs a lead harness on an online machine whose scan did not find it.
@@ -218,9 +217,20 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
       body: signIn && on.some((m) => machineOnlySignIn(choiceOf(choices, m.id, harness))) ? <p>{t('signins.machine_only')}</p> : undefined,
     });
   }
-  // The registry's other agents and a custom ACP agent need general ACP support on the server, which is not built yet.
-  for (const [id, x] of Object.entries(SUPPORTED)) {
-    if (!HARNESS_ORDER.includes(id)) registry.push({ id, name: x.name, ...installLine(x), soon: true });
+  if (catalogue.length) {
+    for (const entry of catalogue) {
+      const id = harnessId(entry);
+      const open = machines.some((m) => m.status === 'online') ? () => act.openDialog({type:'agent-sign-in', harness:id, registryId:entry.id, registryName:entry.name, another:true}) : undefined;
+      const card = registry.find((c) => c.id === id);
+      if (card) card.onAdd = open;
+      else if (!rows.some((row) => row.id === id)) registry.push({ id, name: entry.name, line: entry.version, onAdd: open });
+      const row = rows.find((r) => r.id === id);
+      if (row && open) { if (row.state === 'ready') row.onAddAccount = open; else row.onSignIn = open; }
+    }
+  } else {
+    for (const [id, x] of Object.entries(SUPPORTED)) {
+      if (!ids.includes(id)) registry.push({ id, name: x.name, ...installLine(x), soon: true });
+    }
   }
   return { rows, registry, ready: rows.filter((r) => r.state === 'ready').map((r) => r.id) };
 }
@@ -257,13 +267,16 @@ function useHostApproval(s: State, personal: boolean): { host: JoiningClient | u
 export function ServerAgents({ s }: { s: State }) {
   const [scope] = useState(captureSession);
   const { rows: signIns } = useSignIns(scope);
-  const { rows, registry } = serverAgents(s, scope, signIns);
+  const catalogue = useRegistry(scope);
+  const { rows, registry } = serverAgents(s, scope, signIns, catalogue.agents);
   const { host, error } = useHostApproval(s, welcomePath() === 'personal');
   const approving = host && !error;
   const others = approving ? s.joining.filter((j) => j.id !== host.id) : s.joining;
   const scanning = s.machines.some((m) => m.status === 'online' && m.harnesses == null);
   const noSandbox = s.machines.filter((m) => m.status === 'online' && sandboxMissing(scope, m));
   const above = <>
+    {catalogue.loading && <p role="status">{t('signins.loading_registry')}</p>}
+    {catalogue.error && <p role="alert">{catalogue.error} <button type="button" class="btn sm" onClick={catalogue.retry}>{t('signins.retry')}</button></p>}
     {noSandbox.length > 0 && <p class="gs-hint err" role="alert">{welcomePath() === 'personal'
       ? t('setup.agents.no_sandbox_here') : t('setup.agents.no_sandbox_on', { machine: noSandbox.map((m) => m.name).join(', ') })}</p>}
     {approving && <p class="gs-hint" role="status"><Spinner />{t('setup.agents.approving', { host: host.host })}</p>}
@@ -272,5 +285,6 @@ export function ServerAgents({ s }: { s: State }) {
   </>;
   const empty = scanning || approving ? <span class="gs-state off"><Spinner />{t('setup.agents.looking')}</span>
     : s.joining.length ? t('setup.agents.after_approval') : t('auth.first_run.no_harness_detected');
+  if (catalogue.loading || catalogue.error) return above;
   return <AgentsStep where={agentsWhere(s.machines)} rows={rows} registry={registry} customSoon empty={empty} above={above} />;
 }

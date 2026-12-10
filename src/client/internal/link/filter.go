@@ -11,6 +11,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -959,7 +961,7 @@ func validSignInOutput(output *linkv1.SignInOutput) bool {
 	data := output.GetData()
 	return output != nil && validCommandID(output.GetAttemptId()) && len(data) > 0 && len(data) <= signInOutputLimit &&
 		output.GetOffset() <= signInOffsetLimit-uint64(len(data)) &&
-		validReportString(output.GetAuthorizationUrl(), 8192)
+		registryhome.ValidMethodLabels(output.GetAuthMethods()) && validReportString(output.GetAuthorizationUrl(), 8192)
 }
 
 // validSignInFinished checks the end of an attempt: its attempt and an outcome of the fixed list.
@@ -967,7 +969,20 @@ func validSignInFinished(finished *linkv1.SignInFinished) bool {
 	return finished != nil && validCommandID(finished.GetAttemptId()) &&
 		finished.GetOutcome() >= linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN &&
 		finished.GetOutcome() <= linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER &&
-		validReportString(finished.GetErrorMessage(), runner.DiagnosticMessageLimit)
+		validReportString(finished.GetErrorMessage(), runner.DiagnosticMessageLimit) &&
+		validSignInRefusalRule(finished.GetRefusalRule())
+}
+
+func validSignInRefusalRule(rule string) bool {
+	if len(rule) > 32 {
+		return false
+	}
+	for _, char := range rule {
+		if char != '-' && (char < 'a' || char > 'z') {
+			return false
+		}
+	}
+	return true
 }
 
 // Limits of SignInCode, from link revision 4 as amended on 2026-12-02.

@@ -591,6 +591,8 @@ message DescribeHarness {
   optional string sign_in_id = 2;
   // True when the machine installs the pinned parts of the harness first. Stage 2, part 10.
   bool install = 3;
+  // Restore and verify this published registry agent in an isolated account home.
+  string registry_id = 4;
 }
 
 // HarnessDescribed carries the description or a fixed failure for the named command.
@@ -607,6 +609,8 @@ message HarnessDescribed {
     HarnessDescription description = 3;
     // The fixed reason the machine could not describe the harness.
     HarnessDescriptionFailure failure = 4;
+    // Result of opening a session using the delivered account revision.
+    RegistryAccountCheck registry_account = 6;
   }
   // The guard's fixed diagnostic for an adapter refusal, at most 1,024 bytes.
   string adapter_refusal = 5;
@@ -1111,4 +1115,9 @@ enum ToolStatus {
   TOOL_STATUS_COMPLETED = 3;
   // The tool call failed or was cancelled.
   TOOL_STATUS_FAILED = 4;
+}
+
+message RegistryAccountCheck {
+  uint64 revision = 1;
+  bool works = 2;
 }

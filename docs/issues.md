@@ -3103,6 +3103,57 @@ That case remains unchanged while the owner decision is pending.
 These fixture rules are identical in all four deployment modes.
 Where: `src/frontend/e2e/real-server/agent-files-setup.spec.ts`; `src/frontend/e2e/real-server/agent-files.ts`; `src/linktest/agent_files_test.go`; `src/linktest/agent_files_fixture_test.go`.
 
+## 2150. A terminal sign-in pauses without progress and Done cancels it
+
+Found on 2026-12-09 while signing in to Claude Code through the website. State: fixed on 2026-12-09 on branch `wt/signin-progress`.
+After the authorization code was submitted, the dialog showed no progress while Claude Code exchanged it.
+The active Done button closed the dialog and cancelled the attempt after 27 seconds.
+Nothing was stored, and the owner could not tell how the sign-in ended.
+What must hold: the dialog shows that the exchange is in progress, and closing it keeps the attempt running.
+The sign-in list shows signed in, refused with the safe reason, cancelled, or timed out when the attempt ends.
+The fix shows a spinner and “Signing in…” after the code is submitted.
+The close path stops following the private terminal without cancelling the client attempt.
+The browser cases in `sign-ins.spec.ts` fail without the progress state, the non-cancelling close, and each named list outcome.
+They run at desktop and phone widths.
+Where: `SignInPanel` in `src/frontend/src/live/signin.tsx`; `useAttempt`, `AttemptSummary`, and `SignInRow` in `src/frontend/src/signins.tsx`.
+
+## 2151. Sign-in attempts have no structured outcome log
+
+Found on 2026-12-09 while diagnosing a cancelled Claude Code sign-in. State: fixed on 2026-12-09 on branch `wt/signin-progress`.
+Neither the client nor the server recorded how the attempt ended.
+The coordinator had to query the database to find the cancellation.
+What must hold: the client and server each log one structured outcome with the attempt identifier, sign-in identifier, harness, method, outcome, refusal rule, and duration.
+The record never contains a token, authorization code, or terminal content.
+The fix carries a bounded refusal-rule code in `SignInFinished` and writes `sign_in_attempt_ended` through each process's existing structured logger.
+`TestClientLogsOneSafeSignInOutcome`, `TestClaudeScreenNamesItsRefusalRule`, and `TestServerLogsOneSafeSignInOutcome` fail without the structured records and safe rule code.
+The behavior is the same in every deployment mode.
+Where: `src/contracts/proto/lgtm/link/v1/signins.proto`; `src/client/internal/runner/signin_screen.go`; `src/client/internal/runner/signin_terminal.go`; `src/server/internal/signins/attempts.go`.
+
+## 2152. Claude Code never receives the Enter key after a pasted authorization code
+
+Found on 2026-12-10 while signing in to Claude Code through the website. State: fixed on 2026-12-10 on branch `wt/signin-progress`.
+The client wrote the authorization code and its Enter key to the terminal in one write.
+Claude Code 2.1.322 read a full-length code and its Enter key as one paste, and kept the Enter key as text.
+The code stayed at the "Paste code here if prompted" prompt, and the attempt waited until it expired.
+A check on the real program confirmed it: a 92-character code with its Enter key in one write was not submitted, and the same code with the Enter key written half a second later was.
+What must hold: the client writes the code, waits `signInEnterPause`, and then writes the Enter key alone.
+`TestAuthorizationCodeEnterIsWrittenAlone` fails when the code and its Enter key share one write or follow each other too closely.
+The behavior is the same in every deployment mode.
+Where: `writeAuthorizationCode` in `src/client/internal/runner/signin_terminal.go`.
+
+## 2153. Claude Code splits a long-lived token across explicit terminal rows
+
+Found on 2026-12-10 while signing in to Claude Code through the website. State: fixed on 2026-12-10 on branch `wt/signin-progress`.
+Claude Code 2.1.322 moved the cursor explicitly when a long-lived token was wider than its box.
+The client read the first row as a short token and the next row as unrelated text, so it refused every real sign-in with rule `credential-shape`.
+Nothing was stored, and no token text reached the website.
+What must hold: the client joins a continuation only when the token fills its row and the next row contains only token characters at the token's starting column.
+The same rule may join another row while the token remains within `claudeTokenLimit`.
+Any other text or a different continuation column still refuses the sign-in with rule `credential-shape`.
+The captured 100-column and 80-column screen structures are checked byte by byte, including the cursor jump inside “Store this token securely.”
+The behavior is the same in every deployment mode.
+Where: `claudeTokenScanner` in `src/client/internal/runner/signin_screen.go`.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

@@ -230,7 +230,7 @@ harnessTest('Google sign-in and import belong to the chosen machine', async ({ p
   await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
   await expect(dialog.getByRole('link', { name: 'Open the sign-in page of Google', ...exact })).toHaveAttribute('href', 'https://sign-in.example.test/authorize');
   await expect(dialog.locator('.xterm')).toHaveCount(0);
-  await dialog.getByLabel('Code from that page', exact).fill('fixture-google-code');
+  await dialog.getByLabel('Authorization code', exact).fill('fixture-google-code');
   await dialog.getByRole('button', { name: 'Finish sign-in', ...exact }).click();
   await expect.poll(() => rig.calls.input).toEqual(['fixture-google-code\r']);
   expect(rig.calls.add).toMatchObject([{ harness: 'antigravity', name: 'Google account', secret: { case: undefined } }]);
@@ -251,7 +251,7 @@ harnessTest('Antigravity still imports an existing sign-in when adding an accoun
 
 harnessTest('Cursor adds and replaces a masked key', async ({ page, rig }) => {
   const dialog = await addAccount(page, 'Cursor', 'Cursor key account');
-  await expect(dialog.getByText('agent login', exact)).toBeVisible();
+  await expect(dialog.getByRole('button', {name: 'Sign in here', ...exact})).toBeVisible();
   await dialog.getByLabel('Kind', exact).selectOption({ label: 'Key' });
   const input = dialog.getByLabel('Cursor key', exact);
   await expect(input).toHaveAttribute('type', 'password');

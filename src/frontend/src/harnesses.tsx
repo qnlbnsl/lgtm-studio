@@ -20,6 +20,7 @@ import { AddSignInButton, SignInsSeg, signInsOffered, useSignIns, workingOn } fr
 import { HarnessDefaults, ModelsOfWork, useSaveHarnessDefaults } from './models';
 import { CodeBox, Dialog, registerDialog } from './ui';
 import { t } from './texts';
+import { useRegistry, harnessId } from './server/registry';
 import { SUPPORTED } from './screens/harness-catalog';
 
 /** The harnesses that can run a lead today, in the order the website offers them. */
@@ -256,12 +257,16 @@ export function RealHarnesses({ s }: { s: State }) {
   const offered = harnessSettingsOffered();
   const scope = server.captureSession();
   const signIns = useSignIns(scope).rows;
+  const catalogue = useRegistry(scope);
+  const [picked, setPicked] = useState('');
+  const selectedEntry = catalogue.agents.find((e) => e.id === picked) ?? catalogue.agents[0];
   const settings = useHarnessSettings(scope);
   const saving = useSaveHarnessDefaults(settings);
   const ids = ordered([
     ...HARNESS_ORDER,
     ...(settings?.harnesses.map((item) => item.harness) ?? []),
     ...s.machines.flatMap(reportedHarnesses),
+    ...signIns.map((x) => x.harness),
   ]);
   const online = s.machines.some((m) => m.status === 'online');
   return <div class="view-body">
@@ -275,22 +280,33 @@ export function RealHarnesses({ s }: { s: State }) {
         </button>
       </div>
       <div data-main>
+        {catalogue.error && <p role="alert">{catalogue.error} <button type="button" class="btn sm" onClick={catalogue.retry}>{t('signins.retry')}</button></p>}
+        {selectedEntry && <section class="svc-card svc-seg">
+          <label for="registry-agent">{t('signins.registry_agent')}</label>
+          <select id="registry-agent" class="select" value={selectedEntry.id} onChange={(event) => setPicked(event.currentTarget.value)}>
+            {catalogue.agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+          </select>
+          <button class="btn primary" disabled={!online} onClick={() => act.openDialog({type:'agent-sign-in', harness:harnessId(selectedEntry), registryId:selectedEntry.id, registryName:selectedEntry.name, another:true})}>{t('auth.first_run.sign_in')}</button>
+        </section>}
         {offered && <section class="svc-card svc-card-defaults">
           <HarnessDefaults listed={LEAD_HARNESSES} choices={list} settings={settings} {...saving} />
         </section>}
         {ids.map((harness) => {
+          const entry = catalogue.agents.find((e) => harnessId(e) === harness);
           const installable = offered ? s.machines.filter((m) => canInstall(m, harness)) : [];
-          const machines = s.machines.filter((m) => reportedHarnesses(m).includes(harness) || installable.includes(m));
+          const machines = s.machines.filter((m) => reportedHarnesses(m).includes(harness) || installable.includes(m) || workingOn(signIns, harness, m.id) > 0);
           const signedIn = machines.filter((m) => {
             const choice = choiceOf(list, m.id, harness);
-            return signInState(choice, harnessMissing(m, harness, !!choice), workingOn(signIns, harness, m.id) > 0).tone === 'success';
+            return workingOn(signIns,harness,m.id) > 0 || signInState(choice, harnessMissing(m, harness, !!choice), false).tone === 'success';
           }).length;
           return <section key={harness} id={'harness-' + harness} class="svc-harness svc-card" aria-label={harnessName(harness)}>
             <div class="section-head svc-card-head">
               <h2>{harnessName(harness)}</h2>
               <span class={cx('badge outline', !signedIn && 'warn')}>{t('harnesses.card.signed_in_on', { count: signedIn })}</span>
               <span class="grow" />
-              {installable.length > 0 && signInsOffered() && (harness === 'claude' || harness === 'codex')
+              {entry ? <button type="button" class="btn sm" disabled={!online} onClick={() => act.openDialog({type:'agent-sign-in', harness, registryId:entry.id, registryName:entry.name, another:true})}>{t('service.harnesses.add_account')}</button>
+                : catalogue.loading || catalogue.error ? <AddSignInButton harness={harness} />
+                : installable.length > 0 && signInsOffered() && (harness === 'claude' || harness === 'codex')
                 ? <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'real-harness-install', harness, forAccount: true })}>
                   <Icon name="plus" size={13} />{t('service.harnesses.add_account')}
                 </button>

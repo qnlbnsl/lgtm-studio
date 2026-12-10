@@ -46,10 +46,11 @@ type FeedRow struct {
 // Tx exposes queries within the lifetime of a Store write callback.
 // It buffers the recorded changes until the store flushes them before commit.
 type Tx struct {
-	tx       pgx.Tx
-	changes  []ChangeRef
-	removals []ChangeRef
-	err      error
+	tx          pgx.Tx
+	changes     []ChangeRef
+	removals    []ChangeRef
+	afterCommit []func()
+	err         error
 }
 
 // Savepoint keeps a refused operation's SQL and feed references out of the enclosing write.
@@ -84,7 +85,16 @@ func (tx *Tx) Savepoint(ctx context.Context, write func(*Tx) error) error {
 	}
 	tx.changes = append(tx.changes, child.changes...)
 	tx.removals = append(tx.removals, child.removals...)
+	tx.afterCommit = append(tx.afterCommit, child.afterCommit...)
 	return nil
+}
+
+// AfterCommit schedules work only after the enclosing Store write commits. A callback in a
+// savepoint survives only when both the savepoint and the enclosing transaction commit.
+func (tx *Tx) AfterCommit(callback func()) {
+	if callback != nil {
+		tx.afterCommit = append(tx.afterCommit, callback)
+	}
 }
 
 func (tx *Tx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -186,26 +196,44 @@ func (s *Store) writeFeed(ctx context.Context, write func(context.Context, *Tx) 
 		}
 		return nil
 	}
+	run := func(ctx context.Context, write func(context.Context, *Tx) error) error {
+		var callbacks []func()
+		err := s.withWrite(ctx, func(ctx context.Context, ptx pgx.Tx) error {
+			tx := &Tx{tx: ptx}
+			if err := write(ctx, tx); err != nil {
+				return err
+			}
+			if err := finish(ctx, tx); err != nil {
+				return err
+			}
+			callbacks = slices.Clone(tx.afterCommit)
+			return nil
+		})
+		if err == nil {
+			for _, callback := range callbacks {
+				callback()
+			}
+		}
+		return err
+	}
 	var refusal error
-	err := s.withWrite(ctx, func(ctx context.Context, ptx pgx.Tx) error {
-		tx := &Tx{tx: ptx}
+	err := run(ctx, func(ctx context.Context, tx *Tx) error {
 		if err := write(ctx, tx); err != nil {
 			if retainedRefusal(err) != nil {
 				refusal = err
 			}
 			return err
 		}
-		return finish(ctx, tx)
+		return nil
 	})
 	if evidence := retainedRefusal(refusal); evidence != nil {
 		// The failed operation has fully rolled back. Retain only its bounded audit
 		// evidence in a separate transaction, without changing ordinary write semantics.
-		if retainErr := s.withWrite(context.WithoutCancel(ctx), func(ctx context.Context, ptx pgx.Tx) error {
-			tx := &Tx{tx: ptx}
+		if retainErr := run(context.WithoutCancel(ctx), func(ctx context.Context, tx *Tx) error {
 			if err := evidence.RetainRefusal(ctx, tx); err != nil {
 				return err
 			}
-			return finish(ctx, tx)
+			return nil
 		}); retainErr != nil {
 			return retainErr
 		}

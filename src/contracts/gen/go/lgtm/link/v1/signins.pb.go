@@ -10,6 +10,8 @@
 // at most 24,000 bytes. The receiver validates the document for the sign-in's harness and
 // rejects duplicate or unknown fields in an Antigravity session.
 //
+// A registry session document carries acpRegistryAccount (the registry ID) and files, mapping
+// relative paths in a private login home to base64 file contents. Its limit is 32,768 bytes.
 // GetSignInResponse, PutSignInRequest and GetPushTokenResponse are the only link messages that hold
 // a secret. None is stored in the client's event buffer, the server's command table, or a log, and
 // the server logs none of their calls' bodies.
@@ -50,6 +52,8 @@ const (
 	SignInMethod_SIGN_IN_METHOD_DEVICE_CODE SignInMethod = 2
 	// The machine takes the sign-in that a login folder already holds.
 	SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER SignInMethod = 3
+	// Resolve the registry agent on the client and negotiate its advertised login methods.
+	SignInMethod_SIGN_IN_METHOD_REGISTRY SignInMethod = 4
 )
 
 // Enum value maps for SignInMethod.
@@ -59,12 +63,14 @@ var (
 		1: "SIGN_IN_METHOD_TERMINAL",
 		2: "SIGN_IN_METHOD_DEVICE_CODE",
 		3: "SIGN_IN_METHOD_EXISTING_FOLDER",
+		4: "SIGN_IN_METHOD_REGISTRY",
 	}
 	SignInMethod_value = map[string]int32{
 		"SIGN_IN_METHOD_UNSPECIFIED":     0,
 		"SIGN_IN_METHOD_TERMINAL":        1,
 		"SIGN_IN_METHOD_DEVICE_CODE":     2,
 		"SIGN_IN_METHOD_EXISTING_FOLDER": 3,
+		"SIGN_IN_METHOD_REGISTRY":        4,
 	}
 )
 
@@ -174,9 +180,11 @@ type BeginSignIn struct {
 	Method SignInMethod `protobuf:"varint,4,opt,name=method,proto3,enum=lgtm.link.v1.SignInMethod" json:"method,omitempty"`
 	// The absolute login folder for the method of an existing folder, at most 8,192 bytes. Absent
 	// for the harness's own folder of the owner.
-	LoginFolder   *string `protobuf:"bytes,5,opt,name=login_folder,json=loginFolder,proto3,oneof" json:"login_folder,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	LoginFolder *string `protobuf:"bytes,5,opt,name=login_folder,json=loginFolder,proto3,oneof" json:"login_folder,omitempty"`
+	// Verify the vault-backed registry account on this client.
+	RestoreExisting bool `protobuf:"varint,6,opt,name=restore_existing,json=restoreExisting,proto3" json:"restore_existing,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *BeginSignIn) Reset() {
@@ -242,6 +250,13 @@ func (x *BeginSignIn) GetLoginFolder() string {
 		return *x.LoginFolder
 	}
 	return ""
+}
+
+func (x *BeginSignIn) GetRestoreExisting() bool {
+	if x != nil {
+		return x.RestoreExisting
+	}
+	return false
 }
 
 // CancelSignIn ends a waiting attempt. The command expires after 2 minutes.
@@ -465,8 +480,10 @@ type SignInOutput struct {
 	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
 	// The program's full browser authorization address, when found in the masked output.
 	AuthorizationUrl string `protobuf:"bytes,4,opt,name=authorization_url,json=authorizationUrl,proto3" json:"authorization_url,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Display labels of the available login methods, in terminal input order.
+	AuthMethods   []string `protobuf:"bytes,5,rep,name=auth_methods,json=authMethods,proto3" json:"auth_methods,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SignInOutput) Reset() {
@@ -527,6 +544,13 @@ func (x *SignInOutput) GetAuthorizationUrl() string {
 	return ""
 }
 
+func (x *SignInOutput) GetAuthMethods() []string {
+	if x != nil {
+		return x.AuthMethods
+	}
+	return nil
+}
+
 // SignInFinished reports how an attempt ended.
 type SignInFinished struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -535,7 +559,9 @@ type SignInFinished struct {
 	// How the attempt ended.
 	Outcome SignInOutcome `protobuf:"varint,2,opt,name=outcome,proto3,enum=lgtm.link.v1.SignInOutcome" json:"outcome,omitempty"`
 	// The vendor’s error message on failure, screened for secrets, at most 1,024 bytes.
-	ErrorMessage  string `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	ErrorMessage string `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	// The fixed rule that refused terminal output, or empty. It never contains terminal bytes.
+	RefusalRule   string `protobuf:"bytes,4,opt,name=refusal_rule,json=refusalRule,proto3" json:"refusal_rule,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -587,6 +613,13 @@ func (x *SignInFinished) GetOutcome() SignInOutcome {
 func (x *SignInFinished) GetErrorMessage() string {
 	if x != nil {
 		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *SignInFinished) GetRefusalRule() string {
+	if x != nil {
+		return x.RefusalRule
 	}
 	return ""
 }
@@ -907,6 +940,7 @@ type PutSignInRequest struct {
 	//
 	//	*PutSignInRequest_SessionDocument
 	//	*PutSignInRequest_ClaudeToken
+	//	*PutSignInRequest_VerifiedRevision
 	Document      isPutSignInRequest_Document `protobuf_oneof:"document"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -988,6 +1022,15 @@ func (x *PutSignInRequest) GetClaudeToken() string {
 	return ""
 }
 
+func (x *PutSignInRequest) GetVerifiedRevision() uint64 {
+	if x != nil {
+		if x, ok := x.Document.(*PutSignInRequest_VerifiedRevision); ok {
+			return x.VerifiedRevision
+		}
+	}
+	return 0
+}
+
 type isPutSignInRequest_Document interface {
 	isPutSignInRequest_Document()
 }
@@ -1002,9 +1045,16 @@ type PutSignInRequest_ClaudeToken struct {
 	ClaudeToken string `protobuf:"bytes,5,opt,name=claude_token,json=claudeToken,proto3,oneof"`
 }
 
+type PutSignInRequest_VerifiedRevision struct {
+	// The client verified this delivered revision in a fresh ACP session.
+	VerifiedRevision uint64 `protobuf:"varint,6,opt,name=verified_revision,json=verifiedRevision,proto3,oneof"`
+}
+
 func (*PutSignInRequest_SessionDocument) isPutSignInRequest_Document() {}
 
 func (*PutSignInRequest_ClaudeToken) isPutSignInRequest_Document() {}
+
+func (*PutSignInRequest_VerifiedRevision) isPutSignInRequest_Document() {}
 
 // PutSignInResponse says whether the server stored the sign-in.
 type PutSignInResponse struct {
@@ -1130,7 +1180,7 @@ var File_lgtm_link_v1_signins_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/link/v1/signins.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd1\x01\n" +
+	"\x1algtm/link/v1/signins.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfc\x01\n" +
 	"\vBeginSignIn\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x1c\n" +
@@ -1138,7 +1188,8 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"sign_in_id\x18\x02 \x01(\tR\bsignInId\x12\x18\n" +
 	"\aharness\x18\x03 \x01(\tR\aharness\x122\n" +
 	"\x06method\x18\x04 \x01(\x0e2\x1a.lgtm.link.v1.SignInMethodR\x06method\x12&\n" +
-	"\flogin_folder\x18\x05 \x01(\tH\x00R\vloginFolder\x88\x01\x01B\x0f\n" +
+	"\flogin_folder\x18\x05 \x01(\tH\x00R\vloginFolder\x88\x01\x01\x12)\n" +
+	"\x10restore_existing\x18\x06 \x01(\bR\x0frestoreExistingB\x0f\n" +
 	"\r_login_folder\"-\n" +
 	"\fCancelSignIn\x12\x1d\n" +
 	"\n" +
@@ -1158,18 +1209,20 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\x10verification_url\x18\x02 \x01(\tR\x0fverificationUrl\x12\x1b\n" +
 	"\tuser_code\x18\x03 \x01(\tR\buserCode\x129\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x86\x01\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xa9\x01\n" +
 	"\fSignInOutput\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x12\n" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12+\n" +
-	"\x11authorization_url\x18\x04 \x01(\tR\x10authorizationUrl\"\x8b\x01\n" +
+	"\x11authorization_url\x18\x04 \x01(\tR\x10authorizationUrl\x12!\n" +
+	"\fauth_methods\x18\x05 \x03(\tR\vauthMethods\"\xae\x01\n" +
 	"\x0eSignInFinished\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x125\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1b.lgtm.link.v1.SignInOutcomeR\aoutcome\x12#\n" +
-	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\"0\n" +
+	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\x12!\n" +
+	"\frefusal_rule\x18\x04 \x01(\tR\vrefusalRule\"0\n" +
 	"\x10GetSignInRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\xea\x01\n" +
@@ -1188,7 +1241,7 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\x11_credentials_file\":\n" +
 	"\x0eSecretVariable\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\xe6\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\x95\x02\n" +
 	"\x10PutSignInRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\x12#\n" +
@@ -1196,7 +1249,8 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\n" +
 	"attempt_id\x18\x03 \x01(\tH\x01R\tattemptId\x88\x01\x01\x12+\n" +
 	"\x10session_document\x18\x04 \x01(\fH\x00R\x0fsessionDocument\x12#\n" +
-	"\fclaude_token\x18\x05 \x01(\tH\x00R\vclaudeTokenB\n" +
+	"\fclaude_token\x18\x05 \x01(\tH\x00R\vclaudeToken\x12-\n" +
+	"\x11verified_revision\x18\x06 \x01(\x04H\x00R\x10verifiedRevisionB\n" +
 	"\n" +
 	"\bdocumentB\r\n" +
 	"\v_attempt_id\"G\n" +
@@ -1207,12 +1261,13 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x02 \x01(\tR\bsignInId\x12)\n" +
-	"\x10through_revision\x18\x03 \x01(\x04R\x0fthroughRevision*\x8f\x01\n" +
+	"\x10through_revision\x18\x03 \x01(\x04R\x0fthroughRevision*\xac\x01\n" +
 	"\fSignInMethod\x12\x1e\n" +
 	"\x1aSIGN_IN_METHOD_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17SIGN_IN_METHOD_TERMINAL\x10\x01\x12\x1e\n" +
 	"\x1aSIGN_IN_METHOD_DEVICE_CODE\x10\x02\x12\"\n" +
-	"\x1eSIGN_IN_METHOD_EXISTING_FOLDER\x10\x03*\xcb\x01\n" +
+	"\x1eSIGN_IN_METHOD_EXISTING_FOLDER\x10\x03\x12\x1b\n" +
+	"\x17SIGN_IN_METHOD_REGISTRY\x10\x04*\xcb\x01\n" +
 	"\rSignInOutcome\x12\x1f\n" +
 	"\x1bSIGN_IN_OUTCOME_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19SIGN_IN_OUTCOME_SIGNED_IN\x10\x01\x12\x1b\n" +
@@ -1282,6 +1337,7 @@ func file_lgtm_link_v1_signins_proto_init() {
 	file_lgtm_link_v1_signins_proto_msgTypes[10].OneofWrappers = []any{
 		(*PutSignInRequest_SessionDocument)(nil),
 		(*PutSignInRequest_ClaudeToken)(nil),
+		(*PutSignInRequest_VerifiedRevision)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

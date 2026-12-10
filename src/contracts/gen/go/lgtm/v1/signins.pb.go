@@ -224,6 +224,8 @@ const (
 	SignInMethod_SIGN_IN_METHOD_DEVICE_CODE SignInMethod = 2
 	// The machine takes the sign-in that a login folder already holds.
 	SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER SignInMethod = 3
+	// Resolve the registry agent on the client and negotiate its advertised login methods.
+	SignInMethod_SIGN_IN_METHOD_REGISTRY SignInMethod = 4
 )
 
 // Enum value maps for SignInMethod.
@@ -233,12 +235,14 @@ var (
 		1: "SIGN_IN_METHOD_TERMINAL",
 		2: "SIGN_IN_METHOD_DEVICE_CODE",
 		3: "SIGN_IN_METHOD_EXISTING_FOLDER",
+		4: "SIGN_IN_METHOD_REGISTRY",
 	}
 	SignInMethod_value = map[string]int32{
 		"SIGN_IN_METHOD_UNSPECIFIED":     0,
 		"SIGN_IN_METHOD_TERMINAL":        1,
 		"SIGN_IN_METHOD_DEVICE_CODE":     2,
 		"SIGN_IN_METHOD_EXISTING_FOLDER": 3,
+		"SIGN_IN_METHOD_REGISTRY":        4,
 	}
 )
 
@@ -470,7 +474,7 @@ type SignIn struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier, a lowercase UUID.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The harness slug: claude, codex, antigravity or cursor.
+	// The harness slug, including registered agents without a native Studio profile.
 	Harness string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The owner's name for it, unique for its harness.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
@@ -493,7 +497,9 @@ type SignIn struct {
 	// Whether it is a subscription, a key or a cloud platform. Stage 2, part 6, sprint C.
 	Kind SignInKind `protobuf:"varint,12,opt,name=kind,proto3,enum=lgtm.v1.SignInKind" json:"kind,omitempty"`
 	// The platform of a cloud platform sign-in: bedrock, vertex or foundry. Absent otherwise.
-	Platform      *string `protobuf:"bytes,13,opt,name=platform,proto3,oneof" json:"platform,omitempty"`
+	Platform *string `protobuf:"bytes,13,opt,name=platform,proto3,oneof" json:"platform,omitempty"`
+	// Published ACP registry entry used to launch this account.
+	RegistryId    string `protobuf:"bytes,14,opt,name=registry_id,json=registryId,proto3" json:"registry_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -615,6 +621,13 @@ func (x *SignIn) GetKind() SignInKind {
 func (x *SignIn) GetPlatform() string {
 	if x != nil && x.Platform != nil {
 		return *x.Platform
+	}
+	return ""
+}
+
+func (x *SignIn) GetRegistryId() string {
+	if x != nil {
+		return x.RegistryId
 	}
 	return ""
 }
@@ -930,6 +943,10 @@ func (x *SecretVariable) GetValue() string {
 // key uses api_key.
 type AddSignInRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Store sessions created for this account in the server vault for use on approved clients.
+	SyncSession bool `protobuf:"varint,7,opt,name=sync_session,json=syncSession,proto3" json:"sync_session,omitempty"`
+	// Select the published ACP launcher for this account.
+	RegistryId string `protobuf:"bytes,8,opt,name=registry_id,json=registryId,proto3" json:"registry_id,omitempty"`
 	// The harness slug.
 	Harness string `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The owner's name for it.
@@ -974,6 +991,20 @@ func (x *AddSignInRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AddSignInRequest.ProtoReflect.Descriptor instead.
 func (*AddSignInRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *AddSignInRequest) GetSyncSession() bool {
+	if x != nil {
+		return x.SyncSession
+	}
+	return false
+}
+
+func (x *AddSignInRequest) GetRegistryId() string {
+	if x != nil {
+		return x.RegistryId
+	}
+	return ""
 }
 
 func (x *AddSignInRequest) GetHarness() string {
@@ -1807,8 +1838,10 @@ type FollowSignInOutputResponse struct {
 	Data []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
 	// The full browser authorization address of this terminal attempt, when found.
 	AuthorizationUrl string `protobuf:"bytes,3,opt,name=authorization_url,json=authorizationUrl,proto3" json:"authorization_url,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Display labels of the available login methods, in terminal input order.
+	AuthMethods   []string `protobuf:"bytes,4,rep,name=auth_methods,json=authMethods,proto3" json:"auth_methods,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FollowSignInOutputResponse) Reset() {
@@ -1860,6 +1893,13 @@ func (x *FollowSignInOutputResponse) GetAuthorizationUrl() string {
 		return x.AuthorizationUrl
 	}
 	return ""
+}
+
+func (x *FollowSignInOutputResponse) GetAuthMethods() []string {
+	if x != nil {
+		return x.AuthMethods
+	}
+	return nil
 }
 
 // SendSignInInputRequest sends the owner's keys to an attempt's sign-in program.
@@ -2516,6 +2556,149 @@ func (x *PlatformFields) GetCredentialsFile() bool {
 	return false
 }
 
+// ListRegistryAgentsRequest reads the registry available to this server.
+type ListRegistryAgentsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRegistryAgentsRequest) Reset() {
+	*x = ListRegistryAgentsRequest{}
+	mi := &file_lgtm_v1_signins_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRegistryAgentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRegistryAgentsRequest) ProtoMessage() {}
+
+func (x *ListRegistryAgentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_signins_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRegistryAgentsRequest.ProtoReflect.Descriptor instead.
+func (*ListRegistryAgentsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{35}
+}
+
+// ListRegistryAgentsResponse lists registry entries in publisher order.
+type ListRegistryAgentsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Agents        []*RegistryAgent       `protobuf:"bytes,1,rep,name=agents,proto3" json:"agents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRegistryAgentsResponse) Reset() {
+	*x = ListRegistryAgentsResponse{}
+	mi := &file_lgtm_v1_signins_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRegistryAgentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRegistryAgentsResponse) ProtoMessage() {}
+
+func (x *ListRegistryAgentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_signins_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRegistryAgentsResponse.ProtoReflect.Descriptor instead.
+func (*ListRegistryAgentsResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ListRegistryAgentsResponse) GetAgents() []*RegistryAgent {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
+}
+
+// RegistryAgent identifies one version of a published ACP agent.
+type RegistryAgent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Version       string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegistryAgent) Reset() {
+	*x = RegistryAgent{}
+	mi := &file_lgtm_v1_signins_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegistryAgent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegistryAgent) ProtoMessage() {}
+
+func (x *RegistryAgent) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_signins_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegistryAgent.ProtoReflect.Descriptor instead.
+func (*RegistryAgent) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *RegistryAgent) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RegistryAgent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RegistryAgent) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
 var File_lgtm_v1_signins_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_signins_proto_rawDesc = "" +
@@ -2531,7 +2714,7 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x06change\"8\n" +
 	"\n" +
 	"SignInList\x12*\n" +
-	"\bsign_ins\x18\x01 \x03(\v2\x0f.lgtm.v1.SignInR\asignIns\"\xc1\x04\n" +
+	"\bsign_ins\x18\x01 \x03(\v2\x0f.lgtm.v1.SignInR\asignIns\"\xe2\x04\n" +
 	"\x06SignIn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aharness\x18\x02 \x01(\tR\aharness\x12\x12\n" +
@@ -2546,7 +2729,9 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	" \x01(\v2\x16.lgtm.v1.SignInAttemptH\x01R\aattempt\x88\x01\x01\x122\n" +
 	"\x06limits\x18\v \x03(\v2\x1a.lgtm.v1.AccountUsageLimitR\x06limits\x12'\n" +
 	"\x04kind\x18\f \x01(\x0e2\x13.lgtm.v1.SignInKindR\x04kind\x12\x1f\n" +
-	"\bplatform\x18\r \x01(\tH\x02R\bplatform\x88\x01\x01B\x13\n" +
+	"\bplatform\x18\r \x01(\tH\x02R\bplatform\x88\x01\x01\x12\x1f\n" +
+	"\vregistry_id\x18\x0e \x01(\tR\n" +
+	"registryIdB\x13\n" +
 	"\x11_default_model_idB\n" +
 	"\n" +
 	"\b_attemptB\v\n" +
@@ -2579,8 +2764,11 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x11_credentials_file\":\n" +
 	"\x0eSecretVariable\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\xc7\x01\n" +
-	"\x10AddSignInRequest\x12\x18\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\x8b\x02\n" +
+	"\x10AddSignInRequest\x12!\n" +
+	"\fsync_session\x18\a \x01(\bR\vsyncSession\x12\x1f\n" +
+	"\vregistry_id\x18\b \x01(\tR\n" +
+	"registryId\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12#\n" +
 	"\fclaude_token\x18\x03 \x01(\tH\x00R\vclaudeToken\x12\x19\n" +
@@ -2635,11 +2823,12 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x1bCancelMachineSignInResponse\":\n" +
 	"\x19FollowSignInOutputRequest\x12\x1d\n" +
 	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\"u\n" +
+	"attempt_id\x18\x01 \x01(\tR\tattemptId\"\x98\x01\n" +
 	"\x1aFollowSignInOutputResponse\x12\x16\n" +
 	"\x06offset\x18\x01 \x01(\x04R\x06offset\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\x12+\n" +
-	"\x11authorization_url\x18\x03 \x01(\tR\x10authorizationUrl\"\xbe\x01\n" +
+	"\x11authorization_url\x18\x03 \x01(\tR\x10authorizationUrl\x12!\n" +
+	"\fauth_methods\x18\x04 \x03(\tR\vauthMethods\"\xbe\x01\n" +
 	"\x16SendSignInInputRequest\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x1a\n" +
@@ -2680,7 +2869,14 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x1c\n" +
 	"\tvariables\x18\x02 \x03(\tR\tvariables\x12)\n" +
 	"\x10secret_variables\x18\x03 \x03(\tR\x0fsecretVariables\x12)\n" +
-	"\x10credentials_file\x18\x04 \x01(\bR\x0fcredentialsFile*z\n" +
+	"\x10credentials_file\x18\x04 \x01(\bR\x0fcredentialsFile\"\x1b\n" +
+	"\x19ListRegistryAgentsRequest\"L\n" +
+	"\x1aListRegistryAgentsResponse\x12.\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.lgtm.v1.RegistryAgentR\x06agents\"M\n" +
+	"\rRegistryAgent\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion*z\n" +
 	"\n" +
 	"SignInKind\x12\x1c\n" +
 	"\x18SIGN_IN_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
@@ -2701,13 +2897,15 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x1fSIGN_IN_ATTEMPT_STATE_SIGNED_IN\x10\x03\x12!\n" +
 	"\x1dSIGN_IN_ATTEMPT_STATE_EXPIRED\x10\x04\x12#\n" +
 	"\x1fSIGN_IN_ATTEMPT_STATE_CANCELLED\x10\x05\x12 \n" +
-	"\x1cSIGN_IN_ATTEMPT_STATE_FAILED\x10\x06*\x8f\x01\n" +
+	"\x1cSIGN_IN_ATTEMPT_STATE_FAILED\x10\x06*\xac\x01\n" +
 	"\fSignInMethod\x12\x1e\n" +
 	"\x1aSIGN_IN_METHOD_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17SIGN_IN_METHOD_TERMINAL\x10\x01\x12\x1e\n" +
 	"\x1aSIGN_IN_METHOD_DEVICE_CODE\x10\x02\x12\"\n" +
-	"\x1eSIGN_IN_METHOD_EXISTING_FOLDER\x10\x032\xfb\b\n" +
-	"\rSignInService\x12M\n" +
+	"\x1eSIGN_IN_METHOD_EXISTING_FOLDER\x10\x03\x12\x1b\n" +
+	"\x17SIGN_IN_METHOD_REGISTRY\x10\x042\xda\t\n" +
+	"\rSignInService\x12]\n" +
+	"\x12ListRegistryAgents\x12\".lgtm.v1.ListRegistryAgentsRequest\x1a#.lgtm.v1.ListRegistryAgentsResponse\x12M\n" +
 	"\fWatchSignIns\x12\x1c.lgtm.v1.WatchSignInsRequest\x1a\x1d.lgtm.v1.WatchSignInsResponse0\x01\x12B\n" +
 	"\tAddSignIn\x12\x19.lgtm.v1.AddSignInRequest\x1a\x1a.lgtm.v1.AddSignInResponse\x12`\n" +
 	"\x13ReplaceSignInSecret\x12#.lgtm.v1.ReplaceSignInSecretRequest\x1a$.lgtm.v1.ReplaceSignInSecretResponse\x12K\n" +
@@ -2735,7 +2933,7 @@ func file_lgtm_v1_signins_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_signins_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_lgtm_v1_signins_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_lgtm_v1_signins_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_lgtm_v1_signins_proto_goTypes = []any{
 	(SignInKind)(0),                      // 0: lgtm.v1.SignInKind
 	(SignInMachineState)(0),              // 1: lgtm.v1.SignInMachineState
@@ -2776,25 +2974,28 @@ var file_lgtm_v1_signins_proto_goTypes = []any{
 	(*HarnessSignInMethodsList)(nil),     // 36: lgtm.v1.HarnessSignInMethodsList
 	(*HarnessSignInMethods)(nil),         // 37: lgtm.v1.HarnessSignInMethods
 	(*PlatformFields)(nil),               // 38: lgtm.v1.PlatformFields
-	(*FeedPosition)(nil),                 // 39: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),        // 40: google.protobuf.Timestamp
-	(*AccountUsageLimit)(nil),            // 41: lgtm.v1.AccountUsageLimit
+	(*ListRegistryAgentsRequest)(nil),    // 39: lgtm.v1.ListRegistryAgentsRequest
+	(*ListRegistryAgentsResponse)(nil),   // 40: lgtm.v1.ListRegistryAgentsResponse
+	(*RegistryAgent)(nil),                // 41: lgtm.v1.RegistryAgent
+	(*FeedPosition)(nil),                 // 42: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),        // 43: google.protobuf.Timestamp
+	(*AccountUsageLimit)(nil),            // 44: lgtm.v1.AccountUsageLimit
 }
 var file_lgtm_v1_signins_proto_depIdxs = []int32{
 	6,  // 0: lgtm.v1.WatchSignInsResponse.all:type_name -> lgtm.v1.SignInList
 	7,  // 1: lgtm.v1.WatchSignInsResponse.saved:type_name -> lgtm.v1.SignIn
-	39, // 2: lgtm.v1.WatchSignInsResponse.position:type_name -> lgtm.v1.FeedPosition
+	42, // 2: lgtm.v1.WatchSignInsResponse.position:type_name -> lgtm.v1.FeedPosition
 	7,  // 3: lgtm.v1.SignInList.sign_ins:type_name -> lgtm.v1.SignIn
-	40, // 4: lgtm.v1.SignIn.added_at:type_name -> google.protobuf.Timestamp
-	40, // 5: lgtm.v1.SignIn.secret_changed_at:type_name -> google.protobuf.Timestamp
+	43, // 4: lgtm.v1.SignIn.added_at:type_name -> google.protobuf.Timestamp
+	43, // 5: lgtm.v1.SignIn.secret_changed_at:type_name -> google.protobuf.Timestamp
 	8,  // 6: lgtm.v1.SignIn.machines:type_name -> lgtm.v1.SignInMachine
 	9,  // 7: lgtm.v1.SignIn.attempt:type_name -> lgtm.v1.SignInAttempt
-	41, // 8: lgtm.v1.SignIn.limits:type_name -> lgtm.v1.AccountUsageLimit
+	44, // 8: lgtm.v1.SignIn.limits:type_name -> lgtm.v1.AccountUsageLimit
 	0,  // 9: lgtm.v1.SignIn.kind:type_name -> lgtm.v1.SignInKind
 	1,  // 10: lgtm.v1.SignInMachine.state:type_name -> lgtm.v1.SignInMachineState
-	40, // 11: lgtm.v1.SignInMachine.checked_at:type_name -> google.protobuf.Timestamp
+	43, // 11: lgtm.v1.SignInMachine.checked_at:type_name -> google.protobuf.Timestamp
 	2,  // 12: lgtm.v1.SignInAttempt.state:type_name -> lgtm.v1.SignInAttemptState
-	40, // 13: lgtm.v1.SignInAttempt.expires_at:type_name -> google.protobuf.Timestamp
+	43, // 13: lgtm.v1.SignInAttempt.expires_at:type_name -> google.protobuf.Timestamp
 	11, // 14: lgtm.v1.PlatformSecret.variables:type_name -> lgtm.v1.SecretVariable
 	10, // 15: lgtm.v1.AddSignInRequest.platform:type_name -> lgtm.v1.PlatformSecret
 	7,  // 16: lgtm.v1.AddSignInResponse.sign_in:type_name -> lgtm.v1.SignIn
@@ -2805,41 +3006,44 @@ var file_lgtm_v1_signins_proto_depIdxs = []int32{
 	9,  // 21: lgtm.v1.StartMachineSignInResponse.attempt:type_name -> lgtm.v1.SignInAttempt
 	36, // 22: lgtm.v1.WatchSignInMethodsResponse.all:type_name -> lgtm.v1.HarnessSignInMethodsList
 	37, // 23: lgtm.v1.WatchSignInMethodsResponse.saved:type_name -> lgtm.v1.HarnessSignInMethods
-	39, // 24: lgtm.v1.WatchSignInMethodsResponse.position:type_name -> lgtm.v1.FeedPosition
+	42, // 24: lgtm.v1.WatchSignInMethodsResponse.position:type_name -> lgtm.v1.FeedPosition
 	37, // 25: lgtm.v1.HarnessSignInMethodsList.harnesses:type_name -> lgtm.v1.HarnessSignInMethods
 	0,  // 26: lgtm.v1.HarnessSignInMethods.kinds:type_name -> lgtm.v1.SignInKind
 	38, // 27: lgtm.v1.HarnessSignInMethods.platforms:type_name -> lgtm.v1.PlatformFields
-	4,  // 28: lgtm.v1.SignInService.WatchSignIns:input_type -> lgtm.v1.WatchSignInsRequest
-	12, // 29: lgtm.v1.SignInService.AddSignIn:input_type -> lgtm.v1.AddSignInRequest
-	14, // 30: lgtm.v1.SignInService.ReplaceSignInSecret:input_type -> lgtm.v1.ReplaceSignInSecretRequest
-	16, // 31: lgtm.v1.SignInService.UpdateSignIn:input_type -> lgtm.v1.UpdateSignInRequest
-	18, // 32: lgtm.v1.SignInService.RemoveSignIn:input_type -> lgtm.v1.RemoveSignInRequest
-	20, // 33: lgtm.v1.SignInService.CheckSignIn:input_type -> lgtm.v1.CheckSignInRequest
-	22, // 34: lgtm.v1.SignInService.StartMachineSignIn:input_type -> lgtm.v1.StartMachineSignInRequest
-	24, // 35: lgtm.v1.SignInService.CancelMachineSignIn:input_type -> lgtm.v1.CancelMachineSignInRequest
-	26, // 36: lgtm.v1.SignInService.FollowSignInOutput:input_type -> lgtm.v1.FollowSignInOutputRequest
-	28, // 37: lgtm.v1.SignInService.SendSignInInput:input_type -> lgtm.v1.SendSignInInputRequest
-	30, // 38: lgtm.v1.SignInService.SignOut:input_type -> lgtm.v1.SignInServiceSignOutRequest
-	32, // 39: lgtm.v1.SignInService.SetMachinePreferred:input_type -> lgtm.v1.SetMachinePreferredRequest
-	34, // 40: lgtm.v1.SignInService.WatchSignInMethods:input_type -> lgtm.v1.WatchSignInMethodsRequest
-	5,  // 41: lgtm.v1.SignInService.WatchSignIns:output_type -> lgtm.v1.WatchSignInsResponse
-	13, // 42: lgtm.v1.SignInService.AddSignIn:output_type -> lgtm.v1.AddSignInResponse
-	15, // 43: lgtm.v1.SignInService.ReplaceSignInSecret:output_type -> lgtm.v1.ReplaceSignInSecretResponse
-	17, // 44: lgtm.v1.SignInService.UpdateSignIn:output_type -> lgtm.v1.UpdateSignInResponse
-	19, // 45: lgtm.v1.SignInService.RemoveSignIn:output_type -> lgtm.v1.RemoveSignInResponse
-	21, // 46: lgtm.v1.SignInService.CheckSignIn:output_type -> lgtm.v1.CheckSignInResponse
-	23, // 47: lgtm.v1.SignInService.StartMachineSignIn:output_type -> lgtm.v1.StartMachineSignInResponse
-	25, // 48: lgtm.v1.SignInService.CancelMachineSignIn:output_type -> lgtm.v1.CancelMachineSignInResponse
-	27, // 49: lgtm.v1.SignInService.FollowSignInOutput:output_type -> lgtm.v1.FollowSignInOutputResponse
-	29, // 50: lgtm.v1.SignInService.SendSignInInput:output_type -> lgtm.v1.SendSignInInputResponse
-	31, // 51: lgtm.v1.SignInService.SignOut:output_type -> lgtm.v1.SignInServiceSignOutResponse
-	33, // 52: lgtm.v1.SignInService.SetMachinePreferred:output_type -> lgtm.v1.SetMachinePreferredResponse
-	35, // 53: lgtm.v1.SignInService.WatchSignInMethods:output_type -> lgtm.v1.WatchSignInMethodsResponse
-	41, // [41:54] is the sub-list for method output_type
-	28, // [28:41] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	41, // 28: lgtm.v1.ListRegistryAgentsResponse.agents:type_name -> lgtm.v1.RegistryAgent
+	39, // 29: lgtm.v1.SignInService.ListRegistryAgents:input_type -> lgtm.v1.ListRegistryAgentsRequest
+	4,  // 30: lgtm.v1.SignInService.WatchSignIns:input_type -> lgtm.v1.WatchSignInsRequest
+	12, // 31: lgtm.v1.SignInService.AddSignIn:input_type -> lgtm.v1.AddSignInRequest
+	14, // 32: lgtm.v1.SignInService.ReplaceSignInSecret:input_type -> lgtm.v1.ReplaceSignInSecretRequest
+	16, // 33: lgtm.v1.SignInService.UpdateSignIn:input_type -> lgtm.v1.UpdateSignInRequest
+	18, // 34: lgtm.v1.SignInService.RemoveSignIn:input_type -> lgtm.v1.RemoveSignInRequest
+	20, // 35: lgtm.v1.SignInService.CheckSignIn:input_type -> lgtm.v1.CheckSignInRequest
+	22, // 36: lgtm.v1.SignInService.StartMachineSignIn:input_type -> lgtm.v1.StartMachineSignInRequest
+	24, // 37: lgtm.v1.SignInService.CancelMachineSignIn:input_type -> lgtm.v1.CancelMachineSignInRequest
+	26, // 38: lgtm.v1.SignInService.FollowSignInOutput:input_type -> lgtm.v1.FollowSignInOutputRequest
+	28, // 39: lgtm.v1.SignInService.SendSignInInput:input_type -> lgtm.v1.SendSignInInputRequest
+	30, // 40: lgtm.v1.SignInService.SignOut:input_type -> lgtm.v1.SignInServiceSignOutRequest
+	32, // 41: lgtm.v1.SignInService.SetMachinePreferred:input_type -> lgtm.v1.SetMachinePreferredRequest
+	34, // 42: lgtm.v1.SignInService.WatchSignInMethods:input_type -> lgtm.v1.WatchSignInMethodsRequest
+	40, // 43: lgtm.v1.SignInService.ListRegistryAgents:output_type -> lgtm.v1.ListRegistryAgentsResponse
+	5,  // 44: lgtm.v1.SignInService.WatchSignIns:output_type -> lgtm.v1.WatchSignInsResponse
+	13, // 45: lgtm.v1.SignInService.AddSignIn:output_type -> lgtm.v1.AddSignInResponse
+	15, // 46: lgtm.v1.SignInService.ReplaceSignInSecret:output_type -> lgtm.v1.ReplaceSignInSecretResponse
+	17, // 47: lgtm.v1.SignInService.UpdateSignIn:output_type -> lgtm.v1.UpdateSignInResponse
+	19, // 48: lgtm.v1.SignInService.RemoveSignIn:output_type -> lgtm.v1.RemoveSignInResponse
+	21, // 49: lgtm.v1.SignInService.CheckSignIn:output_type -> lgtm.v1.CheckSignInResponse
+	23, // 50: lgtm.v1.SignInService.StartMachineSignIn:output_type -> lgtm.v1.StartMachineSignInResponse
+	25, // 51: lgtm.v1.SignInService.CancelMachineSignIn:output_type -> lgtm.v1.CancelMachineSignInResponse
+	27, // 52: lgtm.v1.SignInService.FollowSignInOutput:output_type -> lgtm.v1.FollowSignInOutputResponse
+	29, // 53: lgtm.v1.SignInService.SendSignInInput:output_type -> lgtm.v1.SendSignInInputResponse
+	31, // 54: lgtm.v1.SignInService.SignOut:output_type -> lgtm.v1.SignInServiceSignOutResponse
+	33, // 55: lgtm.v1.SignInService.SetMachinePreferred:output_type -> lgtm.v1.SetMachinePreferredResponse
+	35, // 56: lgtm.v1.SignInService.WatchSignInMethods:output_type -> lgtm.v1.WatchSignInMethodsResponse
+	43, // [43:57] is the sub-list for method output_type
+	29, // [29:43] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_signins_proto_init() }
@@ -2882,7 +3086,7 @@ func file_lgtm_v1_signins_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_signins_proto_rawDesc), len(file_lgtm_v1_signins_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   35,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

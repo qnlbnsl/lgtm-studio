@@ -71,6 +71,9 @@ func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.Descri
 	defer cancel()
 	detach := context.AfterFunc(r.ctx, cancel)
 	defer detach()
+	if request.GetRegistryId() != "" {
+		return r.describeRegistry(ctx, id, request)
+	}
 	if !knownHarness(request.GetHarness()) {
 		return nil, errRunnerCommand
 	}

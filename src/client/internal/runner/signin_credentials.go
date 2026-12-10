@@ -25,35 +25,6 @@ const (
 // delayed fetch can never re-create a removed revision.
 var platformCredentialsMu sync.Mutex
 
-func openPlatformCredentials(state, id string) (*os.File, error) {
-	if !validSignInID(id) || !filepath.IsAbs(state) || filepath.Clean(state) != state {
-		return nil, errHarnessHome
-	}
-	const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_NOFOLLOW
-	fd, err := unix.Open(state, dirFlags, 0)
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range []string{codexSignInsName, claudeHarness, id} {
-		if err := unix.Mkdirat(fd, name, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			_ = unix.Close(fd)
-			return nil, err
-		}
-		next, err := unix.Openat(fd, name, dirFlags, 0)
-		_ = unix.Close(fd)
-		if err != nil {
-			return nil, err
-		}
-		var stat unix.Stat_t
-		if unix.Fstat(next, &stat) != nil || stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
-			_ = unix.Close(next)
-			return nil, errHarnessHome
-		}
-		fd = next
-	}
-	return os.NewFile(uintptr(fd), filepath.Join(state, codexSignInsName, claudeHarness, id)), nil
-}
-
 func readCredentialCache(dir *os.File, name string, limit int64) ([]byte, error) {
 	fd, err := unix.Openat(int(dir.Fd()), name, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
@@ -117,7 +88,7 @@ func revokedCredentialRevision(dir *os.File) (uint64, error) {
 func cachePlatformCredentials(state, id string, revision uint64, data []byte) (string, error) {
 	platformCredentialsMu.Lock()
 	defer platformCredentialsMu.Unlock()
-	dir, err := openPlatformCredentials(state, id)
+	dir, err := openSignInHome(state, claudeHarness, id)
 	if err != nil {
 		return "", acpSetupFailed
 	}
@@ -163,7 +134,7 @@ func (r *Runner) DeleteSignInCredentials(request *linkv1.DeleteSignInCredentials
 func deletePlatformCredentials(state, id string, through uint64) error {
 	platformCredentialsMu.Lock()
 	defer platformCredentialsMu.Unlock()
-	dir, err := openPlatformCredentials(state, id)
+	dir, err := openSignInHome(state, claudeHarness, id)
 	if err != nil {
 		return err
 	}

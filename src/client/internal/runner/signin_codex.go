@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
 
 // The sign-ins of Codex, stage 2, part 6, sprint B: rules 5, 18 to 20, 25 to 27, 33 and 50 to 58.
@@ -97,39 +98,14 @@ func validSignInID(id string) bool {
 	return true
 }
 
-// codexSessions returns the folder sign-ins/codex of the state folder, made when it is missing,
-// with mode 0700.
-func codexSessions(stateDir string) (string, error) {
-	if !filepath.IsAbs(stateDir) || filepath.Clean(stateDir) != stateDir {
-		return "", errCodexSession
-	}
-	signIns, err := privateHarnessFolder(filepath.Join(stateDir, codexSignInsName))
-	if err != nil {
-		return "", errCodexSession
-	}
-	return privateHarnessFolder(filepath.Join(signIns, codexSessionsName))
-}
-
-// codexSessionFolder returns the session folder of a sign-in, sign-ins/codex/<sign-in id>, made
-// when it is missing, with mode 0700 (rule 18).
 func codexSessionFolder(stateDir, signInID string) (string, error) {
-	if !validSignInID(signInID) {
-		return "", errCodexSession
-	}
-	sessions, err := codexSessions(stateDir)
-	if err != nil {
-		return "", err
-	}
-	folder, err := privateHarnessFolder(filepath.Join(sessions, signInID))
-	if err != nil {
-		return "", errCodexSession
-	}
-	return folder, nil
+	return signInHome(stateDir, codexHarness, signInID)
 }
 
 // codexSessionRecord is the content of the file revision: the session's revision on the server, and
 // the digest of the document that has it. A file auth.json with another digest waits to be sent.
 type codexSessionRecord struct {
+	registry bool
 	revision uint64
 	digest   [32]byte
 }
@@ -143,16 +119,21 @@ func readCodexSessionRecord(folder string) (codexSessionRecord, bool) {
 	if !ok {
 		return codexSessionRecord{}, false
 	}
+	digest, registry := strings.CutSuffix(digest, " registry")
 	n, err := strconv.ParseUint(revision, 10, 64)
 	raw, hexErr := hex.DecodeString(digest)
 	if err != nil || hexErr != nil || len(raw) != 32 {
 		return codexSessionRecord{}, false
 	}
-	return codexSessionRecord{revision: n, digest: [32]byte(raw)}, true
+	return codexSessionRecord{revision: n, digest: [32]byte(raw), registry: registry}, true
 }
 
 func writeCodexSessionRecord(folder string, record codexSessionRecord) error {
-	text := fmt.Sprintf("%d %s\n", record.revision, hex.EncodeToString(record.digest[:]))
+	suffix := ""
+	if record.registry {
+		suffix = " registry"
+	}
+	text := fmt.Sprintf("%d %s%s\n", record.revision, hex.EncodeToString(record.digest[:]), suffix)
 	return writePrivateFile(folder, codexRevisionName, []byte(text))
 }
 
@@ -206,6 +187,10 @@ func writePrivateFile(folder, name string, data []byte) error {
 // writeCodexSession keeps a document of the server as the session, with its revision. It also makes
 // the empty lock file to which the agents' links auth.lock lead.
 func writeCodexSession(folder string, document []byte, revision uint64) error {
+	return writeProfileCodexSession(folder, document, revision, false)
+}
+
+func writeProfileCodexSession(folder string, document []byte, revision uint64, registry bool) error {
 	lock, err := os.OpenFile(filepath.Join(folder, codexLockName), os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return errCodexSession
@@ -214,7 +199,7 @@ func writeCodexSession(folder string, document []byte, revision uint64) error {
 	if err := writePrivateFile(folder, codexAuthName, document); err != nil {
 		return err
 	}
-	return writeCodexSessionRecord(folder, codexSessionRecord{revision: revision, digest: sha256.Sum256(document)})
+	return writeCodexSessionRecord(folder, codexSessionRecord{revision: revision, digest: sha256.Sum256(document), registry: registry})
 }
 
 // codexSessionSecrets checks a session document, one to 32,768 bytes of JSON whose object tokens
@@ -259,7 +244,7 @@ func syncCodexSession(ctx context.Context, fetcher SignInFetcher, stateDir, sign
 }
 
 func cacheCodexSession(stateDir, signInID string, response *linkv1.GetSignInResponse) (string, error) {
-	document := response.GetSessionDocument()
+	document, registry := nativeCodexDocument(response.GetSessionDocument())
 	if _, ok := codexSessionSecrets(document); !ok {
 		return "", acpSignedOut
 	}
@@ -274,10 +259,22 @@ func cacheCodexSession(stateDir, signInID string, response *linkv1.GetSignInResp
 	if recorded && fileErr == nil && response.GetRevision() <= record.revision {
 		return folder, nil
 	}
-	if writeCodexSession(folder, document, response.GetRevision()) != nil {
+	if writeProfileCodexSession(folder, document, response.GetRevision(), registry) != nil {
 		return "", acpSetupFailed
 	}
 	return folder, nil
+}
+
+const registryCodexAuth = ".codex/auth.json"
+
+func nativeCodexDocument(data []byte) ([]byte, bool) {
+	if doc, ok := registryhome.Decode(data); ok {
+		if doc.Agent != "codex-acp" {
+			return nil, false
+		}
+		return doc.Files[registryCodexAuth], true
+	}
+	return data, false
 }
 
 // prepareCodexHome writes the credential-store setting of a Codex harness folder. A subscription
@@ -333,6 +330,7 @@ func (r *Runner) watchCodexSessions() {
 			return
 		case <-ticker.C:
 			r.sendRenewedCodexSessions(r.ctx)
+			r.syncLiveClaudeProfiles(r.ctx)
 		}
 	}
 }
@@ -381,6 +379,31 @@ func (r *Runner) sendRenewedCodexSession(ctx context.Context, store SignInStore,
 		return
 	}
 	store.MaskSignIn(secrets...)
+	if record.registry {
+		saved, err := fetcher.GetSignIn(ctx, signInID)
+		if err != nil {
+			return
+		}
+		if saved.GetRevision() > record.revision {
+			newer, registry := nativeCodexDocument(saved.GetSessionDocument())
+			if _, valid := codexSessionSecrets(newer); valid && registry {
+				_ = writeProfileCodexSession(folder, newer, saved.Revision, true)
+			}
+			return
+		}
+		if saved.GetRevision() != record.revision {
+			return
+		}
+		doc, ok := registryhome.Decode(saved.GetSessionDocument())
+		if !ok || doc.Agent != "codex-acp" || len(doc.Files[registryCodexAuth]) == 0 {
+			return
+		}
+		doc.Files[registryCodexAuth] = document
+		document, err = json.Marshal(doc)
+		if err != nil || len(document) > registryhome.Limit {
+			return
+		}
+	}
 	response, err := store.PutSignIn(ctx, &linkv1.PutSignInRequest{
 		SignInId: signInID, BaseRevision: record.revision,
 		Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: document},
@@ -389,7 +412,7 @@ func (r *Runner) sendRenewedCodexSession(ctx context.Context, store SignInStore,
 	case err != nil:
 		return
 	case response.GetStored():
-		_ = writeCodexSessionRecord(folder, codexSessionRecord{revision: response.GetRevision(), digest: digest})
+		_ = writeCodexSessionRecord(folder, codexSessionRecord{revision: response.GetRevision(), digest: digest, registry: record.registry})
 	case response.GetRevision() > record.revision:
 		// Another document is newer on the server, such as the session of a new device sign-in on
 		// this machine (rule 58). It replaces the file.
@@ -397,9 +420,9 @@ func (r *Runner) sendRenewedCodexSession(ctx context.Context, store SignInStore,
 		if err != nil || fetched.GetRevision() <= record.revision {
 			return
 		}
-		if newer := fetched.GetSessionDocument(); newer != nil {
+		if newer, registry := nativeCodexDocument(fetched.GetSessionDocument()); newer != nil {
 			if _, ok := codexSessionSecrets(newer); ok {
-				_ = writeCodexSession(folder, newer, fetched.GetRevision())
+				_ = writeProfileCodexSession(folder, newer, fetched.GetRevision(), registry)
 			}
 		}
 	}

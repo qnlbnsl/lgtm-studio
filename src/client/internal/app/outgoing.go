@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -237,6 +239,11 @@ func (s filteredSignIns) GetSignIn(ctx context.Context, signInID string) (*linkv
 	case *linkv1.GetSignInResponse_ApiKey:
 		s.filter.AddSecrets(secretForms(material.ApiKey)...)
 	case *linkv1.GetSignInResponse_SessionDocument:
+		if doc, ok := registryhome.Decode(material.SessionDocument); ok {
+			// Mask the saved account before a login check or native profile can use it.
+			s.MaskSignIn(doc.SecretValues()...)
+			break
+		}
 		// The response carries one document without a harness name. Mask each recognized
 		// credential shape before the runner receives it.
 		codex, isCodex := codexSessionTokens(material.SessionDocument)

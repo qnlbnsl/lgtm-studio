@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -49,6 +51,10 @@ const (
 	// signInHeldInputs bounds the inputs that wait for the terminal or for an earlier sequence.
 	signInHeldInputs = 64
 	signInReadSize   = 4096
+	// signInEnterPause separates an authorization code from its Enter key. Claude Code 2.1.322
+	// takes a long code and its Enter in one read as a paste, and keeps the Enter as text, so the
+	// code was never submitted (2026-12-10).
+	signInEnterPause = 500 * time.Millisecond
 	// signInTokenGrace is how long the program may still run after the client stored its token.
 	signInTokenGrace = 5 * time.Second
 	// signInReaderWait is how long the client waits for the reader of the terminal after the
@@ -69,6 +75,9 @@ const (
 	claudeTerminalTokenPrefix = "sk-ant-oat01-"
 	claudeTokenShortest       = 78
 	claudeTerminalUnreadable  = "This terminal output could not be read safely. Use Paste a setup token instead."
+	signInRefusalAttemptLimit = "attempt_limit"
+	signInRefusalShutdown     = "shutdown"
+	signInRefusalUnavailable  = "unavailable"
 )
 
 // errSignInCancelled is the cause of an attempt that CancelSignIn ended.
@@ -112,12 +121,18 @@ type signInAttempt struct {
 // attempt began, or when an attempt of the same identifier runs already. The attempt reports its
 // output and its end through emit, on the runner's own context.
 func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) linkv1.CommandOutcome {
-	if !validSignInBegin(request) || r.opts.SignInStore == nil || emit == nil {
+	started := time.Now()
+	if !validSignInBegin(request) {
+		return actionFailed
+	}
+	if r.opts.SignInStore == nil || emit == nil {
+		r.logSignInOutcome(request, linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, signInRefusalUnavailable, time.Since(started))
 		return actionFailed
 	}
 	r.mu.Lock()
 	if r.closing {
 		r.mu.Unlock()
+		r.logSignInOutcome(request, linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, signInRefusalShutdown, time.Since(started))
 		return actionFailed
 	}
 	r.workers.Add(1)
@@ -125,7 +140,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 	id := request.GetAttemptId()
 	ctx, cancel := context.WithCancelCause(r.ctx)
 	attempt := &signInAttempt{
-		cancel: cancel, terminal: request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL,
+		cancel: cancel, terminal: request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL || request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY,
 		input: make(chan *linkv1.SignInInput, signInHeldInputs), next: 1, held: make(map[uint64]*linkv1.SignInInput),
 	}
 	attempts := &r.signInAttempts
@@ -146,11 +161,13 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 		if running {
 			return actionDone
 		}
+		r.logSignInOutcome(request, linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, signInRefusalAttemptLimit, time.Since(started))
 		return actionFailed
 	}
 	go func() {
 		defer r.workers.Done()
-		outcome, message := r.runSignIn(ctx, limit, attempt, request, emit)
+		outcome, message, refusalRule := r.runSignIn(ctx, limit, attempt, request, emit)
+		r.logSignInOutcome(request, outcome, refusalRule, time.Since(started))
 		attempts.mu.Lock()
 		delete(attempts.running, id)
 		attempts.mu.Unlock()
@@ -160,7 +177,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 			return
 		}
 		_, _ = emit(r.ctx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInFinished{
-			SignInFinished: &linkv1.SignInFinished{AttemptId: id, Outcome: outcome, ErrorMessage: message},
+			SignInFinished: &linkv1.SignInFinished{AttemptId: id, Outcome: outcome, ErrorMessage: message, RefusalRule: refusalRule},
 		}})
 	}()
 	return actionDone
@@ -256,6 +273,9 @@ func (a *signInAttempt) queue(input *linkv1.SignInInput) bool {
 // existing folder, for Claude Code. A login folder is absolute and clean, and only an existing
 // folder names one.
 func validSignInBegin(request *linkv1.BeginSignIn) bool {
+	if request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY {
+		return validSignInID(request.GetSignInId()) && validSignInID(request.GetAttemptId()) && registryhome.ValidID(request.GetHarness()) && request.LoginFolder == nil
+	}
 	if request.GetHarness() == cursorHarness {
 		return validSignInID(request.GetSignInId()) && request.GetAttemptId() != "" &&
 			request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL && request.LoginFolder == nil
@@ -280,16 +300,19 @@ func validSignInBegin(request *linkv1.BeginSignIn) bool {
 
 // runSignIn runs one attempt within limit and returns its outcome. A stored sign-in wins over every
 // later failure. A cancellation and the end of the time follow, and then the method's own outcome.
-func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
+func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string, string) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var outcome linkv1.SignInOutcome
 	var message string
+	var refusalRule string
 	switch {
+	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY:
+		outcome, message = r.registrySignIn(ctx, attempt, request, emit)
 	case request.GetHarness() == codexHarness:
 		outcome, message = r.codexSignIn(ctx, limit, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
-		outcome, message = r.terminalSignIn(ctx, limit, attempt, request, emit)
+		outcome, message = r.terminalSignIn(ctx, limit, attempt, request, emit, &refusalRule)
 		if message == "" {
 			switch outcome {
 			case linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING:
@@ -307,22 +330,54 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	}
 	switch {
 	case outcome == linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN:
-		return outcome, ""
+		return outcome, "", refusalRule
 	case errors.Is(context.Cause(ctx), errSignInCancelled):
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED, ""
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED, "", refusalRule
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_EXPIRED, ""
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_EXPIRED, "", refusalRule
 	case outcome != linkv1.SignInOutcome_SIGN_IN_OUTCOME_UNSPECIFIED:
-		return outcome, r.opts.Filter.diagnostic(message)
+		return outcome, r.opts.Filter.diagnostic(message), refusalRule
 	default:
-		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, ""
+		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, "", refusalRule
 	}
+}
+
+func (r *Runner) logSignInOutcome(request *linkv1.BeginSignIn, outcome linkv1.SignInOutcome, refusalRule string, duration time.Duration) {
+	if r.opts.Logger == nil {
+		return
+	}
+	method := "unknown"
+	switch request.GetMethod() {
+	case linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
+		method = "terminal"
+	case linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER:
+		method = "existing_folder"
+	case linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
+		method = "device_code"
+	}
+	word := "refused"
+	switch outcome {
+	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN:
+		word = "signed_in"
+	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_EXPIRED:
+		word = "timed_out"
+	case linkv1.SignInOutcome_SIGN_IN_OUTCOME_CANCELLED:
+		word = "cancelled"
+	}
+	r.opts.Logger.Info("sign_in_attempt_ended",
+		"attempt_id", request.GetAttemptId(),
+		"sign_in_id", request.GetSignInId(),
+		"harness", request.GetHarness(),
+		"method", method,
+		"outcome", word,
+		"refusal_rule", refusalRule,
+		"duration_ms", duration.Milliseconds())
 }
 
 // terminalSignIn runs the harness's login command under the guard in a pseudo-terminal and a new
 // harness folder. The description work folder and journal allow recovery to prove that the group
 // is gone after a crash.
-func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
+func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter, refusalRule *string) (linkv1.SignInOutcome, string) {
 	env := r.signInEnvironment()
 	harness := request.GetHarness()
 	var launch adapterLaunch
@@ -411,6 +466,7 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, ""
 	}
 	if conversation.captureRefused {
+		*refusalRule = conversation.claudeScreen.refusalRule()
 		return outcome, claudeTerminalUnreadable
 	}
 	return outcome, ""
@@ -535,6 +591,12 @@ func (c *signInConversation) write() {
 					c.runner.opts.SignInStore.MaskSignIn(input)
 				}
 			}
+			if input.GetAuthorizationCode() {
+				if writeAuthorizationCode(c.master, data, c.stopWrite) != nil {
+					return
+				}
+				continue
+			}
 			if _, err := c.master.Write(data); err != nil {
 				return
 			}
@@ -591,6 +653,7 @@ func (c *signInConversation) close() {
 // signInRelay numbers the masked output of an attempt in pieces, at most signInOutputLimit bytes in
 // all. The client keeps no other copy of it. A piece that cannot be numbered ends the relay.
 type signInRelay struct {
+	methods []string
 	attempt string
 	emit    SignInEmitter
 	offset  uint64
@@ -615,12 +678,13 @@ func (o *signInRelay) sendOutput(ctx context.Context, text, address string) {
 	for len(data) > 0 {
 		piece := data[:min(len(data), signInPieceLimit)]
 		_, err := o.emit(ctx, &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInOutput{
-			SignInOutput: &linkv1.SignInOutput{AttemptId: o.attempt, Offset: o.offset, Data: piece, AuthorizationUrl: address},
+			SignInOutput: &linkv1.SignInOutput{AttemptId: o.attempt, Offset: o.offset, Data: piece, AuthorizationUrl: address, AuthMethods: o.methods},
 		}})
 		if err != nil {
 			o.stopped = true
 			return
 		}
+		o.methods = nil
 		address = ""
 		o.offset += uint64(len(piece))
 		data = data[len(piece):]
@@ -746,6 +810,10 @@ func readClaudeCredentials(path string) ([]byte, []string, bool) {
 	if err != nil || len(document) == 0 || len(document) > claudeSessionLimit {
 		return nil, nil, false
 	}
+	return claudeCredentials(document)
+}
+
+func claudeCredentials(document []byte) ([]byte, []string, bool) {
 	var credentials struct {
 		ClaudeAiOauth *struct {
 			AccessToken  string `json:"accessToken"`
@@ -761,4 +829,24 @@ func readClaudeCredentials(path string) ([]byte, []string, bool) {
 		secrets = append(secrets, refresh)
 	}
 	return document, secrets, true
+}
+
+// errSignInWriteStopped reports that the attempt ended during the pause before an Enter key.
+var errSignInWriteStopped = errors.New("sign-in input stopped")
+
+// writeAuthorizationCode types a code, then its Enter key after signInEnterPause, so the program
+// reads the Enter key on its own and submits the code. data ends with the Enter key.
+func writeAuthorizationCode(w io.Writer, data []byte, stop <-chan struct{}) error {
+	if _, err := w.Write(data[:len(data)-1]); err != nil {
+		return err
+	}
+	pause := time.NewTimer(signInEnterPause)
+	defer pause.Stop()
+	select {
+	case <-pause.C:
+	case <-stop:
+		return errSignInWriteStopped
+	}
+	_, err := w.Write(data[len(data)-1:])
+	return err
 }

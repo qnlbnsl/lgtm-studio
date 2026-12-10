@@ -355,6 +355,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.UsageServiceListUsageFindingsProcedure:            true,
 	lgtmv1connect.UsageServiceActOnUsageFindingProcedure:            true,
 
+	lgtmv1connect.SignInServiceListRegistryAgentsProcedure:  true,
 	lgtmv1connect.SignInServiceWatchSignInsProcedure:        true,
 	lgtmv1connect.SignInServiceAddSignInProcedure:           true,
 	lgtmv1connect.SignInServiceReplaceSignInSecretProcedure: true,
@@ -1362,6 +1363,7 @@ var agentFilesProcedures = []string{
 // signInProcedures holds every procedure of SignInService. The calls of the sign-in methods answer
 // "unimplemented" until their item lands. Stage 2, part 6.
 var signInProcedures = []string{
+	lgtmv1connect.SignInServiceListRegistryAgentsProcedure,
 	lgtmv1connect.SignInServiceWatchSignInsProcedure,
 	lgtmv1connect.SignInServiceAddSignInProcedure,
 	lgtmv1connect.SignInServiceReplaceSignInSecretProcedure,

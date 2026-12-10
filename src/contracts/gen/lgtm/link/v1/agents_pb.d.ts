@@ -1137,6 +1137,13 @@ export declare type DescribeHarness = Message<"lgtm.link.v1.DescribeHarness"> & 
    * @generated from field: bool install = 3;
    */
   install: boolean;
+
+  /**
+   * Restore and verify this published registry agent in an isolated account home.
+   *
+   * @generated from field: string registry_id = 4;
+   */
+  registryId: string;
 };
 
 /**
@@ -1188,6 +1195,14 @@ export declare type HarnessDescribed = Message<"lgtm.link.v1.HarnessDescribed"> 
      */
     value: HarnessDescriptionFailure;
     case: "failure";
+  } | {
+    /**
+     * Result of opening a session using the delivered account revision.
+     *
+     * @generated from field: lgtm.link.v1.RegistryAccountCheck registry_account = 6;
+     */
+    value: RegistryAccountCheck;
+    case: "registryAccount";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -2120,6 +2135,27 @@ export declare type AgentEnded = Message<"lgtm.link.v1.AgentEnded"> & {
  * Use `create(AgentEndedSchema)` to create a new message.
  */
 export declare const AgentEndedSchema: GenMessage<AgentEnded>;
+
+/**
+ * @generated from message lgtm.link.v1.RegistryAccountCheck
+ */
+export declare type RegistryAccountCheck = Message<"lgtm.link.v1.RegistryAccountCheck"> & {
+  /**
+   * @generated from field: uint64 revision = 1;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from field: bool works = 2;
+   */
+  works: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RegistryAccountCheck.
+ * Use `create(RegistryAccountCheckSchema)` to create a new message.
+ */
+export declare const RegistryAccountCheckSchema: GenMessage<RegistryAccountCheck>;
 
 /**
  * AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.

@@ -26,6 +26,7 @@ type claudeTokenScanner struct {
 	reset                      bool
 	pendingWrap                bool
 	refused                    chan struct{}
+	refusal                    string
 }
 
 type signInScreenCell struct {
@@ -70,14 +71,15 @@ func (s *claudeTokenScanner) setSize(cols, rows int) {
 // unhandled sequences into a refusal. They may contain private terminal bytes.
 func (s *claudeTokenScanner) Printf(format string, _ ...any) {
 	if strings.HasPrefix(format, "unhandled sequence:") {
-		s.refuse()
+		s.refuse("unknown-escape")
 	}
 }
 
 // Call only while holding mu. Closing refused also wakes a conversation that
 // is blocked waiting for output when a concurrent window resize is refused.
-func (s *claudeTokenScanner) refuse() {
+func (s *claudeTokenScanner) refuse(rule string) {
 	if !s.discard {
+		s.refusal = rule
 		s.discard = true
 		close(s.refused)
 	}
@@ -85,6 +87,12 @@ func (s *claudeTokenScanner) refuse() {
 	if s.term != nil {
 		_ = s.term.Close()
 	}
+}
+
+func (s *claudeTokenScanner) refusalRule() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refusal
 }
 
 func (s *claudeTokenScanner) failure() <-chan struct{} {
@@ -110,7 +118,7 @@ func (s *claudeTokenScanner) resize(cols, rows int) {
 		return
 	}
 	if cols < 10 || cols > 500 || rows < 5 || rows > 300 || s.credential {
-		s.refuse()
+		s.refuse("resize")
 		return
 	}
 	// The program redraws after the window changes. Never guess a reflow.
@@ -123,7 +131,7 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 	s.init()
 	s.read += len(piece)
 	if s.read > 16*signInOutputLimit {
-		s.refuse()
+		s.refuse("output-limit")
 	}
 	// The one completed masked screen is the last terminal output. No later
 	// repaint can disclose a credential copied to a previously unrelated cell.
@@ -141,7 +149,7 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 		}
 	}
 	if len(s.pending) > signInAddressLimit+256 || final && len(s.pending) != 0 {
-		s.refuse()
+		s.refuse("incomplete-sequence")
 	}
 	if s.discard {
 		return nil, ""
@@ -193,6 +201,11 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 					for _, cell := range cells[end+completion : end+completion+len("Store this token securely.")] {
 						instructions[cell] = true
 					}
+				} else if joined, completionCells := s.hardWrappedCredential(cells[i]); joined != "" {
+					candidate = joined
+					for _, cell := range completionCells {
+						instructions[cell] = true
+					}
 				}
 			}
 		}
@@ -202,7 +215,7 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 	// Hard-wrapped or malformed displays may contain private words with no prefix.
 	if s.credential && (credentials != 1 || candidate == "") {
 		if final || strings.Contains(plain, "Store this token securely.") {
-			s.refuse()
+			s.refuse("credential-shape")
 		}
 		return nil, ""
 	}
@@ -263,9 +276,108 @@ func (s *claudeTokenScanner) push(piece []byte, final bool) ([]byte, string) {
 		return out, candidate
 	}
 	if final {
-		s.refuse()
+		s.refuse("credential-missing")
 	}
 	return out, ""
+}
+
+// hardWrappedCredential admits the explicit row changes used by Claude Code's
+// token box. The token must fill every row before a continuation, and every
+// continuation must begin at the token's original column with no other text on
+// that row. Only blank rows may separate the token from its completion text.
+func (s *claudeTokenScanner) hardWrappedCredential(first *signInScreenCell) (string, []*signInScreenCell) {
+	startX, y, ok := s.cellPosition(first)
+	if !ok {
+		return "", nil
+	}
+	x := startX
+	hardRows := 0
+	var token strings.Builder
+	for {
+		for x < s.cols && s.claudeCredentialCell(&s.rows[y].cells[x]) {
+			token.WriteByte(byte(s.rows[y].cells[x].char))
+			if token.Len() > claudeTokenLimit {
+				return "", nil
+			}
+			x++
+		}
+		if x < s.cols {
+			if hardRows == 0 || !s.blankScreenCells(y, x, s.cols) {
+				return "", nil
+			}
+			completion, ok := s.completionAfter(y, startX)
+			if !ok || token.Len() < claudeTokenShortest || !strings.HasPrefix(token.String(), claudeTerminalTokenPrefix) {
+				return "", nil
+			}
+			return token.String(), completion
+		}
+		if s.rows[y].soft {
+			// Automatic wraps are already joined by logical. Mixing them with an
+			// explicit wrap would need a second, unobserved start-column rule.
+			return "", nil
+		}
+		if completion, ok := s.completionAfter(y, startX); ok && hardRows > 0 {
+			if token.Len() < claudeTokenShortest || !strings.HasPrefix(token.String(), claudeTerminalTokenPrefix) {
+				return "", nil
+			}
+			return token.String(), completion
+		}
+		if y+1 >= s.height || !s.blankScreenCells(y+1, 0, startX) ||
+			!s.claudeCredentialCell(&s.rows[y+1].cells[startX]) {
+			return "", nil
+		}
+		y++
+		x = startX
+		hardRows++
+	}
+}
+
+func (s *claudeTokenScanner) cellPosition(target *signInScreenCell) (int, int, bool) {
+	for y := range s.rows {
+		for x := range s.rows[y].cells {
+			if &s.rows[y].cells[x] == target {
+				return x, y, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+func (s *claudeTokenScanner) claudeCredentialCell(cell *signInScreenCell) bool {
+	return cell.paint >= s.credentialAt && cell.char > 0 && cell.char < 128 && claudeTokenCharacter(byte(cell.char))
+}
+
+func (s *claudeTokenScanner) blankScreenCells(y, start, end int) bool {
+	for x := start; x < end; x++ {
+		if c := s.rows[y].cells[x].char; c != 0 && c != ' ' {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *claudeTokenScanner) completionAfter(tokenY, startX int) ([]*signInScreenCell, bool) {
+	const completion = "Store this token securely."
+	for y := tokenY + 1; y < s.height; y++ {
+		if s.blankScreenCells(y, 0, s.cols) {
+			continue
+		}
+		if startX+len(completion) > s.cols || !s.blankScreenCells(y, 0, startX) {
+			return nil, false
+		}
+		cells := make([]*signInScreenCell, len(completion))
+		for i := range len(completion) {
+			cell := &s.rows[y].cells[startX+i]
+			want := rune(completion[i])
+			if want == ' ' && cell.char != 0 && cell.char != ' ' ||
+				want != ' ' && (cell.paint < s.credentialAt || cell.char != want) {
+				return nil, false
+			}
+			cells[i] = cell
+		}
+		return cells, true
+	}
+	return nil, false
 }
 
 // logical joins only automatic wraps. Hard line breaks and empty cells delimit
@@ -332,7 +444,7 @@ func (s *claudeTokenScanner) scrollMetadata() {
 
 func (s *claudeTokenScanner) writeTerminal(b []byte) {
 	if _, err := s.term.Write(b); err != nil {
-		s.refuse()
+		s.refuse("emulator")
 	}
 }
 
@@ -361,15 +473,15 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 					return 0
 				}
 				if b[final] != 'm' {
-					s.refuse()
+					s.refuse("wrap-control")
 					return final + 1
 				}
 			} else if b[1] != ']' {
-				s.refuse()
+				s.refuse("wrap-control")
 				return 2
 			}
 		} else {
-			s.refuse()
+			s.refuse("wrap-control")
 			return 1
 		}
 	}
@@ -396,7 +508,7 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 					end = i + 2
 				}
 				if b[i] == 0x1b && i+1 < len(b) && b[i+1] != '\\' || b[i] < 32 && b[i] != '\a' && b[i] != 0x1b {
-					s.refuse()
+					s.refuse("unknown-escape")
 					return i + 1
 				}
 				if end != 0 {
@@ -406,7 +518,7 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 					if strings.HasPrefix(osc, "8;") {
 						s.writeTerminal(b[:end])
 					} else if osc != "11;?" && osc != "7501;?" {
-						s.refuse()
+						s.refuse("unknown-escape")
 					}
 					return end
 				}
@@ -421,11 +533,11 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 				return 0
 			}
 			if b[2] != 'B' {
-				s.refuse()
+				s.refuse("charset")
 			}
 			return 3
 		default:
-			s.refuse()
+			s.refuse("unknown-escape")
 		}
 		return 2
 	}
@@ -448,7 +560,7 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 		}
 	default:
 		if b[0] < 32 || b[0] == 127 {
-			s.refuse()
+			s.refuse("control")
 			return 1
 		}
 		if !utf8.FullRune(b) {
@@ -459,7 +571,7 @@ func (s *claudeTokenScanner) consume(b []byte) int {
 		// adapter's single-cell trace. Refuse them, including across split reads.
 		// Block elements (U+2580–U+259F) are single-cell; the welcome art uses them.
 		if r == utf8.RuneError || r > 127 && !strings.ContainsRune("✓✔✢✶✻✽·…╭─╮│╰╯", r) && !(r >= 0x2580 && r <= 0x259f) {
-			s.refuse()
+			s.refuse("glyph")
 			return n
 		}
 		before := s.term.CursorPosition()
@@ -537,7 +649,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 			switch mode {
 			case "25", "2004", "2031", "1004":
 			default:
-				s.refuse()
+				s.refuse("mode")
 				return
 			}
 		}
@@ -552,7 +664,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 	if command == 'm' {
 		for _, c := range raw {
 			if c != ';' && c != ':' && (c < '0' || c > '9') {
-				s.refuse()
+				s.refuse("style")
 				return
 			}
 		}
@@ -567,7 +679,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 		}
 		n, err := strconv.Atoi(part)
 		if err != nil || n < 0 || n > 100000 {
-			s.refuse()
+			s.refuse("control-argument")
 			return
 		}
 		args[i] = n
@@ -577,7 +689,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 	case 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'd', 'H', 'f':
 	case 'K':
 		if args[0] > 2 {
-			s.refuse()
+			s.refuse("erase-line")
 			return
 		}
 		if args[0] != 1 {
@@ -588,7 +700,7 @@ func (s *claudeTokenScanner) control(b []byte) {
 		// scrollback erasure also clears visible cells. Neither can prove
 		// the same final credential as the website, so decline those modes.
 		if args[0] != 0 && args[0] != 2 {
-			s.refuse()
+			s.refuse("erase-display")
 			return
 		}
 		for y := range s.rows {
@@ -598,11 +710,11 @@ func (s *claudeTokenScanner) control(b []byte) {
 		}
 	case 'r', 's', 'u':
 		if raw != "" {
-			s.refuse()
+			s.refuse("region")
 			return
 		}
 	default:
-		s.refuse()
+		s.refuse("unknown-escape")
 		return
 	}
 	s.writeTerminal(b)
