@@ -23,7 +23,7 @@ revision=$(git rev-parse --short=12 HEAD)
 export LGTM_WEB_PUBLIC_ORIGIN='' LGTM_IMAGE_TAG="desktop-$revision"
 export LGTM_BUILD_REVISION="$LGTM_IMAGE_TAG"
 compose() { docker compose -f "$deploy/compose.yaml" "$@"; }
-phase() { echo "Starting $1" >&2; }
+phase() { printf 'Studio startup: %s\n' "$1" >&2; }
 
 # Publish the password atomically so an interrupted first boot can be retried.
 if [[ ! -f "$data/website.password" ]]; then
@@ -33,15 +33,20 @@ fi
 IFS= read -r LGTM_WEB_PASSWORD < "$data/website.password"
 [[ $LGTM_WEB_PASSWORD =~ ^[[:xdigit:]]{64}$ ]]
 export LGTM_WEB_PASSWORD
-phase PostgreSQL
+phase 'checking the PostgreSQL image'
+compose pull --policy missing postgres
+phase 'preparing PostgreSQL files'
 ./stack-prepare.sh prepare-db
+phase 'starting the PostgreSQL container'
 compose up -d postgres
+phase 'connecting to PostgreSQL'
 ./stack-prepare.sh reconcile-db
+phase 'preparing the OpenBao seal'
 ./stack-prepare.sh seal
-phase OpenBao
+phase 'starting OpenBao'
 compose up -d openbao
 compose --profile setup run --rm --no-deps -T openbao-init
-phase 'the website and server'
+phase 'starting the website and server'
 if ! docker image inspect "lgtm-server:$LGTM_IMAGE_TAG" "lgtm-editor:$LGTM_IMAGE_TAG" "lgtm-web:$LGTM_IMAGE_TAG" >/dev/null 2>&1; then
     compose build server web editor
 fi
@@ -49,7 +54,7 @@ compose up -d --no-build --wait --wait-timeout 600 web
 compose exec -T web cat /data/caddy/pki/authorities/local/root.crt > "$data/website.crt.new"
 mv -f "$data/website.crt.new" "$data/website.crt"
 
-phase 'the local client'
+phase 'starting the local client'
 for binary in lgtm-client lgtm-act; do
     compose cp "server:/usr/local/share/lgtm-client/$binary-$platform" "$data/bin/$binary.new"
     chmod 0700 "$data/bin/$binary.new"
