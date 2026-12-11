@@ -139,7 +139,7 @@ export function seedService(st: State): void {
   Object.assign(st.settings, {
     notifyOn: { question: true, approval: true, merge: true, failed: true, sprint: false },
     quiet: { on: false, from: '22:00', to: '07:00', timeZone: 'UTC', failed: true },
-    workspaceFolder: '/home/maya/projects', terminalEnabled: false, defaultHarness: 'claude', defaultModel: 'Sonnet 5.5', defaultEffort: 'Medium', defaultPermission: 'Automatic review',
+    workspaceFolder: '/home/maya/studio-test', terminalEnabled: false, defaultHarness: 'claude', defaultModel: 'Sonnet 5.5', defaultEffort: 'Medium', defaultPermission: 'Automatic review',
     needToKnow: false, stallAssigned: 5, stallWorker: 10, stallLead: 20, autoNudge: true, replaceAfter: 3, capacityRetries: 12,
     workflowPath: '~/.lgtm', maxRounds: 6, testsDefault: true, reviewDefault: true,
     version: '0.9.0', commit: '55e1bbd', dataFolder: '~/.local/state/lgtm',

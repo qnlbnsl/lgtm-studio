@@ -366,7 +366,7 @@ notificationsTest.describe('a fresh server', () => {
     await expect(page.getByRole('checkbox', { name: /^app/ })).toHaveAttribute('aria-checked', 'false');
     await expect(page.getByRole('checkbox', { name: /^app/ })).toContainText('Repository details unavailable');
     await page.getByRole('checkbox', { name: /^app/ }).click();
-    expect(site.server.callsOf('scanFolders').at(-1)!.body).toEqual({ clientId: machine.id, folders: ['~/projects'] });
+    expect(site.server.callsOf('scanFolders').at(-1)!.body).toEqual({ clientId: machine.id, folders: ['~/studio-test'] });
     await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'app is ready', ...exact })).toBeVisible();
     const added = site.server.callsOf('addRepository');

@@ -108,13 +108,13 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
   const done = page.getByRole('list', { name: 'Repositories', ...exact });
   await expect(done.getByRole('listitem')).toHaveCount(2);
   await expect(done.getByRole('listitem').filter({ hasText: 'atlas-web' })).toContainText('Added');
-  await expect(done.getByRole('listitem').filter({ hasText: 'infra' })).toContainText('~/projects/infra');
+  await expect(done.getByRole('listitem').filter({ hasText: 'infra' })).toContainText('~/studio-test/infra');
   await expect(done.getByRole('listitem').filter({ hasText: 'infra' })).toContainText('Cloned');
   await expect(page.getByText('On Workstation', exact)).toBeVisible();
 
   await page.getByRole('button', { name: 'Start your first project', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Start the first project', ...exact })).toBeVisible();
-  await expect(page.getByLabel('Repository', exact)).toHaveValue('folder:/home/maya/projects/atlas-web');
+  await expect(page.getByLabel('Repository', exact)).toHaveValue('folder:/home/maya/studio-test/atlas-web');
   await expect(page.getByLabel('Model for commit and pull request messages', exact)).toHaveCount(0);
   await page.getByLabel('Goal', exact).fill('Ship the onboarding.');
   await page.getByRole('button', { name: 'Create project', ...exact }).click();
@@ -123,7 +123,7 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
 
 guidedTest('Folders scans the Studio folder with nothing selected, selects all or none, and refuses a folder without repositories', async ({ page, web }) => {
   await repositories(page, web);
-  await expect(page.getByText('In ~/projects', exact)).toBeVisible();
+  await expect(page.getByText('In ~/studio-test', exact)).toBeVisible();
   // The sample machine's folder holds two linked worktrees, which the scan leaves out.
   await expect(page.getByText('Left out 2 worktrees, because each is a second working tree of a repository.', exact)).toBeVisible();
   // A scanned folder selects nothing, so the person chooses each repository.
@@ -136,7 +136,7 @@ guidedTest('Folders scans the Studio folder with nothing selected, selects all o
   const added = row(page, /^lgtm-studio/);
   await expect(added).toHaveAttribute('aria-disabled', 'true');
   await expect(added).toHaveAttribute('aria-checked', 'false');
-  await expect(added).toContainText('~/projects/lgtm-studio · master · clean');
+  await expect(added).toContainText('~/studio-test/lgtm-studio · master · clean');
   // A folder of three repositories shows no filter.
   await expect(page.getByRole('searchbox')).toHaveCount(0);
 
@@ -237,13 +237,13 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
   await expect(page.getByText('Waiting for you to approve…', exact)).toBeVisible();
 
   await expect(page.getByText('Signed in as mayaokafor', exact)).toBeVisible({ timeout: 10_000 });
-  const destination = page.getByText('Clones go to ~/projects on Workstation.', exact);
+  const destination = page.getByText('Clones go to ~/studio-test on Workstation.', exact);
   await expect(destination).toBeVisible();
-  await expect(destination.locator('.mono')).toHaveText('~/projects');
+  await expect(destination.locator('.mono')).toHaveText('~/studio-test');
   await expect(page.getByRole('button', { name: 'Install on GitHub', ...exact })).toBeVisible();
   const here = row(page, /^mayaokafor\/lgtm-studio/);
   await expect(here).toHaveAttribute('aria-disabled', 'true');
-  await expect(here).toContainText('In ~/projects');
+  await expect(here).toContainText('In ~/studio-test');
   await here.dispatchEvent('click');
   await expect(here).toHaveAttribute('aria-checked', 'false');
   await row(page, /^mayaokafor\/dotfiles/).click();
@@ -262,32 +262,32 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
   await expect(primary(page)).toHaveText('Add 2 repositories');
   await primary(page).click();
   const done = page.getByRole('list', { name: 'Repositories', ...exact });
-  await expect(done.getByRole('listitem').filter({ hasText: 'dotfiles' })).toContainText('~/projects/dotfiles');
+  await expect(done.getByRole('listitem').filter({ hasText: 'dotfiles' })).toContainText('~/studio-test/dotfiles');
   await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
 });
 
 guidedTest('Git link names the clone after the link until the name is edited, and blocks a clash', async ({ page, web }) => {
   await repositories(page, web);
   await page.getByRole('tab', { name: 'Git link', ...exact }).click();
-  const destination = page.getByText('Clones go to ~/projects on Workstation.', exact);
+  const destination = page.getByText('Clones go to ~/studio-test on Workstation.', exact);
   await expect(destination).toBeVisible();
-  await expect(destination.locator('.mono')).toHaveText('~/projects');
+  await expect(destination.locator('.mono')).toHaveText('~/studio-test');
   await expect(page.getByRole('button', { name: 'Choose…', ...exact })).toBeVisible();
 
   const link = page.getByRole('textbox', { name: 'Repository link', ...exact });
   const name = page.getByRole('textbox', { name: 'Folder name', ...exact });
   await link.fill('https://github.com/acme/billing.git');
   await expect(name).toHaveValue('billing');
-  await expect(page.getByText('~/projects/billing', exact)).toBeVisible();
+  await expect(page.getByText('~/studio-test/billing', exact)).toBeVisible();
 
   await name.fill('test-not-repo-name');
-  await expect(page.getByText('~/projects/test-not-repo-name', exact)).toBeVisible();
+  await expect(page.getByText('~/studio-test/test-not-repo-name', exact)).toBeVisible();
   // An edited name stays when the link changes.
   await link.fill('https://github.com/acme/infra.git');
   await expect(name).toHaveValue('test-not-repo-name');
 
   await name.fill('atlas-web');
-  await expect(page.getByRole('alert')).toHaveText('~/projects already has a folder named atlas-web.');
+  await expect(page.getByRole('alert')).toHaveText('~/studio-test already has a folder named atlas-web.');
   await expect(primary(page)).toBeDisabled();
   await name.fill('a/b');
   await expect(page.getByRole('alert')).toHaveText('Use a folder name, not a path. Choose… picks the location.');
@@ -318,7 +318,7 @@ guidedTest('Git link names the clone after the link until the name is edited, an
   await name.fill('mobile-app');
   await expect(page.getByRole('alert')).toHaveText('~/code already has a folder named mobile-app.');
   await page.getByRole('button', { name: 'Choose…', ...exact }).click();
-  await dialog.getByLabel('Folder on Workstation', exact).fill('~/projects');
+  await dialog.getByLabel('Folder on Workstation', exact).fill('~/studio-test');
   await dialog.getByRole('button', { name: 'Go', ...exact }).click();
   await expect(dialog.getByRole('button', { name: 'Add this folder', ...exact })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Add this folder', ...exact }).click();
@@ -411,11 +411,11 @@ guidedTest('the sample clones a link without an agent, and Done says that its ag
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace/saved'], ['GitHub', '/workspace/saved']] as const) {
+for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace/saved'], ['GitHub', ''], ['GitHub', '/workspace/saved']] as const) {
   guidedTest(`on a server, ${tab} clones without an agent into ${workspaceFolder || 'the machine workspace'}`, async ({ page, web }) => {
-    const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, workspace: '~/projects' };
+    const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, workspace: '~/studio-test' };
     const destination = workspaceFolder || machine.workspace;
-    const resolvedRoot = workspaceFolder || '/work/projects';
+    const resolvedRoot = workspaceFolder || '/work/studio-test';
     const tracked = { id: 'infra', name: 'infra', mainBranch: '', tracked: true, cloneLink: 'https://github.com/acme/infra.git', folders: [], letters: 'IN' };
     const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
     const setUps: SetUpRepositoryRequest[] = [];
@@ -446,7 +446,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       });
       router.rpc(SettingsService.method.setServiceSettings, (body) => ({ settings: body.settings }));
       router.rpc(ProjectService.method.scanFolders, ({ folders }) => ({ folders: folders.map((path) => ({ path, resolvedPath: resolvedRoot })) }));
-      router.rpc(ProjectService.method.listFolders, ({ path }) => ({ resolvedPath: path, folders: path === '~' ? [{ name: 'projects' }] : [] }));
+      router.rpc(ProjectService.method.listFolders, ({ path }) => ({ resolvedPath: path, folders: path === '~' ? [{ name: 'studio-test' }] : [] }));
       router.rpc(ConnectionService.method.listGitHubAccounts, () => ({ accounts: [{ login: 'acme', kind: GithubAccountKind.ORGANIZATION, connectedBy: GithubMode.SIGN_IN }] }));
       router.rpc(ConnectionService.method.searchGitHubRepositories, () => ({ repositories: [{ fullName: 'acme/infra', httpsLink: tracked.cloneLink }] }));
       router.rpc(ProjectService.method.trackRepository, () => ({ repository: tracked }));
@@ -500,7 +500,7 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
   const pendingHost = { id: 'host', name: 'buildserver', state: ClientState.WAITING_FOR_APPROVAL, hostsServer: true, tokenId: 'token-host' };
   const laptop = { id: 'laptop', name: 'laptop', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'token-laptop' };
   const host: MessageInitShape<typeof ClientSchema> = {
-    id: pendingHost.id, name: 'Buildserver', state: ClientState.ONLINE, hostsServer: true, workspace: '~/projects', os: 'Linux',
+    id: pendingHost.id, name: 'Buildserver', state: ClientState.ONLINE, hostsServer: true, workspace: '~/studio-test', os: 'Linux',
     agentLimit: 4, harnessesScanned: true, harnesses: [
       { harness: 'claude', version: '2.1.331', path: '/usr/local/bin/claude' },
       { harness: 'codex', version: '0.172.0', path: '/usr/local/bin/codex' },

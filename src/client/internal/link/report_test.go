@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -106,6 +107,28 @@ func checkReportString(t *testing.T, field, value string, limit int) {
 	t.Helper()
 	if !utf8.ValidString(value) || strings.ContainsRune(value, 0) || len(value) > limit {
 		t.Errorf("encoded %s does not meet its string rules", field)
+	}
+}
+
+func TestPrepareDefaultWorkspaceBesideProjects(t *testing.T) {
+	home := t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, "Projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := config.LoadSettings(filepath.Join(home, "missing.json"), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := prepareRepositoryRoot(settings.RepositoriesFolder)
+	if got := reportWorkspace(root, home); got != "~/studio-test" {
+		t.Fatalf("reported workspace %q, want ~/studio-test", got)
+	}
+	info, err := os.Stat(filepath.Join(home, "studio-test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("workspace mode = %v, want a private directory", info.Mode())
 	}
 }
 

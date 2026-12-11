@@ -196,7 +196,7 @@ function SampleFirstRun({ s }: ScreenProps) {
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
   const [scope] = useState(captureSession);
-  const workspace = master?.workspace || '~/projects';
+  const workspace = master?.workspace || '~/studio-test';
   const picker = usePicker({ s, scope, machine: master, workspace, active: step === 'repositories' });
   const move = (next: GuidedStep) => { setTried(false); to(next); };
 
@@ -356,7 +356,7 @@ function ServerFirstRun({ s }: ScreenProps) {
   useEffect(() => { if (clientId !== chosenMachine) setChosenMachine(clientId); }, [clientId, chosenMachine]);
   const machine = s.machines.find((m) => m.id === clientId);
   // Match the server's default clone root when no parent folder is requested.
-  const workspace = serviceSettings()?.settings.workspaceFolder || machine?.workspace || '~/projects';
+  const workspace = serviceSettings()?.settings.workspaceFolder || machine?.workspace || '~/studio-test';
   const picker = usePicker({ s, scope, machine, workspace, active: step === 'repositories' });
   const adding = useAdding({ s, scope, machine, workspace });
   const [project, setProject] = useState(false);
