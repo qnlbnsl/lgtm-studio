@@ -138,6 +138,7 @@ func openReserved(ctx context.Context, path string, saved []string) (*Reserved, 
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING, ErrFolderGone
 	case err != nil:
+		println("inspection diagnostic reserved 141")
 		return nil, changed, errFolderUnreadable
 	}
 	dir := os.NewFile(uintptr(fd), path)
@@ -251,6 +252,7 @@ func OpenRepositoryRoot(ctx context.Context, configured string) (*os.File, strin
 			errors.Is(err, unix.ELOOP), errors.Is(err, unix.ENAMETOOLONG):
 			return nil, "", errFolderUnusable
 		default:
+			println("inspection diagnostic reserved 254")
 			return nil, "", errFolderUnreadable
 		}
 	}
@@ -348,6 +350,7 @@ func reservedCheckoutAssociation(ctx context.Context, dir *os.File, path string)
 	// Discovery consumes its descriptor. Duplicate the held directory to keep it open.
 	fd, err := unix.FcntlInt(dir.Fd(), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
+		println("inspection diagnostic reserved 351")
 		return checkoutAssociation{}, folderNotReadable
 	}
 	return locateCheckoutAssociation(ctx, os.NewFile(uintptr(fd), path), path)

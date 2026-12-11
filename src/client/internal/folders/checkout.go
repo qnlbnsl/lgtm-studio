@@ -76,6 +76,7 @@ func readCheckout(ctx context.Context, path, home string) (checkoutPaths, *linkv
 		case errors.Is(err, syscall.ENOTDIR):
 			return checkoutPaths{}, nil, folderNotDirectory
 		default:
+			println("inspection diagnostic checkout 79")
 			return checkoutPaths{}, nil, folderNotReadable
 		}
 	}
@@ -100,6 +101,7 @@ func readResolvedCheckoutWith(ctx context.Context, paths checkoutPaths, physical
 	}
 	view, err := newCheckoutView(ctx, paths)
 	if err != nil {
+		println("inspection diagnostic checkout 103")
 		return checkoutPaths{}, nil, folderNotReadable
 	}
 	if view.bare {
@@ -116,10 +118,12 @@ func readResolvedCheckoutWith(ctx context.Context, paths checkoutPaths, physical
 		view.paths.root = view.workTree
 	}
 	if err := view.makeSnapshot(); err != nil {
+		println("inspection diagnostic checkout 119")
 		return checkoutPaths{}, nil, folderNotReadable
 	}
 	defer view.snapshot.cleanup()
 	if err := view.prepare(); err != nil {
+		println("inspection diagnostic checkout 123")
 		return checkoutPaths{}, nil, folderNotReadable
 	}
 	view.askRemote = askRemote
@@ -128,6 +132,7 @@ func readResolvedCheckoutWith(ctx context.Context, paths checkoutPaths, physical
 		return checkoutPaths{}, nil, folderPathNotUsable
 	}
 	if err != nil || !view.unchanged() {
+		println("inspection diagnostic checkout 131")
 		return checkoutPaths{}, nil, folderNotReadable
 	}
 	return paths, facts, folderOK
@@ -258,6 +263,7 @@ func locateCheckoutAssociation(ctx context.Context, dir *os.File, physical strin
 				return association, refusal
 			}
 		} else if err != syscall.ENOENT {
+			println("inspection diagnostic checkout 261")
 			return checkoutAssociation{}, folderNotReadable
 		}
 		if root == "/" || hasGitDirectoryLayout(dir) {
@@ -268,6 +274,7 @@ func locateCheckoutAssociation(ctx context.Context, dir *os.File, physical strin
 			if err == nil {
 				_ = unix.Close(parent)
 			}
+			println("inspection diagnostic checkout 271")
 			return checkoutAssociation{}, folderNotReadable
 		}
 		_ = dir.Close()
@@ -286,6 +293,7 @@ func hasGitDirectoryLayout(dir *os.File) bool {
 func checkoutDirectories(ctx context.Context, root string) (checkoutPaths, linkv1.FolderRefusal) {
 	fd, err := openAnchoredDirectory(ctx, root)
 	if err != nil {
+		println("inspection diagnostic checkout 289")
 		return checkoutPaths{}, folderNotReadable
 	}
 	dir := os.NewFile(uintptr(fd), root)
@@ -325,6 +333,7 @@ func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (
 	rootFD := int(rootDir.Fd())
 	var marker unix.Stat_t
 	if err := unix.Fstatat(rootFD, ".git", &marker, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		println("inspection diagnostic checkout 328")
 		return checkoutAssociation{}, folderNotReadable
 	}
 	var dir *os.File
@@ -333,11 +342,13 @@ func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (
 	if marker.Mode&unix.S_IFMT == unix.S_IFREG {
 		file, openErr := openRegularAt(rootFD, ".git", unix.AT_SYMLINK_NOFOLLOW)
 		if openErr != nil {
+			println("inspection diagnostic checkout 336")
 			return checkoutAssociation{}, folderNotReadable
 		}
 		gitFile, info, fileErr := readOpenedFile(ctx, file, maxConfigBytes)
 		target, ok := strings.CutPrefix(strings.TrimRight(string(gitFile), "\r\n"), "gitdir: ")
 		if fileErr != nil || !sameGitMarker(&marker, info) || !ok || !validGitPath(target) {
+			println("inspection diagnostic checkout 341")
 			return checkoutAssociation{}, folderNotReadable
 		}
 		dir, gitDir, err = openFolderDirectoryAt(ctx, rootDir, root, target)
@@ -345,6 +356,7 @@ func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (
 		dir, gitDir, err = openFolderDirectoryAt(ctx, rootDir, root, ".git")
 	}
 	if err != nil {
+		println("inspection diagnostic checkout 348")
 		return checkoutAssociation{}, folderNotReadable
 	}
 	defer dir.Close()
@@ -355,10 +367,12 @@ func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (
 		return checkoutAssociation{}, folderNotRepository
 	}
 	if err != nil {
+		println("inspection diagnostic checkout 358")
 		return checkoutAssociation{}, folderNotReadable
 	}
 	gitInfo, err := dir.Stat()
 	if err != nil {
+		println("inspection diagnostic checkout 362")
 		return checkoutAssociation{}, folderNotReadable
 	}
 
@@ -368,20 +382,24 @@ func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (
 		common, _, readErr := readOpenedFile(ctx, commonFile, maxConfigBytes)
 		target := strings.TrimRight(string(common), "\r\n")
 		if readErr != nil || !validGitPath(target) {
+			println("inspection diagnostic checkout 371")
 			return checkoutAssociation{}, folderNotReadable
 		}
 		commonFolder, resolved, openErr := openFolderDirectoryAt(ctx, dir, gitDir, target)
 		if openErr != nil {
+			println("inspection diagnostic checkout 375")
 			return checkoutAssociation{}, folderNotReadable
 		}
 		defer commonFolder.Close()
 		commonDir = resolved
 		info, statErr := commonFolder.Stat()
 		if statErr != nil || !linkedWorktree(ctx, root, dir, gitDir, commonDir) {
+			println("inspection diagnostic checkout 381")
 			return checkoutAssociation{}, folderNotReadable
 		}
 		commonInfo = info
 	} else if !errors.Is(err, fs.ErrNotExist) {
+		println("inspection diagnostic checkout 385")
 		return checkoutAssociation{}, folderNotReadable
 	}
 
@@ -389,6 +407,7 @@ func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (
 	var current unix.Stat_t
 	if unix.Fstatat(rootFD, ".git", &current, unix.AT_SYMLINK_NOFOLLOW) != nil || !sameGitMarker(&marker, &current) ||
 		ctx.Err() != nil {
+		println("inspection diagnostic checkout 392")
 		return checkoutAssociation{}, folderNotReadable
 	}
 	paths := checkoutPaths{root: root, gitDir: gitDir, commonDir: commonDir, indexPath: relativeGitPath(gitDir, "index")}
@@ -517,6 +536,7 @@ type folderGitOutput struct{ bytes.Buffer }
 
 func (out *folderGitOutput) Write(p []byte) (int, error) {
 	if len(p) > maxGitOutputBytes-out.Len() {
+		println("inspection diagnostic checkout 520")
 		return 0, errFolderUnreadable
 	}
 	return out.Buffer.Write(p)
@@ -561,6 +581,7 @@ func runFolderGit(ctx context.Context, git, gitDir, workTree string, stdin io.Re
 		return errGitNoResult
 	}
 	if err != nil || diagnostic.reported || ctx.Err() != nil {
+		println("inspection diagnostic checkout 564")
 		return errFolderUnreadable
 	}
 	return nil
@@ -580,10 +601,12 @@ var errGitNoResult = errors.New("The folder cannot be read.")
 // so that a folder found by discovery cannot be swapped for a link to another place.
 func openAnchoredDirectory(ctx context.Context, path string) (int, error) {
 	if !filepath.IsAbs(path) {
+		println("inspection diagnostic checkout 583")
 		return -1, errFolderUnreadable
 	}
 	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
+		println("inspection diagnostic checkout 587")
 		return -1, errFolderUnreadable
 	}
 	for part := range strings.SplitSeq(path, "/") {
@@ -604,6 +627,7 @@ func openAnchoredDirectory(ctx context.Context, path string) (int, error) {
 // parent component and anything other than a directory are refused; absence stays absence.
 func openContainedDirectory(ctx context.Context, dirfd int, name string) (int, error) {
 	if name == "." || name == ".." || ctx.Err() != nil {
+		println("inspection diagnostic checkout 607")
 		return -1, errFolderUnreadable
 	}
 	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
@@ -611,6 +635,7 @@ func openContainedDirectory(ctx context.Context, dirfd int, name string) (int, e
 		return -1, syscall.ENOENT
 	}
 	if err != nil {
+		println("inspection diagnostic checkout 614")
 		return -1, errFolderUnreadable
 	}
 	return fd, nil
@@ -628,11 +653,13 @@ func openContainedParent(ctx context.Context, roots []string, path string) (int,
 		}
 	}
 	if anchor == "" || !validGitPath(path) {
+		println("inspection diagnostic checkout 631")
 		return -1, "", errFolderUnreadable
 	}
 	parts := strings.Split(strings.TrimPrefix(path[len(strings.TrimSuffix(anchor, "/")):], "/"), "/")
 	name := parts[len(parts)-1]
 	if name == "" || name == "." || name == ".." {
+		println("inspection diagnostic checkout 636")
 		return -1, "", errFolderUnreadable
 	}
 	fd, err := openAnchoredDirectory(ctx, anchor)
@@ -682,9 +709,11 @@ func openRegularAt(dirfd int, name string, flags int) (*os.File, error) {
 		if errors.Is(err, syscall.ENOENT) {
 			return nil, syscall.ENOENT
 		}
+		println("inspection diagnostic checkout 685")
 		return nil, errFolderUnreadable
 	}
 	if stat.Mode&unix.S_IFMT != unix.S_IFREG {
+		println("inspection diagnostic checkout 688")
 		return nil, errFolderUnreadable
 	}
 	open := unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC | unix.O_NOCTTY
@@ -693,6 +722,7 @@ func openRegularAt(dirfd int, name string, flags int) (*os.File, error) {
 	}
 	fd, err := unix.Openat(dirfd, name, open, 0)
 	if err != nil {
+		println("inspection diagnostic checkout 696")
 		return nil, errFolderUnreadable
 	}
 	return os.NewFile(uintptr(fd), ""), nil
@@ -712,11 +742,13 @@ func readOpenedFile(ctx context.Context, file *os.File, limit int) ([]byte, *uni
 	var before, after unix.Stat_t
 	fd := int(file.Fd())
 	if err := unix.Fstat(fd, &before); err != nil || before.Mode&unix.S_IFMT != unix.S_IFREG || before.Size > int64(limit) {
+		println("inspection diagnostic checkout 715")
 		return nil, nil, errFolderUnreadable
 	}
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil || len(data) > limit || unix.Fstat(fd, &after) != nil ||
 		!sameFolderFile(&before, &after) || ctx.Err() != nil {
+		println("inspection diagnostic checkout 720")
 		return nil, nil, errFolderUnreadable
 	}
 	return data, &before, nil
@@ -753,6 +785,7 @@ type checkoutView struct {
 func newCheckoutView(ctx context.Context, paths checkoutPaths) (*checkoutView, error) {
 	git := installedFolderGit(paths)
 	if git == "" || ctx.Err() != nil {
+		println("inspection diagnostic checkout 756")
 		return nil, errFolderUnreadable
 	}
 	view := &checkoutView{ctx: ctx, paths: paths, git: git, sources: make(map[string]folderSource)}
@@ -765,15 +798,18 @@ func newCheckoutView(ctx context.Context, paths checkoutPaths) (*checkoutView, e
 func (v *checkoutView) makeSnapshot() error {
 	base, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil || !filepath.IsAbs(base) {
+		println("inspection diagnostic checkout 768")
 		return errFolderUnreadable
 	}
 	for _, source := range []string{v.paths.root, v.paths.gitDir, v.paths.commonDir} {
 		if folderWithin(source, base) {
+			println("inspection diagnostic checkout 772")
 			return errFolderUnreadable
 		}
 	}
 	dir, err := os.MkdirTemp(base, "lgtm-checkout-")
 	if err != nil {
+		println("inspection diagnostic checkout 777")
 		return errFolderUnreadable
 	}
 	v.snapshot = statusSnapshot{root: v.paths.root, gitDir: dir, cleanup: func() { _ = os.RemoveAll(dir) }}
@@ -828,9 +864,11 @@ func (v *checkoutView) serviceSource(path string, limit int) ([]byte, error) {
 
 func (v *checkoutView) remember(path string, kind folderSourceKind, info *unix.Stat_t, err error) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		println("inspection diagnostic checkout 831")
 		return errFolderUnreadable
 	}
 	if previous, seen := v.sources[path]; seen && (previous.kind != kind || !sameFolderSource(previous.info, info)) {
+		println("inspection diagnostic checkout 834")
 		return errFolderUnreadable
 	}
 	v.sources[path] = folderSource{kind: kind, info: info}
@@ -850,6 +888,7 @@ func (v *checkoutView) headSource() ([]byte, error) {
 		return v.source(path, maxConfigBytes)
 	}
 	if err := v.remember(path, sourceLink, info, err); err != nil || info == nil || target != strings.TrimSpace(target) {
+		println("inspection diagnostic checkout 853")
 		return nil, errFolderUnreadable
 	}
 	return []byte("ref: " + target + "\n"), nil
@@ -870,6 +909,7 @@ func readFolderLink(ctx context.Context, roots []string, path string) (string, *
 		if errors.Is(err, syscall.ENOENT) {
 			return "", nil, syscall.ENOENT
 		}
+		println("inspection diagnostic checkout 873")
 		return "", nil, errFolderUnreadable
 	}
 	if before.Mode&unix.S_IFMT != unix.S_IFLNK {
@@ -879,6 +919,7 @@ func readFolderLink(ctx context.Context, roots []string, path string) (string, *
 	n, err := unix.Readlinkat(parent, name, target[:])
 	if err != nil || n >= len(target) || unix.Fstatat(parent, name, &after, unix.AT_SYMLINK_NOFOLLOW) != nil ||
 		!sameFolderFile(&before, &after) || !validGitPath(string(target[:n])) {
+		println("inspection diagnostic checkout 882")
 		return "", nil, errFolderUnreadable
 	}
 	return string(target[:n]), &before, nil
@@ -918,9 +959,11 @@ func (v *checkoutView) unchanged() bool {
 func (v *checkoutView) write(path string, data []byte) error {
 	target := filepath.Join(v.snapshot.gitDir, path)
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		println("inspection diagnostic checkout 921")
 		return errFolderUnreadable
 	}
 	if err := os.WriteFile(target, data, 0o600); err != nil {
+		println("inspection diagnostic checkout 924")
 		return errFolderUnreadable
 	}
 	return nil
@@ -963,6 +1006,7 @@ func (c folderConfig) boolean(key string) (bool, error) {
 	}
 	n, err := strconv.ParseInt(number, 0, 32)
 	if err != nil {
+		println("inspection diagnostic checkout 966")
 		return false, errFolderUnreadable
 	}
 	return n != 0, nil
@@ -977,6 +1021,7 @@ func (v *checkoutView) readConfig(path string, config folderConfig) error {
 	// and the credential stays inside the client.
 	entries, err := parseFolderConfig(data)
 	if err != nil {
+		println("inspection diagnostic checkout 980")
 		return errFolderUnreadable
 	}
 	for _, entry := range entries {
@@ -1021,15 +1066,18 @@ func (v *checkoutView) readLayoutConfig() error {
 	v.workTree = config.get("core.worktree")
 	if _, present := config["core.worktree"]; present && !v.bare {
 		if !validGitPath(v.workTree) {
+			println("inspection diagnostic checkout 1024")
 			return errFolderUnreadable
 		}
 		root, canonical, err := openFolderDirectory(v.ctx, relativeGitPath(v.paths.gitDir, v.workTree))
 		if err != nil {
+			println("inspection diagnostic checkout 1028")
 			return errFolderUnreadable
 		}
 		root.Close()
 		v.workTree = canonical
 		if folderWithin(canonical, v.git) {
+			println("inspection diagnostic checkout 1033")
 			return errFolderUnreadable
 		}
 	}
@@ -1040,6 +1088,7 @@ func (v *checkoutView) prepare() error {
 	// The private view names this folder as its only alternate, one path per line.
 	objectPath := relativeGitPath(v.paths.commonDir, "objects")
 	if !validGitPath(objectPath) {
+		println("inspection diagnostic checkout 1043")
 		return errFolderUnreadable
 	}
 	if err := v.checkObjectFolder(objectPath); err != nil {
@@ -1053,6 +1102,7 @@ func (v *checkoutView) prepare() error {
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(v.snapshot.gitDir, v.common, "refs"), 0o700); err != nil {
+		println("inspection diagnostic checkout 1056")
 		return errFolderUnreadable
 	}
 	if err := v.write(filepath.Join(v.common, "objects/info/alternates"), []byte(objectPath+"\n")); err != nil {
@@ -1064,13 +1114,16 @@ func (v *checkoutView) prepare() error {
 
 	head, err := v.headSource()
 	if err != nil || head == nil {
+		println("inspection diagnostic checkout 1067")
 		return errFolderUnreadable
 	}
 	target, symbolic := symbolicFolderRef(head)
 	if !symbolic && !validFolderObject(strings.TrimSpace(string(head)), v.hashSize) {
+		println("inspection diagnostic checkout 1071")
 		return errFolderUnreadable
 	}
 	if symbolic && !strings.HasPrefix(target, "refs/heads/") {
+		println("inspection diagnostic checkout 1074")
 		return errFolderUnreadable
 	}
 	if err := v.write("HEAD", head); err != nil {
@@ -1103,6 +1156,7 @@ func (v *checkoutView) prepare() error {
 	v.shallow = make(map[string]bool)
 	for id := range strings.FieldsSeq(string(shallow)) {
 		if !validFolderObject(id, v.hashSize) {
+			println("inspection diagnostic checkout 1106")
 			return errFolderUnreadable
 		}
 		v.shallow[id] = true
@@ -1122,16 +1176,19 @@ const (
 func (v *checkoutView) checkObjectFolder(objectPath string) error {
 	parent, name, err := openContainedParent(v.ctx, []string{v.paths.commonDir}, objectPath)
 	if err != nil {
+		println("inspection diagnostic checkout 1125")
 		return errFolderUnreadable
 	}
 	fd, err := openContainedDirectory(v.ctx, parent, name)
 	_ = unix.Close(parent)
 	if err != nil {
+		println("inspection diagnostic checkout 1130")
 		return errFolderUnreadable
 	}
 	defer unix.Close(fd)
 	walk, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
+		println("inspection diagnostic checkout 1135")
 		return errFolderUnreadable
 	}
 	entries := 0
@@ -1142,6 +1199,7 @@ func (v *checkoutView) checkObjectFolder(objectPath string) error {
 	var alternates unix.Stat_t
 	err = unix.Fstatat(fd, "info/alternates", &alternates, unix.AT_SYMLINK_NOFOLLOW)
 	if !errors.Is(err, syscall.ENOENT) {
+		println("inspection diagnostic checkout 1145")
 		return errFolderUnreadable
 	}
 	return nil
@@ -1158,25 +1216,30 @@ func (v *checkoutView) checkObjectEntries(fd, depth int, entries *int) error {
 	for {
 		list, err := dir.Readdirnames(256)
 		if err != nil && err != io.EOF || v.ctx.Err() != nil {
+			println("inspection diagnostic checkout 1161")
 			return errFolderUnreadable
 		}
 		for _, name := range list {
 			*entries++
 			if *entries > maxObjectFolderEntries {
+				println("inspection diagnostic checkout 1166")
 				return errFolderUnreadable
 			}
 			var info unix.Stat_t
 			if unix.Fstatat(int(dir.Fd()), name, &info, unix.AT_SYMLINK_NOFOLLOW) != nil {
+				println("inspection diagnostic checkout 1170")
 				return errFolderUnreadable
 			}
 			switch info.Mode & unix.S_IFMT {
 			case unix.S_IFREG:
 			case unix.S_IFDIR:
 				if depth >= maxObjectFolderDepth {
+					println("inspection diagnostic checkout 1176")
 					return errFolderUnreadable
 				}
 				child, err := openContainedDirectory(v.ctx, int(dir.Fd()), name)
 				if err != nil {
+					println("inspection diagnostic checkout 1180")
 					return errFolderUnreadable
 				}
 				if err := v.checkObjectEntries(child, depth+1, entries); err != nil {
@@ -1184,6 +1247,7 @@ func (v *checkoutView) checkObjectEntries(fd, depth int, entries *int) error {
 				}
 			default:
 				// A link, device, pipe or socket could lead Git outside the folder or stall it.
+				println("inspection diagnostic checkout 1187")
 				return errFolderUnreadable
 			}
 		}
@@ -1205,11 +1269,13 @@ func validFolderObject(id string, size int) bool {
 func (v *checkoutView) copyLooseRefs(ref string) error {
 	for i := 0; i < 8; i++ {
 		if !strings.HasPrefix(ref, "refs/") || strings.ContainsAny(ref, "\x00\r\n") {
+			println("inspection diagnostic checkout 1208")
 			return errFolderUnreadable
 		}
 		// Git's refname rules prevent paths outside refs/ before any source read.
 		normalized, err := v.gitOutput(nil, "check-ref-format", "--normalize", ref)
 		if err != nil || normalized != ref+"\n" {
+			println("inspection diagnostic checkout 1213")
 			return errFolderUnreadable
 		}
 		data, err := v.source(relativeGitPath(v.paths.commonDir, ref), maxConfigBytes)
@@ -1222,12 +1288,14 @@ func (v *checkoutView) copyLooseRefs(ref string) error {
 		next, symbolic := symbolicFolderRef(data)
 		if !symbolic {
 			if !validFolderObject(strings.TrimSpace(string(data)), v.hashSize) {
+				println("inspection diagnostic checkout 1225")
 				return errFolderUnreadable
 			}
 			return nil
 		}
 		ref = next
 	}
+	println("inspection diagnostic checkout 1231")
 	return errFolderUnreadable
 }
 
@@ -1245,6 +1313,7 @@ func (v *checkoutView) copyAllLooseRefs() error {
 	refs := relativeGitPath(v.paths.commonDir, "refs")
 	parent, name, err := openContainedParent(v.ctx, []string{v.paths.commonDir}, refs)
 	if err != nil {
+		println("inspection diagnostic checkout 1248")
 		return errFolderUnreadable
 	}
 	fd, err := openContainedDirectory(v.ctx, parent, name)
@@ -1253,6 +1322,7 @@ func (v *checkoutView) copyAllLooseRefs() error {
 		return nil
 	}
 	if err != nil {
+		println("inspection diagnostic checkout 1256")
 		return errFolderUnreadable
 	}
 	count := 0
@@ -1266,6 +1336,7 @@ func (v *checkoutView) copyLooseRefFolder(fd int, rel string, depth int, count *
 	defer dir.Close()
 	names, err := dir.Readdirnames(-1)
 	if err != nil || v.ctx.Err() != nil {
+		println("inspection diagnostic checkout 1269")
 		return errFolderUnreadable
 	}
 	for _, name := range names {
@@ -1274,20 +1345,24 @@ func (v *checkoutView) copyLooseRefFolder(fd int, rel string, depth int, count *
 		}
 		*count++
 		if *count > maxLooseRefs {
+			println("inspection diagnostic checkout 1277")
 			return errFolderUnreadable
 		}
 		var info unix.Stat_t
 		if unix.Fstatat(int(dir.Fd()), name, &info, unix.AT_SYMLINK_NOFOLLOW) != nil {
+			println("inspection diagnostic checkout 1281")
 			return errFolderUnreadable
 		}
 		child := rel + "/" + name
 		switch info.Mode & unix.S_IFMT {
 		case unix.S_IFDIR:
 			if depth >= maxLooseRefDepth {
+				println("inspection diagnostic checkout 1287")
 				return errFolderUnreadable
 			}
 			next, err := openContainedDirectory(v.ctx, int(dir.Fd()), name)
 			if err != nil {
+				println("inspection diagnostic checkout 1291")
 				return errFolderUnreadable
 			}
 			if err := v.copyLooseRefFolder(next, child, depth+1, count); err != nil {
@@ -1296,9 +1371,11 @@ func (v *checkoutView) copyLooseRefFolder(fd int, rel string, depth int, count *
 		case unix.S_IFREG:
 			data, err := v.source(relativeGitPath(v.paths.commonDir, child), maxConfigBytes)
 			if err != nil || data == nil {
+				println("inspection diagnostic checkout 1299")
 				return errFolderUnreadable
 			}
 			if _, symbolic := symbolicFolderRef(data); !symbolic && !validFolderObject(strings.TrimSpace(string(data)), v.hashSize) {
+				println("inspection diagnostic checkout 1302")
 				return errFolderUnreadable
 			}
 			if err := v.write(child, data); err != nil {
@@ -1312,16 +1389,19 @@ func (v *checkoutView) copyLooseRefFolder(fd int, rel string, depth int, count *
 func (v *checkoutView) copyReftables(source, destination string) error {
 	list, err := v.source(relativeGitPath(source, "reftable/tables.list"), maxConfigBytes)
 	if err != nil || list == nil {
+		println("inspection diagnostic checkout 1315")
 		return errFolderUnreadable
 	}
 	var total int
 	for table := range strings.FieldsSeq(string(list)) {
 		if !strings.HasSuffix(table, ".ref") || strings.ContainsAny(table, "/\\\x00") {
+			println("inspection diagnostic checkout 1320")
 			return errFolderUnreadable
 		}
 		name := "reftable/" + table
 		data, err := v.source(relativeGitPath(source, name), maxMetadataBytes-total)
 		if err != nil || data == nil {
+			println("inspection diagnostic checkout 1325")
 			return errFolderUnreadable
 		}
 		total += len(data)
@@ -1374,12 +1454,14 @@ func (v *checkoutView) facts(root string) (*linkv1.FolderFacts, error) {
 	{
 		out, err := v.gitOutput(nil, "rev-list", "--max-parents=0", "--all")
 		if err != nil {
+			println("inspection diagnostic checkout 1377")
 			return nil, errFolderUnreadable
 		}
 		var roots []string
 		unknown := false
 		for id := range strings.FieldsSeq(out) {
 			if !validFolderObject(id, v.hashSize) {
+				println("inspection diagnostic checkout 1383")
 				return nil, errFolderUnreadable
 			}
 			if v.shallow[id] {
@@ -1476,6 +1558,7 @@ func (v *checkoutView) resolveRef(ref string) (string, error) {
 	}
 	id := strings.TrimSuffix(out, "\n")
 	if err != nil || !validFolderObject(id, v.hashSize) {
+		println("inspection diagnostic checkout 1479")
 		return "", errFolderUnreadable
 	}
 	return id, nil
@@ -1484,9 +1567,11 @@ func (v *checkoutView) resolveRef(ref string) (string, error) {
 func captureStatus(ctx context.Context, checkout checkoutPaths) (statusSnapshot, error) {
 	view, err := newCheckoutView(ctx, checkout)
 	if err != nil || view.bare || view.workTree != "" && view.workTree != checkout.root {
+		println("inspection diagnostic checkout 1487")
 		return statusSnapshot{}, errFolderUnreadable
 	}
 	if err := view.makeSnapshot(); err != nil {
+		println("inspection diagnostic checkout 1490")
 		return statusSnapshot{}, errFolderUnreadable
 	}
 	captured := false
@@ -1497,27 +1582,33 @@ func captureStatus(ctx context.Context, checkout checkoutPaths) (statusSnapshot,
 	}()
 
 	if err := view.prepare(); err != nil {
+		println("inspection diagnostic checkout 1500")
 		return statusSnapshot{}, errFolderUnreadable
 	}
 	if err := view.writeConfig(true); err != nil {
+		println("inspection diagnostic checkout 1503")
 		return statusSnapshot{}, errFolderUnreadable
 	}
 	if err := view.captureIndex(); err != nil {
+		println("inspection diagnostic checkout 1506")
 		return statusSnapshot{}, errFolderUnreadable
 	}
 	head, err := view.resolveRef("HEAD")
 	if err != nil {
+		println("inspection diagnostic checkout 1510")
 		return statusSnapshot{}, errFolderUnreadable
 	}
 	if head != "" {
 		for _, object := range []string{head + "^{commit}", head + "^{tree}"} {
 			if _, err := view.gitOutput(nil, "cat-file", "-e", object); err != nil {
+				println("inspection diagnostic checkout 1515")
 				return statusSnapshot{}, errFolderUnreadable
 			}
 		}
 	}
 
 	if !view.unchanged() {
+		println("inspection diagnostic checkout 1521")
 		return statusSnapshot{}, errFolderUnreadable
 	}
 	captured = true
@@ -1536,6 +1627,7 @@ func (v *checkoutView) captureIndex() error {
 	// index and identifies its exact backing file in the private directory.
 	fd, err := openAnchoredDirectory(v.ctx, v.paths.gitDir)
 	if err != nil {
+		println("inspection diagnostic checkout 1539")
 		return errFolderUnreadable
 	}
 	dir := os.NewFile(uintptr(fd), "")
@@ -1545,6 +1637,7 @@ func (v *checkoutView) captureIndex() error {
 	for {
 		names, err := dir.Readdirnames(128)
 		if err != nil && err != io.EOF || v.ctx.Err() != nil {
+			println("inspection diagnostic checkout 1548")
 			return errFolderUnreadable
 		}
 		for _, name := range names {
@@ -1559,6 +1652,7 @@ func (v *checkoutView) captureIndex() error {
 			source := relativeGitPath(v.paths.gitDir, name)
 			data, err := v.source(source, maxMetadataBytes-total)
 			if err != nil || data == nil {
+				println("inspection diagnostic checkout 1562")
 				return errFolderUnreadable
 			}
 			total += len(data)
@@ -1573,10 +1667,12 @@ func (v *checkoutView) captureIndex() error {
 	}
 	output, err := v.gitOutput(nil, "rev-parse", "--path-format=absolute", "--shared-index-path")
 	if err != nil {
+		println("inspection diagnostic checkout 1576")
 		return errFolderUnreadable
 	}
 	shared := strings.TrimSuffix(output, "\n")
 	if shared != "" && !strings.HasPrefix(shared, v.snapshot.gitDir+"/sharedindex.") {
+		println("inspection diagnostic checkout 1580")
 		return errFolderUnreadable
 	}
 	found := shared == ""
@@ -1585,10 +1681,12 @@ func (v *checkoutView) captureIndex() error {
 		if path == shared {
 			found = true
 		} else if err := os.Remove(path); err != nil {
+			println("inspection diagnostic checkout 1588")
 			return errFolderUnreadable
 		}
 	}
 	if !found {
+		println("inspection diagnostic checkout 1592")
 		return errFolderUnreadable
 	}
 	return nil
@@ -1598,6 +1696,7 @@ func (v *checkoutView) writeConfig(status bool) error {
 	c := v.config
 	version := c.get("core.repositoryformatversion")
 	if version != "" && version != "0" && version != "1" {
+		println("inspection diagnostic checkout 1601")
 		return errFolderUnreadable
 	}
 	var extensions strings.Builder
@@ -1613,10 +1712,12 @@ func (v *checkoutView) writeConfig(status bool) error {
 			case "sha256":
 				v.hashSize = 32
 			default:
+				println("inspection diagnostic checkout 1616")
 				return errFolderUnreadable
 			}
 		case "extensions.refstorage":
 			if c.get(key) != "files" && c.get(key) != "reftable" {
+				println("inspection diagnostic checkout 1620")
 				return errFolderUnreadable
 			}
 		case "extensions.partialclone", "extensions.worktreeconfig", "extensions.preciousobjects", "extensions.noop",
@@ -1624,6 +1725,7 @@ func (v *checkoutView) writeConfig(status bool) error {
 			continue
 		default:
 			if version == "1" {
+				println("inspection diagnostic checkout 1627")
 				return errFolderUnreadable
 			}
 			continue
@@ -1670,6 +1772,7 @@ func (v *checkoutView) writeStatusConfig(out *strings.Builder) error {
 		if _, configured := v.config["core."+setting.key]; configured {
 			value := strings.ToLower(v.config.get("core." + setting.key))
 			if value == "" || !strings.Contains(" "+setting.values+" ", " "+value+" ") || strings.Contains(value, " ") {
+				println("inspection diagnostic checkout 1673")
 				return errFolderUnreadable
 			}
 			out.WriteString("\t" + setting.key + " = " + value + "\n")
@@ -1696,6 +1799,7 @@ func (v *checkoutView) writeStatusConfig(out *strings.Builder) error {
 	if sparse, _ := v.config.boolean("core.sparsecheckout"); sparse {
 		data, err := v.source(relativeGitPath(v.paths.gitDir, "info/sparse-checkout"), maxMetadataBytes)
 		if err != nil || data == nil {
+			println("inspection diagnostic checkout 1699")
 			return errFolderUnreadable
 		}
 		if err := v.write("info/sparse-checkout", data); err != nil {
@@ -1741,6 +1845,7 @@ func (v *checkoutView) copyEffectiveGitFile(out *strings.Builder, key, fallback,
 		data, err = v.serviceSource(filepath.Join(base, "git", fallback), maxMetadataBytes)
 	} else if !validGitPath(path) || strings.HasPrefix(path, "~") || strings.HasPrefix(path, "%(") {
 		// A home-relative or prefix-relative file is outside the checkout by construction.
+		println("inspection diagnostic checkout 1744")
 		return errFolderUnreadable
 	} else {
 		// The contained reader refuses a path outside the roots before any file system access.

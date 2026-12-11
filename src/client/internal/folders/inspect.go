@@ -16,6 +16,7 @@ func Inspect(ctx context.Context, path, home string) (*linkv1.FolderFacts, linkv
 	}
 	clean, err := workingTreeClean(ctx, checkout)
 	if err != nil {
+		println("inspection diagnostic inspect 19")
 		return nil, folderNotReadable
 	}
 	facts.Clean = clean

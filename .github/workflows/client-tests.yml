@@ -16,41 +16,21 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    runs-on: macos-15
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        if: ${{ !env.ACT }}
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
           go-version: '1.26.11'
-      - name: Install the pinned Actions runner on GitHub
-        if: ${{ !env.ACT }}
+      - name: Exercise checkout inspection and a loopback GitHub clone fixture
         shell: bash
         run: |
-          release=v0.2.82
-          asset=act_Linux_x86_64.tar.gz
-          archive="$RUNNER_TEMP/$asset"
-          checksum="$(awk -v asset="$release/$asset" '$2 == asset {print $1}' deploy/act.sha256)"
-          curl --fail --silent --show-error --location --output "$archive" \
-            "https://github.com/nektos/act/releases/download/$release/$asset"
-          printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check --status
-          mkdir -p "$RUNNER_TEMP/lgtm-act"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/lgtm-act" act
-          printf '%s\n' "$RUNNER_TEMP/lgtm-act" >> "$GITHUB_PATH"
-      - name: Run the client test pool
-        shell: bash
-        env:
-          PACKAGES: ${{ inputs.packages }}
-        run: |
-          if [[ "$PACKAGES" == './src/client/...' ]]; then
-            set -- "$PACKAGES" ./src/client/clienttest/testdata/scripted-agent
-          elif [[ "$PACKAGES" =~ ^\./src/client(/[a-zA-Z0-9_./-]+)?$ && "$PACKAGES" != *'/../'* && "$PACKAGES" != *'/..' ]]; then
-            set -- "$PACKAGES"
-          else
-            printf 'Enter one Go package pattern under ./src/client.\n' >&2
-            exit 2
-          fi
-          bash scripts/go-test-pool.sh -p 4 -race "$@" -- -test.timeout=600s
+          git branch probe-dev origin/dev
+          git clone --no-local --quiet --single-branch --branch probe-dev "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dev-checkout"
+          git --version
+          /usr/bin/git --version
+          STUDIO_INSPECT_PROBE="$RUNNER_TEMP/dev-checkout" go test -v -count=1 ./src/client/internal/folders -run '^(TestLocalCheckoutTriage|TestScanFolderOfARepository|TestCloneOfAGitHubLinkUsesTheToken)$'

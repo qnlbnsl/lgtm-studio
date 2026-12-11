@@ -58,6 +58,7 @@ func privateCheckoutStatus(ctx context.Context, checkout checkoutPaths, expected
 		case errors.Is(err, errGitNoResult):
 			headMatches = false
 		case err != nil || !validFolderObject(strings.TrimSuffix(out, "\n"), len(expectedHead)/2):
+			println("inspection diagnostic status 61")
 			return false, nil, errFolderUnreadable
 		default:
 			headMatches = out == expectedHead+"\n"
@@ -80,11 +81,13 @@ func privateCheckoutStatus(ctx context.Context, checkout checkoutPaths, expected
 	_, staged := view.statusCommand(nil, false, "-c", "core.sparseCheckout=false",
 		"diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--")
 	if staged != nil && !errors.Is(staged, errGitNoResult) {
+		println("inspection diagnostic status 83")
 		return false, nil, errFolderUnreadable
 	}
 	out, err := view.statusCommand(nil, true, "-c", "core.sparseCheckout=false",
 		"status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=all")
 	if err != nil {
+		println("inspection diagnostic status 88")
 		return false, nil, errFolderUnreadable
 	}
 	clean := headMatches && staged == nil && out == ""
@@ -96,6 +99,7 @@ func privateCheckoutStatus(ctx context.Context, checkout checkoutPaths, expected
 		clean = !untracked
 	}
 	if !view.unchanged() {
+		println("inspection diagnostic status 99")
 		return false, nil, errFolderUnreadable
 	}
 	return clean, children, nil
@@ -119,6 +123,7 @@ func (v *checkoutView) statusCommandIn(workTree string, stdin io.Reader, args ..
 func (v *checkoutView) statusEntries() ([]statusEntry, error) {
 	out, err := v.statusCommand(nil, false, "-c", "core.sparseCheckout=false", "ls-files", "-v", "--stage", "-z")
 	if err != nil || out != "" && !strings.HasSuffix(out, "\x00") {
+		println("inspection diagnostic status 122")
 		return nil, errFolderUnreadable
 	}
 	var entries []statusEntry
@@ -127,16 +132,19 @@ func (v *checkoutView) statusEntries() ([]statusEntry, error) {
 			continue
 		}
 		if len(record) < 3 || record[1] != ' ' {
+			println("inspection diagnostic status 130")
 			return nil, errFolderUnreadable
 		}
 		header, path, ok := strings.Cut(record[2:], "\t")
 		fields := strings.Split(header, " ")
 		if !ok || !filepath.IsLocal(path) || filepath.Clean(path) != path ||
 			len(fields) != 3 || len(fields[2]) != 1 || fields[2][0] < '0' || fields[2][0] > '3' {
+			println("inspection diagnostic status 136")
 			return nil, errFolderUnreadable
 		}
 		mode, object := fields[0], fields[1]
 		if !validFolderObject(object, 20) && !validFolderObject(object, 32) {
+			println("inspection diagnostic status 140")
 			return nil, errFolderUnreadable
 		}
 		tag := record[0]
@@ -190,14 +198,17 @@ func (v *checkoutView) checkStatusFilters(entries []statusEntry) error {
 	}
 	out, err := v.statusCommandIn(tree, strings.NewReader(paths.String()), "check-attr", "-z", "--stdin", "filter")
 	if err != nil || !strings.HasSuffix(out, "\x00") {
+		println("inspection diagnostic status 193")
 		return errFolderUnreadable
 	}
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	if len(fields) != count*3 {
+		println("inspection diagnostic status 197")
 		return errFolderUnreadable
 	}
 	for i := 0; i < len(fields); i += 3 {
 		if fields[i+1] != "filter" || drivers[fields[i+2]] {
+			println("inspection diagnostic status 201")
 			return errFolderUnreadable
 		}
 	}
@@ -214,6 +225,7 @@ func (v *checkoutView) checkStatusFilters(entries []statusEntry) error {
 func (v *checkoutView) attributeTree(paths []string) (string, error) {
 	tree := filepath.Join(v.snapshot.gitDir, "attribute-tree")
 	if err := os.Mkdir(tree, 0o700); err != nil {
+		println("inspection diagnostic status 217")
 		return "", errFolderUnreadable
 	}
 	folders := map[string]bool{".": true}
@@ -234,6 +246,7 @@ func (v *checkoutView) attributeTree(paths []string) (string, error) {
 			parent, _, err := openContainedParent(v.ctx, roots, source)
 			if err != nil {
 				if v.ctx.Err() != nil {
+					println("inspection diagnostic status 237")
 					return "", errFolderUnreadable
 				}
 				continue
@@ -249,9 +262,11 @@ func (v *checkoutView) attributeTree(paths []string) (string, error) {
 		}
 		target := filepath.Join(tree, dir, ".gitattributes")
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			println("inspection diagnostic status 252")
 			return "", errFolderUnreadable
 		}
 		if err := os.WriteFile(target, data, 0o600); err != nil {
+			println("inspection diagnostic status 255")
 			return "", errFolderUnreadable
 		}
 	}
@@ -282,6 +297,7 @@ func (v *checkoutView) unsuppressStatusEntries(entries []statusEntry) ([]statusE
 		_, err := v.statusCommand(strings.NewReader(refresh.String()), false, "-c", "core.sparseCheckout=false",
 			"update-index", "-z", "--index-info")
 		if err != nil {
+			println("inspection diagnostic status 285")
 			return nil, errFolderUnreadable
 		}
 	}
@@ -297,6 +313,7 @@ func (v *checkoutView) unsuppressStatusEntries(entries []statusEntry) ([]statusE
 		_, err := v.statusCommand(strings.NewReader(gitlinks.String()), false, "-c", "core.sparseCheckout=false",
 			"update-index", "--assume-unchanged", "-z", "--stdin")
 		if err != nil {
+			println("inspection diagnostic status 300")
 			return nil, errFolderUnreadable
 		}
 	}
@@ -326,6 +343,7 @@ func (v *checkoutView) absentOutsideSparseSelection(entries []statusEntry) (map[
 			paths.WriteString(entry.path)
 			paths.WriteByte(0)
 		} else if err != nil {
+			println("inspection diagnostic status 329")
 			return nil, errFolderUnreadable
 		}
 	}
@@ -334,6 +352,7 @@ func (v *checkoutView) absentOutsideSparseSelection(entries []statusEntry) (map[
 	}
 	out, err := v.statusCommand(strings.NewReader(paths.String()), true, "sparse-checkout", "check-rules", "-z")
 	if err != nil || out != "" && !strings.HasSuffix(out, "\x00") {
+		println("inspection diagnostic status 337")
 		return nil, errFolderUnreadable
 	}
 	for path := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
@@ -374,6 +393,7 @@ func (v *checkoutView) hasUntrackedFiles(entries []statusEntry) (bool, error) {
 		}
 		fd, err := openAnchoredDirectory(v.ctx, root)
 		if err != nil {
+			println("inspection diagnostic status 377")
 			return false, errFolderUnreadable
 		}
 		folder := os.NewFile(uintptr(fd), "")
@@ -386,6 +406,7 @@ func (v *checkoutView) hasUntrackedFiles(entries []statusEntry) (bool, error) {
 		unknownGitMarker = unknownGitMarker || marker
 	}
 	if unknownGitMarker {
+		println("inspection diagnostic status 389")
 		return false, errFolderUnreadable
 	}
 	return false, nil
@@ -412,10 +433,12 @@ func (v *checkoutView) scanUntrackedDirectory(folder *os.File, dir string, key f
 	unknownGitMarker := false
 	for {
 		if v.ctx.Err() != nil {
+			println("inspection diagnostic status 415")
 			return false, false, errFolderUnreadable
 		}
 		items, err := folder.ReadDir(128)
 		if err != nil && err != io.EOF {
+			println("inspection diagnostic status 419")
 			return false, false, errFolderUnreadable
 		}
 		var candidates []string
@@ -470,6 +493,7 @@ func (v *checkoutView) statusIgnores(paths []string) (map[string]bool, error) {
 	out, err := v.statusCommand(strings.NewReader(input), true, "-c", "core.sparseCheckout=false",
 		"check-ignore", "--no-index", "-z", "--stdin")
 	if err != nil && !errors.Is(err, errGitNoResult) || out != "" && !strings.HasSuffix(out, "\x00") {
+		println("inspection diagnostic status 473")
 		return nil, errFolderUnreadable
 	}
 	ignored := make(map[string]bool)
@@ -482,6 +506,7 @@ func (v *checkoutView) statusIgnores(paths []string) (map[string]bool, error) {
 func submoduleClean(ctx context.Context, root string, entry statusEntry) (bool, error) {
 	child := relativeGitPath(root, entry.path)
 	if child == root || !folderWithin(root, child) || !validFolderPath(child, maxResolvedFolderBytes) {
+		println("inspection diagnostic status 485")
 		return false, errFolderUnreadable
 	}
 	fd, err := openAnchoredDirectory(ctx, child)
@@ -489,6 +514,7 @@ func submoduleClean(ctx context.Context, root string, entry statusEntry) (bool, 
 		return false, nil
 	}
 	if err != nil {
+		println("inspection diagnostic status 492")
 		return false, errFolderUnreadable
 	}
 	var marker unix.Stat_t
@@ -498,10 +524,12 @@ func submoduleClean(ctx context.Context, root string, entry statusEntry) (bool, 
 		return true, nil
 	}
 	if err != nil || marker.Mode&unix.S_IFMT != unix.S_IFDIR && marker.Mode&unix.S_IFMT != unix.S_IFREG {
+		println("inspection diagnostic status 501")
 		return false, errFolderUnreadable
 	}
 	paths, refusal := checkoutDirectories(ctx, child)
 	if refusal != folderOK {
+		println("inspection diagnostic status 505")
 		return false, errFolderUnreadable
 	}
 	return checkoutClean(ctx, paths, entry.object)
