@@ -3249,20 +3249,6 @@ The same website handles retries in both deployment modes.
 
 ## Waits for the owner
 
-## 1666. A lost instance lock leaves two short windows
-
-Found on 2026-11-26 by the review of the server program (finding post-f 4). State: waits for the owner.
-After a silent loss of the instance lock, the old instance answers until the next probe fails, which is at most six seconds.
-During a graceful stop nothing probes the lock while the drain runs, for up to five seconds.
-The other findings of that review are closed.
-On 2026-12-06, a Mac server kept answering briefly after PostgreSQL ended its lock session while a Linux server waited for the lock.
-The last successful readiness response came about 48 milliseconds after the recorded upper bound on session termination. The termination request and the first connection reset were about 172 milliseconds apart. Both estimates compare clocks on different machines.
-The probes saw no moment when both servers answered successfully. The rapid probes ran about every 25 milliseconds, so a shorter overlap could have escaped detection.
-The check covered a graceful handoff. It did not measure the window for a lock lost during the drain.
-The recommendation is to close this issue based on the short window observed and the absence of overlap in the probes. It still waits for the owner's decision.
-The server monitors the lock and closes its listeners in `src/server/internal/app/start.go`.
-It does not block the move.
-
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
 
 Found on 2026-12-03 in two full runs of the paired checks with eight in parallel. State: open.
