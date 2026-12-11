@@ -3203,6 +3203,15 @@ The desktop only builds service images that are missing.
 The editor cache follows the editor build inputs across Studio revisions.
 Starting a desktop against a remote website skips these local image checks.
 
+## 2159. A verified registry account can fail to save before it reaches the vault
+
+Found on 2026-12-10 after a Claude subscription opened a verification session on macOS.
+The client then refused to save the account. The original log did not identify the filesystem condition.
+Two tests reproduce this refusal when verification removes a temporary file or grows a settings file beyond the portable account limit.
+The client now reads the surviving files from the original account and applies the same size limits as the initial capture.
+If that reduces the set of files, the client tests that set in another fresh home before saving it.
+This also applies when a second client verifies an existing account. New session history stays out of the vault.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
