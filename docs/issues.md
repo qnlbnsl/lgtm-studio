@@ -3421,3 +3421,9 @@ The Claude Code session failed during startup before the question reached a turn
 On 2026-12-11, the Antigravity account opened a registry session on two machines.
 Its restored home contained the token file without a separate scope file.
 The chat profile reader required both files and rejected the account before a conversation could start.
+
+## 2180. Account verification can race the first isolation check
+
+On 2026-12-11, the Mac reported a process-start failure during client reconnection.
+A registry account check could inspect the isolation state before the first probe had finished.
+A cancelled first probe could also leave a refusal cached for later starts.
