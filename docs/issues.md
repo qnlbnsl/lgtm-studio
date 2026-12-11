@@ -3433,3 +3433,9 @@ A cancelled first probe could also leave a refusal cached for later starts.
 On 2026-12-11, the account verifier could open a registry session while the native chat profile failed on the same Mac.
 The macOS sandbox wrapper assigned the general agent home after the native profile selected its private harness home.
 The client now applies the profile's selected private home inside that sandbox.
+
+## 2182. Cursor on macOS could verify an account and fail before starting chat
+
+On 2026-12-11, Cursor’s native module loader failed before answering the protocol initialization call.
+The client allowed the pinned files to be read, but the loader also needed to enumerate their build directories.
+The macOS sandbox now permits directory listing at those package locations.

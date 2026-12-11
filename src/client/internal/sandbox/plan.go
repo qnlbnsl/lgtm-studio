@@ -97,7 +97,9 @@ type Row struct {
 
 // Plan is what one start shows, in the order of mounting.
 type Plan struct {
-	Rows []Row
+	// NativeModuleDirs are verified package directories that a module loader can enumerate on macOS.
+	NativeModuleDirs []string
+	Rows             []Row
 	// Dir is the folder where the sandbox's first process starts: the agent's folder.
 	Dir string
 	// TempFolder is the host folder that the sandbox shows as /tmp.

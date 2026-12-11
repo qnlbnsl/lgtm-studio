@@ -612,6 +612,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 			return nil, nil, err
 		}
 	}
+	if runtime.GOOS == "darwin" && launch.Harness == cursorHarness && !launch.Registry {
+		plan.NativeModuleDirs = nativeModuleDirectories(box.StateFolder, launch)
+	}
 	argv := append([]string{launch.Program}, launch.Args...)
 	if launch.Registry {
 		argv, err = registryArgv(launch, argv)
@@ -646,6 +649,34 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	env = sandboxGitSettings(env, plan.Env, spec.SigningKey)
 	cmd := &exec.Cmd{Path: command.Path, Args: command.Args, Env: env, ExtraFiles: command.ExtraFiles}
 	return cmd, plan, nil
+}
+
+// Native Node modules are located by enumerating the distribution's prebuild folders.
+func nativeModuleDirectories(state string, launch adapterLaunch) []string {
+	root := filepath.Dir(launch.Program)
+	if filepath.Dir(root) != filepath.Join(state, "adapter", cursorHarness) {
+		return nil
+	}
+	dirs := map[string]bool{}
+	for path := range launch.Members {
+		if filepath.Ext(path) != ".node" || filepath.Clean(path) != path || !strings.HasPrefix(path, root+string(filepath.Separator)) {
+			continue
+		}
+		dir := filepath.Dir(path)
+		if dir == root {
+			continue
+		}
+		dirs[dir] = true
+		if platformList := filepath.Dir(dir); filepath.Base(platformList) == "prebuilds" {
+			dirs[platformList] = true
+		}
+	}
+	var names []string
+	for dir := range dirs {
+		names = append(names, dir)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // sandboxSigningKey returns the machine's signing key when the adapter's environment signs with it,

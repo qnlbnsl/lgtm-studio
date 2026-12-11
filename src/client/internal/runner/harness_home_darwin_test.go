@@ -45,3 +45,44 @@ func TestNativeProfileHomeInsideSeatbelt(t *testing.T) {
 		t.Fatal("native profile received the wrong home inside Seatbelt")
 	}
 }
+
+func TestPinnedModuleDirectoryInsideSeatbelt(t *testing.T) {
+	layout := newSandboxTestLayout(t)
+	pkg := filepath.Join(layout.state, "adapter", cursorHarness, "release")
+	modules := filepath.Join(pkg, "prebuilds", "darwin-arm64")
+	if err := os.MkdirAll(modules, 0700); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(pkg, "cursor-agent")
+	member := filepath.Join(modules, "module.node")
+	other := filepath.Join(modules, "unlisted")
+	for p, data := range map[string]string{program: "#!/bin/sh\n/bin/ls \"$1\" >/dev/null && /bin/cat \"$2\" >/dev/null && ! /bin/cat \"$3\" 2>/dev/null\n", member: "pinned", other: "private"} {
+		if err := os.WriteFile(p, []byte(data), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folder := filepath.Join(layout.home, "checkout")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.Open(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home})
+	iso.record(sandbox.Result{State: sandbox.StateWorks, Program: "/usr/bin/sandbox-exec"})
+	launch, err := iso.startLaunch(adapterLaunch{Program: program, Args: []string{modules, member, other}, Harness: cursorHarness, Members: map[string][32]byte{program: {}, member: {}}}, "module-test", folder, "", &linkv1.StartAgent{AgentId: "module-agent", Harness: cursorHarness, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, plan, err := sandboxCommand(launch, []string{"PATH=/usr/bin:/bin"}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Close()
+	cmd.Dir = folder
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("pinned module directory permissions: %v", err)
+	}
+}

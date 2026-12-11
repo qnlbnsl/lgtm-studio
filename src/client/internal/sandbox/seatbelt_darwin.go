@@ -205,6 +205,15 @@ func seatbeltProfile(plan *Plan) (string, error) {
 			}
 		}
 	}
+	// Node discovers native libraries by listing directories before opening a verified member.
+	// This grant is for the directory entry itself. File reads still require their own rules.
+	for _, dir := range plan.NativeModuleDirs {
+		literal, err := sbplString(dir)
+		if err != nil {
+			return "", err
+		}
+		w.line("(allow file-read-data (require-all (vnode-type DIRECTORY) (literal " + literal + ")))")
+	}
 	// Sprint J of part 9: each path that the owner labelled "Personal" is denied last, so that no
 	// row of the agent's folder shows it again.
 	for _, path := range plan.Hidden {
