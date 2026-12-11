@@ -35,6 +35,8 @@ type Service struct {
 	// readAttachment answers ReadAttachment. Nil answers it with `unimplemented`. Stage 2, part 8.
 	readAttachment ReadAttachmentFunc
 	getPushToken   GetPushTokenFunc
+	backupKeys     SessionBackupKeys
+	backupSlots    chan struct{}
 }
 
 type streamingService struct {
@@ -55,7 +57,7 @@ type streamingService struct {
 
 // NewService creates the link service for one server.
 func NewService(s *store.Store, t *machines.Tokens, serverKey ed25519.PublicKey) *Service {
-	return &Service{store: s, tokens: t, serverKey: slices.Clone(serverKey)}
+	return &Service{backupSlots: make(chan struct{}, 4), store: s, tokens: t, serverKey: slices.Clone(serverKey)}
 }
 
 // ServeStream is the server's end of one service stream.

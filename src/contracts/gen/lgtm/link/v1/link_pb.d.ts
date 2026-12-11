@@ -955,6 +955,234 @@ export declare type ClientUpdate = Message<"lgtm.link.v1.ClientUpdate"> & {
 export declare const ClientUpdateSchema: GenMessage<ClientUpdate>;
 
 /**
+ * A snapshot belongs to exactly one Studio agent and one native session.
+ *
+ * @generated from message lgtm.link.v1.SessionBackupTarget
+ */
+export declare type SessionBackupTarget = Message<"lgtm.link.v1.SessionBackupTarget"> & {
+  /**
+   * Identifies the assigned Studio agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * Identifies the provider session.
+   *
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * Names the selected harness.
+   *
+   * @generated from field: string harness = 3;
+   */
+  harness: string;
+
+  /**
+   * The digest of the current snapshot, or empty when none exists.
+   *
+   * @generated from field: bytes previous_sha256 = 4;
+   */
+  previousSha256: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SessionBackupTarget.
+ * Use `create(SessionBackupTargetSchema)` to create a new message.
+ */
+export declare const SessionBackupTargetSchema: GenMessage<SessionBackupTarget>;
+
+/**
+ * Requests the next page of agent sessions on this machine.
+ *
+ * @generated from message lgtm.link.v1.ListSessionBackupTargetsRequest
+ */
+export declare type ListSessionBackupTargetsRequest = Message<"lgtm.link.v1.ListSessionBackupTargetsRequest"> & {
+  /**
+   * The last returned agent, or empty for the first page.
+   *
+   * @generated from field: string after_agent_id = 1;
+   */
+  afterAgentId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ListSessionBackupTargetsRequest.
+ * Use `create(ListSessionBackupTargetsRequestSchema)` to create a new message.
+ */
+export declare const ListSessionBackupTargetsRequestSchema: GenMessage<ListSessionBackupTargetsRequest>;
+
+/**
+ * Returns at most 32 sessions in ascending identifier order.
+ *
+ * @generated from message lgtm.link.v1.ListSessionBackupTargetsResponse
+ */
+export declare type ListSessionBackupTargetsResponse = Message<"lgtm.link.v1.ListSessionBackupTargetsResponse"> & {
+  /**
+   * The sessions owned by the calling machine.
+   *
+   * @generated from field: repeated lgtm.link.v1.SessionBackupTarget targets = 1;
+   */
+  targets: SessionBackupTarget[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ListSessionBackupTargetsResponse.
+ * Use `create(ListSessionBackupTargetsResponseSchema)` to create a new message.
+ */
+export declare const ListSessionBackupTargetsResponseSchema: GenMessage<ListSessionBackupTargetsResponse>;
+
+/**
+ * Identifies the single native session file being transferred.
+ *
+ * @generated from message lgtm.link.v1.SessionBackupHeader
+ */
+export declare type SessionBackupHeader = Message<"lgtm.link.v1.SessionBackupHeader"> & {
+  /**
+   * The source agent and expected previous digest.
+   *
+   * @generated from field: lgtm.link.v1.SessionBackupTarget target = 1;
+   */
+  target?: SessionBackupTarget | undefined;
+
+  /**
+   * The digest of the complete transferred file.
+   *
+   * @generated from field: bytes sha256 = 2;
+   */
+  sha256: Uint8Array;
+
+  /**
+   * The native filename, without any directory components.
+   *
+   * @generated from field: string filename = 3;
+   */
+  filename: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SessionBackupHeader.
+ * Use `create(SessionBackupHeaderSchema)` to create a new message.
+ */
+export declare const SessionBackupHeaderSchema: GenMessage<SessionBackupHeader>;
+
+/**
+ * The first message identifies the file and later messages supply its bytes.
+ *
+ * @generated from message lgtm.link.v1.PutSessionBackupRequest
+ */
+export declare type PutSessionBackupRequest = Message<"lgtm.link.v1.PutSessionBackupRequest"> & {
+  /**
+   * Each stream message carries one part.
+   *
+   * @generated from oneof lgtm.link.v1.PutSessionBackupRequest.part
+   */
+  part: {
+    /**
+     * The header appears exactly once and first.
+     *
+     * @generated from field: lgtm.link.v1.SessionBackupHeader header = 1;
+     */
+    value: SessionBackupHeader;
+    case: "header";
+  } | {
+    /**
+     * Each following chunk contains at most 32 kibibytes.
+     *
+     * @generated from field: bytes data = 2;
+     */
+    value: Uint8Array;
+    case: "data";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lgtm.link.v1.PutSessionBackupRequest.
+ * Use `create(PutSessionBackupRequestSchema)` to create a new message.
+ */
+export declare const PutSessionBackupRequestSchema: GenMessage<PutSessionBackupRequest>;
+
+/**
+ * Confirms that the complete snapshot was committed.
+ *
+ * @generated from message lgtm.link.v1.PutSessionBackupResponse
+ */
+export declare type PutSessionBackupResponse = Message<"lgtm.link.v1.PutSessionBackupResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.PutSessionBackupResponse.
+ * Use `create(PutSessionBackupResponseSchema)` to create a new message.
+ */
+export declare const PutSessionBackupResponseSchema: GenMessage<PutSessionBackupResponse>;
+
+/**
+ * Requests the backup assigned to a specific start on this machine.
+ *
+ * @generated from message lgtm.link.v1.GetSessionBackupRequest
+ */
+export declare type GetSessionBackupRequest = Message<"lgtm.link.v1.GetSessionBackupRequest"> & {
+  /**
+   * The destination Studio agent identifier.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The current destination start identifier.
+   *
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetSessionBackupRequest.
+ * Use `create(GetSessionBackupRequestSchema)` to create a new message.
+ */
+export declare const GetSessionBackupRequestSchema: GenMessage<GetSessionBackupRequest>;
+
+/**
+ * Delivers the immutable backup selected when the destination project was created.
+ *
+ * @generated from message lgtm.link.v1.GetSessionBackupResponse
+ */
+export declare type GetSessionBackupResponse = Message<"lgtm.link.v1.GetSessionBackupResponse"> & {
+  /**
+   * Each stream message carries one part.
+   *
+   * @generated from oneof lgtm.link.v1.GetSessionBackupResponse.part
+   */
+  part: {
+    /**
+     * The first message identifies the saved file.
+     *
+     * @generated from field: lgtm.link.v1.SessionBackupHeader header = 1;
+     */
+    value: SessionBackupHeader;
+    case: "header";
+  } | {
+    /**
+     * Each following chunk contains at most 32 kibibytes.
+     *
+     * @generated from field: bytes data = 2;
+     */
+    value: Uint8Array;
+    case: "data";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message lgtm.link.v1.GetSessionBackupResponse.
+ * Use `create(GetSessionBackupResponseSchema)` to create a new message.
+ */
+export declare const GetSessionBackupResponseSchema: GenMessage<GetSessionBackupResponse>;
+
+/**
  * PushPath specifies how the client updates the remote branch.
  *
  * @generated from enum lgtm.link.v1.PushPath
@@ -1368,6 +1596,36 @@ export declare const LinkService: GenService<{
     methodKind: "server_streaming";
     input: typeof GetTestSourceRequestSchema;
     output: typeof GetTestSourceResponseSchema;
+  },
+  /**
+   * Lists native sessions owned by this enrolled machine, ordered by agent identifier.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.ListSessionBackupTargets
+   */
+  listSessionBackupTargets: {
+    methodKind: "unary";
+    input: typeof ListSessionBackupTargetsRequestSchema;
+    output: typeof ListSessionBackupTargetsResponseSchema;
+  },
+  /**
+   * Atomically replaces the current encrypted native session after the complete upload.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.PutSessionBackup
+   */
+  putSessionBackup: {
+    methodKind: "client_streaming";
+    input: typeof PutSessionBackupRequestSchema;
+    output: typeof PutSessionBackupResponseSchema;
+  },
+  /**
+   * Restores the snapshot selected by the server for this start.
+   *
+   * @generated from rpc lgtm.link.v1.LinkService.GetSessionBackup
+   */
+  getSessionBackup: {
+    methodKind: "server_streaming";
+    input: typeof GetSessionBackupRequestSchema;
+    output: typeof GetSessionBackupResponseSchema;
   },
 }>;
 

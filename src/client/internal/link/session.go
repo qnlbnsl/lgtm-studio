@@ -927,6 +927,10 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		}
 	}()
 
+	if s.welcome.GetConnectionToken() != "" && l.run.opts.Calls != nil {
+		workers.Go(func() { l.run.opts.Calls.backUpSessions(ctx, l.run.opts.Folder.Paths().Dir, l.run.logger) })
+	}
+
 	send := make(chan *linkv1.OpenRequest, 1)
 	sent := make(chan error, 1)
 	replies := make(chan streamReply, maxPendingFrames)

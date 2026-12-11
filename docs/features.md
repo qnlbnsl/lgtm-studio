@@ -2958,3 +2958,13 @@ A harness that can import its session can resume it on the destination.
 Another harness can start a new session with the server's conversation history, with that choice visible to the owner.
 A failed handoff must leave the history intact and allow the source to resume.
 A test should ask the destination for a value from a previous turn without repeating it in the new message.
+
+### Restore a native conversation from a server backup
+
+On 2026-12-11 the owner chose to keep the live Studio transcript and periodically back up the harness session.
+Each connected client checks for changed Claude and Codex session files every five minutes.
+The server stores the encrypted session separately from the transcript.
+In single-node mode, the owner can recover a saved conversation into a new project on the same machine.
+In multi-node mode, the owner can select another client with the same repository and verified account.
+Recovery opens a new checkout and leaves the source project in place.
+Uncommitted files belong to the source checkout.

@@ -323,6 +323,13 @@ service LinkService {
   // GetTestSource returns the packed source of a job, header first, a call beside the stream from
   // stage 2 under the rules of GetStartInstructions.
   rpc GetTestSource(GetTestSourceRequest) returns (stream GetTestSourceResponse);
+
+  // Lists native sessions owned by this enrolled machine, ordered by agent identifier.
+  rpc ListSessionBackupTargets(ListSessionBackupTargetsRequest) returns (ListSessionBackupTargetsResponse);
+  // Atomically replaces the current encrypted native session after the complete upload.
+  rpc PutSessionBackup(stream PutSessionBackupRequest) returns (PutSessionBackupResponse);
+  // Restores the snapshot selected by the server for this start.
+  rpc GetSessionBackup(GetSessionBackupRequest) returns (stream GetSessionBackupResponse);
 }
 
 // GetStartInstructionsRequest names the start whose role instructions the runner needs.
@@ -627,4 +634,64 @@ message ClientUpdate {
   bytes digest = 1;
   // An Ed25519 signature by the enrolled server, bound to both nonces and digests.
   bytes signature = 2;
+}
+
+// A snapshot belongs to exactly one Studio agent and one native session.
+message SessionBackupTarget {
+  // Identifies the assigned Studio agent.
+  string agent_id = 1;
+  // Identifies the provider session.
+  string session_id = 2;
+  // Names the selected harness.
+  string harness = 3;
+  // The digest of the current snapshot, or empty when none exists.
+  bytes previous_sha256 = 4;
+}
+// Requests the next page of agent sessions on this machine.
+message ListSessionBackupTargetsRequest {
+  // The last returned agent, or empty for the first page.
+  string after_agent_id = 1;
+}
+// Returns at most 32 sessions in ascending identifier order.
+message ListSessionBackupTargetsResponse {
+  // The sessions owned by the calling machine.
+  repeated SessionBackupTarget targets = 1;
+}
+// Identifies the single native session file being transferred.
+message SessionBackupHeader {
+  // The source agent and expected previous digest.
+  SessionBackupTarget target = 1;
+  // The digest of the complete transferred file.
+  bytes sha256 = 2;
+  // The native filename, without any directory components.
+  string filename = 3;
+}
+// The first message identifies the file and later messages supply its bytes.
+message PutSessionBackupRequest {
+  // Each stream message carries one part.
+  oneof part {
+    // The header appears exactly once and first.
+    SessionBackupHeader header = 1;
+    // Each following chunk contains at most 32 kibibytes.
+    bytes data = 2;
+  }
+}
+// Confirms that the complete snapshot was committed.
+message PutSessionBackupResponse {}
+// Requests the backup assigned to a specific start on this machine.
+message GetSessionBackupRequest {
+  // The destination Studio agent identifier.
+  string agent_id = 1;
+  // The current destination start identifier.
+  string start_id = 2;
+}
+// Delivers the immutable backup selected when the destination project was created.
+message GetSessionBackupResponse {
+  // Each stream message carries one part.
+  oneof part {
+    // The first message identifies the saved file.
+    SessionBackupHeader header = 1;
+    // Each following chunk contains at most 32 kibibytes.
+    bytes data = 2;
+  }
 }

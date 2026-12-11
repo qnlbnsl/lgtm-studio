@@ -94,8 +94,8 @@ func TestRevisionFourLinkSchema(t *testing.T) {
 		// GetStartSecrets, HasTestSource, PutTestSource and GetTestSource. The calls
 		// AdoptAttachmentMark and FindAttachedFolder of the attachment mark were removed with the
 		// mark on 2026-12-06 (issue 2033).
-		if methods.Len() != 14 {
-			t.Errorf("LinkService must declare Join, Open, the two calls beside the stream and the ten of stage 2, found %d", methods.Len())
+		if methods.Len() != 17 {
+			t.Errorf("LinkService must declare Join, Open, the two calls beside the stream the ten of stage 2 and three native session backup calls, found %d", methods.Len())
 		}
 		for _, name := range []protoreflect.Name{"AdoptAttachmentMark", "FindAttachedFolder"} {
 			if methods.ByName(name) != nil {

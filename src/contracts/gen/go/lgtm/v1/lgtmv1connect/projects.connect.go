@@ -95,6 +95,9 @@ const (
 	// ProjectServiceSetProjectSettingsProcedure is the fully-qualified name of the ProjectService's
 	// SetProjectSettings RPC.
 	ProjectServiceSetProjectSettingsProcedure = "/lgtm.v1.ProjectService/SetProjectSettings"
+	// ProjectServiceListSessionBackupsProcedure is the fully-qualified name of the ProjectService's
+	// ListSessionBackups RPC.
+	ProjectServiceListSessionBackupsProcedure = "/lgtm.v1.ProjectService/ListSessionBackups"
 )
 
 // ProjectServiceClient is a client for the lgtm.v1.ProjectService service.
@@ -297,6 +300,8 @@ type ProjectServiceClient interface {
 	// SetProjectSettings requires Lgtm-Request-Key. It replaces the settings of a project.
 	// Stage 2, part 9.
 	SetProjectSettings(context.Context, *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error)
+	// Lists recoverable conversations for this repository and saved account.
+	ListSessionBackups(context.Context, *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error)
 }
 
 // NewProjectServiceClient constructs a client for the lgtm.v1.ProjectService service. By default,
@@ -430,6 +435,12 @@ func NewProjectServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(projectServiceMethods.ByName("SetProjectSettings")),
 			connect.WithClientOptions(opts...),
 		),
+		listSessionBackups: connect.NewClient[v1.ListSessionBackupsRequest, v1.ListSessionBackupsResponse](
+			httpClient,
+			baseURL+ProjectServiceListSessionBackupsProcedure,
+			connect.WithSchema(projectServiceMethods.ByName("ListSessionBackups")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -455,6 +466,7 @@ type projectServiceClient struct {
 	restoreProject     *connect.Client[v1.RestoreProjectRequest, v1.RestoreProjectResponse]
 	deleteProject      *connect.Client[v1.DeleteProjectRequest, v1.DeleteProjectResponse]
 	setProjectSettings *connect.Client[v1.SetProjectSettingsRequest, v1.SetProjectSettingsResponse]
+	listSessionBackups *connect.Client[v1.ListSessionBackupsRequest, v1.ListSessionBackupsResponse]
 }
 
 // WatchRepositories calls lgtm.v1.ProjectService.WatchRepositories.
@@ -555,6 +567,11 @@ func (c *projectServiceClient) DeleteProject(ctx context.Context, req *connect.R
 // SetProjectSettings calls lgtm.v1.ProjectService.SetProjectSettings.
 func (c *projectServiceClient) SetProjectSettings(ctx context.Context, req *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error) {
 	return c.setProjectSettings.CallUnary(ctx, req)
+}
+
+// ListSessionBackups calls lgtm.v1.ProjectService.ListSessionBackups.
+func (c *projectServiceClient) ListSessionBackups(ctx context.Context, req *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error) {
+	return c.listSessionBackups.CallUnary(ctx, req)
 }
 
 // ProjectServiceHandler is an implementation of the lgtm.v1.ProjectService service.
@@ -757,6 +774,8 @@ type ProjectServiceHandler interface {
 	// SetProjectSettings requires Lgtm-Request-Key. It replaces the settings of a project.
 	// Stage 2, part 9.
 	SetProjectSettings(context.Context, *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error)
+	// Lists recoverable conversations for this repository and saved account.
+	ListSessionBackups(context.Context, *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error)
 }
 
 // NewProjectServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -886,6 +905,12 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 		connect.WithSchema(projectServiceMethods.ByName("SetProjectSettings")),
 		connect.WithHandlerOptions(opts...),
 	)
+	projectServiceListSessionBackupsHandler := connect.NewUnaryHandler(
+		ProjectServiceListSessionBackupsProcedure,
+		svc.ListSessionBackups,
+		connect.WithSchema(projectServiceMethods.ByName("ListSessionBackups")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ProjectService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ProjectServiceWatchRepositoriesProcedure:
@@ -928,6 +953,8 @@ func NewProjectServiceHandler(svc ProjectServiceHandler, opts ...connect.Handler
 			projectServiceDeleteProjectHandler.ServeHTTP(w, r)
 		case ProjectServiceSetProjectSettingsProcedure:
 			projectServiceSetProjectSettingsHandler.ServeHTTP(w, r)
+		case ProjectServiceListSessionBackupsProcedure:
+			projectServiceListSessionBackupsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1015,4 +1042,8 @@ func (UnimplementedProjectServiceHandler) DeleteProject(context.Context, *connec
 
 func (UnimplementedProjectServiceHandler) SetProjectSettings(context.Context, *connect.Request[v1.SetProjectSettingsRequest]) (*connect.Response[v1.SetProjectSettingsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.SetProjectSettings is not implemented"))
+}
+
+func (UnimplementedProjectServiceHandler) ListSessionBackups(context.Context, *connect.Request[v1.ListSessionBackupsRequest]) (*connect.Response[v1.ListSessionBackupsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ProjectService.ListSessionBackups is not implemented"))
 }

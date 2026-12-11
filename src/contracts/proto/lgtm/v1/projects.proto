@@ -310,6 +310,9 @@ service ProjectService {
   // SetProjectSettings requires Lgtm-Request-Key. It replaces the settings of a project.
   // Stage 2, part 9.
   rpc SetProjectSettings(SetProjectSettingsRequest) returns (SetProjectSettingsResponse);
+
+  // Lists recoverable conversations for this repository and saved account.
+  rpc ListSessionBackups(ListSessionBackupsRequest) returns (ListSessionBackupsResponse);
 }
 
 // WatchRepositoriesRequest asks for the entire repository collection and its changes.
@@ -759,6 +762,8 @@ message CreateProjectRequest {
   ScopedModelOverrides model_overrides = 14;
   // The owner explicitly selected this account and its default model for this chat.
   bool owner_harness_default = 15;
+  // Continue a saved native session in a new work project of the same repository and account.
+  optional string recover_agent_id = 16;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -1134,3 +1139,16 @@ enum GithubAs {
   // The owner's own account.
   GITHUB_AS_OWNER = 2;
 }
+
+message ListSessionBackupsRequest {
+  string repository_id = 1;
+  string sign_in_id = 2;
+  string harness = 3;
+}
+message SessionBackupSummary {
+  string agent_id = 1;
+  string project_name = 2;
+  string machine_name = 3;
+  google.protobuf.Timestamp saved_at = 4;
+}
+message ListSessionBackupsResponse { repeated SessionBackupSummary backups = 1; }

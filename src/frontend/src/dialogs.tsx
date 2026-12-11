@@ -228,7 +228,7 @@ interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; ef
 // Once the form was submitted, Run on and Repository each keep their own selection, and only an explicit choice of
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
 // The merge target is a branch name, or empty for the repository's main branch. The line of the plan comes with the dialog.
-interface CreationForm { explicitHarness?: boolean; goal: string; clientId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; planGoalId?: string; submitted: boolean }
+interface CreationForm { recoverAgentId?: string; explicitHarness?: boolean; goal: string; clientId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; planGoalId?: string; submitted: boolean }
 interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
 interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
 // What the Add to round trip hands back: the form, and the retained requests with the session that their keys belong to.
@@ -327,7 +327,8 @@ function RealNewProject({ s, d }: DialogProps) {
     const next = { ...previous, ...patch };
     const repositoryChanged = next.clientId !== previous.clientId || next.repo !== previous.repo ||
       (next.repo === NEW_REPOSITORY && next.name !== previous.name);
-    const projectChanged = repositoryChanged || next.explicitHarness !== previous.explicitHarness || next.goal !== previous.goal || !sameLead(next.lead, previous.lead) ||
+    if (next.repo !== previous.repo || !sameLead(next.lead, previous.lead) || next.runMode === RunMode.INTERACTIVE) next.recoverAgentId = undefined;
+    const projectChanged = repositoryChanged || next.recoverAgentId !== previous.recoverAgentId || next.explicitHarness !== previous.explicitHarness || next.goal !== previous.goal || !sameLead(next.lead, previous.lead) ||
       next.runMode !== previous.runMode || next.mergeTarget !== previous.mergeTarget;
     if (!repositoryChanged && !projectChanged && next.name === previous.name) return;
     form.current = next;
@@ -368,6 +369,7 @@ function RealNewProject({ s, d }: DialogProps) {
     const target = f.mergeTarget.trim();
     return {
       clientId: f.clientId, repositoryId, goal: f.goal, harness: choice.harness,
+      ...(f.recoverAgentId && { recoverAgentId: f.recoverAgentId }),
       ownerHarnessDefault: !!f.explicitHarness && leadSignIn.rows.some((a) => a.id === leadSignIn.id && !!a.registryId) && choice.modelId === undefined && choice.effortId === undefined && choice.runMode === RunMode.ACP,
       ...(target && { mergeTarget: target }),
       ...(f.planGoalId && { planGoalId: f.planGoalId }),
@@ -527,6 +529,17 @@ function RealNewProject({ s, d }: DialogProps) {
   const options = scope ? realLeadChoiceOptions(scope, clientId) : [];
   const harness = leadHarness(lead, options);
   const leadSignIn = useLeadSignIn(harness, clientId, lead.signInId);
+  const [backups, setBackups] = useState<{ agentId: string; projectName: string; machineName: string; savedAt?: {seconds: bigint} }[]>([]);
+  useEffect(() => {
+    setBackups([]);
+    if (!scope || isNew || !leadSignIn.id || (harness !== 'claude' && harness !== 'codex')) return;
+    const cancel = new AbortController();
+    void scope.clients.projects.listSessionBackups({repositoryId: repo, signInId: leadSignIn.id, harness}, {signal: cancel.signal})
+      .then((r) => { if (!cancel.signal.aborted && scope.isCurrent()) setBackups(r.backups); })
+      .catch(() => { /* A server without backups still supports new projects. */ });
+    return () => cancel.abort();
+  }, [scope, repo, isNew, harness, leadSignIn.id]);
+
   const report = scope && realLeadChoiceOptions(scope, clientId, leadSignIn.id).find((choice) => choice.harness === harness);
   const offered = report?.result;
   const description = offered?.case === 'description' ? offered.value : undefined;
@@ -582,6 +595,14 @@ function RealNewProject({ s, d }: DialogProps) {
         </select>
       </div>
     </div>
+    {backups.length > 0 && form.current.runMode !== RunMode.INTERACTIVE && <div class="field">
+      <label for="np-recovery">Conversation</label>
+      <select id="np-recovery" class="select" value={form.current.recoverAgentId ?? ''} onChange={(e) => edit({ recoverAgentId: e.currentTarget.value || undefined, runMode: RunMode.ACP })}>
+        <option value="">Start a new conversation</option>
+        {backups.map((b) => <option key={b.agentId} value={b.agentId}>{b.projectName} · {b.machineName} · {b.savedAt && new Date(Number(b.savedAt.seconds) * 1000).toLocaleString()}</option>)}
+      </select>
+      {form.current.recoverAgentId && <small>The new project continues from this session backup in its own checkout.</small>}
+    </div>}
     {isNew && <div class="field new-project-row">
       <label for="np-newrepo">{tx('dialogs.real_new_project.new_repository_name')}</label>
       <input id="np-newrepo" class="input" value={name} onInput={(e) => edit({ name: e.currentTarget.value })} />

@@ -1323,6 +1323,8 @@ type StartAgent struct {
 	LaunchPolicy *v1.ModelLaunchPolicy `protobuf:"bytes,29,opt,name=launch_policy,json=launchPolicy,proto3" json:"launch_policy,omitempty"`
 	// The server's verified credential revision for an explicit owner-selected chat.
 	OwnerAccountRevision uint64 `protobuf:"varint,80,opt,name=owner_account_revision,json=ownerAccountRevision,proto3" json:"owner_account_revision,omitempty"`
+	// Fetch the server-held native session before opening resume_session_id.
+	RestoreSessionBackup bool `protobuf:"varint,81,opt,name=restore_session_backup,json=restoreSessionBackup,proto3" json:"restore_session_backup,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -1558,6 +1560,13 @@ func (x *StartAgent) GetOwnerAccountRevision() uint64 {
 		return x.OwnerAccountRevision
 	}
 	return 0
+}
+
+func (x *StartAgent) GetRestoreSessionBackup() bool {
+	if x != nil {
+		return x.RestoreSessionBackup
+	}
+	return false
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -4377,7 +4386,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xfc\v\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xb2\f\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4412,7 +4421,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\rkeep_checkout\x18\x1b \x01(\bR\fkeepCheckout\x12?\n" +
 	"\rfolder_target\x18\x1c \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12?\n" +
 	"\rlaunch_policy\x18\x1d \x01(\v2\x1a.lgtm.v1.ModelLaunchPolicyR\flaunchPolicy\x124\n" +
-	"\x16owner_account_revision\x18P \x01(\x04R\x14ownerAccountRevisionB\x0f\n" +
+	"\x16owner_account_revision\x18P \x01(\x04R\x14ownerAccountRevision\x124\n" +
+	"\x16restore_session_backup\x18Q \x01(\bR\x14restoreSessionBackupB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

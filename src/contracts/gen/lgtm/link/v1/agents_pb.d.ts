@@ -458,6 +458,13 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: uint64 owner_account_revision = 80;
    */
   ownerAccountRevision: bigint;
+
+  /**
+   * Fetch the server-held native session before opening resume_session_id.
+   *
+   * @generated from field: bool restore_session_backup = 81;
+   */
+  restoreSessionBackup: boolean;
 };
 
 /**

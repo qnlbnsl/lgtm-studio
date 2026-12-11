@@ -1142,6 +1142,13 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: bool owner_harness_default = 15;
    */
   ownerHarnessDefault: boolean;
+
+  /**
+   * Continue a saved native session in a new work project of the same repository and account.
+   *
+   * @generated from field: optional string recover_agent_id = 16;
+   */
+  recoverAgentId?: string | undefined;
 };
 
 /**
@@ -2243,6 +2250,79 @@ export declare type LeadGrant = Message<"lgtm.v1.LeadGrant"> & {
 export declare const LeadGrantSchema: GenMessage<LeadGrant>;
 
 /**
+ * @generated from message lgtm.v1.ListSessionBackupsRequest
+ */
+export declare type ListSessionBackupsRequest = Message<"lgtm.v1.ListSessionBackupsRequest"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * @generated from field: string sign_in_id = 2;
+   */
+  signInId: string;
+
+  /**
+   * @generated from field: string harness = 3;
+   */
+  harness: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ListSessionBackupsRequest.
+ * Use `create(ListSessionBackupsRequestSchema)` to create a new message.
+ */
+export declare const ListSessionBackupsRequestSchema: GenMessage<ListSessionBackupsRequest>;
+
+/**
+ * @generated from message lgtm.v1.SessionBackupSummary
+ */
+export declare type SessionBackupSummary = Message<"lgtm.v1.SessionBackupSummary"> & {
+  /**
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string project_name = 2;
+   */
+  projectName: string;
+
+  /**
+   * @generated from field: string machine_name = 3;
+   */
+  machineName: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp saved_at = 4;
+   */
+  savedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.SessionBackupSummary.
+ * Use `create(SessionBackupSummarySchema)` to create a new message.
+ */
+export declare const SessionBackupSummarySchema: GenMessage<SessionBackupSummary>;
+
+/**
+ * @generated from message lgtm.v1.ListSessionBackupsResponse
+ */
+export declare type ListSessionBackupsResponse = Message<"lgtm.v1.ListSessionBackupsResponse"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.SessionBackupSummary backups = 1;
+   */
+  backups: SessionBackupSummary[];
+};
+
+/**
+ * Describes the message lgtm.v1.ListSessionBackupsResponse.
+ * Use `create(ListSessionBackupsResponseSchema)` to create a new message.
+ */
+export declare const ListSessionBackupsResponseSchema: GenMessage<ListSessionBackupsResponse>;
+
+/**
  * RepositorySetupState is whether a set-up clones or failed.
  *
  * @generated from enum lgtm.v1.RepositorySetupState
@@ -3163,6 +3243,16 @@ export declare const ProjectService: GenService<{
     methodKind: "unary";
     input: typeof SetProjectSettingsRequestSchema;
     output: typeof SetProjectSettingsResponseSchema;
+  },
+  /**
+   * Lists recoverable conversations for this repository and saved account.
+   *
+   * @generated from rpc lgtm.v1.ProjectService.ListSessionBackups
+   */
+  listSessionBackups: {
+    methodKind: "unary";
+    input: typeof ListSessionBackupsRequestSchema;
+    output: typeof ListSessionBackupsResponseSchema;
   },
 }>;
 

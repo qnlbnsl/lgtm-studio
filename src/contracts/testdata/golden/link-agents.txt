@@ -37,6 +37,7 @@ message lgtm.link.v1.StartAgent
   28 folder_target lgtm.link.v1.FolderTarget
   29 launch_policy lgtm.v1.ModelLaunchPolicy
   80 owner_account_revision uint64
+  81 restore_session_backup bool
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt

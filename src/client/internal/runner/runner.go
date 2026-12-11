@@ -89,7 +89,8 @@ type Options struct {
 	AntigravityImportXDG string
 	// StartFiles is the link's caller of GetStartFiles and GetStartSecrets (agent_files.go). A start
 	// with a files hash fails as "instructions missing" while it is nil.
-	StartFiles StartFiles
+	StartFiles     StartFiles
+	RestoreSession func(context.Context, string, string, string, string, string) error
 	// Isolation is the sandbox of the machine (stage 2, part 12). Every launch of the runner runs in
 	// it, and a start fails while its last probe is not "Works". Nil runs every launch without a
 	// sandbox, as the runner of a keeper does: its launches carry their sandbox from the client.

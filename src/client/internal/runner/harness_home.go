@@ -213,6 +213,11 @@ func (r *Runner) prepareSignIn(ctx context.Context, l *lead, request *linkv1.Sta
 	if err != nil {
 		return startupReason(err)
 	}
+	if request.RestoreSessionBackup {
+		if r.opts.RestoreSession == nil || r.opts.RestoreSession(ctx, l.agent, l.id, request.Harness, request.GetResumeSessionId(), l.checkout.Path) != nil {
+			return linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING
+		}
+	}
 	// The agent files reach the harness folder before the launch or the keeper (part 10, rule 24).
 	if err := r.prepareAgentFiles(ctx, l, request, signIn); err != nil {
 		return startupReason(err)

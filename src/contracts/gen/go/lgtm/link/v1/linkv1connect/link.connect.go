@@ -100,6 +100,15 @@ const (
 	// LinkServiceGetTestSourceProcedure is the fully-qualified name of the LinkService's GetTestSource
 	// RPC.
 	LinkServiceGetTestSourceProcedure = "/lgtm.link.v1.LinkService/GetTestSource"
+	// LinkServiceListSessionBackupTargetsProcedure is the fully-qualified name of the LinkService's
+	// ListSessionBackupTargets RPC.
+	LinkServiceListSessionBackupTargetsProcedure = "/lgtm.link.v1.LinkService/ListSessionBackupTargets"
+	// LinkServicePutSessionBackupProcedure is the fully-qualified name of the LinkService's
+	// PutSessionBackup RPC.
+	LinkServicePutSessionBackupProcedure = "/lgtm.link.v1.LinkService/PutSessionBackup"
+	// LinkServiceGetSessionBackupProcedure is the fully-qualified name of the LinkService's
+	// GetSessionBackup RPC.
+	LinkServiceGetSessionBackupProcedure = "/lgtm.link.v1.LinkService/GetSessionBackup"
 )
 
 // LinkServiceClient is a client for the lgtm.link.v1.LinkService service.
@@ -315,6 +324,12 @@ type LinkServiceClient interface {
 	// GetTestSource returns the packed source of a job, header first, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions.
 	GetTestSource(context.Context, *connect.Request[v1.GetTestSourceRequest]) (*connect.ServerStreamForClient[v1.GetTestSourceResponse], error)
+	// Lists native sessions owned by this enrolled machine, ordered by agent identifier.
+	ListSessionBackupTargets(context.Context, *connect.Request[v1.ListSessionBackupTargetsRequest]) (*connect.Response[v1.ListSessionBackupTargetsResponse], error)
+	// Atomically replaces the current encrypted native session after the complete upload.
+	PutSessionBackup(context.Context) *connect.ClientStreamForClient[v1.PutSessionBackupRequest, v1.PutSessionBackupResponse]
+	// Restores the snapshot selected by the server for this start.
+	GetSessionBackup(context.Context, *connect.Request[v1.GetSessionBackupRequest]) (*connect.ServerStreamForClient[v1.GetSessionBackupResponse], error)
 }
 
 // NewLinkServiceClient constructs a client for the lgtm.link.v1.LinkService service. By default, it
@@ -412,25 +427,46 @@ func NewLinkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(linkServiceMethods.ByName("GetTestSource")),
 			connect.WithClientOptions(opts...),
 		),
+		listSessionBackupTargets: connect.NewClient[v1.ListSessionBackupTargetsRequest, v1.ListSessionBackupTargetsResponse](
+			httpClient,
+			baseURL+LinkServiceListSessionBackupTargetsProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("ListSessionBackupTargets")),
+			connect.WithClientOptions(opts...),
+		),
+		putSessionBackup: connect.NewClient[v1.PutSessionBackupRequest, v1.PutSessionBackupResponse](
+			httpClient,
+			baseURL+LinkServicePutSessionBackupProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("PutSessionBackup")),
+			connect.WithClientOptions(opts...),
+		),
+		getSessionBackup: connect.NewClient[v1.GetSessionBackupRequest, v1.GetSessionBackupResponse](
+			httpClient,
+			baseURL+LinkServiceGetSessionBackupProcedure,
+			connect.WithSchema(linkServiceMethods.ByName("GetSessionBackup")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // linkServiceClient implements LinkServiceClient.
 type linkServiceClient struct {
-	join                 *connect.Client[v1.JoinRequest, v1.JoinResponse]
-	open                 *connect.Client[v1.OpenRequest, v1.OpenResponse]
-	getStartInstructions *connect.Client[v1.GetStartInstructionsRequest, v1.GetStartInstructionsResponse]
-	callTool             *connect.Client[v1.CallToolRequest, v1.CallToolResponse]
-	getSignIn            *connect.Client[v1.GetSignInRequest, v1.GetSignInResponse]
-	putSignIn            *connect.Client[v1.PutSignInRequest, v1.PutSignInResponse]
-	readAttachment       *connect.Client[v1.ReadAttachmentRequest, v1.ReadAttachmentResponse]
-	serve                *connect.Client[v1.ServeRequest, v1.ServeResponse]
-	getPushToken         *connect.Client[v1.GetPushTokenRequest, v1.GetPushTokenResponse]
-	getStartFiles        *connect.Client[v1.GetStartFilesRequest, v1.GetStartFilesResponse]
-	getStartSecrets      *connect.Client[v1.GetStartSecretsRequest, v1.GetStartSecretsResponse]
-	hasTestSource        *connect.Client[v1.HasTestSourceRequest, v1.HasTestSourceResponse]
-	putTestSource        *connect.Client[v1.PutTestSourceRequest, v1.PutTestSourceResponse]
-	getTestSource        *connect.Client[v1.GetTestSourceRequest, v1.GetTestSourceResponse]
+	join                     *connect.Client[v1.JoinRequest, v1.JoinResponse]
+	open                     *connect.Client[v1.OpenRequest, v1.OpenResponse]
+	getStartInstructions     *connect.Client[v1.GetStartInstructionsRequest, v1.GetStartInstructionsResponse]
+	callTool                 *connect.Client[v1.CallToolRequest, v1.CallToolResponse]
+	getSignIn                *connect.Client[v1.GetSignInRequest, v1.GetSignInResponse]
+	putSignIn                *connect.Client[v1.PutSignInRequest, v1.PutSignInResponse]
+	readAttachment           *connect.Client[v1.ReadAttachmentRequest, v1.ReadAttachmentResponse]
+	serve                    *connect.Client[v1.ServeRequest, v1.ServeResponse]
+	getPushToken             *connect.Client[v1.GetPushTokenRequest, v1.GetPushTokenResponse]
+	getStartFiles            *connect.Client[v1.GetStartFilesRequest, v1.GetStartFilesResponse]
+	getStartSecrets          *connect.Client[v1.GetStartSecretsRequest, v1.GetStartSecretsResponse]
+	hasTestSource            *connect.Client[v1.HasTestSourceRequest, v1.HasTestSourceResponse]
+	putTestSource            *connect.Client[v1.PutTestSourceRequest, v1.PutTestSourceResponse]
+	getTestSource            *connect.Client[v1.GetTestSourceRequest, v1.GetTestSourceResponse]
+	listSessionBackupTargets *connect.Client[v1.ListSessionBackupTargetsRequest, v1.ListSessionBackupTargetsResponse]
+	putSessionBackup         *connect.Client[v1.PutSessionBackupRequest, v1.PutSessionBackupResponse]
+	getSessionBackup         *connect.Client[v1.GetSessionBackupRequest, v1.GetSessionBackupResponse]
 }
 
 // Join calls lgtm.link.v1.LinkService.Join.
@@ -501,6 +537,21 @@ func (c *linkServiceClient) PutTestSource(ctx context.Context) *connect.ClientSt
 // GetTestSource calls lgtm.link.v1.LinkService.GetTestSource.
 func (c *linkServiceClient) GetTestSource(ctx context.Context, req *connect.Request[v1.GetTestSourceRequest]) (*connect.ServerStreamForClient[v1.GetTestSourceResponse], error) {
 	return c.getTestSource.CallServerStream(ctx, req)
+}
+
+// ListSessionBackupTargets calls lgtm.link.v1.LinkService.ListSessionBackupTargets.
+func (c *linkServiceClient) ListSessionBackupTargets(ctx context.Context, req *connect.Request[v1.ListSessionBackupTargetsRequest]) (*connect.Response[v1.ListSessionBackupTargetsResponse], error) {
+	return c.listSessionBackupTargets.CallUnary(ctx, req)
+}
+
+// PutSessionBackup calls lgtm.link.v1.LinkService.PutSessionBackup.
+func (c *linkServiceClient) PutSessionBackup(ctx context.Context) *connect.ClientStreamForClient[v1.PutSessionBackupRequest, v1.PutSessionBackupResponse] {
+	return c.putSessionBackup.CallClientStream(ctx)
+}
+
+// GetSessionBackup calls lgtm.link.v1.LinkService.GetSessionBackup.
+func (c *linkServiceClient) GetSessionBackup(ctx context.Context, req *connect.Request[v1.GetSessionBackupRequest]) (*connect.ServerStreamForClient[v1.GetSessionBackupResponse], error) {
+	return c.getSessionBackup.CallServerStream(ctx, req)
 }
 
 // LinkServiceHandler is an implementation of the lgtm.link.v1.LinkService service.
@@ -716,6 +767,12 @@ type LinkServiceHandler interface {
 	// GetTestSource returns the packed source of a job, header first, a call beside the stream from
 	// stage 2 under the rules of GetStartInstructions.
 	GetTestSource(context.Context, *connect.Request[v1.GetTestSourceRequest], *connect.ServerStream[v1.GetTestSourceResponse]) error
+	// Lists native sessions owned by this enrolled machine, ordered by agent identifier.
+	ListSessionBackupTargets(context.Context, *connect.Request[v1.ListSessionBackupTargetsRequest]) (*connect.Response[v1.ListSessionBackupTargetsResponse], error)
+	// Atomically replaces the current encrypted native session after the complete upload.
+	PutSessionBackup(context.Context, *connect.ClientStream[v1.PutSessionBackupRequest]) (*connect.Response[v1.PutSessionBackupResponse], error)
+	// Restores the snapshot selected by the server for this start.
+	GetSessionBackup(context.Context, *connect.Request[v1.GetSessionBackupRequest], *connect.ServerStream[v1.GetSessionBackupResponse]) error
 }
 
 // NewLinkServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -809,6 +866,24 @@ func NewLinkServiceHandler(svc LinkServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(linkServiceMethods.ByName("GetTestSource")),
 		connect.WithHandlerOptions(opts...),
 	)
+	linkServiceListSessionBackupTargetsHandler := connect.NewUnaryHandler(
+		LinkServiceListSessionBackupTargetsProcedure,
+		svc.ListSessionBackupTargets,
+		connect.WithSchema(linkServiceMethods.ByName("ListSessionBackupTargets")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServicePutSessionBackupHandler := connect.NewClientStreamHandler(
+		LinkServicePutSessionBackupProcedure,
+		svc.PutSessionBackup,
+		connect.WithSchema(linkServiceMethods.ByName("PutSessionBackup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	linkServiceGetSessionBackupHandler := connect.NewServerStreamHandler(
+		LinkServiceGetSessionBackupProcedure,
+		svc.GetSessionBackup,
+		connect.WithSchema(linkServiceMethods.ByName("GetSessionBackup")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.link.v1.LinkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case LinkServiceJoinProcedure:
@@ -839,6 +914,12 @@ func NewLinkServiceHandler(svc LinkServiceHandler, opts ...connect.HandlerOption
 			linkServicePutTestSourceHandler.ServeHTTP(w, r)
 		case LinkServiceGetTestSourceProcedure:
 			linkServiceGetTestSourceHandler.ServeHTTP(w, r)
+		case LinkServiceListSessionBackupTargetsProcedure:
+			linkServiceListSessionBackupTargetsHandler.ServeHTTP(w, r)
+		case LinkServicePutSessionBackupProcedure:
+			linkServicePutSessionBackupHandler.ServeHTTP(w, r)
+		case LinkServiceGetSessionBackupProcedure:
+			linkServiceGetSessionBackupHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -902,4 +983,16 @@ func (UnimplementedLinkServiceHandler) PutTestSource(context.Context, *connect.C
 
 func (UnimplementedLinkServiceHandler) GetTestSource(context.Context, *connect.Request[v1.GetTestSourceRequest], *connect.ServerStream[v1.GetTestSourceResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetTestSource is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) ListSessionBackupTargets(context.Context, *connect.Request[v1.ListSessionBackupTargetsRequest]) (*connect.Response[v1.ListSessionBackupTargetsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.ListSessionBackupTargets is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) PutSessionBackup(context.Context, *connect.ClientStream[v1.PutSessionBackupRequest]) (*connect.Response[v1.PutSessionBackupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.PutSessionBackup is not implemented"))
+}
+
+func (UnimplementedLinkServiceHandler) GetSessionBackup(context.Context, *connect.Request[v1.GetSessionBackupRequest], *connect.ServerStream[v1.GetSessionBackupResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.link.v1.LinkService.GetSessionBackup is not implemented"))
 }

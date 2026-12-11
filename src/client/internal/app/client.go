@@ -520,6 +520,10 @@ func runnerOptions(linkOptions *link.RunOptions, opts Options, stateDir string) 
 		// A start fetches its agent files and the values of its secrets, and the filter learns each
 		// value before a launch holds it (stage 2, part 10, rules 15e, 15f and 23).
 		settings.StartFiles = filteredStartFiles{Calls: calls, filter: filter}
+		stateDir := settings.StateDir
+		settings.RestoreSession = func(ctx context.Context, agent, start, harness, session, checkout string) error {
+			return calls.RestoreSession(ctx, stateDir, agent, start, harness, session, checkout)
+		}
 	}
 	return settings
 }
