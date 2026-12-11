@@ -551,6 +551,9 @@ message ScannedRepository {
   // The credential-free origin under the rules of FolderFacts.remote, absent when unconfigured or
   // withheld. Scanning makes no network call.
   optional string remote = 5;
+  // The client found the checkout but could not read its details during the scan.
+  // When true, the clean flag and absent branch do not describe its working tree.
+  bool details_unavailable = 6;
 }
 
 // ListChildren lists the child folders of one folder, so that the person can choose where a clone

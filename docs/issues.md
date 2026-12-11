@@ -3348,3 +3348,15 @@ If it reads one of the files, an agent takes instructions from a file of the rep
 What must hold: one run of the pinned adapter, with an `AGENTS.md` in a checkout without `CLAUDE.md` and with a `CLAUDE.local.md`, shows that neither file is read under both lists, or the session options are changed so that neither is read.
 Where: `claudeAgentSettingSources` in `src/client/internal/runner/agent_files.go`; the session options in `src/client/internal/runner/acp.go`; `prepareClaudeNative` in `src/client/internal/runner/interactive.go`.
 It does not block the move.
+
+## 2164. The onboarding folder scan hides discovered repositories
+
+The folder browser recognizes Git repositories that the scan omits when the client cannot finish reading their details.
+The onboarding screen then reports that the folder has no repositories.
+The scan must preserve discovered checkouts and indicate when their details are unavailable.
+
+## 2165. Finishing or skipping onboarding can exceed the settings request limit
+
+The website sends the saved model defaults with an unrelated settings change.
+A large model policy makes the request exceed the server's 32 KiB limit.
+The server preserves the model defaults when the website omits them.

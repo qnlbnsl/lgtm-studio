@@ -4,6 +4,8 @@
 // The website is the real build. A fixture server answers the watches that the pages need, SettingsService,
 // NotificationService, and the folder and project calls of the first run, so each check sees what the website sent
 // and what it drew. The paired checks E1 to E5 run the real server and client; these checks cover the website's half.
+import { create, toBinary } from '@bufbuild/protobuf';
+import { ModelDefaultsSchema } from '@lgtm/api/model_defaults';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentService } from '@lgtm/api/agents';
@@ -11,7 +13,7 @@ import { ClientService, ClientState } from '@lgtm/api/clients';
 import { DeliveryState, NotificationService, NotifyCarrier, NotifyEvent } from '@lgtm/api/notifications';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
-import { SettingsService } from '@lgtm/api/settings';
+import { SettingsService, SetServiceSettingsRequestSchema } from '@lgtm/api/settings';
 import { WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
@@ -57,8 +59,15 @@ function fixture({ fresh = false } = {}) {
   const record = (method: string, context: HandlerContext, body: Record<string, unknown>) => {
     calls.push({ method, key: context.requestHeader.get('Lgtm-Request-Key'), body });
   };
+  const largePolicy = create(ModelDefaultsSchema, { groupSlots: [{ ladder: {
+    rungs: Array.from({ length: 32 }, (_, i) => ({
+      rungId: String(i), evidenceIds: Array.from({ length: 16 }, (_, j) => String(j).padStart(80, 'x')),
+    })),
+  } }] });
   const state = {
-    service: { revision: 5n, phoneOfferDismissed: false, firstRunDone: !fresh } as Record<string, unknown> & { revision: bigint },
+    service: { revision: 5n, phoneOfferDismissed: false, firstRunDone: !fresh,
+      modelDefaults: fresh ? largePolicy : undefined,
+    } as Record<string, unknown> & { revision: bigint },
     notify: {
       revision: 1n,
       ntfy: { enabled: false, server: '', topic: '', tokenSet: false },
@@ -122,9 +131,12 @@ function fixture({ fresh = false } = {}) {
     router.service(SettingsService, {
       watchServiceSettings: (_, { signal }) => serviceFeed.open(() => ({ change: { case: 'all', value: { views: [view()] } } }), signal),
       setServiceSettings: (request, context) => {
+        if (toBinary(SetServiceSettingsRequestSchema, request).length > 32768) {
+          throw new ConnectError('Settings request exceeds 32 KiB.', Code.ResourceExhausted);
+        }
         record('setServiceSettings', context, { baseRevision: request.baseRevision, settings: request.settings });
         if (request.baseRevision !== state.service.revision) throw new ConnectError('The settings changed since you opened them.', Code.Aborted);
-        state.service = { ...request.settings, revision: state.service.revision + 1n } as typeof state.service;
+        state.service = { ...request.settings, modelDefaults: state.service.modelDefaults, revision: state.service.revision + 1n } as typeof state.service;
         serviceFeed.send({ change: { case: 'saved', value: view() } });
         return { settings: state.service };
       },
@@ -170,7 +182,7 @@ function fixture({ fresh = false } = {}) {
     router.rpc(ProjectService.method.scanFolders, (request, context) => {
       record('scanFolders', context, { clientId: request.clientId, folders: request.folders });
       return { folders: request.folders.map((path) => ({ path, resolvedPath: '/work', repositories: [
-        { path: '/work/app', name: 'app', branch: 'main', remote: 'github.com/example/app', clean: true },
+        { path: '/work/app', name: 'app', detailsUnavailable: true },
       ] })) };
     });
     router.rpc(ProjectService.method.addRepository, (request, context) => {
@@ -346,11 +358,13 @@ notificationsTest.describe('a fresh server', () => {
     await page.goto(`${site.origin}/#/home`);
     await expect(page).toHaveURL(/#\/setup$/);
     await startSetup(page);
-    // The machine describes a signed-in harness, so the agent step is ready and continues.
-    await page.getByRole('button', { name: 'Continue', ...exact }).click();
+    await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+    await expect(page.getByRole('button', { name: 'Refresh', ...exact })).toBeVisible();
+    await page.getByRole('button', { name: 'Continue without changing models', ...exact }).click();
 
     // The step Repositories: ScanFolders lists the repositories of the Studio folder, and the add sends AddRepository.
     await expect(page.getByRole('checkbox', { name: /^app/ })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('checkbox', { name: /^app/ })).toContainText('Repository details unavailable');
     await page.getByRole('checkbox', { name: /^app/ }).click();
     expect(site.server.callsOf('scanFolders').at(-1)!.body).toEqual({ clientId: machine.id, folders: ['~/projects'] });
     await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
@@ -361,19 +375,18 @@ notificationsTest.describe('a fresh server', () => {
     await page.getByRole('button', { name: 'Start your first project', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'Start the first project', ...exact })).toBeVisible();
 
-    // The step First project: the goal and the model for Git messages.
+    // A project requires a goal.
     await page.getByRole('button', { name: 'Create project', ...exact }).click();
     await expect(page.getByRole('alert')).toContainText('Write the goal.');
     expect(site.server.callsOf('createProject')).toHaveLength(0);
     await page.getByRole('textbox', { name: 'Goal', ...exact }).fill('Import the old records.');
-    await page.getByRole('combobox', { name: 'Model for commit and pull request messages', ...exact }).selectOption({ label: 'Haiku 5.5' });
     await page.getByRole('button', { name: 'Create project', ...exact }).click();
 
     await expect(page).toHaveURL(/#\/p\/nt-project\//);
     expect(site.server.callsOf('createProject').map((c) => c.body)).toEqual([
       { clientId: machine.id, repositoryId: repository.id, goal: 'Import the old records.', harness: 'claude' },
     ]);
-    expect(serviceSaved(site.server).at(-1)).toMatchObject({ firstRunDone: true, gitMessages: { harness: 'claude', modelId: 'claude-haiku-5-5' } });
+    expect(serviceSaved(site.server).at(-1)).toMatchObject({ firstRunDone: true });
 
     await page.goto(`${site.origin}/#/home`);
     await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
@@ -387,6 +400,7 @@ notificationsTest.describe('a fresh server', () => {
     await page.getByRole('button', { name: 'Skip setup', ...exact }).click();
     await expect(page).toHaveURL(/#\/home$/);
     expect(serviceSaved(site.server).at(-1)).toMatchObject({ firstRunDone: true });
+    expect(serviceSaved(site.server).at(-1)?.modelDefaults).toBeUndefined();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
     await expect(page).toHaveURL(/#\/home$/);

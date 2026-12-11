@@ -243,6 +243,7 @@ export function usePicker({ s, scope, machine, workspace, active }: {
       const result = reply.folders[0];
       if (!result) return folderRejected;
       if (result.refusal !== FolderScanRefusal.UNSPECIFIED) return folderScanRefusal(result.refusal, path, machineName);
+      if (!result.repositories.length && result.cut) return t('setup.folders.cut_empty');
       if (!result.repositories.length) return result.worktreesLeftOut
         ? t('setup.folders.only_worktrees', { path, count: result.worktreesLeftOut })
         : t('setup.folders.none_found', { path });
@@ -453,23 +454,24 @@ function FoldersTab({ s, p, machine }: { s: State; p: Picker; machine: Machine |
           onInput={(e) => { const text = e.currentTarget.value; setFilters((now) => ({ ...now, [root.typed]: text })); }} />}
         {root.loading ? <p class="gs-hint" role="status"><Spinner size={13} />{t('setup.folders.scanning', { path: root.typed })}</p>
           : root.error ? <p class="gs-hint err" role="alert"><Icon name="circle-alert" size={13} />{root.error}</p>
-          : !list.length ? <p class="gs-hint">{t('setup.folders.none_found', { path: root.typed })}</p>
+          : !list.length ? <p class="gs-hint">{root.result?.cut ? t('setup.folders.cut_empty') : t('setup.folders.none_found', { path: root.typed })}</p>
           : !shown.length ? <p class="gs-hint">{t('setup.folders.no_match', { text: filters[root.typed]!.trim() })}</p>
           : <div class={cx('gs-pick', list.length > FILTER_FROM && 'long')} role="group" aria-label={root.typed}>
             {shown.map((r) => {
               const pick = folderRepoPick(r, root.result!);
               const here = inStudio(s, clientId, r);
               const on = !here && p.picked.has(pick.key);
-              const facts = [pick.kind === 'folder' ? pick.shown : '', r.branch ?? t('setup.folders.detached'), r.clean ? t('setup.folders.clean') : t('setup.folders.changed')];
+              const details = r.detailsUnavailable ? [t('setup.folders.details_unavailable')]
+                : [r.branch ?? t('setup.folders.detached'), r.clean ? t('setup.folders.clean') : t('setup.folders.changed')];
               return <button key={r.path} type="button" class="gs-pick-row" role="checkbox" aria-checked={on} aria-disabled={here}
                 onClick={() => { if (!here) p.toggle(pick); }}>
                 <Check />
-                <span class="gs-pick-text"><b>{r.name}</b><small><span class="mono">{facts[0]}</span> · {facts[1]} · {facts[2]}</small></span>
+                <span class="gs-pick-text"><b>{r.name}</b><small><span class="mono">{pick.kind === 'folder' ? pick.shown : ''}</span> · {details.join(' · ')}</small></span>
                 {here ? <span class="gs-tag">{t('setup.folders.in_studio')}</span> : <Icon name="git-branch" size={14} class="faint" />}
               </button>;
             })}
           </div>}
-        {root.result?.cut && <p class="gs-hint">{t('setup.folders.cut')}</p>}
+        {root.result?.cut && list.length > 0 && <p class="gs-hint">{t('setup.folders.cut')}</p>}
         {!!root.result?.worktreesLeftOut && <p class="gs-hint">{t('setup.folders.worktrees_left_out', { count: root.result.worktreesLeftOut })}</p>}
       </div>;
     })}

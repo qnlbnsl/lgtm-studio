@@ -868,6 +868,9 @@ message ScannedRepository {
   // The saved repository whose folder on this machine is at path. Absent when Studio does not
   // have it yet.
   optional string repository_id = 6;
+  // The client found the checkout but could not read its details during the scan.
+  // When true, the clean flag and absent branch do not describe its working tree.
+  bool details_unavailable = 7;
 }
 
 // FolderScanRefusal is the fixed reason that a folder could not be scanned or listed. The website

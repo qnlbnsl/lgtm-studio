@@ -248,6 +248,7 @@ func readScannedFolder(ctx context.Context, q machines.Querier, machineID, id st
 			}
 			repository := &webv1.ScannedRepository{
 				Path: found.GetPath(), Name: found.GetName(), Branch: found.Branch, Clean: found.GetClean(),
+				DetailsUnavailable: found.GetDetailsUnavailable(),
 			}
 			if found.Remote != nil {
 				if _, valid := normalizeOrigin(found.GetRemote()); valid {

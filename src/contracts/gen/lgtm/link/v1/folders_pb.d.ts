@@ -1192,6 +1192,14 @@ export declare type ScannedRepository = Message<"lgtm.link.v1.ScannedRepository"
    * @generated from field: optional string remote = 5;
    */
   remote?: string | undefined;
+
+  /**
+   * The client found the checkout but could not read its details during the scan.
+   * When true, the clean flag and absent branch do not describe its working tree.
+   *
+   * @generated from field: bool details_unavailable = 6;
+   */
+  detailsUnavailable: boolean;
 };
 
 /**

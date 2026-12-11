@@ -120,6 +120,9 @@ On 2026-12-08, issue 2112 amended revision 4 in place with the same base.
 `FolderRefusal` gained `FOLDER_REFUSAL_NOT_FOUND` to distinguish a missing path from a file.
 The website enum `FolderScanRefusal` gained `FOLDER_SCAN_REFUSAL_NOT_FOUND`.
 
+On 2026-12-10, issue 2164 added `details_unavailable` to a scanned repository in revision 4.
+The website can show a discovered checkout while its branch and working-tree status are unknown.
+
 ## What a server must do beyond the messages
 
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.

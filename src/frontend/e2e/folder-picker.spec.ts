@@ -8,6 +8,7 @@ test('the folder picker browses the selected machine and adds an opened folder',
   await page.goto(served.origin + '/#/setup');
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  await page.getByRole('button', { name: 'Continue without changing models', ...exact }).click();
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
   await expect(picker.getByRole('button', { name: 'Open atlas-web', ...exact })).toBeVisible();
@@ -85,6 +86,7 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
   clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [first, second] } } });
   await startSetup(page);
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  await page.getByRole('button', { name: 'Continue without changing models', ...exact }).click();
   await page.getByLabel('Machine', exact).selectOption('second');
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
   const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });
@@ -133,6 +135,7 @@ test('folder navigation keeps keyboard focus and Escape closes the picker', asyn
   await page.goto(served.origin + '/#/setup');
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  await page.getByRole('button', { name: 'Continue without changing models', ...exact }).click();
   for (const action of ['child', 'up', 'breadcrumb']) {
    await page.getByRole('button', { name: 'Add folder', ...exact }).click();
    const picker = page.getByRole('dialog', { name: 'Add folder', ...exact });

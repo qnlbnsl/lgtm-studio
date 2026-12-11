@@ -96,7 +96,7 @@ func TestScanFolders(t *testing.T) {
 		WorktreesLeftOut: 4,
 		Repositories: []*linkv1.ScannedRepository{
 			{Path: "/home/u/projects/alpha", Name: "alpha", Branch: new("main"), Clean: true, Remote: &remote},
-			{Path: "/work/tool", Name: "tool"},
+			{Path: "/work/tool", Name: "tool", DetailsUnavailable: true},
 		},
 	}
 	f.applyScanned(t, first)
@@ -130,7 +130,7 @@ func TestScanFolders(t *testing.T) {
 	if alpha.GetName() != "alpha" || alpha.GetBranch() != "main" || !alpha.GetClean() || alpha.GetRemote() != remote || alpha.RepositoryId != nil {
 		t.Error("A new repository must carry its branch, state and remote, and no repository identifier.")
 	}
-	if tool.GetRepositoryId() != saved {
+	if tool.GetRepositoryId() != saved || !tool.GetDetailsUnavailable() {
 		t.Error("A repository whose folder Studio has must name the saved repository.")
 	}
 	if beta.GetPath() != "/home/u/projects/beta" || beta.GetBranch() != "dev" {
