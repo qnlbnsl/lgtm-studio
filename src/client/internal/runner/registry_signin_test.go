@@ -22,7 +22,7 @@ import (
 )
 
 func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
-	for _, mode := range []string{"agent", "terminal", "failed exit", "unusable session"} {
+	for _, mode := range []string{"agent", "terminal", "failed exit", "unusable session", "removed scratch", "grown settings", "required settings"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
@@ -96,6 +96,11 @@ func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
 							if err := os.WriteFile(filepath.Join(home, "session.json"), []byte(`{"fixture":"account-one"}`), 0600); err != nil {
 								t.Error(err)
 							}
+							if mode == "removed scratch" || mode == "grown settings" || mode == "required settings" {
+								if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte("{}"), 0600); err != nil {
+									t.Error(err)
+								}
+							}
 						case "session/new":
 							file, err := os.ReadFile(filepath.Join(home, "session.json"))
 							if err != nil || !bytes.Contains(file, []byte("account-one")) {
@@ -103,6 +108,30 @@ func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
 							}
 							if mode != "unusable session" {
 								result = map[string]string{"sessionId": "verified"}
+							}
+							settings := filepath.Join(home, "settings.json")
+							if _, err := os.Stat(settings); mode == "required settings" && errors.Is(err, os.ErrNotExist) {
+								result = map[string]any{}
+							}
+							if len(homes) == 2 {
+								switch mode {
+								case "removed scratch":
+									if err := os.Remove(settings); err != nil {
+										t.Error(err)
+									}
+								case "grown settings", "required settings":
+									if err := os.WriteFile(settings, make([]byte, registryhome.FileBytes+1), 0600); err != nil {
+										t.Error(err)
+									}
+								}
+							}
+							if mode == "removed scratch" || mode == "grown settings" {
+								if err := os.WriteFile(filepath.Join(home, "session.json"), []byte(fmt.Sprintf("account-one-rotated-%d", len(homes))), 0600); err != nil {
+									t.Error(err)
+								}
+								if err := os.WriteFile(filepath.Join(home, "new-private-history"), []byte("session output"), 0600); err != nil {
+									t.Error(err)
+								}
 							}
 						default:
 							t.Errorf("unexpected method %q", msg.Method)
@@ -125,12 +154,23 @@ func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
 				return 1, nil
 			}}
 			outcome, diagnostic := runner.loginWithRegistryAgent(ctx, attempt, request, relay, adapterLaunch{Registry: true, Harness: request.Harness, Args: []string{"stdio"}})
-			success := mode == "terminal" || mode == "agent"
+			reduced := mode == "removed scratch" || mode == "grown settings"
+			success := mode == "terminal" || mode == "agent" || reduced
 			if (outcome == linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN) != success || (len(sink.puts) == 1) != success {
 				t.Fatalf("outcome %s, writes %d, %s; methods %s", outcome, len(sink.puts), diagnostic, fmt.Sprint(calls))
 			}
-			if success && (len(homes) != 2 || calls[len(calls)-1] != "session/new") {
+			wantHomes := 2
+			if reduced || mode == "required settings" {
+				wantHomes = 3
+			}
+			if (success || mode == "required settings") && (len(homes) != wantHomes || calls[len(calls)-1] != "session/new") {
 				t.Fatalf("login did not verify a restored account: %v", calls)
+			}
+			if reduced {
+				doc, ok := registryhome.Decode(sink.puts[0].GetSessionDocument())
+				if !ok || len(doc.Files) != 1 || string(doc.Files["session.json"]) != "account-one-rotated-3" {
+					t.Fatal("save did not preserve just the reverified, rotated account")
+				}
 			}
 		})
 	}

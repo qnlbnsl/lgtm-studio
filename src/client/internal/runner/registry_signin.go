@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,7 +81,7 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 			safe = !errors.Is(err, errGuardUnproved)
 			return failure, "The saved account could not open a session on this client."
 		}
-		revision, err := r.syncCheckedRegistryHome(ctx, folder, request.SignInId, saved)
+		revision, err := flow.syncCheckedRegistryHome(ctx, request.SignInId, saved)
 		if err != nil {
 			return failure, "The saved account changed during verification. Try again."
 		}
@@ -159,9 +160,11 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 		safe = !errors.Is(err, errGuardUnproved)
 		return failure, "The agent could not open an ACP session with the restored account."
 	}
-	verified, changed, err := refreshedRegistryDocument(verify, document)
+	verified, changed, err := flow.refreshedDocument(ctx, document)
 	if err != nil {
-		return failure, "The verified account could not be saved."
+		var message string
+		attempt.registryRefusal, message = registrySaveFailure(err)
+		return failure, message
 	}
 	if changed {
 		document = verified
@@ -457,25 +460,90 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 		return report, nil
 	}
 	launch.SignIn = &harnessSignIn{Home: home}
-	flow := registryLogin{launch: launch, d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard}}
+	flow := registryLogin{launch: launch, runner: r, d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard}}
 	err = flow.verify(ctx)
-	if errors.Is(err, errGuardUnproved) {
-		return nil, err
-	}
 	if err == nil {
 		var revision uint64
-		revision, err = r.syncCheckedRegistryHome(ctx, home, cmd.GetSignInId(), saved)
+		revision, err = flow.syncCheckedRegistryHome(ctx, cmd.GetSignInId(), saved)
 		if err == nil {
 			report.GetRegistryAccount().Revision = revision
 		}
+	}
+	if errors.Is(err, errGuardUnproved) {
+		return nil, err
 	}
 	report.GetRegistryAccount().Works = err == nil
 	return report, nil
 }
 
+var errRegistryAccountRecheck = errors.New("reduced account could not be verified")
+
+func registrySaveFailure(err error) (string, string) {
+	var size *registryLimitError
+	switch {
+	case errors.As(err, &size):
+		return size.rule, "The verified account files exceed Studio’s session storage limit."
+	case errors.Is(err, errRegistryHomeEmpty):
+		return "verified-home-empty", "The agent left no portable account files after opening the verification session."
+	case errors.Is(err, errRegistryAccountRecheck):
+		return "verified-home-recheck", "The remaining account files could not reopen a session in a fresh home."
+	case errors.Is(err, os.ErrPermission):
+		return "verified-home-permission", "The client could not read the verified account files with its current permissions."
+	default:
+		return "verified-home-read", "The client could not read the verified account files."
+	}
+}
+
+// A rotated credential can be saved directly, but a reduced file set must
+// work on its own. Only run this extra check once and never ask for consent.
+func (flow registryLogin) refreshedDocument(ctx context.Context, saved []byte) ([]byte, bool, error) {
+	home := flow.launch.SignIn.Home
+	data, changed, reduced, err := refreshedRegistryDocument(home, saved)
+	if err != nil || !reduced {
+		return data, changed, err
+	}
+	defer clear(data)
+	doc, _ := registryhome.Decode(data)
+	if flow.runner.opts.SignInStore == nil {
+		return nil, false, acpSetupFailed
+	}
+	flow.runner.opts.SignInStore.MaskSignIn(doc.SecretValues()...)
+	check, err := os.MkdirTemp(filepath.Dir(home), "login-")
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() {
+		if !errors.Is(err, errGuardUnproved) {
+			_ = os.RemoveAll(check)
+		}
+	}()
+	if err = restoreRegistryHome(check, doc.Agent, data); err != nil {
+		return nil, false, err
+	}
+	flow.launch.SignIn = &harnessSignIn{Home: check}
+	flow.attempt = nil
+	if err = flow.verify(ctx); err != nil {
+		return nil, false, errors.Join(errRegistryAccountRecheck, err)
+	}
+	final, rotated, reduced, err := refreshedRegistryDocument(check, data)
+	if err != nil {
+		return nil, false, err
+	}
+	if reduced {
+		clear(final)
+		return nil, false, errRegistryAccountRecheck
+	}
+	if !rotated {
+		// The caller owns the returned document.
+		return slices.Clone(data), true, nil
+	}
+	return final, true, nil
+}
+
 // Publish rotated credentials against exactly the revision delivered to this client.
-func (r *Runner) syncCheckedRegistryHome(ctx context.Context, folder, id string, saved *linkv1.GetSignInResponse) (uint64, error) {
-	document, changed, err := refreshedRegistryDocument(folder, saved.GetSessionDocument())
+func (flow *registryLogin) syncCheckedRegistryHome(ctx context.Context, id string, saved *linkv1.GetSignInResponse) (uint64, error) {
+	r := flow.runner
+	document, changed, err := flow.refreshedDocument(ctx, saved.GetSessionDocument())
 	if !changed || err != nil {
 		return saved.GetRevision(), err
 	}
