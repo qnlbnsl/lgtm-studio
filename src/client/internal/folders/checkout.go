@@ -566,6 +566,11 @@ func runFolderGit(ctx context.Context, git, gitDir, workTree string, stdin io.Re
 	cmd.Stdin, cmd.Stdout = stdin, stdout
 	var diagnostic folderGitDiagnostic
 	cmd.Stderr = &diagnostic
+	diagnoseRef := len(args) == 3 && args[0] == "check-ref-format" &&
+		os.Getenv("STUDIO_INSPECT_PROBE") != "" && os.Getenv("STUDIO_INSPECT_REF_DIAGNOSTIC") == "1"
+	if diagnoseRef {
+		cmd.Stderr = io.MultiWriter(&diagnostic, os.Stderr)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
@@ -575,6 +580,13 @@ func runFolderGit(ctx context.Context, git, gitDir, workTree string, stdin io.Re
 	}
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
+	if diagnoseRef && (err != nil || diagnostic.reported) {
+		if cmd.ProcessState == nil {
+			println("ref validation failed to start")
+		} else {
+			println("ref validation Git exit:", cmd.ProcessState.ExitCode(), "stderr:", diagnostic.reported, "context ended:", ctx.Err() != nil)
+		}
+	}
 	// Preserve only the one ordinary exit status for a lookup that has no result.
 	var exit *exec.ExitError
 	if ctx.Err() == nil && !diagnostic.reported && errors.As(err, &exit) && exit.ExitCode() == 1 {

@@ -26,6 +26,7 @@ func TestLocalCheckoutTriage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read config: %v", err)
 	}
+	t.Logf("inspection Git: %s", view.git)
 	if err = view.makeSnapshot(); err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
