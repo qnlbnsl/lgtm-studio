@@ -3393,6 +3393,10 @@ The same result occurred in a one-file repository with a commit.
 Git listed the new worktree on the branch that Studio had requested.
 A repository chat on the same machine returned the requested reply with the same account.
 
+Testing on 2026-12-11 also identified the cause of issue 2176.
+Git 2.23 printed an unrecognized path option before the worktree path and exited successfully.
+The client compared that output to the expected path and refused the checkout.
+
 ## 2177. Two stopped chats could display their history without demonstrating resumed context
 
 On 2026-12-11, a fresh website session retrieved each test agent's original reply after the agent stopped.
@@ -3406,3 +3410,8 @@ The check did not establish whether the provider received its previous context.
 On 2026-12-11, the local client verified the saved account and produced its chat profile.
 A read-only repository chat failed with `isolation_unavailable`.
 The same account answered a read-only project chat on a Linux client.
+
+A repeat of the recall test for issue 2177 used the text field of the resume request.
+The earlier probe had sent the question under an unused field.
+Cursor returned its original answer after resuming on the same client.
+The Claude Code session failed during startup before the question reached a turn.
