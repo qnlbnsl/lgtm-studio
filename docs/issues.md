@@ -3360,3 +3360,8 @@ The scan must preserve discovered checkouts and indicate when their details are 
 The website sends the saved model defaults with an unrelated settings change.
 A large model policy makes the request exceed the server's 32 KiB limit.
 The server preserves the model defaults when the website omits them.
+
+## 2166. The client withholds an existing repository workspace with mode 0755
+
+The website showed the default workspace, but a GitHub clone failed because the client required mode 0700 to report that folder to the server.
+An existing workspace in the client user's home can allow other users to read and traverse it when only the owner can write.

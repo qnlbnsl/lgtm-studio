@@ -119,7 +119,7 @@ func TestPrepareDefaultWorkspaceBesideProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := prepareRepositoryRoot(settings.RepositoriesFolder)
+	root := prepareRepositoryRoot(settings.RepositoriesFolder, 0o755)
 	if got := reportWorkspace(root, home); got != "~/studio-test" {
 		t.Fatalf("reported workspace %q, want ~/studio-test", got)
 	}

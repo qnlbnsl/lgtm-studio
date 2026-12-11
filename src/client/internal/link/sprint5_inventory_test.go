@@ -680,30 +680,43 @@ func testSprint5DefaultRoot(t *testing.T) {
 		t.Fatal("could not resolve the fixture folder")
 	}
 	for _, test := range []struct {
-		name    string
-		prepare func(t *testing.T, root string)
-		publish bool
+		name          string
+		homeWorkspace bool
+		mode          os.FileMode
+		link          bool
+		publish       bool
 	}{
-		{"a missing default", func(*testing.T, string) {}, true},
-		{"a default with mode 0755", func(t *testing.T, root string) {
-			if os.Mkdir(root, 0o755) != nil || os.Chmod(root, 0o755) != nil {
-				t.Fatal("could not prepare the shared default")
-			}
-		}, false},
-		{"a default that is a link", func(t *testing.T, root string) {
-			target := filepath.Join(elsewhere, "linked")
-			if os.Mkdir(target, 0o700) != nil || os.Symlink(target, root) != nil {
-				t.Fatal("could not prepare the linked default")
-			}
-		}, false},
+		{name: "a missing private default", publish: true},
+		{name: "a readable private default", mode: 0o755},
+		{name: "a linked private default", link: true},
+		{name: "an existing home workspace", homeWorkspace: true, mode: 0o755, publish: true},
+		{name: "a group-writable home workspace", homeWorkspace: true, mode: 0o775},
+		{name: "a read-only home workspace", homeWorkspace: true, mode: 0o555},
+		{name: "a linked home workspace", homeWorkspace: true, link: true},
 	} {
 		f := newSprint5InventoryFixture(t, nil)
 		f.seed(t)
 		root := f.opts.Folder.Paths().Repositories
+		if test.homeWorkspace {
+			f.opts.ScanOptions.Home = t.TempDir()
+			root = config.DefaultSettings(f.opts.ScanOptions.Home).RepositoriesFolder
+		}
 		if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s: the default repositories folder existed before the fixture prepared it", test.name)
 		}
-		test.prepare(t, root)
+		switch {
+		case test.link:
+			if err := os.Symlink(elsewhere, root); err != nil {
+				t.Fatal(err)
+			}
+		case test.mode != 0:
+			if err := os.Mkdir(root, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(root, test.mode); err != nil {
+				t.Fatal(err)
+			}
+		}
 		f.opts.Settings = config.Settings{RepositoriesFolder: root, AgentLimit: 4}
 		cancel, done := f.start(t)
 		w, _ := f.open(t, false, 1, 0)
@@ -712,12 +725,16 @@ func testSprint5DefaultRoot(t *testing.T) {
 		requireSprint5Fresh(t, events, 1)
 		facts := events[0].GetFacts()
 		if test.publish {
+			want := test.mode
+			if want == 0 {
+				want = 0o700
+			}
 			var stat unix.Stat_t
 			if unix.Lstat(root, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR {
 				t.Errorf("%s: the client did not make the default repositories folder", test.name)
-			} else if stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
-				t.Errorf("%s: the default folder had mode %#o and owner %d, want 0700 and the effective user",
-					test.name, stat.Mode&0o777, stat.Uid)
+			} else if os.FileMode(stat.Mode).Perm() != want || int(stat.Uid) != os.Geteuid() {
+				t.Errorf("%s: the default folder had mode %#o and owner %d, want %#o and the effective user",
+					test.name, stat.Mode&0o777, stat.Uid, want)
 			}
 			canonical, err := filepath.EvalSymlinks(root)
 			if err != nil || facts.RepositoryRoot == nil || facts.GetRepositoryRoot() != canonical {

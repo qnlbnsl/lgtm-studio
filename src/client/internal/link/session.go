@@ -302,9 +302,11 @@ func (r *clientRun) startRunner() error {
 	defaultRoot := config.DefaultSettings(home).RepositoriesFolder
 	configured := filepath.Clean(r.opts.Settings.RepositoriesFolder)
 	root := r.opts.Settings.RepositoriesFolder
-	if configured == defaultRoot || configured == config.LegacyRepositoriesFolder(home) ||
-		configured == r.opts.Folder.Paths().Repositories {
-		root = prepareRepositoryRoot(configured)
+	switch configured {
+	case defaultRoot:
+		root = prepareRepositoryRoot(configured, 0o755)
+	case config.LegacyRepositoriesFolder(home), r.opts.Folder.Paths().Repositories:
+		root = prepareRepositoryRoot(configured, 0o700)
 	}
 	runtime := runner.Runtime{
 		MachineID: r.opts.Server.MachineID,
