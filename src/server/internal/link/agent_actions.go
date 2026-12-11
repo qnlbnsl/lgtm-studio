@@ -36,26 +36,27 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		return string(CommandStartAgent), &linkv1.Command{
 			Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
 				LaunchPolicy: proto.CloneOf(start.LaunchPolicy), OwnerAccountRevision: start.OwnerAccountRevision,
-				AgentId:            start.AgentId,
-				Harness:            start.Harness,
-				ResolvedPath:       start.ResolvedPath,
-				FirstCommit:        copyOptionalString(start.FirstCommit),
-				PermissionLevel:    start.PermissionLevel,
-				ModelId:            copyOptionalString(start.ModelId),
-				EffortId:           copyOptionalString(start.EffortId),
-				Goal:               start.Goal,
-				ResumeSessionId:    copyOptionalString(start.ResumeSessionId),
-				ToolSet:            start.ToolSet,
-				InstructionsSha256: bytes.Clone(start.InstructionsSha256),
-				WorktreeBranch:     copyOptionalString(start.WorktreeBranch),
-				WorktreeStartPoint: copyOptionalString(start.WorktreeStartPoint),
-				SharedClaimAgentId: copyOptionalString(start.SharedClaimAgentId),
-				OpeningTurn:        start.OpeningTurn,
-				AccountId:          copyOptionalString(start.AccountId),
-				ReadOnlyFolders:    append([]string(nil), start.ReadOnlyFolders...),
-				SignInId:           copyOptionalString(start.SignInId),
-				GitIdentity:        copyGitIdentity(start.GitIdentity),
-				RemoveCredits:      start.RemoveCredits,
+				AgentId:              start.AgentId,
+				Harness:              start.Harness,
+				ResolvedPath:         start.ResolvedPath,
+				FirstCommit:          copyOptionalString(start.FirstCommit),
+				PermissionLevel:      start.PermissionLevel,
+				ModelId:              copyOptionalString(start.ModelId),
+				EffortId:             copyOptionalString(start.EffortId),
+				Goal:                 start.Goal,
+				ResumeSessionId:      copyOptionalString(start.ResumeSessionId),
+				RestoreSessionBackup: start.RestoreSessionBackup,
+				ToolSet:              start.ToolSet,
+				InstructionsSha256:   bytes.Clone(start.InstructionsSha256),
+				WorktreeBranch:       copyOptionalString(start.WorktreeBranch),
+				WorktreeStartPoint:   copyOptionalString(start.WorktreeStartPoint),
+				SharedClaimAgentId:   copyOptionalString(start.SharedClaimAgentId),
+				OpeningTurn:          start.OpeningTurn,
+				AccountId:            copyOptionalString(start.AccountId),
+				ReadOnlyFolders:      append([]string(nil), start.ReadOnlyFolders...),
+				SignInId:             copyOptionalString(start.SignInId),
+				GitIdentity:          copyGitIdentity(start.GitIdentity),
+				RemoveCredits:        start.RemoveCredits,
 				// The hash of the agent files and the approved repository files. Stage 2, part 10.
 				FilesSha256:             bytes.Clone(start.FilesSha256),
 				ApprovedRepositoryFiles: cloneHashes(start.ApprovedRepositoryFiles),
@@ -315,6 +316,7 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		validResolvedPath(start.ResolvedPath) && validOptionalReportText(start.FirstCommit, 128) &&
 		validOptionalReportText(start.ModelId, 128) && validOptionalReportText(start.EffortId, 128) &&
 		validOptionalReportText(start.ResumeSessionId, 256) &&
+		(!start.RestoreSessionBackup || (start.Harness == "claude" || start.Harness == "codex") && runUUID.MatchString(start.GetResumeSessionId()) && start.SignInId != nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
 		(len(start.InstructionsSha256) == 0 || len(start.InstructionsSha256) == sha256.Size) &&
 		(start.WorktreeBranch == nil || validWorktreeBranch(*start.WorktreeBranch)) &&
 		// A start point is a commit or a local branch, and a commit's hexadecimal name passes the

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 type backupTestKeys map[string][]byte
@@ -43,5 +45,19 @@ func TestNativeBackupKeyAndSnapshotBinding(t *testing.T) {
 	}
 	if _, err := other.Open(nil, nil, record, []byte("snapshot")); err == nil {
 		t.Fatal("another agent decrypted session")
+	}
+}
+
+func TestNativeBackupDispatch(t *testing.T) {
+	id := "0190a000-0000-7000-8000-0000000000b2"
+	start := &linkv1.StartAgent{AgentId: id, Harness: "claude", ResolvedPath: "/checkout", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, Goal: "Continue", OpeningTurn: 1, SignInId: &id, ResumeSessionId: &id, RestoreSessionBackup: true}
+	cmd := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
+	_, queued, err := agentCommandAction(cmd)
+	if err != nil || !queued.GetStartAgent().GetRestoreSessionBackup() || queued.GetStartAgent().GetResumeSessionId() != id {
+		t.Fatalf("restore lost on dispatch: %v", err)
+	}
+	start.SignInId = nil
+	if _, _, err := agentCommandAction(cmd); err == nil {
+		t.Fatal("dispatched restore without an account")
 	}
 }
