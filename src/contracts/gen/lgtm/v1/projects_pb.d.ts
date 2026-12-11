@@ -1135,6 +1135,13 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: lgtm.v1.ScopedModelOverrides model_overrides = 14;
    */
   modelOverrides?: ScopedModelOverrides | undefined;
+
+  /**
+   * The owner explicitly selected this account and its default model for this chat.
+   *
+   * @generated from field: bool owner_harness_default = 15;
+   */
+  ownerHarnessDefault: boolean;
 };
 
 /**

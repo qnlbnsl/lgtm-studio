@@ -24,9 +24,9 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+	acpregistry "github.com/qnlbnsl/lgtm-studio/third_party/acp_registry"
 )
 
-const registryEndpoint = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
 const registryArchiveLimit = 512 << 20
 
 type registryPackage struct {
@@ -50,20 +50,11 @@ func lookupRegistryEntry(ctx context.Context, id string) (registryEntry, error) 
 	if !registryhome.ValidID(id) {
 		return empty, errGuardAdapter
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	body, err := registryDownload(ctx, registryEndpoint)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
-	defer body.Close()
-	const limit = 4 << 20
-	data, err := io.ReadAll(io.LimitReader(body, limit+1))
-	if err != nil || len(data) > limit {
-		return empty, errGuardAdapter
-	}
 	var index struct{ Agents []registryEntry }
-	if err = json.Unmarshal(data, &index); err != nil {
+	if err := json.Unmarshal([]byte(acpregistry.Snapshot()), &index); err != nil {
 		return empty, errGuardAdapter
 	}
 	for _, entry := range index.Agents {

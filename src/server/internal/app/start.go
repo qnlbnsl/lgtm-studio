@@ -777,9 +777,19 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		})
 		return address, err
 	})
+	var installer *clientinstall.Installer
+	var artifactSum func(string) (string, bool)
+	if cfg.ClientDownloads != "" {
+		installer, err = clientinstall.Load(cfg.ClientDownloads, log)
+		if err != nil {
+			return nil, []string{err.Error()}
+		}
+		artifactSum = installer.Sum
+	}
 	streamService := link.NewStreamingService(st.life, s, tokens, registry, state, hub, identity.SigningKey, link.Options{
-		PrivateStack: cfg.AllowPrivateStack,
-		Logger:       log,
+		ClientArtifactSum: artifactSum,
+		PrivateStack:      cfg.AllowPrivateStack,
+		Logger:            log,
 		Seams: link.Seams{
 			AfterProof: seams.AfterProof, AfterAdmission: seams.AfterAdmission, BeforeEventAck: seams.BeforeEventAck,
 			BeforeEventCommit: seams.BeforeEventCommit, BeforeCommandSend: seams.BeforeCommandSend,
@@ -1000,11 +1010,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	handler = settingsService.WebsiteGateway(handler)
 	// A machine without a checkout installs the client from the files that the image carries. They
 	// stay reachable while the website is off, as the machine link does (issue 1661).
-	if cfg.ClientDownloads != "" {
-		installer, err := clientinstall.Load(cfg.ClientDownloads, log)
-		if err != nil {
-			return nil, []string{err.Error()}
-		}
+	if installer != nil {
 		handler = installer.Wrap(handler)
 	}
 

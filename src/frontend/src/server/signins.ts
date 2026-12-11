@@ -74,6 +74,7 @@ export function stateOn(signIn: SignIn, clientId: string): SignInMachineState {
  */
 export function usableOn(signIn: SignIn, clientId: string): boolean {
   const state = stateOn(signIn, clientId);
+  if (signIn.registryId) return state === SignInMachineState.WORKS;
   return state !== SignInMachineState.NO_SESSION && state !== SignInMachineState.SIGNED_OUT;
 }
 /** The sign-ins of one harness in their order. */
@@ -102,6 +103,18 @@ export const attemptOpen = (attempt: SignInAttempt | undefined): boolean =>
 // ---- the watch -----------------------------------------------------------------------------------
 interface Feed { scope: SessionScope; controller: AbortController; rows: Map<string, SignIn>; ready: boolean; users: number }
 let feed: Feed | null = null;
+
+export function registrySignIn(scope: SessionScope, id: string | undefined): boolean {
+  return !!id && feed?.scope === scope && !!feed.rows.get(id)?.registryId;
+}
+export function verifiedAccountChoices(scope: SessionScope, clientId: string) {
+  if (!feed?.ready || feed.scope !== scope) return [];
+  return [...feed.rows.values()].flatMap((account) => {
+    const machine = machineEntry(account, clientId);
+    return account.enabled && account.registryId && machine?.state === SignInMachineState.WORKS && machine.description?.signedIn
+      ? [{ harness: account.harness, account: account.id, preferred: machine.preferred, description: machine.description }] : [];
+  });
+}
 const listeners = new Set<() => void>();
 const emit = () => { for (const listener of listeners) listener(); };
 

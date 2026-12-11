@@ -558,10 +558,14 @@ message Hello {
   uint64 acknowledged_event_number = 6;
   // The next number minus one. An empty retained queue can have nonzero counters.
   uint64 last_event_number = 7;
-  // The maximum supported agent launch-policy version. Zero means unsupported.
+  // The maximum supported agent launch-policy version. Version 2 also binds an owner-selected
+  // harness default to a named account revision. Zero means unsupported.
   uint32 start_agent_model_policy_version = 8;
   // The separately negotiated text-generation policy version. Zero means unsupported. Version 2 includes durable outcome reconciliation.
   uint32 generate_text_model_policy_version = 9;
+  // Managed installations report their installed artifact and SHA-256 digest.
+  string client_artifact = 10;
+  bytes client_digest = 11;
 }
 
 // Challenge proves the server and gives the machine a value to sign.
@@ -610,4 +614,16 @@ message Welcome {
   // requires the client to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
   // including replay, without rewriting the retained report. Older clients ignore this field.
   bool model_attempt_refusals = 7;
+  // An enrolled server can authorize replacement of the reported artifact.
+  ClientUpdate client_update = 8;
+  // The digest of the registry snapshot admitted by this server release.
+  string registry_sha256 = 9;
+}
+
+// ClientUpdate selects an artifact from the current server release for this handshake.
+message ClientUpdate {
+  // The required SHA-256 of the complete replacement binary.
+  bytes digest = 1;
+  // An Ed25519 signature by the enrolled server, bound to both nonces and digests.
+  bytes signature = 2;
 }

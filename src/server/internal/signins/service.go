@@ -45,7 +45,6 @@ type CurrentStartFunc func(ctx context.Context, tx *store.Tx, machineID, signInI
 
 // Service implements the generated SignInService and answers the two link calls of sign-ins.
 type Service struct {
-	catalogue      registryIndexCache
 	store          *store.Store
 	sessions       *auth.Sessions
 	secrets        Secrets
@@ -61,7 +60,7 @@ type Service struct {
 	secretChanged        SecretChangedFunc
 	machineSecretChanged func(context.Context, *store.Tx, string, string, int64) error
 	currentStart         CurrentStartFunc
-	prepareProfile       func(context.Context, *store.Tx, string, string, string) error
+	prepareProfile       func(context.Context, *store.Tx, string, string, string, string, uint64) error
 	refreshDescription   func(context.Context, *store.Tx, string, string, *string) (bool, error)
 
 	// outputs keeps the output of each attempt in memory only (rule 74).
@@ -139,7 +138,7 @@ func (s *Service) AddSignIn(ctx context.Context, req *connect.Request[lgtmv1.Add
 		}
 	}
 	if published != "" {
-		agents, err := s.catalogue.list(ctx)
+		agents, err := releaseAgents()
 		if err != nil {
 			return nil, connect.NewError(connect.CodeUnavailable, errRegistry)
 		}
@@ -630,7 +629,12 @@ func (s *Service) queueSignInCheck(ctx context.Context, tx *store.Tx, machineID 
 	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
 		DescribeHarness: &linkv1.DescribeHarness{Harness: r.harness, RegistryId: r.registryID, SignInId: &r.id},
 	}}
-	_, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, describeLifetime)
+	id, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, describeLifetime)
+	if err != nil || r.registryID == "" {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,registry_check_id)
+ VALUES ($1,$2,$3,$4) ON CONFLICT (sign_in_id,machine_id) DO UPDATE SET registry_check_id=EXCLUDED.registry_check_id`, r.id, r.harness, machineID, id)
 	return err
 }
 

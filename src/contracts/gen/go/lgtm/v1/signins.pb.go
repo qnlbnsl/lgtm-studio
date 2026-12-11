@@ -80,6 +80,62 @@ func (SignInKind) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{0}
 }
 
+// RegistryCheckFailure identifies a verification step without sending provider output.
+type RegistryCheckFailure int32
+
+const (
+	RegistryCheckFailure_REGISTRY_CHECK_FAILURE_UNSPECIFIED   RegistryCheckFailure = 0
+	RegistryCheckFailure_REGISTRY_CHECK_FAILURE_RUNTIME       RegistryCheckFailure = 1
+	RegistryCheckFailure_REGISTRY_CHECK_FAILURE_ACCOUNT_HOME  RegistryCheckFailure = 2
+	RegistryCheckFailure_REGISTRY_CHECK_FAILURE_OPEN_SESSION  RegistryCheckFailure = 3
+	RegistryCheckFailure_REGISTRY_CHECK_FAILURE_SAVE_REVISION RegistryCheckFailure = 4
+)
+
+// Enum value maps for RegistryCheckFailure.
+var (
+	RegistryCheckFailure_name = map[int32]string{
+		0: "REGISTRY_CHECK_FAILURE_UNSPECIFIED",
+		1: "REGISTRY_CHECK_FAILURE_RUNTIME",
+		2: "REGISTRY_CHECK_FAILURE_ACCOUNT_HOME",
+		3: "REGISTRY_CHECK_FAILURE_OPEN_SESSION",
+		4: "REGISTRY_CHECK_FAILURE_SAVE_REVISION",
+	}
+	RegistryCheckFailure_value = map[string]int32{
+		"REGISTRY_CHECK_FAILURE_UNSPECIFIED":   0,
+		"REGISTRY_CHECK_FAILURE_RUNTIME":       1,
+		"REGISTRY_CHECK_FAILURE_ACCOUNT_HOME":  2,
+		"REGISTRY_CHECK_FAILURE_OPEN_SESSION":  3,
+		"REGISTRY_CHECK_FAILURE_SAVE_REVISION": 4,
+	}
+)
+
+func (x RegistryCheckFailure) Enum() *RegistryCheckFailure {
+	p := new(RegistryCheckFailure)
+	*p = x
+	return p
+}
+
+func (x RegistryCheckFailure) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RegistryCheckFailure) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_signins_proto_enumTypes[1].Descriptor()
+}
+
+func (RegistryCheckFailure) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_signins_proto_enumTypes[1]
+}
+
+func (x RegistryCheckFailure) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RegistryCheckFailure.Descriptor instead.
+func (RegistryCheckFailure) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{1}
+}
+
 // SignInMachineState is whether a sign-in works on a machine.
 type SignInMachineState int32
 
@@ -128,11 +184,11 @@ func (x SignInMachineState) String() string {
 }
 
 func (SignInMachineState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_signins_proto_enumTypes[1].Descriptor()
+	return file_lgtm_v1_signins_proto_enumTypes[2].Descriptor()
 }
 
 func (SignInMachineState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_signins_proto_enumTypes[1]
+	return &file_lgtm_v1_signins_proto_enumTypes[2]
 }
 
 func (x SignInMachineState) Number() protoreflect.EnumNumber {
@@ -141,7 +197,7 @@ func (x SignInMachineState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SignInMachineState.Descriptor instead.
 func (SignInMachineState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{2}
 }
 
 // SignInAttemptState is where an attempt is.
@@ -196,11 +252,11 @@ func (x SignInAttemptState) String() string {
 }
 
 func (SignInAttemptState) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_signins_proto_enumTypes[2].Descriptor()
+	return file_lgtm_v1_signins_proto_enumTypes[3].Descriptor()
 }
 
 func (SignInAttemptState) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_signins_proto_enumTypes[2]
+	return &file_lgtm_v1_signins_proto_enumTypes[3]
 }
 
 func (x SignInAttemptState) Number() protoreflect.EnumNumber {
@@ -209,7 +265,7 @@ func (x SignInAttemptState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SignInAttemptState.Descriptor instead.
 func (SignInAttemptState) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{3}
 }
 
 // SignInMethod is how a machine signs a harness in.
@@ -257,11 +313,11 @@ func (x SignInMethod) String() string {
 }
 
 func (SignInMethod) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_signins_proto_enumTypes[3].Descriptor()
+	return file_lgtm_v1_signins_proto_enumTypes[4].Descriptor()
 }
 
 func (SignInMethod) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_signins_proto_enumTypes[3]
+	return &file_lgtm_v1_signins_proto_enumTypes[4]
 }
 
 func (x SignInMethod) Number() protoreflect.EnumNumber {
@@ -270,7 +326,7 @@ func (x SignInMethod) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SignInMethod.Descriptor instead.
 func (SignInMethod) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_signins_proto_rawDescGZIP(), []int{4}
 }
 
 // WatchSignInsRequest asks for every sign-in and its changes.
@@ -644,7 +700,11 @@ type SignInMachine struct {
 	// The account that the harness reported there, at most 256 bytes. Absent when unknown.
 	Account *string `protobuf:"bytes,4,opt,name=account,proto3,oneof" json:"account,omitempty"`
 	// True when the sign-in is the one for new agents of its harness on this machine.
-	Preferred     bool `protobuf:"varint,5,opt,name=preferred,proto3" json:"preferred,omitempty"`
+	Preferred bool `protobuf:"varint,5,opt,name=preferred,proto3" json:"preferred,omitempty"`
+	// The failed stage of the most recent registry check on this client.
+	CheckFailure RegistryCheckFailure `protobuf:"varint,6,opt,name=check_failure,json=checkFailure,proto3,enum=lgtm.v1.RegistryCheckFailure" json:"check_failure,omitempty"`
+	// Runtime choices checked with this account at its current revision.
+	Description   *HarnessDescription `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -712,6 +772,20 @@ func (x *SignInMachine) GetPreferred() bool {
 		return x.Preferred
 	}
 	return false
+}
+
+func (x *SignInMachine) GetCheckFailure() RegistryCheckFailure {
+	if x != nil {
+		return x.CheckFailure
+	}
+	return RegistryCheckFailure_REGISTRY_CHECK_FAILURE_UNSPECIFIED
+}
+
+func (x *SignInMachine) GetDescription() *HarnessDescription {
+	if x != nil {
+		return x.Description
+	}
+	return nil
 }
 
 // SignInAttempt is one attempt to sign a machine in.
@@ -2712,7 +2786,7 @@ var File_lgtm_v1_signins_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\n" +
-	"\x15lgtm/v1/signins.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x13lgtm/v1/usage.proto\"\x15\n" +
+	"\x15lgtm/v1/signins.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x14lgtm/v1/agents.proto\x1a\x13lgtm/v1/usage.proto\"\x15\n" +
 	"\x13WatchSignInsRequest\"\xc6\x01\n" +
 	"\x14WatchSignInsResponse\x12'\n" +
 	"\x03all\x18\x01 \x01(\v2\x13.lgtm.v1.SignInListH\x00R\x03all\x12'\n" +
@@ -2744,14 +2818,16 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x11_default_model_idB\n" +
 	"\n" +
 	"\b_attemptB\v\n" +
-	"\t_platform\"\xe3\x01\n" +
+	"\t_platform\"\xe6\x02\n" +
 	"\rSignInMachine\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x121\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.lgtm.v1.SignInMachineStateR\x05state\x129\n" +
 	"\n" +
 	"checked_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\x12\x1d\n" +
 	"\aaccount\x18\x04 \x01(\tH\x00R\aaccount\x88\x01\x01\x12\x1c\n" +
-	"\tpreferred\x18\x05 \x01(\bR\tpreferredB\n" +
+	"\tpreferred\x18\x05 \x01(\bR\tpreferred\x12B\n" +
+	"\rcheck_failure\x18\x06 \x01(\x0e2\x1d.lgtm.v1.RegistryCheckFailureR\fcheckFailure\x12=\n" +
+	"\vdescription\x18\a \x01(\v2\x1b.lgtm.v1.HarnessDescriptionR\vdescriptionB\n" +
 	"\n" +
 	"\b_account\"\xc4\x02\n" +
 	"\rSignInAttempt\x12\x0e\n" +
@@ -2892,7 +2968,13 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x18SIGN_IN_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19SIGN_IN_KIND_SUBSCRIPTION\x10\x01\x12\x14\n" +
 	"\x10SIGN_IN_KIND_KEY\x10\x02\x12\x19\n" +
-	"\x15SIGN_IN_KIND_PLATFORM\x10\x03*\xf2\x01\n" +
+	"\x15SIGN_IN_KIND_PLATFORM\x10\x03*\xde\x01\n" +
+	"\x14RegistryCheckFailure\x12&\n" +
+	"\"REGISTRY_CHECK_FAILURE_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eREGISTRY_CHECK_FAILURE_RUNTIME\x10\x01\x12'\n" +
+	"#REGISTRY_CHECK_FAILURE_ACCOUNT_HOME\x10\x02\x12'\n" +
+	"#REGISTRY_CHECK_FAILURE_OPEN_SESSION\x10\x03\x12(\n" +
+	"$REGISTRY_CHECK_FAILURE_SAVE_REVISION\x10\x04*\xf2\x01\n" +
 	"\x12SignInMachineState\x12%\n" +
 	"!SIGN_IN_MACHINE_STATE_UNSPECIFIED\x10\x00\x12%\n" +
 	"!SIGN_IN_MACHINE_STATE_NOT_CHECKED\x10\x01\x12\x1f\n" +
@@ -2942,118 +3024,122 @@ func file_lgtm_v1_signins_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_signins_proto_rawDescData
 }
 
-var file_lgtm_v1_signins_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_lgtm_v1_signins_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
 var file_lgtm_v1_signins_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_lgtm_v1_signins_proto_goTypes = []any{
 	(SignInKind)(0),                      // 0: lgtm.v1.SignInKind
-	(SignInMachineState)(0),              // 1: lgtm.v1.SignInMachineState
-	(SignInAttemptState)(0),              // 2: lgtm.v1.SignInAttemptState
-	(SignInMethod)(0),                    // 3: lgtm.v1.SignInMethod
-	(*WatchSignInsRequest)(nil),          // 4: lgtm.v1.WatchSignInsRequest
-	(*WatchSignInsResponse)(nil),         // 5: lgtm.v1.WatchSignInsResponse
-	(*SignInList)(nil),                   // 6: lgtm.v1.SignInList
-	(*SignIn)(nil),                       // 7: lgtm.v1.SignIn
-	(*SignInMachine)(nil),                // 8: lgtm.v1.SignInMachine
-	(*SignInAttempt)(nil),                // 9: lgtm.v1.SignInAttempt
-	(*PlatformSecret)(nil),               // 10: lgtm.v1.PlatformSecret
-	(*SecretVariable)(nil),               // 11: lgtm.v1.SecretVariable
-	(*AddSignInRequest)(nil),             // 12: lgtm.v1.AddSignInRequest
-	(*AddSignInResponse)(nil),            // 13: lgtm.v1.AddSignInResponse
-	(*ReplaceSignInSecretRequest)(nil),   // 14: lgtm.v1.ReplaceSignInSecretRequest
-	(*ReplaceSignInSecretResponse)(nil),  // 15: lgtm.v1.ReplaceSignInSecretResponse
-	(*UpdateSignInRequest)(nil),          // 16: lgtm.v1.UpdateSignInRequest
-	(*UpdateSignInResponse)(nil),         // 17: lgtm.v1.UpdateSignInResponse
-	(*RemoveSignInRequest)(nil),          // 18: lgtm.v1.RemoveSignInRequest
-	(*RemoveSignInResponse)(nil),         // 19: lgtm.v1.RemoveSignInResponse
-	(*CheckSignInRequest)(nil),           // 20: lgtm.v1.CheckSignInRequest
-	(*CheckSignInResponse)(nil),          // 21: lgtm.v1.CheckSignInResponse
-	(*StartMachineSignInRequest)(nil),    // 22: lgtm.v1.StartMachineSignInRequest
-	(*StartMachineSignInResponse)(nil),   // 23: lgtm.v1.StartMachineSignInResponse
-	(*CancelMachineSignInRequest)(nil),   // 24: lgtm.v1.CancelMachineSignInRequest
-	(*CancelMachineSignInResponse)(nil),  // 25: lgtm.v1.CancelMachineSignInResponse
-	(*FollowSignInOutputRequest)(nil),    // 26: lgtm.v1.FollowSignInOutputRequest
-	(*FollowSignInOutputResponse)(nil),   // 27: lgtm.v1.FollowSignInOutputResponse
-	(*SendSignInInputRequest)(nil),       // 28: lgtm.v1.SendSignInInputRequest
-	(*SendSignInInputResponse)(nil),      // 29: lgtm.v1.SendSignInInputResponse
-	(*SignInServiceSignOutRequest)(nil),  // 30: lgtm.v1.SignInServiceSignOutRequest
-	(*SignInServiceSignOutResponse)(nil), // 31: lgtm.v1.SignInServiceSignOutResponse
-	(*SetMachinePreferredRequest)(nil),   // 32: lgtm.v1.SetMachinePreferredRequest
-	(*SetMachinePreferredResponse)(nil),  // 33: lgtm.v1.SetMachinePreferredResponse
-	(*WatchSignInMethodsRequest)(nil),    // 34: lgtm.v1.WatchSignInMethodsRequest
-	(*WatchSignInMethodsResponse)(nil),   // 35: lgtm.v1.WatchSignInMethodsResponse
-	(*HarnessSignInMethodsList)(nil),     // 36: lgtm.v1.HarnessSignInMethodsList
-	(*HarnessSignInMethods)(nil),         // 37: lgtm.v1.HarnessSignInMethods
-	(*PlatformFields)(nil),               // 38: lgtm.v1.PlatformFields
-	(*ListRegistryAgentsRequest)(nil),    // 39: lgtm.v1.ListRegistryAgentsRequest
-	(*ListRegistryAgentsResponse)(nil),   // 40: lgtm.v1.ListRegistryAgentsResponse
-	(*RegistryAgent)(nil),                // 41: lgtm.v1.RegistryAgent
-	(*FeedPosition)(nil),                 // 42: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),        // 43: google.protobuf.Timestamp
-	(*AccountUsageLimit)(nil),            // 44: lgtm.v1.AccountUsageLimit
+	(RegistryCheckFailure)(0),            // 1: lgtm.v1.RegistryCheckFailure
+	(SignInMachineState)(0),              // 2: lgtm.v1.SignInMachineState
+	(SignInAttemptState)(0),              // 3: lgtm.v1.SignInAttemptState
+	(SignInMethod)(0),                    // 4: lgtm.v1.SignInMethod
+	(*WatchSignInsRequest)(nil),          // 5: lgtm.v1.WatchSignInsRequest
+	(*WatchSignInsResponse)(nil),         // 6: lgtm.v1.WatchSignInsResponse
+	(*SignInList)(nil),                   // 7: lgtm.v1.SignInList
+	(*SignIn)(nil),                       // 8: lgtm.v1.SignIn
+	(*SignInMachine)(nil),                // 9: lgtm.v1.SignInMachine
+	(*SignInAttempt)(nil),                // 10: lgtm.v1.SignInAttempt
+	(*PlatformSecret)(nil),               // 11: lgtm.v1.PlatformSecret
+	(*SecretVariable)(nil),               // 12: lgtm.v1.SecretVariable
+	(*AddSignInRequest)(nil),             // 13: lgtm.v1.AddSignInRequest
+	(*AddSignInResponse)(nil),            // 14: lgtm.v1.AddSignInResponse
+	(*ReplaceSignInSecretRequest)(nil),   // 15: lgtm.v1.ReplaceSignInSecretRequest
+	(*ReplaceSignInSecretResponse)(nil),  // 16: lgtm.v1.ReplaceSignInSecretResponse
+	(*UpdateSignInRequest)(nil),          // 17: lgtm.v1.UpdateSignInRequest
+	(*UpdateSignInResponse)(nil),         // 18: lgtm.v1.UpdateSignInResponse
+	(*RemoveSignInRequest)(nil),          // 19: lgtm.v1.RemoveSignInRequest
+	(*RemoveSignInResponse)(nil),         // 20: lgtm.v1.RemoveSignInResponse
+	(*CheckSignInRequest)(nil),           // 21: lgtm.v1.CheckSignInRequest
+	(*CheckSignInResponse)(nil),          // 22: lgtm.v1.CheckSignInResponse
+	(*StartMachineSignInRequest)(nil),    // 23: lgtm.v1.StartMachineSignInRequest
+	(*StartMachineSignInResponse)(nil),   // 24: lgtm.v1.StartMachineSignInResponse
+	(*CancelMachineSignInRequest)(nil),   // 25: lgtm.v1.CancelMachineSignInRequest
+	(*CancelMachineSignInResponse)(nil),  // 26: lgtm.v1.CancelMachineSignInResponse
+	(*FollowSignInOutputRequest)(nil),    // 27: lgtm.v1.FollowSignInOutputRequest
+	(*FollowSignInOutputResponse)(nil),   // 28: lgtm.v1.FollowSignInOutputResponse
+	(*SendSignInInputRequest)(nil),       // 29: lgtm.v1.SendSignInInputRequest
+	(*SendSignInInputResponse)(nil),      // 30: lgtm.v1.SendSignInInputResponse
+	(*SignInServiceSignOutRequest)(nil),  // 31: lgtm.v1.SignInServiceSignOutRequest
+	(*SignInServiceSignOutResponse)(nil), // 32: lgtm.v1.SignInServiceSignOutResponse
+	(*SetMachinePreferredRequest)(nil),   // 33: lgtm.v1.SetMachinePreferredRequest
+	(*SetMachinePreferredResponse)(nil),  // 34: lgtm.v1.SetMachinePreferredResponse
+	(*WatchSignInMethodsRequest)(nil),    // 35: lgtm.v1.WatchSignInMethodsRequest
+	(*WatchSignInMethodsResponse)(nil),   // 36: lgtm.v1.WatchSignInMethodsResponse
+	(*HarnessSignInMethodsList)(nil),     // 37: lgtm.v1.HarnessSignInMethodsList
+	(*HarnessSignInMethods)(nil),         // 38: lgtm.v1.HarnessSignInMethods
+	(*PlatformFields)(nil),               // 39: lgtm.v1.PlatformFields
+	(*ListRegistryAgentsRequest)(nil),    // 40: lgtm.v1.ListRegistryAgentsRequest
+	(*ListRegistryAgentsResponse)(nil),   // 41: lgtm.v1.ListRegistryAgentsResponse
+	(*RegistryAgent)(nil),                // 42: lgtm.v1.RegistryAgent
+	(*FeedPosition)(nil),                 // 43: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),        // 44: google.protobuf.Timestamp
+	(*AccountUsageLimit)(nil),            // 45: lgtm.v1.AccountUsageLimit
+	(*HarnessDescription)(nil),           // 46: lgtm.v1.HarnessDescription
 }
 var file_lgtm_v1_signins_proto_depIdxs = []int32{
-	6,  // 0: lgtm.v1.WatchSignInsResponse.all:type_name -> lgtm.v1.SignInList
-	7,  // 1: lgtm.v1.WatchSignInsResponse.saved:type_name -> lgtm.v1.SignIn
-	42, // 2: lgtm.v1.WatchSignInsResponse.position:type_name -> lgtm.v1.FeedPosition
-	7,  // 3: lgtm.v1.SignInList.sign_ins:type_name -> lgtm.v1.SignIn
-	43, // 4: lgtm.v1.SignIn.added_at:type_name -> google.protobuf.Timestamp
-	43, // 5: lgtm.v1.SignIn.secret_changed_at:type_name -> google.protobuf.Timestamp
-	8,  // 6: lgtm.v1.SignIn.machines:type_name -> lgtm.v1.SignInMachine
-	9,  // 7: lgtm.v1.SignIn.attempt:type_name -> lgtm.v1.SignInAttempt
-	44, // 8: lgtm.v1.SignIn.limits:type_name -> lgtm.v1.AccountUsageLimit
+	7,  // 0: lgtm.v1.WatchSignInsResponse.all:type_name -> lgtm.v1.SignInList
+	8,  // 1: lgtm.v1.WatchSignInsResponse.saved:type_name -> lgtm.v1.SignIn
+	43, // 2: lgtm.v1.WatchSignInsResponse.position:type_name -> lgtm.v1.FeedPosition
+	8,  // 3: lgtm.v1.SignInList.sign_ins:type_name -> lgtm.v1.SignIn
+	44, // 4: lgtm.v1.SignIn.added_at:type_name -> google.protobuf.Timestamp
+	44, // 5: lgtm.v1.SignIn.secret_changed_at:type_name -> google.protobuf.Timestamp
+	9,  // 6: lgtm.v1.SignIn.machines:type_name -> lgtm.v1.SignInMachine
+	10, // 7: lgtm.v1.SignIn.attempt:type_name -> lgtm.v1.SignInAttempt
+	45, // 8: lgtm.v1.SignIn.limits:type_name -> lgtm.v1.AccountUsageLimit
 	0,  // 9: lgtm.v1.SignIn.kind:type_name -> lgtm.v1.SignInKind
-	1,  // 10: lgtm.v1.SignInMachine.state:type_name -> lgtm.v1.SignInMachineState
-	43, // 11: lgtm.v1.SignInMachine.checked_at:type_name -> google.protobuf.Timestamp
-	2,  // 12: lgtm.v1.SignInAttempt.state:type_name -> lgtm.v1.SignInAttemptState
-	43, // 13: lgtm.v1.SignInAttempt.expires_at:type_name -> google.protobuf.Timestamp
-	11, // 14: lgtm.v1.PlatformSecret.variables:type_name -> lgtm.v1.SecretVariable
-	10, // 15: lgtm.v1.AddSignInRequest.platform:type_name -> lgtm.v1.PlatformSecret
-	7,  // 16: lgtm.v1.AddSignInResponse.sign_in:type_name -> lgtm.v1.SignIn
-	10, // 17: lgtm.v1.ReplaceSignInSecretRequest.platform:type_name -> lgtm.v1.PlatformSecret
-	7,  // 18: lgtm.v1.ReplaceSignInSecretResponse.sign_in:type_name -> lgtm.v1.SignIn
-	7,  // 19: lgtm.v1.UpdateSignInResponse.sign_in:type_name -> lgtm.v1.SignIn
-	3,  // 20: lgtm.v1.StartMachineSignInRequest.method:type_name -> lgtm.v1.SignInMethod
-	9,  // 21: lgtm.v1.StartMachineSignInResponse.attempt:type_name -> lgtm.v1.SignInAttempt
-	36, // 22: lgtm.v1.WatchSignInMethodsResponse.all:type_name -> lgtm.v1.HarnessSignInMethodsList
-	37, // 23: lgtm.v1.WatchSignInMethodsResponse.saved:type_name -> lgtm.v1.HarnessSignInMethods
-	42, // 24: lgtm.v1.WatchSignInMethodsResponse.position:type_name -> lgtm.v1.FeedPosition
-	37, // 25: lgtm.v1.HarnessSignInMethodsList.harnesses:type_name -> lgtm.v1.HarnessSignInMethods
-	0,  // 26: lgtm.v1.HarnessSignInMethods.kinds:type_name -> lgtm.v1.SignInKind
-	38, // 27: lgtm.v1.HarnessSignInMethods.platforms:type_name -> lgtm.v1.PlatformFields
-	41, // 28: lgtm.v1.ListRegistryAgentsResponse.agents:type_name -> lgtm.v1.RegistryAgent
-	39, // 29: lgtm.v1.SignInService.ListRegistryAgents:input_type -> lgtm.v1.ListRegistryAgentsRequest
-	4,  // 30: lgtm.v1.SignInService.WatchSignIns:input_type -> lgtm.v1.WatchSignInsRequest
-	12, // 31: lgtm.v1.SignInService.AddSignIn:input_type -> lgtm.v1.AddSignInRequest
-	14, // 32: lgtm.v1.SignInService.ReplaceSignInSecret:input_type -> lgtm.v1.ReplaceSignInSecretRequest
-	16, // 33: lgtm.v1.SignInService.UpdateSignIn:input_type -> lgtm.v1.UpdateSignInRequest
-	18, // 34: lgtm.v1.SignInService.RemoveSignIn:input_type -> lgtm.v1.RemoveSignInRequest
-	20, // 35: lgtm.v1.SignInService.CheckSignIn:input_type -> lgtm.v1.CheckSignInRequest
-	22, // 36: lgtm.v1.SignInService.StartMachineSignIn:input_type -> lgtm.v1.StartMachineSignInRequest
-	24, // 37: lgtm.v1.SignInService.CancelMachineSignIn:input_type -> lgtm.v1.CancelMachineSignInRequest
-	26, // 38: lgtm.v1.SignInService.FollowSignInOutput:input_type -> lgtm.v1.FollowSignInOutputRequest
-	28, // 39: lgtm.v1.SignInService.SendSignInInput:input_type -> lgtm.v1.SendSignInInputRequest
-	30, // 40: lgtm.v1.SignInService.SignOut:input_type -> lgtm.v1.SignInServiceSignOutRequest
-	32, // 41: lgtm.v1.SignInService.SetMachinePreferred:input_type -> lgtm.v1.SetMachinePreferredRequest
-	34, // 42: lgtm.v1.SignInService.WatchSignInMethods:input_type -> lgtm.v1.WatchSignInMethodsRequest
-	40, // 43: lgtm.v1.SignInService.ListRegistryAgents:output_type -> lgtm.v1.ListRegistryAgentsResponse
-	5,  // 44: lgtm.v1.SignInService.WatchSignIns:output_type -> lgtm.v1.WatchSignInsResponse
-	13, // 45: lgtm.v1.SignInService.AddSignIn:output_type -> lgtm.v1.AddSignInResponse
-	15, // 46: lgtm.v1.SignInService.ReplaceSignInSecret:output_type -> lgtm.v1.ReplaceSignInSecretResponse
-	17, // 47: lgtm.v1.SignInService.UpdateSignIn:output_type -> lgtm.v1.UpdateSignInResponse
-	19, // 48: lgtm.v1.SignInService.RemoveSignIn:output_type -> lgtm.v1.RemoveSignInResponse
-	21, // 49: lgtm.v1.SignInService.CheckSignIn:output_type -> lgtm.v1.CheckSignInResponse
-	23, // 50: lgtm.v1.SignInService.StartMachineSignIn:output_type -> lgtm.v1.StartMachineSignInResponse
-	25, // 51: lgtm.v1.SignInService.CancelMachineSignIn:output_type -> lgtm.v1.CancelMachineSignInResponse
-	27, // 52: lgtm.v1.SignInService.FollowSignInOutput:output_type -> lgtm.v1.FollowSignInOutputResponse
-	29, // 53: lgtm.v1.SignInService.SendSignInInput:output_type -> lgtm.v1.SendSignInInputResponse
-	31, // 54: lgtm.v1.SignInService.SignOut:output_type -> lgtm.v1.SignInServiceSignOutResponse
-	33, // 55: lgtm.v1.SignInService.SetMachinePreferred:output_type -> lgtm.v1.SetMachinePreferredResponse
-	35, // 56: lgtm.v1.SignInService.WatchSignInMethods:output_type -> lgtm.v1.WatchSignInMethodsResponse
-	43, // [43:57] is the sub-list for method output_type
-	29, // [29:43] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	2,  // 10: lgtm.v1.SignInMachine.state:type_name -> lgtm.v1.SignInMachineState
+	44, // 11: lgtm.v1.SignInMachine.checked_at:type_name -> google.protobuf.Timestamp
+	1,  // 12: lgtm.v1.SignInMachine.check_failure:type_name -> lgtm.v1.RegistryCheckFailure
+	46, // 13: lgtm.v1.SignInMachine.description:type_name -> lgtm.v1.HarnessDescription
+	3,  // 14: lgtm.v1.SignInAttempt.state:type_name -> lgtm.v1.SignInAttemptState
+	44, // 15: lgtm.v1.SignInAttempt.expires_at:type_name -> google.protobuf.Timestamp
+	12, // 16: lgtm.v1.PlatformSecret.variables:type_name -> lgtm.v1.SecretVariable
+	11, // 17: lgtm.v1.AddSignInRequest.platform:type_name -> lgtm.v1.PlatformSecret
+	8,  // 18: lgtm.v1.AddSignInResponse.sign_in:type_name -> lgtm.v1.SignIn
+	11, // 19: lgtm.v1.ReplaceSignInSecretRequest.platform:type_name -> lgtm.v1.PlatformSecret
+	8,  // 20: lgtm.v1.ReplaceSignInSecretResponse.sign_in:type_name -> lgtm.v1.SignIn
+	8,  // 21: lgtm.v1.UpdateSignInResponse.sign_in:type_name -> lgtm.v1.SignIn
+	4,  // 22: lgtm.v1.StartMachineSignInRequest.method:type_name -> lgtm.v1.SignInMethod
+	10, // 23: lgtm.v1.StartMachineSignInResponse.attempt:type_name -> lgtm.v1.SignInAttempt
+	37, // 24: lgtm.v1.WatchSignInMethodsResponse.all:type_name -> lgtm.v1.HarnessSignInMethodsList
+	38, // 25: lgtm.v1.WatchSignInMethodsResponse.saved:type_name -> lgtm.v1.HarnessSignInMethods
+	43, // 26: lgtm.v1.WatchSignInMethodsResponse.position:type_name -> lgtm.v1.FeedPosition
+	38, // 27: lgtm.v1.HarnessSignInMethodsList.harnesses:type_name -> lgtm.v1.HarnessSignInMethods
+	0,  // 28: lgtm.v1.HarnessSignInMethods.kinds:type_name -> lgtm.v1.SignInKind
+	39, // 29: lgtm.v1.HarnessSignInMethods.platforms:type_name -> lgtm.v1.PlatformFields
+	42, // 30: lgtm.v1.ListRegistryAgentsResponse.agents:type_name -> lgtm.v1.RegistryAgent
+	40, // 31: lgtm.v1.SignInService.ListRegistryAgents:input_type -> lgtm.v1.ListRegistryAgentsRequest
+	5,  // 32: lgtm.v1.SignInService.WatchSignIns:input_type -> lgtm.v1.WatchSignInsRequest
+	13, // 33: lgtm.v1.SignInService.AddSignIn:input_type -> lgtm.v1.AddSignInRequest
+	15, // 34: lgtm.v1.SignInService.ReplaceSignInSecret:input_type -> lgtm.v1.ReplaceSignInSecretRequest
+	17, // 35: lgtm.v1.SignInService.UpdateSignIn:input_type -> lgtm.v1.UpdateSignInRequest
+	19, // 36: lgtm.v1.SignInService.RemoveSignIn:input_type -> lgtm.v1.RemoveSignInRequest
+	21, // 37: lgtm.v1.SignInService.CheckSignIn:input_type -> lgtm.v1.CheckSignInRequest
+	23, // 38: lgtm.v1.SignInService.StartMachineSignIn:input_type -> lgtm.v1.StartMachineSignInRequest
+	25, // 39: lgtm.v1.SignInService.CancelMachineSignIn:input_type -> lgtm.v1.CancelMachineSignInRequest
+	27, // 40: lgtm.v1.SignInService.FollowSignInOutput:input_type -> lgtm.v1.FollowSignInOutputRequest
+	29, // 41: lgtm.v1.SignInService.SendSignInInput:input_type -> lgtm.v1.SendSignInInputRequest
+	31, // 42: lgtm.v1.SignInService.SignOut:input_type -> lgtm.v1.SignInServiceSignOutRequest
+	33, // 43: lgtm.v1.SignInService.SetMachinePreferred:input_type -> lgtm.v1.SetMachinePreferredRequest
+	35, // 44: lgtm.v1.SignInService.WatchSignInMethods:input_type -> lgtm.v1.WatchSignInMethodsRequest
+	41, // 45: lgtm.v1.SignInService.ListRegistryAgents:output_type -> lgtm.v1.ListRegistryAgentsResponse
+	6,  // 46: lgtm.v1.SignInService.WatchSignIns:output_type -> lgtm.v1.WatchSignInsResponse
+	14, // 47: lgtm.v1.SignInService.AddSignIn:output_type -> lgtm.v1.AddSignInResponse
+	16, // 48: lgtm.v1.SignInService.ReplaceSignInSecret:output_type -> lgtm.v1.ReplaceSignInSecretResponse
+	18, // 49: lgtm.v1.SignInService.UpdateSignIn:output_type -> lgtm.v1.UpdateSignInResponse
+	20, // 50: lgtm.v1.SignInService.RemoveSignIn:output_type -> lgtm.v1.RemoveSignInResponse
+	22, // 51: lgtm.v1.SignInService.CheckSignIn:output_type -> lgtm.v1.CheckSignInResponse
+	24, // 52: lgtm.v1.SignInService.StartMachineSignIn:output_type -> lgtm.v1.StartMachineSignInResponse
+	26, // 53: lgtm.v1.SignInService.CancelMachineSignIn:output_type -> lgtm.v1.CancelMachineSignInResponse
+	28, // 54: lgtm.v1.SignInService.FollowSignInOutput:output_type -> lgtm.v1.FollowSignInOutputResponse
+	30, // 55: lgtm.v1.SignInService.SendSignInInput:output_type -> lgtm.v1.SendSignInInputResponse
+	32, // 56: lgtm.v1.SignInService.SignOut:output_type -> lgtm.v1.SignInServiceSignOutResponse
+	34, // 57: lgtm.v1.SignInService.SetMachinePreferred:output_type -> lgtm.v1.SetMachinePreferredResponse
+	36, // 58: lgtm.v1.SignInService.WatchSignInMethods:output_type -> lgtm.v1.WatchSignInMethodsResponse
+	45, // [45:59] is the sub-list for method output_type
+	31, // [31:45] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_signins_proto_init() }
@@ -3062,6 +3148,7 @@ func file_lgtm_v1_signins_proto_init() {
 		return
 	}
 	file_lgtm_v1_common_proto_init()
+	file_lgtm_v1_agents_proto_init()
 	file_lgtm_v1_usage_proto_init()
 	file_lgtm_v1_signins_proto_msgTypes[1].OneofWrappers = []any{
 		(*WatchSignInsResponse_All)(nil),
@@ -3095,7 +3182,7 @@ func file_lgtm_v1_signins_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_signins_proto_rawDesc), len(file_lgtm_v1_signins_proto_rawDesc)),
-			NumEnums:      4,
+			NumEnums:      5,
 			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,

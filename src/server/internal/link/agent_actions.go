@@ -35,7 +35,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		start := action.StartAgent
 		return string(CommandStartAgent), &linkv1.Command{
 			Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
-				LaunchPolicy:       proto.CloneOf(start.LaunchPolicy),
+				LaunchPolicy: proto.CloneOf(start.LaunchPolicy), OwnerAccountRevision: start.OwnerAccountRevision,
 				AgentId:            start.AgentId,
 				Harness:            start.Harness,
 				ResolvedPath:       start.ResolvedPath,
@@ -146,7 +146,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 			Action: &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{
 				Harness:  action.DescribeHarness.Harness,
 				SignInId: copyOptionalString(action.DescribeHarness.SignInId),
-				Install:  action.DescribeHarness.Install, RegistryId: action.DescribeHarness.RegistryId,
+				Install:  action.DescribeHarness.Install, RegistryId: action.DescribeHarness.RegistryId, AccountRevision: action.DescribeHarness.AccountRevision,
 			}},
 		}, nil
 	case *linkv1.Command_MakeRepository:
@@ -311,6 +311,7 @@ func validPermissionLevel(level linkv1.PermissionLevel) bool {
 
 func validStartAgent(start *linkv1.StartAgent) bool {
 	return start != nil && runUUID.MatchString(start.AgentId) && agentHarness(start.Harness) &&
+		(start.OwnerAccountRevision == 0 || start.SignInId != nil && start.LaunchPolicy == nil && start.ModelId == nil && start.EffortId == nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
 		validResolvedPath(start.ResolvedPath) && validOptionalReportText(start.FirstCommit, 128) &&
 		validOptionalReportText(start.ModelId, 128) && validOptionalReportText(start.EffortId, 128) &&
 		validOptionalReportText(start.ResumeSessionId, 256) &&

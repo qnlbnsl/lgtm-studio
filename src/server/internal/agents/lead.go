@@ -48,7 +48,27 @@ func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agen
 	var err error
 	var signInRevision *int64
 	var mode webv1.RunMode
-	if s.modelPolicy != nil {
+	if projects.OwnerHarnessDefault(ctx) {
+		account, err := s.chooseLeadSignIn(ctx, tx, lead.ClientId, lead.Harness, lead.SignInId)
+		if err != nil {
+			return err
+		}
+		if account == nil || account.ID != lead.GetSignInId() || account.Revision <= 0 {
+			return projects.ErrLeadSignInUnavailable
+		}
+		description, err := readOwnerHarnessDescription(ctx, tx, lead.ClientId, lead.Harness, account.ID)
+		if err != nil {
+			return err
+		}
+		if !supportsLeadSelection(lead.Harness, description, "", "") {
+			return projects.ErrLeadChoiceUnavailable
+		}
+		if !selection.LevelsOf(description).Offers(lead.PermissionLevel) {
+			return selection.ErrLevelNotOffered
+		}
+		mode = modeACP
+		signInRevision = &account.Revision
+	} else if s.modelPolicy != nil {
 		r := lead.GetModelSelection().GetRequested()
 		if r.GetSelection() == nil {
 			return projects.ErrLeadChoiceUnavailable
@@ -131,11 +151,11 @@ func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agen
 INSERT INTO agents (
     id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision, branch,
-    sign_in_id, sign_in_revision
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13)`,
+    sign_in_id, sign_in_revision, owner_harness_default
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14)`,
 		lead.GetId(), lead.GetProjectId(), lead.GetClientId(), lead.GetName(), lead.GetHarness(),
 		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision, lead.Branch,
-		lead.SignInId, signInRevision)
+		lead.SignInId, signInRevision, projects.OwnerHarnessDefault(ctx))
 	if err != nil {
 		return err
 	}
@@ -200,8 +220,23 @@ UPDATE thread_items SET start_id = $2 WHERE agent_id = $1 AND number = 1 AND kin
 	return err
 }
 
-// readStartHarnessDescription uses the selected Antigravity account's checked
-// choices. The machine's public harness description tracks only the preferred account.
+// Read the capabilities obtained with the exact account revision of this launch.
+func readOwnerHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness, signInID string) (*webv1.HarnessDescription, error) {
+	var data []byte
+	err := q.QueryRow(ctx, `SELECT m.harness_description FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id WHERE m.machine_id=$1 AND s.harness=$2 AND s.id=$3 AND s.enabled AND m.state='works' AND m.session_revision=s.document_revision AND s.document_revision>0 AND m.description_revision=s.document_revision`, machineID, harness, signInID).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(data) == 0 {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var desc webv1.HarnessDescription
+	if err = proto.Unmarshal(data, &desc); err != nil {
+		return nil, err
+	}
+	return &desc, nil
+}
+
 func readStartHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness, signInID string) (*webv1.HarnessDescription, error) {
 	if harness == "claude" && signInID == "" {
 		return nil, nil

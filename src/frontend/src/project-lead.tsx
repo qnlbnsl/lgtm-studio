@@ -6,7 +6,9 @@ import { Menu } from './ui';
 import * as liveGit from './live/git';
 import { loadProjectLeadChoices, loadSetup } from './live/board';
 import { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
-import { PermissionLevel, type HarnessChoice } from '@lgtm/api/agents';
+import { create } from '@bufbuild/protobuf';
+import { registrySignIn, verifiedAccountChoices } from './server/signins';
+import { PermissionLevel, HarnessChoiceSchema, type HarnessChoice } from '@lgtm/api/agents';
 import type { ComponentChildren } from 'preact';
 import { interactiveSupportText } from './server/interactive';
 import { currentChoices } from './server/agent-records';
@@ -27,20 +29,34 @@ export interface LeadRequest {
 }
 export interface ProjectLeadPick { lead: LeadRequest | undefined; why: string | null; fields: ComponentChildren }
 
-export function realLeadChoiceOptions(scope: SessionScope, machineId: string): readonly HarnessChoice[] {
-  return currentChoices(scope)?.filter((choice) =>
-    choice.clientId === machineId && LEAD_HARNESSES.includes(choice.harness) &&
-    choiceSignedIn(choice),
-  ).sort((a, b) => LEAD_HARNESSES.indexOf(a.harness) - LEAD_HARNESSES.indexOf(b.harness)) ?? [];
+export function realLeadChoiceOptions(scope: SessionScope, machineId: string, signInId?: string): readonly HarnessChoice[] {
+  const machine = (currentChoices(scope) ?? []).filter((choice) => choice.clientId === machineId);
+  const byHarness = new Map(machine.filter((choice) => LEAD_HARNESSES.includes(choice.harness) &&
+    choiceSignedIn(choice) && !registrySignIn(scope, choice.signInId)).map((choice) => [choice.harness, choice]));
+  const accounts = verifiedAccountChoices(scope, machineId);
+  for (const harness of LEAD_HARNESSES) {
+    const candidates = accounts.filter((account) => account.harness === harness);
+    const account = candidates.find((row) => row.account === signInId) ?? candidates.find((row) => row.preferred)
+      ?? (byHarness.has(harness) ? undefined : candidates[0]);
+    if (!account) continue;
+    const reported = machine.find((item) => item.harness === harness);
+    byHarness.set(harness, create(HarnessChoiceSchema, {
+      clientId: machineId, harness, signInId: account.account, interactiveSupport: reported?.interactiveSupport,
+      result: { case: 'description', value: account.description },
+    }));
+  }
+  return [...byHarness.values()].sort((a, b) => LEAD_HARNESSES.indexOf(a.harness) - LEAD_HARNESSES.indexOf(b.harness));
 }
 
 export function resolveRealLeadChoice(
   scope: SessionScope,
   machineId: string,
-  { harness, modelId, effortId, permissionLevel = PermissionLevel.AUTOMATIC_REVIEW, defaultLevel = PermissionLevel.AUTOMATIC_REVIEW }:
-  { harness: string; modelId?: string; effortId?: string; permissionLevel?: PermissionLevel; defaultLevel?: PermissionLevel },
+  { harness, modelId, effortId, signInId, permissionLevel = PermissionLevel.AUTOMATIC_REVIEW, defaultLevel = PermissionLevel.AUTOMATIC_REVIEW }:
+  { harness: string; signInId?: string; modelId?: string; effortId?: string; permissionLevel?: PermissionLevel; defaultLevel?: PermissionLevel },
 ): { harness: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel } | undefined {
-  const result = realLeadChoiceOptions(scope, machineId).find((choice) => choice.harness === harness)?.result;
+  const choice = realLeadChoiceOptions(scope, machineId, signInId).find((item) => item.harness === harness);
+  if (registrySignIn(scope, signInId) && choice?.signInId !== signInId) return undefined;
+  const result = choice?.result;
   if (result?.case !== 'description') return undefined;
 
   const description = result.value;

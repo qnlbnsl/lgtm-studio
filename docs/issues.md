@@ -3365,3 +3365,16 @@ The server preserves the model defaults when the website omits them.
 
 The website showed the default workspace, but a GitHub clone failed because the client required mode 0700 to report that folder to the server.
 An existing workspace in the client user's home can allow other users to read and traverse it when only the owner can write.
+
+## 2173. A verified registry account could be unavailable when starting a chat
+
+On 2026-12-11, the account page showed a working Cursor sign-in on a second machine.
+The project picker used a machine-wide harness description that could describe a different account.
+The automatic lead policy could also refuse a manual chat that explicitly selected Cursor.
+The fix needs an end-to-end check with a real provider account on the second machine.
+
+## 2174. Antigravity accepted a sign-in locally and refused its copy on another machine
+
+On 2026-12-11, two clients received the same saved account revision.
+Only the first client reported that it could open a session.
+The original result did not identify the failed verification step.

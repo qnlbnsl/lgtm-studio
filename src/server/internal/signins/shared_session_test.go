@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 
@@ -75,9 +74,7 @@ func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
 	first := f.addMachine(t, "first")
 	second := f.addMachine(t, "second")
 	f.link.online[first], f.link.online[second] = true, true
-	const agent = "fixture-acp"
-	f.service.catalogue.agents = []*webv1.RegistryAgent{{Id: agent, Name: "Example", Version: "1"}}
-	f.service.catalogue.checked = time.Now()
+	const agent = "gemini"
 	added, err := f.service.AddSignIn(t.Context(), request(f.fixture, &webv1.AddSignInRequest{Harness: agent, RegistryId: agent, SyncSession: true, Name: "Personal"}))
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +87,7 @@ func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
 	if begin := f.link.last(t).command.GetBeginSignIn(); begin.GetHarness() != agent || begin.GetRestoreExisting() {
 		t.Fatal("new login was not routed to the requested registry entry")
 	}
-	data := []byte(`{"acpRegistryAccount":"fixture-acp","files":{"session":"` + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("x"), 32<<10)) + `"}}`)
+	data := []byte(`{"acpRegistryAccount":"gemini","files":{"session":"` + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("x"), 32<<10)) + `"}}`)
 	got, err := f.receive(t, first, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: data}})
 	if err != nil || !got.GetStored() {
 		t.Fatalf("first account write: %v", err)

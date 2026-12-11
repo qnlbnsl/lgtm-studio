@@ -757,6 +757,8 @@ message CreateProjectRequest {
   ModelWorkArea work_area = 13;
   // User-authenticated initial project policy, saved atomically before resolving the lead.
   ScopedModelOverrides model_overrides = 14;
+  // The owner explicitly selected this account and its default model for this chat.
+  bool owner_harness_default = 15;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.

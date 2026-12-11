@@ -240,6 +240,9 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 		if err != nil {
 			return harnessSignIn{}, err
 		}
+		if revision := request.GetOwnerAccountRevision(); revision != 0 && fetched.CredentialRevision != revision {
+			return harnessSignIn{}, acpSignedOut
+		}
 		signIn = fetched
 	}
 	signIn.Home = home
@@ -345,11 +348,12 @@ func fetchHarnessSignIn(ctx context.Context, fetcher SignInFetcher, stateDir, ha
 	case (harness == claudeHarness || harness == antigravityHarness) && response.GetPlatform() != nil:
 		return platformSignInForHarness(stateDir, signInID, response.GetRevision(), response.GetPlatform(), harness)
 	case harness == antigravityHarness && response.GetRevision() != 0:
-		if _, valid := decodeAntigravityPair(response.GetSessionDocument()); !valid {
+		document := profileSession(antigravityHarness, response.GetSessionDocument())
+		if _, valid := decodeAntigravityPair(document); !valid {
 			return nil, acpSignedOut
 		}
 		return &harnessSignIn{AntigravitySignIn: signInID, AntigravityRevision: response.GetRevision(),
-			AntigravityDocument: response.GetSessionDocument()}, nil
+			AntigravityDocument: document}, nil
 	case harness == cursorHarness && len(response.GetSessionDocument()) != 0:
 		folder, err := cacheCursorSession(stateDir, signInID, response)
 		if err != nil {
@@ -372,7 +376,11 @@ func (d *describer) describeSignIn(ctx context.Context, command *linkv1.Describe
 	if !signInHarness(command.GetHarness()) || command.SignInId == nil {
 		return nil, nil
 	}
-	return fetchHarnessSignIn(ctx, d.signIns, d.stateDir, command.GetHarness(), command.GetSignInId())
+	signIn, err := fetchHarnessSignIn(ctx, d.signIns, d.stateDir, command.GetHarness(), command.GetSignInId())
+	if err == nil && command.AccountRevision != 0 && command.AccountRevision != signIn.CredentialRevision {
+		return nil, acpSignedOut
+	}
+	return signIn, err
 }
 
 // withDescriptionHome gives a Claude Code launch of a description or of a reading of an account a

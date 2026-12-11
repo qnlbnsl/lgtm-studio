@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
@@ -176,17 +177,18 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var savedMode webv1.RunMode
 	var writerRevision int64
 	var savedSignIn string
+	var ownerDefault bool
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
        harness, model_id, effort_id, permission_level, last_turn, project_id,
        coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
-       run_mode, writer_fence, coalesce(sign_in_id, '')
+       run_mode, writer_fence, coalesce(sign_in_id, ''),owner_harness_default
 FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn); err != nil {
+		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault); err != nil {
 		return 0, err
 	}
 	handoff := req.handoffMode != nil
@@ -209,7 +211,7 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		mode = *req.handoffMode
 	}
 	var resolution *webv1.ModelResolution
-	if s.modelPolicy != nil {
+	if s.modelPolicy != nil && !ownerDefault {
 		var err error
 		previous, err := s.modelPolicy.Selection(ctx, tx, agentID, "")
 		if err != nil {
@@ -254,10 +256,12 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	// A resume starts only at a level that the harness offers, for the owner's Resume and the
 	// automatic one alike, so no start is created for a level that the client would refuse
 	// (issue 272, review M6).
-	if offered, err := selection.OfferedLevels(ctx, tx, machineID, lead.harness); err != nil {
-		return 0, err
-	} else if !offered.Offers(lead.permission) {
-		return 0, selection.ErrLevelNotOffered
+	if !ownerDefault {
+		if offered, err := selection.OfferedLevels(ctx, tx, machineID, lead.harness); err != nil {
+			return 0, err
+		} else if !offered.Offers(lead.permission) {
+			return 0, selection.ErrLevelNotOffered
+		}
 	}
 	var terminalID *string
 	if mode == modeInteractive {
@@ -309,6 +313,24 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	var signIn *SignInChoice
 	if resolution != nil {
 		signIn = resolvedSignIn(resolution)
+	} else if ownerDefault {
+		if err := modelpolicy.CheckOwnerChatClient(ctx, tx, machineID); err != nil {
+			return 0, projects.ErrLeadChoiceUnavailable
+		}
+		if handoff || req.modelRetry != nil || savedSignIn == "" {
+			return 0, errModeSession
+		}
+		signIn, err = s.chooseLeadSignIn(ctx, tx, machineID, lead.harness, &savedSignIn)
+		if err != nil {
+			return 0, err
+		}
+		if signIn == nil || signIn.ID != savedSignIn || signIn.Revision <= 0 {
+			return 0, errResumeSignedOut
+		}
+		start.OwnerAccountRevision = uint64(signIn.Revision)
+		// A previous turn may report the actual model chosen by the harness.
+		// The owner selected the harness default for this chat, including on resume.
+		start.ModelId, start.EffortId = nil, nil
 	} else {
 		signIn, err = s.chooseResumeSignIn(ctx, tx, machineID, agentID, lead.harness)
 		if err != nil {
@@ -320,7 +342,11 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if (handoff || mode == modeInteractive && lead.sessionID != nil) && start.GetSignInId() != savedSignIn {
 		return 0, errResumeSignedOut
 	}
-	description, err := readStartHarnessDescription(ctx, tx, machineID, lead.harness, start.GetSignInId())
+	readDescription := readStartHarnessDescription
+	if ownerDefault {
+		readDescription = readOwnerHarnessDescription
+	}
+	description, err := readDescription(ctx, tx, machineID, lead.harness, start.GetSignInId())
 	if err != nil {
 		return 0, err
 	}
@@ -329,7 +355,10 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	if lead.harness == "claude" && signIn == nil || !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
 		return 0, errResumeSignedOut
 	}
-	if start.ModelId == nil || start.EffortId == nil {
+	if ownerDefault && !selection.LevelsOf(description).Offers(lead.permission) {
+		return 0, selection.ErrLevelNotOffered
+	}
+	if !ownerDefault && (start.ModelId == nil || start.EffortId == nil) {
 		defaults, err := harnesssettings.Defaults(ctx, tx, lead.harness)
 		if err != nil {
 			return 0, err

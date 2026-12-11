@@ -247,6 +247,9 @@ func (s *Service) RunExpirySweep(ctx context.Context, report func(error)) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
+		if err := s.reconcileRegistryAccounts(ctx); err != nil && ctx.Err() == nil && report != nil {
+			report(err)
+		}
 		if _, err := s.SweepExpiredAttempts(ctx); err != nil && ctx.Err() == nil && report != nil {
 			report(err)
 		}
@@ -811,7 +814,7 @@ func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machine
 func (s *Service) AttemptsRunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
 	if change.PreviousRunID != change.RunID && s.commands != nil {
 		rows, err := tx.Query(ctx, `SELECT `+recordColumns+` FROM sign_ins s WHERE s.registry_id<>'' AND s.enabled AND s.document_revision>0
-            AND NOT EXISTS(SELECT FROM sign_in_machines m WHERE m.machine_id=$1 AND m.sign_in_id=s.id AND m.state='works' AND m.session_revision=s.document_revision) ORDER BY s.id`, change.MachineID)
+            AND NOT EXISTS(SELECT FROM sign_in_machines m WHERE m.machine_id=$1 AND m.sign_in_id=s.id AND m.state='works' AND m.session_revision=s.document_revision AND (s.harness NOT IN ('cursor','antigravity','codex','claude') OR (m.description_revision=s.document_revision AND m.harness_description IS NOT NULL))) ORDER BY s.id`, change.MachineID)
 		if err != nil {
 			return err
 		}
@@ -1034,7 +1037,7 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_
 			return nil, err
 		}
 		if s.prepareProfile != nil {
-			if err := s.prepareProfile(ctx, tx, machineID, r.harness, r.registryID); err != nil {
+			if err := s.prepareProfile(ctx, tx, machineID, r.harness, r.registryID, r.id, uint64(revision)); err != nil {
 				return nil, err
 			}
 		}

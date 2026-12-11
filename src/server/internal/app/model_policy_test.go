@@ -213,3 +213,42 @@ func TestReviewClaudeAdvertisedAliasesLaunch(t *testing.T) {
 		})
 	}
 }
+
+func TestExplicitRegistryChatChecksNamedAccountOnTarget(t *testing.T) {
+	for _, kind := range []webv1.ProjectKind{webv1.ProjectKind_PROJECT_KIND_WORK, webv1.ProjectKind_PROJECT_KIND_REPOSITORY} {
+		t.Run(kind.String(), func(t *testing.T) {
+			f := startProjectApp(t)
+			machine, peer, req := prepareAppLead(t, f, kind)
+			id, err := store.NewID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			level := webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+			req.Harness, req.SignInId, req.OwnerHarnessDefault, req.RunMode, req.PermissionLevel = "cursor", &id, true, webv1.RunMode_RUN_MODE_ACP.Enum(), &level
+			req.Goal = "Use the selected account."
+			desc, err := proto.Marshal(&webv1.HarnessDescription{SignedIn: true, AdapterVersion: "fixture", Modes: []*webv1.HarnessOption{{Id: "agent"}}, Levels: []webv1.PermissionLevel{level}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, f.obs, `INSERT INTO sign_ins(id,harness,name,position,enabled,registry_id,kind,has_token,sync_session,document_revision,added_at,secret_changed_at) VALUES ($1,'cursor','Selected',1,true,'cursor','subscription',true,true,2,now(),now())`, id)
+			storetest.Exec(t, f.obs, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,description_revision,harness_description) VALUES($1,'cursor',$2,'works',2,1,$3)`, id, machine.ID, desc)
+			if _, err = f.web.CreateProject(t.Context(), projectRequest(req, "stale-choice")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Fatalf("stale: %v", err)
+			}
+			storetest.Exec(t, f.obs, "UPDATE sign_in_machines SET description_revision=2 WHERE sign_in_id=$1", id)
+			wide := proto.CloneOf(req)
+			wide.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS.Enum()
+			if _, err = f.web.CreateProject(t.Context(), projectRequest(wide, "unsupported-level")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Fatalf("unsupported permission: %v", err)
+			}
+			if _, err = f.web.CreateProject(t.Context(), projectRequest(req, "explicit-choice")); err != nil {
+				t.Fatal(err)
+			}
+			frame := peer.receive(t)
+			start := frame.GetCommand().GetStartAgent()
+			if start.GetHarness() != "cursor" || start.GetSignInId() != id || start.GetOwnerAccountRevision() != 2 || start.LaunchPolicy != nil || start.ModelId != nil {
+				t.Fatalf("queued frame %T, command %T, harness %q, named %t, revision %d, policy %t, model %q", frame.Kind, frame.GetCommand().GetAction(), start.GetHarness(), start.GetSignInId() == id, start.GetOwnerAccountRevision(), start.GetLaunchPolicy() != nil, start.GetModelId())
+			}
+		})
+	}
+}

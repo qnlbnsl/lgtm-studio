@@ -294,7 +294,7 @@ func TestAntigravityCredentialRenewalAndStaleWriter(t *testing.T) {
 		!renewAntigravityLocked(t.Context(), state, second.Home, peer, peer) {
 		t.Fatal("The winning write and the stale recovery did not finish.")
 	}
-	if !slices.Equal(peer.bases, []uint64{1, 1, 1}) || peer.peerRevision != 2 || string(peer.peerPair.token) != "fixture-renewed" ||
+	if !slices.Equal(peer.bases, []uint64{1, 1}) || peer.peerRevision != 2 || string(peer.peerPair.token) != "fixture-renewed" ||
 		!slices.Contains(peer.masked, "fixture-renewed") {
 		t.Fatal("The client must mask the complete replacement and never rebase the rejected bytes.")
 	}

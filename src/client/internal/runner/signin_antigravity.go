@@ -298,12 +298,12 @@ func prepareAntigravityHome(ctx context.Context, state string, signIn *harnessSi
 		if err != nil {
 			return err
 		}
-		pair, valid = decodeAntigravityPair(newer.GetSessionDocument())
+		pair, valid = decodeAntigravityPair(profileSession(antigravityHarness, newer.GetSessionDocument()))
 		if !valid || newer.GetRevision() < required {
 			return acpSignedOut
 		}
 		signIn.AntigravityRevision = newer.GetRevision()
-		signIn.AntigravityDocument = newer.GetSessionDocument()
+		signIn.AntigravityDocument = profileSession(antigravityHarness, newer.GetSessionDocument())
 	}
 	if err := cacheAntigravityMachinePair(state, signIn.AntigravitySignIn, signIn.AntigravityRevision, pair); err != nil {
 		return err
@@ -371,10 +371,7 @@ func renewAntigravityLocked(ctx context.Context, state, home string, store SignI
 	}
 	values, _ := AntigravitySessionSecrets(document)
 	store.MaskSignIn(values...)
-	reply, err := store.PutSignIn(ctx, &linkv1.PutSignInRequest{
-		SignInId: record.SignIn, BaseRevision: record.Revision,
-		Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: document},
-	})
+	reply, err := publishProfileSession(ctx, fetcher, store, antigravityHarness, record.SignIn, record.Revision, document)
 	switch connect.CodeOf(err) {
 	case connect.CodeFailedPrecondition, connect.CodeNotFound, connect.CodePermissionDenied:
 		record.Stale, record.Pending = true, [32]byte{}
@@ -397,7 +394,7 @@ func renewAntigravityLocked(ctx context.Context, state, home string, store SignI
 		if err != nil || newer.GetRevision() < reply.GetRevision() {
 			return false
 		}
-		pair, ok := decodeAntigravityPair(newer.GetSessionDocument())
+		pair, ok := decodeAntigravityPair(profileSession(antigravityHarness, newer.GetSessionDocument()))
 		if !ok || cacheAntigravityMachinePair(state, record.SignIn, newer.GetRevision(), pair) != nil {
 			return false
 		}

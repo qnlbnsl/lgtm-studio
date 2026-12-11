@@ -5,6 +5,7 @@ package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/common.proto";
+import "lgtm/v1/agents.proto";
 import "lgtm/v1/usage.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
@@ -135,6 +136,19 @@ message SignInMachine {
   optional string account = 4;
   // True when the sign-in is the one for new agents of its harness on this machine.
   bool preferred = 5;
+  // The failed stage of the most recent registry check on this client.
+  RegistryCheckFailure check_failure = 6;
+  // Runtime choices checked with this account at its current revision.
+  HarnessDescription description = 7;
+}
+
+// RegistryCheckFailure identifies a verification step without sending provider output.
+enum RegistryCheckFailure {
+  REGISTRY_CHECK_FAILURE_UNSPECIFIED = 0;
+  REGISTRY_CHECK_FAILURE_RUNTIME = 1;
+  REGISTRY_CHECK_FAILURE_ACCOUNT_HOME = 2;
+  REGISTRY_CHECK_FAILURE_OPEN_SESSION = 3;
+  REGISTRY_CHECK_FAILURE_SAVE_REVISION = 4;
 }
 
 // SignInMachineState is whether a sign-in works on a machine.

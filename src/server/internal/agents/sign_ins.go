@@ -469,10 +469,7 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 	}
 	description := report.GetDescription()
 	signedOut := report.GetFailure() == linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT
-	if description == nil && !signedOut {
-		// Another failure says nothing about the sign-in.
-		return nil
-	}
+
 	signInID, err := describedSignIn(ctx, tx, machineID, report.GetHarness(), report.GetCommandId())
 	if err != nil || signInID == nil {
 		return err
@@ -480,8 +477,29 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 	// Native profile discovery updates the harness choices. Only a check of
 	// the registry account's own revision can report its verification result.
 	var registryAccount bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_ins WHERE id=$1 AND registry_id<>'')`, *signInID).Scan(&registryAccount); err != nil || registryAccount {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_ins WHERE id=$1 AND registry_id<>'')`, *signInID).Scan(&registryAccount); err != nil {
 		return err
+	}
+	if registryAccount {
+		command, err := link.PendingHarnessDescription(ctx, tx, machineID, report.Harness, report.CommandId)
+		if err != nil || command.GetAccountRevision() == 0 {
+			return err
+		}
+		var data []byte
+		if offered.GetSignedIn() {
+			data, err = proto.Marshal(offered)
+			if err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE sign_in_machines m SET harness_description=$4,description_revision=$3 FROM sign_ins s WHERE m.sign_in_id=s.id AND s.id=$1 AND m.machine_id=$2 AND m.session_revision=$3 AND s.document_revision=$3 AND m.state='works'`, *signInID, machineID, command.AccountRevision, data)
+		if err != nil {
+			return err
+		}
+		return tx.RecordOnce(store.ChangeRef{Topic: "sign_ins", Key: *signInID, Change: store.Saved})
+	}
+	if description == nil && !signedOut {
+		return nil
 	}
 	works := description != nil && description.GetSignedIn()
 	var account *string

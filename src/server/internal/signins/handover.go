@@ -252,7 +252,9 @@ WHERE sign_in_id = $1 AND machine_id = $2 RETURNING session_revision`, id, machi
 // A client can renew only the version it actually received for an authorized launch.
 func recordSessionDelivery(ctx context.Context, tx *store.Tx, r record, machineID string, revision int64) error {
 	_, err := tx.Exec(ctx, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,session_revision)
-        VALUES ($1,$2,$3,$4) ON CONFLICT(sign_in_id,machine_id) DO UPDATE SET session_revision=EXCLUDED.session_revision`, r.id, r.harness, machineID, revision)
+        VALUES ($1,$2,$3,$4) ON CONFLICT(sign_in_id,machine_id) DO UPDATE SET session_revision=EXCLUDED.session_revision,
+ state=CASE WHEN sign_in_machines.session_revision<>EXCLUDED.session_revision AND $5 THEN 'not_checked' ELSE sign_in_machines.state END,
+ checked_at=CASE WHEN sign_in_machines.session_revision<>EXCLUDED.session_revision AND $5 THEN NULL ELSE sign_in_machines.checked_at END`, r.id, r.harness, machineID, revision, r.registryID != "")
 	return err
 }
 

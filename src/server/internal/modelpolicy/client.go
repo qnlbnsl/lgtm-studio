@@ -23,6 +23,15 @@ func CheckClient(ctx context.Context, q Querier, machine string, generation bool
 	return nil
 }
 
+// CheckOwnerChatClient requires a client that binds a manual start to its account revision.
+func CheckOwnerChatClient(ctx context.Context, q Querier, machine string) error {
+	var version uint32
+	if err := q.QueryRow(ctx, "SELECT start_agent_policy_version FROM link_connections WHERE machine_id=$1", machine).Scan(&version); err != nil || version < 2 {
+		return ErrAssignment
+	}
+	return nil
+}
+
 func checkClientFacts(data []byte, generation bool) error {
 	f := &linkv1.Hello{}
 	if proto.Unmarshal(data, f) != nil {

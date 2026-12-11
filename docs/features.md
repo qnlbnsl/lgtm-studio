@@ -2931,3 +2931,15 @@ There is no design yet.
 On 2026-12-10, the owner chose `~/studio-test` as the default workspace for new checkouts.
 In single-node mode, the desktop client creates this folder in the local user's home.
 In multi-node mode, each client uses its own home folder.
+
+## Server releases and explicit chat choices
+
+On 2026-12-11, the owner chose the enrolled server as the authority for Studio client updates.
+The desktop gets its local client from the server image in single node local mode.
+An installed client in either multi node mode or in single node remote mode receives an update instruction when it connects to its server.
+The instruction names the exact platform binary in that server release.
+Each Studio release includes a snapshot of the Agent Client Protocol registry.
+
+In every mode, an owner who explicitly selects a verified registry account for a new project or repository chat may use the harness's default model for that chat.
+The server checks the selected account on the machine that will run the chat.
+The server still applies its role policy when assigning work automatically.

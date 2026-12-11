@@ -1,13 +1,18 @@
 package link
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"sync/atomic"
 	"time"
+
+	updateproof "github.com/qnlbnsl/lgtm-studio/src/contracts/clientupdate"
+	acpregistry "github.com/qnlbnsl/lgtm-studio/third_party/acp_registry"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -259,7 +264,17 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	welcome := &linkv1.Welcome{
 		State: machines.Standing(admitted.Standing), LastEventNumber: admitted.Mark,
 		ServerTime: timestamppb.New(admitted.ServerTime), ConnectionToken: admitted.ConnectionToken,
-		LinkRevision: LinkRevision, MissingFolderRefusal: true, ModelAttemptRefusals: true,
+		RegistrySha256: acpregistry.Digest(), LinkRevision: LinkRevision, MissingFolderRefusal: true, ModelAttemptRefusals: true,
+	}
+	if welcome.State.GetApproval() == linkv1.Approval_APPROVAL_APPROVED && link.options.ClientArtifactSum != nil &&
+		updateproof.ValidArtifact(hello.ClientArtifact) && len(hello.ClientDigest) == 32 {
+		if sum, ok := link.options.ClientArtifactSum(hello.ClientArtifact); ok {
+			digest, err := hex.DecodeString(sum)
+			if err == nil && len(digest) == 32 && !bytes.Equal(digest, hello.ClientDigest) {
+				welcome.ClientUpdate = &linkv1.ClientUpdate{Digest: digest, Signature: ed25519.Sign(link.key,
+					updateproof.Message(machineID, hello.MachineNonce, nonce[:], hello.ClientArtifact, hello.ClientDigest, digest))}
+			}
+		}
 	}
 	err = transport.SendLinkWelcome(ctx, func() error { return link.hub.beginWelcome(h.handle, admitted.ConnectionToken) }, func() error {
 		return h.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: welcome}})

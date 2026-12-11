@@ -491,6 +491,11 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 	bounds := r.store.historyBounds()
 	s, err := openSessionWithRevisionFence(ctx, client, r.opts.Server, r.opts.Credential, r.announcement, bounds, r.store.fenceWrites)
 	if err != nil {
+		if errors.Is(err, errClientUpdated) {
+			r.restart = true
+			r.cancel()
+			return err
+		}
 		if !isRevisionRefusal(err) && r.ctx.Err() == nil {
 			r.reportFailure(linkFailureCode(err))
 		}

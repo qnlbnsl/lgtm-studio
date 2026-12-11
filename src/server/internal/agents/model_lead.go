@@ -15,6 +15,12 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	if s.modelPolicy == nil {
 		return nil
 	}
+	if projects.OwnerHarnessDefault(ctx) {
+		if err := modelpolicy.CheckOwnerChatClient(ctx, tx, lead.ClientId); err != nil {
+			return projects.ErrLeadChoiceUnavailable
+		}
+		return nil
+	}
 	if err := modelpolicy.CheckClient(ctx, tx, lead.ClientId, false); err != nil {
 		return projects.ErrLeadChoiceUnavailable
 	}

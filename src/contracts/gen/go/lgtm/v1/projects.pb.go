@@ -2286,8 +2286,10 @@ type CreateProjectRequest struct {
 	WorkArea ModelWorkArea `protobuf:"varint,13,opt,name=work_area,json=workArea,proto3,enum=lgtm.v1.ModelWorkArea" json:"work_area,omitempty"`
 	// User-authenticated initial project policy, saved atomically before resolving the lead.
 	ModelOverrides *ScopedModelOverrides `protobuf:"bytes,14,opt,name=model_overrides,json=modelOverrides,proto3" json:"model_overrides,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The owner explicitly selected this account and its default model for this chat.
+	OwnerHarnessDefault bool `protobuf:"varint,15,opt,name=owner_harness_default,json=ownerHarnessDefault,proto3" json:"owner_harness_default,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *CreateProjectRequest) Reset() {
@@ -2416,6 +2418,13 @@ func (x *CreateProjectRequest) GetModelOverrides() *ScopedModelOverrides {
 		return x.ModelOverrides
 	}
 	return nil
+}
+
+func (x *CreateProjectRequest) GetOwnerHarnessDefault() bool {
+	if x != nil {
+		return x.OwnerHarnessDefault
+	}
+	return false
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -4872,7 +4881,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
 	"repository\x18\x01 \x01(\v2\x13.lgtm.v1.RepositoryR\n" +
 	"repository\x121\n" +
-	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xcb\x05\n" +
+	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xff\x05\n" +
 	"\x14CreateProjectRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
@@ -4890,7 +4899,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"sign_in_id\x18\v \x01(\tH\x05R\bsignInId\x88\x01\x01\x120\n" +
 	"\brun_mode\x18\f \x01(\x0e2\x10.lgtm.v1.RunModeH\x06R\arunMode\x88\x01\x01\x123\n" +
 	"\twork_area\x18\r \x01(\x0e2\x16.lgtm.v1.ModelWorkAreaR\bworkArea\x12F\n" +
-	"\x0fmodel_overrides\x18\x0e \x01(\v2\x1d.lgtm.v1.ScopedModelOverridesR\x0emodelOverridesB\v\n" +
+	"\x0fmodel_overrides\x18\x0e \x01(\v2\x1d.lgtm.v1.ScopedModelOverridesR\x0emodelOverrides\x122\n" +
+	"\x15owner_harness_default\x18\x0f \x01(\bR\x13ownerHarnessDefaultB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
