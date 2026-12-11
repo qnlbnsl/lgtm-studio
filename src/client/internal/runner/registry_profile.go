@@ -39,9 +39,12 @@ func profileSession(harness string, document []byte) []byte {
 			return d.Files[path]
 		}
 	case harness == antigravityHarness && d.Agent == antigravityProfile.nativeRegistryID && d.NativeACP:
-		if path, ok := accountFile(d.Files, agyScopeLinux, agyScopeMac); ok {
+		path, scoped := accountFile(d.Files, agyScopeLinux, agyScopeMac)
+		_, linuxScope := d.Files[agyScopeLinux]
+		_, macScope := d.Files[agyScopeMac]
+		if scoped || (!linuxScope && !macScope) {
 			pair := antigravityPair{d.Files[antigravityToken], d.Files[path]}
-			if pair.valid() {
+			if pair.valid() && (!scoped || len(pair.scope) > 0) {
 				return pair.document()
 			}
 		}
@@ -52,6 +55,13 @@ func profileSession(harness string, document []byte) []byte {
 func renewedProfileDocument(harness string, stored, fresh []byte) ([]byte, error) {
 	d, ok := registryhome.Decode(stored)
 	if !ok {
+		if harness == antigravityHarness {
+			old, oldOK := decodeAntigravityPair(stored)
+			next, nextOK := decodeAntigravityPair(fresh)
+			if !oldOK || !nextOK || (len(old.scope) > 0) != (len(next.scope) > 0) {
+				return nil, errHarnessHome
+			}
+		}
 		return fresh, nil
 	}
 	if profileSession(harness, stored) == nil {
@@ -65,12 +75,15 @@ func renewedProfileDocument(harness string, stored, fresh []byte) ([]byte, error
 		}
 		d.Files[path] = fresh
 	case antigravityHarness:
-		path, _ := accountFile(d.Files, agyScopeLinux, agyScopeMac)
+		path, scoped := accountFile(d.Files, agyScopeLinux, agyScopeMac)
 		pair, ok := decodeAntigravityPair(fresh)
-		if !ok {
+		if !ok || scoped != (len(pair.scope) > 0) {
 			return nil, errHarnessHome
 		}
-		d.Files[path], d.Files[antigravityToken] = pair.scope, pair.token
+		if scoped {
+			d.Files[path] = pair.scope
+		}
+		d.Files[antigravityToken] = pair.token
 	default:
 		return nil, errHarnessHome
 	}

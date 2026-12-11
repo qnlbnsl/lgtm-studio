@@ -16,7 +16,7 @@ func validAntigravityPair(document []byte) bool {
 	if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
 		return false
 	}
-	var seenToken, seenScope bool
+	var seenToken, seenScope, fileStorage bool
 	var total int
 	for decoder.More() {
 		key, err := decoder.Token()
@@ -24,7 +24,8 @@ func validAntigravityPair(document []byte) bool {
 			return false
 		}
 		switch key {
-		case "oauth_token":
+		case "file_oauth_token", "oauth_token":
+			fileStorage = key == "file_oauth_token"
 			if seenToken {
 				return false
 			}
@@ -57,5 +58,5 @@ func validAntigravityPair(document []byte) bool {
 		return false
 	}
 	_, err := decoder.Token()
-	return seenToken && seenScope && total <= maxAntigravityPairBytes && errors.Is(err, io.EOF)
+	return seenToken && (fileStorage != seenScope) && total <= maxAntigravityPairBytes && errors.Is(err, io.EOF)
 }
