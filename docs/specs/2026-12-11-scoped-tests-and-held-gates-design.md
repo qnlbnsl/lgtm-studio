@@ -3,7 +3,7 @@
 This document designs how tests are chosen, who may produce the evidence for a gate, and when a full run happens.
 It is a draft from a discussion with the owner on 2026-12-10 and 2026-12-11.
 It builds on the research note [What LGTM Studio can take from the 100x engineer skill](../research/2026-12-08-100x-verification-lessons.md).
-The choices in the last section still wait for the owner.
+The owner decided the open choices on 2026-12-11.
 
 ## The rules the owner set
 
@@ -147,7 +147,7 @@ In the two multi node modes, a full run can be spread over several machines, and
 5. The proof that a test can fail, and the frozen test.
 6. The ledger of properties from the research note, which needs step 5.
 
-## Choices that wait for the owner
+## Choices that the owner decided on 2026-12-11
 
-1. **Action files.** Recommended: their content is approved like the test definition.
-2. **The default for the full run.** Recommended: on request only, with the count of merges since the last full run that passed.
+1. **Action files.** Their content is approved like the test definition.
+2. **The default for the full run.** A full run happens on request only, and the repository page shows the count of merges since the last full run that passed.
