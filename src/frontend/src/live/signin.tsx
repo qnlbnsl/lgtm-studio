@@ -118,6 +118,8 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
   latest.current = { terminal, visible };
   const view = useRef<{ xterm: XTerminal; seen: number } | null>(null);
   const [ready, setReady] = useState(false);
+  const pasting = useRef(false);
+  const [pasted, setPasted] = useState(false);
   const [renderError, setRenderError] = useState(false);
   const [font] = useState(() => Math.max(11, Math.min(18, persist('termFont', 13))));
   useEffect(() => {
@@ -133,7 +135,12 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
       xterm.write('', () => {
         if (gone) return;
         const acceptsInput = () => latest.current.visible && latest.current.terminal.running;
-        xterm.onData((data) => { if (acceptsInput()) latest.current.terminal.write(data); });
+        xterm.onData((data) => {
+          if (!acceptsInput()) return;
+          latest.current.terminal.write(data);
+          if (pasting.current) setPasted(true);
+          else if (data.includes('\r') || data.includes('\n')) setPasted(false);
+        });
         xterm.onBinary((data) => {
           if (acceptsInput()) latest.current.terminal.write(Uint8Array.from(data, (c) => c.charCodeAt(0)));
         });
@@ -173,7 +180,11 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
       <b>{tx('live.signin.terminal_panel.sign_in_terminal')}</b>
       <button type="button" class="btn sm" disabled={!terminal.running} onClick={terminal.stop}>{tx('live.signin.terminal_panel.stop')}</button>
     </div>
-    <div ref={host} class="term-host signin-xterm" onKeyDown={(e) => { if (e.key === 'Escape' || e.key === 'Enter') e.stopPropagation(); }} />
+    <div ref={host} class="term-host signin-xterm" onPasteCapture={() => {
+      pasting.current = true;
+      queueMicrotask(() => { pasting.current = false; });
+    }} onKeyDown={(e) => { if (e.key === 'Escape' || e.key === 'Enter') e.stopPropagation(); }} />
+    {pasted && terminal.running && <p role="status">{tx('signins.terminal_pasted')}</p>}
     {renderError && <p role="alert" class="error-text">{tx('signins.terminal_unavailable')}</p>}
     {address && <a class="link signin-terminal-link" href={address} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{address}</a>}
   </section>;

@@ -115,13 +115,13 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 		if err != nil {
 			return err
 		}
-		selected = &method
-		if method.Type == "terminal" {
+		if method.Type == "terminal" || cursorRegistryBrowserLogin(flow.launch, method) {
+			selected = &method
 			return nil
 		}
 		return w.call(ctx, "authenticate", map[string]string{"methodId": method.ID}, &struct{}{})
 	})
-	if err == nil && selected != nil && selected.Type == "terminal" {
+	if err == nil && selected != nil {
 		err = flow.terminal(ctx, *selected)
 	}
 	if err != nil {
@@ -408,6 +408,12 @@ func (flow *registryLogin) terminal(ctx context.Context, method acpAuthMethod) e
 		launch.RegistryEnv = map[string]string{}
 	}
 	maps.Copy(launch.RegistryEnv, method.Env)
+	acceptAddress := registryApprovalAddress
+	if cursorRegistryBrowserLogin(flow.launch, method) {
+		launch.Args = []string{"login"}
+		launch.RegistryEnv["NO_OPEN_BROWSER"] = "1"
+		acceptAddress = cursorLoginAddress
+	}
 	master, slave, err := pty.Open()
 	if err != nil {
 		return err
@@ -435,7 +441,7 @@ func (flow *registryLogin) terminal(ctx context.Context, method acpAuthMethod) e
 		filtered := flow.d.filter.NewText()
 		masked := keeperText{filter: &c.code}
 		var link claudeSignInAddress
-		printed := terminalSignInAddress{accept: registryApprovalAddress}
+		printed := terminalSignInAddress{accept: acceptAddress}
 		for {
 			select {
 			case <-ctx.Done():

@@ -606,4 +606,16 @@ signInTest('a registry-only harness can start a second account on a client with 
     authorizationUrl: 'https://accounts.example.test/authorize', authMethods: ['I have approved the sign-in'] });
   await expect(dialog.getByRole('link', {name: /Open the sign-in page/})).toHaveAttribute('href', 'https://accounts.example.test/authorize');
   await expect(dialog.getByRole('button', {name: 'Device approval', exact:true})).toHaveCount(0);
+
+  const keys = dialog.locator('.xterm-helper-textarea');
+  await keys.focus();
+  await keys.evaluate(el => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'example-approval');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles:true, cancelable:true }));
+  });
+  await expect(dialog.getByText('Pasted. Press Enter to submit.')).toBeVisible();
+  await expect.poll(() => rig.calls.input.some(({body}) => new TextDecoder().decode(body.data).includes('example-approval'))).toBe(true);
+  await keys.press('Enter');
+  await expect(dialog.getByText('Pasted. Press Enter to submit.')).toHaveCount(0);
 });

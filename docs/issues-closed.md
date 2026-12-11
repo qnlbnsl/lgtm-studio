@@ -26840,3 +26840,16 @@ On 2026-12-11, the registry verified a synced Claude account on two machines.
 The pinned Claude adapter uses an empty name for the default profile.
 The client skipped the credential file when it prepared that profile’s temporary home for model discovery.
 The client now restores the selected account for both names of the Claude profile.
+
+## 2171. Pasting into the sign-in terminal gave no visible feedback
+
+On 2026-12-11, Antigravity accepted a pasted authorization code while its terminal echo was disabled.
+The website now confirms the paste and prompts the user to press Enter.
+It clears the confirmation on submission and never displays the pasted value.
+
+## 2172. Cursor registry sign-in tried to open a browser on the client machine
+
+On 2026-12-11, the Cursor registry package advertised a login method that tried to open a browser on its own host.
+Studio now runs the package’s login command with automatic browser opening disabled and relays the approval link to the website.
+Cursor uses a private file store during login and verification.
+The client restores the credential at the path that Cursor reads on the destination operating system.
