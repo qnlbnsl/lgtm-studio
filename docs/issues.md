@@ -3233,8 +3233,11 @@ The agent installed and offered personal and business Google sign-in.
 After Studio selected personal sign-in, the client received no approval link during the four-minute test.
 The registry agent advertised no terminal login method.
 The publisher's native command-line version 1.5.23 advertised a terminal login method on the same machine.
-Installing that executable does not change which program starts when the owner chooses the registry account.
-Browser approval and account restoration remain unverified for this registry agent in both deployment modes.
+For new accounts, Studio now installs a configured native Agent Client Protocol executable on supported clients and uses its advertised terminal sign-in.
+The website receives the approval link even when the executable prints it across several terminal rows.
+The account records which distribution created it so a second client can use the same one.
+Previously saved registry accounts keep their original distribution.
+The hosted Mac test stops at the Google consent page. Completing Google consent and restoring a real Google account on a second client still require an account owner.
 
 ## Waits for the owner
 

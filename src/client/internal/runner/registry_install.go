@@ -105,6 +105,54 @@ func registryPlatform() string {
 	return runtime.GOOS + "-" + arch
 }
 
+// registryAccountRuntime keeps a native account with its original executable on
+// every client. Older documents belong to the registry distribution.
+type registryAccountRuntime struct {
+	launch adapterLaunch
+	native bool
+}
+
+func (r *Runner) nativeRegistryResolver(agent string) func(context.Context, bool) (adapterLaunch, error) {
+	for _, profile := range harnessProfiles {
+		if profile.nativeRegistryID == agent && agent != "" {
+			return profile.resolver(r)
+		}
+	}
+	return nil
+}
+
+var errRegistryLookup = errors.New("registry entry unavailable")
+
+func (r *Runner) resolveRegistryAccount(ctx context.Context, agent string, saved []byte) (registryAccountRuntime, error) {
+	var account registryhome.Document
+	if saved != nil {
+		var ok bool
+		account, ok = registryhome.Decode(saved)
+		if !ok || account.Agent != agent {
+			return registryAccountRuntime{}, errHarnessHome
+		}
+	}
+	if resolve := r.nativeRegistryResolver(agent); resolve != nil && (saved == nil || account.NativeACP) {
+		launch, err := resolve(ctx, true)
+		if err == nil {
+			launch.Registry, launch.Harness = true, agent
+			return registryAccountRuntime{launch: launch, native: true}, nil
+		}
+		if account.NativeACP {
+			return registryAccountRuntime{}, err
+		}
+	}
+	if account.NativeACP {
+		return registryAccountRuntime{}, errGuardAdapter
+	}
+	entry, err := lookupRegistryEntry(ctx, agent)
+	if err != nil {
+		return registryAccountRuntime{}, errors.Join(errRegistryLookup, err)
+	}
+	launch, err := r.registryLaunch(ctx, entry)
+	return registryAccountRuntime{launch: launch}, err
+}
+
 // Registry commands are argv vectors. Package tools run inside the same isolated
 // environment as the agent. Their cache lives outside the account's portable home.
 func (r *Runner) registryLaunch(ctx context.Context, entry registryEntry) (adapterLaunch, error) {

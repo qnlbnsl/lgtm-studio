@@ -12,9 +12,10 @@ var (
 	antigravityAddressToken = regexp.MustCompile("^[^[:space:]<>\"'\x00-\x1f\x7f]+")
 )
 
-// antigravitySignInAddress prefers the terminal hyperlink target. For printed addresses,
+// terminalSignInAddress prefers the terminal hyperlink target. For printed addresses,
 // it keeps the candidate across line breaks until the program draws the next prompt.
-type antigravitySignInAddress struct {
+type terminalSignInAddress struct {
+	accept    func(string) bool
 	hyperlink string
 	row       string
 	candidate string
@@ -22,8 +23,8 @@ type antigravitySignInAddress struct {
 	skipRow   bool
 }
 
-func (s *antigravitySignInAddress) push(text string) string {
-	if address := takeSignInHyperlink(&s.hyperlink, text, completeAntigravityAddress); address != "" {
+func (s *terminalSignInAddress) push(text string) string {
+	if address := takeSignInHyperlink(&s.hyperlink, text, s.accept); address != "" {
 		return address
 	}
 	rows := s.row + text
@@ -46,7 +47,7 @@ func (s *antigravitySignInAddress) push(text string) string {
 	return s.readRow(strings.TrimSuffix(s.row, "\r"), false)
 }
 
-func (s *antigravitySignInAddress) readRow(raw string, ended bool) string {
+func (s *terminalSignInAddress) readRow(raw string, ended bool) string {
 	if s.skipRow || len(raw) > signInAddressLimit {
 		s.candidate = ""
 		return ""
@@ -70,7 +71,7 @@ func (s *antigravitySignInAddress) readRow(raw string, ended bool) string {
 		default:
 			address := s.candidate
 			s.candidate = ""
-			if !s.uncertain && completeAntigravityAddress(address) {
+			if !s.uncertain && s.accept(address) {
 				return address
 			}
 		}
@@ -82,7 +83,7 @@ func (s *antigravitySignInAddress) readRow(raw string, ended bool) string {
 	return ""
 }
 
-func (s *antigravitySignInAddress) takeToken(prefix, row, token string, ended, uncertain bool) string {
+func (s *terminalSignInAddress) takeToken(prefix, row, token string, ended, uncertain bool) string {
 	if strings.TrimSpace(row[len(token):]) == "" {
 		if ended {
 			s.candidate = prefix + token
@@ -97,7 +98,7 @@ func (s *antigravitySignInAddress) takeToken(prefix, row, token string, ended, u
 		return ""
 	}
 	address := prefix + token
-	if row[len(token)] != '\x1b' && completeAntigravityAddress(address) {
+	if row[len(token)] != '\x1b' && s.accept(address) {
 		return address
 	}
 	s.candidate = ""

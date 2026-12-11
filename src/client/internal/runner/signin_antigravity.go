@@ -506,7 +506,7 @@ func antigravityAuthorizationLink(line []byte) string {
 func (c *signInConversation) runAntigravity(ctx context.Context, home string) {
 	stream := c.runner.opts.Filter.NewText()
 	mask := keeperText{filter: &c.code}
-	var addresses antigravitySignInAddress
+	addresses := terminalSignInAddress{accept: completeAntigravityAddress}
 	sent := false
 	pieces := c.startIO(ctx)
 	for {

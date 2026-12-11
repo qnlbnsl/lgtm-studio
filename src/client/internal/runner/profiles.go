@@ -18,6 +18,8 @@ import (
 type harnessProfile struct {
 	// name is the harness's slug on the link.
 	name string
+	// nativeRegistryID binds a pinned standalone ACP executable to its published registry identity.
+	nativeRegistryID string
 	// levelModes holds the mode of each permission level, from Read only to Full access.
 	levelModes [5]string
 	// allowOnceMode is the mode that the option allow-once of a request to change the mode sets, or

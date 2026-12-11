@@ -36,19 +36,34 @@ func (r *Runner) registrySignIn(ctx context.Context, attempt *signInAttempt, req
 	}
 	relay := signInRelay{attempt: request.AttemptId, emit: emit}
 	relay.send(ctx, "Installing the selected registry agent…\r\n")
-	entry, err := lookupRegistryEntry(ctx, request.Harness)
-	if err != nil {
+	var saved *linkv1.GetSignInResponse
+	var data []byte
+	if request.RestoreExisting {
+		if r.opts.SignIns == nil {
+			return failure, "The client cannot fetch the saved account."
+		}
+		var err error
+		saved, err = r.opts.SignIns.GetSignIn(ctx, request.SignInId)
+		data = saved.GetSessionDocument()
+		if err != nil || len(data) == 0 {
+			return failure, "The client could not restore the saved account."
+		}
+	}
+	program, err := r.resolveRegistryAccount(ctx, request.Harness, data)
+	if errors.Is(err, errRegistryLookup) {
 		return failure, "The client could not load this agent from the ACP registry."
 	}
-	launch, err := r.registryLaunch(ctx, entry)
+	if errors.Is(err, errHarnessHome) {
+		return failure, "The client could not restore the saved account."
+	}
 	if err != nil {
 		return linkv1.SignInOutcome_SIGN_IN_OUTCOME_HARNESS_MISSING, "The client could not install a compatible distribution of this agent."
 	}
 	relay.send(ctx, "Starting the registry agent to check its sign-in methods…\r\n")
-	return r.loginWithRegistryAgent(ctx, attempt, request, relay, launch)
+	return r.loginWithRegistryAgent(ctx, attempt, request, relay, program, saved)
 }
 
-func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAttempt, request *linkv1.BeginSignIn, relay signInRelay, launch adapterLaunch) (linkv1.SignInOutcome, string) {
+func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAttempt, request *linkv1.BeginSignIn, relay signInRelay, program registryAccountRuntime, saved *linkv1.GetSignInResponse) (linkv1.SignInOutcome, string) {
 	failure := linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER
 	account, err := signInHome(r.opts.StateDir, request.Harness, request.SignInId)
 	if err != nil {
@@ -58,7 +73,7 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 	if err != nil {
 		return failure, "The client could not prepare the account home."
 	}
-	flow := registryLogin{launch: launch, relay: relay, attempt: attempt, request: request, runner: r,
+	flow := registryLogin{launch: program.launch, relay: relay, attempt: attempt, request: request, runner: r,
 		d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit}}
 	// A failed guard proof retains its directories for client recovery.
 	safe := true
@@ -69,11 +84,7 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 	}()
 	flow.launch.SignIn = &harnessSignIn{Home: folder}
 	if request.RestoreExisting {
-		if r.opts.SignIns == nil {
-			return failure, "The client cannot fetch the saved account."
-		}
-		saved, err := r.opts.SignIns.GetSignIn(ctx, request.SignInId)
-		if err != nil || restoreRegistryHome(folder, request.Harness, saved.GetSessionDocument()) != nil {
+		if restoreRegistryHome(folder, request.Harness, saved.GetSessionDocument()) != nil {
 			return failure, "The client could not restore the saved account."
 		}
 		err = flow.verify(ctx)
@@ -93,6 +104,13 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 	}
 	var selected *acpAuthMethod
 	err = flow.wire(ctx, func(w *registryWire, methods []acpAuthMethod) error {
+		if program.native {
+			// The terminal method runs on the selected client and delivers its browser link to Studio.
+			terminal := slices.DeleteFunc(slices.Clone(methods), func(m acpAuthMethod) bool { return m.Type != "terminal" })
+			if len(terminal) > 0 {
+				methods = terminal
+			}
+		}
 		method, err := flow.choose(ctx, methods)
 		if err != nil {
 			return err
@@ -117,7 +135,7 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 		attempt.registryRefusal = "registry-login-method"
 		return failure, "The agent could not complete its login method."
 	}
-	document, err := captureRegistryHome(folder, request.Harness)
+	document, err := captureRegistryPaths(folder, registryhome.Document{Agent: request.Harness, NativeACP: program.native}, nil)
 	if err != nil {
 		switch {
 		case errors.Is(err, errRegistryHomeSize):
@@ -367,6 +385,21 @@ func registryWebAddress(address string) bool {
 	return err == nil && len(address) <= signInAddressLimit && u.Scheme == "https" && u.Hostname() != "" && u.User == nil
 }
 
+// A printed URL may wrap across terminal rows. Only promote a complete
+// authorization request, never a callback carrying the provider's answer.
+func registryApprovalAddress(address string) bool {
+	if !registryWebAddress(address) || strings.HasSuffix(address, "&") {
+		return false
+	}
+	u, err := url.Parse(address)
+	if err != nil || u.Fragment != "" {
+		return false
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	return err == nil && q.Get("response_type") == "code" && q.Get("client_id") != "" && q.Get("redirect_uri") != "" &&
+		!q.Has("code") && !q.Has("access_token") && !q.Has("refresh_token") && !q.Has("id_token")
+}
+
 func (flow *registryLogin) terminal(ctx context.Context, method acpAuthMethod) error {
 	launch := flow.launch
 	launch.Args = append(slices.Clone(launch.Args), method.Args...)
@@ -402,6 +435,7 @@ func (flow *registryLogin) terminal(ctx context.Context, method acpAuthMethod) e
 		filtered := flow.d.filter.NewText()
 		masked := keeperText{filter: &c.code}
 		var link claudeSignInAddress
+		printed := terminalSignInAddress{accept: registryApprovalAddress}
 		for {
 			select {
 			case <-ctx.Done():
@@ -418,7 +452,12 @@ func (flow *registryLogin) terminal(ctx context.Context, method acpAuthMethod) e
 					return nil
 				}
 				value := masked.Push([]byte(filtered.Push(data)))
-				flow.relay.sendOutput(ctx, value, link.push(value))
+				address := link.push(value)
+				if address == "" && !link.found {
+					address = printed.push(value)
+					link.found = address != ""
+				}
+				flow.relay.sendOutput(ctx, value, address)
 			}
 		}
 	})
@@ -435,15 +474,14 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 		return report, nil
 	}
 	report.GetRegistryAccount().Revision = saved.GetRevision()
-	entry, err := lookupRegistryEntry(ctx, cmd.RegistryId)
+	if len(saved.GetSessionDocument()) == 0 {
+		return report, nil
+	}
+	program, err := r.resolveRegistryAccount(ctx, cmd.RegistryId, saved.GetSessionDocument())
 	if err != nil {
 		return report, nil
 	}
-	launch, err := r.registryLaunch(ctx, entry)
-	if err != nil {
-		return report, nil
-	}
-	root, err := signInHome(r.opts.StateDir, entry.ID, cmd.GetSignInId())
+	root, err := signInHome(r.opts.StateDir, cmd.RegistryId, cmd.GetSignInId())
 	if err != nil {
 		return report, nil
 	}
@@ -456,9 +494,10 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 			_ = os.RemoveAll(home)
 		}
 	}()
-	if restoreRegistryHome(home, entry.ID, saved.GetSessionDocument()) != nil {
+	if restoreRegistryHome(home, cmd.RegistryId, saved.GetSessionDocument()) != nil {
 		return report, nil
 	}
+	launch := program.launch
 	launch.SignIn = &harnessSignIn{Home: home}
 	flow := registryLogin{launch: launch, runner: r, d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard}}
 	err = flow.verify(ctx)

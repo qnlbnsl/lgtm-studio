@@ -62,7 +62,7 @@ func TestAntigravitySignInPublishesOnlyCompleteAddresses(t *testing.T) {
 			if got := reports.addresses; test.address == "" && len(got) > 0 || test.address != "" && !slices.Equal(got, []string{test.address}) {
 				t.Fatalf("Authorization addresses = %q, want %q.", got, test.address)
 			}
-			var scanner antigravitySignInAddress
+			scanner := terminalSignInAddress{accept: completeAntigravityAddress}
 			var address string
 			for i := range len(test.screen) {
 				if address = scanner.push(test.screen[i : i+1]); address != "" {
