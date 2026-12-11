@@ -26853,3 +26853,17 @@ On 2026-12-11, the Cursor registry package advertised a login method that tried 
 Studio now runs the package’s login command with automatic browser opening disabled and relays the approval link to the website.
 Cursor uses a private file store during login and verification.
 The client restores the credential at the path that Cursor reads on the destination operating system.
+
+## 1666. A lost instance lock leaves two short windows
+
+Found on 2026-11-26 by the review of the server program (finding post-f 4).
+After a silent loss of the instance lock, the old instance answers until the next probe fails, which is at most six seconds.
+During a graceful stop nothing probes the lock while the drain runs, for up to five seconds.
+The other findings of that review are closed.
+On 2026-12-06, a Mac server kept answering briefly after PostgreSQL ended its lock session while a Linux server waited for the lock.
+The last successful readiness response came about 48 milliseconds after the recorded upper bound on session termination. The termination request and the first connection reset were about 172 milliseconds apart. Both estimates compare clocks on different machines.
+The probes saw no moment when both servers answered successfully. The rapid probes ran about every 25 milliseconds, so a shorter overlap could have escaped detection.
+The check covered a graceful handoff. It did not measure the window for a lock lost during the drain.
+The owner decided on 2026-12-11 to close this issue, because the observed window was under one second and the probes saw no moment when both servers answered.
+The server monitors the lock and closes its listeners in `src/server/internal/app/start.go`.
+It does not block the move.
