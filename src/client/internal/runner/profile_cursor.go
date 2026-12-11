@@ -105,14 +105,7 @@ func localizeCursorRegistryHome(doc registryhome.Document) bool {
 	if runtime.GOOS == "darwin" {
 		local, foreign = foreign, local
 	}
-	if data, ok := doc.Files[foreign]; ok {
-		if _, exists := doc.Files[local]; exists {
-			return false
-		}
-		doc.Files[local] = data
-		delete(doc.Files, foreign)
-	}
-	return true
+	return moveRegistryFile(doc, local, foreign)
 }
 
 func cursorLoginAddress(address string) bool {

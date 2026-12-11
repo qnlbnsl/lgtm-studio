@@ -101,14 +101,23 @@ func publishProfileSession(ctx context.Context, fetcher SignInFetcher, store Sig
 }
 
 func localizeRegistryHome(doc registryhome.Document) bool {
-	if doc.Agent == antigravityProfile.nativeRegistryID && doc.NativeACP && runtime.GOOS == "linux" {
-		if data, ok := doc.Files[agyScopeMac]; ok {
-			if _, exists := doc.Files[agyScopeLinux]; exists {
-				return false
-			}
-			doc.Files[agyScopeLinux] = data
-			delete(doc.Files, agyScopeMac)
+	if doc.Agent == antigravityProfile.nativeRegistryID && doc.NativeACP {
+		local, foreign := agyScopeLinux, agyScopeMac
+		if runtime.GOOS == "darwin" {
+			local, foreign = foreign, local
 		}
+		return moveRegistryFile(doc, local, foreign)
 	}
 	return localizeCursorRegistryHome(doc)
+}
+
+func moveRegistryFile(doc registryhome.Document, local, foreign string) bool {
+	if data, ok := doc.Files[foreign]; ok {
+		if _, exists := doc.Files[local]; exists {
+			return false
+		}
+		doc.Files[local] = data
+		delete(doc.Files, foreign)
+	}
+	return true
 }

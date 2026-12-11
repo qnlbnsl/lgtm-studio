@@ -457,7 +457,7 @@ func (r *Runner) terminalSignIn(ctx context.Context, limit time.Duration, attemp
 	err = d.guarded(ctx, launch, limit, func(ctx context.Context, _ *guardProcess, _ *os.File) error {
 		if harness == antigravityHarness {
 			conversation.runAntigravity(ctx, home)
-			captured, _ = readAntigravityPair(home, filepath.Join(home, ".config"))
+			captured, _ = readAntigravityPair(home, antigravityConfigHome(home))
 		} else if harness == cursorHarness {
 			outcome = conversation.runCursor(ctx, home)
 		} else {

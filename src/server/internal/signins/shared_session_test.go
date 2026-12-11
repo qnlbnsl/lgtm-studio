@@ -2,10 +2,12 @@ package signins
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"os"
 	"testing"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 
 	"connectrpc.com/connect"
@@ -135,4 +137,57 @@ func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
 		t.Fatal("the connected second client did not get a check for the rotated credential")
 	}
 
+}
+
+func TestRegistryReconciliationRecoversEachMachineIndependently(t *testing.T) {
+	f := newAttemptFixture(t, "registry_recovery")
+	mac := f.addMachine(t, "first")
+	remote := f.addMachine(t, "second")
+	f.link.online[mac], f.link.online[remote] = true, true
+	added, err := f.service.AddSignIn(t.Context(), request(f.fixture, &webv1.AddSignInRequest{Harness: HarnessCursor, RegistryId: HarnessCursor, SyncSession: true, Name: "Personal"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := added.Msg.SignIn.Id
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE sign_ins SET document_revision=1, has_token=true WHERE id=$1", id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO sign_in_machines (sign_in_id,harness,machine_id,session_revision,state,description_revision,check_failure)
+		VALUES ($1,'cursor',$2,1,'works',1,0),($1,'cursor',$3,1,'refused',1,3)`, id, mac, remote)
+		return err
+	})
+	var profiles []string
+	f.service.prepareProfile = func(_ context.Context, _ *store.Tx, machine, harness, registry, account string, revision uint64) error {
+		if account != id || revision != 1 || harness != HarnessCursor || registry != HarnessCursor {
+			t.Fatal("wrong account profile")
+		}
+		profiles = append(profiles, machine)
+		return nil
+	}
+	sweep := func() {
+		t.Helper()
+		if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := f.link.count()
+	sweep()
+	if len(profiles) != 1 || profiles[0] != mac || f.link.count() != before+1 || f.link.last(t).machineID != remote {
+		t.Fatal("did not repair the missing profile and refused check independently")
+	}
+	sweep()
+	if len(profiles) != 1 || f.link.count() != before+1 {
+		t.Fatal("retried within the backoff")
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE sign_in_machines SET retry_after=now()-interval '1 minute',
+		  check_failure=CASE WHEN machine_id=$2 THEN $3 ELSE 0 END,
+		  harness_description=CASE WHEN machine_id=$2 THEN NULL ELSE decode('0801','hex') END WHERE sign_in_id=$1`, id, remote, int32(webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED))
+		return err
+	})
+	sweep()
+	if len(profiles) != 1 || f.link.count() != before+1 {
+		t.Fatal("retried a complete profile or an explicit authentication refusal")
+	}
 }

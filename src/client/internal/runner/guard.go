@@ -772,7 +772,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 	if launch.Harness == antigravityHarness {
 		env = slices.DeleteFunc(env, func(entry string) bool {
 			name, _, _ := strings.Cut(entry, "=")
-			return name == "HOME" || name == "DBUS_SESSION_BUS_ADDRESS" || name == "SSH_AUTH_SOCK" ||
+			return name == "AGY_CLI_FORCE_FILE_TOKEN_STORAGE" || name == "HOME" || name == "DBUS_SESSION_BUS_ADDRESS" || name == "SSH_AUTH_SOCK" ||
 				strings.HasPrefix(name, "XDG_")
 		})
 	}

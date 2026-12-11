@@ -70,7 +70,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { StallWatchSchema } from '@lgtm/api/settings';
 import * as wf from '../server/workflows';
 import { MachineSignInCount, stateWord } from '../signins';
-import { ofHarness, SIGN_IN_HARNESSES, signInsOffered, stateOn, usableOn, useSignIns } from '../server/signins';
+import { ofHarness, SIGN_IN_HARNESSES, signInsOffered, stateOn, usableOn, useSignIns, workingOn } from '../server/signins';
 import { ApprovalRoles, BOTH_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
 import { runsAgents } from '../server/tests';
 import { agentFilesOffered } from '../agent-files';
@@ -272,6 +272,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
   const repositoryMode = s.server.repositoryMode;
   const agentMode = s.server.agentMode;
   const scope = server.captureSession();
+  const signIns = useSignIns(agentMode && signInsOffered() ? scope : null).rows;
   const isolation = scope && currentMachine(scope, m.id)?.isolation;
   const ags = machineAgents(s, m.id);
   const linkedAgents = agentMode ? ags : ags.filter(running);
@@ -326,7 +327,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
         <Icon name={h.installed ? 'circle-check' : 'circle-alert'} size={14} />
         <b>{HARNESSES[h.id]?.name || h.id}</b>
         <span class="muted">{h.installed ? tx('service.machine_detail.installed_signed_in_signed_in', { signed_in: String(h.signedIn) }) : tx('service.machine_detail.not_installed')}</span>
-      </li>) : agentMode ? machineHarnesses(m).map((h) => { const line = machineHarnessLine(m, h);
+      </li>) : agentMode ? machineHarnesses(m).map((h) => { const line = machineHarnessLine(m, h, workingOn(signIns, h, m.id) > 0);
         return <li key={h}>
           <Icon name={line.icon} size={14} class={line.tone} />
           <b>{harnessName(h)}</b>

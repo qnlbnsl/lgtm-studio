@@ -22,12 +22,13 @@ import (
 )
 
 type registryLogin struct {
-	d       describer
-	launch  adapterLaunch
-	relay   signInRelay
-	attempt *signInAttempt
-	runner  *Runner
-	request *linkv1.BeginSignIn
+	verifyStage webv1.RegistryCheckFailure
+	d           describer
+	launch      adapterLaunch
+	relay       signInRelay
+	attempt     *signInAttempt
+	runner      *Runner
+	request     *linkv1.BeginSignIn
 }
 
 func (r *Runner) registrySignIn(ctx context.Context, attempt *signInAttempt, request *linkv1.BeginSignIn, emit SignInEmitter) (linkv1.SignInOutcome, string) {
@@ -268,8 +269,10 @@ func (flow *registryLogin) line(ctx context.Context) (string, error) {
 }
 
 func (flow *registryLogin) verify(ctx context.Context) error {
+	flow.verifyStage = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_START_PROCESS
 	return flow.wire(ctx, func(w *registryWire, _ []acpAuthMethod) error {
 		if w.status {
+			flow.verifyStage = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_STATUS
 			var status struct{ State string }
 			if err := w.call(ctx, "auth/status", map[string]any{}, &status); err != nil {
 				return err
@@ -278,12 +281,16 @@ func (flow *registryLogin) verify(ctx context.Context) error {
 				return acpSignedOut
 			}
 		}
+		flow.verifyStage = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_OPEN_SESSION
 		var session struct {
 			SessionID string `json:"sessionId"`
 		}
 		err := w.call(ctx, "session/new", map[string]any{"cwd": w.directory, "mcpServers": []any{}}, &session)
-		if err != nil || !acpIdentifier(session.SessionID, 256) {
-			return acpSignedOut
+		if err != nil {
+			return err
+		}
+		if !acpIdentifier(session.SessionID, 256) {
+			return acpSetupFailed
 		}
 		return nil
 	})
@@ -300,6 +307,7 @@ func (flow *registryLogin) wire(ctx context.Context, work func(*registryWire, []
 			AuthMethods       []json.RawMessage
 			AgentCapabilities struct{ Auth struct{ Status *struct{} } }
 		}
+		flow.verifyStage = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_INITIALIZE
 		if err := w.call(ctx, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{"auth": map[string]bool{"terminal": true}, "elicitation": map[string]any{"url": map[string]any{}}}}, &init); err != nil {
 			return err
 		}
@@ -339,7 +347,17 @@ func (w *registryWire) call(ctx context.Context, method string, params, result a
 			return acpSetupFailed
 		}
 		if msg.Method == "" {
-			if string(msg.ID) != strconv.Itoa(w.next) || len(msg.Error) > 0 || len(msg.Result) == 0 || json.Unmarshal(msg.Result, result) != nil {
+			if string(msg.ID) != strconv.Itoa(w.next) {
+				return acpSetupFailed
+			}
+			if len(msg.Error) > 0 {
+				var rpcError struct{ Code int }
+				if json.Unmarshal(msg.Error, &rpcError) == nil && rpcError.Code == acpAuthRequired {
+					return acpSignedOut
+				}
+				return acpSetupFailed
+			}
+			if len(msg.Result) == 0 || json.Unmarshal(msg.Result, result) != nil {
 				return acpSetupFailed
 			}
 			return nil
@@ -511,8 +529,11 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 	launch := program.launch
 	launch.SignIn = &harnessSignIn{Home: home}
 	flow := registryLogin{launch: launch, runner: r, d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard}}
-	check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_OPEN_SESSION
 	err = flow.verify(ctx)
+	check.Failure = flow.verifyStage
+	if errors.Is(err, acpSignedOut) {
+		check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED
+	}
 	if err == nil {
 		check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_SAVE_REVISION
 		var revision uint64

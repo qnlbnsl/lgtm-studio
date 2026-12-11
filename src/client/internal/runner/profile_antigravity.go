@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	antigravityFileStorage   = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1"
 	antigravityHarness       = "antigravity"
 	antigravityProfileDir    = ".gemini/antigravity-cli"
 	antigravitySettings      = antigravityProfileDir + "/settings.json"
@@ -41,7 +42,7 @@ var antigravityXDG = []struct{ variable, folder string }{
 }
 
 func antigravityEnvironment(launch adapterLaunch) []string {
-	env := []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"}
+	env := []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true", antigravityFileStorage}
 	if launch.SignIn == nil || launch.SignIn.Home == "" {
 		return env
 	}
@@ -67,7 +68,15 @@ func prepareAntigravityDirectories(home string) error {
 			return err
 		}
 	}
-	_, err := privateHarnessFolder(filepath.Join(home, ".config", "antigravity"))
+	config := antigravityConfigHome(home)
+	if config != filepath.Join(home, ".config") {
+		for _, dir := range []string{filepath.Dir(config), config} {
+			if _, err := privateHarnessFolder(dir); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := privateHarnessFolder(filepath.Join(config, "antigravity"))
 	return err
 }
 

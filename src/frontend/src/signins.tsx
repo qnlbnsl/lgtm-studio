@@ -76,6 +76,10 @@ function checkFailureText(failure: RegistryCheckFailure | undefined) {
     case RegistryCheckFailure.RUNTIME: return t('signins.check_runtime');
     case RegistryCheckFailure.ACCOUNT_HOME: return t('signins.check_home');
     case RegistryCheckFailure.OPEN_SESSION: return t('signins.check_session');
+    case RegistryCheckFailure.START_PROCESS: return t('signins.check_process');
+    case RegistryCheckFailure.INITIALIZE: return t('signins.check_initialize');
+    case RegistryCheckFailure.AUTH_STATUS: return t('signins.check_status');
+    case RegistryCheckFailure.AUTH_REQUIRED: return t('signins.check_auth_required');
     case RegistryCheckFailure.SAVE_REVISION: return t('signins.check_revision');
     default: return '';
   }
@@ -286,7 +290,13 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
   const machines = machinesOf(s, x);
   const missing = new Set(machines.filter((m) => !x.registryId && harnessMissing(m, x.harness, describedHarness(m, x.harness))).map((m) => m.id));
   const available = machines.filter((m) => !missing.has(m.id));
-  const machineWord = (m: Machine) => stateWord(missing.has(m.id) ? SignInMachineState.NOT_CHECKED : stateOn(x, m.id));
+  const machineWord = (m: Machine): ReturnType<typeof stateWord> => {
+    const entry = machineEntry(x, m.id);
+    if (x.registryId && SIGN_IN_HARNESSES.includes(x.harness) && entry?.state === SignInMachineState.WORKS && !entry.description?.signedIn) {
+      return { word: t('signins.state.missing_chat_profile'), tone: 'warn', dot: 'waiting' };
+    }
+    return stateWord(missing.has(m.id) ? SignInMachineState.NOT_CHECKED : stateOn(x, m.id));
+  };
   const missingText = t('service.add_subscription.name_is_not_installed_on_this', { name: harnessName(x.harness) });
   const agents = agentsOf(s, scope, x.id);
   const active = agents.filter((a) => a.active).length;
