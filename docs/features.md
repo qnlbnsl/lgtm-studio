@@ -2943,3 +2943,18 @@ Each Studio release includes a snapshot of the Agent Client Protocol registry.
 In every mode, an owner who explicitly selects a verified registry account for a new project or repository chat may use the harness's default model for that chat.
 The server checks the selected account on the machine that will run the chat.
 The server still applies its role policy when assigning work automatically.
+
+## Continuing a Studio chat on another client
+
+On 2026-12-11, the owner asked how settings and conversations could follow an agent between clients.
+The proposed settings change lets the server identify the revision of the managed settings that each start receives.
+A single-node installation can verify delivery to its local client.
+A multi-node installation can compare the revision applied on each selected client.
+
+The server already keeps the visible conversation.
+The proposed handoff stops the source agent at a turn boundary and records the last completed turn.
+The destination checks its checkout and selected account before it accepts the handoff.
+A harness that can import its session can resume it on the destination.
+Another harness can start a new session with the server's conversation history, with that choice visible to the owner.
+A failed handoff must leave the history intact and allow the source to resume.
+A test should ask the destination for a value from a previous turn without repeating it in the new message.
