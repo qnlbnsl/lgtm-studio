@@ -192,7 +192,7 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 			return nil
 		}
 		var current bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id WHERE s.id=$1 AND s.registry_id=$2 AND s.enabled AND s.document_revision=$3 AND m.machine_id=$4 AND m.session_revision=$3)`, command.GetSignInId(), command.RegistryId, check.Revision, machineID).Scan(&current); err != nil || !current {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id WHERE s.id=$1 AND s.registry_id=$2 AND s.enabled AND s.document_revision=$3 AND m.machine_id=$4 AND m.session_revision=$3 AND m.registry_check_id=$5)`, command.GetSignInId(), command.RegistryId, check.Revision, machineID, report.CommandId).Scan(&current); err != nil || !current {
 			return err
 		}
 		if err := s.signIns.Outcome(ctx, tx, machineID, command.GetSignInId(), check.Works, nil); err != nil {
@@ -218,7 +218,7 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 		}
 		if cmd.GetAccountRevision() != 0 {
 			var current bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins s JOIN sign_in_machines m ON s.id=m.sign_in_id WHERE s.id=$1 AND m.machine_id=$2 AND s.enabled AND s.document_revision=$3 AND m.session_revision=$3 AND m.state='works')`, cmd.GetSignInId(), machineID, cmd.AccountRevision).Scan(&current); err != nil || !current {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins s JOIN sign_in_machines m ON s.id=m.sign_in_id WHERE s.id=$1 AND m.machine_id=$2 AND s.enabled AND s.document_revision=$3 AND m.session_revision=$3 AND m.state='works' AND m.registry_check_id=$4)`, cmd.GetSignInId(), machineID, cmd.AccountRevision, report.CommandId).Scan(&current); err != nil || !current {
 				return err
 			}
 		}

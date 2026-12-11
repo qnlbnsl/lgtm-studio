@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -154,6 +155,13 @@ func readAntigravityFile(path string) ([]byte, error) {
 	return readCredentialCache(dir, filepath.Base(path), antigravityPairLimit)
 }
 
+func antigravityConfigHome(home string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Application Support")
+	}
+	return filepath.Join(home, ".config")
+}
+
 func readAntigravityPair(home, xdg string) (antigravityPair, error) {
 	token, tokenErr := readAntigravityFile(filepath.Join(home, antigravityToken))
 	scope, scopeErr := readAntigravityFile(filepath.Join(xdg, antigravityScope))
@@ -168,7 +176,7 @@ func readAntigravityPair(home, xdg string) (antigravityPair, error) {
 // renames and the revision record succeed.
 func restoreAntigravityPair(home string, pair antigravityPair) error {
 	token := filepath.Join(home, antigravityToken)
-	scope := filepath.Join(home, ".config", antigravityScope)
+	scope := filepath.Join(antigravityConfigHome(home), antigravityScope)
 	for _, path := range []string{token, scope} {
 		if info, err := os.Lstat(path); err == nil {
 			if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
@@ -341,13 +349,13 @@ func noteAntigravityChange(state, home string) {
 	if !ok || record.Stale {
 		return
 	}
-	pair, err := readAntigravityPair(home, filepath.Join(home, ".config"))
+	pair, err := readAntigravityPair(home, antigravityConfigHome(home))
 	if err != nil {
 		return
 	}
 	digest := sha256.Sum256(pair.document())
 	if digest != record.Digest {
-		if again, err := readAntigravityPair(home, filepath.Join(home, ".config")); err == nil &&
+		if again, err := readAntigravityPair(home, antigravityConfigHome(home)); err == nil &&
 			digest == sha256.Sum256(again.document()) {
 			record.Pending = digest
 			_ = writeAntigravityRevision(state, home, record)
@@ -360,7 +368,7 @@ func renewAntigravityLocked(ctx context.Context, state, home string, store SignI
 	if !ok || record.Pending == ([32]byte{}) {
 		return true
 	}
-	pair, err := readAntigravityPair(home, filepath.Join(home, ".config"))
+	pair, err := readAntigravityPair(home, antigravityConfigHome(home))
 	document := pair.document()
 	if err != nil || sha256.Sum256(document) != record.Pending {
 		record.Stale, record.Pending = true, [32]byte{}
@@ -469,8 +477,8 @@ func AntigravityProfileSecrets(state string) ([]string, error) {
 func readAntigravitySecrets(home string) []string {
 	var values []string
 	if home != "" {
-		for _, rel := range []string{antigravityToken, filepath.Join(".config", antigravityScope)} {
-			if data, err := readAntigravityFile(filepath.Join(home, rel)); err == nil {
+		for _, file := range []string{filepath.Join(home, antigravityToken), filepath.Join(antigravityConfigHome(home), antigravityScope)} {
+			if data, err := readAntigravityFile(file); err == nil {
 				values = append(values, antigravityFileSecrets(data)...)
 			}
 		}
@@ -568,8 +576,8 @@ func (r *Runner) importAntigravitySignIn(ctx context.Context, request *linkv1.Be
 			xdg = environmentValue(env, "XDG_CONFIG_HOME")
 		}
 	}
-	if xdg == "" {
-		xdg = filepath.Join(home, ".config")
+	if xdg == "" || runtime.GOOS == "darwin" {
+		xdg = antigravityConfigHome(home)
 	}
 	pair, err := readAntigravityPair(home, xdg)
 	if err != nil {
@@ -680,7 +688,7 @@ func cacheAntigravityMachinePair(state, id string, revision uint64, pair antigra
 	}
 	digest := sha256.Sum256(pair.document())
 	if valid && record.revision == revision {
-		stored, err := readAntigravityPair(home, filepath.Join(home, ".config"))
+		stored, err := readAntigravityPair(home, antigravityConfigHome(home))
 		if err == nil && record.digest == sha256.Sum256(stored.document()) {
 			if record.digest != digest {
 				return acpSignedOut
@@ -714,7 +722,7 @@ func newestAntigravityPair(state, home string) (antigravityRevision, antigravity
 		}
 		return antigravityRevision{}, antigravityPair{}, nil
 	}
-	pair, err := readAntigravityPair(machine, filepath.Join(machine, ".config"))
+	pair, err := readAntigravityPair(machine, antigravityConfigHome(machine))
 	if err != nil || sha256.Sum256(pair.document()) != newer.digest {
 		return antigravityRevision{}, antigravityPair{}, acpSignedOut
 	}

@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -540,5 +541,49 @@ func TestCursorRegistryHomeFromAnotherPlatform(t *testing.T) {
 	next, ok := registryhome.Decode(updated)
 	if err != nil || !changed || reduced || !ok || len(next.Files) != 1 || string(next.Files[local]) != "second" {
 		t.Fatal("refresh lost the credential rotated on the new platform")
+	}
+}
+
+func TestRegistryWireOnlyReportsExplicitAuthenticationRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		reply string
+		want  error
+	}{
+		{`{"jsonrpc":"2.0","id":1,"error":{"code":-32000}}`, acpSignedOut},
+		{`{"jsonrpc":"2.0","id":1,"error":{"code":-32603}}`, acpSetupFailed},
+		{`{"jsonrpc":"2.0","id":2,"error":{"code":-32000}}`, acpSetupFailed},
+	} {
+		w := registryWire{in: json.NewEncoder(io.Discard), out: bufio.NewScanner(strings.NewReader(tc.reply))}
+		if err := w.call(t.Context(), "session/new", map[string]any{}, &struct{}{}); !errors.Is(err, tc.want) {
+			t.Fatalf("got %v, want %v", err, tc.want)
+		}
+	}
+}
+
+func TestAntigravityAccountUsesSameFileStoreForLoginAndChat(t *testing.T) {
+	home := t.TempDir()
+	launch := adapterLaunch{Registry: true, Harness: antigravityProfile.nativeRegistryID, SignIn: &harnessSignIn{Home: home}}
+	env, ok := registryEnvironment(nil, launch)
+	if !ok || !slices.Contains(env, antigravityFileStorage) || !slices.Contains(antigravityEnvironment(launch), antigravityFileStorage) {
+		t.Fatal("registry and profile must both use the private file store")
+	}
+	local := filepath.Join(antigravityConfigHome(home), antigravityScope)
+	foreign := agyScopeMac
+	if runtime.GOOS == "darwin" {
+		foreign = agyScopeLinux
+	}
+	doc := registryhome.Document{Agent: launch.Harness, NativeACP: true, Files: map[string][]byte{antigravityToken: []byte("fixture-token"), foreign: []byte("fixture-scope")}}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = restoreRegistryHome(home, doc.Agent, raw); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(local); err != nil || string(b) != "fixture-scope" {
+		t.Fatal("restored scope unavailable on this platform")
+	}
+	if _, changed, _, err := refreshedRegistryDocument(home, raw); err != nil || changed {
+		t.Fatal("relocation changed the saved account")
 	}
 }

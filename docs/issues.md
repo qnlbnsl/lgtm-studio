@@ -3378,3 +3378,10 @@ The fix needs an end-to-end check with a real provider account on the second mac
 On 2026-12-11, two clients received the same saved account revision.
 Only the first client reported that it could open a session.
 The original result did not identify the failed verification step.
+
+## 2175. A client could stay refused after a transient registry check failure
+
+On 2026-12-11, two machines received the same saved revision for four accounts.
+Three account checks failed on one machine.
+A failed session check did not distinguish a startup error from an explicit request to sign in.
+The server also treated an empty chat profile as a completed lookup until the client restarted.

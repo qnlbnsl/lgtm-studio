@@ -43,8 +43,8 @@ function choiceOf(list: readonly HarnessChoice[], clientId: string, harness: str
 
 /** The state of one harness on one machine, as a word and a tone. */
 export function signInState(choice: HarnessChoice | undefined, missing: boolean, works = false): { word: string; tone: 'success' | 'warn' | 'error' | null } {
-  if (missing) return { word: t('signins.state.not_checked'), tone: null };
   if (works) return { word: t('harnesses.state.signed_in'), tone: 'success' };
+  if (missing) return { word: t('signins.state.not_checked'), tone: null };
   const result = choice?.result;
   if (result?.case === 'description') {
     if (machineOnlySignIn(choice)) return { word: t('signins.machine_only'), tone: 'warn' };
@@ -59,13 +59,13 @@ export function signInState(choice: HarnessChoice | undefined, missing: boolean,
 }
 
 /** The machine's harness state for its Machines row: the version the scan found, and the sign-in. */
-export function machineHarnessLine(machine: Machine, harness: string): { text: string; icon: string; tone: string } {
+export function machineHarnessLine(machine: Machine, harness: string, works: boolean): { text: string; icon: string; tone: string } {
   const version = machine.harnesses?.[harness];
   const choice = choiceOf(choices(), machine.id, harness);
   const missing = harnessMissing(machine, harness, !!choice);
-  const state = signInState(choice, missing);
+  const state = signInState(choice, missing, works);
   return {
-    text: missing ? state.word + ' · ' + t('service.machine_detail.not_installed')
+    text: missing && !works ? state.word + ' · ' + t('service.machine_detail.not_installed')
       : [version, state.word].filter(Boolean).join(' · '),
     icon: state.tone === 'success' ? 'circle-check' : 'circle-alert',
     tone: state.tone ? state.tone + '-text' : 'faint',

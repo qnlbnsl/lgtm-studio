@@ -1313,6 +1313,26 @@ export enum RegistryCheckFailure {
    * @generated from enum value: REGISTRY_CHECK_FAILURE_SAVE_REVISION = 4;
    */
   SAVE_REVISION = 4,
+
+  /**
+   * @generated from enum value: REGISTRY_CHECK_FAILURE_START_PROCESS = 5;
+   */
+  START_PROCESS = 5,
+
+  /**
+   * @generated from enum value: REGISTRY_CHECK_FAILURE_INITIALIZE = 6;
+   */
+  INITIALIZE = 6,
+
+  /**
+   * @generated from enum value: REGISTRY_CHECK_FAILURE_AUTH_STATUS = 7;
+   */
+  AUTH_STATUS = 7,
+
+  /**
+   * @generated from enum value: REGISTRY_CHECK_FAILURE_AUTH_REQUIRED = 8;
+   */
+  AUTH_REQUIRED = 8,
 }
 
 /**

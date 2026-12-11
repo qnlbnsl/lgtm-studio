@@ -69,7 +69,7 @@ var antigravityPins = map[adapterPlatform]antigravityTarget{
 		archiveSHA512: "cb909cb8f3d72d2681b7f024fb7d95b58ef7fdffbca8f762bb839685b3f17ad537c15b4633aa3fb33fbd41f3414f59e14d7d637582a9186e817d901cf0e1ff90",
 		memberSHA256:  "11b89f933b5657a42eb487f3ba20ede6520441989d89776a4a30a41ceb4b7744",
 		archiveLimit:  87513136, memberSize: 234095040,
-		runtimeVerified: true,
+		runtimeVerified: true, auth: antigravityGoogleFiles,
 	},
 }
 

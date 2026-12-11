@@ -33,13 +33,13 @@ func TestAntigravityReplacesGemini(t *testing.T) {
 
 func TestAntigravityPinChecksArchiveAndExecutable(t *testing.T) {
 	for _, target := range []struct {
-		platform                             adapterPlatform
-		archiveLimit, memberSize             int64
-		runtimeVerified, toolsAndGoogleFiles bool
+		platform                                    adapterPlatform
+		archiveLimit, memberSize                    int64
+		runtimeVerified, toolsVerified, googleFiles bool
 	}{
-		{adapterPlatform{OS: "linux", Arch: "amd64", GNU: true}, 105384468, 286528488, true, true},
-		{adapterPlatform{OS: "linux", Arch: "arm64", GNU: true}, 96008628, 268391400, false, false},
-		{adapterPlatform{OS: "darwin", Arch: "arm64"}, 87513136, 234095040, true, false},
+		{adapterPlatform{OS: "linux", Arch: "amd64", GNU: true}, 105384468, 286528488, true, true, true},
+		{adapterPlatform{OS: "linux", Arch: "arm64", GNU: true}, 96008628, 268391400, false, false, false},
+		{adapterPlatform{OS: "darwin", Arch: "arm64"}, 87513136, 234095040, true, false, true},
 	} {
 		part, pin, ok := antigravityPin(target.platform)
 		if !ok || part.ArchiveSHA512 == ([64]byte{}) || part.MemberSHA256 == ([32]byte{}) ||
@@ -47,10 +47,10 @@ func TestAntigravityPinChecksArchiveAndExecutable(t *testing.T) {
 			part.Member != "antigravity" || part.Stored != "agy" {
 			t.Fatalf("The pin for %+v must match the host archive and install its member as agy.", target.platform)
 		}
-		if antigravityPinAdmitted(part, pin) != target.runtimeVerified || pin.toolsVerified != target.toolsAndGoogleFiles {
+		if antigravityPinAdmitted(part, pin) != target.runtimeVerified || pin.toolsVerified != target.toolsVerified {
 			t.Fatalf("The runtime and tool admissions for %+v must follow their host observations.", target.platform)
 		}
-		if pair := (&harnessSignIn{AntigravityRevision: 1}); pin.auth.allows(pair) != target.toolsAndGoogleFiles {
+		if pair := (&harnessSignIn{AntigravityRevision: 1}); pin.auth.allows(pair) != target.googleFiles {
 			t.Fatalf("The restored Google pair must follow its host observation on %+v.", target.platform)
 		}
 	}
