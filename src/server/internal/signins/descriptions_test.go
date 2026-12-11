@@ -161,3 +161,46 @@ WHERE sign_in_id = $1 AND machine_id = $2 AND state = 'works'`, tc.id, tc.machin
 		}
 	}
 }
+
+func TestNativeProfileDoesNotRefuseAVerifiedRegistryAccount(t *testing.T) {
+	f := newUsageFixture(t, "signins_native_profile")
+	machine := f.addMachine(t, "Studio", HarnessClaude)
+	service := agents.NewService(f.store, nil, machines.NewRegistry(), &heldLink{}, nil, nil, t.Context())
+	service.SetSignIns(AgentHooks(nil))
+
+	for _, tc := range []struct{ name, registry, want string }{
+		{"Registry", "claude-acp", "works"},
+		{"Native", "", "refused"},
+	} {
+		id := f.add(t, HarnessClaude, tc.name, firstToken).GetId()
+		command, err := store.NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state string
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE sign_ins SET registry_id=$2 WHERE id=$1", id, tc.registry); err != nil {
+				return err
+			}
+			if err := RecordOutcome(ctx, tx, machine, id, true, nil); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+INSERT INTO harness_choices (id, machine_id, harness, present, describe_command_id, sign_in_id)
+VALUES ($1, $2, 'claude', true, $1, $3)
+ON CONFLICT (machine_id, harness) DO UPDATE SET describe_command_id=$1, sign_in_id=$3`, command, machine, id); err != nil {
+				return err
+			}
+			if err := service.ApplyHarnessDescribed(ctx, tx, machine, &linkv1.HarnessDescribed{
+				CommandId: command, Harness: HarnessClaude,
+				Result: &linkv1.HarnessDescribed_Failure{Failure: linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT},
+			}); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, "SELECT state FROM sign_in_machines WHERE machine_id=$1 AND sign_in_id=$2", machine, id).Scan(&state)
+		})
+		if state != tc.want {
+			t.Errorf("%s account after signed-out profile discovery: got %q, want %q", tc.name, state, tc.want)
+		}
+	}
+}
