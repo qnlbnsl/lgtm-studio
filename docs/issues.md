@@ -3212,6 +3212,20 @@ The client now reads the surviving files from the original account and applies t
 If that reduces the set of files, the client tests that set in another fresh home before saving it.
 This also applies when a second client verifies an existing account. New session history stays out of the vault.
 
+## 2160. A native profile check can mark a verified registry account as refused
+
+Found on 2026-12-10 after a macOS client reported a successful Claude sign-in while the website displayed Refused.
+A signed-out native profile description could overwrite the registry account status on the same client.
+The server now saves the profile description separately from the registry account check in both deployment modes.
+
+## 2161. Studio offers the Apple Silicon Antigravity installer and then refuses the target
+
+Found on 2026-12-10 when installing Antigravity 1.5.23 on macOS.
+The client had the pinned Apple Silicon archive and executable checksums.
+The native installer rejected the target before it downloaded the archive.
+A clean Apple Silicon client now installs the pinned binary and starts its Agent Client Protocol server.
+This installer runs on the selected client in both deployment modes.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

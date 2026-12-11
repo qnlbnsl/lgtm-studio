@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -186,9 +187,27 @@ func TestPublishedRegistryAuthenticationMethods(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
+	// Seatbelt permits writes to the macOS temporary directory. Its probe
+	// needs the simulated owner home outside that directory.
+	if runtime.GOOS == "darwin" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := os.MkdirTemp(home, ".lgtm-registry-test-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(root) })
+		t.Setenv("TMPDIR", root)
+	}
 	layout := newSandboxTestLayout(t)
 	helper := buildACPFixture(t).helper
-	iso := NewIsolation(ctx, IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: helper, SearchPath: "/usr/bin:/bin", Bubblewrap: testSandboxProgram(t)})
+	opts := IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: helper, SearchPath: "/usr/bin:/bin"}
+	if runtime.GOOS == "linux" {
+		opts.Bubblewrap = testSandboxProgram(t)
+	}
+	iso := NewIsolation(ctx, opts)
 	if result := iso.Probe(ctx); result.State != sandbox.StateWorks {
 		t.Fatalf("isolation: %v", result.State)
 	}

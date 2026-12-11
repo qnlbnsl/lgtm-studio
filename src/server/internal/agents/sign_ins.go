@@ -477,6 +477,12 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 	if err != nil || signInID == nil {
 		return err
 	}
+	// Native profile discovery updates the harness choices. Only a check of
+	// the registry account's own revision can report its verification result.
+	var registryAccount bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_ins WHERE id=$1 AND registry_id<>'')`, *signInID).Scan(&registryAccount); err != nil || registryAccount {
+		return err
+	}
 	works := description != nil && description.GetSignedIn()
 	var account *string
 	if works {
