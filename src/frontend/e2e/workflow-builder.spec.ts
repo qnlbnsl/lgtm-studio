@@ -7,6 +7,7 @@ test('The list explains precedence and opens the shipped workflow as read only',
   const list = page.getByRole('table', { name: 'Workflows', exact: true });
   await expect(list).toContainText('LGTM Studio');
   await expect(list).toContainText('Read only');
+  await expect(list.getByRole('button', { name: 'Workflow actions', exact: true }).first()).toBeVisible();
   await list.getByRole('link', { name: 'Build loop', exact: true }).click();
   await expect(page).toHaveURL(/workflows\/default\/phases/);
   await expect(page.getByText("LGTM Studio's workflow is read only")).toBeVisible();
@@ -27,6 +28,7 @@ test('The navigator supports the keyboard, and a move is added and edited beside
   await expect(page).toHaveURL(/phase=plan/);
   if (info.project.name === 'phone') await page.getByRole('button', { name: 'Phases', exact: true }).click();
   await nav.getByRole('button', { name: /^Build/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('Build');
   const add = page.getByRole('group', { name: 'Add move', exact: true });
   await add.getByRole('combobox', { name: 'To', exact: true }).selectOption('done|');
   await add.getByRole('textbox', { name: 'Label', exact: true }).fill('Ready for delivery');
@@ -51,4 +53,70 @@ test('The navigator supports the keyboard, and a move is added and edited beside
   await expect(page.getByRole('button', { name: /Save as version 2|^Save$/ }).filter({ visible: true })).toBeEnabled();
   await name.press('ControlOrMeta+s');
   await expect(page.locator('.wfb-state').filter({ visible: true })).toHaveText('Saved as version 2');
+});
+
+test('Workflow content keeps its inset, compact controls, and single-line move height', async ({ page, site }, info) => {
+  await page.goto(`${site.origin}/#/workflows`);
+  const heading = page.getByRole('heading', { name: 'Workflows', exact: true });
+  await expect(heading).toBeVisible();
+  const inset = await heading.evaluate((el) => {
+    const pane = el.closest('.svc-page')!.getBoundingClientRect();
+    const table = document.querySelector('.wfb-table')!.getBoundingClientRect();
+    return { left: el.getBoundingClientRect().left - pane.left, right: pane.right - table.right };
+  });
+  expect(inset.left).toBeGreaterThanOrEqual(12);
+  expect(inset.right).toBeGreaterThanOrEqual(12);
+  expect((await page.locator('.wfb-list').boundingBox())!.width).toBeLessThanOrEqual(900);
+  await page.getByRole('button', { name: 'New workflow', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+  await page.locator('.wfb-nav-row[data-select="build"]').click();
+  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('Build');
+  const lane = page.getByRole('combobox', { name: 'Board lane', exact: true });
+  await expect(lane).toBeVisible();
+  const compact = await lane.evaluate((el) => ({
+    lane: el.getBoundingClientRect().width,
+    scope: document.querySelector('.wfb-props .seg')!.getBoundingClientRect().width,
+    row: document.querySelector('.wfb-moves tbody tr')!.getBoundingClientRect().height,
+    token: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row')),
+  }));
+  expect(compact.lane).toBeLessThan(180);
+  expect(compact.scope).toBeLessThan(190);
+  if (info.project.name === 'desktop') expect(compact.row).toBe(compact.token);
+  await page.locator('.wfb-detail').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.goto(`${site.origin}/#/workflows/server/phases?phase=done`);
+  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('Done');
+  await expect.poll(() => page.locator('.wfb-detail').evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+test('The Map attaches gate marks to cross-scope routes and opens a phase', async ({ page, site }, info) => {
+  await page.goto(`${site.origin}/#/workflows`);
+  await page.getByRole('button', { name: 'New workflow', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+  await page.locator('.wfb-nav-row[data-select="build"]').click();
+  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('Build');
+  if (info.project.name === 'phone') {
+    await expect(page.getByRole('link', { name: 'Map', exact: true })).toBeHidden();
+    return;
+  }
+  const add = page.getByRole('group', { name: 'Add move', exact: true });
+  await add.getByRole('combobox', { name: 'To', exact: true }).selectOption('define|');
+  await add.getByRole('textbox', { name: 'Label', exact: true }).fill('Agree again');
+  await add.getByRole('combobox', { name: 'Gate', exact: true }).selectOption('tasks_done');
+  await add.getByRole('button', { name: 'Add move', exact: true }).click();
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  const distance = await page.locator('.wfb-map-svg').evaluate((svg) => {
+    const group = [...svg.querySelectorAll('g')].find((g) => g.querySelector('text')?.textContent === 'Agree again')!;
+    const path = group.querySelector('path')!;
+    const lock = group.querySelector('svg')!;
+    const rect = lock.getBoundingClientRect(), center = new DOMPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    let closest = Infinity;
+    for (let i = 0; i <= path.getTotalLength(); i++) {
+      const point = path.getPointAtLength(i).matrixTransform(path.getScreenCTM()!);
+      closest = Math.min(closest, Math.hypot(point.x - center.x, point.y - center.y));
+    }
+    return closest;
+  });
+  expect(distance).toBeLessThan(8);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('Done');
 });

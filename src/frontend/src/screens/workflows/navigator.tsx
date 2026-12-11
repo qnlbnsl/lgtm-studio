@@ -32,7 +32,22 @@ export function Navigator({ draft, selected, block, select, problems, readOnly, 
     if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); pick(rows[e.key === 'Home' ? 0 : rows.length - 1]); }
   };
   return <nav class="wfb-nav" ref={host} aria-label={t('workflows.phase.navigation')} data-main>
-    <svg class="wfb-arcs" aria-hidden="true" width="24" height={height}>{arcs.map((arc, i) => { const x = 3 + (i % 4) * 4; return <g key={i} class={arc.owner ? 'wfb-owner-arc' : ''}><path d={`M 22 ${arc.from} H ${x + 4} Q ${x} ${arc.from} ${x} ${arc.from + (arc.to >= arc.from ? 4 : -4)} V ${arc.to + (arc.to >= arc.from ? -4 : 4)} Q ${x} ${arc.to} ${x + 4} ${arc.to} H 22`} fill="none" stroke="currentColor" stroke-dasharray={arc.back ? '3 3' : undefined} /><path d={`M 18 ${arc.to - 3} L 22 ${arc.to} L 18 ${arc.to + 3}`} fill="none" stroke="currentColor" />{arc.gate && <g transform={`translate(${x},${(arc.from + arc.to) / 2 - 7})`}><Icon name="lock" size={12} /></g>}{arc.owner && <g transform={`translate(${x},${(arc.from + arc.to) / 2 + 6})`}><Icon name="user" size={12} /></g>}</g>; })}</svg>
+    <svg class="wfb-arcs" aria-hidden="true" height={height}>{[...arcs].sort((a, b) => Math.abs(b.to - b.from) - Math.abs(a.to - a.from)).map((arc, i) => {
+      const gutter = parseFloat(getComputedStyle(host.current!).getPropertyValue('--space-7'));
+      const unit = parseFloat(getComputedStyle(host.current!).getPropertyValue('--space-1'));
+      const x = unit + i * (gutter - unit * 3) / Math.max(1, arcs.length - 1), end = gutter - unit / 2;
+      const direction = arc.to >= arc.from ? 1 : -1;
+      const markY = arc.to - direction * Math.min(unit * 3, Math.abs(arc.to - arc.from) / 2);
+      return <g key={i} class={arc.owner ? 'wfb-owner-arc' : ''}>
+        <path d={`M ${end} ${arc.from} H ${x + unit} Q ${x} ${arc.from} ${x} ${arc.from + direction * unit} V ${arc.to - direction * unit} Q ${x} ${arc.to} ${x + unit} ${arc.to} H ${end}`} fill="none" stroke="currentColor" stroke-dasharray={arc.back ? '3 3' : undefined} />
+        <path d={`M ${end - unit} ${arc.to - unit} L ${end} ${arc.to} L ${end - unit} ${arc.to + unit}`} fill="none" stroke="currentColor" />
+        {(arc.gate || arc.owner) && <g transform={`translate(${Math.max(0, x - unit * 1.5)},${markY - unit * 1.5})`}>
+          <rect width={unit * 3} height={unit * (arc.gate && arc.owner ? 6 : 3)} fill="var(--color-bg)" />
+          <Icon name={arc.gate ? 'lock' : 'user'} size={unit * 3} />
+          {arc.gate && arc.owner && <g transform={`translate(0,${unit * 3})`}><Icon name="user" size={unit * 3} /></g>}
+        </g>}
+      </g>;
+    })}</svg>
     {[wf.PhaseScope.PROJECT, wf.PhaseScope.SPRINT].map((scope) => <div key={scope}><h2 class="wfb-group">{scope === wf.PhaseScope.PROJECT ? t('workflows.phase.project') : t('workflows.phase.sprint')}</h2>
       {draft.phases.filter((p) => p.scope === scope).map((p) => <div key={p.id}><div class="wfb-nav-line" data-phase={p.id}>
         {p.blocks.length ? <button class="wfb-disclose" type="button" aria-label={t('workflows.phase.disclose', { name: p.name })} aria-expanded={expanded.has(p.id)} onClick={() => toggle(p.id, !expanded.has(p.id))}><Icon name={expanded.has(p.id) ? 'chevron-down' : 'chevron-right'} size={13} /></button> : <span class="wfb-disclose" />}

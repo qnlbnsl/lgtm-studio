@@ -5972,7 +5972,6 @@
   "workflows.settings.less": "Decrease {name}",
   "workflows.settings.more": "Increase {name}",
   "workflows.map.description": "Phases arranged by Board lane and scope, with labelled moves.",
-  "workflows.map.owner_prefix": "Owner: ",
   "workflows.map.forward": "Forward",
   "workflows.map.back": "Back",
   "workflows.common.problems": {

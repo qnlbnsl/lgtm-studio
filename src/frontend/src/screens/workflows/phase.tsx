@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon } from '../../lib';
 import { confirm } from '../../actions';
 import { Empty, Menu } from '../../ui';
@@ -11,6 +11,8 @@ import { Moves } from './moves';
 
 export function PhaseDetail({ draft, phase, block, edit, select, readOnly, save, reorder, backToList, focusName }: { draft: wf.Workflow; phase: wf.WorkflowPhase | undefined; block?: wf.WorkflowBlock | undefined; edit: Edit; select: Select; readOnly: boolean; save: () => void; reorder: (id: string, delta: number) => void; backToList: () => void; focusName: string }) {
   const name = useRef<HTMLInputElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (pane.current) pane.current.scrollTop = 0; }, [phase?.id, block?.id]);
   useEffect(() => { if (focusName && focusName === (block?.id ?? phase?.id)) { name.current?.focus(); name.current?.select(); } }, [focusName, phase?.id, block?.id]);
   if (!phase) return <div class="wfb-detail"><Empty title={t('workflows.phase.none')} /></div>;
   const index = draft.phases.indexOf(phase), bytes = bytesOf(phase);
@@ -33,10 +35,10 @@ export function PhaseDetail({ draft, phase, block, edit, select, readOnly, save,
     edit((d) => { d.phases.splice(index + 1, 0, copy); for (const m of draft.moves.filter((m) => m.fromPhaseId === oldId)) d.moves.push(wf.newMove({ phase: copy.id, block: ids.get(m.fromBlockId) ?? '' }, { phase: m.toPhaseId === oldId ? copy.id : m.toPhaseId, block: m.toPhaseId === oldId ? ids.get(m.toBlockId) ?? '' : m.toBlockId }, m.label, m.by, m.gate)); }); select(copy.id);
   };
   const removeBlock = () => confirm({ title: t('workflows.phase.delete_block_title', { name: block!.name }), body: t('workflows.phase.delete_block_body'), action: t('workflows.phase.delete_block'), danger: true, onConfirm: () => { edit((d) => { inPhase(d).blocks = inPhase(d).blocks.filter((b) => b.id !== block!.id); d.moves = d.moves.filter((m) => !(m.fromPhaseId === phase.id && m.fromBlockId === block!.id) && !(m.toPhaseId === phase.id && m.toBlockId === block!.id)); }); select(phase.id); } });
-  return <div class="wfb-detail">
+  return <div class="wfb-detail" ref={pane}>
     <button class="link wfb-mobile-back" type="button" onClick={backToList}><Icon name="chevron-left" size={14} />{t('workflows.editor.phases')}</button>
     {block && <button class="link wfb-parent" type="button" onClick={() => select(phase.id)}><Icon name="chevron-left" size={14} />{phase.name}</button>}
-    <div class="wfb-phase-head">{!/^\d+\s/.test(block?.name ?? phase.name) && <span class="wfb-number muted">{index + 1}</span>}{readOnly ? <h2>{block?.name ?? phase.name}</h2> : <input class="wfb-title" ref={name} aria-label={block ? t('workflows.phase.block_name') : t('workflows.phase.name')} value={block?.name ?? phase.name} onInput={(e) => { const value = e.currentTarget.value; edit((d) => { if (block) inBlock(d).name = value; else inPhase(d).name = value; }); }} />}
+    <div class="wfb-phase-head">{readOnly ? <h2>{block?.name ?? phase.name}</h2> : <input class="wfb-title" ref={name} aria-label={block ? t('workflows.phase.block_name') : t('workflows.phase.name')} value={block?.name ?? phase.name} onInput={(e) => { const value = e.currentTarget.value; edit((d) => { if (block) inBlock(d).name = value; else inPhase(d).name = value; }); }} />}
       {!readOnly && <div class="wfb-inline-actions"><button class="btn icon" type="button" title={t('workflows.phase.earlier')} aria-label={t('workflows.phase.earlier')} disabled={block ? phase.blocks.indexOf(block) === 0 : index === 0} onClick={() => { if (block) edit((d) => { const blocks = inPhase(d).blocks, i = blocks.findIndex((b) => b.id === block.id); const [b] = blocks.splice(i, 1); blocks.splice(i - 1, 0, b!); }); else reorder(phase.id, -1); }}><Icon name="arrow-up" size={14} /></button>
       <button class="btn icon" type="button" title={t('workflows.phase.later')} aria-label={t('workflows.phase.later')} disabled={block ? phase.blocks.indexOf(block) === phase.blocks.length - 1 : index === draft.phases.length - 1} onClick={() => { if (block) edit((d) => { const blocks = inPhase(d).blocks, i = blocks.findIndex((b) => b.id === block.id); const [b] = blocks.splice(i, 1); blocks.splice(i + 1, 0, b!); }); else reorder(phase.id, 1); }}><Icon name="arrow-down" size={14} /></button>
       <Menu class="btn icon" label={t('workflows.phase.actions')} align="end" trigger={<Icon name="ellipsis" size={15} />} items={block ? [{ label: t('workflows.phase.delete_block'), danger: true, onSelect: removeBlock }] : [{ label: t('workflows.phase.duplicate'), onSelect: duplicate }, { label: t('workflows.phase.delete'), danger: true, onSelect: remove }]} /></div>}

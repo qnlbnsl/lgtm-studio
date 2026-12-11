@@ -95,8 +95,8 @@ export function WorkflowList({ s }: { s: State }) {
   };
   const used = (e: wf.WorkflowEntry) => e.projects ? t('workflows.list.projects', { count: e.projects }) : t('workflows.list.unused');
   const saved = (e: wf.WorkflowEntry) => e.scope === wf.WorkflowScope.SHIPPED ? t('workflows.list.shipped') : e.savedAt ? savedAgo(timestampMs(e.savedAt)) : '—';
-  return <div class="wfb-list">
-    <div class="page-head"><h1>{t('workflows.list.title')}</h1><span class="grow" /><button type="button" class="btn primary" disabled={loading || !entries.length} onClick={() => setCopy(null)}><Icon name="plus" size={14} />{t('workflows.list.new')}</button></div>
+  return <div class="svc-pane wfb-list">
+    <div class="page-head"><h1 class="page-title">{t('workflows.list.title')}</h1><span class="grow" /><button type="button" class="btn primary" disabled={loading || !entries.length} onClick={() => setCopy(null)}><Icon name="plus" size={14} />{t('workflows.list.new')}</button></div>
     <p class="wfb-precedence muted">{t('workflows.list.precedence')}</p>
     {error && <Empty title={error}><button type="button" class="btn" onClick={() => refresh(revision + 1)}>{t('workflows.common.retry')}</button></Empty>}
     {loading ? <div class="wfb-skeleton" aria-label={t('workflows.common.loading')} aria-busy="true">{[0, 1, 2].map((n) => <div key={n} />)}</div> : <>
