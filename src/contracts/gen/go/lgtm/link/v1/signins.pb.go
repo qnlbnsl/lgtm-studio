@@ -2,7 +2,7 @@
 //
 // The server keeps every sign-in of a harness, and a client receives it for each start. A sign-in
 // or attempt identifier is a lowercase UUID of 36 bytes. A Claude Code token and a key are one to
-// 4,096 bytes of printable ASCII without spaces. A session document is one to 32,768 bytes of
+// 4,096 bytes of printable ASCII without spaces. A native session document is one to 32,768 bytes of
 // JavaScript Object Notation (JSON). A Codex session holds an object tokens with access_token
 // and refresh_token. An Antigravity session is an object with exactly two string fields,
 // oauth_token and credential_user_scope. Each is the canonical standard Base64 encoding of one
@@ -11,7 +11,8 @@
 // rejects duplicate or unknown fields in an Antigravity session.
 //
 // A registry session document carries acpRegistryAccount (the registry ID) and files, mapping
-// relative paths in a private login home to base64 file contents. Its limit is 32,768 bytes.
+// relative paths in a private login home to base64 file contents. The files total at most 32,768 bytes before encoding.
+// The registry document, including paths and Base64 encoding, is at most 46,080 bytes.
 // GetSignInResponse, PutSignInRequest and GetPushTokenResponse are the only link messages that hold
 // a secret. None is stored in the client's event buffer, the server's command table, or a log, and
 // the server logs none of their calls' bodies.

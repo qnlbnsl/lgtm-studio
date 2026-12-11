@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
 
 // linkTokenHeader carries the connection token of the machine's current stream on a call beside
@@ -445,7 +446,7 @@ func (c *Calls) PutSignIn(ctx context.Context, request *linkv1.PutSignInRequest)
 }
 
 // validPutSignIn checks PutSignIn's bounds: a sign-in, an optional attempt, and exactly one document,
-// a session document of one to 32,768 bytes or a Claude Code token.
+// a bounded native or registry session document, or a Claude Code token.
 func validPutSignIn(request *linkv1.PutSignInRequest) bool {
 	if request == nil || !validCommandID(request.GetSignInId()) ||
 		request.AttemptId != nil && !validCommandID(request.GetAttemptId()) {
@@ -455,16 +456,13 @@ func validPutSignIn(request *linkv1.PutSignInRequest) bool {
 	case *linkv1.PutSignInRequest_VerifiedRevision:
 		return request.AttemptId != nil && document.VerifiedRevision > 0
 	case *linkv1.PutSignInRequest_SessionDocument:
-		return len(document.SessionDocument) > 0 && len(document.SessionDocument) <= sessionDocumentLimit
+		return registryhome.ValidSessionSize(document.SessionDocument)
 	case *linkv1.PutSignInRequest_ClaudeToken:
 		return validSignInToken(document.ClaudeToken)
 	default:
 		return false
 	}
 }
-
-// sessionDocumentLimit is the largest session document of a sign-in.
-const sessionDocumentLimit = 32768
 
 // validSignInToken accepts one to 4,096 bytes of printable ASCII without spaces.
 func validSignInToken(token string) bool {

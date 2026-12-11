@@ -3164,6 +3164,17 @@ The website and client use the same flow in single-node and multi-node mode.
 The regression tests use synthetic accounts. Completing personal subscription approval on macOS still needs verification.
 Where: `claudeTokenScanner` in `src/client/internal/runner/signin_screen.go`.
 
+## 2155. A registry account can cross the storage limit during encoding
+
+On 2026-12-10, a macOS client reported a refused Codex sign-in after device approval.
+The website reported the session storage limit. The client log recorded the registry method as unknown.
+A synthetic account reproduced the refusal when its encoded document exceeded the size allowed for the original files.
+A large session index can also count toward the limit because its name contains “session”.
+In both deployment modes, Studio now allows space for encoding and tries conventional credential filenames if the index makes the account too large.
+The client still verifies the result in a fresh home before saving it.
+A limit refusal records the measured size or count and the bound in the client log.
+The regression passes with synthetic data. Verification with a personal account on macOS is pending.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

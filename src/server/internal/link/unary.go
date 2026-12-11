@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -278,8 +279,7 @@ func (s *Service) PutSignIn(ctx context.Context, req *connect.Request[linkv1.Put
 		})
 }
 
-// validPutSignIn checks the bounds of the contract: identifiers, and one document of one to
-// 32,768 bytes or one token of one to 4,096 printable bytes without spaces.
+// validPutSignIn checks the identifiers and one bounded session document or printable token.
 func validPutSignIn(msg *linkv1.PutSignInRequest) bool {
 	if !runUUID.MatchString(msg.GetSignInId()) || (msg.AttemptId != nil && !runUUID.MatchString(msg.GetAttemptId())) ||
 		proto.Size(msg) > unaryLinkLimit {
@@ -289,7 +289,7 @@ func validPutSignIn(msg *linkv1.PutSignInRequest) bool {
 	case *linkv1.PutSignInRequest_VerifiedRevision:
 		return msg.AttemptId != nil && document.VerifiedRevision > 0
 	case *linkv1.PutSignInRequest_SessionDocument:
-		return len(document.SessionDocument) > 0 && len(document.SessionDocument) <= 32768
+		return registryhome.ValidSessionSize(document.SessionDocument)
 	case *linkv1.PutSignInRequest_ClaudeToken:
 		token := document.ClaudeToken
 		if token == "" || len(token) > 4096 {

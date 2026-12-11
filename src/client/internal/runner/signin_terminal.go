@@ -108,9 +108,10 @@ type signInAttempts struct {
 // signInAttempt is one attempt that runs. Its inputs wait in order in input until the terminal's
 // writer takes them.
 type signInAttempt struct {
-	cancel   context.CancelCauseFunc
-	terminal bool
-	input    chan *linkv1.SignInInput
+	registryRefusal string // Written and read by the login goroutine.
+	cancel          context.CancelCauseFunc
+	terminal        bool
+	input           chan *linkv1.SignInInput
 
 	mu   sync.Mutex
 	next uint64
@@ -312,6 +313,7 @@ func (r *Runner) runSignIn(ctx context.Context, limit time.Duration, attempt *si
 	switch {
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY:
 		outcome, message = r.registrySignIn(ctx, attempt, request, emit)
+		refusalRule = attempt.registryRefusal
 	case request.GetHarness() == codexHarness:
 		outcome, message = r.codexSignIn(ctx, limit, request, emit)
 	case request.GetMethod() == linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL:
@@ -357,6 +359,8 @@ func (r *Runner) logSignInOutcome(request *linkv1.BeginSignIn, outcome linkv1.Si
 		method = "existing_folder"
 	case linkv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE:
 		method = "device_code"
+	case linkv1.SignInMethod_SIGN_IN_METHOD_REGISTRY:
+		method = "registry"
 	}
 	word := "refused"
 	switch outcome {
