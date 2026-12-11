@@ -42,3 +42,38 @@ func TestRegistryProfileRenewalPreservesAccountLayout(t *testing.T) {
 		})
 	}
 }
+
+func TestRegistryAntigravityFileAccount(t *testing.T) {
+	pair := antigravityPair{token: []byte("fixture-file-account")}
+	files := map[string][]byte{antigravityToken: pair.token}
+	saved, err := json.Marshal(registryhome.Document{NativeACP: true, Agent: antigravityProfile.nativeRegistryID, Files: files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := profileSession(antigravityHarness, saved); !bytes.Equal(got, pair.document()) {
+		t.Fatal("file-storage account missing from the chat profile")
+	}
+	home := t.TempDir()
+	if err := prepareAntigravityDirectories(home); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreAntigravityPair(home, antigravityPair{pair.token, []byte("old scope")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreAntigravityPair(home, pair); err != nil {
+		t.Fatal(err)
+	}
+	read, err := readAntigravityPair(home, antigravityConfigHome(home))
+	if err != nil || len(read.scope) != 0 || !bytes.Equal(read.token, pair.token) {
+		t.Fatal("restored account includes the wrong files", err)
+	}
+	read.token = []byte("renewed-file-account")
+	fresh, err := renewedProfileDocument(antigravityHarness, saved, read.document())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, ok := registryhome.Decode(fresh)
+	if !ok || len(doc.Files) != 1 || !bytes.Equal(doc.Files[antigravityToken], read.token) {
+		t.Fatal("renewal changed the account layout")
+	}
+}

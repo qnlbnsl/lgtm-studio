@@ -3415,3 +3415,9 @@ A repeat of the recall test for issue 2177 used the text field of the resume req
 The earlier probe had sent the question under an unused field.
 Cursor returned its original answer after resuming on the same client.
 The Claude Code session failed during startup before the question reached a turn.
+
+## 2179. A verified file-storage account can be missing from the chat picker
+
+On 2026-12-11, the Antigravity account opened a registry session on two machines.
+Its restored home contained the token file without a separate scope file.
+The chat profile reader required both files and rejected the account before a conversation could start.

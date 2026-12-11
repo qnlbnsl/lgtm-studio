@@ -31,10 +31,17 @@ const (
 type antigravityPair struct{ token, scope []byte }
 
 func (p antigravityPair) valid() bool {
-	return len(p.token) > 0 && len(p.scope) > 0 && len(p.token)+len(p.scope) <= antigravityPairLimit
+	return len(p.token) > 0 && len(p.token)+len(p.scope) <= antigravityPairLimit
 }
 
 func (p antigravityPair) document() []byte {
+	if len(p.scope) == 0 {
+		// Distinguish a verified file-storage account from an incomplete legacy pair.
+		encoded, _ := json.Marshal(struct {
+			Token []byte `json:"file_oauth_token"`
+		}{p.token})
+		return encoded
+	}
 	encoded, _ := json.Marshal(struct {
 		Token []byte `json:"oauth_token"`
 		Scope []byte `json:"credential_user_scope"`
@@ -51,6 +58,7 @@ func decodeAntigravityPair(document []byte) (antigravityPair, bool) {
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return pair, false
 	}
+	fileStorage := false
 	for decoder.More() {
 		key, err := decoder.Token()
 		if err != nil {
@@ -58,6 +66,9 @@ func decodeAntigravityPair(document []byte) (antigravityPair, bool) {
 		}
 		var target *[]byte
 		switch key {
+		case "file_oauth_token":
+			fileStorage = true
+			target = &pair.token
 		case "oauth_token":
 			target = &pair.token
 		case "credential_user_scope":
@@ -77,7 +88,7 @@ func decodeAntigravityPair(document []byte) (antigravityPair, bool) {
 	}
 	_, end := decoder.Token()
 	_, trailing := decoder.Token()
-	return pair, end == nil && trailing == io.EOF && pair.valid()
+	return pair, end == nil && trailing == io.EOF && pair.valid() && (fileStorage == (pair.scope == nil))
 }
 
 func antigravityFileSecrets(data []byte) []string {
@@ -166,7 +177,7 @@ func readAntigravityPair(home, xdg string) (antigravityPair, error) {
 	token, tokenErr := readAntigravityFile(filepath.Join(home, antigravityToken))
 	scope, scopeErr := readAntigravityFile(filepath.Join(xdg, antigravityScope))
 	pair := antigravityPair{token, scope}
-	if tokenErr != nil || scopeErr != nil || !pair.valid() {
+	if tokenErr != nil || (scopeErr != nil && !errors.Is(scopeErr, os.ErrNotExist)) || (scopeErr == nil && len(scope) == 0) || !pair.valid() {
 		return antigravityPair{}, errHarnessHome
 	}
 	return pair, nil
@@ -175,6 +186,9 @@ func readAntigravityPair(home, xdg string) (antigravityPair, error) {
 // Both files are checked before either write. Launch occurs only after both private
 // renames and the revision record succeed.
 func restoreAntigravityPair(home string, pair antigravityPair) error {
+	if (len(pair.token) != 0 || len(pair.scope) != 0) && !pair.valid() {
+		return errHarnessHome
+	}
 	token := filepath.Join(home, antigravityToken)
 	scope := filepath.Join(antigravityConfigHome(home), antigravityScope)
 	for _, path := range []string{token, scope} {
@@ -190,7 +204,7 @@ func restoreAntigravityPair(home string, pair antigravityPair) error {
 		path string
 		data []byte
 	}{{token, pair.token}, {scope, pair.scope}} {
-		if !pair.valid() {
+		if len(item.data) == 0 {
 			if err := os.Remove(item.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
