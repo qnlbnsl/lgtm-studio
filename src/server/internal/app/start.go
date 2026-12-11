@@ -787,6 +787,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		artifactSum = installer.Sum
 	}
 	streamService := link.NewStreamingService(st.life, s, tokens, registry, state, hub, identity.SigningKey, link.Options{
+		SessionBackupKeys: client,
 		ClientArtifactSum: artifactSum,
 		PrivateStack:      cfg.AllowPrivateStack,
 		Logger:            log,

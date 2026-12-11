@@ -403,7 +403,7 @@ func TestAccountCheckWaitsForFirstIsolationProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dir.Close()
-	iso := NewIsolation(t.Context(), IsolationOptions{})
+	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: t.TempDir(), Home: t.TempDir()})
 	iso.probing.Lock()
 	entered := make(chan struct{})
 	done := make(chan error, 1)

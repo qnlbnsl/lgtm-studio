@@ -255,6 +255,8 @@ message StartAgent {
   lgtm.v1.ModelLaunchPolicy launch_policy = 29;
   // The server's verified credential revision for an explicit owner-selected chat.
   uint64 owner_account_revision = 80;
+  // Fetch the server-held native session before opening resume_session_id.
+  bool restore_session_backup = 81;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.

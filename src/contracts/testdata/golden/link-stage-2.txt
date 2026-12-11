@@ -1053,3 +1053,29 @@ enum lgtm.link.v1.LeadGrantKind
 message lgtm.link.v1.GenerationOutcome
   1 original_call_id string
   2 original_request lgtm.link.v1.GenerateText
+rpc lgtm.link.v1.LinkService.ListSessionBackupTargets lgtm.link.v1.ListSessionBackupTargetsRequest lgtm.link.v1.ListSessionBackupTargetsResponse
+rpc lgtm.link.v1.LinkService.PutSessionBackup stream lgtm.link.v1.PutSessionBackupRequest lgtm.link.v1.PutSessionBackupResponse
+rpc lgtm.link.v1.LinkService.GetSessionBackup lgtm.link.v1.GetSessionBackupRequest stream lgtm.link.v1.GetSessionBackupResponse
+message lgtm.link.v1.SessionBackupTarget
+  1 agent_id string
+  2 session_id string
+  3 harness string
+  4 previous_sha256 bytes
+message lgtm.link.v1.ListSessionBackupTargetsRequest
+  1 after_agent_id string
+message lgtm.link.v1.ListSessionBackupTargetsResponse
+  1 targets lgtm.link.v1.SessionBackupTarget repeated
+message lgtm.link.v1.SessionBackupHeader
+  1 target lgtm.link.v1.SessionBackupTarget
+  2 sha256 bytes
+  3 filename string
+message lgtm.link.v1.PutSessionBackupRequest
+  1 header lgtm.link.v1.SessionBackupHeader oneof=part
+  2 data bytes oneof=part
+message lgtm.link.v1.PutSessionBackupResponse
+message lgtm.link.v1.GetSessionBackupRequest
+  1 agent_id string
+  2 start_id string
+message lgtm.link.v1.GetSessionBackupResponse
+  1 header lgtm.link.v1.SessionBackupHeader oneof=part
+  2 data bytes oneof=part

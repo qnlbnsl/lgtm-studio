@@ -15,6 +15,7 @@ import (
 )
 
 type Options struct {
+	SessionBackupKeys SessionBackupKeys
 	ClientArtifactSum func(string) (string, bool)
 	PrivateStack      bool
 	Logger            *slog.Logger
@@ -36,6 +37,7 @@ type CommandHooks interface {
 
 func NewStreamingService(life context.Context, s *store.Store, t *machines.Tokens, r *machines.Registry, state *State, hub *Hub, key ed25519.PrivateKey, options Options) *Service {
 	service := NewService(s, t, key.Public().(ed25519.PublicKey))
+	service.backupKeys = options.SessionBackupKeys
 	if options.Logger == nil {
 		options.Logger = slog.Default()
 	}

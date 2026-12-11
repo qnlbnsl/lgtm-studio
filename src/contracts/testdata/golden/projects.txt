@@ -111,6 +111,7 @@ message lgtm.v1.CreateProjectRequest
   13 work_area lgtm.v1.ModelWorkArea
   14 model_overrides lgtm.v1.ScopedModelOverrides
   15 owner_harness_default bool
+  16 recover_agent_id string optional
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
@@ -342,3 +343,15 @@ message lgtm.v1.ListFoldersResponse
 message lgtm.v1.ChildFolder
   1 name string
   2 is_repository bool
+rpc lgtm.v1.ProjectService.ListSessionBackups lgtm.v1.ListSessionBackupsRequest lgtm.v1.ListSessionBackupsResponse
+message lgtm.v1.ListSessionBackupsRequest
+  1 repository_id string
+  2 sign_in_id string
+  3 harness string
+message lgtm.v1.SessionBackupSummary
+  1 agent_id string
+  2 project_name string
+  3 machine_name string
+  4 saved_at google.protobuf.Timestamp
+message lgtm.v1.ListSessionBackupsResponse
+  1 backups lgtm.v1.SessionBackupSummary repeated

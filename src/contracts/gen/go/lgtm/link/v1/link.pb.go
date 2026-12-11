@@ -1785,6 +1785,501 @@ func (x *ClientUpdate) GetSignature() []byte {
 	return nil
 }
 
+// A snapshot belongs to exactly one Studio agent and one native session.
+type SessionBackupTarget struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifies the assigned Studio agent.
+	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// Identifies the provider session.
+	SessionId string `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// Names the selected harness.
+	Harness string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
+	// The digest of the current snapshot, or empty when none exists.
+	PreviousSha256 []byte `protobuf:"bytes,4,opt,name=previous_sha256,json=previousSha256,proto3" json:"previous_sha256,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SessionBackupTarget) Reset() {
+	*x = SessionBackupTarget{}
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionBackupTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionBackupTarget) ProtoMessage() {}
+
+func (x *SessionBackupTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionBackupTarget.ProtoReflect.Descriptor instead.
+func (*SessionBackupTarget) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *SessionBackupTarget) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *SessionBackupTarget) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionBackupTarget) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *SessionBackupTarget) GetPreviousSha256() []byte {
+	if x != nil {
+		return x.PreviousSha256
+	}
+	return nil
+}
+
+// Requests the next page of agent sessions on this machine.
+type ListSessionBackupTargetsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The last returned agent, or empty for the first page.
+	AfterAgentId  string `protobuf:"bytes,1,opt,name=after_agent_id,json=afterAgentId,proto3" json:"after_agent_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSessionBackupTargetsRequest) Reset() {
+	*x = ListSessionBackupTargetsRequest{}
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSessionBackupTargetsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSessionBackupTargetsRequest) ProtoMessage() {}
+
+func (x *ListSessionBackupTargetsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSessionBackupTargetsRequest.ProtoReflect.Descriptor instead.
+func (*ListSessionBackupTargetsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ListSessionBackupTargetsRequest) GetAfterAgentId() string {
+	if x != nil {
+		return x.AfterAgentId
+	}
+	return ""
+}
+
+// Returns at most 32 sessions in ascending identifier order.
+type ListSessionBackupTargetsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The sessions owned by the calling machine.
+	Targets       []*SessionBackupTarget `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSessionBackupTargetsResponse) Reset() {
+	*x = ListSessionBackupTargetsResponse{}
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSessionBackupTargetsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSessionBackupTargetsResponse) ProtoMessage() {}
+
+func (x *ListSessionBackupTargetsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSessionBackupTargetsResponse.ProtoReflect.Descriptor instead.
+func (*ListSessionBackupTargetsResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ListSessionBackupTargetsResponse) GetTargets() []*SessionBackupTarget {
+	if x != nil {
+		return x.Targets
+	}
+	return nil
+}
+
+// Identifies the single native session file being transferred.
+type SessionBackupHeader struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The source agent and expected previous digest.
+	Target *SessionBackupTarget `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	// The digest of the complete transferred file.
+	Sha256 []byte `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// The native filename, without any directory components.
+	Filename      string `protobuf:"bytes,3,opt,name=filename,proto3" json:"filename,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionBackupHeader) Reset() {
+	*x = SessionBackupHeader{}
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionBackupHeader) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionBackupHeader) ProtoMessage() {}
+
+func (x *SessionBackupHeader) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionBackupHeader.ProtoReflect.Descriptor instead.
+func (*SessionBackupHeader) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *SessionBackupHeader) GetTarget() *SessionBackupTarget {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *SessionBackupHeader) GetSha256() []byte {
+	if x != nil {
+		return x.Sha256
+	}
+	return nil
+}
+
+func (x *SessionBackupHeader) GetFilename() string {
+	if x != nil {
+		return x.Filename
+	}
+	return ""
+}
+
+// The first message identifies the file and later messages supply its bytes.
+type PutSessionBackupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Each stream message carries one part.
+	//
+	// Types that are valid to be assigned to Part:
+	//
+	//	*PutSessionBackupRequest_Header
+	//	*PutSessionBackupRequest_Data
+	Part          isPutSessionBackupRequest_Part `protobuf_oneof:"part"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutSessionBackupRequest) Reset() {
+	*x = PutSessionBackupRequest{}
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutSessionBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutSessionBackupRequest) ProtoMessage() {}
+
+func (x *PutSessionBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutSessionBackupRequest.ProtoReflect.Descriptor instead.
+func (*PutSessionBackupRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *PutSessionBackupRequest) GetPart() isPutSessionBackupRequest_Part {
+	if x != nil {
+		return x.Part
+	}
+	return nil
+}
+
+func (x *PutSessionBackupRequest) GetHeader() *SessionBackupHeader {
+	if x != nil {
+		if x, ok := x.Part.(*PutSessionBackupRequest_Header); ok {
+			return x.Header
+		}
+	}
+	return nil
+}
+
+func (x *PutSessionBackupRequest) GetData() []byte {
+	if x != nil {
+		if x, ok := x.Part.(*PutSessionBackupRequest_Data); ok {
+			return x.Data
+		}
+	}
+	return nil
+}
+
+type isPutSessionBackupRequest_Part interface {
+	isPutSessionBackupRequest_Part()
+}
+
+type PutSessionBackupRequest_Header struct {
+	// The header appears exactly once and first.
+	Header *SessionBackupHeader `protobuf:"bytes,1,opt,name=header,proto3,oneof"`
+}
+
+type PutSessionBackupRequest_Data struct {
+	// Each following chunk contains at most 32 kibibytes.
+	Data []byte `protobuf:"bytes,2,opt,name=data,proto3,oneof"`
+}
+
+func (*PutSessionBackupRequest_Header) isPutSessionBackupRequest_Part() {}
+
+func (*PutSessionBackupRequest_Data) isPutSessionBackupRequest_Part() {}
+
+// Confirms that the complete snapshot was committed.
+type PutSessionBackupResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutSessionBackupResponse) Reset() {
+	*x = PutSessionBackupResponse{}
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutSessionBackupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutSessionBackupResponse) ProtoMessage() {}
+
+func (x *PutSessionBackupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutSessionBackupResponse.ProtoReflect.Descriptor instead.
+func (*PutSessionBackupResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{27}
+}
+
+// Requests the backup assigned to a specific start on this machine.
+type GetSessionBackupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The destination Studio agent identifier.
+	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The current destination start identifier.
+	StartId       string `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSessionBackupRequest) Reset() {
+	*x = GetSessionBackupRequest{}
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSessionBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSessionBackupRequest) ProtoMessage() {}
+
+func (x *GetSessionBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSessionBackupRequest.ProtoReflect.Descriptor instead.
+func (*GetSessionBackupRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *GetSessionBackupRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *GetSessionBackupRequest) GetStartId() string {
+	if x != nil {
+		return x.StartId
+	}
+	return ""
+}
+
+// Delivers the immutable backup selected when the destination project was created.
+type GetSessionBackupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Each stream message carries one part.
+	//
+	// Types that are valid to be assigned to Part:
+	//
+	//	*GetSessionBackupResponse_Header
+	//	*GetSessionBackupResponse_Data
+	Part          isGetSessionBackupResponse_Part `protobuf_oneof:"part"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSessionBackupResponse) Reset() {
+	*x = GetSessionBackupResponse{}
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSessionBackupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSessionBackupResponse) ProtoMessage() {}
+
+func (x *GetSessionBackupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSessionBackupResponse.ProtoReflect.Descriptor instead.
+func (*GetSessionBackupResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *GetSessionBackupResponse) GetPart() isGetSessionBackupResponse_Part {
+	if x != nil {
+		return x.Part
+	}
+	return nil
+}
+
+func (x *GetSessionBackupResponse) GetHeader() *SessionBackupHeader {
+	if x != nil {
+		if x, ok := x.Part.(*GetSessionBackupResponse_Header); ok {
+			return x.Header
+		}
+	}
+	return nil
+}
+
+func (x *GetSessionBackupResponse) GetData() []byte {
+	if x != nil {
+		if x, ok := x.Part.(*GetSessionBackupResponse_Data); ok {
+			return x.Data
+		}
+	}
+	return nil
+}
+
+type isGetSessionBackupResponse_Part interface {
+	isGetSessionBackupResponse_Part()
+}
+
+type GetSessionBackupResponse_Header struct {
+	// The first message identifies the saved file.
+	Header *SessionBackupHeader `protobuf:"bytes,1,opt,name=header,proto3,oneof"`
+}
+
+type GetSessionBackupResponse_Data struct {
+	// Each following chunk contains at most 32 kibibytes.
+	Data []byte `protobuf:"bytes,2,opt,name=data,proto3,oneof"`
+}
+
+func (*GetSessionBackupResponse_Header) isGetSessionBackupResponse_Part() {}
+
+func (*GetSessionBackupResponse_Data) isGetSessionBackupResponse_Part() {}
+
 var File_lgtm_link_v1_link_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_link_proto_rawDesc = "" +
@@ -1899,11 +2394,37 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x0fregistry_sha256\x18\t \x01(\tR\x0eregistrySha256\"D\n" +
 	"\fClientUpdate\x12\x16\n" +
 	"\x06digest\x18\x01 \x01(\fR\x06digest\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature*R\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"\x92\x01\n" +
+	"\x13SessionBackupTarget\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x18\n" +
+	"\aharness\x18\x03 \x01(\tR\aharness\x12'\n" +
+	"\x0fprevious_sha256\x18\x04 \x01(\fR\x0epreviousSha256\"G\n" +
+	"\x1fListSessionBackupTargetsRequest\x12$\n" +
+	"\x0eafter_agent_id\x18\x01 \x01(\tR\fafterAgentId\"_\n" +
+	" ListSessionBackupTargetsResponse\x12;\n" +
+	"\atargets\x18\x01 \x03(\v2!.lgtm.link.v1.SessionBackupTargetR\atargets\"\x84\x01\n" +
+	"\x13SessionBackupHeader\x129\n" +
+	"\x06target\x18\x01 \x01(\v2!.lgtm.link.v1.SessionBackupTargetR\x06target\x12\x16\n" +
+	"\x06sha256\x18\x02 \x01(\fR\x06sha256\x12\x1a\n" +
+	"\bfilename\x18\x03 \x01(\tR\bfilename\"t\n" +
+	"\x17PutSessionBackupRequest\x12;\n" +
+	"\x06header\x18\x01 \x01(\v2!.lgtm.link.v1.SessionBackupHeaderH\x00R\x06header\x12\x14\n" +
+	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\x06\n" +
+	"\x04part\"\x1a\n" +
+	"\x18PutSessionBackupResponse\"O\n" +
+	"\x17GetSessionBackupRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
+	"\bstart_id\x18\x02 \x01(\tR\astartId\"u\n" +
+	"\x18GetSessionBackupResponse\x12;\n" +
+	"\x06header\x18\x01 \x01(\v2!.lgtm.link.v1.SessionBackupHeaderH\x00R\x06header\x12\x14\n" +
+	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\x06\n" +
+	"\x04part*R\n" +
 	"\bPushPath\x12\x19\n" +
 	"\x15PUSH_PATH_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rPUSH_PATH_GIT\x10\x01\x12\x18\n" +
-	"\x14PUSH_PATH_GITHUB_API\x10\x022\xab\t\n" +
+	"\x14PUSH_PATH_GITHUB_API\x10\x022\xf0\v\n" +
 	"\vLinkService\x12=\n" +
 	"\x04Join\x12\x19.lgtm.link.v1.JoinRequest\x1a\x1a.lgtm.link.v1.JoinResponse\x12A\n" +
 	"\x04Open\x12\x19.lgtm.link.v1.OpenRequest\x1a\x1a.lgtm.link.v1.OpenResponse(\x010\x01\x12m\n" +
@@ -1918,7 +2439,10 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x0fGetStartSecrets\x12$.lgtm.link.v1.GetStartSecretsRequest\x1a%.lgtm.link.v1.GetStartSecretsResponse\x12X\n" +
 	"\rHasTestSource\x12\".lgtm.link.v1.HasTestSourceRequest\x1a#.lgtm.link.v1.HasTestSourceResponse\x12Z\n" +
 	"\rPutTestSource\x12\".lgtm.link.v1.PutTestSourceRequest\x1a#.lgtm.link.v1.PutTestSourceResponse(\x01\x12Z\n" +
-	"\rGetTestSource\x12\".lgtm.link.v1.GetTestSourceRequest\x1a#.lgtm.link.v1.GetTestSourceResponse0\x01BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
+	"\rGetTestSource\x12\".lgtm.link.v1.GetTestSourceRequest\x1a#.lgtm.link.v1.GetTestSourceResponse0\x01\x12y\n" +
+	"\x18ListSessionBackupTargets\x12-.lgtm.link.v1.ListSessionBackupTargetsRequest\x1a..lgtm.link.v1.ListSessionBackupTargetsResponse\x12c\n" +
+	"\x10PutSessionBackup\x12%.lgtm.link.v1.PutSessionBackupRequest\x1a&.lgtm.link.v1.PutSessionBackupResponse(\x01\x12c\n" +
+	"\x10GetSessionBackup\x12%.lgtm.link.v1.GetSessionBackupRequest\x1a&.lgtm.link.v1.GetSessionBackupResponse0\x01BIZGgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1b\x06proto3"
 
 var (
 	file_lgtm_link_v1_link_proto_rawDescOnce sync.Once
@@ -1933,107 +2457,125 @@ func file_lgtm_link_v1_link_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_link_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lgtm_link_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_lgtm_link_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_lgtm_link_v1_link_proto_goTypes = []any{
-	(PushPath)(0),                        // 0: lgtm.link.v1.PushPath
-	(*GetStartInstructionsRequest)(nil),  // 1: lgtm.link.v1.GetStartInstructionsRequest
-	(*GetStartInstructionsResponse)(nil), // 2: lgtm.link.v1.GetStartInstructionsResponse
-	(*ReadAttachmentRequest)(nil),        // 3: lgtm.link.v1.ReadAttachmentRequest
-	(*ReadAttachmentResponse)(nil),       // 4: lgtm.link.v1.ReadAttachmentResponse
-	(*GetPushTokenRequest)(nil),          // 5: lgtm.link.v1.GetPushTokenRequest
-	(*GetPushTokenResponse)(nil),         // 6: lgtm.link.v1.GetPushTokenResponse
-	(*GetStartFilesRequest)(nil),         // 7: lgtm.link.v1.GetStartFilesRequest
-	(*GetStartFilesResponse)(nil),        // 8: lgtm.link.v1.GetStartFilesResponse
-	(*AgentFile)(nil),                    // 9: lgtm.link.v1.AgentFile
-	(*GetStartSecretsRequest)(nil),       // 10: lgtm.link.v1.GetStartSecretsRequest
-	(*GetStartSecretsResponse)(nil),      // 11: lgtm.link.v1.GetStartSecretsResponse
-	(*StartSecret)(nil),                  // 12: lgtm.link.v1.StartSecret
-	(*JoinToken)(nil),                    // 13: lgtm.link.v1.JoinToken
-	(*JoinRequest)(nil),                  // 14: lgtm.link.v1.JoinRequest
-	(*JoinResponse)(nil),                 // 15: lgtm.link.v1.JoinResponse
-	(*OpenRequest)(nil),                  // 16: lgtm.link.v1.OpenRequest
-	(*OpenResponse)(nil),                 // 17: lgtm.link.v1.OpenResponse
-	(*Hello)(nil),                        // 18: lgtm.link.v1.Hello
-	(*Challenge)(nil),                    // 19: lgtm.link.v1.Challenge
-	(*Proof)(nil),                        // 20: lgtm.link.v1.Proof
-	(*Welcome)(nil),                      // 21: lgtm.link.v1.Welcome
-	(*ClientUpdate)(nil),                 // 22: lgtm.link.v1.ClientUpdate
-	(*timestamppb.Timestamp)(nil),        // 23: google.protobuf.Timestamp
-	(*GitIdentity)(nil),                  // 24: lgtm.link.v1.GitIdentity
-	(*Heartbeat)(nil),                    // 25: lgtm.link.v1.Heartbeat
-	(*Event)(nil),                        // 26: lgtm.link.v1.Event
-	(*CommandResult)(nil),                // 27: lgtm.link.v1.CommandResult
-	(*HeartbeatAck)(nil),                 // 28: lgtm.link.v1.HeartbeatAck
-	(*EventAck)(nil),                     // 29: lgtm.link.v1.EventAck
-	(*Command)(nil),                      // 30: lgtm.link.v1.Command
-	(*MachineState)(nil),                 // 31: lgtm.link.v1.MachineState
-	(*CallToolRequest)(nil),              // 32: lgtm.link.v1.CallToolRequest
-	(*GetSignInRequest)(nil),             // 33: lgtm.link.v1.GetSignInRequest
-	(*PutSignInRequest)(nil),             // 34: lgtm.link.v1.PutSignInRequest
-	(*ServeRequest)(nil),                 // 35: lgtm.link.v1.ServeRequest
-	(*HasTestSourceRequest)(nil),         // 36: lgtm.link.v1.HasTestSourceRequest
-	(*PutTestSourceRequest)(nil),         // 37: lgtm.link.v1.PutTestSourceRequest
-	(*GetTestSourceRequest)(nil),         // 38: lgtm.link.v1.GetTestSourceRequest
-	(*CallToolResponse)(nil),             // 39: lgtm.link.v1.CallToolResponse
-	(*GetSignInResponse)(nil),            // 40: lgtm.link.v1.GetSignInResponse
-	(*PutSignInResponse)(nil),            // 41: lgtm.link.v1.PutSignInResponse
-	(*ServeResponse)(nil),                // 42: lgtm.link.v1.ServeResponse
-	(*HasTestSourceResponse)(nil),        // 43: lgtm.link.v1.HasTestSourceResponse
-	(*PutTestSourceResponse)(nil),        // 44: lgtm.link.v1.PutTestSourceResponse
-	(*GetTestSourceResponse)(nil),        // 45: lgtm.link.v1.GetTestSourceResponse
+	(PushPath)(0),                            // 0: lgtm.link.v1.PushPath
+	(*GetStartInstructionsRequest)(nil),      // 1: lgtm.link.v1.GetStartInstructionsRequest
+	(*GetStartInstructionsResponse)(nil),     // 2: lgtm.link.v1.GetStartInstructionsResponse
+	(*ReadAttachmentRequest)(nil),            // 3: lgtm.link.v1.ReadAttachmentRequest
+	(*ReadAttachmentResponse)(nil),           // 4: lgtm.link.v1.ReadAttachmentResponse
+	(*GetPushTokenRequest)(nil),              // 5: lgtm.link.v1.GetPushTokenRequest
+	(*GetPushTokenResponse)(nil),             // 6: lgtm.link.v1.GetPushTokenResponse
+	(*GetStartFilesRequest)(nil),             // 7: lgtm.link.v1.GetStartFilesRequest
+	(*GetStartFilesResponse)(nil),            // 8: lgtm.link.v1.GetStartFilesResponse
+	(*AgentFile)(nil),                        // 9: lgtm.link.v1.AgentFile
+	(*GetStartSecretsRequest)(nil),           // 10: lgtm.link.v1.GetStartSecretsRequest
+	(*GetStartSecretsResponse)(nil),          // 11: lgtm.link.v1.GetStartSecretsResponse
+	(*StartSecret)(nil),                      // 12: lgtm.link.v1.StartSecret
+	(*JoinToken)(nil),                        // 13: lgtm.link.v1.JoinToken
+	(*JoinRequest)(nil),                      // 14: lgtm.link.v1.JoinRequest
+	(*JoinResponse)(nil),                     // 15: lgtm.link.v1.JoinResponse
+	(*OpenRequest)(nil),                      // 16: lgtm.link.v1.OpenRequest
+	(*OpenResponse)(nil),                     // 17: lgtm.link.v1.OpenResponse
+	(*Hello)(nil),                            // 18: lgtm.link.v1.Hello
+	(*Challenge)(nil),                        // 19: lgtm.link.v1.Challenge
+	(*Proof)(nil),                            // 20: lgtm.link.v1.Proof
+	(*Welcome)(nil),                          // 21: lgtm.link.v1.Welcome
+	(*ClientUpdate)(nil),                     // 22: lgtm.link.v1.ClientUpdate
+	(*SessionBackupTarget)(nil),              // 23: lgtm.link.v1.SessionBackupTarget
+	(*ListSessionBackupTargetsRequest)(nil),  // 24: lgtm.link.v1.ListSessionBackupTargetsRequest
+	(*ListSessionBackupTargetsResponse)(nil), // 25: lgtm.link.v1.ListSessionBackupTargetsResponse
+	(*SessionBackupHeader)(nil),              // 26: lgtm.link.v1.SessionBackupHeader
+	(*PutSessionBackupRequest)(nil),          // 27: lgtm.link.v1.PutSessionBackupRequest
+	(*PutSessionBackupResponse)(nil),         // 28: lgtm.link.v1.PutSessionBackupResponse
+	(*GetSessionBackupRequest)(nil),          // 29: lgtm.link.v1.GetSessionBackupRequest
+	(*GetSessionBackupResponse)(nil),         // 30: lgtm.link.v1.GetSessionBackupResponse
+	(*timestamppb.Timestamp)(nil),            // 31: google.protobuf.Timestamp
+	(*GitIdentity)(nil),                      // 32: lgtm.link.v1.GitIdentity
+	(*Heartbeat)(nil),                        // 33: lgtm.link.v1.Heartbeat
+	(*Event)(nil),                            // 34: lgtm.link.v1.Event
+	(*CommandResult)(nil),                    // 35: lgtm.link.v1.CommandResult
+	(*HeartbeatAck)(nil),                     // 36: lgtm.link.v1.HeartbeatAck
+	(*EventAck)(nil),                         // 37: lgtm.link.v1.EventAck
+	(*Command)(nil),                          // 38: lgtm.link.v1.Command
+	(*MachineState)(nil),                     // 39: lgtm.link.v1.MachineState
+	(*CallToolRequest)(nil),                  // 40: lgtm.link.v1.CallToolRequest
+	(*GetSignInRequest)(nil),                 // 41: lgtm.link.v1.GetSignInRequest
+	(*PutSignInRequest)(nil),                 // 42: lgtm.link.v1.PutSignInRequest
+	(*ServeRequest)(nil),                     // 43: lgtm.link.v1.ServeRequest
+	(*HasTestSourceRequest)(nil),             // 44: lgtm.link.v1.HasTestSourceRequest
+	(*PutTestSourceRequest)(nil),             // 45: lgtm.link.v1.PutTestSourceRequest
+	(*GetTestSourceRequest)(nil),             // 46: lgtm.link.v1.GetTestSourceRequest
+	(*CallToolResponse)(nil),                 // 47: lgtm.link.v1.CallToolResponse
+	(*GetSignInResponse)(nil),                // 48: lgtm.link.v1.GetSignInResponse
+	(*PutSignInResponse)(nil),                // 49: lgtm.link.v1.PutSignInResponse
+	(*ServeResponse)(nil),                    // 50: lgtm.link.v1.ServeResponse
+	(*HasTestSourceResponse)(nil),            // 51: lgtm.link.v1.HasTestSourceResponse
+	(*PutTestSourceResponse)(nil),            // 52: lgtm.link.v1.PutTestSourceResponse
+	(*GetTestSourceResponse)(nil),            // 53: lgtm.link.v1.GetTestSourceResponse
 }
 var file_lgtm_link_v1_link_proto_depIdxs = []int32{
-	23, // 0: lgtm.link.v1.GetPushTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	24, // 1: lgtm.link.v1.GetPushTokenResponse.identity:type_name -> lgtm.link.v1.GitIdentity
+	31, // 0: lgtm.link.v1.GetPushTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	32, // 1: lgtm.link.v1.GetPushTokenResponse.identity:type_name -> lgtm.link.v1.GitIdentity
 	0,  // 2: lgtm.link.v1.GetPushTokenResponse.push_path:type_name -> lgtm.link.v1.PushPath
 	9,  // 3: lgtm.link.v1.GetStartFilesResponse.files:type_name -> lgtm.link.v1.AgentFile
 	12, // 4: lgtm.link.v1.GetStartSecretsResponse.secrets:type_name -> lgtm.link.v1.StartSecret
 	18, // 5: lgtm.link.v1.OpenRequest.hello:type_name -> lgtm.link.v1.Hello
 	20, // 6: lgtm.link.v1.OpenRequest.proof:type_name -> lgtm.link.v1.Proof
-	25, // 7: lgtm.link.v1.OpenRequest.heartbeat:type_name -> lgtm.link.v1.Heartbeat
-	26, // 8: lgtm.link.v1.OpenRequest.event:type_name -> lgtm.link.v1.Event
-	27, // 9: lgtm.link.v1.OpenRequest.command_result:type_name -> lgtm.link.v1.CommandResult
+	33, // 7: lgtm.link.v1.OpenRequest.heartbeat:type_name -> lgtm.link.v1.Heartbeat
+	34, // 8: lgtm.link.v1.OpenRequest.event:type_name -> lgtm.link.v1.Event
+	35, // 9: lgtm.link.v1.OpenRequest.command_result:type_name -> lgtm.link.v1.CommandResult
 	19, // 10: lgtm.link.v1.OpenResponse.challenge:type_name -> lgtm.link.v1.Challenge
 	21, // 11: lgtm.link.v1.OpenResponse.welcome:type_name -> lgtm.link.v1.Welcome
-	28, // 12: lgtm.link.v1.OpenResponse.heartbeat_ack:type_name -> lgtm.link.v1.HeartbeatAck
-	29, // 13: lgtm.link.v1.OpenResponse.event_ack:type_name -> lgtm.link.v1.EventAck
-	30, // 14: lgtm.link.v1.OpenResponse.command:type_name -> lgtm.link.v1.Command
-	31, // 15: lgtm.link.v1.Welcome.state:type_name -> lgtm.link.v1.MachineState
-	23, // 16: lgtm.link.v1.Welcome.server_time:type_name -> google.protobuf.Timestamp
+	36, // 12: lgtm.link.v1.OpenResponse.heartbeat_ack:type_name -> lgtm.link.v1.HeartbeatAck
+	37, // 13: lgtm.link.v1.OpenResponse.event_ack:type_name -> lgtm.link.v1.EventAck
+	38, // 14: lgtm.link.v1.OpenResponse.command:type_name -> lgtm.link.v1.Command
+	39, // 15: lgtm.link.v1.Welcome.state:type_name -> lgtm.link.v1.MachineState
+	31, // 16: lgtm.link.v1.Welcome.server_time:type_name -> google.protobuf.Timestamp
 	22, // 17: lgtm.link.v1.Welcome.client_update:type_name -> lgtm.link.v1.ClientUpdate
-	14, // 18: lgtm.link.v1.LinkService.Join:input_type -> lgtm.link.v1.JoinRequest
-	16, // 19: lgtm.link.v1.LinkService.Open:input_type -> lgtm.link.v1.OpenRequest
-	1,  // 20: lgtm.link.v1.LinkService.GetStartInstructions:input_type -> lgtm.link.v1.GetStartInstructionsRequest
-	32, // 21: lgtm.link.v1.LinkService.CallTool:input_type -> lgtm.link.v1.CallToolRequest
-	33, // 22: lgtm.link.v1.LinkService.GetSignIn:input_type -> lgtm.link.v1.GetSignInRequest
-	34, // 23: lgtm.link.v1.LinkService.PutSignIn:input_type -> lgtm.link.v1.PutSignInRequest
-	3,  // 24: lgtm.link.v1.LinkService.ReadAttachment:input_type -> lgtm.link.v1.ReadAttachmentRequest
-	35, // 25: lgtm.link.v1.LinkService.Serve:input_type -> lgtm.link.v1.ServeRequest
-	5,  // 26: lgtm.link.v1.LinkService.GetPushToken:input_type -> lgtm.link.v1.GetPushTokenRequest
-	7,  // 27: lgtm.link.v1.LinkService.GetStartFiles:input_type -> lgtm.link.v1.GetStartFilesRequest
-	10, // 28: lgtm.link.v1.LinkService.GetStartSecrets:input_type -> lgtm.link.v1.GetStartSecretsRequest
-	36, // 29: lgtm.link.v1.LinkService.HasTestSource:input_type -> lgtm.link.v1.HasTestSourceRequest
-	37, // 30: lgtm.link.v1.LinkService.PutTestSource:input_type -> lgtm.link.v1.PutTestSourceRequest
-	38, // 31: lgtm.link.v1.LinkService.GetTestSource:input_type -> lgtm.link.v1.GetTestSourceRequest
-	15, // 32: lgtm.link.v1.LinkService.Join:output_type -> lgtm.link.v1.JoinResponse
-	17, // 33: lgtm.link.v1.LinkService.Open:output_type -> lgtm.link.v1.OpenResponse
-	2,  // 34: lgtm.link.v1.LinkService.GetStartInstructions:output_type -> lgtm.link.v1.GetStartInstructionsResponse
-	39, // 35: lgtm.link.v1.LinkService.CallTool:output_type -> lgtm.link.v1.CallToolResponse
-	40, // 36: lgtm.link.v1.LinkService.GetSignIn:output_type -> lgtm.link.v1.GetSignInResponse
-	41, // 37: lgtm.link.v1.LinkService.PutSignIn:output_type -> lgtm.link.v1.PutSignInResponse
-	4,  // 38: lgtm.link.v1.LinkService.ReadAttachment:output_type -> lgtm.link.v1.ReadAttachmentResponse
-	42, // 39: lgtm.link.v1.LinkService.Serve:output_type -> lgtm.link.v1.ServeResponse
-	6,  // 40: lgtm.link.v1.LinkService.GetPushToken:output_type -> lgtm.link.v1.GetPushTokenResponse
-	8,  // 41: lgtm.link.v1.LinkService.GetStartFiles:output_type -> lgtm.link.v1.GetStartFilesResponse
-	11, // 42: lgtm.link.v1.LinkService.GetStartSecrets:output_type -> lgtm.link.v1.GetStartSecretsResponse
-	43, // 43: lgtm.link.v1.LinkService.HasTestSource:output_type -> lgtm.link.v1.HasTestSourceResponse
-	44, // 44: lgtm.link.v1.LinkService.PutTestSource:output_type -> lgtm.link.v1.PutTestSourceResponse
-	45, // 45: lgtm.link.v1.LinkService.GetTestSource:output_type -> lgtm.link.v1.GetTestSourceResponse
-	32, // [32:46] is the sub-list for method output_type
-	18, // [18:32] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	23, // 18: lgtm.link.v1.ListSessionBackupTargetsResponse.targets:type_name -> lgtm.link.v1.SessionBackupTarget
+	23, // 19: lgtm.link.v1.SessionBackupHeader.target:type_name -> lgtm.link.v1.SessionBackupTarget
+	26, // 20: lgtm.link.v1.PutSessionBackupRequest.header:type_name -> lgtm.link.v1.SessionBackupHeader
+	26, // 21: lgtm.link.v1.GetSessionBackupResponse.header:type_name -> lgtm.link.v1.SessionBackupHeader
+	14, // 22: lgtm.link.v1.LinkService.Join:input_type -> lgtm.link.v1.JoinRequest
+	16, // 23: lgtm.link.v1.LinkService.Open:input_type -> lgtm.link.v1.OpenRequest
+	1,  // 24: lgtm.link.v1.LinkService.GetStartInstructions:input_type -> lgtm.link.v1.GetStartInstructionsRequest
+	40, // 25: lgtm.link.v1.LinkService.CallTool:input_type -> lgtm.link.v1.CallToolRequest
+	41, // 26: lgtm.link.v1.LinkService.GetSignIn:input_type -> lgtm.link.v1.GetSignInRequest
+	42, // 27: lgtm.link.v1.LinkService.PutSignIn:input_type -> lgtm.link.v1.PutSignInRequest
+	3,  // 28: lgtm.link.v1.LinkService.ReadAttachment:input_type -> lgtm.link.v1.ReadAttachmentRequest
+	43, // 29: lgtm.link.v1.LinkService.Serve:input_type -> lgtm.link.v1.ServeRequest
+	5,  // 30: lgtm.link.v1.LinkService.GetPushToken:input_type -> lgtm.link.v1.GetPushTokenRequest
+	7,  // 31: lgtm.link.v1.LinkService.GetStartFiles:input_type -> lgtm.link.v1.GetStartFilesRequest
+	10, // 32: lgtm.link.v1.LinkService.GetStartSecrets:input_type -> lgtm.link.v1.GetStartSecretsRequest
+	44, // 33: lgtm.link.v1.LinkService.HasTestSource:input_type -> lgtm.link.v1.HasTestSourceRequest
+	45, // 34: lgtm.link.v1.LinkService.PutTestSource:input_type -> lgtm.link.v1.PutTestSourceRequest
+	46, // 35: lgtm.link.v1.LinkService.GetTestSource:input_type -> lgtm.link.v1.GetTestSourceRequest
+	24, // 36: lgtm.link.v1.LinkService.ListSessionBackupTargets:input_type -> lgtm.link.v1.ListSessionBackupTargetsRequest
+	27, // 37: lgtm.link.v1.LinkService.PutSessionBackup:input_type -> lgtm.link.v1.PutSessionBackupRequest
+	29, // 38: lgtm.link.v1.LinkService.GetSessionBackup:input_type -> lgtm.link.v1.GetSessionBackupRequest
+	15, // 39: lgtm.link.v1.LinkService.Join:output_type -> lgtm.link.v1.JoinResponse
+	17, // 40: lgtm.link.v1.LinkService.Open:output_type -> lgtm.link.v1.OpenResponse
+	2,  // 41: lgtm.link.v1.LinkService.GetStartInstructions:output_type -> lgtm.link.v1.GetStartInstructionsResponse
+	47, // 42: lgtm.link.v1.LinkService.CallTool:output_type -> lgtm.link.v1.CallToolResponse
+	48, // 43: lgtm.link.v1.LinkService.GetSignIn:output_type -> lgtm.link.v1.GetSignInResponse
+	49, // 44: lgtm.link.v1.LinkService.PutSignIn:output_type -> lgtm.link.v1.PutSignInResponse
+	4,  // 45: lgtm.link.v1.LinkService.ReadAttachment:output_type -> lgtm.link.v1.ReadAttachmentResponse
+	50, // 46: lgtm.link.v1.LinkService.Serve:output_type -> lgtm.link.v1.ServeResponse
+	6,  // 47: lgtm.link.v1.LinkService.GetPushToken:output_type -> lgtm.link.v1.GetPushTokenResponse
+	8,  // 48: lgtm.link.v1.LinkService.GetStartFiles:output_type -> lgtm.link.v1.GetStartFilesResponse
+	11, // 49: lgtm.link.v1.LinkService.GetStartSecrets:output_type -> lgtm.link.v1.GetStartSecretsResponse
+	51, // 50: lgtm.link.v1.LinkService.HasTestSource:output_type -> lgtm.link.v1.HasTestSourceResponse
+	52, // 51: lgtm.link.v1.LinkService.PutTestSource:output_type -> lgtm.link.v1.PutTestSourceResponse
+	53, // 52: lgtm.link.v1.LinkService.GetTestSource:output_type -> lgtm.link.v1.GetTestSourceResponse
+	25, // 53: lgtm.link.v1.LinkService.ListSessionBackupTargets:output_type -> lgtm.link.v1.ListSessionBackupTargetsResponse
+	28, // 54: lgtm.link.v1.LinkService.PutSessionBackup:output_type -> lgtm.link.v1.PutSessionBackupResponse
+	30, // 55: lgtm.link.v1.LinkService.GetSessionBackup:output_type -> lgtm.link.v1.GetSessionBackupResponse
+	39, // [39:56] is the sub-list for method output_type
+	22, // [22:39] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_link_proto_init() }
@@ -2061,13 +2603,21 @@ func file_lgtm_link_v1_link_proto_init() {
 		(*OpenResponse_EventAck)(nil),
 		(*OpenResponse_Command)(nil),
 	}
+	file_lgtm_link_v1_link_proto_msgTypes[26].OneofWrappers = []any{
+		(*PutSessionBackupRequest_Header)(nil),
+		(*PutSessionBackupRequest_Data)(nil),
+	}
+	file_lgtm_link_v1_link_proto_msgTypes[29].OneofWrappers = []any{
+		(*GetSessionBackupResponse_Header)(nil),
+		(*GetSessionBackupResponse_Data)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_link_proto_rawDesc), len(file_lgtm_link_v1_link_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   22,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
