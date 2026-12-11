@@ -50,10 +50,11 @@ func TestNativeBackupKeyAndSnapshotBinding(t *testing.T) {
 
 func TestNativeBackupDispatch(t *testing.T) {
 	id := "0190a000-0000-7000-8000-0000000000b2"
-	start := &linkv1.StartAgent{AgentId: id, Harness: "claude", ResolvedPath: "/checkout", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, Goal: "Continue", OpeningTurn: 1, SignInId: &id, ResumeSessionId: &id, RestoreSessionBackup: true}
+	session := "f2ce4811-e5f0-495a-9cad-a9abaf64124b"
+	start := &linkv1.StartAgent{AgentId: id, Harness: "claude", ResolvedPath: "/checkout", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, Goal: "Continue", OpeningTurn: 1, SignInId: &id, ResumeSessionId: &session, RestoreSessionBackup: true}
 	cmd := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	_, queued, err := agentCommandAction(cmd)
-	if err != nil || !queued.GetStartAgent().GetRestoreSessionBackup() || queued.GetStartAgent().GetResumeSessionId() != id {
+	if err != nil || !queued.GetStartAgent().GetRestoreSessionBackup() || queued.GetStartAgent().GetResumeSessionId() != session {
 		t.Fatalf("restore lost on dispatch: %v", err)
 	}
 	start.SignInId = nil

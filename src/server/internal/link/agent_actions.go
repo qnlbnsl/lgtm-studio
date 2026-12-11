@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/sessionbackup"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -316,7 +317,7 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		validResolvedPath(start.ResolvedPath) && validOptionalReportText(start.FirstCommit, 128) &&
 		validOptionalReportText(start.ModelId, 128) && validOptionalReportText(start.EffortId, 128) &&
 		validOptionalReportText(start.ResumeSessionId, 256) &&
-		(!start.RestoreSessionBackup || (start.Harness == "claude" || start.Harness == "codex") && runUUID.MatchString(start.GetResumeSessionId()) && start.SignInId != nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
+		(!start.RestoreSessionBackup || (start.Harness == "claude" || start.Harness == "codex") && sessionbackup.ValidID(start.GetResumeSessionId()) && start.SignInId != nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
 		(len(start.InstructionsSha256) == 0 || len(start.InstructionsSha256) == sha256.Size) &&
 		(start.WorktreeBranch == nil || validWorktreeBranch(*start.WorktreeBranch)) &&
 		// A start point is a commit or a local branch, and a commit's hexadecimal name passes the
