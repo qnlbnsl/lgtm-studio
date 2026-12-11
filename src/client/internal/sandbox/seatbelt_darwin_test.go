@@ -14,6 +14,60 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 )
 
+func TestSeatbeltManagedAccountKeychain(t *testing.T) {
+	for _, managed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("managed=%t", managed), func(t *testing.T) {
+			l := newLayoutAt(t, seatbeltRoot(t))
+			keychains := filepath.Join(l.home, "Library", "Keychains")
+			fixture := filepath.Join(keychains, "fixture")
+			writeFile(t, fixture, "test")
+			// A project read mount would otherwise expose the fixture.
+			l.spec.ReadOnlyFolders = []string{keychains}
+			output := filepath.Join(l.worktree, "account-file")
+			if managed {
+				output = filepath.Join(l.spec.HarnessFolder, "account-file")
+			} else {
+				l.spec.HarnessFolder = ""
+			}
+			plan, err := NewPlan(l.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+			cmd, err := SeatbeltCommand(SandboxExec, plan, []string{"/bin/sh", "-c",
+				`umask 077; echo test > "$1" || exit 2; if cat "$2" >/dev/null 2>&1; then echo visible; else echo hidden; fi`,
+				"sh", output, fixture})
+			if err != nil {
+				t.Fatal(err)
+			}
+			profile := cmd.Args[2]
+			for _, service := range []string{"com.apple.security.agent", "com.apple.securityd.xpc"} {
+				if strings.Contains(profile, `(deny mach-lookup (global-name "`+service+`"))`) != managed {
+					t.Errorf("unexpected credential service rule for %s", service)
+				}
+			}
+			for _, service := range []string{"com.apple.SecurityServer", "com.apple.trustd"} {
+				if strings.Contains(profile, `(deny mach-lookup (global-name "`+service+`"))`) {
+					t.Errorf("denied certificate trust service %s", service)
+				}
+			}
+			proc := exec.Command(cmd.Path, cmd.Args[1:]...)
+			proc.Dir = l.worktree
+			got, err := proc.CombinedOutput()
+			if err != nil {
+				t.Fatalf("sandbox command: %v: %s", err, got)
+			}
+			want := "visible"
+			if managed {
+				want = "hidden"
+			}
+			if strings.TrimSpace(string(got)) != want {
+				t.Errorf("credential store fixture: got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestSeatbeltInteractiveKeepsGitSettings(t *testing.T) {
 	for _, signed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("signed=%t", signed), func(t *testing.T) {
