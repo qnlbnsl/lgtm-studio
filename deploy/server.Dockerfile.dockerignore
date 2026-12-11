@@ -6,6 +6,7 @@
 !src/server/**
 !src/contracts/gen/go/**
 !src/contracts/registryhome/**
+!src/contracts/sessionbackup/**
 !src/contracts/clientupdate/**
 !src/client/**
 !src/screening/**
