@@ -391,7 +391,8 @@ func (d *describer) withDescriptionHome(ctx context.Context, launch adapterLaunc
 	}
 	signIn := launch.SignIn.material()
 	signIn.Home = home
-	if launch.Harness == claudeHarness && prepareClaudeCredentials(home, signIn.ClaudeCredentials) != nil {
+	// The pinned Claude adapter uses the default profile (an empty harness name).
+	if (launch.Harness == "" || launch.Harness == claudeHarness) && prepareClaudeCredentials(home, signIn.ClaudeCredentials) != nil {
 		_ = os.RemoveAll(home)
 		return adapterLaunch{}, nil, errHarnessHome
 	}

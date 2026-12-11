@@ -26833,3 +26833,10 @@ On 2026-12-11, a remote client verified the current portable account document, b
 The client refused the launch before sending the first prompt because the delivered revision differed from the authorized revision.
 The model inventory now selects the portable document revision when the sign-in has one.
 The inventory regression test covers a refreshed account alongside a second account whose revision stays the same.
+
+## 2170. A verified Claude account appeared signed out during model discovery
+
+On 2026-12-11, the registry verified a synced Claude account on two machines.
+The pinned Claude adapter uses an empty name for the default profile.
+The client skipped the credential file when it prepared that profile’s temporary home for model discovery.
+The client now restores the selected account for both names of the Claude profile.
