@@ -214,14 +214,19 @@ func (r *reporter) probeIsolation(ctx context.Context) error {
 	return err
 }
 
-// prepareRepositoryRoot creates a private default folder if it is missing.
-func prepareRepositoryRoot(defaultRoot string) string {
+// prepareRepositoryRoot creates a missing root privately. An existing directory must be owned
+// by the client user, accessible to that user, and within the allowed permissions for this root.
+func prepareRepositoryRoot(defaultRoot string, allowed os.FileMode) string {
 	if err := os.MkdirAll(defaultRoot, 0o700); err != nil {
 		return ""
 	}
 	var stat unix.Stat_t
 	if unix.Lstat(defaultRoot, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR ||
-		stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
+		int(stat.Uid) != os.Geteuid() {
+		return ""
+	}
+	mode := os.FileMode(stat.Mode).Perm()
+	if mode&0o700 != 0o700 || mode&^allowed != 0 {
 		return ""
 	}
 	return defaultRoot

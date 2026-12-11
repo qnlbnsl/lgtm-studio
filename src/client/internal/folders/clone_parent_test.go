@@ -140,6 +140,10 @@ func TestCloneOfAGitHubLinkUsesTheToken(t *testing.T) {
 	const token = "ghu_cloneTokenOfThePersonsSignIn42"
 	const link = "https://github.com/Owner/Repo.git"
 	f, repositories, state, source := cloneFixture(t)
+	// An existing home workspace may be readable and traversable by other users.
+	if err := os.Chmod(repositories, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	served := filepath.Join(f.base, "served")
 	if err := os.MkdirAll(filepath.Join(served, "Owner"), 0o700); err != nil {
 		t.Fatal(err)
