@@ -15,10 +15,11 @@ import (
 )
 
 type Options struct {
-	PrivateStack bool
-	Logger       *slog.Logger
-	Seams        Seams
-	Commands     CommandHooks
+	ClientArtifactSum func(string) (string, bool)
+	PrivateStack      bool
+	Logger            *slog.Logger
+	Seams             Seams
+	Commands          CommandHooks
 }
 
 type Seams struct {

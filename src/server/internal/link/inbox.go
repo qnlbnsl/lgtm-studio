@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -772,7 +773,12 @@ func validHarnessDescribed(report *linkv1.HarnessDescribed) bool {
 	}
 	switch result := report.Result.(type) {
 	case *linkv1.HarnessDescribed_RegistryAccount:
-		return result != nil && result.RegistryAccount != nil && (!result.RegistryAccount.Works || result.RegistryAccount.Revision > 0)
+		if result == nil || result.RegistryAccount == nil {
+			return false
+		}
+		check := result.RegistryAccount
+		_, known := v1.RegistryCheckFailure_name[int32(check.Failure)]
+		return known && (!check.Works || check.Revision > 0 && check.Failure == 0)
 	case *linkv1.HarnessDescribed_Description:
 		return result != nil && validHarnessDescription(result.Description) &&
 			validDescribedAccount(report.Harness, result.Description)

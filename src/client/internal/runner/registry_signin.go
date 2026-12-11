@@ -17,6 +17,7 @@ import (
 
 	"github.com/creack/pty"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
 
@@ -479,14 +480,18 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 	if err != nil {
 		return report, nil
 	}
-	report.GetRegistryAccount().Revision = saved.GetRevision()
+	check := report.GetRegistryAccount()
+	check.Revision = saved.GetRevision()
+	check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_ACCOUNT_HOME
 	if len(saved.GetSessionDocument()) == 0 {
 		return report, nil
 	}
+	check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_RUNTIME
 	program, err := r.resolveRegistryAccount(ctx, cmd.RegistryId, saved.GetSessionDocument())
 	if err != nil {
 		return report, nil
 	}
+	check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_ACCOUNT_HOME
 	root, err := signInHome(r.opts.StateDir, cmd.RegistryId, cmd.GetSignInId())
 	if err != nil {
 		return report, nil
@@ -506,12 +511,15 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 	launch := program.launch
 	launch.SignIn = &harnessSignIn{Home: home}
 	flow := registryLogin{launch: launch, runner: r, d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard}}
+	check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_OPEN_SESSION
 	err = flow.verify(ctx)
 	if err == nil {
+		check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_SAVE_REVISION
 		var revision uint64
 		revision, err = flow.syncCheckedRegistryHome(ctx, cmd.GetSignInId(), saved)
 		if err == nil {
-			report.GetRegistryAccount().Revision = revision
+			check.Revision = revision
+			check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_UNSPECIFIED
 		}
 	}
 	if errors.Is(err, errGuardUnproved) {

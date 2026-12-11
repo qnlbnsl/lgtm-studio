@@ -44,6 +44,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FolderTarget, GitIdentity } from "./serve_pb.js";
 import type { ModelEffort, ModelLaunchPolicy, ModelLaunchTier, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
 import type { AccountUsageObserved, TurnModelUsage } from "./usage_pb.js";
+import type { RegistryCheckFailure } from "../../v1/signins_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/agents.proto.
@@ -450,6 +451,13 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: lgtm.v1.ModelLaunchPolicy launch_policy = 29;
    */
   launchPolicy?: ModelLaunchPolicy | undefined;
+
+  /**
+   * The server's verified credential revision for an explicit owner-selected chat.
+   *
+   * @generated from field: uint64 owner_account_revision = 80;
+   */
+  ownerAccountRevision: bigint;
 };
 
 /**
@@ -1144,6 +1152,13 @@ export declare type DescribeHarness = Message<"lgtm.link.v1.DescribeHarness"> & 
    * @generated from field: string registry_id = 4;
    */
   registryId: string;
+
+  /**
+   * The verified revision for which the server needs a runtime description.
+   *
+   * @generated from field: uint64 account_revision = 5;
+   */
+  accountRevision: bigint;
 };
 
 /**
@@ -2155,6 +2170,13 @@ export declare type RegistryAccountCheck = Message<"lgtm.link.v1.RegistryAccount
    * @generated from field: bool works = 2;
    */
   works: boolean;
+
+  /**
+   * The failed step, if the client could identify it.
+   *
+   * @generated from field: lgtm.v1.RegistryCheckFailure failure = 3;
+   */
+  failure: RegistryCheckFailure;
 };
 
 /**

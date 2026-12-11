@@ -57,7 +57,7 @@ func cursorSessionPath(folder string) string {
 }
 
 func cacheCursorSession(state, id string, response *linkv1.GetSignInResponse) (string, error) {
-	document := response.GetSessionDocument()
+	document := profileSession(cursorHarness, response.GetSessionDocument())
 	if _, valid := CursorSessionSecrets(document); !valid || !validSignInID(id) || response.GetRevision() == 0 {
 		return "", acpSignedOut
 	}
@@ -176,10 +176,7 @@ func (r *Runner) renewCursorSession(ctx context.Context, id string) {
 	}
 	store := r.opts.SignInStore
 	store.MaskSignIn(secrets...)
-	response, err := store.PutSignIn(ctx, &linkv1.PutSignInRequest{
-		SignInId: id, BaseRevision: record.revision,
-		Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: document},
-	})
+	response, err := publishProfileSession(ctx, r.opts.SignIns, store, cursorHarness, id, record.revision, document)
 	switch {
 	case err != nil:
 		return
@@ -188,7 +185,7 @@ func (r *Runner) renewCursorSession(ctx context.Context, id string) {
 	case response.GetRevision() > record.revision:
 		newer, err := r.opts.SignIns.GetSignIn(ctx, id)
 		if err == nil && newer.GetRevision() > record.revision {
-			if data := newer.GetSessionDocument(); cursorSessionValid(data) {
+			if data := profileSession(cursorHarness, newer.GetSessionDocument()); cursorSessionValid(data) {
 				_ = writeCursorSession(folder, data, newer.GetRevision())
 			}
 		}

@@ -11,6 +11,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	updateproof "github.com/qnlbnsl/lgtm-studio/src/contracts/clientupdate"
+	acpregistry "github.com/qnlbnsl/lgtm-studio/third_party/acp_registry"
+
 	"connectrpc.com/connect"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
@@ -118,11 +121,13 @@ func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.Link
 	var machineNonce [32]byte
 	rand.Read(machineNonce[:])
 	hello := &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Hello{Hello: &linkv1.Hello{
-		StartAgentModelPolicyVersion: 1, GenerateTextModelPolicyVersion: 2,
+		StartAgentModelPolicyVersion: 2, GenerateTextModelPolicyVersion: 2,
 		MachineId: server.MachineID, MachineNonce: machineNonce[:], LinkRevision: linkRevision,
 		RunId: announcement.id, FirstEventNumber: announcement.firstEventNumber,
 		AcknowledgedEventNumber: bounds.acknowledged, LastEventNumber: bounds.last,
 	}}}
+	managed := currentManagedClient()
+	hello.GetHello().ClientArtifact, hello.GetHello().ClientDigest = managed.artifact, managed.digest
 	first, err := s.exchange(streamCtx, hello, false)
 	if err != nil {
 		return nil, err
@@ -156,6 +161,20 @@ func openSessionWithRevisionFence(ctx context.Context, client linkv1connect.Link
 	welcome := second.GetWelcome()
 	if err := validateWelcome(welcome); err != nil {
 		return nil, err
+	}
+	if update := welcome.ClientUpdate; update != nil {
+		if managed.artifact == "" || welcome.GetState().GetApproval() != linkv1.Approval_APPROVAL_APPROVED ||
+			len(update.Digest) != 32 || !ed25519.Verify(server.PublicKey, updateproof.Message(server.MachineID, machineNonce[:], serverNonce,
+			managed.artifact, managed.digest, update.Digest), update.Signature) {
+			return nil, errInvalidWelcome
+		}
+		if err := managed.install(ctx, server, update.Digest); err != nil {
+			return nil, err
+		}
+		return nil, errClientUpdated
+	}
+	if welcome.RegistrySha256 != "" && welcome.RegistrySha256 != acpregistry.Digest() {
+		return nil, errors.New("the client registry differs from the enrolled server release; install the client from this server")
 	}
 	s.welcome = welcome
 	return s, nil

@@ -43,7 +43,7 @@ func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1co
 		t.Fatal("The application peer could not generate its challenge nonce.")
 	}
 	hello := &linkv1.Hello{
-		MachineId: machine.ID, LinkRevision: SprintFiveAppRevision, MachineNonce: nonce, StartAgentModelPolicyVersion: 1, GenerateTextModelPolicyVersion: 2,
+		MachineId: machine.ID, LinkRevision: SprintFiveAppRevision, MachineNonce: nonce, StartAgentModelPolicyVersion: 2, GenerateTextModelPolicyVersion: 2,
 		RunId: machine.RunID, FirstEventNumber: machine.FirstEventNumber,
 		AcknowledgedEventNumber: machine.AcknowledgedEventNumber, LastEventNumber: machine.LastEventNumber,
 	}

@@ -753,7 +753,8 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   lastEventNumber: bigint;
 
   /**
-   * The maximum supported agent launch-policy version. Zero means unsupported.
+   * The maximum supported agent launch-policy version. Version 2 also binds an owner-selected
+   * harness default to a named account revision. Zero means unsupported.
    *
    * @generated from field: uint32 start_agent_model_policy_version = 8;
    */
@@ -765,6 +766,20 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: uint32 generate_text_model_policy_version = 9;
    */
   generateTextModelPolicyVersion: number;
+
+  /**
+   * Managed installations report their installed artifact and SHA-256 digest.
+   *
+   * @generated from field: string client_artifact = 10;
+   */
+  clientArtifact: string;
+
+  /**
+   * The SHA-256 of the client binary running at this managed installation.
+   *
+   * @generated from field: bytes client_digest = 11;
+   */
+  clientDigest: Uint8Array;
 };
 
 /**
@@ -890,6 +905,20 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
    * @generated from field: bool model_attempt_refusals = 7;
    */
   modelAttemptRefusals: boolean;
+
+  /**
+   * An enrolled server can authorize replacement of the reported artifact.
+   *
+   * @generated from field: lgtm.link.v1.ClientUpdate client_update = 8;
+   */
+  clientUpdate?: ClientUpdate | undefined;
+
+  /**
+   * The digest of the registry snapshot admitted by this server release.
+   *
+   * @generated from field: string registry_sha256 = 9;
+   */
+  registrySha256: string;
 };
 
 /**
@@ -897,6 +926,33 @@ export declare type Welcome = Message<"lgtm.link.v1.Welcome"> & {
  * Use `create(WelcomeSchema)` to create a new message.
  */
 export declare const WelcomeSchema: GenMessage<Welcome>;
+
+/**
+ * ClientUpdate selects an artifact from the current server release for this handshake.
+ *
+ * @generated from message lgtm.link.v1.ClientUpdate
+ */
+export declare type ClientUpdate = Message<"lgtm.link.v1.ClientUpdate"> & {
+  /**
+   * The required SHA-256 of the complete replacement binary.
+   *
+   * @generated from field: bytes digest = 1;
+   */
+  digest: Uint8Array;
+
+  /**
+   * An Ed25519 signature by the enrolled server, bound to both nonces and digests.
+   *
+   * @generated from field: bytes signature = 2;
+   */
+  signature: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ClientUpdate.
+ * Use `create(ClientUpdateSchema)` to create a new message.
+ */
+export declare const ClientUpdateSchema: GenMessage<ClientUpdate>;
 
 /**
  * PushPath specifies how the client updates the remote branch.

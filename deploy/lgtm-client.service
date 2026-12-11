@@ -6,6 +6,7 @@ StartLimitIntervalSec=0
 Type=exec
 # A machine that is not joined yet waits for lgtm-client join without holding its state folder.
 ExecStart=@LGTM_CLIENT_BIN@ run --wait-for-join
+Environment=LGTM_MANAGED_CLIENT=@LGTM_CLIENT_BIN@
 Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@
 Environment=PATH=@LGTM_CLIENT_PATH@
 Restart=on-failure

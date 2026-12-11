@@ -5,8 +5,10 @@ import (
 	"errors"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
 // CheckCommandModel runs under the outbox's machine lock immediately before transport.
@@ -15,6 +17,9 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 		return true, nil
 	}
 	if start := command.GetStartAgent(); start != nil {
+		if start.OwnerAccountRevision != 0 {
+			return checkOwnerLaunch(ctx, tx, machine, command.Id, start)
+		}
 		err := s.modelPolicy.ValidateLaunch(ctx, tx, machine, command.Id, start)
 		if errors.Is(err, modelpolicy.ErrAssignment) {
 			return false, nil
@@ -44,7 +49,11 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 		return false, err
 	}
 	if selection == nil {
-		return true, nil
+		var permitted bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM agents a
+   WHERE a.id=$1 AND a.start_id=$2 AND (NOT a.owner_harness_default OR EXISTS (
+    SELECT FROM thread_items t WHERE t.agent_id=a.id AND t.start_id=$2 AND t.number=$3 AND t.kind='user' AND t.origin='owner')))`, agent, start, item).Scan(&permitted)
+		return permitted, err
 	}
 	// Owner messages carry their authority in the stored origin, without a model binding.
 	// Match the exact recipient, start and item so agent messages keep their checks.
@@ -80,4 +89,24 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND nu
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// A queued command can outlive a sign-out, account refresh, or capability change.
+func checkOwnerLaunch(ctx context.Context, tx *store.Tx, machine, command string, start *linkv1.StartAgent) (bool, error) {
+	if err := modelpolicy.CheckOwnerChatClient(ctx, tx, machine); err != nil {
+		return false, nil
+	}
+	var bound bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (
+ SELECT FROM agents a JOIN projects p ON p.id=a.project_id AND p.lead_agent_id=a.id
+ JOIN sign_ins s ON s.id=a.sign_in_id AND s.harness=a.harness
+ WHERE a.id=$1 AND a.start_id=$2 AND a.machine_id=$3 AND a.sign_in_id=$4
+ AND a.harness=$5 AND a.sign_in_revision=$6 AND s.document_revision=$6 AND s.enabled
+ AND a.owner_harness_default AND a.permission_level=$7 AND a.state='starting')`,
+		start.AgentId, command, machine, start.GetSignInId(), start.Harness, start.OwnerAccountRevision, start.PermissionLevel).Scan(&bound)
+	if err != nil || !bound {
+		return false, err
+	}
+	description, err := readOwnerHarnessDescription(ctx, tx, machine, start.Harness, start.GetSignInId())
+	return err == nil && supportsLeadSelection(start.Harness, description, "", "") && selection.LevelsOf(description).Offers(webv1.PermissionLevel(start.PermissionLevel)), err
 }

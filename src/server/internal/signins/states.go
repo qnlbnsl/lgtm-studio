@@ -43,7 +43,7 @@ func RecordOutcome(ctx context.Context, tx *store.Tx, machineID, id string, work
 INSERT INTO sign_in_machines (sign_in_id, harness, machine_id, state, checked_at, account)
 VALUES ($1, $2, $3, $4, clock_timestamp(), $5)
 ON CONFLICT (sign_in_id, machine_id) DO UPDATE
-SET state = EXCLUDED.state, checked_at = EXCLUDED.checked_at,
+SET state = EXCLUDED.state, check_failure = 0, checked_at = EXCLUDED.checked_at,
     account = coalesce(EXCLUDED.account, sign_in_machines.account)
 WHERE sign_in_machines.state <> 'signed_out'`, id, harness, machineID, state, account)
 	if err != nil || tag.RowsAffected() == 0 {

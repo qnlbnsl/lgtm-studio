@@ -17,7 +17,8 @@ const choiceColumns = `s.id, s.name,
     CASE WHEN s.document_revision>0 THEN s.document_revision
          WHEN NOT s.sync_session AND s.harness = 'antigravity' AND s.kind = 'subscription' THEN coalesce(m.session_revision, 0)
          ELSE s.revision END, s.default_model_id,
-    s.has_token OR coalesce(m.has_session, false), coalesce(m.preferred, false)`
+    CASE WHEN s.registry_id <> '' THEN coalesce(s.document_revision>0 AND m.state='works' AND m.session_revision=s.document_revision,false)
+         ELSE s.has_token OR coalesce(m.has_session,false) END, coalesce(m.preferred, false)`
 
 const choiceFrom = ` FROM sign_ins AS s
 LEFT JOIN sign_in_machines AS m ON m.sign_in_id = s.id AND m.machine_id = $1`

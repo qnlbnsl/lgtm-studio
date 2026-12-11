@@ -1,3 +1,4 @@
+import { RegistryCheckFailure } from '@lgtm/api/signins';
 import { harnessId, useRegistry } from './server/registry';
 // The sign-ins that the server holds, on the screens of a real workspace (stage 2, part 6, item s2-signin-web).
 //
@@ -70,6 +71,16 @@ function subscriptionSecret(harness: string, value: string): SignInSecret | unde
 
 // ---- words -----------------------------------------------------------------------------------------
 /** The word and tone of a sign-in's state on one machine. */
+function checkFailureText(failure: RegistryCheckFailure | undefined) {
+  switch (failure) {
+    case RegistryCheckFailure.RUNTIME: return t('signins.check_runtime');
+    case RegistryCheckFailure.ACCOUNT_HOME: return t('signins.check_home');
+    case RegistryCheckFailure.OPEN_SESSION: return t('signins.check_session');
+    case RegistryCheckFailure.SAVE_REVISION: return t('signins.check_revision');
+    default: return '';
+  }
+}
+
 export function stateWord(state: SignInMachineState): { word: string; tone: 'success' | 'warn' | 'error' | null; dot: string } {
   switch (state) {
     case SignInMachineState.WORKS: return { word: t('signins.state.works'), tone: 'success', dot: 'working' };
@@ -387,6 +398,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
             <b>{m.name}</b>
             <span class={toneClass(w.tone)}>{w.word}</span>
             {missing.has(m.id) && <span class="muted">{missingText}</span>}
+            {e?.state === SignInMachineState.REFUSED && checkFailureText(e.checkFailure) && <span>{checkFailureText(e.checkFailure)}</span>}
             {e?.account && <span class="muted truncate">{e.account}</span>}
             {at > 0 && <span class="faint">{ago(at, now)}</span>}
           </li>; })}
@@ -923,7 +935,7 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
       <CancelAttempt attempt={terminal} />
     </>}
     {verifying && <p role="status">{t('setup.agents.checking')}</p>}
-    {saved && state === SignInMachineState.REFUSED && <p role="alert">{t('signins.account_check_refused')}</p>}
+    {saved && state === SignInMachineState.REFUSED && <p role="alert">{checkFailureText(signIn && m ? machineEntry(signIn, m.id)?.checkFailure : undefined) || t('signins.account_check_refused')}</p>}
     {!saved && !works && <TerminalAttempt terminal={terminal} harness={registryId ? 'registry' : harness} signIn={signIn} account={signIn?.name ?? name} retry={() => void start('login')} />}
     {(error || (terminal.device && terminal.error)) && <p role="alert" class="error-text">{error || terminal.error}</p>}
   </Dialog>;

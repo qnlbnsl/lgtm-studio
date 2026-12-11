@@ -128,23 +128,25 @@ SELECT EXISTS (
 
 // PrepareRegistryProfile installs the Studio runtime for registry accounts with
 // a native profile. Other agents continue to use their published ACP runtime.
-func (s *Service) PrepareRegistryProfile(ctx context.Context, tx *store.Tx, machineID, harness, registryID string) error {
-	if map[string]string{"codex": "codex-acp", "claude": "claude-acp"}[harness] != registryID || registryID == "" {
+func (s *Service) PrepareRegistryProfile(ctx context.Context, tx *store.Tx, machineID, harness, registryID, account string, revision uint64) error {
+	if !leadHarness(harness) || (registryID != harness && registryID != harness+"-acp") {
 		return nil
 	}
-	choice, err := s.chooseLeadSignIn(ctx, tx, machineID, harness, nil)
+	commandID, err := s.queueProfileDescription(ctx, tx, machineID, &linkv1.DescribeHarness{Harness: harness, SignInId: &account, AccountRevision: revision, Install: true})
 	if err != nil {
 		return err
 	}
-	_, err = s.queueHarnessDescription(ctx, tx, machineID, harness, startSignInID(choice), true)
+	_, err = tx.Exec(ctx, "UPDATE sign_in_machines SET registry_check_id=$3 WHERE sign_in_id=$1 AND machine_id=$2", account, machineID, commandID)
 	return err
 }
 
 func (s *Service) queueHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, signInID *string, install bool) (string, error) {
-	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
-		DescribeHarness: &linkv1.DescribeHarness{Harness: choiceHarness, SignInId: signInID, Install: install},
-	}}
-	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, 5*time.Minute)
+	return s.queueProfileDescription(ctx, tx, machineID, &linkv1.DescribeHarness{Harness: choiceHarness, SignInId: signInID, Install: install})
+}
+
+func (s *Service) queueProfileDescription(ctx context.Context, tx *store.Tx, machineID string, cmd *linkv1.DescribeHarness) (string, error) {
+	choiceHarness, signInID := cmd.Harness, cmd.SignInId
+	commandID, err := s.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_DescribeHarness{DescribeHarness: cmd}}, 5*time.Minute)
 	if err != nil {
 		return "", err
 	}
@@ -193,13 +195,33 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id WHERE s.id=$1 AND s.registry_id=$2 AND s.enabled AND s.document_revision=$3 AND m.machine_id=$4 AND m.session_revision=$3)`, command.GetSignInId(), command.RegistryId, check.Revision, machineID).Scan(&current); err != nil || !current {
 			return err
 		}
-		if err := s.signIns.Outcome(ctx, tx, machineID, command.GetSignInId(), check.Works, nil); err != nil || !check.Works {
+		if err := s.signIns.Outcome(ctx, tx, machineID, command.GetSignInId(), check.Works, nil); err != nil {
 			return err
 		}
-		return s.PrepareRegistryProfile(ctx, tx, machineID, command.Harness, command.RegistryId)
+		if !check.Works {
+			if _, known := webv1.RegistryCheckFailure_name[int32(check.Failure)]; !known {
+				return link.ErrInvalidMessage
+			}
+			_, err = tx.Exec(ctx, `UPDATE sign_in_machines SET check_failure=$3 WHERE sign_in_id=$1 AND machine_id=$2 AND state='refused'`,
+				command.GetSignInId(), machineID, int32(check.Failure))
+			return err
+		}
+		return s.PrepareRegistryProfile(ctx, tx, machineID, command.Harness, command.RegistryId, command.GetSignInId(), check.Revision)
 	}
 	if !leadHarness(report.GetHarness()) || report.GetCommandId() == "" {
 		return nil
+	}
+	if s.signIns.Outcome != nil {
+		cmd, err := link.PendingHarnessDescription(ctx, tx, machineID, report.Harness, report.CommandId)
+		if err != nil {
+			return err
+		}
+		if cmd.GetAccountRevision() != 0 {
+			var current bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins s JOIN sign_in_machines m ON s.id=m.sign_in_id WHERE s.id=$1 AND m.machine_id=$2 AND s.enabled AND s.document_revision=$3 AND m.session_revision=$3 AND m.state='works')`, cmd.GetSignInId(), machineID, cmd.AccountRevision).Scan(&current); err != nil || !current {
+				return err
+			}
+		}
 	}
 	choice := harnessChoiceResult(report.GetHarness(), report)
 	if err := s.recordDescribedOutcome(ctx, tx, machineID, report, choice.GetDescription()); err != nil {

@@ -391,7 +391,8 @@ install_systemd_unit() {
         fail 'The systemd user service folder could not be created.'
     tmp_unit=$(mktemp -- "${unit_file}.XXXXXX" 2>/dev/null) ||
         fail 'A temporary systemd user service file could not be created.'
-    sed -e "s|^ExecStart=@LGTM_CLIENT_BIN@ run --wait-for-join\$|ExecStart=$bin run --wait-for-join|" \
+    sed -e "s|^Environment=LGTM_MANAGED_CLIENT=@LGTM_CLIENT_BIN@\$|Environment=LGTM_MANAGED_CLIENT=$bin|" \
+        -e "s|^ExecStart=@LGTM_CLIENT_BIN@ run --wait-for-join\$|ExecStart=$bin run --wait-for-join|" \
         -e "s|^Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@\$|Environment=LGTM_CLIENT_STATE_DIR=$state_dir|" \
         -e "s|^Environment=PATH=@LGTM_CLIENT_PATH@\$|Environment=PATH=$(service_path)|" \
         "$template" >"$tmp_unit" 2>/dev/null &&

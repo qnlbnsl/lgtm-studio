@@ -9,6 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { AccountUsageLimit } from "./usage_pb.js";
+import type { HarnessDescription } from "./agents_pb.js";
 
 /**
  * Describes the file lgtm/v1/signins.proto.
@@ -251,6 +252,20 @@ export declare type SignInMachine = Message<"lgtm.v1.SignInMachine"> & {
    * @generated from field: bool preferred = 5;
    */
   preferred: boolean;
+
+  /**
+   * The failed stage of the most recent registry check on this client.
+   *
+   * @generated from field: lgtm.v1.RegistryCheckFailure check_failure = 6;
+   */
+  checkFailure: RegistryCheckFailure;
+
+  /**
+   * Runtime choices checked with this account at its current revision.
+   *
+   * @generated from field: lgtm.v1.HarnessDescription description = 7;
+   */
+  description?: HarnessDescription | undefined;
 };
 
 /**
@@ -1267,6 +1282,43 @@ export enum SignInKind {
  * Describes the enum lgtm.v1.SignInKind.
  */
 export declare const SignInKindSchema: GenEnum<SignInKind>;
+
+/**
+ * RegistryCheckFailure identifies a verification step without sending provider output.
+ *
+ * @generated from enum lgtm.v1.RegistryCheckFailure
+ */
+export enum RegistryCheckFailure {
+  /**
+   * @generated from enum value: REGISTRY_CHECK_FAILURE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: REGISTRY_CHECK_FAILURE_RUNTIME = 1;
+   */
+  RUNTIME = 1,
+
+  /**
+   * @generated from enum value: REGISTRY_CHECK_FAILURE_ACCOUNT_HOME = 2;
+   */
+  ACCOUNT_HOME = 2,
+
+  /**
+   * @generated from enum value: REGISTRY_CHECK_FAILURE_OPEN_SESSION = 3;
+   */
+  OPEN_SESSION = 3,
+
+  /**
+   * @generated from enum value: REGISTRY_CHECK_FAILURE_SAVE_REVISION = 4;
+   */
+  SAVE_REVISION = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.RegistryCheckFailure.
+ */
+export declare const RegistryCheckFailureSchema: GenEnum<RegistryCheckFailure>;
 
 /**
  * SignInMachineState is whether a sign-in works on a machine.

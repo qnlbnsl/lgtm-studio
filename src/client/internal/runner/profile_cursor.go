@@ -97,8 +97,6 @@ func cursorRegistryBrowserLogin(launch adapterLaunch, method acpAuthMethod) bool
 		method.Type == "agent" && method.ID == "cursor_login"
 }
 
-// The registry sets XDG_CONFIG_HOME to .config. Cursor's file store uses
-// that directory on Linux and .cursor in the account home on macOS.
 func localizeCursorRegistryHome(doc registryhome.Document) bool {
 	if doc.Agent != cursorHarness {
 		return true

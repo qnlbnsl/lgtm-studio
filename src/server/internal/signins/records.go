@@ -34,16 +34,19 @@ type record struct {
 // machineRow is one row of sign_in_machines.
 type machineRow struct {
 	signInID, machineID, state string
+	description                []byte
+	descriptionRevision        int64
 	checkedAt                  *time.Time
 	account                    *string
 	preferred, hasSession      bool
 	sessionRevision            int64
+	checkFailure               lgtmv1.RegistryCheckFailure
 }
 
 const recordColumns = `id, harness, name, position, enabled, default_model_id, has_token, revision, added_at, secret_changed_at,
     kind, platform, sync_session, document_revision, registry_id`
 
-const machineColumns = `sign_in_id, machine_id, state, checked_at, account, preferred, has_session, session_revision`
+const machineColumns = `sign_in_id, machine_id, state, checked_at, account, preferred, has_session, session_revision, check_failure, harness_description, description_revision`
 
 func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 	var r record
@@ -55,7 +58,7 @@ func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 func scanMachineRow(row interface{ Scan(...any) error }) (machineRow, error) {
 	var m machineRow
 	err := row.Scan(&m.signInID, &m.machineID, &m.state, &m.checkedAt, &m.account, &m.preferred, &m.hasSession,
-		&m.sessionRevision)
+		&m.sessionRevision, &m.checkFailure, &m.description, &m.descriptionRevision)
 	return m, err
 }
 
@@ -254,6 +257,15 @@ func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgt
 		row, found := rows[machineID]
 		machine := &lgtmv1.SignInMachine{ClientId: machineID, State: machineState(r, row, found, hasSessions)}
 		if found {
+			if machine.State == lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS && r.registryID != "" && r.documentRevision > 0 && row.descriptionRevision == r.documentRevision && len(row.description) > 0 {
+				var d lgtmv1.HarnessDescription
+				if proto.Unmarshal(row.description, &d) == nil && d.SignedIn {
+					machine.Description = &d
+				}
+			}
+			if machine.State == lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED {
+				machine.CheckFailure = row.checkFailure
+			}
 			machine.Preferred = row.preferred
 			machine.Account = row.account
 			if row.checkedAt != nil {
@@ -283,7 +295,11 @@ func machineState(r record, row machineRow, found, hasSessions bool) lgtmv1.Sign
 	if found && row.state == "signed_out" {
 		return lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT
 	}
-	if !r.hasToken && !(found && row.hasSession) {
+	if r.registryID != "" && r.documentRevision > 0 {
+		if !found || row.sessionRevision != r.documentRevision {
+			return lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED
+		}
+	} else if !r.hasToken && !(found && row.hasSession) {
 		if r.kind == subscriptionKind && (r.harness == HarnessCodex || r.harness == HarnessAntigravity || r.harness == HarnessCursor || hasSessions) {
 			return lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION
 		}

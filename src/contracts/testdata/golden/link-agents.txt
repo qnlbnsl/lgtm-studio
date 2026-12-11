@@ -36,6 +36,7 @@ message lgtm.link.v1.StartAgent
   27 keep_checkout bool
   28 folder_target lgtm.link.v1.FolderTarget
   29 launch_policy lgtm.v1.ModelLaunchPolicy
+  80 owner_account_revision uint64
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt
@@ -58,6 +59,7 @@ message lgtm.link.v1.DescribeHarness
   2 sign_in_id string optional
   3 install bool
   4 registry_id string
+  5 account_revision uint64
 message lgtm.link.v1.HarnessDescribed
   1 command_id string
   2 harness string
@@ -68,6 +70,7 @@ message lgtm.link.v1.HarnessDescribed
 message lgtm.link.v1.RegistryAccountCheck
   1 revision uint64
   2 works bool
+  3 failure lgtm.v1.RegistryCheckFailure
 message lgtm.link.v1.HarnessDescription
   1 adapter_version string
   2 signed_in bool

@@ -11,6 +11,7 @@ import { Icon, cx, go, href, store } from '../lib';
 import { byId, mainOf, PERMISSION_MODES, permissionModesOf, offeredLevel, HARNESSES } from '../data';
 import * as act from '../actions';
 import { Dialog, Empty, NotConnected, registerDialog, Tabs, type TabItem } from '../ui';
+import { useLeadSignIn } from '../signins';
 import { ProjectShell, TalkToggle } from './mission';
 import { RepoDesign } from './design';
 import { BrowserPage, previewsOffered } from './browser';
@@ -28,9 +29,9 @@ import { RepoScreens, ServerDesignTab, mocksOf } from './mocks';
 import type { Agent, Id, Repo, Route, State } from '../types';
 import { t } from '../texts';
 import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
-import { currentChoices, repositoryAgentOf } from '../server/agent-records';
+import { repositoryAgentOf } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
-import type { RunMode } from '@lgtm/api/harness_settings';
+import { RunMode } from '@lgtm/api/harness_settings';
 import { useHarnessSettings } from '../server/harness-settings';
 import { leadRunMode } from '../server/interactive';
 import type { ProjectIntent } from '../server/agent-actions';
@@ -271,7 +272,7 @@ registerDialog('remove-repository', ({ d }) => {
 // repository has on the chosen machine, which becomes the main checkout. One click freezes the request with its key,
 // so a second click after a lost reply sends the same request again, and an edit starts a new one.
 const DEFAULT_HARNESS = 'claude';
-interface StartPick { harness?: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel }
+interface StartPick { signInId?: string; harness?: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel }
 
 registerDialog('start-repository-agent', ({ d, s }) => {
   const repo = byId(s.repos, d.repo);
@@ -308,12 +309,12 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const intent = useRef<ProjectIntent | null>(null);
   const edit = (apply: () => void) => { intent.current = null; setFeedback(''); apply(); };
 
-  const choices = scope ? currentChoices(scope) : undefined;
-  const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
+  const options = scope ? realLeadChoiceOptions(scope, clientId) : [];
   const harness = pick.harness ?? (options.some((c) => c.harness === DEFAULT_HARNESS) ? DEFAULT_HARNESS : options[0]?.harness);
-  const report = options.find((c) => c.harness === harness);
+  const account = useLeadSignIn(harness ?? "", clientId, pick.signInId);
+  const report = scope && realLeadChoiceOptions(scope, clientId, account.id).find((c) => c.harness === harness);
   const offered = report?.result;
-  const runMode = leadRunMode(report?.interactiveSupport, settings?.harnesses.find((item) => item.harness === harness)?.runMode, pickedMode);
+  const runMode = leadRunMode(report?.interactiveSupport, settings?.harnesses.find((item) => item.harness === harness)?.runMode, pickedMode) ?? (pick.harness ? RunMode.ACP : undefined);
   const description = offered?.case === 'description' ? offered.value : undefined;
   const models = description?.models ?? [];
   const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((m) => m.id === pick.modelId)?.efforts ?? [];
@@ -321,7 +322,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   // A level that the harness does not offer gives way to Automatic review, or the next lower offered level (second review m1).
   const level = offeredLevel(description?.levels, pick.permissionLevel, PermissionLevel.AUTOMATIC_REVIEW);
   const choice = scope && harness && machine?.status === 'online' ? resolveRealLeadChoice(scope, clientId, {
-    harness, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
+    harness, signInId: account.id, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
     permissionLevel: pick.permissionLevel,
   }) : undefined;
   const ready = !!goal.trim() && (!!intent.current || !!choice);
@@ -336,7 +337,8 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     if (!scope || phase !== 'idle' || !goal.trim()) return;
     if (!intent.current) {
       if (!choice) return;
-      intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice, runMode });
+      intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
+        ownerHarnessDefault: !!pick.harness && account.rows.some((a) => a.id === account.id && !!a.registryId) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
     }
     const sent = intent.current;
     setPhase('sending'); setFeedback('');
@@ -369,12 +371,16 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
       {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
     </select>)}
-    {field(prefix + '-harness', t('repositories.page.harness'), <select id={prefix + '-harness'} class="select" value={harness ?? ''} disabled={!options.length}
-      onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value, permissionLevel: pick.permissionLevel })); }}>
+    {field(prefix + '-harness', t('repositories.page.harness'), <select id={prefix + '-harness'} class="select" value={pick.harness ?? ''} disabled={!options.length}
+      onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value || undefined, permissionLevel: pick.permissionLevel })); }}>
+      <option value="">{t('repositories.page.server_default')}</option>
       {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
     </select>)}
     <LeadRunModeField id={prefix + '-run-mode'} support={report?.interactiveSupport} value={runMode}
       onChange={(mode) => edit(() => setPickedMode(mode))} />
+    {account.rows.length > 0 && field(prefix + '-account', t('project_lead.use_project_lead.subscription'), <select id={prefix + '-account'} class="select" value={account.id ?? ''} onChange={(e) => { const id = e.currentTarget.value; edit(() => setPick({ harness, signInId: id, permissionLevel: pick.permissionLevel })); }}>
+      {account.rows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+    </select>)}
     {field(prefix + '-model', t('repositories.page.model'), <select id={prefix + '-model'} class="select" value={pick.modelId ?? ''} disabled={!description}
       onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, modelId: value || undefined, effortId: undefined } as StartPick)); }}>
       <option value="">{t('repositories.page.harness_default')}</option>

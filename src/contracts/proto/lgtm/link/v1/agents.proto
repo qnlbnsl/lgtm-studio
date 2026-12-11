@@ -42,6 +42,7 @@ import "lgtm/link/v1/serve.proto";
 import "lgtm/link/v1/usage.proto";
 
 import "lgtm/v1/model_defaults.proto";
+import "lgtm/v1/signins.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
@@ -252,6 +253,8 @@ message StartAgent {
   FolderTarget folder_target = 28;
   // A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
   lgtm.v1.ModelLaunchPolicy launch_policy = 29;
+  // The server's verified credential revision for an explicit owner-selected chat.
+  uint64 owner_account_revision = 80;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.
@@ -593,6 +596,8 @@ message DescribeHarness {
   bool install = 3;
   // Restore and verify this published registry agent in an isolated account home.
   string registry_id = 4;
+  // The verified revision for which the server needs a runtime description.
+  uint64 account_revision = 5;
 }
 
 // HarnessDescribed carries the description or a fixed failure for the named command.
@@ -1123,4 +1128,6 @@ message RegistryAccountCheck {
   uint64 revision = 1;
   // True when the restored account opened a session on this client.
   bool works = 2;
+  // The failed step, if the client could identify it.
+  lgtm.v1.RegistryCheckFailure failure = 3;
 }

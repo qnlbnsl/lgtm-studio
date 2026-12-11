@@ -1320,9 +1320,11 @@ type StartAgent struct {
 	// its error message. Issues 1718 and 2033.
 	FolderTarget *FolderTarget `protobuf:"bytes,28,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
 	// A governed start requires negotiated enforcement version 1. Concrete model and effort are mandatory. The policy is at most 2048 encoded bytes.
-	LaunchPolicy  *v1.ModelLaunchPolicy `protobuf:"bytes,29,opt,name=launch_policy,json=launchPolicy,proto3" json:"launch_policy,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	LaunchPolicy *v1.ModelLaunchPolicy `protobuf:"bytes,29,opt,name=launch_policy,json=launchPolicy,proto3" json:"launch_policy,omitempty"`
+	// The server's verified credential revision for an explicit owner-selected chat.
+	OwnerAccountRevision uint64 `protobuf:"varint,80,opt,name=owner_account_revision,json=ownerAccountRevision,proto3" json:"owner_account_revision,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -1549,6 +1551,13 @@ func (x *StartAgent) GetLaunchPolicy() *v1.ModelLaunchPolicy {
 		return x.LaunchPolicy
 	}
 	return nil
+}
+
+func (x *StartAgent) GetOwnerAccountRevision() uint64 {
+	if x != nil {
+		return x.OwnerAccountRevision
+	}
+	return 0
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -2618,9 +2627,11 @@ type DescribeHarness struct {
 	// True when the machine installs the pinned parts of the harness first. Stage 2, part 10.
 	Install bool `protobuf:"varint,3,opt,name=install,proto3" json:"install,omitempty"`
 	// Restore and verify this published registry agent in an isolated account home.
-	RegistryId    string `protobuf:"bytes,4,opt,name=registry_id,json=registryId,proto3" json:"registry_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RegistryId string `protobuf:"bytes,4,opt,name=registry_id,json=registryId,proto3" json:"registry_id,omitempty"`
+	// The verified revision for which the server needs a runtime description.
+	AccountRevision uint64 `protobuf:"varint,5,opt,name=account_revision,json=accountRevision,proto3" json:"account_revision,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *DescribeHarness) Reset() {
@@ -2679,6 +2690,13 @@ func (x *DescribeHarness) GetRegistryId() string {
 		return x.RegistryId
 	}
 	return ""
+}
+
+func (x *DescribeHarness) GetAccountRevision() uint64 {
+	if x != nil {
+		return x.AccountRevision
+	}
+	return 0
 }
 
 // HarnessDescribed carries the description or a fixed failure for the named command.
@@ -4288,7 +4306,9 @@ type RegistryAccountCheck struct {
 	// The saved account revision that the client checked.
 	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
 	// True when the restored account opened a session on this client.
-	Works         bool `protobuf:"varint,2,opt,name=works,proto3" json:"works,omitempty"`
+	Works bool `protobuf:"varint,2,opt,name=works,proto3" json:"works,omitempty"`
+	// The failed step, if the client could identify it.
+	Failure       v1.RegistryCheckFailure `protobuf:"varint,3,opt,name=failure,proto3,enum=lgtm.v1.RegistryCheckFailure" json:"failure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4337,11 +4357,18 @@ func (x *RegistryAccountCheck) GetWorks() bool {
 	return false
 }
 
+func (x *RegistryAccountCheck) GetFailure() v1.RegistryCheckFailure {
+	if x != nil {
+		return x.Failure
+	}
+	return v1.RegistryCheckFailure(0)
+}
+
 var File_lgtm_link_v1_agents_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\n" +
-	"\x19lgtm/link/v1/agents.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x18lgtm/link/v1/usage.proto\x1a\x1clgtm/v1/model_defaults.proto\"C\n" +
+	"\x19lgtm/link/v1/agents.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x18lgtm/link/v1/usage.proto\x1a\x1clgtm/v1/model_defaults.proto\x1a\x15lgtm/v1/signins.proto\"C\n" +
 	"\vAgentStarts\x124\n" +
 	"\x06starts\x18\x01 \x03(\v2\x1c.lgtm.link.v1.HeldAgentStartR\x06starts\"\xbb\x01\n" +
 	"\x0eHeldAgentStart\x12\x19\n" +
@@ -4350,7 +4377,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xc6\v\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xfc\v\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4384,7 +4411,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\fwriter_fence\x18\x1a \x01(\x04R\vwriterFence\x12#\n" +
 	"\rkeep_checkout\x18\x1b \x01(\bR\fkeepCheckout\x12?\n" +
 	"\rfolder_target\x18\x1c \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12?\n" +
-	"\rlaunch_policy\x18\x1d \x01(\v2\x1a.lgtm.v1.ModelLaunchPolicyR\flaunchPolicyB\x0f\n" +
+	"\rlaunch_policy\x18\x1d \x01(\v2\x1a.lgtm.v1.ModelLaunchPolicyR\flaunchPolicy\x124\n" +
+	"\x16owner_account_revision\x18P \x01(\x04R\x14ownerAccountRevisionB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
@@ -4476,14 +4504,15 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12!\n" +
 	"\fwriter_fence\x18\x04 \x01(\x04R\vwriterFence\x128\n" +
 	"\aoutcome\x18\x05 \x01(\x0e2\x1e.lgtm.link.v1.IdleCloseOutcomeR\aoutcome\x12\x14\n" +
-	"\x05cause\x18\x06 \x01(\tR\x05cause\"\x98\x01\n" +
+	"\x05cause\x18\x06 \x01(\tR\x05cause\"\xc3\x01\n" +
 	"\x0fDescribeHarness\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12!\n" +
 	"\n" +
 	"sign_in_id\x18\x02 \x01(\tH\x00R\bsignInId\x88\x01\x01\x12\x18\n" +
 	"\ainstall\x18\x03 \x01(\bR\ainstall\x12\x1f\n" +
 	"\vregistry_id\x18\x04 \x01(\tR\n" +
-	"registryIdB\r\n" +
+	"registryId\x12)\n" +
+	"\x10account_revision\x18\x05 \x01(\x04R\x0faccountRevisionB\r\n" +
 	"\v_sign_in_id\"\xda\x02\n" +
 	"\x10HarnessDescribed\x12\x1d\n" +
 	"\n" +
@@ -4634,10 +4663,11 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12)\n" +
 	"\x10worktree_removed\x18\x06 \x01(\bR\x0fworktreeRemoved\x12N\n" +
 	"\x12observed_selection\x18\a \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelectionB\x0f\n" +
-	"\r_first_commit\"H\n" +
+	"\r_first_commit\"\x81\x01\n" +
 	"\x14RegistryAccountCheck\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x14\n" +
-	"\x05works\x18\x02 \x01(\bR\x05works*f\n" +
+	"\x05works\x18\x02 \x01(\bR\x05works\x127\n" +
+	"\afailure\x18\x03 \x01(\x0e2\x1d.lgtm.v1.RegistryCheckFailureR\afailure*f\n" +
 	"\fAgentRunMode\x12\x1e\n" +
 	"\x1aAGENT_RUN_MODE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12AGENT_RUN_MODE_ACP\x10\x01\x12\x1e\n" +
@@ -4811,6 +4841,7 @@ var file_lgtm_link_v1_agents_proto_goTypes = []any{
 	(v1.ModelEffort)(0),               // 50: lgtm.v1.ModelEffort
 	(v1.ModelLaunchTier)(0),           // 51: lgtm.v1.ModelLaunchTier
 	(*TurnModelUsage)(nil),            // 52: lgtm.link.v1.TurnModelUsage
+	(v1.RegistryCheckFailure)(0),      // 53: lgtm.v1.RegistryCheckFailure
 }
 var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	15, // 0: lgtm.link.v1.AgentStarts.starts:type_name -> lgtm.link.v1.HeldAgentStart
@@ -4857,11 +4888,12 @@ var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	48, // 41: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
 	11, // 42: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
 	48, // 43: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	44, // [44:44] is the sub-list for method output_type
-	44, // [44:44] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	53, // 44: lgtm.link.v1.RegistryAccountCheck.failure:type_name -> lgtm.v1.RegistryCheckFailure
+	45, // [45:45] is the sub-list for method output_type
+	45, // [45:45] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_agents_proto_init() }

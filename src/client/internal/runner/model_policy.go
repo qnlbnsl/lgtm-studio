@@ -14,6 +14,9 @@ import (
 // The server supplies approved permissions; adapter output only establishes availability.
 func validateModelPolicy(s *linkv1.StartAgent) error {
 	p := s.GetLaunchPolicy()
+	if s.GetOwnerAccountRevision() != 0 && (p != nil || !validSignInID(s.GetSignInId()) || s.ModelId != nil || s.EffortId != nil || s.GetRunMode() == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) {
+		return acpChoiceRefused
+	}
 	if p == nil {
 		return nil
 	} // Retained legacy sessions are not new governed assignments.

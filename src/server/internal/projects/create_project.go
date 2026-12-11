@@ -141,6 +141,12 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		(msg.RunMode != nil && msg.GetRunMode() != webv1.RunMode_RUN_MODE_ACP && msg.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
+	if msg.OwnerHarnessDefault {
+		_, automated := AgentStart(ctx)
+		if automated || !defaultsAvailable || msg.SignInId == nil || msg.Harness == "" || msg.ModelId != nil || msg.EffortId != nil || msg.ModelOverrides != nil || msg.GetRunMode() != webv1.RunMode_RUN_MODE_ACP {
+			return nil, projectError(connect.CodeInvalidArgument, "An explicit harness default requires a named account and an owner-started ACP chat.")
+		}
+	}
 	if msg.MergeTarget != nil && !validBranchName(*msg.MergeTarget) {
 		return nil, projectBranchError()
 	}
@@ -269,7 +275,7 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 	digest := sha256.Sum256(data)
 	// Keep the shared receipt version so another procedure still detects a reused key.
 	// A new policy input has its own framed marker; omitted metadata preserves legacy replay.
-	if msg.WorkArea != 0 || msg.ModelOverrides != nil {
+	if msg.WorkArea != 0 || msg.ModelOverrides != nil || msg.OwnerHarnessDefault {
 		marker := append([]byte("model_policy="), digest[:]...)
 		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(marker)))
 		fingerprint = append(fingerprint, marker...)
@@ -518,6 +524,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		ResolveLeadModels(context.Context, *store.Tx, *webv1.Agent, *webv1.CreateProjectRequest) error
 		LeadLaunchPolicy(*webv1.Agent) (*webv1.ModelLaunchPolicy, error)
 	}); ok {
+		if msg.OwnerHarnessDefault {
+			ctx = context.WithValue(ctx, ownerHarnessDefaultKey{}, true)
+		}
 		if err := governed.ResolveLeadModels(ctx, tx, lead, msg); err != nil {
 			return nil, err
 		}
@@ -548,15 +557,23 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if governed, ok := s.agents.(interface {
 		LeadLaunchPolicy(*webv1.Agent) (*webv1.ModelLaunchPolicy, error)
 	}); ok {
-		start.LaunchPolicy, err = governed.LeadLaunchPolicy(lead)
+		if msg.OwnerHarnessDefault {
+			if err = tx.QueryRow(ctx, "SELECT sign_in_revision FROM agents WHERE id=$1 AND owner_harness_default", lead.Id).Scan(&start.OwnerAccountRevision); err != nil {
+				return nil, err
+			}
+		} else {
+			start.LaunchPolicy, err = governed.LeadLaunchPolicy(lead)
+		}
 		if err != nil {
 			return nil, err
 		}
 	}
-	if offered, err := s.agents.OfferedLevels(ctx, tx, msg.ClientId, lead.Harness); err != nil {
-		return nil, err
-	} else if !offered.Offers(permission) {
-		return nil, selection.ErrLevelNotOffered
+	if !msg.OwnerHarnessDefault {
+		if offered, err := s.agents.OfferedLevels(ctx, tx, msg.ClientId, lead.Harness); err != nil {
+			return nil, err
+		} else if !offered.Offers(permission) {
+			return nil, selection.ErrLevelNotOffered
+		}
 	}
 	if lead.GetRunMode() == webv1.RunMode_RUN_MODE_INTERACTIVE {
 		start.RunMode = linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE
@@ -755,3 +772,10 @@ func refreshEarlierLeads(ctx context.Context, tx *store.Tx, folderID, projectID 
 
 // agentsRefreshKey is the key of the agents watch that asks for a new snapshot.
 const agentsRefreshKey = "!refresh"
+
+type ownerHarnessDefaultKey struct{}
+
+func OwnerHarnessDefault(ctx context.Context) bool {
+	v, _ := ctx.Value(ownerHarnessDefaultKey{}).(bool)
+	return v
+}

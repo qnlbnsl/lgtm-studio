@@ -156,7 +156,7 @@ func collectRegistryFiles(folder string, account registryhome.Document, allowed 
 // Restore exclusively into a new account-owned directory, with private permissions.
 func restoreRegistryHome(folder, agent string, data []byte) error {
 	doc, ok := registryhome.Decode(data)
-	if !ok || doc.Agent != agent || !localizeCursorRegistryHome(doc) {
+	if !ok || doc.Agent != agent || !localizeRegistryHome(doc) {
 		return errHarnessHome
 	}
 	root, err := os.OpenRoot(folder)
@@ -191,7 +191,7 @@ func restoreRegistryHome(folder, agent string, data []byte) error {
 // file set needs another fresh-session check before it can replace the original.
 func refreshedRegistryDocument(folder string, saved []byte) (data []byte, changed, reduced bool, err error) {
 	prior, ok := registryhome.Decode(saved)
-	if !ok || !localizeCursorRegistryHome(prior) {
+	if !ok || !localizeRegistryHome(prior) {
 		return nil, false, false, errHarnessHome
 	}
 	paths := map[string]bool{".": true}

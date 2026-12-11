@@ -12,6 +12,8 @@
     </array>
     <key>EnvironmentVariables</key>
     <dict>
+        <key>LGTM_MANAGED_CLIENT</key>
+        <string>@LGTM_CLIENT_BIN@</string>
         <key>LGTM_CLIENT_STATE_DIR</key>
         <string>@LGTM_CLIENT_STATE_DIR@</string>
         <key>PATH</key>

@@ -6,6 +6,7 @@
 !src/server/**
 !src/contracts/gen/go/**
 !src/contracts/registryhome/**
+!src/contracts/clientupdate/**
 !src/client/**
 !src/screening/**
 !src/debuglog/**
@@ -14,3 +15,4 @@
 !deploy/dev.lgtmstudio.client.plist
 !deploy/act.sha256
 **/*_test.go
+!third_party/acp_registry/**

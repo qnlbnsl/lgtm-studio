@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 
@@ -173,8 +172,6 @@ func TestNewHarnessSignInMethods(t *testing.T) {
 		len(platforms[0].GetSecretVariables()) != 0 || !platforms[0].GetCredentialsFile() {
 		t.Fatal("The Antigravity platform should offer the project, location and credentials file.")
 	}
-	f.service.catalogue.agents = []*webv1.RegistryAgent{{Id: "gemini", Name: "Gemini CLI", Version: "fixture"}}
-	f.service.catalogue.checked = time.Now()
 	_, err := f.service.AddSignIn(t.Context(), request(f, &webv1.AddSignInRequest{Harness: "gemini", RegistryId: "gemini", SyncSession: true, Name: "Registered"}))
 	if err != nil {
 		t.Fatalf("adding a published harness account: %v", err)

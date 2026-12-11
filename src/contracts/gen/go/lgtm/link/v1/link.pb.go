@@ -1375,12 +1375,17 @@ type Hello struct {
 	AcknowledgedEventNumber uint64 `protobuf:"varint,6,opt,name=acknowledged_event_number,json=acknowledgedEventNumber,proto3" json:"acknowledged_event_number,omitempty"`
 	// The next number minus one. An empty retained queue can have nonzero counters.
 	LastEventNumber uint64 `protobuf:"varint,7,opt,name=last_event_number,json=lastEventNumber,proto3" json:"last_event_number,omitempty"`
-	// The maximum supported agent launch-policy version. Zero means unsupported.
+	// The maximum supported agent launch-policy version. Version 2 also binds an owner-selected
+	// harness default to a named account revision. Zero means unsupported.
 	StartAgentModelPolicyVersion uint32 `protobuf:"varint,8,opt,name=start_agent_model_policy_version,json=startAgentModelPolicyVersion,proto3" json:"start_agent_model_policy_version,omitempty"`
 	// The separately negotiated text-generation policy version. Zero means unsupported. Version 2 includes durable outcome reconciliation.
 	GenerateTextModelPolicyVersion uint32 `protobuf:"varint,9,opt,name=generate_text_model_policy_version,json=generateTextModelPolicyVersion,proto3" json:"generate_text_model_policy_version,omitempty"`
-	unknownFields                  protoimpl.UnknownFields
-	sizeCache                      protoimpl.SizeCache
+	// Managed installations report their installed artifact and SHA-256 digest.
+	ClientArtifact string `protobuf:"bytes,10,opt,name=client_artifact,json=clientArtifact,proto3" json:"client_artifact,omitempty"`
+	// The SHA-256 of the client binary running at this managed installation.
+	ClientDigest  []byte `protobuf:"bytes,11,opt,name=client_digest,json=clientDigest,proto3" json:"client_digest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -1474,6 +1479,20 @@ func (x *Hello) GetGenerateTextModelPolicyVersion() uint32 {
 		return x.GenerateTextModelPolicyVersion
 	}
 	return 0
+}
+
+func (x *Hello) GetClientArtifact() string {
+	if x != nil {
+		return x.ClientArtifact
+	}
+	return ""
+}
+
+func (x *Hello) GetClientDigest() []byte {
+	if x != nil {
+		return x.ClientDigest
+	}
+	return nil
 }
 
 // Challenge proves the server and gives the machine a value to sign.
@@ -1610,8 +1629,12 @@ type Welcome struct {
 	// requires the client to send AGENT_REPORT_REASON_OTHER at handoff on every stream,
 	// including replay, without rewriting the retained report. Older clients ignore this field.
 	ModelAttemptRefusals bool `protobuf:"varint,7,opt,name=model_attempt_refusals,json=modelAttemptRefusals,proto3" json:"model_attempt_refusals,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// An enrolled server can authorize replacement of the reported artifact.
+	ClientUpdate *ClientUpdate `protobuf:"bytes,8,opt,name=client_update,json=clientUpdate,proto3" json:"client_update,omitempty"`
+	// The digest of the registry snapshot admitted by this server release.
+	RegistrySha256 string `protobuf:"bytes,9,opt,name=registry_sha256,json=registrySha256,proto3" json:"registry_sha256,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Welcome) Reset() {
@@ -1691,6 +1714,75 @@ func (x *Welcome) GetModelAttemptRefusals() bool {
 		return x.ModelAttemptRefusals
 	}
 	return false
+}
+
+func (x *Welcome) GetClientUpdate() *ClientUpdate {
+	if x != nil {
+		return x.ClientUpdate
+	}
+	return nil
+}
+
+func (x *Welcome) GetRegistrySha256() string {
+	if x != nil {
+		return x.RegistrySha256
+	}
+	return ""
+}
+
+// ClientUpdate selects an artifact from the current server release for this handshake.
+type ClientUpdate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The required SHA-256 of the complete replacement binary.
+	Digest []byte `protobuf:"bytes,1,opt,name=digest,proto3" json:"digest,omitempty"`
+	// An Ed25519 signature by the enrolled server, bound to both nonces and digests.
+	Signature     []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientUpdate) Reset() {
+	*x = ClientUpdate{}
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientUpdate) ProtoMessage() {}
+
+func (x *ClientUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_link_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientUpdate.ProtoReflect.Descriptor instead.
+func (*ClientUpdate) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_link_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ClientUpdate) GetDigest() []byte {
+	if x != nil {
+		return x.Digest
+	}
+	return nil
+}
+
+func (x *ClientUpdate) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
 }
 
 var File_lgtm_link_v1_link_proto protoreflect.FileDescriptor
@@ -1774,7 +1866,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rheartbeat_ack\x18\x03 \x01(\v2\x1a.lgtm.link.v1.HeartbeatAckH\x00R\fheartbeatAck\x125\n" +
 	"\tevent_ack\x18\x04 \x01(\v2\x16.lgtm.link.v1.EventAckH\x00R\beventAck\x121\n" +
 	"\acommand\x18\x05 \x01(\v2\x15.lgtm.link.v1.CommandH\x00R\acommandB\x06\n" +
-	"\x04kind\"\xb1\x03\n" +
+	"\x04kind\"\xff\x03\n" +
 	"\x05Hello\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12#\n" +
@@ -1785,12 +1877,15 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x19acknowledged_event_number\x18\x06 \x01(\x04R\x17acknowledgedEventNumber\x12*\n" +
 	"\x11last_event_number\x18\a \x01(\x04R\x0flastEventNumber\x12F\n" +
 	" start_agent_model_policy_version\x18\b \x01(\rR\x1cstartAgentModelPolicyVersion\x12J\n" +
-	"\"generate_text_model_policy_version\x18\t \x01(\rR\x1egenerateTextModelPolicyVersion\"Y\n" +
+	"\"generate_text_model_policy_version\x18\t \x01(\rR\x1egenerateTextModelPolicyVersion\x12'\n" +
+	"\x0fclient_artifact\x18\n" +
+	" \x01(\tR\x0eclientArtifact\x12#\n" +
+	"\rclient_digest\x18\v \x01(\fR\fclientDigest\"Y\n" +
 	"\tChallenge\x12!\n" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +
 	"\x05Proof\x12+\n" +
-	"\x11machine_signature\x18\x01 \x01(\fR\x10machineSignature\"\xe0\x02\n" +
+	"\x11machine_signature\x18\x01 \x01(\fR\x10machineSignature\"\xca\x03\n" +
 	"\aWelcome\x12)\n" +
 	"\x10connection_token\x18\x01 \x01(\tR\x0fconnectionToken\x120\n" +
 	"\x05state\x18\x02 \x01(\v2\x1a.lgtm.link.v1.MachineStateR\x05state\x12*\n" +
@@ -1799,7 +1894,12 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"serverTime\x12#\n" +
 	"\rlink_revision\x18\x05 \x01(\rR\flinkRevision\x124\n" +
 	"\x16missing_folder_refusal\x18\x06 \x01(\bR\x14missingFolderRefusal\x124\n" +
-	"\x16model_attempt_refusals\x18\a \x01(\bR\x14modelAttemptRefusals*R\n" +
+	"\x16model_attempt_refusals\x18\a \x01(\bR\x14modelAttemptRefusals\x12?\n" +
+	"\rclient_update\x18\b \x01(\v2\x1a.lgtm.link.v1.ClientUpdateR\fclientUpdate\x12'\n" +
+	"\x0fregistry_sha256\x18\t \x01(\tR\x0eregistrySha256\"D\n" +
+	"\fClientUpdate\x12\x16\n" +
+	"\x06digest\x18\x01 \x01(\fR\x06digest\x12\x1c\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature*R\n" +
 	"\bPushPath\x12\x19\n" +
 	"\x15PUSH_PATH_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rPUSH_PATH_GIT\x10\x01\x12\x18\n" +
@@ -1833,7 +1933,7 @@ func file_lgtm_link_v1_link_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_link_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lgtm_link_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_lgtm_link_v1_link_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_lgtm_link_v1_link_proto_goTypes = []any{
 	(PushPath)(0),                        // 0: lgtm.link.v1.PushPath
 	(*GetStartInstructionsRequest)(nil),  // 1: lgtm.link.v1.GetStartInstructionsRequest
@@ -1857,81 +1957,83 @@ var file_lgtm_link_v1_link_proto_goTypes = []any{
 	(*Challenge)(nil),                    // 19: lgtm.link.v1.Challenge
 	(*Proof)(nil),                        // 20: lgtm.link.v1.Proof
 	(*Welcome)(nil),                      // 21: lgtm.link.v1.Welcome
-	(*timestamppb.Timestamp)(nil),        // 22: google.protobuf.Timestamp
-	(*GitIdentity)(nil),                  // 23: lgtm.link.v1.GitIdentity
-	(*Heartbeat)(nil),                    // 24: lgtm.link.v1.Heartbeat
-	(*Event)(nil),                        // 25: lgtm.link.v1.Event
-	(*CommandResult)(nil),                // 26: lgtm.link.v1.CommandResult
-	(*HeartbeatAck)(nil),                 // 27: lgtm.link.v1.HeartbeatAck
-	(*EventAck)(nil),                     // 28: lgtm.link.v1.EventAck
-	(*Command)(nil),                      // 29: lgtm.link.v1.Command
-	(*MachineState)(nil),                 // 30: lgtm.link.v1.MachineState
-	(*CallToolRequest)(nil),              // 31: lgtm.link.v1.CallToolRequest
-	(*GetSignInRequest)(nil),             // 32: lgtm.link.v1.GetSignInRequest
-	(*PutSignInRequest)(nil),             // 33: lgtm.link.v1.PutSignInRequest
-	(*ServeRequest)(nil),                 // 34: lgtm.link.v1.ServeRequest
-	(*HasTestSourceRequest)(nil),         // 35: lgtm.link.v1.HasTestSourceRequest
-	(*PutTestSourceRequest)(nil),         // 36: lgtm.link.v1.PutTestSourceRequest
-	(*GetTestSourceRequest)(nil),         // 37: lgtm.link.v1.GetTestSourceRequest
-	(*CallToolResponse)(nil),             // 38: lgtm.link.v1.CallToolResponse
-	(*GetSignInResponse)(nil),            // 39: lgtm.link.v1.GetSignInResponse
-	(*PutSignInResponse)(nil),            // 40: lgtm.link.v1.PutSignInResponse
-	(*ServeResponse)(nil),                // 41: lgtm.link.v1.ServeResponse
-	(*HasTestSourceResponse)(nil),        // 42: lgtm.link.v1.HasTestSourceResponse
-	(*PutTestSourceResponse)(nil),        // 43: lgtm.link.v1.PutTestSourceResponse
-	(*GetTestSourceResponse)(nil),        // 44: lgtm.link.v1.GetTestSourceResponse
+	(*ClientUpdate)(nil),                 // 22: lgtm.link.v1.ClientUpdate
+	(*timestamppb.Timestamp)(nil),        // 23: google.protobuf.Timestamp
+	(*GitIdentity)(nil),                  // 24: lgtm.link.v1.GitIdentity
+	(*Heartbeat)(nil),                    // 25: lgtm.link.v1.Heartbeat
+	(*Event)(nil),                        // 26: lgtm.link.v1.Event
+	(*CommandResult)(nil),                // 27: lgtm.link.v1.CommandResult
+	(*HeartbeatAck)(nil),                 // 28: lgtm.link.v1.HeartbeatAck
+	(*EventAck)(nil),                     // 29: lgtm.link.v1.EventAck
+	(*Command)(nil),                      // 30: lgtm.link.v1.Command
+	(*MachineState)(nil),                 // 31: lgtm.link.v1.MachineState
+	(*CallToolRequest)(nil),              // 32: lgtm.link.v1.CallToolRequest
+	(*GetSignInRequest)(nil),             // 33: lgtm.link.v1.GetSignInRequest
+	(*PutSignInRequest)(nil),             // 34: lgtm.link.v1.PutSignInRequest
+	(*ServeRequest)(nil),                 // 35: lgtm.link.v1.ServeRequest
+	(*HasTestSourceRequest)(nil),         // 36: lgtm.link.v1.HasTestSourceRequest
+	(*PutTestSourceRequest)(nil),         // 37: lgtm.link.v1.PutTestSourceRequest
+	(*GetTestSourceRequest)(nil),         // 38: lgtm.link.v1.GetTestSourceRequest
+	(*CallToolResponse)(nil),             // 39: lgtm.link.v1.CallToolResponse
+	(*GetSignInResponse)(nil),            // 40: lgtm.link.v1.GetSignInResponse
+	(*PutSignInResponse)(nil),            // 41: lgtm.link.v1.PutSignInResponse
+	(*ServeResponse)(nil),                // 42: lgtm.link.v1.ServeResponse
+	(*HasTestSourceResponse)(nil),        // 43: lgtm.link.v1.HasTestSourceResponse
+	(*PutTestSourceResponse)(nil),        // 44: lgtm.link.v1.PutTestSourceResponse
+	(*GetTestSourceResponse)(nil),        // 45: lgtm.link.v1.GetTestSourceResponse
 }
 var file_lgtm_link_v1_link_proto_depIdxs = []int32{
-	22, // 0: lgtm.link.v1.GetPushTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	23, // 1: lgtm.link.v1.GetPushTokenResponse.identity:type_name -> lgtm.link.v1.GitIdentity
+	23, // 0: lgtm.link.v1.GetPushTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	24, // 1: lgtm.link.v1.GetPushTokenResponse.identity:type_name -> lgtm.link.v1.GitIdentity
 	0,  // 2: lgtm.link.v1.GetPushTokenResponse.push_path:type_name -> lgtm.link.v1.PushPath
 	9,  // 3: lgtm.link.v1.GetStartFilesResponse.files:type_name -> lgtm.link.v1.AgentFile
 	12, // 4: lgtm.link.v1.GetStartSecretsResponse.secrets:type_name -> lgtm.link.v1.StartSecret
 	18, // 5: lgtm.link.v1.OpenRequest.hello:type_name -> lgtm.link.v1.Hello
 	20, // 6: lgtm.link.v1.OpenRequest.proof:type_name -> lgtm.link.v1.Proof
-	24, // 7: lgtm.link.v1.OpenRequest.heartbeat:type_name -> lgtm.link.v1.Heartbeat
-	25, // 8: lgtm.link.v1.OpenRequest.event:type_name -> lgtm.link.v1.Event
-	26, // 9: lgtm.link.v1.OpenRequest.command_result:type_name -> lgtm.link.v1.CommandResult
+	25, // 7: lgtm.link.v1.OpenRequest.heartbeat:type_name -> lgtm.link.v1.Heartbeat
+	26, // 8: lgtm.link.v1.OpenRequest.event:type_name -> lgtm.link.v1.Event
+	27, // 9: lgtm.link.v1.OpenRequest.command_result:type_name -> lgtm.link.v1.CommandResult
 	19, // 10: lgtm.link.v1.OpenResponse.challenge:type_name -> lgtm.link.v1.Challenge
 	21, // 11: lgtm.link.v1.OpenResponse.welcome:type_name -> lgtm.link.v1.Welcome
-	27, // 12: lgtm.link.v1.OpenResponse.heartbeat_ack:type_name -> lgtm.link.v1.HeartbeatAck
-	28, // 13: lgtm.link.v1.OpenResponse.event_ack:type_name -> lgtm.link.v1.EventAck
-	29, // 14: lgtm.link.v1.OpenResponse.command:type_name -> lgtm.link.v1.Command
-	30, // 15: lgtm.link.v1.Welcome.state:type_name -> lgtm.link.v1.MachineState
-	22, // 16: lgtm.link.v1.Welcome.server_time:type_name -> google.protobuf.Timestamp
-	14, // 17: lgtm.link.v1.LinkService.Join:input_type -> lgtm.link.v1.JoinRequest
-	16, // 18: lgtm.link.v1.LinkService.Open:input_type -> lgtm.link.v1.OpenRequest
-	1,  // 19: lgtm.link.v1.LinkService.GetStartInstructions:input_type -> lgtm.link.v1.GetStartInstructionsRequest
-	31, // 20: lgtm.link.v1.LinkService.CallTool:input_type -> lgtm.link.v1.CallToolRequest
-	32, // 21: lgtm.link.v1.LinkService.GetSignIn:input_type -> lgtm.link.v1.GetSignInRequest
-	33, // 22: lgtm.link.v1.LinkService.PutSignIn:input_type -> lgtm.link.v1.PutSignInRequest
-	3,  // 23: lgtm.link.v1.LinkService.ReadAttachment:input_type -> lgtm.link.v1.ReadAttachmentRequest
-	34, // 24: lgtm.link.v1.LinkService.Serve:input_type -> lgtm.link.v1.ServeRequest
-	5,  // 25: lgtm.link.v1.LinkService.GetPushToken:input_type -> lgtm.link.v1.GetPushTokenRequest
-	7,  // 26: lgtm.link.v1.LinkService.GetStartFiles:input_type -> lgtm.link.v1.GetStartFilesRequest
-	10, // 27: lgtm.link.v1.LinkService.GetStartSecrets:input_type -> lgtm.link.v1.GetStartSecretsRequest
-	35, // 28: lgtm.link.v1.LinkService.HasTestSource:input_type -> lgtm.link.v1.HasTestSourceRequest
-	36, // 29: lgtm.link.v1.LinkService.PutTestSource:input_type -> lgtm.link.v1.PutTestSourceRequest
-	37, // 30: lgtm.link.v1.LinkService.GetTestSource:input_type -> lgtm.link.v1.GetTestSourceRequest
-	15, // 31: lgtm.link.v1.LinkService.Join:output_type -> lgtm.link.v1.JoinResponse
-	17, // 32: lgtm.link.v1.LinkService.Open:output_type -> lgtm.link.v1.OpenResponse
-	2,  // 33: lgtm.link.v1.LinkService.GetStartInstructions:output_type -> lgtm.link.v1.GetStartInstructionsResponse
-	38, // 34: lgtm.link.v1.LinkService.CallTool:output_type -> lgtm.link.v1.CallToolResponse
-	39, // 35: lgtm.link.v1.LinkService.GetSignIn:output_type -> lgtm.link.v1.GetSignInResponse
-	40, // 36: lgtm.link.v1.LinkService.PutSignIn:output_type -> lgtm.link.v1.PutSignInResponse
-	4,  // 37: lgtm.link.v1.LinkService.ReadAttachment:output_type -> lgtm.link.v1.ReadAttachmentResponse
-	41, // 38: lgtm.link.v1.LinkService.Serve:output_type -> lgtm.link.v1.ServeResponse
-	6,  // 39: lgtm.link.v1.LinkService.GetPushToken:output_type -> lgtm.link.v1.GetPushTokenResponse
-	8,  // 40: lgtm.link.v1.LinkService.GetStartFiles:output_type -> lgtm.link.v1.GetStartFilesResponse
-	11, // 41: lgtm.link.v1.LinkService.GetStartSecrets:output_type -> lgtm.link.v1.GetStartSecretsResponse
-	42, // 42: lgtm.link.v1.LinkService.HasTestSource:output_type -> lgtm.link.v1.HasTestSourceResponse
-	43, // 43: lgtm.link.v1.LinkService.PutTestSource:output_type -> lgtm.link.v1.PutTestSourceResponse
-	44, // 44: lgtm.link.v1.LinkService.GetTestSource:output_type -> lgtm.link.v1.GetTestSourceResponse
-	31, // [31:45] is the sub-list for method output_type
-	17, // [17:31] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	28, // 12: lgtm.link.v1.OpenResponse.heartbeat_ack:type_name -> lgtm.link.v1.HeartbeatAck
+	29, // 13: lgtm.link.v1.OpenResponse.event_ack:type_name -> lgtm.link.v1.EventAck
+	30, // 14: lgtm.link.v1.OpenResponse.command:type_name -> lgtm.link.v1.Command
+	31, // 15: lgtm.link.v1.Welcome.state:type_name -> lgtm.link.v1.MachineState
+	23, // 16: lgtm.link.v1.Welcome.server_time:type_name -> google.protobuf.Timestamp
+	22, // 17: lgtm.link.v1.Welcome.client_update:type_name -> lgtm.link.v1.ClientUpdate
+	14, // 18: lgtm.link.v1.LinkService.Join:input_type -> lgtm.link.v1.JoinRequest
+	16, // 19: lgtm.link.v1.LinkService.Open:input_type -> lgtm.link.v1.OpenRequest
+	1,  // 20: lgtm.link.v1.LinkService.GetStartInstructions:input_type -> lgtm.link.v1.GetStartInstructionsRequest
+	32, // 21: lgtm.link.v1.LinkService.CallTool:input_type -> lgtm.link.v1.CallToolRequest
+	33, // 22: lgtm.link.v1.LinkService.GetSignIn:input_type -> lgtm.link.v1.GetSignInRequest
+	34, // 23: lgtm.link.v1.LinkService.PutSignIn:input_type -> lgtm.link.v1.PutSignInRequest
+	3,  // 24: lgtm.link.v1.LinkService.ReadAttachment:input_type -> lgtm.link.v1.ReadAttachmentRequest
+	35, // 25: lgtm.link.v1.LinkService.Serve:input_type -> lgtm.link.v1.ServeRequest
+	5,  // 26: lgtm.link.v1.LinkService.GetPushToken:input_type -> lgtm.link.v1.GetPushTokenRequest
+	7,  // 27: lgtm.link.v1.LinkService.GetStartFiles:input_type -> lgtm.link.v1.GetStartFilesRequest
+	10, // 28: lgtm.link.v1.LinkService.GetStartSecrets:input_type -> lgtm.link.v1.GetStartSecretsRequest
+	36, // 29: lgtm.link.v1.LinkService.HasTestSource:input_type -> lgtm.link.v1.HasTestSourceRequest
+	37, // 30: lgtm.link.v1.LinkService.PutTestSource:input_type -> lgtm.link.v1.PutTestSourceRequest
+	38, // 31: lgtm.link.v1.LinkService.GetTestSource:input_type -> lgtm.link.v1.GetTestSourceRequest
+	15, // 32: lgtm.link.v1.LinkService.Join:output_type -> lgtm.link.v1.JoinResponse
+	17, // 33: lgtm.link.v1.LinkService.Open:output_type -> lgtm.link.v1.OpenResponse
+	2,  // 34: lgtm.link.v1.LinkService.GetStartInstructions:output_type -> lgtm.link.v1.GetStartInstructionsResponse
+	39, // 35: lgtm.link.v1.LinkService.CallTool:output_type -> lgtm.link.v1.CallToolResponse
+	40, // 36: lgtm.link.v1.LinkService.GetSignIn:output_type -> lgtm.link.v1.GetSignInResponse
+	41, // 37: lgtm.link.v1.LinkService.PutSignIn:output_type -> lgtm.link.v1.PutSignInResponse
+	4,  // 38: lgtm.link.v1.LinkService.ReadAttachment:output_type -> lgtm.link.v1.ReadAttachmentResponse
+	42, // 39: lgtm.link.v1.LinkService.Serve:output_type -> lgtm.link.v1.ServeResponse
+	6,  // 40: lgtm.link.v1.LinkService.GetPushToken:output_type -> lgtm.link.v1.GetPushTokenResponse
+	8,  // 41: lgtm.link.v1.LinkService.GetStartFiles:output_type -> lgtm.link.v1.GetStartFilesResponse
+	11, // 42: lgtm.link.v1.LinkService.GetStartSecrets:output_type -> lgtm.link.v1.GetStartSecretsResponse
+	43, // 43: lgtm.link.v1.LinkService.HasTestSource:output_type -> lgtm.link.v1.HasTestSourceResponse
+	44, // 44: lgtm.link.v1.LinkService.PutTestSource:output_type -> lgtm.link.v1.PutTestSourceResponse
+	45, // 45: lgtm.link.v1.LinkService.GetTestSource:output_type -> lgtm.link.v1.GetTestSourceResponse
+	32, // [32:46] is the sub-list for method output_type
+	18, // [18:32] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_link_proto_init() }
@@ -1965,7 +2067,7 @@ func file_lgtm_link_v1_link_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_link_proto_rawDesc), len(file_lgtm_link_v1_link_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   21,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
