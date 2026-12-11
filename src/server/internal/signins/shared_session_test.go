@@ -2,6 +2,7 @@ package signins
 
 import (
 	"bytes"
+	"encoding/base64"
 	"os"
 	"testing"
 	"time"
@@ -89,7 +90,7 @@ func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
 	if begin := f.link.last(t).command.GetBeginSignIn(); begin.GetHarness() != agent || begin.GetRestoreExisting() {
 		t.Fatal("new login was not routed to the requested registry entry")
 	}
-	data := []byte(`{"acpRegistryAccount":"fixture-acp","files":{"session":"b25l"}}`)
+	data := []byte(`{"acpRegistryAccount":"fixture-acp","files":{"session":"` + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("x"), 32<<10)) + `"}}`)
 	got, err := f.receive(t, first, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: data}})
 	if err != nil || !got.GetStored() {
 		t.Fatalf("first account write: %v", err)

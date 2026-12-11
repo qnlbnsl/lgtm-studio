@@ -16,26 +16,57 @@ import (
 
 // Capture only the fresh home mounted into the login-only sandbox after its process group exits.
 func captureRegistryHome(folder, agent string) ([]byte, error) {
-	data, err := collectRegistryFiles(folder, agent, false)
-	if errors.Is(err, errRegistryHomeSize) {
-		// Some agents also initialize an index or database on their first launch.
-		// The caller verifies the smaller document in an empty home before saving.
-		return collectRegistryFiles(folder, agent, true)
+	data, err := collectRegistryFiles(folder, agent, nil)
+	if !errors.Is(err, errRegistryHomeSize) {
+		return data, err
 	}
-	return data, err
+	data, err = collectRegistryFiles(folder, agent, func(leaf string) bool {
+		for _, word := range []string{"auth", "credential", "token", "session", "account"} {
+			if strings.Contains(leaf, word) {
+				return true
+			}
+		}
+		return false
+	})
+	if !errors.Is(err, errRegistryHomeSize) {
+		return data, err
+	}
+	// A large session index or backup can match the broad credential filter.
+	// Try conventional credential filenames. The caller verifies the result in an empty home.
+	data, compactErr := collectRegistryFiles(folder, agent, func(leaf string) bool {
+		stem := strings.TrimPrefix(leaf, ".")
+		stem = strings.TrimSuffix(stem, ".json")
+		switch stem {
+		case "auth", "credentials", "credential", "token", "tokens", "session", "account":
+			return true
+		}
+		return false
+	})
+	if errors.Is(compactErr, errRegistryHomeEmpty) {
+		return nil, err
+	}
+	return data, compactErr
 }
 
 var errRegistryHomeSize = errors.New("portable login exceeds the session document limit")
 var errRegistryHomeEmpty = errors.New("no portable account files")
 
-func collectRegistryFiles(folder, agent string, credentialsOnly bool) ([]byte, error) {
+type registryLimitError struct {
+	rule            string
+	observed, limit int64
+}
+
+func (e *registryLimitError) Error() string { return errRegistryHomeSize.Error() }
+func (e *registryLimitError) Unwrap() error { return errRegistryHomeSize }
+
+func collectRegistryFiles(folder, agent string, include func(string) bool) ([]byte, error) {
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
 	doc := registryhome.Document{Agent: agent, Files: map[string][]byte{}}
-	remaining := int64(registryhome.Limit)
+	remaining := int64(registryhome.FileBytes)
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -51,11 +82,8 @@ func collectRegistryFiles(folder, agent string, credentialsOnly bool) ([]byte, e
 			strings.Contains(path.Base(name), ".sqlite") || strings.HasSuffix(name, ".db-wal") || strings.HasSuffix(name, ".db-shm") {
 			return nil
 		}
-		if credentialsOnly {
-			leaf := strings.ToLower(path.Base(name))
-			if !strings.Contains(leaf, "auth") && !strings.Contains(leaf, "credential") && !strings.Contains(leaf, "token") && !strings.Contains(leaf, "session") && !strings.Contains(leaf, "account") {
-				return nil
-			}
+		if include != nil && !include(strings.ToLower(path.Base(name))) {
+			return nil
 		}
 		if !registryhome.ValidName(name) {
 			return nil
@@ -81,14 +109,14 @@ func collectRegistryFiles(folder, agent string, credentialsOnly bool) ([]byte, e
 			return nil
 		}
 		if len(doc.Files) >= 128 {
-			return errRegistryHomeSize
+			return &registryLimitError{"account-file-count", 129, 128}
 		}
 		data, err := io.ReadAll(io.LimitReader(f, remaining+1))
 		if err != nil {
 			return err
 		}
 		if int64(len(data)) > remaining {
-			return errRegistryHomeSize
+			return &registryLimitError{"account-file-bytes", registryhome.FileBytes - remaining + max(st.Size, int64(len(data))), registryhome.FileBytes}
 		}
 		doc.Files[name] = data
 		remaining -= int64(len(data))
@@ -102,7 +130,7 @@ func collectRegistryFiles(folder, agent string, credentialsOnly bool) ([]byte, e
 	}
 	data, err := json.Marshal(doc)
 	if len(data) > registryhome.Limit {
-		return nil, errRegistryHomeSize
+		return nil, &registryLimitError{"account-encoded-bytes", int64(len(data)), registryhome.Limit}
 	}
 	if _, ok := registryhome.Decode(data); err != nil || !ok {
 		return nil, errHarnessHome
@@ -156,21 +184,23 @@ func refreshedRegistryDocument(folder string, saved []byte) ([]byte, bool, error
 	}
 	defer root.Close()
 	changed := false
+	remaining := int64(registryhome.FileBytes)
 	for name, prior := range doc.Files {
 		f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 		if err != nil {
 			return nil, false, err
 		}
 		var st unix.Stat_t
-		if unix.Fstat(int(f.Fd()), &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != os.Geteuid() || st.Size > registryhome.Limit {
+		if unix.Fstat(int(f.Fd()), &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != os.Geteuid() || st.Size > remaining {
 			f.Close()
 			return nil, false, errHarnessHome
 		}
-		b, err := io.ReadAll(io.LimitReader(f, registryhome.Limit+1))
+		b, err := io.ReadAll(io.LimitReader(f, remaining+1))
 		f.Close()
-		if err != nil || len(b) > registryhome.Limit {
+		if err != nil || int64(len(b)) > remaining {
 			return nil, false, errHarnessHome
 		}
+		remaining -= int64(len(b))
 		if !bytes.Equal(b, prior) {
 			doc.Files[name] = b
 			changed = true

@@ -11,7 +11,21 @@ import (
 	"unicode/utf8"
 )
 
-const Limit = 32768
+// FileBytes bounds the combined account files before their Base64 encoding.
+const FileBytes = 32 << 10
+
+// Limit includes Base64 expansion and paths. The vault Base64-encodes the
+// whole document once more inside its 64 KiB response.
+const Limit = 45 << 10
+
+// ValidSessionSize keeps the original limit for native session documents.
+func ValidSessionSize(data []byte) bool {
+	if len(data) <= FileBytes {
+		return len(data) > 0
+	}
+	_, ok := Decode(data)
+	return ok
+}
 
 // Document is carried only by the private session-document arm of the client link.
 type Document struct {
@@ -32,8 +46,10 @@ func Decode(data []byte) (Document, bool) {
 	if len(data) > Limit || json.Unmarshal(data, &doc) != nil || !ValidID(doc.Agent) || len(doc.Files) == 0 || len(doc.Files) > 128 {
 		return Document{}, false
 	}
-	for name := range doc.Files {
-		if !ValidName(name) {
+	total := 0
+	for name, value := range doc.Files {
+		total += len(value)
+		if total > FileBytes || !ValidName(name) {
 			return Document{}, false
 		}
 	}

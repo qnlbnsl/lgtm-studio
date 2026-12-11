@@ -348,7 +348,10 @@ func TestRegistryCodexHomeKeepsOnlySelectedAccount(t *testing.T) {
 	if _, err := captureRegistryHome(home, "codex-acp"); !errors.Is(err, errRegistryHomeEmpty) {
 		t.Fatal("empty profile mistaken for an account")
 	}
-	account := codexTestSession("isolated")
+	account := codexTestSession(strings.Repeat("f", 9000))
+	if len(account) <= 24<<10 || len(account) > 32<<10 {
+		t.Fatalf("invalid regression fixture size: %d", len(account))
+	}
 	if err := os.WriteFile(filepath.Join(home, registryCodexAuth), account, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +361,7 @@ func TestRegistryCodexHomeKeepsOnlySelectedAccount(t *testing.T) {
 	if err := os.Link(filepath.Join(dir, "helper"), filepath.Join(dir, "credential-helper")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "index"), make([]byte, registryhome.Limit*2), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "session-index.json"), make([]byte, registryhome.Limit*2), 0600); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := captureRegistryHome(home, "codex-acp")

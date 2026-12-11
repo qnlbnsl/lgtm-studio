@@ -113,14 +113,24 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 		if errors.Is(err, errRegistryMenuUnavailable) {
 			return failure, "Studio could not deliver the sign-in choices. Start the sign-in again."
 		}
+		attempt.registryRefusal = "registry-login-method"
 		return failure, "The agent could not complete its login method."
 	}
 	document, err := captureRegistryHome(folder, request.Harness)
 	if err != nil {
 		switch {
 		case errors.Is(err, errRegistryHomeSize):
+			var size *registryLimitError
+			if errors.As(err, &size) {
+				attempt.registryRefusal = size.rule
+				if r.opts.Logger != nil {
+					r.opts.Logger.Info("registry_account_limit", "attempt_id", request.AttemptId,
+						"rule", size.rule, "observed", size.observed, "limit", size.limit)
+				}
+			}
 			return failure, "The saved account exceeds Studio’s session storage limit."
 		case errors.Is(err, errRegistryHomeEmpty):
+			attempt.registryRefusal = "account-home-empty"
 			return failure, "The provider login ended without saving an account file in this account’s private home."
 		default:
 			return failure, "Studio could not read the account files created by the login."
