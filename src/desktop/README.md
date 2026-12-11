@@ -6,7 +6,10 @@ A link to another site, such as GitHub's device page, opens in the owner's brows
 
 With a checkout and Docker Compose running, the desktop starts its own website, server, PostgreSQL database, and OpenBao vault.
 It installs and enrolls its local client under the desktop application data directory.
-The first launch builds the service images.
+On the first launch the desktop downloads the prebuilt OpenPencil editor from the project's GitHub releases.
+It verifies the archive checksum before loading the image into Docker.
+It reuses that image across Studio updates and builds the website and server separately when their images are missing.
+An editor with different build inputs uses a local source build until a matching release is available.
 Later launches reopen the same accounts.
 The local client runs while the desktop is open.
 Selecting a harness in the website starts its installation and login on the chosen client.
