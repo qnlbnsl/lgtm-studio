@@ -68,7 +68,10 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 		if err = proto.Unmarshal(d.data, choice); err != nil {
 			return inv, err
 		}
-		accounts, err := q.Query(ctx, `SELECT s.id,CASE WHEN s.harness='antigravity' AND s.kind='subscription' THEN coalesce(a.session_revision,0) ELSE s.revision END,
+		accounts, err := q.Query(ctx, `SELECT s.id,
+  CASE WHEN s.document_revision>0 THEN s.document_revision
+       WHEN NOT s.sync_session AND s.harness='antigravity' AND s.kind='subscription' THEN coalesce(a.session_revision,0)
+       ELSE s.revision END,
   coalesce(a.preferred,false),coalesce(a.state,'not_checked'),a.harness_description
   FROM sign_ins s LEFT JOIN sign_in_machines a ON a.sign_in_id=s.id AND a.machine_id=$1
   WHERE s.harness=$2 AND s.enabled AND (s.has_token OR coalesce(a.has_session,false))
