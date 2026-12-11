@@ -565,6 +565,7 @@ message Hello {
   uint32 generate_text_model_policy_version = 9;
   // Managed installations report their installed artifact and SHA-256 digest.
   string client_artifact = 10;
+  // The SHA-256 of the client binary running at this managed installation.
   bytes client_digest = 11;
 }
 

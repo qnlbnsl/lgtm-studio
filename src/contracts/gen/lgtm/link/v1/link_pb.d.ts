@@ -775,6 +775,8 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
   clientArtifact: string;
 
   /**
+   * The SHA-256 of the client binary running at this managed installation.
+   *
    * @generated from field: bytes client_digest = 11;
    */
   clientDigest: Uint8Array;

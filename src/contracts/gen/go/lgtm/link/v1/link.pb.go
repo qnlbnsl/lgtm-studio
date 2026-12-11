@@ -1382,9 +1382,10 @@ type Hello struct {
 	GenerateTextModelPolicyVersion uint32 `protobuf:"varint,9,opt,name=generate_text_model_policy_version,json=generateTextModelPolicyVersion,proto3" json:"generate_text_model_policy_version,omitempty"`
 	// Managed installations report their installed artifact and SHA-256 digest.
 	ClientArtifact string `protobuf:"bytes,10,opt,name=client_artifact,json=clientArtifact,proto3" json:"client_artifact,omitempty"`
-	ClientDigest   []byte `protobuf:"bytes,11,opt,name=client_digest,json=clientDigest,proto3" json:"client_digest,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The SHA-256 of the client binary running at this managed installation.
+	ClientDigest  []byte `protobuf:"bytes,11,opt,name=client_digest,json=clientDigest,proto3" json:"client_digest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {

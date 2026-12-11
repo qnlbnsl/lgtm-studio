@@ -110,6 +110,7 @@ message lgtm.v1.CreateProjectRequest
   12 run_mode lgtm.v1.RunMode optional
   13 work_area lgtm.v1.ModelWorkArea
   14 model_overrides lgtm.v1.ScopedModelOverrides
+  15 owner_harness_default bool
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
