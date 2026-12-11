@@ -125,7 +125,11 @@ The first plugins are for Go and for TypeScript, because this repository needs t
 ## The holes in today's gates
 
 Issues 2126, 2127 and 2128 are repaired first, because the index rests on gates that hold.
-The recommended repairs wait for the owner in the last section.
+The owner decided the three repairs on 2026-12-11.
+
+- **Issue 2126.** A sprint with user-visible statements closes its review only when a product review exists and is clean or accepted.
+- **Issue 2127.** A task of the kind "other" goes to review, and a task that changes a file with logic needs a run.
+- **Issue 2128.** The gate requires a passing run of exactly the entries that the change requires.
 
 ## The deployment modes
 
@@ -145,8 +149,5 @@ In the two multi node modes, a full run can be spread over several machines, and
 
 ## Choices that wait for the owner
 
-1. **Issue 2128.** Recommended: the gate requires a passing run of the entries that the change requires.
-2. **Issue 2127.** Recommended: a task of the kind "other" goes to review, and a task that changes a file with logic needs a run.
-3. **Issue 2126.** Recommended: a sprint with user-visible statements closes its review only when a product review exists and is clean or accepted.
-4. **Action files.** Recommended: their content is approved like the test definition.
-5. **The default for the full run.** Recommended: on request only, with the count of merges since the last full run that passed.
+1. **Action files.** Recommended: their content is approved like the test definition.
+2. **The default for the full run.** Recommended: on request only, with the count of merges since the last full run that passed.
