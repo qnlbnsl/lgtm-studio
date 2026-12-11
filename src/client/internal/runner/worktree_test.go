@@ -298,3 +298,31 @@ func TestAWorktreeStartTakesTheWholeSetOfRoots(t *testing.T) {
 	}
 	_ = worker.Dir.Close()
 }
+
+func TestWorktreeGitPathOfOlderGit(t *testing.T) {
+	dir := t.TempDir()
+	git := filepath.Join(dir, "git")
+	// Git 2.23 echoes an unknown rev-parse option before the requested value.
+	script := `#!/bin/sh
+while [ "$#" -gt 0 ] && [ "$1" != rev-parse ]; do shift; done
+shift
+if [ "$1" = --path-format=absolute ]; then echo "$1"; shift; fi
+case "$1" in
+  --git-common-dir) echo .git ;;
+  --show-toplevel) pwd ;;
+  *) printf 'one\ntwo\n' ;;
+esac
+`
+	if err := os.WriteFile(git, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for flag, want := range map[string]string{"--git-common-dir": filepath.Join(dir, ".git"), "--show-toplevel": dir} {
+		got, err := worktreeGitPath(t.Context(), git, dir, flag)
+		if err != nil || got != want {
+			t.Fatalf("%s returned %q, %v; want %q", flag, got, err, want)
+		}
+	}
+	if _, err := worktreeGitPath(t.Context(), git, dir, "--git-dir"); err == nil {
+		t.Fatal("accepted a multiline path")
+	}
+}

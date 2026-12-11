@@ -131,7 +131,7 @@ func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, st
 		return "", worktreeFailure(ctx)
 	}
 
-	commonDir, err := worktreeGitOutput(ctx, git, lead.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	commonDir, err := worktreeGitPath(ctx, git, lead.Path, "--git-common-dir")
 	if err != nil {
 		return "", worktreeFailure(ctx)
 	}
@@ -348,15 +348,15 @@ func removeWorktree(workspace, agentID, path string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), worktreeRemoveLimit)
 	defer cancel()
-	root, err := worktreeGitOutput(ctx, git, path, "rev-parse", "--path-format=absolute", "--show-toplevel")
+	root, err := worktreeGitPath(ctx, git, path, "--show-toplevel")
 	if err != nil || root != path {
 		return false
 	}
-	gitDir, err := worktreeGitOutput(ctx, git, path, "rev-parse", "--path-format=absolute", "--git-dir")
+	gitDir, err := worktreeGitPath(ctx, git, path, "--git-dir")
 	if err != nil {
 		return false
 	}
-	commonDir, err := worktreeGitOutput(ctx, git, path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	commonDir, err := worktreeGitPath(ctx, git, path, "--git-common-dir")
 	if err != nil || commonDir == gitDir || !filepath.IsAbs(commonDir) {
 		// The folder is the main checkout of a repository, not a linked worktree.
 		return false
@@ -446,7 +446,7 @@ func submodulesWorkSafe(ctx context.Context, git, root string, depth int, checke
 		} else if err != nil {
 			return false
 		}
-		top, err := worktreeGitOutput(ctx, git, sub, "rev-parse", "--path-format=absolute", "--show-toplevel")
+		top, err := worktreeGitPath(ctx, git, sub, "--show-toplevel")
 		if err != nil || top != sub {
 			return false
 		}
@@ -578,11 +578,11 @@ func reusableWorktree(ctx context.Context, git, target, branch, commonDir string
 	if err != nil || !info.IsDir() {
 		return false
 	}
-	root, err := worktreeGitOutput(ctx, git, target, "rev-parse", "--path-format=absolute", "--show-toplevel")
+	root, err := worktreeGitPath(ctx, git, target, "--show-toplevel")
 	if err != nil || root != target {
 		return false
 	}
-	common, err := worktreeGitOutput(ctx, git, target, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := worktreeGitPath(ctx, git, target, "--git-common-dir")
 	if err != nil || common != commonDir {
 		return false
 	}
@@ -623,6 +623,23 @@ func worktreeFailure(ctx context.Context) error {
 var errWorktreeNoResult = errors.New("Git found no result.")
 
 const maxWorktreeGitOutput = 64 << 10
+
+// worktreeGitPath resolves the single path returned by rev-parse against Git's
+// working directory. Older Git versions echo an unknown --path-format option
+// to stdout and still report success.
+func worktreeGitPath(ctx context.Context, git, dir, option string) (string, error) {
+	path, err := worktreeGitOutput(ctx, git, dir, "rev-parse", option)
+	if err != nil {
+		return "", err
+	}
+	if path == "" || strings.ContainsAny(path, "\x00\r\n") {
+		return "", errWorktreeRefused
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	return filepath.Clean(path), nil
+}
 
 // worktreeGitOutput runs one Git command in dir with a clean environment: no global or system
 // configuration, no hooks, no file system monitor and no network protocol. It returns the trimmed
