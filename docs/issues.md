@@ -3239,6 +3239,14 @@ The account records which distribution created it so a second client can use the
 Previously saved registry accounts keep their original distribution.
 The hosted Mac test stops at the Google consent page. Completing Google consent and restoring a real Google account on a second client still require an account owner.
 
+## 2163. Retrying a refused registry sign-in during onboarding proposes a second account
+
+Found on 2026-12-10 after a browser approval for Cursor.
+The client reported that the registry login method failed.
+Onboarding always opened the registry dialog in add-another-account mode.
+The Agents step now shows the failed attempt and reopens its account on the client that ran it.
+The same website handles retries in both deployment modes.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

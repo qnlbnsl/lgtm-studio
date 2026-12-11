@@ -19,7 +19,7 @@ import { HarnessSettingsService } from '@lgtm/api/harness_settings';
 import { ProjectService, type SetUpRepositoryRequest } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
-import { SignInKind, SignInMachineState, SignInService } from '@lgtm/api/signins';
+import { SignInAttemptState, SignInKind, SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
@@ -661,4 +661,55 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
   } finally {
     await server.stop();
   }
+});
+
+guidedTest('onboarding retries the refused registry account on its original client', async ({ page, web }) => {
+  const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+      services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, SignInService.typeName] }));
+    router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { repositories: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { projects: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { agents: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { choices: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false } }] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { clients: [{ id: 'remote', name: 'Remote', state: ClientState.ONLINE,
+        agentLimit: 1, harnessesScanned: true }] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(SignInService.method.listRegistryAgents, () => ({ agents: [{ id: 'cursor', name: 'Cursor', version: '1' }] }));
+    router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { signIns: [{ id: 'first-account', registryId: 'cursor', harness: 'cursor',
+        name: 'Cursor', enabled: true, kind: SignInKind.SUBSCRIPTION, attempt: { id: 'attempt', clientId: 'remote',
+          state: SignInAttemptState.FAILED, errorMessage: 'The agent could not complete its login method.' } }] } } };
+      await untilAborted(signal);
+    });
+  } });
+  try {
+    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
+    await page.goto(web + '/#/setup');
+    await startSetup(page);
+    const cursor = page.getByRole('list', { name: 'Detected harnesses' }).getByRole('listitem').filter({ hasText: 'Cursor' });
+    await expect(cursor).toContainText('Refused');
+    await expect(cursor).toContainText('The agent could not complete its login method.');
+    await cursor.getByRole('button', { name: 'Sign in', ...exact }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('The agent could not complete its login method.');
+    await expect(dialog.getByRole('textbox')).toHaveCount(0);
+  } finally { await server.stop(); }
 });

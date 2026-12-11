@@ -18,8 +18,8 @@ import { approveClient, captureSession, reason, type SessionScope } from '../ser
 import { canInstall } from '../harnesses';
 import { useSignIns, workingAnywhere } from '../signins';
 import { harnessId, useRegistry } from '../server/registry';
-import { SignInMachineState, type RegistryAgent } from '@lgtm/api/signins';
-import type { SignIn } from '../server/signins';
+import { SignInAttemptState, SignInMachineState, type RegistryAgent } from '@lgtm/api/signins';
+import { attemptOpen, type SignIn } from '../server/signins';
 import { BOTH_ROLES } from './tests';
 import { WaitingMachines, offeredName } from './service';
 import { SUPPORTED, type Supported } from './harness-catalog';
@@ -183,7 +183,7 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
   const rows: AgentRowView[] = [];
   const registry: RegistryCardView[] = [];
   for (const harness of ids) {
-    const on = machines.filter((m) => hasHarness(m, harness, choices) || signIns.some((account) => account.registryId && account.harness === harness && account.machines.some((check) => check.clientId === m.id && check.state === SignInMachineState.WORKS)));
+    const on = machines.filter((m) => hasHarness(m, harness, choices) || signIns.some((account) => account.registryId && account.harness === harness && (account.attempt?.clientId === m.id || account.machines.some((check) => check.clientId === m.id && check.state === SignInMachineState.WORKS))));
     const name = HARNESSES[harness]?.name ?? catalogue.find((entry) => harnessId(entry) === harness)?.name ?? SUPPORTED[harness]?.name ?? harness;
     if (!on.length) {
       if (!HARNESS_ORDER.includes(harness)) continue;
@@ -220,12 +220,29 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
   if (catalogue.length) {
     for (const entry of catalogue) {
       const id = harnessId(entry);
-      const open = machines.some((m) => m.status === 'online') ? () => act.openDialog({type:'agent-sign-in', harness:id, registryId:entry.id, registryName:entry.name, another:true}) : undefined;
+      const row = rows.find((r) => r.id === id);
+      const accounts = signIns.filter((account) => account.enabled && account.registryId === entry.id);
+      const onlineAttempts = accounts.filter((account) => account.attempt && machines.some((m) =>
+        m.status === 'online' && m.id === account.attempt?.clientId));
+      const retry = onlineAttempts.find((account) => attemptOpen(account.attempt))
+        ?? onlineAttempts.find((account) => account.attempt?.state === SignInAttemptState.FAILED);
+      const online = machines.some((m) => m.status === 'online');
+      const open = online ? () => act.openDialog({ type: 'agent-sign-in', harness: id, registryId: entry.id,
+        registryName: entry.name, another: row?.state === 'ready',
+        ...(row?.state !== 'ready' && retry && { signIn: retry.id, machine: retry.attempt?.clientId }) }) : undefined;
       const card = registry.find((c) => c.id === id);
       if (card) card.onAdd = open;
-      else if (!rows.some((row) => row.id === id)) registry.push({ id, name: entry.name, line: entry.version, onAdd: open });
-      const row = rows.find((r) => r.id === id);
-      if (row && open) { if (row.state === 'ready') row.onAddAccount = open; else row.onSignIn = open; }
+      else if (!row) registry.push({ id, name: entry.name, line: entry.version, onAdd: open });
+      if (row?.state === 'ready') row.onAddAccount = open;
+      else if (row) {
+        row.onSignIn = open;
+        const client = machines.find((m) => m.id === retry?.attempt?.clientId);
+        if (retry?.attempt?.state === SignInAttemptState.FAILED && client && !sandboxMissing(scope, client)) {
+          row.state = 'error';
+          row.stateText = t('signins.attempt.refused');
+          row.body = retry.attempt.errorMessage && <p role="status">{retry.attempt.errorMessage}</p>;
+        }
+      }
     }
   } else {
     for (const [id, x] of Object.entries(SUPPORTED)) {
