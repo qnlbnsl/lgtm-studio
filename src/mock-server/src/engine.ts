@@ -16,8 +16,10 @@ import { ProjectService, type WatchRepositoriesResponse } from '@lgtm/api/projec
 import { SessionService, SignInResult } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { WorkService } from '@lgtm/api/work';
+import { WorkflowService } from '@lgtm/api/workflows';
+import { sampleWorkflows } from './workflows.ts';
 import { registerBoard } from './board.ts';
-import { sampleProjects, sampleRepositories as identifierRepositories } from './identifiers.ts';
+import { sampleProjects } from './identifiers.ts';
 import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT, sampleClients, sampleJoiner, samplePreviews, sampleRepositories, sampleWebsiteSettings } from './sample.ts';
 import { interactiveSample, interactiveServices, registerInteractiveSample } from './interactive.ts';
 import { listFolders, registerFolderCalls, registerGitHubSignIn, scanFolders, setUpRepository, trackRepository } from './onboarding.ts';
@@ -41,6 +43,8 @@ export interface EngineOptions {
   previewUrl?: ((token: string) => string) | undefined;
   /** Whether the engine also serves the interactive sample's agents and terminals, with a builder at a dialog. */
   interactive?: boolean;
+  /** Loads the workflow layout stress data. In-page engines also read the page's data query. */
+  worst?: boolean;
 }
 
 /** What the engine needs to know about the sample map's page. The engine itself reads no file. */
@@ -71,6 +75,7 @@ const FRAME_LIFE = 10 * 60_000;
 export function createEngine(options: EngineOptions = {}) {
   const pace = options.pace ?? 1;
   const models = sampleModels();
+  const workflows = sampleWorkflows(options.worst ?? (options.inPage === true && typeof location !== 'undefined' && new URLSearchParams(location.search).get('data') === 'worst'));
   let pageSignedIn = options.signedIn ?? false;
   const clients = new Map<string, Client>(sampleClients(Date.now()).map((c) => [c.id, c]));
   // The interactive sample: a lead and a builder whose program waits at a dialog in its terminal (issue 1931).
@@ -213,11 +218,12 @@ export function createEngine(options: EngineOptions = {}) {
     // The interactive sample serves its own repository, project and work records in place of the board's.
     if (!interactive) registerBoard(router, needSession);
     models.register(router, needSession);
+    workflows.register(router, needSession);
     router.service(SessionService, {
       getServer(_req, ctx) {
         // The interactive sample answers the project and work services itself, so it names its own services.
-        const services = interactive ? interactiveServices
-          : options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [WorkService.typeName, SettingsService.typeName];
+        const services = [...(interactive ? interactiveServices
+          : options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [WorkService.typeName, SettingsService.typeName]), WorkflowService.typeName];
         return { product: 'lgtm-studio', version: '0.9.0-sample', contract: CONTRACT, sample: !options.repositoryMode, signedIn: signedIn(ctx), services };
       },
       signIn(req, ctx) {
@@ -277,7 +283,7 @@ export function createEngine(options: EngineOptions = {}) {
     });
     if (!options.repositoryMode && !interactive) router.rpc(ProjectService.method.watchRepositories, async function* (_req, ctx) {
       needSession(ctx);
-      yield { change: { case: 'all', value: { repositories: Object.values(identifierRepositories) } } };
+      yield { change: { case: 'all', value: { repositories: workflows.repositories } } };
     });
     if (!options.repositoryMode && !interactive) router.rpc(ProjectService.method.watchProjects, async function* (_req, ctx) {
       needSession(ctx);
