@@ -3184,6 +3184,15 @@ The macOS client now restricts access to those services when launching a harness
 The restriction applies to login and to sessions that use the account, in both single-node and multi-node deployments.
 A subscription sign-in must save its credentials in the private home and pass verification in a fresh home.
 
+## 2157. The remote debug log misses desktop startup failures
+
+Found on 2026-12-10 during a single-node restart on macOS.
+The desktop reported a failure checking the PostgreSQL image, but the collector received no cause or exit status.
+The single-node launcher now reports the failed step, a recognized cause when available, and the exit status to the debug log.
+An unexpected local client exit also reaches the log.
+Raw container output can contain credentials and stays out of the report.
+The desktop uses this launcher when it starts a local stack. A desktop connected to a remote website skips it.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows

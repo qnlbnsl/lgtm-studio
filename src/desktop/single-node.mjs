@@ -9,11 +9,13 @@ import { X509Certificate } from 'node:crypto';
 export const localWebsite = 'https://127.0.0.1:18878';
 
 // Docker output can include credentials and signed download URLs. Only show recognized causes.
-function startupFailure(step, output) {
+function startupFailure(step, output, code, signal) {
   const causes = [
     [/This desktop has no packaged client/, 'This computer has no packaged Studio client.'],
     [/docker: command not found|docker: not found/i, 'The launcher could not find the Docker command.'],
-    [/cannot connect to the docker daemon|permission denied.*docker\.sock/i, 'Studio could not connect to the Docker engine.'],
+    [/cannot connect to the docker daemon|failed to connect to the docker API|permission denied.*docker\.sock|dial unix [^\n]*docker\.sock[^\n]*(?:no such file|connection refused|permission denied)/i, 'Studio could not connect to the Docker engine.'],
+    [/unknown flag: --policy/i, 'The installed Docker Compose does not support the image pull policy.'],
+    [/is not a docker command|unknown command: docker compose/i, 'The Docker Compose command is unavailable.'],
     [/error (getting|saving) credentials|credential.*executable file not found/i, 'Docker could not open its configured credential helper.'],
     [/toomanyrequests|too many requests|pull rate limit/i, 'The container registry rate-limited the download.'],
     [/unauthorized|pull access denied|authentication required/i, 'The container registry refused authentication.'],
@@ -32,9 +34,18 @@ function startupFailure(step, output) {
     [/failed to (fetch|resolve|download)|network is unreachable|no such host|timeout|timed out|proxyconnect|connection reset/i, 'The network request failed.'],
   ];
   const cause = causes.find(([pattern]) => pattern.test(output))?.[1] || 'The startup command failed.';
+  const summary = `Studio stopped while ${step}. ${cause} ${exitDetail(code, signal)}`;
+  // The debug forwarder captures stderr. Only fixed cause/phase labels and the
+  // OS exit status can cross that boundary, even if Docker prints credentials.
+  console.error(summary);
   const retry = step === 'checking the PostgreSQL image'
-    ? '\nFrom the repository root, run “docker compose -f deploy/compose.yaml pull postgres” to see Docker’s error for the exact image.' : '';
-  return new Error(`Studio stopped while ${step}. ${cause}${retry}`);
+    ? '\nFrom the repository root, run “(cd deploy && unset DOCKER_DEFAULT_PLATFORM && COMPOSE_DISABLE_ENV_FILE=1 docker compose -f compose.yaml -f compose.desktop.yaml pull --policy missing postgres)” to see Docker’s error.' : '';
+  return new Error(summary + retry);
+}
+
+function exitDetail(code, signal) {
+  if (signal) return `Stopped by ${signal}.`;
+  return Number.isInteger(code) ? `Exit code ${code}.` : 'Exit status unavailable.';
 }
 
 const startupSteps = new Set([
@@ -76,7 +87,11 @@ function prepareStack(here, data, signal, onProgress) {
     createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', line => read(line, false));
     createInterface({ input: child.stderr, crlfDelay: Infinity }).on('line', line => read(line, true));
     child.once('error', reject);
-    child.once('close', code => code === 0 ? resolve() : reject(startupFailure(step, diagnostic)));
+    child.once('close', (code, reason) => {
+      if (signal.aborted) return reject(signal.reason);
+      if (code === 0) return resolve();
+      reject(startupFailure(step, diagnostic, code, reason));
+    });
   });
 }
 
@@ -128,8 +143,14 @@ export async function startSingleNode(here, data, signal, onExit, clientEnv = pr
   const client = spawn(join(data, 'bin/lgtm-client'), ['run'], {
     env: { ...clientEnv, LGTM_CLIENT_STATE_DIR: join(data, 'client') }, stdio: 'ignore', signal,
   });
-  client.on('error', () => { if (!signal.aborted) onExit(); });
-  client.on('exit', () => { if (!signal.aborted) onExit(); });
+  let spawnFailed = false;
+  client.once('error', () => { spawnFailed = true; });
+  client.once('close', (code, reason) => {
+    if (signal.aborted) return;
+    const message = spawnFailed ? 'The local client could not start.' : `The local client stopped. ${exitDetail(code, reason)}`;
+    console.error(message);
+    onExit(message);
+  });
   return async (certificate) => {
     const peer = await exchange(ca, '/healthz');
     return new X509Certificate(certificate.data).fingerprint256 === peer.fingerprint;
