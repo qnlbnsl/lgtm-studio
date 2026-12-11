@@ -396,3 +396,39 @@ echo done
 		t.Error("rule 23: the start's temporary folder is left after the guard proved the end")
 	}
 }
+
+func TestAccountCheckWaitsForFirstIsolationProbe(t *testing.T) {
+	dir, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	iso := NewIsolation(t.Context(), IsolationOptions{})
+	iso.probing.Lock()
+	entered := make(chan struct{})
+	done := make(chan error, 1)
+	sentinel := errors.New("test guard reached")
+	start := sandboxStartGuard(iso, func(_ context.Context, spec guardSpec) (*guardProcess, error) {
+		if spec.Launch.Sandbox == nil {
+			return nil, errors.New("guard launched without isolation")
+		}
+		return nil, sentinel
+	})
+	go func() {
+		close(entered)
+		_, err := start(t.Context(), guardSpec{Directory: dir, JournalPath: "check.json"})
+		done <- err
+	}()
+	<-entered
+	select {
+	case err := <-done:
+		iso.probing.Unlock()
+		t.Fatalf("account check finished before the first probe: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	iso.record(sandbox.Result{State: sandbox.StateWorks, Program: "/bin/sh"})
+	iso.probing.Unlock()
+	if err := <-done; !errors.Is(err, sentinel) {
+		t.Fatalf("guard did not receive the completed probe: %v", err)
+	}
+}

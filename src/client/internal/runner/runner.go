@@ -751,6 +751,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	reason := reasonOther
 	var checkout *folders.Reserved
 	l.folderRefusal = ""
+	r.opts.Isolation.Ensure(ctx)
 	_, _, isolated := r.opts.Isolation.startIsolation(request)
 	switch {
 	case !l.held:

@@ -176,7 +176,7 @@ func (i *Isolation) Ensure(ctx context.Context) {
 	i.mu.Lock()
 	probed := i.probed
 	i.mu.Unlock()
-	if !probed {
+	if !probed && ctx.Err() == nil {
 		i.probe(ctx)
 	}
 }
@@ -235,7 +235,9 @@ func (i *Isolation) probe(ctx context.Context) sandbox.Result {
 			result = sandbox.Probe(ctx, options)
 		}
 	}
-	i.record(result)
+	if ctx.Err() == nil {
+		i.record(result)
+	}
 	return result
 }
 
@@ -460,6 +462,10 @@ func sandboxProgramDigest(program string) (string, [32]byte, error) {
 func sandboxStartGuard(isolation *Isolation, start func(context.Context, guardSpec) (*guardProcess, error)) func(context.Context, guardSpec) (*guardProcess, error) {
 	return func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
 		if spec.Launch.Sandbox == nil && spec.Directory != nil {
+			isolation.Ensure(ctx)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			startID := strings.TrimSuffix(filepath.Base(spec.JournalPath), ".json")
 			launch, err := isolation.otherLaunch(spec.Launch, startID, spec.Directory.Name())
 			if err != nil {
