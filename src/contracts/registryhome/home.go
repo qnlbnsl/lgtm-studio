@@ -29,8 +29,9 @@ func ValidSessionSize(data []byte) bool {
 
 // Document is carried only by the private session-document arm of the client link.
 type Document struct {
-	Agent string            `json:"acpRegistryAccount"`
-	Files map[string][]byte `json:"files"`
+	NativeACP bool              `json:"nativeAcp,omitempty"`
+	Agent     string            `json:"acpRegistryAccount"`
+	Files     map[string][]byte `json:"files"`
 }
 
 var agentID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,127}$`)

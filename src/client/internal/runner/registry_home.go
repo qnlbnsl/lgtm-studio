@@ -15,20 +15,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Capture only the fresh home mounted into the login-only sandbox after its process group exits.
-func captureRegistryHome(folder, agent string) ([]byte, error) {
-	return captureRegistryPaths(folder, agent, nil)
-}
-
 // allowed distinguishes directories (true) from files (false). A nil map admits
 // the whole login home; verification admits only previously delivered paths.
-func captureRegistryPaths(folder, agent string, allowed map[string]bool) ([]byte, error) {
-	data, err := collectRegistryFiles(folder, agent, allowed, nil)
+func captureRegistryPaths(folder string, account registryhome.Document, allowed map[string]bool) ([]byte, error) {
+	data, err := collectRegistryFiles(folder, account, allowed, nil)
 	if !errors.Is(err, errRegistryHomeSize) {
 		return data, err
 	}
 	firstLimit := err
-	data, err = collectRegistryFiles(folder, agent, allowed, func(leaf string) bool {
+	data, err = collectRegistryFiles(folder, account, allowed, func(leaf string) bool {
 		for _, word := range []string{"auth", "credential", "token", "session", "account"} {
 			if strings.Contains(leaf, word) {
 				return true
@@ -44,7 +39,7 @@ func captureRegistryPaths(folder, agent string, allowed map[string]bool) ([]byte
 	}
 	// A large session index or backup can match the broad credential filter.
 	// Try conventional credential filenames. The caller verifies the result in an empty home.
-	data, compactErr := collectRegistryFiles(folder, agent, allowed, func(leaf string) bool {
+	data, compactErr := collectRegistryFiles(folder, account, allowed, func(leaf string) bool {
 		stem := strings.TrimPrefix(leaf, ".")
 		stem = strings.TrimSuffix(stem, ".json")
 		switch stem {
@@ -70,13 +65,13 @@ type registryLimitError struct {
 func (e *registryLimitError) Error() string { return errRegistryHomeSize.Error() }
 func (e *registryLimitError) Unwrap() error { return errRegistryHomeSize }
 
-func collectRegistryFiles(folder, agent string, allowed map[string]bool, include func(string) bool) ([]byte, error) {
+func collectRegistryFiles(folder string, account registryhome.Document, allowed map[string]bool, include func(string) bool) ([]byte, error) {
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	doc := registryhome.Document{Agent: agent, Files: map[string][]byte{}}
+	doc := registryhome.Document{Agent: account.Agent, NativeACP: account.NativeACP, Files: map[string][]byte{}}
 	remaining := int64(registryhome.FileBytes)
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -206,7 +201,7 @@ func refreshedRegistryDocument(folder string, saved []byte) (data []byte, change
 			paths[dir] = true
 		}
 	}
-	data, err = captureRegistryPaths(folder, prior.Agent, paths)
+	data, err = captureRegistryPaths(folder, prior, paths)
 	if err != nil {
 		return nil, false, false, err
 	}

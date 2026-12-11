@@ -154,11 +154,17 @@ func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
 				}
 				return 1, nil
 			}}
-			outcome, diagnostic := runner.loginWithRegistryAgent(ctx, attempt, request, relay, adapterLaunch{Registry: true, Harness: request.Harness, Args: []string{"stdio"}})
+			outcome, diagnostic := runner.loginWithRegistryAgent(ctx, attempt, request, relay, registryAccountRuntime{launch: adapterLaunch{Registry: true, Harness: request.Harness, Args: []string{"stdio"}}, native: mode == "terminal" || mode == "grown settings"}, nil)
 			reduced := mode == "removed scratch" || mode == "grown settings"
 			success := mode == "terminal" || mode == "agent" || reduced
 			if (outcome == linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN) != success || (len(sink.puts) == 1) != success {
 				t.Fatalf("outcome %s, writes %d, %s; methods %s", outcome, len(sink.puts), diagnostic, fmt.Sprint(calls))
+			}
+			if success {
+				doc, ok := registryhome.Decode(sink.puts[0].GetSessionDocument())
+				if !ok || doc.NativeACP != (mode == "terminal" || mode == "grown settings") {
+					t.Fatal("saved account changed runtime")
+				}
 			}
 			wantHomes := 2
 			if reduced || mode == "required settings" {
@@ -275,7 +281,7 @@ func TestPublishedRegistryAuthenticationMethods(t *testing.T) {
 			if err := os.WriteFile(auth, sample, 0600); err != nil {
 				t.Fatal("could not create the fixture account")
 			}
-			data, err := captureRegistryHome(folder, id)
+			data, err := captureRegistryPaths(folder, registryhome.Document{Agent: id}, nil)
 			doc, ok := registryhome.Decode(data)
 			if err != nil || !ok || !bytes.Equal(doc.Files[registryCodexAuth], sample) {
 				t.Fatalf("could not save fixture account from the real first-run layout: %v", err)
@@ -351,7 +357,7 @@ func TestRegistryCaptureWithLargeFirstRunDatabase(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte("fixture only"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	data, err := captureRegistryHome(home, "example-acp")
+	data, err := captureRegistryPaths(home, registryhome.Document{Agent: "example-acp"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +410,7 @@ func TestRegistryCodexHomeKeepsOnlySelectedAccount(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRegistryHome(home, "codex-acp"); !errors.Is(err, errRegistryHomeEmpty) {
+	if _, err := captureRegistryPaths(home, registryhome.Document{Agent: "codex-acp"}, nil); !errors.Is(err, errRegistryHomeEmpty) {
 		t.Fatal("empty profile mistaken for an account")
 	}
 	account := codexTestSession(strings.Repeat("f", 9000))
@@ -423,7 +429,7 @@ func TestRegistryCodexHomeKeepsOnlySelectedAccount(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "session-index.json"), make([]byte, registryhome.Limit*2), 0600); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := captureRegistryHome(home, "codex-acp")
+	doc, err := captureRegistryPaths(home, registryhome.Document{Agent: "codex-acp"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,5 +444,55 @@ func TestRegistryCodexHomeKeepsOnlySelectedAccount(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(restored, registryCodexAuth))
 	if err != nil || !bytes.Equal(got, account) {
 		t.Fatal("restored account differs from signed-in account")
+	}
+}
+
+func TestResolveNativeRegistryAccount(t *testing.T) {
+	const id = "antigravity-acp"
+	r := Runner{antigravity: func(_ context.Context, install bool) (adapterLaunch, error) {
+		if !install {
+			t.Fatal("client did not request installation")
+		}
+		return adapterLaunch{Program: "pinned-fixture", Args: []string{"acp"}}, nil
+	}}
+	doc := registryhome.Document{Agent: id, NativeACP: true, Files: map[string][]byte{"session": []byte("fixture")}}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, saved := range [][]byte{nil, data} {
+		program, err := r.resolveRegistryAccount(t.Context(), id, saved)
+		if err != nil || !program.native || !program.launch.Registry || program.launch.Harness != id || program.launch.Program != "pinned-fixture" {
+			t.Fatal("new and restored native accounts must use the pinned executable in the registry sandbox")
+		}
+	}
+	if _, err := r.resolveRegistryAccount(t.Context(), "other-agent", data); err == nil {
+		t.Fatal("a different registry agent received the account")
+	}
+	// A document from before native routing always goes back to the registry,
+	// even on a machine that can now install the pinned native program.
+	offline, cancel := context.WithCancel(t.Context())
+	cancel()
+	legacy := []byte(`{"acpRegistryAccount":"antigravity-acp","files":{"session":"eA=="}}`)
+	if _, err := r.resolveRegistryAccount(offline, id, legacy); !errors.Is(err, errRegistryLookup) {
+		t.Fatal("existing account did not use its original registry distribution")
+	}
+	r.antigravity = nil
+	if _, err := r.resolveRegistryAccount(t.Context(), id, data); err == nil {
+		t.Fatal("restoring an unavailable native account changed its runtime")
+	}
+}
+
+func TestPrintedRegistryApprovalAddress(t *testing.T) {
+	scanner := terminalSignInAddress{accept: registryApprovalAddress}
+	first := "https://example.test/authorize?response_type=code&client_id=app"
+	if got := scanner.push(first + "\r\n"); got != "" {
+		t.Fatal("an incomplete link was promoted")
+	}
+	if got := scanner.push("&redirect_uri=https%3A%2F%2Fexample.test%2Fapproved\r\nEnter code: "); got != first+"&redirect_uri=https%3A%2F%2Fexample.test%2Fapproved" {
+		t.Fatal("missing complete printed OAuth link")
+	}
+	if registryApprovalAddress(first + "&redirect_uri=return&code=fixture") {
+		t.Fatal("callback was offered as an approval link")
 	}
 }

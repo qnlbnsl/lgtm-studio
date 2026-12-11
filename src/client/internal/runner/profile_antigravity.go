@@ -27,11 +27,12 @@ const (
 var errAntigravityNotAdmitted = fmt.Errorf("%w: Antigravity's pinned target is not admitted", errGuardAdapter)
 
 var antigravityProfile = &harnessProfile{
-	name:          antigravityHarness,
-	levelModes:    [5]string{"plan", "default", "accept-edits", "accept-edits", "accept-edits"},
-	sessionParams: antigravitySessionParams,
-	environment:   antigravityEnvironment,
-	resolver:      func(r *Runner) func(context.Context, bool) (adapterLaunch, error) { return r.antigravity },
+	name:             antigravityHarness,
+	nativeRegistryID: "antigravity-acp",
+	levelModes:       [5]string{"plan", "default", "accept-edits", "accept-edits", "accept-edits"},
+	sessionParams:    antigravitySessionParams,
+	environment:      antigravityEnvironment,
+	resolver:         func(r *Runner) func(context.Context, bool) (adapterLaunch, error) { return r.antigravity },
 }
 
 var antigravityXDG = []struct{ variable, folder string }{
