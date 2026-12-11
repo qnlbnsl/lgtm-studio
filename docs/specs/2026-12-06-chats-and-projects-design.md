@@ -2,7 +2,8 @@
 
 This document designs conversations that start with an empty context.
 The owner approved the split into chats and projects on 2026-12-06.
-The choices in the last section still wait for the owner.
+The owner answered five choices on 2026-12-10, and this revision follows those answers.
+The owner confirmed the read-up for every new chat on 2026-12-11.
 
 ## The problem
 
@@ -17,45 +18,70 @@ The answer is slow, it costs the tokens of the whole context, and it pushes the 
 | | Chat | Project |
 | --- | --- | --- |
 | It is for | a question, a look, a small change | a piece of work |
-| Its context | starts empty | starts empty and grows with the work |
+| Its context | starts empty, with a read-up | starts empty and grows with the work |
 | Its folder | a folder that already exists | its own branch and worktree |
 | Its agents | one agent, no team | a lead, with workers when needed |
-| Its end | the owner closes it, and it stays readable | it is merged or archived |
+| Its end | it closes when idle and opens again on a message | it is merged or archived |
 
 A chat is one agent session with its own thread.
 A closed chat holds no running program and no context.
-The owner can open a closed chat again; the harness then resumes that session.
+A message to a closed chat opens it again; the harness then resumes that session.
 
-## Where a chat can start
+## A chat of a repository is a conversation with the repository agent
 
-### A chat of a repository
-
+The owner decided on 2026-12-10 that the repository agent is the chat.
 The repository page offers "New chat".
-The chat's agent works in the repository's own folder, on the branch that the folder has.
-It has the repository role, so it can also do the set-up work that the repository agent does today.
-The one endless thread of the repository agent goes away.
-What that thread holds today becomes the first chat of the repository, so that no row is lost.
+Each chat is a new session of the repository agent.
+It works in the repository's own folder, on the branch that the folder has.
+It has the repository role, the repository agent's tools and the repository agent's permission level.
+Its job is small work: a question, a look, a small change, and the set-up work of the repository.
 
-### A chat of a project
+### The read-up
+
+A new chat starts with an empty context, so it does not know what earlier chats learned.
+The repository therefore keeps a read-up: a short text about the repository that every new chat gets as the first part of its opening input. The owner confirmed on 2026-12-11 that every new chat gets it, not only the first.
+The read-up says what the repository is, how it is set up for LGTM Studio, and what earlier chats decided that a later chat must know.
+The repository agent writes it and keeps it: a chat that changes the set-up or learns a lasting fact updates the read-up before it closes.
+The owner can read and edit the read-up on the repository page.
+
+The first read-up of a repository that already has a repository agent is written from that agent's existing thread.
+That thread stays readable as it is.
+It is not turned into a chat, and nothing in it is moved or deleted.
+
+### A chat becomes a project
+
+A chat can grow beyond small work.
+The owner decided on 2026-12-10 that the conversion to a project happens on a question to the owner.
+The repository agent has a tool that proposes the conversion with a goal that it has written from the conversation.
+The owner sees the proposal as a request, edits the goal, and allows or denies it.
+The owner can also start the conversion from the chat's menu.
+
+After a yes, the conversation is resumed under the project:
+
+- The project gets its branch and worktree as every project does.
+- Changes that the chat made in the repository's folder and did not commit move to the project's worktree, and the repository's folder is clean again.
+- The chat's thread moves under the project and is the beginning of the lead's thread.
+- The lead continues the same harness session in the new worktree when the harness can resume a session in another folder. When it cannot, the lead starts a fresh session with a hand-over that the chat's agent writes, and it can read the moved thread.
+
+The builder finds out for each harness which of the two ways applies and says so in the result.
+
+## A chat of a project
 
 A project's page offers "New chat" beside the lead's thread.
-This is the split thread for a question about the project.
-The chat's agent starts with an empty context and gets a short brief as its first input: the project's goal, its current phase, the plan's tasks with their states, and the names of the workers.
-It reads the project's checkout and the project's records through the same tools as a worker.
-It does not get the lead's thread as context, because that would bring the whole context back.
+It is the split thread for a question or a small change that should not interrupt the lead.
 
-A chat of a project changes no file of the project's checkout.
-The lead and its workers own that checkout, and a second writer would break their work.
-The chat's thread has the action "Send to the lead", which puts a message of the owner's choice into the lead's thread.
-That is how an answer from a chat becomes an instruction for the project.
+- **Context.** The chat starts empty and gets a brief as its opening input: the project's goal, its current phase, the plan's tasks with their states, and the names of the workers. It does not get the lead's thread.
+- **Level and model.** The owner decided on 2026-12-10 that the chat has the lead's permission level and the lead's model.
+- **Tools.** It has fewer tools than the lead. It reads the project's records and reads and changes files in the project's worktrees. It has no tool that plans a sprint, starts or stops a worker, assigns a task or moves the project to another phase.
+- **Small changes.** It may make a small change in a worktree of the project, related to the project's work or not. Each change it makes is reported to the lead's thread as a short notice with the changed paths, so that the lead does not find files that changed without a cause.
+- **Bigger work.** When the request is bigger than a small change, the chat does not do it. It offers one of two ways and the owner chooses: a new project, when the work is outside the project's scope, or a message to the lead that asks to add the work to the project's pipeline, when it is inside.
 
-## A chat becomes a project
+## Idle chats close by themselves
 
-A chat of a repository has the action "Start a project from this chat".
-The dialog for a new project opens with a goal that the chat's agent has written from the conversation.
-The owner edits the goal and starts the project.
-The project records which chat it came from, and the chat shows a link to the project.
-The lead does not get the chat's thread as context; it gets the goal.
+The owner decided on 2026-12-10 that this holds for both kinds of chat.
+A chat counts against the machine's agent limit only while its program runs.
+A chat that has been idle for one hour is closed by itself.
+It stays in its list and opens again on the next message, with its conversation.
 
 ## What the screens show
 
@@ -64,23 +90,28 @@ The lead does not get the chat's thread as context; it gets the goal.
 - A project's chats are listed on the project's page, not in the sidebar.
 - A chat's thread is the same thread component as an agent's thread, with the same composer, requests and terminal.
 - A chat's row shows its first message, shortened, as its title. The owner can rename it.
+- The repository page shows the read-up with an Edit action.
 
 ## What it means for the parts
 
-- **The contract.** A chat is a new kind of project record or a new record of its own; the builder decides after reading the code. It names its repository, an optional parent project, its agent, its title and its state (open or closed).
-- **The server.** It creates a chat with one agent, closes it by stopping the agent, and opens it again by resuming the agent. A chat of a project gets the brief as its opening input. A migration turns each repository agent's thread into the repository's first chat.
-- **The client.** Nothing new for a chat of a repository: it is an agent in a folder. A chat of a project runs in the project's checkout with a read-only view, which the isolation already can give.
+- **The contract.** A chat names its repository, an optional parent project, its agent, its title and its state (open or closed). The read-up is a text of the repository. A proposal to convert is a new kind of request.
+- **The server.** It creates a chat with one agent, closes an idle chat by stopping the agent, and opens it again by resuming the agent. It composes the opening input from the read-up or the project's brief. It carries out a conversion: project, worktree, the move of uncommitted changes, the move of the thread.
+- **The client.** A chat of a repository is an agent in a folder, as the repository agent is today. A chat of a project is an agent in the project's worktrees with the lead's level. The move of uncommitted changes into a new worktree is a new command.
 - **The website.** The actions and lists above.
+
+## The deployment modes
+
+A chat behaves the same in the four deployment modes of [the modes page](../modes.md).
+A chat's folder is on the client that holds the repository's folder or the project's worktree, in every mode.
+In the modes with several clients, a chat of a project runs on the machine of the lead's worktree.
 
 ## What stays as it is
 
 A long thread of a lead is not solved by a chat.
 It is solved by compaction, which works in both run modes since 2026-12-06, or by a fresh session of the same lead that reads the project's records.
 
-## Choices that wait for the owner
+## Changes inside a project still pass the gates
 
-1. **The permission level of a chat of a repository.** Recommended: it asks before every change, and the owner can raise it for one chat.
-2. **A chat of a project is read-only.** Recommended: yes, with "Send to the lead" as the way to act.
-3. **The model of a chat.** Recommended: the repository's default model, with the usual choice in the composer.
-4. **How many chats run at once.** Recommended: a chat counts against the machine's agent limit only while its program runs; a chat that has been idle for a set time is closed by itself and opens again on the next message.
-5. **The name on the screen.** Recommended: "Chat".
+A chat of a project that changes a file changes the tree of the worktree.
+A test run of the earlier tree no longer satisfies a gate, so the change is tested and reviewed like a builder's change.
+The design of [scoped tests and gates that the server holds](2026-12-11-scoped-tests-and-held-gates-design.md) describes the gates.
