@@ -3385,3 +3385,24 @@ On 2026-12-11, two machines received the same saved revision for four accounts.
 Three account checks failed on one machine.
 A failed session check did not distinguish a startup error from an explicit request to sign in.
 The server also treated an empty chat profile as a completed lookup until the client restarted.
+
+## 2176. A new Mac project can fail after Git creates the worktree
+
+On 2026-12-11, a read-only project using Claude Code failed with `worktree_refused` on Apple Silicon.
+The same result occurred in a one-file repository with a commit.
+Git listed the new worktree on the branch that Studio had requested.
+A repository chat on the same machine returned the requested reply with the same account.
+
+## 2177. Two stopped chats could display their history without demonstrating resumed context
+
+On 2026-12-11, a fresh website session retrieved each test agent's original reply after the agent stopped.
+A Claude Code repository chat and a Cursor project chat then resumed on their respective machines.
+Each received a request to repeat a value that appeared only in its first turn.
+Neither produced the requested exact reply.
+The check did not establish whether the provider received its previous context.
+
+## 2178. A verified Mac Codex account could fail at read-only chat startup
+
+On 2026-12-11, the local client verified the saved account and produced its chat profile.
+A read-only repository chat failed with `isolation_unavailable`.
+The same account answered a read-only project chat on a Linux client.
