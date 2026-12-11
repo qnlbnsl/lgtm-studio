@@ -130,10 +130,20 @@ func collectIDs(ctx context.Context, tx *store.Tx, sql string, args ...any) ([]s
 	return ids, rows.Err()
 }
 
-// installedMachines returns the approved machines on which the harness is installed, in the order
+// Account delivery and verification require the agent role even if the command
+// was queued before the owner changed the machine to a dedicated test runner.
+func agentMachine(ctx context.Context, q machines.Querier, id string) (bool, error) {
+	var eligible bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM machines WHERE id=$1 AND approval='approved' AND runs_agents)`, id).Scan(&eligible)
+	return eligible, err
+}
+
+const agentMachineIDs = "SELECT id FROM machines WHERE approval='approved' AND runs_agents ORDER BY id"
+
+// installedMachines returns the approved agent machines on which the harness is installed, in the order
 // in which they joined.
 func installedMachines(ctx context.Context, q machines.Querier, harness string) ([]string, error) {
-	rows, err := q.Query(ctx, `SELECT id, harnesses FROM machines WHERE approval = 'approved' ORDER BY joined_at, id`)
+	rows, err := q.Query(ctx, `SELECT id, harnesses FROM machines WHERE approval = 'approved' AND runs_agents ORDER BY joined_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +201,8 @@ WHERE $1 = '' OR id = $1 ORDER BY harness, position`, onlyID)
 	}
 
 	machineRows, err := q.Query(ctx, `SELECT `+machineColumns+` FROM sign_in_machines
-WHERE $1 = '' OR sign_in_id = $1 ORDER BY sign_in_id, machine_id`, onlyID)
+WHERE ($1 = '' OR sign_in_id = $1) AND machine_id IN (SELECT id FROM machines WHERE approval='approved' AND runs_agents)
+ORDER BY sign_in_id, machine_id`, onlyID)
 	if err != nil {
 		return nil, err
 	}

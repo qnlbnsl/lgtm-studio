@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 
@@ -137,6 +138,72 @@ func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
 		t.Fatal("the connected second client did not get a check for the rotated credential")
 	}
 
+}
+
+func TestDedicatedTestRunnerSkipsAccountSync(t *testing.T) {
+	f := newAttemptFixture(t, "test_only_account")
+	runner := f.addMachine(t, "runner", "gemini")
+	f.link.online[runner] = true
+	added, err := f.service.AddSignIn(t.Context(), request(f.fixture, &webv1.AddSignInRequest{
+		Harness: "gemini", RegistryId: "gemini", SyncSession: true, Name: "Personal",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := added.Msg.SignIn.Id
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE sign_ins SET document_revision=2, has_token=true WHERE id=$1", id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO sign_in_machines (sign_in_id, harness, machine_id, state, session_revision)
+			VALUES ($1, 'gemini', $2, 'works', 1)`, id, runner)
+		return err
+	})
+	// A command queued before the role change must no longer grant access.
+	f.enqueue(t, runner, describe("gemini", id), "describe_harness")
+	setAgent := func(enabled bool) {
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE machines SET runs_agents=$2, runs_tests=true WHERE id=$1", runner, enabled)
+			return err
+		})
+	}
+	setAgent(false)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		accounts, err := readSignIns(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if len(accounts) != 1 || len(accounts[0].Machines) != 0 {
+			t.Fatal("a historical verification still advertises the dedicated test runner")
+		}
+		return nil
+	})
+	before := f.link.count()
+	if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.AttemptsRunChanged(ctx, tx, link.RunChange{MachineID: runner, RunID: "new"})
+	})
+	if _, err := f.service.CheckSignIn(t.Context(), request(f.fixture, &webv1.CheckSignInRequest{SignInId: id})); err != nil {
+		t.Fatal(err)
+	}
+	if f.link.count() != before {
+		t.Fatal("sent a sign-in check to a test-only runner")
+	}
+	_, err = f.handOut(t, runner, id)
+	requireCode(t, err, connect.CodePermissionDenied)
+	_, err = f.receive(t, runner, &linkv1.PutSignInRequest{SignInId: id})
+	requireCode(t, err, connect.CodePermissionDenied)
+	_, err = f.start(t, id, runner, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+	requireCode(t, err, connect.CodeFailedPrecondition)
+	setAgent(true)
+	if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f.link.count() != before+1 || f.link.last(t).command.GetDescribeHarness().GetSignInId() != id {
+		t.Fatal("restoring the agent role did not resume verification")
+	}
 }
 
 func TestRegistryReconciliationRecoversEachMachineIndependently(t *testing.T) {

@@ -626,6 +626,9 @@ func (s *Service) CheckSignIn(ctx context.Context, req *connect.Request[lgtmv1.C
 
 // queueSignInCheck describes a named account without changing the machine's preferred choice.
 func (s *Service) queueSignInCheck(ctx context.Context, tx *store.Tx, machineID string, r record) error {
+	if eligible, err := agentMachine(ctx, tx, machineID); err != nil || !eligible {
+		return err
+	}
 	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
 		DescribeHarness: &linkv1.DescribeHarness{Harness: r.harness, RegistryId: r.registryID, SignInId: &r.id},
 	}}
@@ -643,7 +646,7 @@ func (s *Service) checkTargets(ctx context.Context, tx *store.Tx, r record) ([]s
 	var installed []string
 	var err error
 	if r.registryID != "" {
-		installed, err = collectIDs(ctx, tx, `SELECT id FROM machines WHERE approval='approved' ORDER BY id`)
+		installed, err = collectIDs(ctx, tx, agentMachineIDs)
 	} else {
 		installed, err = installedMachines(ctx, tx, r.harness)
 	}
@@ -790,9 +793,8 @@ func (s *Service) SetMachinePreferred(ctx context.Context, req *connect.Request[
 		if err != nil {
 			return nil, err
 		}
-		var known bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM machines WHERE id = $1 AND approval = 'approved')`,
-			machineID).Scan(&known); err != nil {
+		known, err := agentMachine(ctx, tx, machineID)
+		if err != nil {
 			return nil, err
 		}
 		if !known {

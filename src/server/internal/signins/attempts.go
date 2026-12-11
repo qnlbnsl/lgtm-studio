@@ -378,6 +378,9 @@ func (s *Service) StartMachineSignIn(ctx context.Context, req *connect.Request[l
 		if err != nil {
 			return nil, err
 		}
+		if !machine.RunsAgents {
+			return nil, errNotUsable
+		}
 		r, err := lockRecord(ctx, tx, id)
 		if err != nil {
 			return nil, err
@@ -814,6 +817,7 @@ func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machine
 func (s *Service) AttemptsRunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
 	if change.PreviousRunID != change.RunID && s.commands != nil {
 		rows, err := tx.Query(ctx, `SELECT `+recordColumns+` FROM sign_ins s WHERE s.registry_id<>'' AND s.enabled AND s.document_revision>0
+            AND EXISTS(SELECT FROM machines WHERE id=$1 AND approval='approved' AND runs_agents)
             AND NOT EXISTS(SELECT FROM sign_in_machines m WHERE m.machine_id=$1 AND m.sign_in_id=s.id AND m.state='works' AND m.session_revision=s.document_revision AND (s.harness NOT IN ('cursor','antigravity','codex','claude') OR (m.description_revision=s.document_revision AND m.harness_description IS NOT NULL))) ORDER BY s.id`, change.MachineID)
 		if err != nil {
 			return err
