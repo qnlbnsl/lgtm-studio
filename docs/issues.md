@@ -3427,3 +3427,9 @@ The chat profile reader required both files and rejected the account before a co
 On 2026-12-11, the Mac reported a process-start failure during client reconnection.
 A registry account check could inspect the isolation state before the first probe had finished.
 A cancelled first probe could also leave a refusal cached for later starts.
+
+## 2181. Native chat could use a different home from the verified account on macOS
+
+On 2026-12-11, the account verifier could open a registry session while the native chat profile failed on the same Mac.
+The macOS sandbox wrapper assigned the general agent home after the native profile selected its private harness home.
+The client now applies the profile's selected private home inside that sandbox.
