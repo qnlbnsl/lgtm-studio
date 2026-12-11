@@ -110,11 +110,11 @@ func StateDir(getenv func(string) string) (string, error) {
 }
 
 // DefaultSettings returns the choices of a new install when the owner omits them. The owner
-// decided on 2026-12-07 that the default repositories folder is ~/projects.
+// decided on 2026-12-10 that the default repositories folder is ~/studio-test.
 func DefaultSettings(home string) Settings {
 	settings := Settings{AgentLimit: 4}
 	if filepath.IsAbs(home) {
-		settings.RepositoriesFolder = filepath.Join(home, "projects")
+		settings.RepositoriesFolder = filepath.Join(home, "studio-test")
 	}
 	return settings
 }
@@ -130,7 +130,7 @@ func LegacyRepositoriesFolder(home string) string {
 
 // defaultRepositoriesFolder returns the repositories folder of a client whose settings name none.
 // An existing install that used the earlier default keeps it: when ~/lgtm/repositories is a
-// folder, it stays the repositories folder. Every other client uses ~/projects.
+// folder, it stays the repositories folder. Every other client uses ~/studio-test.
 func defaultRepositoriesFolder(home string) string {
 	if legacy := LegacyRepositoriesFolder(home); legacy != "" {
 		if info, err := os.Stat(legacy); err == nil && info.IsDir() {

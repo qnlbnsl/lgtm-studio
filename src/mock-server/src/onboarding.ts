@@ -23,7 +23,7 @@ const HOME = '/home/maya';
 interface SampleRepository { name: string; branch?: string; clean: boolean; remote?: string; repositoryId?: string }
 // The repositories the sample machine has, by the folder that holds them. A folder that is not here holds none.
 const SCANS: Record<string, Record<string, SampleRepository>> = {
-  projects: {
+  'studio-test': {
     'atlas-web': { name: 'atlas-web', branch: 'main', clean: true, remote: 'github.com/acme/atlas-web' },
     'checkout-api': { name: 'checkout-api', branch: 'main', clean: false, remote: 'github.com/acme/checkout-api' },
     'lgtm-studio': { name: 'lgtm-studio', branch: 'master', clean: true, remote: 'github.com/mayaokafor/lgtm-studio', repositoryId: sampleRepositories.lgtm.id },
@@ -50,12 +50,12 @@ const SCANS: Record<string, Record<string, SampleRepository>> = {
   },
 };
 // The linked Git worktrees in each folder, which a scan counts and leaves out.
-const WORKTREES: Record<string, number> = { projects: 2, worktrees: 2 };
+const WORKTREES: Record<string, number> = { 'studio-test': 2, worktrees: 2 };
 // The child folders of each folder the tree can open, relative to the home folder.
 const CHILDREN: Record<string, [string, boolean][]> = {
-  '': [['.cache', false], ['.config', false], ['Documents', false], ['archive', false], ['code', false], ['projects', false], ['worktrees', false]],
+  '': [['.cache', false], ['.config', false], ['Documents', false], ['archive', false], ['code', false], ['studio-test', false], ['worktrees', false]],
   archive: [['analytics-dashboard', true], ['billing-service', true], ['docs-site', true], ['email-templates', true], ['feature-flags', true], ['infra-terraform', true], ['legacy-admin', true], ['load-tests', true], ['marketing-site', true], ['search-indexer', true], ['support-bot', true], ['warehouse-etl', true]],
-  projects: [['atlas-web', true], ['checkout-api', true], ['lgtm-studio', true], ['notes', false]],
+  'studio-test': [['atlas-web', true], ['checkout-api', true], ['lgtm-studio', true], ['notes', false]],
   // A folder that holds only linked worktrees, which a scan leaves out.
   worktrees: [['atlas-web-fix', true], ['atlas-web-review', true]],
   code: [['clients', false], ['design-system', true], ['mobile-app', true]],

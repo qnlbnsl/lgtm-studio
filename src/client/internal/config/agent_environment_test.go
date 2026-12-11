@@ -19,7 +19,7 @@ func TestAgentEnvironmentSetting(t *testing.T) {
 	if !slices.Equal(got.AgentEnvironment, want) {
 		t.Fatalf("agent_environment: got %q, want %q", got.AgentEnvironment, want)
 	}
-	if got.AgentLimit != 4 || got.RepositoriesFolder != "/home/u/projects" {
+	if got.AgentLimit != 4 || got.RepositoriesFolder != "/home/u/studio-test" {
 		t.Fatalf("agent_environment changed the other defaults: %+v", got)
 	}
 

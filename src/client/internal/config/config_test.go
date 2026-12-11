@@ -61,7 +61,7 @@ func writeSettings(t *testing.T, text string) string {
 func TestLoadSettings(t *testing.T) {
 	const home = "/home/u"
 
-	def := Settings{RepositoriesFolder: "/home/u/projects", AgentLimit: 4}
+	def := Settings{RepositoriesFolder: "/home/u/studio-test", AgentLimit: 4}
 	got, err := LoadSettings(filepath.Join(t.TempDir(), "missing.json"), home)
 	if err != nil || !reflect.DeepEqual(got, def) {
 		t.Fatalf("missing file: got %+v, %v; want the defaults %+v", got, err, def)
@@ -105,14 +105,18 @@ func TestLoadSettings(t *testing.T) {
 	}
 }
 
-// TestRepositoriesFolderDefault checks the default of 2026-12-07: a new install uses ~/projects,
+// TestRepositoriesFolderDefault checks the default of 2026-12-10: a new install uses ~/studio-test,
 // an install whose ~/lgtm/repositories exists keeps that folder, and a saved setting always wins.
 func TestRepositoriesFolderDefault(t *testing.T) {
 	home := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "missing.json")
+	// A pre-existing projects folder must not capture the new default.
+	if err := os.Mkdir(filepath.Join(home, "projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	got, err := LoadSettings(missing, home)
-	if err != nil || got.RepositoriesFolder != filepath.Join(home, "projects") {
-		t.Fatalf("a new install: got %+v, %v; want ~/projects", got, err)
+	if err != nil || got.RepositoriesFolder != filepath.Join(home, "studio-test") {
+		t.Fatalf("a new install: got %+v, %v; want ~/studio-test", got, err)
 	}
 	legacy := filepath.Join(home, "lgtm", "repositories")
 	if err := os.MkdirAll(legacy, 0o700); err != nil {
@@ -128,7 +132,7 @@ func TestRepositoriesFolderDefault(t *testing.T) {
 	if err != nil || got.RepositoriesFolder != filepath.Join(home, "elsewhere") {
 		t.Fatalf("a saved setting: got %+v, %v; want ~/elsewhere", got, err)
 	}
-	if DefaultSettings(home).RepositoriesFolder != filepath.Join(home, "projects") || LegacyRepositoriesFolder("relative") != "" {
+	if DefaultSettings(home).RepositoriesFolder != filepath.Join(home, "studio-test") || LegacyRepositoriesFolder("relative") != "" {
 		t.Fatal("The defaults of a new install changed.")
 	}
 }

@@ -293,7 +293,7 @@ function Demo({ kind }: { kind: string }) {
       <span class="del">{'- .sidebar.folded { width: 56px; }'}</span>
       <span class="add">{'+ .rail { width: 48px; }'}</span>
     </span>;
-    case 'term': return <span class="dz-term"><span class="g">~/projects/lgtm-studio</span> <span>pnpm test</span></span>;
+    case 'term': return <span class="dz-term"><span class="g">~/studio-test/lgtm-studio</span> <span>pnpm test</span></span>;
     default: return null;
   }
 }

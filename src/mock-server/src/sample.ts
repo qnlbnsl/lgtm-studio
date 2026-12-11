@@ -42,7 +42,7 @@ export function sampleClients(now: number): Client[] {
   const both = [{ harness: 'claude', version: '2.4.1' }, { harness: 'codex', version: '0.61.0' }];
   return [
     create(ClientSchema, {
-      id: 'studio', name: 'Workstation', state: ClientState.ONLINE, hostsServer: true, address: '127.0.0.1:8787', workspace: '~/projects', os: 'Linux',
+      id: 'studio', name: 'Workstation', state: ClientState.ONLINE, hostsServer: true, address: '127.0.0.1:8787', workspace: '~/studio-test', os: 'Linux',
       version: '0.9.0', agentLimit: 16, cores: 16, memoryGigabytes: 64, cpuPercent: 46, memoryPercent: 62, lastSeen: timestampFromMs(now),
       connectedAt: timestampFromMs(now - 6 * DAY), harnessesScanned: true, harnesses: both,
     }),

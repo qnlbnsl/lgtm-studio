@@ -2925,3 +2925,9 @@ Studio will offer a way to judge whether a repository's instructions file is goo
 The owner will build the evaluation outside this repository first.
 The owner plans to bring engineering skills such as this evaluation into Studio as workflows later.
 There is no design yet.
+
+## Default repository workspace
+
+On 2026-12-10, the owner chose `~/studio-test` as the default workspace for new checkouts.
+In single-node mode, the desktop client creates this folder in the local user's home.
+In multi-node mode, each client uses its own home folder.

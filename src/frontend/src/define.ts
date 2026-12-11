@@ -52,7 +52,7 @@ const DRAFT_1 = [
 // ---- the sample --------------------------------------------------------------------
 export function seedDefine(state: State): void {
   const T = state.T; const at = (ms: number) => T - ms; const t0 = 7 * MIN;
-  state.projects.push({ id: PID, repo: 'lgtm', name: 'We’re trying issue 940', prefix: 'PN', goal: GOAL, stage: 'Define', phase: 'define', branch: 'we-re-trying-issue-940', folder: '~/projects/lgtm-studio/.worktrees/we-re-trying-issue-940', machine: 'studio', lead: LEAD, shell: 'zsh', createdAt: at(t0), hasMocks: false, tests: 'on', agentReview: 'on' });
+  state.projects.push({ id: PID, repo: 'lgtm', name: 'We’re trying issue 940', prefix: 'PN', goal: GOAL, stage: 'Define', phase: 'define', branch: 'we-re-trying-issue-940', folder: '~/studio-test/lgtm-studio/.worktrees/we-re-trying-issue-940', machine: 'studio', lead: LEAD, shell: 'zsh', createdAt: at(t0), hasMocks: false, tests: 'on', agentReview: 'on' });
   state.agents.push({ id: LEAD, project: PID, team: null, role: 'project-lead', name: 'Project lead', harness: 'codex', subscription: 'sub-codex', model: 'GPT-6.1 Sol', effort: 'High', permission: 'Automatic review',
     state: 'waiting', activity: 'Waiting for your answers', task: null, context: 21, turns: 4, tokens: 0.3, workState: 'waiting', stalled: false, startedAt: at(t0) });
   const run = (verb: string, arg: string, failed?: boolean): ActivityLine => ({ verb, arg, failed: !!failed });

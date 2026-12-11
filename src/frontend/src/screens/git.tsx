@@ -354,7 +354,7 @@ export function seedGit(state: State): void {
   // Agent console: the rich one.
   const c = P('console');
   if (c) {
-    const root = repoOf(c).folders[c.machine] || '~/projects/lgtm-studio';
+    const root = repoOf(c).folders[c.machine] || '~/studio-test/lgtm-studio';
     const nav = [
       commit(tx('git.seed_git.merge_feat_agent_console_shell_navigation'), 'console-lead', 1 * DAY + 2 * HOUR, [['packages/web/src/shell/NavRail.tsx', 'A', { add: 48 }], ['packages/web/src/shell/Sidebar.tsx', 'M', { add: 22, del: 30 }], ['packages/web/src/routes.ts', 'M', { add: 17, del: 5 }]], ['LS-A01-1']),
       commit(tx('git.seed_git.start_the_project_from_master'), 'console-lead', 4 * DAY, [['docs/specs/agent-console.md', 'A', { add: 36 }]]),

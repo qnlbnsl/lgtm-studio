@@ -246,7 +246,7 @@ export function seedMocks(state: Omit<State, SeededSlices> & { mocks?: Record<Id
       { field: 'request.kind', on: 'Requests, Request', sample: 'approval', schema: 'matches' },
       { field: 'request.createdAt', on: 'Requests, Request', sample: '6 min ago', schema: 'matches' },
       { field: 'request.command', on: 'Request', sample: 'pnpm --filter @lgtm/web test', schema: 'matches' },
-      { field: 'request.folder', on: 'Request', sample: '~/projects/lgtm-studio/.worktrees/…', schema: 'matches' },
+      { field: 'request.folder', on: 'Request', sample: '~/studio-test/lgtm-studio/.worktrees/…', schema: 'matches' },
       { field: 'agent.role', on: 'Requests, Request', sample: 'Builder 2', schema: 'differs', note: 'The schema has no number. The mock adds one to tell builders apart.' },
       { field: 'request.rule', on: 'Request', sample: 'always', schema: 'new', note: 'Needs the Standing permission rules project.' },
       { field: 'alerts.stalledAgent', on: 'Notification settings', sample: 'on', schema: 'new', note: 'Phone alerts are not stored yet.' },
