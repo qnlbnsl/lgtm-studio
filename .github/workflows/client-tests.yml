@@ -34,3 +34,15 @@ jobs:
           git --version
           /usr/bin/git --version
           STUDIO_INSPECT_PROBE="$RUNNER_TEMP/dev-checkout" go test -v -count=1 ./src/client/internal/folders -run '^(TestLocalCheckoutTriage|TestScanFolderOfARepository|TestCloneOfAGitHubLinkUsesTheToken)$'
+      - name: Package and run the standalone Mac check
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/probe" "$RUNNER_TEMP/clone-parent"
+          cp scripts/check-mac-clone.sh "$RUNNER_TEMP/probe/"
+          go test -c -o "$RUNNER_TEMP/probe/folders.test" ./src/client/internal/folders
+          STUDIO_DIAGNOSTIC_PARENT="$RUNNER_TEMP/clone-parent" bash "$RUNNER_TEMP/probe/check-mac-clone.sh"
+          tar -czf "$RUNNER_TEMP/mac-clone-check.tar.gz" -C "$RUNNER_TEMP/probe" check-mac-clone.sh folders.test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-clone-check
+          path: ${{ runner.temp }}/mac-clone-check.tar.gz

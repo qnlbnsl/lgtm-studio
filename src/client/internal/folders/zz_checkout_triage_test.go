@@ -44,3 +44,15 @@ func TestLocalCheckoutTriage(t *testing.T) {
 	}
 	t.Log(time.Since(before))
 }
+
+func TestLocalWorkspaceRoot(t *testing.T) {
+	p := os.Getenv("STUDIO_INSPECT_ROOT")
+	if p == "" {
+		t.Skip()
+	}
+	dir, _, err := OpenRepositoryRoot(t.Context(), p)
+	if err != nil {
+		t.Fatalf("workspace root: %v", err)
+	}
+	defer dir.Close()
+}
