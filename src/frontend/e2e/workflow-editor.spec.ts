@@ -90,7 +90,7 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   const choose = async (name: string) => {
     await expect(nav).toBeAttached();
     if (phone && !await nav.isVisible()) await page.getByRole('button', { name: 'Phases', exact: true }).click();
-    await nav.getByRole('button', { name, exact: true }).click();
+    await nav.getByRole('button', { name: new RegExp('^' + name + ' ') }).click();
     await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue(name);
   };
   await page.goto(`${site.origin}/#/workflows`);

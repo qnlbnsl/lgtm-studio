@@ -284,8 +284,8 @@ function MockControls({ s }: { s: State }) {
 }
 // The pointer rests on the left edge for this long before the folded sidebar peeks, so a pass over the edge opens nothing.
 const PEEK_DWELL = 1500;
-interface SidebarProps { s: State; route: Route; onNavigate?: () => void; peek: boolean; setPeek: (on: boolean) => void; terminalOpen: boolean; onTerminal: () => void }
-function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal }: SidebarProps) {
+interface SidebarProps { s: State; route: Route; onNavigate?: () => void; peek: boolean; setPeek: (on: boolean) => void; terminalOpen: boolean; onTerminal: () => void; inactive: boolean }
+function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal, inactive }: SidebarProps) {
   const n = answerableRequests(s).length; const failedNotes = (s.notifications || []).filter((x) => x.delivery === 'failed').length;
   const is = (p: string) => route.path === p || route.path.startsWith(p + '/');
   const nav = (to: string, icon: string, label: string, extra?: ComponentChildren) => <a class="nav-item" href={href(to)} aria-current={is(to) ? 'page' : undefined}>
@@ -339,7 +339,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
     return () => { document.documentElement.removeEventListener('mouseleave', out); removeEventListener('blur', gone); removeEventListener('keydown', key); };
   }, [folded]);
   const arrow = <span class="strip-icon"><Icon name={folded ? 'arrow-right-from-line' : 'arrow-left-to-line'} size={12} /></span>;
-  return <aside class="sidebar" aria-label={tx('app.sidebar.navigation')} onPointerEnter={() => clearTimeout(wait.current)} onPointerLeave={() => { if (peek) later(() => setPeek(false), 280); }} onClick={(e) => { if ((e.target as Element).closest('a')) onNavigate?.(); }}>
+  return <aside class="sidebar" inert={inactive} aria-label={tx('app.sidebar.navigation')} onPointerEnter={() => clearTimeout(wait.current)} onPointerLeave={() => { if (peek) later(() => setPeek(false), 280); }} onClick={(e) => { if ((e.target as Element).closest('a')) onNavigate?.(); }}>
     <div class="side-head">
       <a class="brand" href={href('/home')}><span class="brand-mark">{tx('app.sidebar.lg')}</span><span>{tx('app.sidebar.lgtm_studio')}</span></a>
       <button type="button" class="icon-btn not-phone" aria-label={folded ? tx('app.sidebar.open_the_sidebar') : tx('app.sidebar.fold_the_sidebar')} data-tip={tx(folded ? 'app.sidebar.open_shortcut' : 'app.sidebar.fold_shortcut', { shortcut: isMac ? '⌘B' : tx('app.sidebar.ctrl_b') })} data-tip-side={folded ? 'right' : 'bottom'} onClick={() => act.setPref('sidebarFolded', !folded)}>
@@ -416,7 +416,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       <div class="row" style="height:var(--row);padding:0 2px 0 8px;margin-top:4px;gap:8px">
         {/* One person uses this website, so it names no one. The foot says which server it talks to. */}
         <Icon name="server" size={15} class="faint" />
-        <span class="mono truncate grow side-server" title={tx('app.sidebar.connected_to_host', { host: s.server.label || location.host })}>{s.server.label || location.host}</span>
+        <span class={cx('mono grow side-server', route.parts[0] !== 'workflows' && 'truncate')} title={tx('app.sidebar.connected_to_host', { host: s.server.label || location.host })}>{s.server.label || location.host}</span>
         {/* Settings holds the machines, the harnesses, the notifications and the workflows. */}
         {!live.on && <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="top" aria-current={inSettings ? 'page' : undefined}>
           <Icon name="settings" size={15} />
@@ -522,7 +522,7 @@ function Bell({ s }: { s: State }) {
     repositoryFiles.length && tx('agent_files.bell.count', { count: repositoryFiles.length }),
     openLabel,
   ].filter(Boolean).join(', ');
-  return <Menu class="icon-btn bell" label={label} align="end" width={360}
+  return <Menu class="icon-btn bell" label={count > 0 ? count + ' · ' + label : label} align="end" width={360}
     trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length ? 'error' : 'warn')}>{count}</span>}</>}
     items={[
       ...lost,
@@ -575,7 +575,7 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
     crumbs.push({ to: route.path, label: ({ home: tx('app.top_bar.home'), projects: tx('app.top_bar.all_projects'), machines: tx('app.top_bar.machines'), subscriptions: tx('app.top_bar.harnesses'), harnesses: tx('app.top_bar.harnesses'), usage: tx('app.top_bar.usage'), notifications: tx('app.top_bar.notifications'), settings: live.on ? tx('app.top_bar.service_settings') : tx('app.top_bar.service'), workflows: tx('app.top_bar.workflows') } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
   return <header class="topbar">
     <button type="button" class="icon-btn only-phone" aria-label={tx('app.top_bar.open_navigation')} onClick={onMenu}><Icon name="menu" size={18} /></button>
-    <nav class="crumbs" aria-label={tx('app.top_bar.where_you_are')}>
+    <nav class={cx('crumbs', route.parts[0] === 'workflows' && 'wfb-crumbs')} aria-label={tx('app.top_bar.where_you_are')}>
       {crumbs.map((c, i) => <>
         {i > 0 && <Icon name="chevron-right" size={12} class="sep" />}
         {i === crumbs.length - 1 ? <span class={cx('here', c.cls)} aria-current="page">{c.label}</span>
@@ -1173,9 +1173,9 @@ function App() {
     <button type="button" class="btn skip" onClick={() => { const m = document.querySelector<HTMLElement>('.view-body'); m?.setAttribute('tabindex', '-1'); m?.focus(); }}>
       {tx('app.app.skip_to_content')}
     </button>
-    <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} terminalOpen={s.server.repositoryMode && !terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
+    <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} inactive={mobile && !drawer} terminalOpen={s.server.repositoryMode && !terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
     {mobile && drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
-    <div class="main"><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</div>
+    <main class="main" id="main-content" tabindex={-1}><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</main>
     {repositoryReady && s.server.agentMode && chatsOffered() && <GlobalChat s={s} />}
     <DialogHost s={s} />
     <Toasts s={s} />

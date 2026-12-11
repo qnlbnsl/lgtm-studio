@@ -30,4 +30,10 @@ export function problemTarget(draft: wf.Workflow, problem: string): { phase: str
   return undefined;
 }
 
+export function problemText(draft: wf.Workflow, problem: string): string {
+  const match = /\bmove\s+(\d+)/i.exec(problem);
+  const move = match ? draft.moves[Number(match[1]) - 1] : undefined;
+  return move ? problem.replace(match![0], t('workflows.moves.problem_source', { from: sideName(draft, move.fromPhaseId, move.fromBlockId), to: sideName(draft, move.toPhaseId, move.toBlockId), label: move.label })) : problem;
+}
+
 export const savedAgo = (time: number): string => Date.now() - time < 60000 ? t('workflows.list.just_now') : t('workflows.list.saved_ago', { ago: ago(time) });

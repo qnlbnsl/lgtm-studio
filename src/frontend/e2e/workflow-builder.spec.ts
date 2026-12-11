@@ -16,6 +16,24 @@ test('The list explains precedence and opens the shipped workflow as read only',
   await expect(page.getByRole('link', { name: 'History', exact: true })).toBeVisible();
 });
 
+test('The skip link reaches the workflow content and a closed drawer keeps focus outside', async ({ page, site }, info) => {
+  await page.goto(`${site.origin}/#/workflows`);
+  await expect(page.locator('.wfb-table')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main-content')).toBeFocused();
+  if (info.project.name === 'phone') {
+    await expect(page.locator('.sidebar')).toHaveAttribute('inert', '');
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => !!document.activeElement?.closest('.sidebar'))).toBe(false);
+    }
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+    await expect(page.locator('.sidebar')).not.toHaveAttribute('inert');
+  }
+});
+
 test('The navigator supports the keyboard, and a move is added and edited beside its phase', async ({ page, site }, info) => {
   await page.goto(`${site.origin}/#/workflows`);
   await page.getByRole('button', { name: 'New workflow', exact: true }).click();
@@ -48,11 +66,34 @@ test('The navigator supports the keyboard, and a move is added and edited beside
   await expect(page.getByRole('menu')).toContainText('has a name that is missing or not valid');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '1 problem', exact: true })).toBeFocused();
   await expect(page.getByRole('button', { name: /Save as version 2|^Save$/ }).filter({ visible: true })).toBeDisabled();
   await name.fill('Build');
   await expect(page.getByRole('button', { name: /Save as version 2|^Save$/ }).filter({ visible: true })).toBeEnabled();
   await name.press('ControlOrMeta+s');
   await expect(page.locator('.wfb-state').filter({ visible: true })).toHaveText('Saved as version 2');
+});
+
+test('Outgoing brackets reach the target rows and explain their marks', async ({ page, site }, info) => {
+  await page.goto(`${site.origin}/#/workflows`);
+  await page.getByRole('button', { name: 'New workflow', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+  await page.locator('.wfb-nav-row[data-select="build"]').click();
+  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('Build');
+  if (info.project.name === 'phone') await page.getByRole('button', { name: 'Phases', exact: true }).click();
+  await expect(page.locator('.wfb-nav-legend')).toContainText('Forward');
+  await expect.poll(() => page.locator('.wfb-arcs > g').count()).toBe(2);
+  const brackets = await page.locator('.wfb-arcs').evaluate((svg) => {
+    const origin = svg.getBoundingClientRect();
+    return [...svg.querySelectorAll(':scope > g')].map((g) => {
+      const path = g.querySelector('path')!;
+      const end = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()!);
+      const target = document.querySelector(`[data-phase="${g.getAttribute('data-to')}"]`)!.getBoundingClientRect();
+      return { width: origin.width, error: Math.abs(end.y - target.top - target.height / 2), turns: path.getAttribute('d'), gate: !!g.querySelector('svg') };
+    });
+  });
+  expect(brackets.every((b) => b.width === 36 && b.error < 1 && /H .* V .* H /.test(b.turns!))).toBe(true);
+  expect(brackets.filter((b) => b.gate)).toHaveLength(1);
 });
 
 test('Workflow content keeps its inset, compact controls, and single-line move height', async ({ page, site }, info) => {
@@ -106,7 +147,7 @@ test('The Map attaches gate marks to cross-scope routes and opens a phase', asyn
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   const distance = await page.locator('.wfb-map-svg').evaluate((svg) => {
     const group = [...svg.querySelectorAll('g')].find((g) => g.querySelector('text')?.textContent === 'Agree again')!;
-    const path = group.querySelector('path')!;
+    const path = svg.querySelector<SVGPathElement>(`.wfb-map-route[data-move="${group.getAttribute('data-move')}"]`)!;
     const lock = group.querySelector('svg')!;
     const rect = lock.getBoundingClientRect(), center = new DOMPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
     let closest = Infinity;

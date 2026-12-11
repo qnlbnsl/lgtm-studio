@@ -13,7 +13,7 @@ import { LoopSettings } from './loop-settings';
 import { WorkflowMap } from './map';
 import { Navigator } from './navigator';
 import { PhaseDetail } from './phase';
-import { placeName, placeOf, placePath, problemTarget, type Tab } from './shared';
+import { placeName, placeOf, placePath, problemTarget, problemText, type Tab } from './shared';
 
 export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Route; place: wf.WorkflowPlace; tab: Tab }) {
   const [session] = useState(captureSession);
@@ -93,7 +93,7 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
   const currentEntry = entries.find((e) => placePath(placeOf(e)) === base);
   return <div class="wfb" aria-busy={pending}>
     <div class="tabrow wfb-tabs"><Tabs current={tab} base={base + '/'} tabs={[{ id: 'phases', label: t('workflows.editor.phases') }, { id: 'map', label: t('workflows.editor.map') }, { id: 'settings', label: t('workflows.editor.settings') }, { id: 'history', label: t('workflows.editor.history'), count: opened?.versions.length }]} /><span class="grow" />
-      {opened && <div class="wfb-toolbar">{problems.length > 0 && draft && <Menu class="btn ghost wfb-warn" label={t('workflows.common.problems', { count: problems.length })} align="end" width={360} trigger={<><Icon name="triangle-alert" size={14} />{t('workflows.common.problems', { count: problems.length })}</>} items={problems.map((p) => ({ label: <span class="wfb-problem-text">{p}</span>, onSelect: () => { const target = problemTarget(draft, p); if (target) select(target.phase, target.block); } }))} />}
+      {opened && <div class="wfb-toolbar">{problems.length > 0 && draft && <Menu class="btn wfb-warn" label={t('workflows.common.problems', { count: problems.length })} align="end" width={360} trigger={<><Icon name="triangle-alert" size={14} />{t('workflows.common.problems', { count: problems.length })}</>} items={problems.map((p) => ({ label: <span class="wfb-problem-text">{problemText(draft, p)}</span>, onSelect: () => { const target = problemTarget(draft, p); if (target) select(target.phase, target.block); } }))} />}
         {readOnly ? <><span class="wfb-read-only muted"><Icon name="lock" size={14} />{t('workflows.editor.read_only')}</span><button class="btn primary" type="button" onClick={() => setCopying(true)}>{entries.some((e) => e.scope === wf.WorkflowScope.SERVICE) ? t('workflows.editor.copy_repository') : t('workflows.editor.copy_server')}</button></> : <><div class="wfb-desktop-save">{saveControls()}</div>{!dirty && status && <span class="wfb-state wfb-phone-status muted" role="status">{status}</span>}<Menu class="btn icon" label={t('workflows.common.actions')} align="end" trigger={<Icon name="ellipsis" size={15} />} items={[{ label: t('workflows.list.copy'), onSelect: () => leave(() => setCopying(true)) }, { sep: true }, { label: t('workflows.list.delete'), danger: true, onSelect: () => currentEntry && removeWorkflow(currentEntry, entries, opened.folder || folder, s, () => { permitLeave.current = true; go('/workflows'); }) }]} /></>}
       </div>}
     </div>
@@ -102,7 +102,7 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
     {!draft && pending && <div class="wfb-loading"><div class="wfb-skeleton">{[0, 1, 2, 3, 4, 5].map((n) => <div key={n} />)}</div><div class="wfb-skeleton">{[0, 1, 2].map((n) => <div key={n} />)}</div></div>}
     {draft && opened && <>{tab === 'phases' && <div class={'wfb-body' + (phaseId ? ' wfb-show-detail' : '')} style={{ '--wfb-nav': navWidth + 'px' }}>
       <div class="wfb-nav-pane"><Navigator draft={draft} selected={phase?.id ?? ''} block={blockId} select={select} problems={problems} readOnly={readOnly} add={add} reorder={reorder} /><Resizer side="right" class="wfb-resizer" label={t('workflows.phase.resize')} min={240} max={400} value={navWidth} reset={280} onChange={setNavWidth} /></div>
-      <PhaseDetail key={editorKey} draft={draft} phase={phase} block={block} edit={edit} select={select} readOnly={readOnly} save={save} reorder={reorder} backToList={() => go(base + '/phases')} focusName={focusName} />
+      <PhaseDetail key={editorKey} draft={draft} phase={phase} block={block} edit={edit} select={select} problems={problems} readOnly={readOnly} save={save} reorder={reorder} backToList={() => go(base + '/phases')} focusName={focusName} />
     </div>}{tab === 'map' && <WorkflowMap draft={draft} selected={phase?.id ?? ''} select={select} />}{tab === 'settings' && <LoopSettings draft={draft} readOnly={readOnly} edit={edit} />}{tab === 'history' && <History opened={opened} readOnly={readOnly} restore={restore} pending={pending} />}</>}
     {dirty && !readOnly && <div class="wfb-phone-save">{saveControls(true)}</div>}
     {copying && <CopyDialog s={s} entries={entries} folder={folder} source={savedPlace()} close={() => setCopying(false)} />}

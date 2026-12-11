@@ -67,9 +67,9 @@ function languageFor(path: string) {
 // One editor for one file. The parent gives it a `key` for each file, so opening another
 // file starts a fresh editor with its own undo history.
 export interface CodeEditorProps {
-  doc: string; path: string; readOnly?: boolean; wrap?: boolean; onChange?: ((text: string) => void) | undefined; onSave?: (() => void) | undefined;
+  doc: string; path: string; readOnly?: boolean; wrap?: boolean; scrollLabel?: string; onChange?: ((text: string) => void) | undefined; onSave?: (() => void) | undefined;
 }
-export function CodeEditor({ doc, path, readOnly = false, wrap = false, onChange, onSave }: CodeEditorProps) {
+export function CodeEditor({ doc, path, readOnly = false, wrap = false, scrollLabel, onChange, onSave }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null); const view = useRef<View | null>(null);
   const calls = useRef<Pick<CodeEditorProps, 'onChange' | 'onSave'>>({}); calls.current = { onChange, onSave };
   const parts = useRef<{ lock: Slot; wrap: Slot } | null>(null); if (!parts.current) parts.current = { lock: new Compartment(), wrap: new Compartment() };
@@ -93,6 +93,12 @@ export function CodeEditor({ doc, path, readOnly = false, wrap = false, onChange
       }),
     });
     view.current = v;
+    if (scrollLabel) {
+      const scroller = host.current?.querySelector('.cm-scroller');
+      scroller?.setAttribute('tabindex', '0');
+      scroller?.setAttribute('role', 'region');
+      scroller?.setAttribute('aria-label', scrollLabel);
+    }
     return () => { v.destroy(); view.current = null; };
   }, []);
   useEffect(() => { view.current?.dispatch({ effects: parts.current!.lock.reconfigure(lockOf(readOnly)) }); }, [readOnly]);
