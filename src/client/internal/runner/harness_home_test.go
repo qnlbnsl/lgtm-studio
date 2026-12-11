@@ -413,6 +413,27 @@ func TestDescriptionUsesAFreshHarnessFolder(t *testing.T) {
 	})
 }
 
+func TestClaudeDescriptionRestoresPortableCredentials(t *testing.T) {
+	d := describer{stateDir: claimTestRoot(t)}
+	for _, name := range []string{"", claudeHarness} {
+		credentials := []byte(`{"claudeAiOauth":{"accessToken":"fixture","refreshToken":"test"}}`)
+		launch := adapterLaunch{Harness: name, SignIn: &harnessSignIn{ClaudeCredentials: credentials}}
+		prepared, cleanup, err := d.withDescriptionHome(t.Context(), launch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup(false)
+		folder, ok := signInEnvValue(claudeEnvironment(prepared), "CLAUDE_CONFIG_DIR")
+		if !ok {
+			t.Fatal("missing Claude config folder")
+		}
+		document, err := os.ReadFile(filepath.Join(folder, ".credentials.json"))
+		if err != nil || string(document) != string(credentials) {
+			t.Fatalf("Claude profile %q did not receive its selected account in its temporary home: %v", name, err)
+		}
+	}
+}
+
 // TestUsageObservationNamesTheSignIn checks rule 47: a live reading of a start that used a sign-in
 // names that sign-in.
 func TestUsageObservationNamesTheSignIn(t *testing.T) {
