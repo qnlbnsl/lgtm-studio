@@ -1,11 +1,14 @@
 import { AgentService } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
+import { SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { SessionService } from '@lgtm/api/session';
 import { expect } from '@playwright/test';
 import { addedFolderDialog } from '../src/server/folders';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
+
+test.use({ ignoreHTTPSErrors: true });
 
 test('a saved folder continues the caller or offers a repository agent', () => {
   const selection = { repo: 'saved-repository', machine: 'selected-machine' };
@@ -32,10 +35,10 @@ test('adding an existing folder offers the repository agent on the selected mach
   const starts: { repositoryId?: string; clientId?: string; goal: string; kind: ProjectKind }[] = [];
   const web = await serveWebsite(website);
   const peer = await serveAgentServer({
-    pageOrigin: web.origin,
+    pageOrigin: web.origin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [first, selected] } }, position: { value: 1n } };
@@ -51,8 +54,15 @@ test('adding an existing folder offers the repository agent on the selected mach
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [{
-          id: 'choice', clientId: selected.id, harness: 'claude',
+          id: 'choice', clientId: selected.id, harness: 'claude', signInId: 'claude-personal',
           result: { case: 'description', value: { signedIn: true, cut: true } },
+        }] } }, position: { value: 1n } };
+        await untilAborted(signal);
+      });
+      router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: [{
+          id: 'cursor-selected', name: 'Cursor remote', harness: 'cursor', registryId: 'cursor', enabled: true,
+          machines: [{ clientId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
         }] } }, position: { value: 1n } };
         await untilAborted(signal);
       });
@@ -86,10 +96,12 @@ test('adding an existing folder offers the repository agent on the selected mach
     const offer = page.getByRole('dialog', { name: 'Start repository agent', exact: true });
     await expect(offer.getByLabel('Run on', { exact: true })).toHaveValue(selected.id);
     expect(starts).toHaveLength(0);
+    await offer.getByLabel('Harness', { exact: true }).selectOption('cursor');
     await offer.getByLabel('First message', { exact: true }).fill('Read the repository.');
     await offer.getByRole('button', { name: 'Start repository agent', exact: true }).click();
     await expect.poll(() => starts).toMatchObject([{
       kind: ProjectKind.REPOSITORY, repositoryId: repo.id, clientId: selected.id, goal: 'Read the repository.',
+      harness: 'cursor', signInId: 'cursor-selected', ownerHarnessDefault: true,
     }]);
     await expect(offer).toHaveCount(0);
   } finally {

@@ -29,7 +29,7 @@ import { RepoScreens, ServerDesignTab, mocksOf } from './mocks';
 import type { Agent, Id, Repo, Route, State } from '../types';
 import { t } from '../texts';
 import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
-import { currentChoices, repositoryAgentOf } from '../server/agent-records';
+import { repositoryAgentOf } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import { RunMode } from '@lgtm/api/harness_settings';
 import { useHarnessSettings } from '../server/harness-settings';
@@ -309,8 +309,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const intent = useRef<ProjectIntent | null>(null);
   const edit = (apply: () => void) => { intent.current = null; setFeedback(''); apply(); };
 
-  const choices = scope ? currentChoices(scope) : undefined;
-  const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
+  const options = scope ? realLeadChoiceOptions(scope, clientId) : [];
   const harness = pick.harness ?? (options.some((c) => c.harness === DEFAULT_HARNESS) ? DEFAULT_HARNESS : options[0]?.harness);
   const account = useLeadSignIn(harness ?? "", clientId, pick.signInId);
   const report = scope && realLeadChoiceOptions(scope, clientId, account.id).find((c) => c.harness === harness);

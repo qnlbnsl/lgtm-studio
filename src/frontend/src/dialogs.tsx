@@ -25,7 +25,7 @@ import {
   actionReplayWindow, createProject, createRepository, projectIntent, repositoryIntent, withinReplayWindow, type ProjectIntent, type RepositoryIntent,
 } from './server/agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './server/agent-copy';
-import { currentChoices, currentMachine, projectReady, retainedAgent } from './server/agent-records';
+import { currentMachine, projectReady, retainedAgent } from './server/agent-records';
 import { leadRunMode } from './server/interactive';
 import { useHarnessSettings } from './server/harness-settings';
 import * as server from './server/sync';
@@ -524,8 +524,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const m = byId(s.machines, clientId); const r = byId(s.repos, repo);
   const isNew = repo === NEW_REPOSITORY;
   const hasRepo = isNew || !!r?.folders[clientId];
-  const choices = scope ? currentChoices(scope) : undefined;
-  const options = scope && choices ? realLeadChoiceOptions(scope, clientId) : [];
+  const options = scope ? realLeadChoiceOptions(scope, clientId) : [];
   const harness = leadHarness(lead, options);
   const leadSignIn = useLeadSignIn(harness, clientId, lead.signInId);
   const report = scope && realLeadChoiceOptions(scope, clientId, leadSignIn.id).find((choice) => choice.harness === harness);

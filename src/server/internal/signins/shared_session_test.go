@@ -113,4 +113,26 @@ func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
 	if err != nil || !ack.GetStored() || ack.GetRevision() != got.GetRevision() {
 		t.Fatalf("restore did not preserve the account revision: %v", err)
 	}
+	// After a rotation, delivery alone must not count as verification. A still-connected
+	// client needs another check without a restart or another owner login.
+	renewed, err := f.receive(t, first, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: got.Revision, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: data}})
+	if err != nil || !renewed.GetStored() {
+		t.Fatalf("renewal: %v", err)
+	}
+	before := f.link.count()
+	if err = f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.link.mu.Lock()
+	defer f.link.mu.Unlock()
+	var rechecked bool
+	for _, pending := range f.link.commands[before:] {
+		if pending.machineID == second && pending.command.GetDescribeHarness().GetSignInId() == id {
+			rechecked = true
+		}
+	}
+	if !rechecked {
+		t.Fatal("the connected second client did not get a check for the rotated credential")
+	}
+
 }
