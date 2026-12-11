@@ -2993,9 +2993,12 @@ type ScannedRepository struct {
 	Remote *string `protobuf:"bytes,5,opt,name=remote,proto3,oneof" json:"remote,omitempty"`
 	// The saved repository whose folder on this machine is at path. Absent when Studio does not
 	// have it yet.
-	RepositoryId  *string `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RepositoryId *string `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	// The client found the checkout but could not read its details during the scan.
+	// When true, the clean flag and absent branch do not describe its working tree.
+	DetailsUnavailable bool `protobuf:"varint,7,opt,name=details_unavailable,json=detailsUnavailable,proto3" json:"details_unavailable,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ScannedRepository) Reset() {
@@ -3068,6 +3071,13 @@ func (x *ScannedRepository) GetRepositoryId() string {
 		return *x.RepositoryId
 	}
 	return ""
+}
+
+func (x *ScannedRepository) GetDetailsUnavailable() bool {
+	if x != nil {
+		return x.DetailsUnavailable
+	}
+	return false
 }
 
 // ListFoldersRequest names a machine and a folder.
@@ -4932,14 +4942,15 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\arefusal\x18\x03 \x01(\x0e2\x1a.lgtm.v1.FolderScanRefusalR\arefusal\x12>\n" +
 	"\frepositories\x18\x04 \x03(\v2\x1a.lgtm.v1.ScannedRepositoryR\frepositories\x12\x10\n" +
 	"\x03cut\x18\x05 \x01(\bR\x03cut\x12,\n" +
-	"\x12worktrees_left_out\x18\x06 \x01(\rR\x10worktreesLeftOut\"\xdd\x01\n" +
+	"\x12worktrees_left_out\x18\x06 \x01(\rR\x10worktreesLeftOut\"\x8e\x02\n" +
 	"\x11ScannedRepository\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
 	"\x06branch\x18\x03 \x01(\tH\x00R\x06branch\x88\x01\x01\x12\x14\n" +
 	"\x05clean\x18\x04 \x01(\bR\x05clean\x12\x1b\n" +
 	"\x06remote\x18\x05 \x01(\tH\x01R\x06remote\x88\x01\x01\x12(\n" +
-	"\rrepository_id\x18\x06 \x01(\tH\x02R\frepositoryId\x88\x01\x01B\t\n" +
+	"\rrepository_id\x18\x06 \x01(\tH\x02R\frepositoryId\x88\x01\x01\x12/\n" +
+	"\x13details_unavailable\x18\a \x01(\bR\x12detailsUnavailableB\t\n" +
 	"\a_branchB\t\n" +
 	"\a_remoteB\x10\n" +
 	"\x0e_repository_id\"E\n" +

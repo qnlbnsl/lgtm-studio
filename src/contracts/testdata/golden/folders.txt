@@ -93,6 +93,7 @@ message lgtm.link.v1.ScannedRepository
   3 branch string optional
   4 clean bool
   5 remote string optional
+  6 details_unavailable bool
 message lgtm.link.v1.ListChildren
   1 operation_id string
   2 path string

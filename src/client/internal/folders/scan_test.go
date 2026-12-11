@@ -106,6 +106,25 @@ func TestScanFolderOfARepository(t *testing.T) {
 	}
 }
 
+func TestScanFolderKeepsCheckoutWhenGitDetailsAreUnavailable(t *testing.T) {
+	f := newCheckoutFixture(t)
+	root := f.scanRepo(t, "Projects/example", "main")
+	makeCheckoutDir(t, filepath.Join(f.base, "Projects", "broken"))
+	makeCheckoutDir(t, filepath.Join(f.base, "Projects", "broken", ".git"))
+	t.Setenv("PATH", f.home)
+
+	for _, path := range []string{root, filepath.Dir(root)} {
+		result, refusal := ScanFolder(t.Context(), path, f.home, ScanOptions{})
+		if refusal != folderOK || !slices.Equal(scannedPaths(result), []string{root}) {
+			t.Fatalf("scan = %s, %q", refusal, scannedPaths(result))
+		}
+		repo := result.Repositories[0]
+		if !repo.DetailsUnavailable || repo.Name != "example" || repo.Branch != nil || repo.Remote != nil {
+			t.Fatalf("unexpected checkout details: %v", repo)
+		}
+	}
+}
+
 func TestScanFolderCaps(t *testing.T) {
 	f := newCheckoutFixture(t)
 	scanned := filepath.Join(f.base, "many")

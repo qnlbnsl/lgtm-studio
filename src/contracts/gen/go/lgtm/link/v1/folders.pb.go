@@ -2375,9 +2375,12 @@ type ScannedRepository struct {
 	Clean bool `protobuf:"varint,4,opt,name=clean,proto3" json:"clean,omitempty"`
 	// The credential-free origin under the rules of FolderFacts.remote, absent when unconfigured or
 	// withheld. Scanning makes no network call.
-	Remote        *string `protobuf:"bytes,5,opt,name=remote,proto3,oneof" json:"remote,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Remote *string `protobuf:"bytes,5,opt,name=remote,proto3,oneof" json:"remote,omitempty"`
+	// The client found the checkout but could not read its details during the scan.
+	// When true, the clean flag and absent branch do not describe its working tree.
+	DetailsUnavailable bool `protobuf:"varint,6,opt,name=details_unavailable,json=detailsUnavailable,proto3" json:"details_unavailable,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ScannedRepository) Reset() {
@@ -2443,6 +2446,13 @@ func (x *ScannedRepository) GetRemote() string {
 		return *x.Remote
 	}
 	return ""
+}
+
+func (x *ScannedRepository) GetDetailsUnavailable() bool {
+	if x != nil {
+		return x.DetailsUnavailable
+	}
+	return false
 }
 
 // ListChildren lists the child folders of one folder, so that the person can choose where a clone
@@ -2968,13 +2978,14 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\arefusal\x18\x06 \x01(\x0e2\x1b.lgtm.link.v1.FolderRefusalR\arefusal\x12C\n" +
 	"\frepositories\x18\a \x03(\v2\x1f.lgtm.link.v1.ScannedRepositoryR\frepositories\x12\x10\n" +
 	"\x03cut\x18\b \x01(\bR\x03cut\x12,\n" +
-	"\x12worktrees_left_out\x18\t \x01(\rR\x10worktreesLeftOut\"\xa1\x01\n" +
+	"\x12worktrees_left_out\x18\t \x01(\rR\x10worktreesLeftOut\"\xd2\x01\n" +
 	"\x11ScannedRepository\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
 	"\x06branch\x18\x03 \x01(\tH\x00R\x06branch\x88\x01\x01\x12\x14\n" +
 	"\x05clean\x18\x04 \x01(\bR\x05clean\x12\x1b\n" +
-	"\x06remote\x18\x05 \x01(\tH\x01R\x06remote\x88\x01\x01B\t\n" +
+	"\x06remote\x18\x05 \x01(\tH\x01R\x06remote\x88\x01\x01\x12/\n" +
+	"\x13details_unavailable\x18\x06 \x01(\bR\x12detailsUnavailableB\t\n" +
 	"\a_branchB\t\n" +
 	"\a_remote\"E\n" +
 	"\fListChildren\x12!\n" +

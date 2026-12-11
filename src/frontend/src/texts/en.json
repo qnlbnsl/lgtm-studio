@@ -3573,6 +3573,8 @@
   "setup.folders.already_listed": "{path} is already in the list.",
   "setup.folders.changed": "changes",
   "setup.folders.clean": "clean",
+  "setup.folders.cut_empty": "The scan stopped before it could return any repositories. Open a smaller folder and try again.",
+  "setup.folders.details_unavailable": "Repository details unavailable",
   "setup.folders.cut": "Studio stopped looking early, so this folder may hold more repositories.",
   "setup.folders.detached": "detached",
   "setup.folders.enter_a_folder": "Enter a folder.",

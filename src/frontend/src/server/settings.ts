@@ -1,7 +1,7 @@
 // The settings of the service and of a project on the server (sprint B of the rest of the website).
 //
 // The server keeps one record of the service's settings, with a revision. The page reads it through one watch for the
-// whole session, and a change sends the whole record with the revision that the page read. A record of another
+// whole session, and a change sends the editable settings with the revision that the page read. A record of another
 // revision is refused, and the watch then brings the new one.
 //
 // The calls of a project, a machine's agent limit, the status of the server and the generated commit message are here
@@ -114,7 +114,7 @@ export function serviceSettings(): SettingsRecord | undefined {
 export const settingsSaving = (): boolean => !!held?.saving && held.scope === captureSession();
 
 /**
- * Changes the settings. The whole record goes to the server with the revision the page read, so a field that this
+ * Changes the settings. All editable fields go to the server with the revision the page read, so a field that this
  * page does not show keeps its value. Resolves to false and throws nothing when the server refused the change; the
  * refusal's sentence is returned as `refused`.
  */
@@ -122,7 +122,8 @@ export async function saveServiceSettings(edit: (next: ServiceSettings) => void)
   const mine = current();
   const record = mine?.record;
   if (!mine || !record || mine.saving) return { stored: false };
-  const next = clone(ServiceSettingsSchema, record.settings);
+  // SetServiceSettings preserves the model policy. Its own setter handles policy changes.
+  const next = clone(ServiceSettingsSchema, { ...record.settings, modelDefaults: undefined });
   edit(next);
   mine.saving = true;
   update(() => {});

@@ -323,6 +323,7 @@ message lgtm.v1.ScannedRepository
   4 clean bool
   5 remote string optional
   6 repository_id string optional
+  7 details_unavailable bool
 enum lgtm.v1.FolderScanRefusal
   0 FOLDER_SCAN_REFUSAL_UNSPECIFIED
   1 FOLDER_SCAN_REFUSAL_NOT_A_FOLDER
