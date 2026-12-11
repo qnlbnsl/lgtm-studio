@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
 
 const (
@@ -85,6 +87,53 @@ func cursorEnvironment(launch adapterLaunch) []string {
 		env = append(env, "NO_BROWSER=1", "NO_OPEN_BROWSER=1")
 	}
 	return env
+}
+
+// Cursor's ACP authenticate method opens a browser on the client host. Its login
+// subcommand prints an approval link and waits for the same account in the terminal.
+func cursorRegistryBrowserLogin(launch adapterLaunch, method acpAuthMethod) bool {
+	return launch.Registry && launch.Harness == cursorHarness && launch.RegistryBundle != "" &&
+		filepath.Base(launch.Program) == "cursor-agent" && slices.Equal(launch.Args, []string{"acp"}) &&
+		method.Type == "agent" && method.ID == "cursor_login"
+}
+
+// The registry sets XDG_CONFIG_HOME to .config. Cursor's file store uses
+// that directory on Linux and .cursor in the account home on macOS.
+func localizeCursorRegistryHome(doc registryhome.Document) bool {
+	if doc.Agent != cursorHarness {
+		return true
+	}
+	local, foreign := ".config/cursor/auth.json", ".cursor/auth.json"
+	if runtime.GOOS == "darwin" {
+		local, foreign = foreign, local
+	}
+	if data, ok := doc.Files[foreign]; ok {
+		if _, exists := doc.Files[local]; exists {
+			return false
+		}
+		doc.Files[local] = data
+		delete(doc.Files, foreign)
+	}
+	return true
+}
+
+func cursorLoginAddress(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || !registryWebAddress(address) || u.Host != "cursor.com" || u.Path != "/loginDeepControl" || u.Fragment != "" {
+		return false
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil || q.Get("challenge") == "" || q.Get("uuid") == "" {
+		return false
+	}
+	for key := range q {
+		switch key {
+		case "challenge", "uuid", "mode", "redirectTarget", "supportsSelectedTeamLogin":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func cursorLoginLaunch(launch adapterLaunch) bool {

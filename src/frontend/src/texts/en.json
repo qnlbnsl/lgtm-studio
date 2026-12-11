@@ -3716,6 +3716,7 @@
   "signins.registry_login_detail": "Studio installs the harness on this client and starts its login.",
   "signins.manual_token": "Use an existing token",
   "signins.account_check_refused": "The harness could not use this account on this machine. Sign in again.",
+  "signins.terminal_pasted": "Pasted. Press Enter to submit.",
   "signins.code_from_that_page": "Authorization code",
   "signins.credentials_file": "Credentials file",
   "signins.credentials_too_large": "The credentials file is longer than 32,768 bytes.",

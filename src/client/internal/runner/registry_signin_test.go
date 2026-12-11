@@ -23,7 +23,7 @@ import (
 )
 
 func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
-	for _, mode := range []string{"agent", "terminal", "failed exit", "unusable session", "removed scratch", "grown settings", "required settings"} {
+	for _, mode := range []string{"agent", "terminal", "cursor browser", "failed exit", "unusable session", "removed scratch", "grown settings", "required settings"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
@@ -40,7 +40,11 @@ func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
 				control, closer, _ := os.Pipe()
 				proc := &guardProcess{Input: stdin, Output: stdout, control: control, done: make(chan struct{})}
 				if spec.Terminal != nil {
-					if !slices.Equal(spec.Launch.Args, []string{"stdio", "login"}) || spec.Launch.RegistryEnv["ACP_LOGIN"] != "1" {
+					if mode == "cursor browser" {
+						if !slices.Equal(spec.Launch.Args, []string{"login"}) || spec.Launch.RegistryEnv["NO_OPEN_BROWSER"] != "1" {
+							t.Error("Cursor did not run its browserless login command")
+						}
+					} else if !slices.Equal(spec.Launch.Args, []string{"stdio", "login"}) || spec.Launch.RegistryEnv["ACP_LOGIN"] != "1" {
 						t.Error("terminal did not reproduce the configured launch")
 					}
 					fd, err := unix.Dup(int(spec.Terminal.Fd()))
@@ -84,6 +88,12 @@ func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
 						switch msg.Method {
 						case "initialize":
 							method := map[string]any{"id": "browser", "name": "Browser"}
+							if mode == "cursor browser" {
+								method["id"] = "cursor_login"
+								if !slices.Equal(spec.Launch.Args, []string{"acp"}) {
+									t.Error("the ACP launch was changed by terminal login")
+								}
+							}
 							if mode == "terminal" || mode == "failed exit" {
 								method["type"] = "terminal"
 								method["args"] = []string{"login"}
@@ -154,9 +164,14 @@ func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
 				}
 				return 1, nil
 			}}
-			outcome, diagnostic := runner.loginWithRegistryAgent(ctx, attempt, request, relay, registryAccountRuntime{launch: adapterLaunch{Registry: true, Harness: request.Harness, Args: []string{"stdio"}}, native: mode == "terminal" || mode == "grown settings"}, nil)
+			launch := adapterLaunch{Registry: true, Harness: request.Harness, Args: []string{"stdio"}}
+			if mode == "cursor browser" {
+				request.Harness = cursorHarness
+				launch = adapterLaunch{Registry: true, Harness: cursorHarness, Program: "/fixture/dist-package/cursor-agent", RegistryBundle: "/fixture", Args: []string{"acp"}}
+			}
+			outcome, diagnostic := runner.loginWithRegistryAgent(ctx, attempt, request, relay, registryAccountRuntime{launch: launch, native: mode == "terminal" || mode == "grown settings"}, nil)
 			reduced := mode == "removed scratch" || mode == "grown settings"
-			success := mode == "terminal" || mode == "agent" || reduced
+			success := mode == "terminal" || mode == "cursor browser" || mode == "agent" || reduced
 			if (outcome == linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN) != success || (len(sink.puts) == 1) != success {
 				t.Fatalf("outcome %s, writes %d, %s; methods %s", outcome, len(sink.puts), diagnostic, fmt.Sprint(calls))
 			}
@@ -256,7 +271,7 @@ func TestPublishedRegistryAuthenticationMethods(t *testing.T) {
 		for _, m := range methods {
 			t.Logf("%s %s advertises %s (%s)", id, entry.Version, m.ID, m.Type)
 			if selected == m.ID {
-				if m.Type == "agent" {
+				if m.Type == "agent" && !cursorRegistryBrowserLogin(launch, m) {
 					return w.call(ctx, "authenticate", map[string]string{"methodId": m.ID}, &struct{}{})
 				}
 				terminal = &m
@@ -494,5 +509,36 @@ func TestPrintedRegistryApprovalAddress(t *testing.T) {
 	}
 	if registryApprovalAddress(first + "&redirect_uri=return&code=fixture") {
 		t.Fatal("callback was offered as an approval link")
+	}
+}
+
+func TestCursorRegistryHomeFromAnotherPlatform(t *testing.T) {
+	local, foreign := ".config/cursor/auth.json", ".cursor/auth.json"
+	if runtime.GOOS == "darwin" {
+		local, foreign = foreign, local
+	}
+	doc := registryhome.Document{Agent: cursorHarness, Files: map[string][]byte{foreign: []byte("first")}}
+	saved, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	if err := restoreRegistryHome(home, cursorHarness, saved); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(home, local)
+	if got, err := os.ReadFile(file); err != nil || string(got) != "first" {
+		t.Fatal("the Cursor credential was not restored in the local file store")
+	}
+	if _, changed, _, err := refreshedRegistryDocument(home, saved); err != nil || changed {
+		t.Fatal("moving platforms changed the account revision without a credential change")
+	}
+	if err := os.WriteFile(file, []byte("second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	updated, changed, reduced, err := refreshedRegistryDocument(home, saved)
+	next, ok := registryhome.Decode(updated)
+	if err != nil || !changed || reduced || !ok || len(next.Files) != 1 || string(next.Files[local]) != "second" {
+		t.Fatal("refresh lost the credential rotated on the new platform")
 	}
 }
