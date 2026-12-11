@@ -26826,3 +26826,10 @@ What must hold: `go.mod` lists the module as a direct dependency, so that the ch
 Where: `go.mod`.
 It does not block the move.
 
+
+## 2169. A refreshed registry account could pass verification and fail to start an agent
+
+On 2026-12-11, a remote client verified the current portable account document, but the server authorized a new agent with the original sign-in revision.
+The client refused the launch before sending the first prompt because the delivered revision differed from the authorized revision.
+The model inventory now selects the portable document revision when the sign-in has one.
+The inventory regression test covers a refreshed account alongside a second account whose revision stays the same.

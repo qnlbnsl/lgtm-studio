@@ -82,6 +82,18 @@ func TestInventoryBindsAccountsModelsAndAvailability(t *testing.T) {
 	if len(inv.Placements[0].ExhaustedModels) != 1 || len(inv.Placements[1].ExhaustedModels) != 0 || inv.Placements[0].QuotaExhausted {
 		t.Fatal("A model-specific quota crossed account or account-wide eligibility boundaries.")
 	}
+	// Refreshing a shared login changes its portable document independently of its original secret.
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE sign_ins SET registry_id='codex-acp', sync_session=true, document_revision=2 WHERE id=$1`, first)
+		return err
+	})
+	inv = read()
+	if got := inv.Placements[0].CredentialRevision; got != 2 {
+		t.Fatalf("The synced account will deliver revision 2, but the launch selected %d", got)
+	}
+	if got := inv.Placements[1].CredentialRevision; got != 1 {
+		t.Fatalf("The other account's credential revision changed to %d", got)
+	}
 	write(func(ctx context.Context, tx *store.Tx) error {
 		_, e := tx.Exec(ctx, `UPDATE sign_in_machines SET harness_description=NULL WHERE sign_in_id=$1`, second)
 		return e
