@@ -3425,3 +3425,17 @@ The client now applies the profile's selected private home inside that sandbox.
 On 2026-12-11, Cursor’s native module loader failed before answering the protocol initialization call.
 The client allowed the pinned files to be read, but the loader also needed to enumerate their build directories.
 The macOS sandbox now permits directory listing at those package locations.
+
+## 2183. Read-only Codex cannot start inside the macOS client sandbox
+
+On 2026-12-11, the installed Codex command ran inside the Studio sandbox on an Apple silicon Mac.
+Its own sandbox failed while applying the second macOS sandbox profile.
+Studio refused the read-only project with an isolation error.
+The same saved Codex account read a repository on a Linux client.
+
+## 2184. The macOS Antigravity account can verify before a tool-enabled project is refused
+
+On 2026-12-11, the macOS client verified the account and discovered the native Antigravity profile.
+The Apple silicon release has no verified tool integration in Studio.
+A tool-enabled project failed with a missing-adapter message even though the package was installed.
+The Linux client used the same saved account to read a project file.
