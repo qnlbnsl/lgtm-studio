@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { startSingleNode } from './single-node.mjs';
 
 test('desktop distinguishes an image pull from a failure preparing database files', async t => {
+  const log = t.mock.method(console, 'error', () => {});
   const root = await mkdtemp(join(tmpdir(), 'studio startup '));
   const bin = join(root, 'bin');
   const here = fileURLToPath(new URL('.', import.meta.url));
@@ -27,6 +28,10 @@ test('desktop distinguishes an image pull from a failure preparing database file
     assert.doesNotMatch(error.message, /private-fixture-value/);
     return true;
   });
+  await writeFile(docker, '#!/bin/sh\necho "failed to connect to the docker API at unix:///private-fixture-value/docker.sock" >&2\nexit 17\n');
+  await assert.rejects(start, /checking the PostgreSQL image.*connect to the Docker engine.*Exit code 17/);
+  assert.match(log.mock.calls.at(-1).arguments[0], /connect to the Docker engine.*Exit code 17/);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls.map(call => call.arguments)), /private-fixture-value/);
   await writeFile(docker, `#!/bin/sh
 case "$*" in
   *'pull --policy missing postgres') exit 0 ;;
@@ -63,4 +68,19 @@ exit 2
   assert.match(progress[0], /Building the website, server and editor/);
   assert.match(progress[1], /editor.*4 of 13/);
   assert.doesNotMatch(progress.join(' '), /private-fixture-value/);
+});
+
+test('an unexpected local client exit reports the same status to the desktop and the logger', async t => {
+  const log = t.mock.method(console, 'error', () => {});
+  const dir = await mkdtemp(join(tmpdir(), 'studio client '));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'bin'));
+  await writeFile(join(dir, 'single-node.sh'), 'exit 0\n');
+  await writeFile(join(dir, 'website.crt'), '');
+  await writeFile(join(dir, 'bin/lgtm-client'), '#!/bin/sh\nexit 19\n', { mode: 0o700 });
+  const message = await new Promise((resolve, reject) => {
+    startSingleNode(dir, dir, new AbortController().signal, resolve).catch(reject);
+  });
+  assert.equal(message, 'The local client stopped. Exit code 19.');
+  assert.deepEqual(log.mock.calls.map(call => call.arguments), [[message]]);
 });

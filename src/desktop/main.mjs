@@ -150,8 +150,8 @@ else app.whenReady().then(async () => {
       webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
     await loading.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px"><h2>Starting LGTM Studio</h2><p id="status" role="status">Preparing local services…</p></main>'));
     loading.on('closed', () => { if (!verifyLocal) app.quit(); });
-    verifyLocal = await startSingleNode(here, settings.data, stopping.signal, () => {
-      if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', 'The local client stopped. Reopen Studio to reconnect it.');
+    verifyLocal = await startSingleNode(here, settings.data, stopping.signal, message => {
+      if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', message + ' Reopen Studio to reconnect it.');
     }, process.env, status => {
       if (!loading.isDestroyed()) {
         void loading.webContents.executeJavaScript(
