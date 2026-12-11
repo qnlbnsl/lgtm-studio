@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -52,7 +52,7 @@ test('a running image build updates the desktop before it finishes and keeps raw
   const dir = await mkdtemp(join(tmpdir(), 'studio build '));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, 'single-node.sh'), `#!/bin/sh
-echo 'Studio startup: building the website, server and editor' >&2
+echo 'Studio startup: building missing Studio images' >&2
 echo '#8 [editor build 4/13] RUN private-fixture-value' >&2
 for n in {1..50}; do
     if test -f "$1/progress-seen"; then echo 'no space left on device' >&2; exit 1; fi
@@ -64,8 +64,8 @@ exit 2
   await assert.rejects(startSingleNode(dir, dir, new AbortController().signal, () => {}, process.env, message => {
     progress.push(message);
     if (message.includes('4 of 13')) writeFileSync(join(dir, 'progress-seen'), '');
-  }), /building the website, server and editor.*ran out of storage/);
-  assert.match(progress[0], /Building the website, server and editor/);
+  }), /building missing Studio images.*ran out of storage/);
+  assert.match(progress[0], /Building missing Studio images/);
   assert.match(progress[1], /editor.*4 of 13/);
   assert.doesNotMatch(progress.join(' '), /private-fixture-value/);
 });
@@ -83,4 +83,38 @@ test('an unexpected local client exit reports the same status to the desktop and
   });
   assert.equal(message, 'The local client stopped. Exit code 19.');
   assert.deepEqual(log.mock.calls.map(call => call.arguments), [[message]]);
+});
+
+test('desktop reuses the pinned editor and refuses a corrupted release download', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'studio image reuse '));
+  const here = fileURLToPath(new URL('.', import.meta.url));
+  const previousPath = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = previousPath;
+    await rm(root, { recursive: true, force: true });
+  });
+  process.env.PATH = root + delimiter + previousPath;
+  await writeFile(join(root, 'docker'), `#!/bin/sh
+case "$*" in
+  *'exec -T --user 70:70 postgres'*) echo f ;;
+  'image inspect sha256:'*) test ! -f "$LGTM_STACK_STATE_DIR/missing" ;;
+  'image load '*) touch "$LGTM_STACK_STATE_DIR/loaded" ;;
+  'image tag sha256:'*' lgtm-editor:inputs-'*) touch "$LGTM_STACK_STATE_DIR/tagged" ;;
+  'image inspect lgtm-server:'*) exit 1 ;;
+  'image inspect lgtm-editor:'*) test -f "$LGTM_STACK_STATE_DIR/tagged" ;;
+  *'--progress plain build '*) echo "$*" > "$LGTM_STACK_STATE_DIR/built" ;;
+  *'--no-build --wait '*) exit 1 ;;
+esac
+`, { mode: 0o700 });
+  const start = () => startSingleNode(here, root, new AbortController().signal, () => {});
+  await assert.rejects(start, /waiting for the local services/);
+  assert.match(await readFile(join(root, 'stack/built'), 'utf8'), /--progress plain build server\n$/);
+  await writeFile(join(root, 'stack/missing'), '');
+  await writeFile(join(root, 'curl'), `#!/bin/sh
+while [ "$1" != "--output" ]; do shift; done
+echo corrupt > "$2"
+`, { mode: 0o700 });
+  await assert.rejects(start, /editor archive failed its checksum check/);
+  assert.ok(!(await readdir(join(root, 'stack'))).includes('loaded'));
+  assert.ok(!(await readdir(root)).some(name => name.startsWith('editor-image.')));
 });

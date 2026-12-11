@@ -11,6 +11,7 @@ export const localWebsite = 'https://127.0.0.1:18878';
 // Docker output can include credentials and signed download URLs. Only show recognized causes.
 function startupFailure(step, output, code, signal) {
   const causes = [
+    [/editor archive failed its checksum check/i, 'The downloaded editor archive failed its checksum check.'],
     [/This desktop has no packaged client/, 'This computer has no packaged Studio client.'],
     [/docker: command not found|docker: not found/i, 'The launcher could not find the Docker command.'],
     [/cannot connect to the docker daemon|failed to connect to the docker API|permission denied.*docker\.sock|dial unix [^\n]*docker\.sock[^\n]*(?:no such file|connection refused|permission denied)/i, 'Studio could not connect to the Docker engine.'],
@@ -51,7 +52,8 @@ function exitDetail(code, signal) {
 const startupSteps = new Set([
   'checking the PostgreSQL image', 'preparing PostgreSQL files', 'starting the PostgreSQL container',
   'connecting to PostgreSQL', 'preparing the OpenBao seal', 'starting OpenBao', 'initializing OpenBao',
-  'building the website, server and editor', 'waiting for the local services to become healthy',
+  'preparing the OpenPencil editor image', 'building missing Studio images', 'waiting for the local services to become healthy',
+  'downloading the prebuilt OpenPencil editor', 'verifying and loading the OpenPencil editor',
   'starting the local client',
 ]);
 
@@ -74,7 +76,7 @@ function prepareStack(here, data, signal, onProgress) {
       }
       // Keep enough for the failure classifier without retaining the entire build output.
       diagnostic = (diagnostic + '\n' + line.slice(-8192)).slice(-65536);
-      if (step !== 'building the website, server and editor') return;
+      if (step !== 'building missing Studio images') return;
       // Only pass known service names and numeric counters from BuildKit to the window.
       const stage = /^#\d+ \[(web|server|editor) (?:[\w.-]+ )?(\d{1,3})\/(\d{1,3})\]/.exec(line);
       if (!stage) return;

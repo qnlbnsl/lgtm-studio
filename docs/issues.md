@@ -3193,6 +3193,16 @@ An unexpected local client exit also reaches the log.
 Raw container output can contain credentials and stays out of the report.
 The desktop uses this launcher when it starts a local stack. A desktop connected to a remote website skips it.
 
+## 2158. A desktop update rebuilds OpenPencil when another image is missing
+
+Found on 2026-12-10 during a macOS startup.
+The editor finished its WebAssembly compilation after 17 minutes and 46 seconds, then its package builder reported a timeout.
+The desktop previously scheduled all three image builds whenever one image was missing.
+Single-node startup now downloads the prebuilt editor from a project release and checks the archive before loading it.
+The desktop only builds service images that are missing.
+The editor cache follows the editor build inputs across Studio revisions.
+Starting a desktop against a remote website skips these local image checks.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
