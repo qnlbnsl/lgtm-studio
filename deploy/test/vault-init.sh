@@ -68,7 +68,7 @@ if check $V "the vault is up and uninitialized" vault_up; then
         | .secret_id_ttl == 0 and .secret_id_num_uses == 0 and .token_type == "batch" and .token_ttl == 900
           and .token_max_ttl == 900 and .token_no_default_policy == true and .token_policies == ["lgtm-server"]' "$WORK/role.json"
     bao_run "$tok" policy read lgtm-server >"$WORK/policy.hcl" 2>/dev/null
-    # The policy is thirteen blocks: the signing key, the data and metadata of the named secrets under
+    # The policy is fourteen blocks: the signing key, the data and metadata of the named secrets under
     # github/ that the Connections part keeps, the data and metadata of a sign-in's token at
     # sign-ins/<id> and of a machine's session at sign-ins/<id>/machines/<machine id>, which the
     # Sign-ins part keeps, the data and metadata of the token of ntfy at notifications/ntfy-token
@@ -79,10 +79,11 @@ if check $V "the vault is up and uninitialized" vault_up; then
     caps() { awk -v p="\"$1\"" '$1 == "path" && $2 == p { inside = 1; next } inside && /^}/ { exit }
         inside { while (match($0, /"[a-z]+"/)) { print substr($0, RSTART + 1, RLENGTH - 2); $0 = substr($0, RSTART + RLENGTH) } }' \
         "$WORK/policy.hcl" | sort | tr "\n" " "; }
-    check $V "the policy names thirteen paths" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 13
+    check $V "the policy names fourteen paths" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 14
     check $V "the policy paths are the signing key and the named secrets" test \
         "$(sed -n 's/^[[:space:]]*path[[:space:]]*"\([^"]*\)".*/\1/p' "$WORK/policy.hcl" | sort | tr "\n" " ")" = \
-        "lgtm/data/server/agent-secrets/+ lgtm/data/server/github/* lgtm/data/server/link/signing-key lgtm/data/server/notifications/ntfy-token lgtm/data/server/notifications/smtp-credentials lgtm/data/server/sign-ins/+ lgtm/data/server/sign-ins/+/machines/+ lgtm/metadata/server/agent-secrets/+ lgtm/metadata/server/github/* lgtm/metadata/server/notifications/ntfy-token lgtm/metadata/server/notifications/smtp-credentials lgtm/metadata/server/sign-ins/+ lgtm/metadata/server/sign-ins/+/machines/+ "
+        "lgtm/data/server/agent-secrets/+ lgtm/data/server/github/* lgtm/data/server/link/signing-key lgtm/data/server/notifications/ntfy-token lgtm/data/server/notifications/smtp-credentials lgtm/data/server/session-backup-keys/+ lgtm/data/server/sign-ins/+ lgtm/data/server/sign-ins/+/machines/+ lgtm/metadata/server/agent-secrets/+ lgtm/metadata/server/github/* lgtm/metadata/server/notifications/ntfy-token lgtm/metadata/server/notifications/smtp-credentials lgtm/metadata/server/sign-ins/+ lgtm/metadata/server/sign-ins/+/machines/+ "
+    check $V "session backup keys grant only read and create" test "$(caps 'lgtm/data/server/session-backup-keys/+')" = "create read "
     check $V "the signing key grants read, create and update only" test "$(caps lgtm/data/server/link/signing-key)" = "create read update "
     check $V "the named secrets grant read, create and update only" test "$(caps 'lgtm/data/server/github/*')" = "create read update "
     check $V "the metadata of named secrets grants delete only" test "$(caps 'lgtm/metadata/server/github/*')" = "delete "
@@ -98,7 +99,7 @@ if check $V "the vault is up and uninitialized" vault_up; then
     check $V "the metadata of a secret of tool servers grants delete only" test "$(caps 'lgtm/metadata/server/agent-secrets/+')" = "delete "
     check $V "the policy holds no other wildcard" bash -c '
         ! sed -e "s#server/github/\*\"#server/github/\"#" -e "s#server/sign-ins/+/machines/+\"#server/sign-ins/x/machines/x\"#" \
-            -e "s#server/sign-ins/+\"#server/sign-ins/x\"#" -e "s#server/agent-secrets/+\"#server/agent-secrets/x\"#" "$1" \
+            -e "s#server/sign-ins/+\"#server/sign-ins/x\"#" -e "s#server/session-backup-keys/+\"#server/session-backup-keys/x\"#" -e "s#server/agent-secrets/+\"#server/agent-secrets/x\"#" "$1" \
             | grep -Eq "[*+]|sudo|list|deny"' _ "$WORK/policy.hcl"
     bao_run "$tok" secrets list -format=json >"$WORK/mounts.json" 2>/dev/null
     check $V "the engine at lgtm is key-value version 2" jq -e '.["lgtm/"].type == "kv" and .["lgtm/"].options.version == "2"' "$WORK/mounts.json"
