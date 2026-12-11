@@ -29,7 +29,8 @@ var grantedName = regexp.MustCompile(`^(github/.*|sign-ins/[^/]+(/machines/[^/]+
 // secretName returns the name of a secret's request path under root, when the policy grants it.
 func secretName(path, root string) (string, bool) {
 	name, ok := strings.CutPrefix(path, root)
-	return name, ok && grantedName.MatchString(name)
+	backupKey := root == secretData && strings.HasPrefix(name, "session-backup-keys/") && strings.Count(name, "/") == 1 && !strings.HasSuffix(name, "/")
+	return name, ok && (grantedName.MatchString(name) || backupKey)
 }
 
 // Start serves a single AppRole and the same signing seed for every authorized read.
@@ -91,6 +92,11 @@ func Start(t testing.TB, seed [32]byte) (address string, credentialFile string) 
 				return
 			}
 			mu.Lock()
+			if _, existing := secrets[dataName]; existing && strings.HasPrefix(dataName, "session-backup-keys/") {
+				mu.Unlock()
+				http.Error(w, "Backup key already exists.", http.StatusForbidden)
+				return
+			}
 			secrets[dataName] = *doc.Data.Value
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"version": 1}})
