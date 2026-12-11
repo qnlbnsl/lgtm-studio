@@ -619,6 +619,10 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 			plan.Close()
 			return nil, nil, err
 		}
+	} else if runtime.GOOS == "darwin" && spec.HarnessFolder != "" && slices.Contains(env, "HOME="+spec.HarnessFolder) {
+		// Seatbelt's wrapper sets HOME to the general agent home. Apply the native
+		// profile's private harness home inside it, as registry launches already do.
+		argv = append([]string{"/usr/bin/env", "HOME=" + spec.HarnessFolder}, argv...)
 	}
 	command, err := sandbox.Wrap(box.Program, plan, argv)
 	if err != nil {
