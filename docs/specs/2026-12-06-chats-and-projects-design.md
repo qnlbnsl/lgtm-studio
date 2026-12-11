@@ -3,7 +3,7 @@
 This document designs conversations that start with an empty context.
 The owner approved the split into chats and projects on 2026-12-06.
 The owner answered five choices on 2026-12-10, and this revision follows those answers.
-One point in the last section still waits for the owner.
+The owner confirmed the read-up for every new chat on 2026-12-11.
 
 ## The problem
 
@@ -39,7 +39,7 @@ Its job is small work: a question, a look, a small change, and the set-up work o
 ### The read-up
 
 A new chat starts with an empty context, so it does not know what earlier chats learned.
-The repository therefore keeps a read-up: a short text about the repository that every new chat gets as the first part of its opening input.
+The repository therefore keeps a read-up: a short text about the repository that every new chat gets as the first part of its opening input. The owner confirmed on 2026-12-11 that every new chat gets it, not only the first.
 The read-up says what the repository is, how it is set up for LGTM Studio, and what earlier chats decided that a later chat must know.
 The repository agent writes it and keeps it: a chat that changes the set-up or learns a lasting fact updates the read-up before it closes.
 The owner can read and edit the read-up on the repository page.
@@ -110,9 +110,8 @@ In the modes with several clients, a chat of a project runs on the machine of th
 A long thread of a lead is not solved by a chat.
 It is solved by compaction, which works in both run modes since 2026-12-06, or by a fresh session of the same lead that reads the project's records.
 
-## The point that waits for the owner
+## Changes inside a project still pass the gates
 
-The owner did not agree on 2026-12-10 that the repository agent's existing thread becomes the first chat, and asked for a read-up that is given to the first chat.
-This revision gives the read-up to every new chat, not only to the first, because every chat starts empty.
-It keeps the existing thread readable and unchanged.
-The owner confirms or changes those two readings.
+A chat of a project that changes a file changes the tree of the worktree.
+A test run of the earlier tree no longer satisfies a gate, so the change is tested and reviewed like a builder's change.
+The design of [scoped tests and gates that the server holds](2026-12-11-scoped-tests-and-held-gates-design.md) describes the gates.
