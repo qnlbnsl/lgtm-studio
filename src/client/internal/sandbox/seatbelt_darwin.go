@@ -214,6 +214,21 @@ func seatbeltProfile(plan *Plan) (string, error) {
 	for _, path := range plan.Protected {
 		w.rule("deny", "file-write*", "subpath", path)
 	}
+	if plan.managedAccount {
+		// A private HOME does not select a private Keychain. Refuse the user's
+		// credential store and its dialogs for both login and restored accounts.
+		// Secure Transport uses SecurityServer and trustd for HTTPS.
+		keychains := filepath.Join(home, "Library", "Keychains")
+		w.rule("deny", "file-read*", "subpath", keychains)
+		w.rule("deny", "file-write*", "subpath", keychains)
+		for _, service := range []string{
+			"com.apple.securityd.xpc", "com.apple.securityd", "com.apple.secd",
+			"com.apple.security.keychaind", "com.apple.security.agent", "com.apple.security.agent.login",
+			"com.apple.security.authhost", "com.apple.authd",
+		} {
+			w.line(`(deny mach-lookup (global-name "` + service + `"))`)
+		}
+	}
 	// Rule 58: no outbound connection reaches the loopback addresses, or a local socket outside the
 	// paths of the paths table. The socket of mDNSResponder stays reachable, because every name
 	// lookup of macOS goes through it. Other outbound connections stay allowed.

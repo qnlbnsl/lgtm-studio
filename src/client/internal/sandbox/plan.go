@@ -118,9 +118,10 @@ type Plan struct {
 	Hidden    []string
 	Protected []string
 
-	mainCheckout string
-	opened       []*os.File
-	interactive  bool
+	mainCheckout   string
+	opened         []*os.File
+	interactive    bool
+	managedAccount bool
 	// net is the private network of the start (sprint B), or nil on the machine's network.
 	net *network
 }
@@ -163,6 +164,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 	plan := &Plan{
 		Dir: spec.AgentFolder, TempFolder: TempFolder(spec.StateFolder, spec.StartID),
 		Env: append([]string(nil), tempVariables...), interactive: spec.HookSocket != "",
+		managedAccount: spec.HarnessFolder != "",
 	}
 	plan.Env = append(plan.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_COUNT=3",
 		"GIT_CONFIG_KEY_0=commit.gpgSign", "GIT_CONFIG_VALUE_0=false",

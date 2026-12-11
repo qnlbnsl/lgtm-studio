@@ -3173,7 +3173,16 @@ A large session index can also count toward the limit because its name contains 
 In both deployment modes, Studio now allows space for encoding and tries conventional credential filenames if the index makes the account too large.
 The client still verifies the result in a fresh home before saving it.
 A limit refusal records the measured size or count and the bound in the client log.
-The regression passes with synthetic data. Verification with a personal account on macOS is pending.
+The regression passes with synthetic data. A personal Codex account completed sign-in on macOS on 2026-12-10.
+
+## 2156. A managed Claude subscription login opens the desktop Keychain dialog
+
+Found on 2026-12-10 during a single-node sign-in on macOS. State: awaiting verification on the Mac.
+After browser approval, the Mac displayed a missing Keychain dialog and the registry login command failed.
+Studio had already assigned the account a private home, but the process could still contact desktop credential services.
+The macOS client now restricts access to those services when launching a harness with a managed account home.
+The restriction applies to login and to sessions that use the account, in both single-node and multi-node deployments.
+A subscription sign-in must save its credentials in the private home and pass verification in a fresh home.
 
 ## Waits for the owner
 
