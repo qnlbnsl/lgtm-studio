@@ -224,6 +224,34 @@ func TestSnapshotUnborn(t *testing.T) {
 	}
 }
 
+// Older Git releases can list the full tree but refuse a custom ls-tree format (issue 2185).
+func TestSnapshotWithClassicTreeListing(t *testing.T) {
+	dir, _ := newRepository(t)
+	writeFile(t, dir, "go.mod", "module example.invalid/m\n")
+	writeFile(t, dir, "a b\tfile\nname/code_darwin_test.go", "package test\n")
+	writeFile(t, dir, "sub/requirements.txt", "")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-qm", "Add platform markers")
+	commit := gitIn(t, dir, "rev-parse", "HEAD")
+	bin := t.TempDir()
+	writeFile(t, bin, "classic-git", `#!/bin/sh
+case " $* " in *" ls-tree "*" --format"*) exit 129 ;; esac
+exec git "$@"
+`)
+	git := filepath.Join(bin, "classic-git")
+	if err := os.Chmod(git, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	source, err := Snapshot(t.Context(), dir, commit, Options{Git: git, TempDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Remove()
+	if want := []string{"go-darwin", "go.mod"}; !slices.Equal(source.Markers, want) {
+		t.Fatalf("markers = %q, want %q", source.Markers, want)
+	}
+}
+
 // TestSnapshotDefinitionAndMarkers checks rule 23: the source carries the test definition of its
 // tree and the marker words of its root.
 func TestSnapshotDefinitionAndMarkers(t *testing.T) {

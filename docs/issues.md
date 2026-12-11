@@ -3439,3 +3439,10 @@ On 2026-12-11, the macOS client verified the account and discovered the native A
 The Apple silicon release has no verified tool integration in Studio.
 A tool-enabled project failed with a missing-adapter message even though the package was installed.
 The Linux client used the same saved account to read a project file.
+
+## 2185. An older Git command can prevent the Mac from sending tests to another client
+
+On 2026-12-11, a repository chat read a file successfully on macOS.
+The same checkout produced two errored test runs with zero source bytes.
+The Git executable selected by the client rejected the custom format for the tree listing.
+The client now reads the standard listing and preserves tabs and newlines in file names.
