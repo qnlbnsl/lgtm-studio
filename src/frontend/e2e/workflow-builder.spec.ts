@@ -1,0 +1,54 @@
+import { expect } from '@playwright/test';
+import { workflowTest as test } from './support/workflow-server';
+
+test('The list explains precedence and opens the shipped workflow as read only', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#/workflows`);
+  await expect(page.getByText("A project uses its repository's workflow, then this server's, then LGTM Studio's.")).toBeVisible();
+  const list = page.getByRole('table', { name: 'Workflows', exact: true });
+  await expect(list).toContainText('LGTM Studio');
+  await expect(list).toContainText('Read only');
+  await list.getByRole('link', { name: 'Build loop', exact: true }).click();
+  await expect(page).toHaveURL(/workflows\/default\/phases/);
+  await expect(page.getByText("LGTM Studio's workflow is read only")).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Make a copy for this server', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'History', exact: true })).toBeVisible();
+});
+
+test('The navigator supports the keyboard, and a move is added and edited beside its phase', async ({ page, site }, info) => {
+  await page.goto(`${site.origin}/#/workflows`);
+  await page.getByRole('button', { name: 'New workflow', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(/workflows\/server\/phases/);
+  const nav = page.getByRole('navigation', { name: 'Workflow phases', exact: true });
+  const define = nav.getByRole('button', { name: /^Define/ });
+  await define.focus();
+  await define.press('ArrowDown');
+  await expect(page).toHaveURL(/phase=plan/);
+  if (info.project.name === 'phone') await page.getByRole('button', { name: 'Phases', exact: true }).click();
+  await nav.getByRole('button', { name: /^Build/ }).click();
+  const add = page.getByRole('group', { name: 'Add move', exact: true });
+  await add.getByRole('combobox', { name: 'To', exact: true }).selectOption('done|');
+  await add.getByRole('textbox', { name: 'Label', exact: true }).fill('Ready for delivery');
+  await add.getByRole('combobox', { name: 'Made by', exact: true }).selectOption('2');
+  await add.getByRole('combobox', { name: 'Gate', exact: true }).selectOption('tasks_done');
+  await add.getByRole('button', { name: 'Add move', exact: true }).click();
+  const row = page.getByRole('row').filter({ hasText: 'Ready for delivery' });
+  await expect(row).toContainText('Tasks done');
+  await row.getByRole('button', { name: 'Move actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Label', exact: true }).first().fill('Ready to ship');
+  await page.getByRole('textbox', { name: 'Label', exact: true }).first().press('Enter');
+  await expect(page.getByRole('row').filter({ hasText: 'Ready to ship' })).toContainText('Owner');
+  const name = page.getByRole('textbox', { name: 'Phase name', exact: true });
+  await name.fill('');
+  await page.getByRole('button', { name: '1 problem', exact: true }).click();
+  await expect(page.getByRole('menu')).toContainText('has a name that is missing or not valid');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Save as version 2|^Save$/ }).filter({ visible: true })).toBeDisabled();
+  await name.fill('Build');
+  await expect(page.getByRole('button', { name: /Save as version 2|^Save$/ }).filter({ visible: true })).toBeEnabled();
+  await name.press('ControlOrMeta+s');
+  await expect(page.locator('.wfb-state').filter({ visible: true })).toHaveText('Saved as version 2');
+});

@@ -364,7 +364,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
         </a>; })}
       </div>}
       <span class="spacer" />
-      {live.on && rail('/workflows', 'workflow', 'Workflows')}
+      {workflowsOffered() && rail('/workflows', 'workflow', tx('workflows.list.title'))}
       {machinesLinked && rail('/machines', 'server', 'Machines')}
       {live.on && rail('/harnesses', 'key-round', 'Harnesses')}
       {usageLinked && rail('/usage', 'gauge', 'Usage')}
@@ -410,7 +410,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       {live.on && nav('/harnesses', 'key-round', 'Harnesses')}
       {usageLinked && nav('/usage', 'gauge', 'Usage')}
       {live.on && nav('/notifications', 'smartphone', 'Notifications', failedNotes > 0 && <span class="count error">{failedNotes}</span>)}
-      {live.on && nav('/workflows', 'workflow', 'Workflows')}
+      {workflowsOffered() && nav('/workflows', 'workflow', tx('workflows.list.title'))}
       {live.on && nav('/settings', 'settings', 'Service settings')}
       <Slot name="sidebar.account" s={s} route={route} />
       <div class="row" style="height:var(--row);padding:0 2px 0 8px;margin-top:4px;gap:8px">
@@ -570,6 +570,7 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
       if (sp) crumbs.push({ to: k ? `/p/${project.id}/sprint/${sp.id}/tasks` : route.path, label: sp.label }); if (sp && k) crumbs.push({ to: route.path, label: k.label }); }
     if (route.parts[2] === 'task') { const t = byId(s.tasks, route.parts[3]); if (t) crumbs.push({ to: route.path, label: t.label }); }
   } else if (route.parts[0] === 'r') { const r = byId(s.repos, route.parts[1]); crumbs.push({ to: '/r/' + route.parts[1], label: r?.name || tx('app.top_bar.repository'), cls: 'repo' }); }
+  else if (route.parts[0] === 'workflows' && route.parts[1]) { crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') }, { to: '/workflows', label: tx('workflows.list.title') }, { label: route.parts[1] === 'default' ? tx('workflows.place.shipped') : route.parts[1] === 'server' ? tx('workflows.place.server') : s.repos.find((r) => r.id === route.parts[2])?.name ?? route.parts[2] ?? tx('workflows.list.repository') }); }
   else { if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows', 'settings'].includes(route.parts[0]!)) crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') });
     crumbs.push({ to: route.path, label: ({ home: tx('app.top_bar.home'), projects: tx('app.top_bar.all_projects'), machines: tx('app.top_bar.machines'), subscriptions: tx('app.top_bar.harnesses'), harnesses: tx('app.top_bar.harnesses'), usage: tx('app.top_bar.usage'), notifications: tx('app.top_bar.notifications'), settings: live.on ? tx('app.top_bar.service_settings') : tx('app.top_bar.service'), workflows: tx('app.top_bar.workflows') } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
   return <header class="topbar">
@@ -1142,15 +1143,16 @@ function App() {
   else if (top === 'r') content = !live.on ? <RepoView s={s} repoId={route.parts[1]!} route={route} shell={RealProjectShell} /> : route.parts[2] === 'design' ? <RepoDesign s={s} repoId={route.parts[1]!} route={route} /> : <RepoPage s={s} repoId={route.parts[1]!} />;
   else if (top === 'projects') content = <AllProjects s={s} />;
   else if (!live.on && top === 'agent-files' && agentFilesOffered()) content = <SettingsShell s={s} current={top}><div class="svc-page"><AgentFilesPage s={s} levelKey={{}} /></div></SettingsShell>;
+  else if (top === 'workflows' && route.parts[1]) content = <Workflows s={s} route={route} />;
   else if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows'].includes(top)) content = <SettingsShell s={s} current={top === 'subscriptions' ? 'harnesses' : top}>
-    <div class="svc-page">{top === 'machines' ? <><Machines s={s} />{s.server.agentMode && <MachineWorktrees s={s} />}</> : top === 'notifications' ? <Notifications s={s} /> : s.server.agentMode && top !== 'workflows' ? <RealHarnesses s={s} /> : top === 'workflows' && workflowsOffered() ? <Workflows s={s} /> : s.server.repositoryMode ? <NotConnected what="This page" /> : top === 'workflows' ? <Workflows s={s} /> : <Harnesses s={s} />}</div>
+    <div class="svc-page">{top === 'machines' ? <><Machines s={s} />{s.server.agentMode && <MachineWorktrees s={s} />}</> : top === 'notifications' ? <Notifications s={s} /> : s.server.agentMode && top !== 'workflows' ? <RealHarnesses s={s} /> : top === 'workflows' ? <Workflows s={s} route={route} /> : s.server.repositoryMode ? <NotConnected what="This page" /> : <Harnesses s={s} />}</div>
   </SettingsShell>;
   else if (top === 'machines') content = <Machines s={s} />;
   else if (top === 'subscriptions' || top === 'harnesses') content = <Harnesses s={s} />;
   else if (top === 'usage' && s.server.agentMode && usageOffered()) content = <LiveUsage s={s} route={route} />;
   else if (top === 'usage' && !live.on) content = s.server.repositoryMode ? <div class="view-body"><NotConnected what="This page" /></div> : <Usage s={s} />;
   else if (top === 'notifications') content = <Notifications s={s} />;
-  else if (top === 'workflows') content = <Workflows s={s} />;
+  else if (top === 'workflows') content = <Workflows s={s} route={route} />;
   else if (top === 'settings') content = <ServiceSettings s={s} route={route} />;
   else if (top === 'home' || top === 'usage') content = <Home s={s} route={route} />;
   else content = <div class="view-body">

@@ -62,7 +62,8 @@ Other scripts:
 
 The website reads nothing from `design/mock/` since 2026-12-04.
 Its stylesheets are in `src/css/`.
-The default workflow of the sample data and the generated `workflow-contracts.js` are in `assets/`.
+The generated `workflow-contracts.js` for the project's older Workflow tab is in `assets/`.
+The sample's workflow editor reads definitions through the same contract as a server.
 The sprint plans of the sample data are in `assets/public/plans/`, and Vite serves that folder at the root of the website.
 The fonts are in `assets/public/fonts/`, as symbolic links to `third_party/inter` and `third_party/jetbrains-mono`, so each font is served with its licence file.
 The editor imports the CodeMirror bundle from `third_party/codemirror`.

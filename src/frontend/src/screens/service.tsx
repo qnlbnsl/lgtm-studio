@@ -1,5 +1,6 @@
 import { SessionReports } from './session-reports';
 import { PortableBackup } from './portable-backup';
+import { WorkflowStepper } from './workflows/stepper';
 import { ModelsPage } from './model-defaults';
 import { FolderPickerDialog } from '../folder-picker';
 import { errorText } from '../live/reads';
@@ -4287,12 +4288,7 @@ export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; projec
   const rounds = record.fullRounds ?? flow?.settings?.fullRounds;
   const stuck = record.stuckPoints ?? flow?.settings?.stuckPoints;
   const credits = record.removeCredits ?? service?.settings.removeAgentCredits;
-  const stepper = (value: number | undefined, lo: number, hi: number, less: string, more: string, set: (n: settings.ProjectSettings, v: number) => void, unit?: string) => <div class="wf-step">
-    <button type="button" class="btn icon sm" aria-label={less} disabled={busy || value === undefined || value <= lo} onClick={() => save((n) => set(n, Math.max(lo, value! - 1)))}><Icon name="minus" size={13} /></button>
-    <b class="num">{value ?? '—'}</b>
-    <button type="button" class="btn icon sm" aria-label={more} disabled={busy || value === undefined || value >= hi} onClick={() => save((n) => set(n, Math.min(hi, value! + 1)))}><Icon name="plus" size={13} /></button>
-    {unit && <span class="muted">{unit}</span>}
-  </div>;
+  const stepper = (value: number | undefined, lo: number, hi: number, less: string, more: string, set: (n: settings.ProjectSettings, v: number) => void, unit?: string) => <WorkflowStepper value={value} min={lo} max={hi} label={less} less={less} more={more} disabled={busy} unit={unit} onChange={(v) => save((n) => set(n, v))} />;
   return <div class="page svc-project" aria-busy={busy}>
     <dl class="ps-facts">
       <div><dt>{tx('workflow.settings.workflow')}</dt><dd><a class="link" href={href('/workflows')}>{flow?.name || tx('workflow.settings.build_loop')}</a></dd></div>

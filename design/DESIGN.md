@@ -958,8 +958,42 @@ can show a usage breakdown and the available model and cost figures.
 
 ## Workflows and agent files
 
-“Workflows” shows the available workflow versions and their editor.
-Project “Workflow” settings show available per-project choices.
+The owner approved the workflow builder redesign on 2026-12-11.
+“Workflows” opens a table inside Settings.
+The table lists repository overrides, the server override, and the shipped workflow in precedence order.
+Each row shows its usage, saved version, saved time, and validation state.
+The server workflow folder is changed below the table.
+
+Opening a row leaves the Settings navigation and uses the full content width.
+The top bar retains Settings and Workflows as breadcrumb links.
+The editor has Phases, Map, Loop settings, and History tabs.
+A single draft holds the changes across those tabs.
+One save creates the next version.
+An older version opens as a draft on the latest version.
+A concurrent save preserves the draft and offers the competing version.
+Leaving an unsaved draft requires a discard decision.
+
+Phases uses a grouped navigator beside a scrolling detail pane.
+The navigator shows Project and Each sprint as separate groups.
+Blocks disclose under their phase.
+The selected phase draws its outgoing moves in the navigator gutter.
+Instructions use the shared code editor.
+Moves are edited beside the phase or block they leave.
+Loop settings uses the shared setting rows and switches.
+Map is read only.
+The shipped workflow is read only throughout the editor.
+
+Below 860 pixels, the navigator and its detail use separate panes.
+A phase detail has a Phases back control.
+Map is hidden from the tab row at that width.
+A changed draft has a bottom save bar above the phone's safe area.
+The instructions editor uses the phone input font size.
+Long navigator names wrap.
+
+The sample and a connected server use the same workflow screens and contract.
+The four deployment modes use the same workflow routes and scope precedence.
+Workflow editing has no machine selector.
+Project “Workflow” settings retain their per-project controls.
 
 “Agent files” has pages at the global, repository, and project levels.
 A page can show instructions, harness documents, skills, history, and
