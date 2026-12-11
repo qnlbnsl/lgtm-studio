@@ -3226,6 +3226,16 @@ The native installer rejected the target before it downloaded the archive.
 A clean Apple Silicon client now installs the pinned binary and starts its Agent Client Protocol server.
 This installer runs on the selected client in both deployment modes.
 
+## 2162. The Antigravity registry agent can leave Studio waiting for Google approval
+
+Found on 2026-12-10 with registry agent version 1.5.2 on a clean Apple Silicon client.
+The agent installed and offered personal and business Google sign-in.
+After Studio selected personal sign-in, the client received no approval link during the four-minute test.
+The registry agent advertised no terminal login method.
+The publisher's native command-line version 1.5.23 advertised a terminal login method on the same machine.
+Installing that executable does not change which program starts when the owner chooses the registry account.
+Browser approval and account restoration remain unverified for this registry agent in both deployment modes.
+
 ## Waits for the owner
 
 ## 1666. A lost instance lock leaves two short windows
