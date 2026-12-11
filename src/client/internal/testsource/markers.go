@@ -26,7 +26,9 @@ const packageJSONLimit = 1 << 20
 
 // readMarkers returns the sorted marker words of the tree. Only go-darwin looks below the root.
 func readMarkers(ctx context.Context, git, folder, tree string) ([]string, error) {
-	cmd := gitCommand(ctx, git, folder, nil, "ls-tree", "-rz", "--full-tree", "--format=%(objecttype) %(path)", tree)
+	// Use the standard mode, type, object and tab-separated path on older Git too.
+	// With -z the path is literal and may contain further tabs or newlines.
+	cmd := gitCommand(ctx, git, folder, nil, "ls-tree", "-rz", "--full-tree", tree)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -40,8 +42,9 @@ func readMarkers(ctx context.Context, git, folder, tree string) ([]string, error
 	markers := []string{}
 	playwright, packageJSON, darwin := false, false, false
 	for entries.Scan() {
-		kind, name, _ := strings.Cut(entries.Text(), " ")
-		if kind != "blob" {
+		meta, name, ok := strings.Cut(entries.Text(), "\t")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 3 || fields[1] != "blob" {
 			continue
 		}
 		darwin = darwin || strings.HasSuffix(name, "_darwin.go") || strings.HasSuffix(name, "_darwin_test.go")
