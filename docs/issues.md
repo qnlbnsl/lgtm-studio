@@ -3446,3 +3446,11 @@ On 2026-12-11, a repository chat read a file successfully on macOS.
 The same checkout produced two errored test runs with zero source bytes.
 The Git executable selected by the client rejected the custom format for the tree listing.
 The client now reads the standard listing and preserves tabs and newlines in file names.
+
+## 2186. A dedicated test runner can receive a harness sign-in check
+
+On 2026-12-11, a database test reproduced an account check on a machine with only the test role.
+An approved machine now needs the agent role to participate in account checks and transfers.
+The server checks the current role even for a command that it queued before a role change.
+Restoring the agent role allows account verification to resume.
+The change leaves cleanup commands available on machines that previously ran agents.

@@ -21,6 +21,7 @@ const choiceColumns = `s.id, s.name,
          ELSE s.has_token OR coalesce(m.has_session,false) END, coalesce(m.preferred, false)`
 
 const choiceFrom = ` FROM sign_ins AS s
+JOIN machines AS host ON host.id = $1 AND host.approval = 'approved' AND host.runs_agents
 LEFT JOIN sign_in_machines AS m ON m.sign_in_id = s.id AND m.machine_id = $1`
 
 // chosen is a sign-in with its standing on one machine.

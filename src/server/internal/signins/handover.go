@@ -26,6 +26,9 @@ var namingActions = []string{"start_agent", "describe_harness", "begin_sign_in"}
 // machine names, or that the current start of an agent of this machine names, and any other
 // request gets `permission_denied`. A sign-in hands out its shared secret or this machine's session.
 func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetSignInRequest) (*linkv1.GetSignInResponse, error) {
+	if err := requireAgentMachine(ctx, tx, machineID); err != nil {
+		return nil, err
+	}
 	id := req.GetSignInId()
 	r, err := readRecord(ctx, tx, id)
 	if errors.Is(err, errNoSignIn) {
@@ -164,11 +167,25 @@ func commandNames(payload []byte, id string) bool {
 	return false
 }
 
+func requireAgentMachine(ctx context.Context, tx *store.Tx, machineID string) error {
+	eligible, err := agentMachine(ctx, tx, machineID)
+	if err != nil {
+		return err
+	}
+	if !eligible {
+		return connect.NewError(connect.CodePermissionDenied, errDenied)
+	}
+	return nil
+}
+
 // Receive answers PutSignIn for an authenticated machine. It runs in the link's write, which holds
 // the machine's lock. Without an attempt, it stores a renewal of this machine's session when the base
 // revision is current. A stale base returns the current revision without storing anything.
 // A call with an attempt stores the result of the attempt (attempts.go).
 func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
+	if err := requireAgentMachine(ctx, tx, machineID); err != nil {
+		return nil, err
+	}
 	if req.AttemptId != nil {
 		r, err := readRecord(ctx, tx, req.GetSignInId())
 		if errors.Is(err, errNoSignIn) || (err == nil && r.kind != subscriptionKind) {

@@ -17,7 +17,7 @@ func (s *Service) reconcileRegistryAccounts(ctx context.Context) error {
 	var machines []string
 	if err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var err error
-		machines, err = collectIDs(ctx, tx, "SELECT id FROM machines WHERE approval='approved' ORDER BY id")
+		machines, err = collectIDs(ctx, tx, agentMachineIDs)
 		return err
 	}); err != nil {
 		return err
@@ -28,7 +28,7 @@ func (s *Service) reconcileRegistryAccounts(ctx context.Context) error {
 			if err != nil || !present[machine].Held {
 				return err
 			}
-			locked, err := lockApprovedMachines(ctx, tx, machine, true)
+			locked, err := collectIDs(ctx, tx, `SELECT id FROM machines WHERE id=$1 AND approval='approved' AND runs_agents FOR NO KEY UPDATE`, machine)
 			if err != nil || len(locked) == 0 {
 				return err
 			}
