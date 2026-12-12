@@ -242,6 +242,19 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
 		if err := recordSessionDelivery(ctx, tx, r, machineID, revision); err != nil {
 			return nil, err
 		}
+		if r.registryID != "" {
+			// Other machines may still be checking the previous revision. Let the next
+			// sweep replace those checks. The writer can report the new revision as
+			// part of the check that performed this renewal.
+			if _, err := tx.Exec(ctx, `UPDATE sign_in_machines
+                SET registry_check_id=NULL, state='not_checked', checked_at=NULL, check_failure=0
+                WHERE sign_in_id=$1 AND machine_id<>$2 AND state<>'signed_out'`, id, machineID); err != nil {
+				return nil, err
+			}
+			if err := recordChange(tx, id, store.Saved); err != nil {
+				return nil, err
+			}
+		}
 		if err := s.secrets.WriteSecret(ctx, tokenName(id), session.SessionDocument); err != nil {
 			return nil, connect.NewError(connect.CodeUnavailable, errVault)
 		}
