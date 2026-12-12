@@ -2985,3 +2985,10 @@ A machine with 16 gibibytes of memory advertises 126 slots by default.
 In single-node mode, the local client supplies the limit.
 In multi-node mode, each client reports its own limit.
 The existing client settings and server overrides still apply.
+
+### Read tables and code in a chat
+
+On 2026-12-12, the owner asked to read formatted replies in the conversation.
+In both single-node and multi-node modes, the website formats Markdown as the agent writes.
+Wide tables and code blocks scroll inside the message.
+The reader can still see the rest of the chat at its usual width.
