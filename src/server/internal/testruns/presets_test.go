@@ -51,7 +51,9 @@ func TestShippedTestSettings(t *testing.T) {
 			}
 			var raw struct {
 				Suites []struct {
-					Go rawGo `json:"go"`
+					Go struct {
+						Packages []string `json:"packages"`
+					} `json:"go"`
 				} `json:"suites"`
 			}
 			if err := json.Unmarshal([]byte(chosen.Text), &raw); err != nil {

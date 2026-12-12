@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -264,5 +265,32 @@ func TestReplayResumesAboveFreshWelcomeAfterGap(t *testing.T) {
 				_ = session.close()
 			}
 		})
+	}
+}
+
+// A complete inventory must survive the store's size check, restart and replay,
+// including a full list of outstanding requests from every kept agent.
+func TestReplayFullAgentInventory(t *testing.T) {
+	folder, _ := newState(t)
+	store := mustCreate(t, folder, StoreOptions{})
+	requests := make([]uint64, 16)
+	for i := range requests {
+		requests[i] = uint64(1<<63 - 16 + i)
+	}
+	event := sprint5Inventory(sprint5ID(12), agentcapacity.Max)
+	starts := event.GetAgentStarts()
+	for _, start := range starts.Starts {
+		start.ProcessAlive, start.Kept, start.OpenRequests = true, true, requests
+	}
+	if n, err := store.appendFilteredReport(t.Context(), NewOutgoingFilter(), event); err != nil || n != 1 {
+		t.Fatalf("append inventory returned %d, %v", n, err)
+	}
+	store = reopen(t, folder, store, StoreOptions{})
+	got := nextReplay(t, startReplay(t, store, 0), 1)
+	if !proto.Equal(got.GetAgentStarts(), starts) {
+		t.Fatal("the full inventory changed during replay")
+	}
+	if size := proto.Size(&linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: got}}); size > agentcapacity.InventoryFrameBytes {
+		t.Fatalf("inventory requires %d bytes", size)
 	}
 }

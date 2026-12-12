@@ -408,7 +408,7 @@ FROM test_jobs j JOIN test_runs r ON r.id = j.run_id WHERE j.id = $1`, jobID).Sc
 				return nil, err
 			}
 			suite, _ := findSuite(parsed, suiteKey)
-			changed = suitePaths(suite, changed)
+			changed = suite.MatchingPaths(changed)
 		}
 		return []*linkv1.Command{{Action: &linkv1.Command_ListTests{ListTests: &linkv1.ListTests{
 			RunId: runID, JobId: jobID, SuiteKey: suiteKey, Os: os, TreeId: treeID, SourceBytes: uint64(sourceBytes),

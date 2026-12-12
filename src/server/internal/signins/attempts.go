@@ -816,29 +816,8 @@ func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machine
 // holds none of their programs. An attempt whose BeginSignIn has not settled waits for it.
 func (s *Service) AttemptsRunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
 	if change.PreviousRunID != change.RunID && s.commands != nil {
-		rows, err := tx.Query(ctx, `SELECT `+recordColumns+` FROM sign_ins s WHERE s.registry_id<>'' AND s.enabled AND s.document_revision>0
-            AND EXISTS(SELECT FROM machines WHERE id=$1 AND approval='approved' AND runs_agents)
-            AND NOT EXISTS(SELECT FROM sign_in_machines m WHERE m.machine_id=$1 AND m.sign_in_id=s.id AND m.state='works' AND m.session_revision=s.document_revision AND (s.harness NOT IN ('cursor','antigravity','codex','claude') OR (m.description_revision=s.document_revision AND m.harness_description IS NOT NULL))) ORDER BY s.id`, change.MachineID)
-		if err != nil {
+		if err := s.reconcileRegistryMachine(ctx, tx, change.MachineID); err != nil {
 			return err
-		}
-		var accounts []record
-		for rows.Next() {
-			r, err := scanRecord(rows)
-			if err != nil {
-				rows.Close()
-				return err
-			}
-			accounts = append(accounts, r)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, r := range accounts {
-			if err := s.queueSignInCheck(ctx, tx, change.MachineID, r); err != nil {
-				return err
-			}
 		}
 	}
 	if change.PreviousRunID == "" || change.PreviousRunID == change.RunID {
@@ -929,6 +908,9 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 		}
 		if a.method != methodRegistry || !found || r.documentRevision == 0 || uint64(r.documentRevision) != document.VerifiedRevision || row.sessionRevision != r.documentRevision {
 			return nil, refused
+		}
+		if a.stored {
+			return &linkv1.PutSignInResponse{Revision: document.VerifiedRevision, Stored: true}, nil
 		}
 		revision = r.documentRevision
 		replaced = false
@@ -1037,7 +1019,10 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_
 	}
 	if a.method == methodRegistry {
 		// The client opened a fresh ACP session using only the restored home before publishing it.
-		if _, err := tx.Exec(ctx, `UPDATE sign_in_machines SET state='works', checked_at=clock_timestamp() WHERE sign_in_id=$1 AND machine_id=$2`, r.id, machineID); err != nil {
+		// A late report from a previous check of this same revision must not undo the login.
+		if _, err := tx.Exec(ctx, `UPDATE sign_in_machines SET state='works', checked_at=clock_timestamp(),
+            check_failure=0, registry_check_id=NULL, retry_count=0, retry_after=NULL
+            WHERE sign_in_id=$1 AND machine_id=$2`, r.id, machineID); err != nil {
 			return nil, err
 		}
 		if s.prepareProfile != nil {

@@ -33,8 +33,6 @@ const (
 	maxWorkerBranchBytes = 255
 	// maxWorkerChoiceBytes is the longest harness, model or effort identifier.
 	maxWorkerChoiceBytes = 128
-	// maxMachineAgentLimit caps the limit that a machine reports, as CreateProject does.
-	maxMachineAgentLimit = 64
 	// maxWorkersListed is the most workers that ListWorkers returns.
 	maxWorkersListed = 256
 )
@@ -473,7 +471,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	if held >= min(facts.GetAgentLimit(), maxMachineAgentLimit) {
+	if held >= facts.GetAgentLimit() {
 		return StartedWorker{}, errWorkerMachineFull
 	}
 

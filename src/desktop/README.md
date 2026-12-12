@@ -34,6 +34,34 @@ It asks for no other permission.
 
 From a checkout, run `npm ci` and `npm start` in `src/desktop` with Docker Compose available.
 
+## Stage an unpacked desktop with local images
+
+Use a trusted checkout and matching images already installed in the local Docker engine.
+The server and website share a tag.
+The editor has its own tag and runs on Linux x86-64, including on Arm hosts with emulation.
+The other images must match the host architecture.
+Docker must also have the exact PostgreSQL and OpenBao images pinned in `deploy/compose.yaml`.
+
+From the repository root, substitute the installed tags and a new output directory.
+Use an installed Electron executable and Docker Compose with support for `!reset`.
+
+```sh
+bash deploy/stage-desktop.sh ./studio-app SERVER_AND_WEB_TAG EDITOR_TAG
+electron ./studio-app/src/desktop
+```
+
+Staging records the local image identifiers in `studio-app/deploy/desktop.images`.
+It does not bundle images, Electron, or user data.
+Keep the directory layout intact.
+Launch stops before database preparation if a required image is missing or has changed.
+The staged app never builds or pulls stack images.
+It uses the same application data directory as the checkout.
+Close the other desktop before starting it.
+A configured website still bypasses local startup.
+
+Run `bash deploy/test/desktop-prebuilt.sh` for the offline test with simulated Docker commands.
+Set `COMPOSE_BIN` to the absolute path of a standalone Docker Compose executable to also check the merged configuration offline.
+
 ## Connect the desktop to a configured website
 
 The app installs on its own with npm, outside the pnpm workspace.

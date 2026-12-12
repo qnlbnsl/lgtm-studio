@@ -4,37 +4,26 @@ import { sampleModelHarnesses } from '../server/api';
 // The login page and the guided first run. LGTM Studio has one user and one password,
 // so there is no user name, no account and no pairing here.
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { Icon, cx, update, go, href, live, refuse, FRAMED } from '../lib';
-import { usableSubscription, HARNESSES, machineOf } from '../data';
+import { Icon, cx, update, go, live, refuse, FRAMED } from '../lib';
+import { HARNESSES } from '../data';
 import * as act from '../actions';
 import { SUPPORTED, addable } from './harness-catalog';
 import { AgentsStep, ServerAgents, agentsWhere, installLine, serverAgents, type AgentRowView } from './agents-step';
-import { WaitingRepositoryFiles, agentFilesOffered } from '../agent-files';
 import { runsAgents } from '../server/tests';
 import { captureSession, changeServer } from '../server/sync';
 import { useSignIns } from '../signins';
 import { emptyHarnessesText } from '../auth-copy';
-import { create } from '@bufbuild/protobuf';
-import type { FolderFacts } from '@lgtm/api/projects';
-import { type ServiceSettings } from '@lgtm/api/settings';
-import { expireSession, type SessionScope } from '../server/sync';
-import { addRepository, defaultFolderMachine, folderFailure, folderIntent, folderRejected, inspectFolder, type FolderIntent } from '../server/folders';
-import { createProject, projectIntent, type ProjectIntent } from '../server/agent-actions';
-import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
+import { defaultFolderMachine } from '../server/folders';
+import { openRepositoryChat } from '../repository-chat';
 import { saveServiceSettings, serviceSettings, settingsOffered } from '../server/settings';
-import type { RunMode } from '@lgtm/api/harness_settings';
-import { leadRunMode } from '../server/interactive';
-import { useHarnessSettings } from '../server/harness-settings';
-import { LeadRunModeField, realLeadChoiceOptions } from '../project-lead';
-import { harnessName } from '../harnesses';
 import * as board from '../live/board';
 import * as alertsLive from '../live/alerts';
 import type { ComponentChildren, TargetedEvent } from 'preact';
-import type { Loose, State } from '../types';
+import type { Loose, Machine, State } from '../types';
 import { t } from '../texts';
 import {
-  DoneList, Guided, RepositoriesStep, Welcome, addLabel, doneTitle, sampleHome, useAdding, useGuidedSteps, usePicker,
-  type AddRow, type GuidedStep, type Picker,
+  DoneList, Guided, RepositoriesStep, Welcome, addLabel, doneTitle, readyRepository, useAdding, useGuidedSteps, usePicker,
+  type GuidedStep, type Picker,
 } from './setup';
 import { welcomePassed } from '../welcome';
 
@@ -144,9 +133,8 @@ export function Login({ s }: ScreenProps) {
 }
 
 // ---- first run ------------------------------------------------------------------
-// The guided first run of 2026-12-07: the welcome, Agents, Repositories and Done, and the first project from Done.
+// The guided first run of 2026-12-07: the welcome, Agents, Models, Repositories and Done.
 // The frame and the repository step live in setup.tsx. This file drives the steps for the sample and for a server.
-const PLANS: Record<string, string> = { claude: t('auth.sample_plans.max'), codex: t('auth.sample_plans.pro') };
 const CODES: Record<string, string> = { claude: 'WXKP-3QHD', codex: 'R7MN-42TC' };
 const firstStep = (): GuidedStep => welcomePassed() ? 'agents' : 'welcome';
 
@@ -169,27 +157,34 @@ function repositoriesFoot(p: Picker, { back, skip, add }: { back: () => void; sk
   </>;
 }
 
-/** The repository that the first project starts in, chosen among the added ones. */
-function ProjectRepository({ rows, value, onChange }: { rows: AddRow[]; value: string; onChange: (key: string) => void }) {
-  if (rows.length < 2) return null;
-  return <div class="field">
-    <label for="setup-repository">{t('auth.first_run.repository')}</label>
-    <select id="setup-repository" class="select" value={value} onChange={(e) => onChange(e.currentTarget.value)}>
-      {rows.map((r) => <option key={r.pick.key} value={r.pick.key}>{r.pick.name}</option>)}
-    </select>
-  </div>;
+function doneStep(adding: ReturnType<typeof useAdding>, machine: Machine | undefined,
+  back: () => void, finish: (repositoryId?: string) => void, working = false) {
+  const ready = adding.rows.filter(readyRepository);
+  const single = ready.length === 1 ? ready[0] : undefined;
+  return {
+    body: <>
+      <h1 class="gs-title" aria-live="polite">{doneTitle(adding.rows, adding.running)}</h1>
+      <DoneList rows={adding.rows} machine={machine} onTalk={ready.length > 1 ? finish : undefined} working={working} />
+    </>,
+    foot: <>
+      {!adding.running && <button type="button" class="btn ghost" disabled={working} onClick={back}>
+        <Icon name="arrow-left" size={14} />{ready.length ? t('auth.first_run.back') : t('setup.repositories.add')}
+      </button>}
+      <span class="grow" />
+      <button type="button" class="btn ghost" disabled={working} onClick={() => finish()}>{t('setup.done.open_home')}</button>
+      {single && <button type="button" class="btn primary" disabled={working} onClick={() => finish(single.repositoryId)}>
+        {t('setup.done.talk')}
+      </button>}
+    </>,
+  };
 }
-const succeeded = (rows: AddRow[]) => rows.filter((r) => (r.phase === 'added' || r.phase === 'cloned') && r.repositoryId);
 
 function SampleFirstRun({ s }: ScreenProps) {
   const master = s.machines.find((m) => m.role === 'master') || s.machines[0];
   const { step, reach, to } = useGuidedSteps(firstStep);
   const installing = (s.ui.installing as string | null) || null;
   const [signin, setSignin] = useState<Record<string, string>>({}); // harness -> 'waiting' | 'done'
-  const [goal, setGoal] = useState('');
   const [tried, setTried] = useState(false);
-  const [project, setProject] = useState(false);
-  const [repoKey, setRepoKey] = useState('');
   // A server that holds the sign-ins signs a harness in through its own dialog (stage 2, part 6).
   const serverSignIns = useSignIns(s.server.agentMode ? captureSession() : null).rows;
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -205,9 +200,8 @@ function SampleFirstRun({ s }: ScreenProps) {
   const customReady = Object.entries(s.harnessCatalog).filter(([, h]) => h.custom && h.installed).map(([id]) => id);
   const connected = s.server.agentMode ? serverAgents(s, captureSession(), serverSignIns).ready
     : [...Object.keys(signin).filter((h) => signin[h] === 'done'), ...(antigravitySignedIn ? ['antigravity'] : []), ...customReady];
-  // A clone without a signed-in agent starts no agent, and Done says so.
   useEffect(() => sampleModelHarnesses(connected), [connected.join('/')]);
-  const adding = useAdding({ s, scope, machine: master, workspace, sampleHarness: connected[0] });
+  const adding = useAdding({ s, scope, machine: master, workspace });
   const startSignin = (h: string) => {
     if (h === 'antigravity') {
       act.openDialog({ type: 'add-subscription', harness: h });
@@ -223,16 +217,11 @@ function SampleFirstRun({ s }: ScreenProps) {
   const cancelSignin = (h: string) => setSignin((v) => { const n = { ...v }; delete n[h]; return n; });
   const waiting = step === 'agents' && Object.values(signin).includes('waiting');
 
-  const ok = succeeded(adding.rows);
-  const chosen = ok.find((r) => r.pick.key === repoKey) ?? ok[0];
-  const goalError = !goal.trim() ? t('auth.first_run.write_the_goal') : null;
-  const finish = () => {
-    setTried(true);
-    if (goalError || !chosen || !master) return;
-    const sub = s.subscriptions.find((x) => x.harness === connected[0] && usableSubscription(x)) || s.subscriptions[0];
+  const finish = (repositoryId?: string) => {
     act.setSession('in');
     update((st) => { st.session.firstRun = false; });
-    act.createProject({ repo: chosen.repositoryId!, newRepo: null, goal: goal.trim(), machine: master.id, subscription: sub!.id });
+    if (repositoryId) openRepositoryChat(repositoryId);
+    else go('/home');
   };
   const skipAll = () => { if (hasModelDraft(scope)) { if (!confirm('Discard unsaved model choices and skip setup?')) return; discardModelDraft(scope); } act.setSession('in'); go('/home'); };
 
@@ -277,57 +266,18 @@ function SampleFirstRun({ s }: ScreenProps) {
     body = <RepositoriesStep s={s} p={picker} machine={master} workspace={workspace} />;
     foot = repositoriesFoot(picker, {
       back: () => move('models'), skip: () => { adding.reset(); move('done'); },
-      add: () => { adding.add(picker.picks()); picker.clear(); setProject(false); move('done'); },
+      add: () => { adding.add(picker.picks()); picker.clear(); move('done'); },
     });
-  } else if (!project) {
-    body = <>
-      <h1 class="gs-title">{doneTitle(adding.rows, adding.running)}</h1>
-      <DoneList rows={adding.rows} machine={master} />
-    </>;
-    foot = <>
-      {!adding.running && <button type="button" class="btn ghost" onClick={() => move('repositories')}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
-      <span class="grow" />
-      <button type="button" class="btn ghost" onClick={sampleHome}>{t('setup.done.open_home')}</button>
-      <button type="button" class="btn primary" disabled={adding.running || !ok.length} onClick={() => { setTried(false); setProject(true); }}>{t('setup.done.start_project')}</button>
-    </>;
   } else {
-    const harness = connected[0];
-    const name = harness ? HARNESSES[harness]!.name : null;
-    const plan = harness && PLANS[harness];
-    const sub = name && plan ? t('auth.first_run.harness_and_plan', { name, plan }) : name;
-    body = <div class="gs-stack">
-      <h1 class="gs-title">{t('auth.first_run.start_the_first_project')}</h1>
-      <ProjectRepository rows={ok} value={chosen?.pick.key ?? ''} onChange={setRepoKey} />
-      <div class="field">
-        <label for="setup-goal">{t('auth.first_run.goal')}</label>
-        <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder={t('auth.first_run.make_a_mock_for_the_lgtm')} onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
-        {tried && goalError && <span class="error" role="alert">{goalError}</span>}
-      </div>
-      <dl class="dl auth-summary">
-        <dt>{t('auth.first_run.repository')}</dt>
-        <dd>{chosen && t('auth.first_run.path_on_branch', { path: <span class="mono">{chosen.path}</span>, span: (children) => <span class="muted">{children}</span>, branch: chosen.branch ?? 'main' })}</dd>
-        <dt>{t('auth.first_run.project_lead')}</dt>
-        <dd>{sub || <span class="warn-text">{t('auth.first_run.no_subscription')}</span>}</dd>
-        <dt>{t('auth.first_run.machine')}</dt>
-        <dd>{t('auth.first_run.name_this_computer', { name: master?.name ?? '', span: (children) => <span class="muted">{children}</span> })}</dd>
-      </dl>
-    </div>;
-    foot = <>
-      <button type="button" class="btn ghost" onClick={() => setProject(false)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>
-      <span class="grow" />
-      <button type="button" class="btn primary" onClick={finish}>{t('auth.first_run.create_project')}</button>
-    </>;
+    ({ body, foot } = doneStep(adding, master, () => move('repositories'), finish));
   }
   return <Guided step={step} reach={reach} onStep={move} wide={step === 'models'} locked={adding.running} onSkip={skipAll} foot={foot}>
-    <div class="gs-step" key={step + (project ? ':project' : '')}>{body}</div>
+    <div class="gs-step" key={step}>{body}</div>
   </Guided>;
 }
 
 // ---- the first run on a server (sprint E of the rest of the website) ------------------------------------------------
 // The first run opens on a server with no repository whose first run is not done. The agent step is part 6's sign-ins.
-// The repository step scans folders, signs in to GitHub and clones links on an online machine, and the first project
-// uses the saved Models ladders and creates the project. Finishing or skipping marks the run done.
-
 /** True when the server keeps the mark of the first run and the run is not done. Undefined until the settings arrive. */
 export function serverFirstRunPending(): boolean | undefined {
   if (!settingsOffered()) return false;
@@ -340,13 +290,11 @@ export const serverFirstRunOpens = (s: State): boolean => s.server.repositoryMod
 
 function ServerFirstRun({ s }: ScreenProps) {
   const [scope] = useState(captureSession);
-  const defaults = useHarnessSettings(scope);
   const { step, reach, to } = useGuidedSteps(firstStep);
   const [tried, setTried] = useState(false);
   const signIns = useSignIns(scope).rows;
   // A harness is ready when a server sign-in works, or its description names a login Studio can use.
   const connected = serverAgents(s, scope, signIns).ready;
-  const isCurrent = () => !!scope?.isCurrent();
   const move = (next: GuidedStep) => { setTried(false); to(next); };
 
   // The machine of the repository step.
@@ -359,63 +307,22 @@ function ServerFirstRun({ s }: ScreenProps) {
   const workspace = serviceSettings()?.settings.workspaceFolder || machine?.workspace || '~/studio-test';
   const picker = usePicker({ s, scope, machine, workspace, active: step === 'repositories' });
   const adding = useAdding({ s, scope, machine, workspace });
-  const [project, setProject] = useState(false);
-  const [repoKey, setRepoKey] = useState('');
-  const ok = succeeded(adding.rows);
-  const chosen = ok.find((r) => r.pick.key === repoKey) ?? ok[0];
-  const added = chosen && { clientId, path: chosen.path, repositoryId: chosen.repositoryId!, branch: chosen.branch ?? '' };
-
-  // The first project.
-  const [goal, setGoal] = useState('');
-  const [createdProject, setCreatedProject] = useState('');
   const [working, setWorking] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const creation = useRef<ProjectIntent | null>(null);
-  const goalError = !goal.trim() ? t('auth.first_run.write_the_goal') : null;
-  const leadOptions = scope && added ? realLeadChoiceOptions(scope, added.clientId) : [];
-  const lead = leadOptions.find((c) => c.harness === 'claude') ?? leadOptions[0];
-  const [pickedMode, setPickedMode] = useState<RunMode>();
-  const runMode = leadRunMode(lead?.interactiveSupport, defaults?.harnesses.find((item) => item.harness === lead?.harness)?.runMode, pickedMode);
-  const markDone = (edit: (next: ServiceSettings) => void = () => {}) => saveServiceSettings((next) => { edit(next); next.firstRunDone = true; });
-  const openProject = async (projectId: string) => {
-    const saved = await markDone();
-    if (saved.refused) act.toast(saved.refused, 'error');
-    go(`/p/${projectId}/end-result`);
-  };
-  const finish = async () => {
-    if (working) return;
-    setTried(true);
-    if (goalError || !added || !scope) return;
-    if (createdProject) {
-      setWorking(true);
-      try { await openProject(createdProject); } finally { setWorking(false); }
-      return;
-    }
-    const body = { clientId: added.clientId, repositoryId: added.repositoryId, goal: goal.trim(), harness: lead?.harness ?? 'claude', runMode };
-    const known = creation.current;
-    const intent = known && JSON.stringify(known.body) === JSON.stringify(body) ? known : projectIntent(body);
-    creation.current = intent;
-    setWorking(true); setFeedback('');
+  const finish = async (repositoryId?: string) => {
+    if (working || !scope?.isCurrent()) return;
+    if (hasModelDraft(scope)) { if (!confirm('Discard unsaved model choices and skip setup?')) return; discardModelDraft(scope); }
+    setWorking(true);
     try {
-      const reply = await createProject(intent, { scope, signal: scope.signal, isCurrent });
-      if (!reply) return;
-      creation.current = null;
-      if (agentFilesOffered()) setCreatedProject(reply.projectId);
-      else await openProject(reply.projectId);
-    } catch (error) {
-      if (expireSession(scope, error)) return;
-      if (!agentActionUnresolved(error)) creation.current = null;
-      setFeedback(agentActionFailure(error));
+      if (settingsOffered()) {
+        const saved = await saveServiceSettings((next) => { next.firstRunDone = true; });
+        if (!scope.isCurrent()) return;
+        if (!saved.stored) { act.toast(saved.refused || t('setup.done.retry'), 'error'); return; }
+      }
+      if (repositoryId) openRepositoryChat(repositoryId);
+      else go('/home');
     } finally {
       setWorking(false);
     }
-  };
-  const skipAll = async () => {
-    if (hasModelDraft(scope)) { if (!confirm('Discard unsaved model choices and skip setup?')) return; discardModelDraft(scope); }
-    setWorking(true);
-    const saved = await markDone().finally(() => setWorking(false));
-    if (saved.refused) { act.toast(saved.refused, 'error'); return; }
-    go('/home');
   };
 
   if (step === 'welcome') return <Welcome s={s} onPersonal={() => move('agents')} />;
@@ -446,52 +353,13 @@ function ServerFirstRun({ s }: ScreenProps) {
     body = <RepositoriesStep s={s} p={picker} machine={machine} workspace={workspace} machines={machines} />;
     foot = repositoriesFoot(picker, {
       back: () => move('models'), skip: () => { adding.reset(); move('done'); },
-      add: () => { adding.add(picker.picks()); picker.clear(); setProject(false); move('done'); },
+      add: () => { adding.add(picker.picks()); picker.clear(); move('done'); },
     });
-  } else if (!project) {
-    body = <>
-      <h1 class="gs-title">{doneTitle(adding.rows, adding.running)}</h1>
-      <DoneList rows={adding.rows} machine={machine} />
-    </>;
-    foot = <>
-      {!adding.running && <button type="button" class="btn ghost" onClick={() => move('repositories')}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
-      <span class="grow" />
-      <button type="button" class="btn ghost" disabled={working} onClick={() => void skipAll()}>{t('setup.done.open_home')}</button>
-      <button type="button" class="btn primary" disabled={adding.running || !ok.length} onClick={() => { setTried(false); setProject(true); }}>{t('setup.done.start_project')}</button>
-    </>;
   } else {
-    body = <div class="gs-stack">
-      <h1 class="gs-title">{t(createdProject ? 'auth.first_run.first_project_created' : 'auth.first_run.start_the_first_project')}</h1>
-      {added && <WaitingRepositoryFiles key={added.repositoryId} repositoryId={added.repositoryId} />}
-      {!createdProject && <>
-        <ProjectRepository rows={ok} value={chosen?.pick.key ?? ''} onChange={setRepoKey} />
-        <div class="field">
-          <label for="setup-goal">{t('auth.first_run.goal')}</label>
-          <textarea id="setup-goal" class={cx('textarea', tried && goalError && 'invalid')} rows={4} value={goal} placeholder={t('auth.first_run.make_a_mock_for_the_lgtm')} onInput={(e) => setGoal(e.currentTarget.value)} autofocus />
-          {tried && goalError && <span class="error" role="alert">{goalError}</span>}
-        </div>
-        <LeadRunModeField id="setup-run-mode" support={lead?.interactiveSupport} value={runMode} onChange={setPickedMode} />
-        <dl class="dl auth-summary">
-          <dt>{t('auth.first_run.repository')}</dt>
-          <dd>{added && t('auth.first_run.path_on_branch', { path: <span class="mono">{added.path}</span>, span: (children) => <span class="muted">{children}</span>, branch: added.branch })}</dd>
-          <dt>{t('auth.first_run.project_lead')}</dt>
-          <dd>{lead ? harnessName(lead.harness) : <span class="warn-text">{t('auth.first_run.no_subscription')}</span>}</dd>
-          <dt>{t('auth.first_run.machine')}</dt>
-          <dd>{machine?.name}</dd>
-        </dl>
-        {feedback && <p class="error-text auth-need" role="alert">{feedback}</p>}
-      </>}
-    </div>;
-    foot = <>
-      {!createdProject && <button type="button" class="btn ghost" disabled={working} onClick={() => setProject(false)}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>}
-      <span class="grow" />
-      <button type="button" class="btn primary" disabled={working} aria-busy={working} onClick={() => void finish()}>
-        {createdProject ? t('app.project_view.open_project') : t('auth.first_run.create_project')}
-      </button>
-    </>;
+    ({ body, foot } = doneStep(adding, machine, () => move('repositories'), finish, working));
   }
-  return <Guided step={step} reach={reach} onStep={move} wide={step === 'models'} locked={adding.running || working || !!createdProject} onSkip={createdProject ? undefined : () => void skipAll()} skipping={working} foot={foot}>
-    <div class="gs-step" key={step + (project ? ':project' : '')}>{body}</div>
+  return <Guided step={step} reach={reach} onStep={move} wide={step === 'models'} locked={adding.running || working} onSkip={() => void finish()} skipping={working} foot={foot}>
+    <div class="gs-step" key={step}>{body}</div>
   </Guided>;
 }
 

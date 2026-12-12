@@ -2,7 +2,7 @@
 // answers folder scans, the folder tree and a GitHub sign-in in the page. Each case runs at the desk and on a phone.
 //
 // - The welcome shows before the connection screen, and "Pro, Team or Enterprise" is not offered yet.
-// - Welcome, Agents, Repositories and Done, and the first project from Done.
+// - Welcome, Agents, Repositories and Done, and repository chat from Done.
 // - Folders: the Studio folder is scanned with nothing selected, each folder counts its picks, Select all and Select none,
 //   a folder without repositories, and a folder of many repositories with a filter.
 // - GitHub: the device sign-in until it is signed in, a repository already on the machine, and a pick.
@@ -70,7 +70,7 @@ guidedTest('the welcome shows before the connection screen and offers no hosted 
   await expect(page.getByLabel('Server address', exact)).toBeVisible();
 });
 
-guidedTest('the sample walks from the welcome to Done and the first project', async ({ page, web }, info) => {
+guidedTest('the sample walks from the welcome to Done and a choice of repository', async ({ page, web }, info) => {
   await page.goto(web + '/#/setup');
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
@@ -112,13 +112,10 @@ guidedTest('the sample walks from the welcome to Done and the first project', as
   await expect(done.getByRole('listitem').filter({ hasText: 'infra' })).toContainText('Cloned');
   await expect(page.getByText('On Workstation', exact)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Start your first project', ...exact }).click();
-  await expect(page.getByRole('heading', { name: 'Start the first project', ...exact })).toBeVisible();
-  await expect(page.getByLabel('Repository', exact)).toHaveValue('folder:/home/maya/studio-test/atlas-web');
-  await expect(page.getByLabel('Model for commit and pull request messages', exact)).toHaveCount(0);
-  await page.getByLabel('Goal', exact).fill('Ship the onboarding.');
-  await page.getByRole('button', { name: 'Create project', ...exact }).click();
-  await expect(page).toHaveURL(/#\/p\//);
+  await expect(done.getByRole('button', { name: 'Talk to atlas-web', ...exact })).toBeVisible();
+  await expect(done).toContainText('No agent yet');
+  await done.getByRole('button', { name: 'Talk to infra', ...exact }).click();
+  await expect(page).toHaveURL(/#\/r\/infra$/);
 });
 
 guidedTest('Folders scans the Studio folder with nothing selected, selects all or none, and refuses a folder without repositories', async ({ page, web }) => {
@@ -330,7 +327,8 @@ guidedTest('Skip setup and Open Home leave the sample first run for Home', async
   await repositories(page, web);
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'No repositories added', ...exact })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start your first project', ...exact })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Talk to a repository', ...exact })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add repositories', ...exact })).toBeEnabled();
   await page.getByRole('button', { name: 'Open Home', ...exact }).click();
   await expect(page).toHaveURL(/#\/home/);
 });
@@ -435,9 +433,11 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
         yield { change: { case: 'all', value: { agents: [] } } };
         await untilAborted(signal);
       });
-      // No harness of the machine is signed in.
+      // Exercise the same clone with and without a usable sign-in.
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [] } } };
+        yield { change: { case: 'all', value: { choices: workspaceFolder ? [{
+          id: 'choice', clientId: machine.id, harness: 'codex', result: { case: 'description', value: { signedIn: true } },
+        }] : [] } } };
         await untilAborted(signal);
       });
       router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
@@ -445,7 +445,10 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
         await untilAborted(signal);
       });
       router.rpc(SettingsService.method.setServiceSettings, (body) => ({ settings: body.settings }));
-      router.rpc(ProjectService.method.scanFolders, ({ folders }) => ({ folders: folders.map((path) => ({ path, resolvedPath: resolvedRoot })) }));
+      router.rpc(ProjectService.method.scanFolders, ({ folders }) => ({ folders: folders.map((path) => ({
+        path, resolvedPath: resolvedRoot, repositories: [{ name: 'missing', path: resolvedRoot + '/missing', branch: 'main', clean: true }],
+      })) }));
+      router.rpc(ProjectService.method.addRepository, () => ({}));
       router.rpc(ProjectService.method.listFolders, ({ path }) => ({ resolvedPath: path, folders: path === '~' ? [{ name: 'studio-test' }] : [] }));
       router.rpc(ConnectionService.method.listGitHubAccounts, () => ({ accounts: [{ login: 'acme', kind: GithubAccountKind.ORGANIZATION, connectedBy: GithubMode.SIGN_IN }] }));
       router.rpc(ConnectionService.method.searchGitHubRepositories, () => ({ repositories: [{ fullName: 'acme/infra', httpsLink: tracked.cloneLink }] }));
@@ -458,9 +461,12 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       await expect.poll(() => repositories.attempts.length).toBeGreaterThan(0);
       repositories.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
       await startSetup(page);
-      await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+      if (workspaceFolder) await expect(page.getByRole('list', { name: 'Detected harnesses' })).toContainText('Ready');
+      await page.getByRole('button', { name: workspaceFolder ? 'Continue' : 'Skip for now', ...exact }).click();
       await continueModels(page);
       await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
+      // One rejected folder must not hide the progress or action for the good clone.
+      if (workspaceFolder) await row(page, /^missing/).click();
       // Both clone tabs disclose the same effective default before a repository is selected.
       for (const cloneTab of ['GitHub', 'Git link']) {
         await page.getByRole('tab', { name: cloneTab, ...exact }).click();
@@ -470,12 +476,18 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       await page.getByRole('tab', { name: tab, ...exact }).click();
       if (tab === 'Git link') await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill(tracked.cloneLink);
       else await row(page, /^acme\/infra/).click();
-      await expect(primary(page)).toHaveText('Add 1 repository');
+      await expect(primary(page)).toHaveText(workspaceFolder ? 'Add 2 repositories' : 'Add 1 repository');
       await primary(page).click();
 
       const done = page.getByRole('list', { name: 'Repositories', ...exact });
       const infra = done.getByRole('listitem').filter({ hasText: 'infra' });
+      if (workspaceFolder) {
+        const rejected = done.getByRole('listitem').filter({ hasText: 'missing' });
+        await expect(rejected.getByRole('alert')).toBeVisible();
+        await expect(rejected.getByRole('button')).toHaveCount(0);
+      }
       await expect(infra).toContainText('Cloning');
+      await expect(page.getByRole('button', { name: /^Talk/ })).toHaveCount(0);
       await expect(infra).toContainText(`${destination}/infra`);
       await expect.poll(() => setUps.length).toBe(1);
       const [sent] = setUps;
@@ -490,6 +502,9 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       await expect(infra).toContainText('Cloned');
       await expect(infra).toContainText('No agent yet. Choose one on the repository page to start it.');
       await expect(page.getByRole('heading', { name: 'infra is ready', ...exact })).toBeVisible();
+      await page.getByRole('button', { name: 'Talk to a repository', ...exact }).click();
+      await expect(page).toHaveURL(/#\/r\/infra$/);
+      await expect(page.getByRole('textbox', { name: 'First message', ...exact })).toBeVisible();
     } finally {
       await server.stop();
     }

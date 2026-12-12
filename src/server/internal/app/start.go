@@ -597,11 +597,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err := registerRequestHooks(state, requestService, agentService); err != nil {
 		return nil, []string{err.Error()}
 	}
-	// Stage 2, part 9, sprint I: every agent asks the owner with ask_owner, whose answer reaches it
-	// as a notice, and a lead's tools of planning and starting follow the grants of its project.
-	requestService.SetAgentMessages(func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) error {
-		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
-	})
+	requestService.SetAgentMessages(agentService.SendOwnerAnswer)
 	tools.SetRequests(requestService)
 	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)

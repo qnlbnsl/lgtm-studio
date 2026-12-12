@@ -351,15 +351,13 @@ func isRefusal(err error, kind linkv1.ToolRefusalKind) bool {
 	return errors.As(err, &refusal) && refusal.Kind == kind
 }
 
-// LA3: a worker finishes its task as complete with a commit, and the task is done. A handoff
+// LA3: a worker finishes its task with a commit, and a reviewer passes it. A handoff
 // returns a task to queued with its note, and the next holder reads it. A holder that ended keeps
 // its claim: a claim without a named task passes it over, and the lead gives it to another worker.
 // A blocked task keeps its holder, and the lead drops it.
 func TestFinishHandoffAndEndedHolder(t *testing.T) {
-	f := newFixture(t)
+	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Finishing")
-	// From sprint B a complete build task goes to review, so the first task is of the kind other,
-	// which a builder takes and which is done when it finishes as complete.
 	storeTask := build("the store", []string{"a.go"})
 	storeTask.Kind = linkv1.TaskKind_TASK_KIND_OTHER
 	refs := f.add(sprint.GetSprintId(), storeTask, build("the service", []string{"b.go"}, "#1"))
@@ -371,9 +369,10 @@ func TestFinishHandoffAndEndedHolder(t *testing.T) {
 	commit := strings.Repeat("ab", 20)
 	if state := f.finish(builder1, &linkv1.FinishTaskRequest{
 		TaskId: first, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The store is built.", Commit: &commit,
-	}).GetState(); state != linkv1.TaskState_TASK_STATE_DONE {
-		t.Fatalf("A complete finish left the task %s, want done.", state)
+	}).GetState(); state != linkv1.TaskState_TASK_STATE_REVIEW {
+		t.Fatalf("A complete finish left the other task %s, want review.", state)
 	}
+	f.passReview(first)
 	if task := f.task(first); task.GetCommit() != commit || task.GetSummary() != "The store is built." || task.HolderAgentId != nil {
 		t.Errorf("The finished task shows commit %q, summary %q and holder %v.", task.GetCommit(), task.GetSummary(), task.HolderAgentId)
 	}

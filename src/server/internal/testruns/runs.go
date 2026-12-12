@@ -243,7 +243,7 @@ func (p *Part) makeLegs(ctx context.Context, tx *store.Tx, runID, repositoryID s
 		for _, os := range suite.OS {
 			unmet := closestUnmet(suite, os, runners)
 			state := legWaiting
-			if changedKnown && len(suitePaths(suite, changed)) == 0 {
+			if changedKnown && len(suite.MatchingPaths(changed)) == 0 {
 				state, unmet = legNotAffected, nil
 			} else if len(unmet) > 0 {
 				state = legNoMachineFits

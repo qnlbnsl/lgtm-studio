@@ -20,16 +20,24 @@ func TestGuardEnvironmentOfAgents(t *testing.T) {
 	}, AgentEnvironment([]string{
 		"SSH_AUTH_SOCK=/run/user/1000/ssh-agent.socket", "GIT_SSH_COMMAND=ssh -o BatchMode=yes",
 		"ANTHROPIC_API_KEY=secret", "DISABLE_AUTOUPDATER=0",
+		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=0",
 	})...)
 	kept := []string{
 		"PATH=/usr/bin:/bin", "HOME=/home/owner",
 		"XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
 		"SSH_AUTH_SOCK=/run/user/1000/ssh-agent.socket", "GIT_SSH_COMMAND=ssh -o BatchMode=yes",
 	}
-	for _, launch := range []adapterLaunch{{}, {Harness: codexHarness}} {
+	for _, launch := range []adapterLaunch{
+		{}, {Harness: claudeHarness}, {Harness: claudeHarness, Native: &nativeLaunch{}}, {Harness: codexHarness},
+	} {
 		first, ok := guardEnvironment(source, launch)
 		if !ok {
 			t.Fatalf("the guard refused the environment of harness %q", launch.Harness)
+		}
+		const flag = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
+		claude := launch.Harness == "" || launch.Harness == claudeHarness
+		if slices.Contains(first, flag+"=0") || slices.Contains(first, flag+"=1") != claude {
+			t.Errorf("the background task setting is wrong for harness %q (native %t)", launch.Harness, launch.Native != nil)
 		}
 		for _, want := range kept {
 			if !slices.Contains(first, want) {

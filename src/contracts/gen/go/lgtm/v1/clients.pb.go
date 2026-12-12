@@ -1652,7 +1652,7 @@ type SetClientAgentLimitRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the client.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The limit, 1 to 64, or 0 to clear it.
+	// The limit, 1 to 8,192, or 0 to clear it.
 	Limit         uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

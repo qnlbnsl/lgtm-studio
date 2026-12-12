@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -48,6 +49,7 @@ var (
 	errResumeFolderHeld     = store.NewDomainError("Another agent holds the folder.")
 	errResumeSignedOut      = store.NewDomainError("The harness is not signed in on the machine.")
 	errResumeNotReady       = store.NewDomainError("The machine is checking its running agents.")
+	errResumeTransferred    = store.NewDomainError("This conversation has moved to another project.")
 	errResumeArchived       = store.NewDomainError("The project is archived.")
 )
 
@@ -151,10 +153,11 @@ type resumeRequest struct {
 // carriedMessage is a message that waited for its delivery when the agent ended, and that an
 // automatic resume sends again after the opening message.
 type carriedMessage struct {
-	Item          int64
-	Text          string
-	Origin        string
-	OriginAgentID *string
+	Item              int64
+	Text              string
+	Origin            string
+	OriginAgentID     *string
+	AnsweredRequestID *string
 	// Sent is true when the message may have reached the agent: its Prompt or Steer was queued.
 	Sent bool
 }
@@ -185,7 +188,7 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
        run_mode, writer_fence, coalesce(sign_in_id, ''),owner_harness_default
-FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
+FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
 		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault); err != nil {
@@ -201,6 +204,20 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 	}
 	if lead.holdsFolder {
 		return 0, errResumeCleaningUp
+	}
+
+	// A recovery can be queued by a different machine. Check after taking
+	// the agent lock so a simultaneous handoff and resume cannot both win.
+	if lead.sessionID != nil && (lead.harness == "claude" || lead.harness == "codex") {
+		var moved bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (
+            SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
+            WHERE h.agent_id=$1 AND b.session_id=$2 AND `+sessionrecovery.Claimed+`)`, agentID, *lead.sessionID).Scan(&moved); err != nil {
+			return 0, err
+		}
+		if moved {
+			return 0, errResumeTransferred
+		}
 	}
 
 	mode := savedMode
@@ -519,6 +536,14 @@ FROM agents WHERE id = $1 AND machine_id = $2`, agentID, machineID).Scan(
 		}
 	}
 
+	// An initial restore which failed before opening has released its claim.
+	// A fresh start must neither revive it nor fetch the abandoned snapshot.
+	if lead.sessionID == nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM native_session_restores WHERE agent_id=$1", agentID); err != nil {
+			return 0, err
+		}
+	}
+
 	// The saved session stays until AgentStarted names the session of the new start. A stop that
 	// reaches the start before then leaves it for the next Resume. A start that opens a new
 	// session forgets the old one. A start without a turn keeps the agent's turns as they are.
@@ -589,7 +614,7 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 // message passes an earlier one.
 func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
 	rows, err := tx.Query(ctx, `
-SELECT w.item, t.text, t.origin, t.origin_agent_id,
+SELECT w.item, t.text, t.origin, t.origin_agent_id, t.answered_request_id,
     w.dispatched OR w.sends > 0 OR NOT (w.usage_held OR $2 = ANY(t.message_references))
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
@@ -675,8 +700,9 @@ func settleCarriedMessages(ctx context.Context, tx *store.Tx, machineID, agentID
 	}
 	for _, message := range resent {
 		if _, err := tx.Exec(ctx, `
-INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, origin, text) VALUES ($1, $2, $3, $4, $5)`,
-			machineID, agentID, message.OriginAgentID, message.Origin, message.Text); err != nil {
+INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, origin, text, answered_request_id)
+VALUES ($1, $2, $3, $4, $5, $6)`,
+			machineID, agentID, message.OriginAgentID, message.Origin, message.Text, message.AnsweredRequestID); err != nil {
 			return err
 		}
 	}
@@ -754,7 +780,7 @@ ORDER BY role <> 'lead', id`, machineID)
 // the owner's Resume, rather than fail the write.
 func automaticResumeRefused(err error) bool {
 	for _, refusal := range []error{
-		errResumeAgentLive, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
+		errResumeAgentLive, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
 		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,
 	} {
@@ -833,7 +859,7 @@ func resumeWriteError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	switch {
-	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive),
+	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive), errors.Is(err, errResumeTransferred),
 		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),
 		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived),
 		errors.Is(err, selection.ErrLevelNotOffered):

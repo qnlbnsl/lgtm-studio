@@ -30,6 +30,7 @@ interface RequestRecords {
   requestFeed: WatchFeed;
   settingsFeed: WatchFeed;
   requests: Map<string, RequestRecord>;
+  submissions: Map<string, QuestionSubmission>;
   settings: PermissionSettings | undefined;
 }
 
@@ -260,7 +261,7 @@ export function startRequestRecords(scope: SessionScope, deliver?: WatchDelivery
     scope, state: store.state,
     requestFeed: { controller: new AbortController() },
     settingsFeed: { controller: new AbortController() },
-    requests: new Map(), settings: undefined,
+    requests: new Map(), submissions: new Map(), settings: undefined,
   };
   binding = records;
   const requests = () => scope.clients.requests;
@@ -274,6 +275,9 @@ export function startRequestRecords(scope: SessionScope, deliver?: WatchDelivery
       records.requests.delete(change.value);
     } else {
       return;
+    }
+    for (const id of records.submissions.keys()) {
+      if (records.requests.get(id)?.state !== RequestState.OPEN) records.submissions.delete(id);
     }
     projectRequests(s, records);
   }, deliver);
@@ -300,6 +304,20 @@ export function requestRecordsReady(scope: SessionScope): boolean {
 /** The last record of a request that the watch accepted in this session. */
 export function currentRequest(scope: SessionScope, requestId: string): RequestRecord | undefined {
   return currentRecords(scope)?.requests.get(requestId);
+}
+
+// A successful reply can precede the request watch. Keep every copy of the form locked until it closes.
+type QuestionSubmission = { submitted: true } | { submitted: false; error: string };
+
+export function questionSubmission(scope: SessionScope, id: string) {
+  return currentRecords(scope)?.submissions.get(id);
+}
+
+export function setQuestionSubmission(scope: SessionScope, id: string, result: QuestionSubmission) {
+  const record = currentRequest(scope, id);
+  if (record?.state === RequestState.OPEN && record.body.case === 'question') {
+    currentRecords(scope)?.submissions.set(id, result);
+  }
 }
 
 /** The permission settings that the watch accepted last in this session. */

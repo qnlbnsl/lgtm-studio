@@ -11,6 +11,7 @@ import {
   openRequests, permissionModesOf, roleLabel,
   taskPath, CONTEXT_WARN_PERCENT, agentWaitWord, agentTerminalPlace,
 } from '../data';
+import { ownerAnswerId } from '../answer-feedback';
 import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions, type SentAttachment } from '../ui';
@@ -294,7 +295,8 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
         // The opening message of a lead shows the goal, and the steps of the phase that the lead heard after it fold
         // under one line (issue 1967).
         const steps = item.phaseSteps && { phase: item.phaseSteps.phaseName, text: item.phaseSteps.text };
-        row = { kind: 'mine', key, text: content.value || !files ? { mode: 'inert', text: content.value } : undefined, ts, refs, files, steps };
+        row = { kind: 'mine', key, answerDelivery: ownerAnswerId(item) ? item.delivery : undefined,
+          text: content.value || !files ? { mode: 'inert', text: content.value } : undefined, ts, refs, files, steps };
       }
     }
     if (!row) continue;

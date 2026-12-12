@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -39,8 +40,9 @@ VALUES ('10000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-0000000
 		root              *string
 	}{
 		{4, 4, proto.String("/repositories/first")},
-		{65, 64, proto.String("/repositories/replacement")},
+		{65, 65, proto.String("/repositories/replacement")},
 		{64, 64, nil},
+		{agentcapacity.Max + 1, agentcapacity.Max, nil},
 		{1, 1, proto.String("/repositories/restored")},
 		{0, 0, nil},
 	} {

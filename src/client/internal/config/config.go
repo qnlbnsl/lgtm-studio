@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 )
 
 // StateDirVariable names the variable that overrides the state folder.
@@ -109,10 +112,25 @@ func StateDir(getenv func(string) string) (string, error) {
 	return filepath.Join(home, ".local", "state", "lgtm-client"), nil
 }
 
+// defaultAgentLimit leaves one complete 256 MiB block for the machine and
+// counts two agents for each other complete block. Keep the previous default
+// when the system cannot report its memory.
+func defaultAgentLimit(memoryBytes uint64) uint32 {
+	if memoryBytes == 0 {
+		return 4
+	}
+	blocks := memoryBytes / (256 << 20)
+	if blocks < 2 {
+		return 1
+	}
+	return uint32(min((blocks-1)*2, agentcapacity.Max))
+}
+
 // DefaultSettings returns the choices of a new install when the owner omits them. The owner
 // decided on 2026-12-10 that the default repositories folder is ~/studio-test.
 func DefaultSettings(home string) Settings {
-	settings := Settings{AgentLimit: 4}
+	facts, _ := sysinfo.ReadFacts("")
+	settings := Settings{AgentLimit: defaultAgentLimit(facts.MemoryBytes)}
 	if filepath.IsAbs(home) {
 		settings.RepositoriesFolder = filepath.Join(home, "studio-test")
 	}
@@ -131,20 +149,20 @@ func LegacyRepositoriesFolder(home string) string {
 // defaultRepositoriesFolder returns the repositories folder of a client whose settings name none.
 // An existing install that used the earlier default keeps it: when ~/lgtm/repositories is a
 // folder, it stays the repositories folder. Every other client uses ~/studio-test.
-func defaultRepositoriesFolder(home string) string {
+func defaultRepositoriesFolder(home, fallback string) string {
 	if legacy := LegacyRepositoriesFolder(home); legacy != "" {
 		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
 			return legacy
 		}
 	}
-	return DefaultSettings(home).RepositoriesFolder
+	return fallback
 }
 
 // LoadSettings reads the versioned settings file and fills in omitted choices. Without
 // repositories_folder, the folder is the one that defaultRepositoriesFolder chooses.
 func LoadSettings(path, home string) (Settings, error) {
 	settings := DefaultSettings(home)
-	settings.RepositoriesFolder = defaultRepositoriesFolder(home)
+	settings.RepositoriesFolder = defaultRepositoriesFolder(home, settings.RepositoriesFolder)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return settings, nil
@@ -178,8 +196,8 @@ func LoadSettings(path, home string) (Settings, error) {
 			settings.RepositoriesFolder = folder
 		case "agent_limit":
 			var limit uint32
-			if err := json.Unmarshal(value, &limit); err != nil || limit < 1 || limit > 64 {
-				return Settings{}, fmt.Errorf("%w: agent_limit must be from 1 to 64", ErrSettingsInvalid)
+			if err := json.Unmarshal(value, &limit); err != nil || limit < 1 || limit > agentcapacity.Max {
+				return Settings{}, fmt.Errorf("%w: agent_limit must be from 1 to %d", ErrSettingsInvalid, agentcapacity.Max)
 			}
 			settings.AgentLimit = limit
 		case "agent_environment":

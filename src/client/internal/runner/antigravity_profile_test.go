@@ -39,7 +39,7 @@ func TestAntigravityPinChecksArchiveAndExecutable(t *testing.T) {
 	}{
 		{adapterPlatform{OS: "linux", Arch: "amd64", GNU: true}, 105384468, 286528488, true, true, true},
 		{adapterPlatform{OS: "linux", Arch: "arm64", GNU: true}, 96008628, 268391400, false, false, false},
-		{adapterPlatform{OS: "darwin", Arch: "arm64"}, 87513136, 234095040, true, false, true},
+		{adapterPlatform{OS: "darwin", Arch: "arm64"}, 87513136, 234095040, true, true, true},
 	} {
 		part, pin, ok := antigravityPin(target.platform)
 		if !ok || part.ArchiveSHA512 == ([64]byte{}) || part.MemberSHA256 == ([32]byte{}) ||
@@ -429,5 +429,21 @@ func TestAntigravityReopensRecordedSessionWithRole(t *testing.T) {
 	}
 	if err := <-check; err != nil || opened.id != setup.ResumeID || opened.capabilities.Steering {
 		t.Fatalf("The resume must preserve the original identifier and keep ordinary prompts queued (%v).", err)
+	}
+}
+
+func TestAntigravityToolRefusalDistinguishesInstalledAdapter(t *testing.T) {
+	r := &Runner{antigravity: func(context.Context, bool) (adapterLaunch, error) {
+		return adapterLaunch{Harness: antigravityHarness, AntigravityAuth: antigravityGoogleFiles}, nil
+	}}
+	req := &linkv1.StartAgent{Harness: antigravityHarness, ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD}
+	l := newLead(runnerAgent, runnerStart, runnerRun)
+	_, keeperErr := r.resolveLaunch(t.Context(), l, req)
+	_, _, directErr := r.openStart(t.Context(), l, req)
+	for _, err := range []error{keeperErr, directErr} {
+		var diagnostic acpDiagnostic
+		if startupReason(err) != reasonOther || !errors.As(err, &diagnostic) || !strings.Contains(diagnostic.message, "Antigravity tools") {
+			t.Fatalf("the installed adapter's tool refusal was %v", err)
+		}
 	}
 }

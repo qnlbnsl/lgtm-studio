@@ -17,7 +17,7 @@ import (
 
 const detailedThreadItemColumns = threadItemColumns + `,
     tool_kind, tool_preview, tool_output_bytes, tool_output_cut,
-    coalesce(origin, 'owner'), coalesce(delivery, 'sent'), origin_agent_id, request_id,
+    coalesce(origin, 'owner'), coalesce(delivery, 'sent'), origin_agent_id, request_id, answered_request_id,
     message_references, post_id, steps_phase, steps`
 
 // detailedThreadItemRow extends the common thread scan with tool and message details.
@@ -31,7 +31,8 @@ type detailedThreadItemRow struct {
 	delivery      string
 	originAgentID *string
 	// requestID names the request of a request's card.
-	requestID *string
+	requestID         *string
+	answeredRequestID *string
 	// references are the pointers that a message names, as markMessageItem stores them.
 	references []string
 	// postID names the post that a delivered message carries.
@@ -42,7 +43,7 @@ type detailedThreadItemRow struct {
 
 func (r *detailedThreadItemRow) Scan(dest ...any) error {
 	return r.row.Scan(append(dest, &r.kind, &r.preview, &r.outputBytes, &r.outputCut,
-		&r.origin, &r.delivery, &r.originAgentID, &r.requestID, &r.references, &r.postID,
+		&r.origin, &r.delivery, &r.originAgentID, &r.requestID, &r.answeredRequestID, &r.references, &r.postID,
 		&r.stepsPhase, &r.steps)...)
 }
 
@@ -62,6 +63,7 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 		item.Origin = threadMessageOrigins[details.origin]
 		item.Delivery = threadMessageDeliveries[details.delivery]
 		item.OriginAgentId = details.originAgentID
+		item.AnsweredRequestId = details.answeredRequestID
 		item.References = threadMessageReferences(details.references)
 		item.Attachments = threadMessageAttachments(details.references)
 		item.PostId = details.postID

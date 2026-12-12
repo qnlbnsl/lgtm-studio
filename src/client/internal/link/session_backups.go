@@ -16,67 +16,86 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/sessionbackup"
 )
 
+// Check immediately on connection, then on a fixed clock. Give each failed
+// pass one early retry. A busy server or an unreadable file cannot make the
+// scans overlap or postpone the next regular checkpoint.
 func (c *Calls) backUpSessions(ctx context.Context, state string, logger *slog.Logger) {
-	timer := time.NewTicker(5 * time.Minute)
-	defer timer.Stop()
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	retrying := false
 	for ctx.Err() == nil {
-		if err := c.backUpSessionPageLoop(ctx, state, logger); err != nil && ctx.Err() == nil && connect.CodeOf(err) != connect.CodeUnimplemented {
+		deferred, err := c.backUpSessionPageLoop(ctx, state, logger)
+		if err != nil && ctx.Err() == nil && connect.CodeOf(err) != connect.CodeUnimplemented {
 			logger.Warn("Native session backup pass interrupted")
+			deferred = true
+		}
+		var retry <-chan time.Time
+		if deferred && !retrying {
+			retry = time.After(30 * time.Second)
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-timer.C:
+		case <-ticker.C:
+			retrying = false
+		case <-retry:
+			retrying = true
 		}
 	}
 }
 
-func (c *Calls) backUpSessionPageLoop(ctx context.Context, state string, logger *slog.Logger) error {
+func (c *Calls) backUpSessionPageLoop(ctx context.Context, state string, logger *slog.Logger) (bool, error) {
+	deferred := false
 	after := ""
 	for ctx.Err() == nil {
-		reply, err := call(ctx, c, &linkv1.ListSessionBackupTargetsRequest{AfterAgentId: after}, func(ctx context.Context, client linkv1connect.LinkServiceClient, req *connect.Request[linkv1.ListSessionBackupTargetsRequest]) (*connect.Response[linkv1.ListSessionBackupTargetsResponse], error) {
+		pageCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		reply, err := call(pageCtx, c, &linkv1.ListSessionBackupTargetsRequest{AfterAgentId: after}, func(ctx context.Context, client linkv1connect.LinkServiceClient, req *connect.Request[linkv1.ListSessionBackupTargetsRequest]) (*connect.Response[linkv1.ListSessionBackupTargetsResponse], error) {
 			return client.ListSessionBackupTargets(ctx, req)
 		})
+		cancel()
 		if err != nil {
-			return err
+			return deferred, err
 		}
 		if len(reply.Targets) > sessionbackup.PageSize {
-			return ErrCallRefused
+			return deferred, ErrCallRefused
 		}
 		for _, t := range reply.Targets {
 			if t.GetAgentId() <= after || !validLinkCommandID(t.GetAgentId()) {
-				return ErrCallRefused
+				return deferred, ErrCallRefused
 			}
 			after = t.AgentId
 			if err := c.backUpSession(ctx, state, t); err != nil {
 				if ctx.Err() != nil {
-					return ctx.Err()
+					return deferred, ctx.Err()
 				}
 				if !errors.Is(err, os.ErrNotExist) {
+					deferred = true
 					logger.Warn("Native session backup deferred", "agent_id", t.AgentId, "code", connect.CodeOf(err).String())
 				}
 			}
 		}
 		if len(reply.Targets) < sessionbackup.PageSize {
-			return nil
+			return deferred, nil
 		}
 	}
-	return ctx.Err()
+	return deferred, ctx.Err()
 }
 
 func (c *Calls) backUpSession(ctx context.Context, state string, t *linkv1.SessionBackupTarget) error {
-	name, data, err := sessionfiles.Snapshot(state, t.AgentId, t.Harness, t.SessionId)
-	if err != nil {
-		return err
-	}
-	defer clear(data)
-	sum := sha256.Sum256(data)
-	if bytes.Equal(sum[:], t.PreviousSha256) {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	return c.withToken(ctx, func(ctx context.Context, client linkv1connect.LinkServiceClient, token string) error {
+		// An unavailable transport may retry inside withToken. Read the latest
+		// complete records on each attempt, including changes during the outage.
+		name, data, err := sessionfiles.Snapshot(state, t.AgentId, t.Harness, t.SessionId)
+		if err != nil {
+			return err
+		}
+		defer clear(data)
+		sum := sha256.Sum256(data)
+		if bytes.Equal(sum[:], t.PreviousSha256) {
+			return nil
+		}
 		stream := client.PutSessionBackup(ctx)
 		stream.RequestHeader().Set(linkTokenHeader, token)
 		h := &linkv1.SessionBackupHeader{Target: t, Filename: name, Sha256: sum[:]}
@@ -89,7 +108,7 @@ func (c *Calls) backUpSession(ctx context.Context, state string, t *linkv1.Sessi
 				return err
 			}
 		}
-		_, err := stream.CloseAndReceive()
+		_, err = stream.CloseAndReceive()
 		return err
 	})
 }

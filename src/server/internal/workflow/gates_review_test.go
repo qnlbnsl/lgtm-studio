@@ -17,6 +17,7 @@ func TestReviewClosedWithSeries(t *testing.T) {
 		sentence string
 	}{
 		{"no series", workflow.Facts{}, true, "No task of the sprint is in review"},
+		{"required product review missing", workflow.Facts{ProductReviewMissing: true}, false, "needs a product review"},
 		{"product review open", workflow.Facts{ProductReviewOpen: true}, false, "product review"},
 		{"stuck statement waits", workflow.Facts{StuckWaiting: true}, false, "stuck statement"},
 		{"a task in review first", workflow.Facts{TasksInReview: 1, StuckWaiting: true}, false, "in review"},

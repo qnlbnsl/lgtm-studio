@@ -17,7 +17,7 @@ import (
 func TestPersonalFileRequest(t *testing.T) {
 	f := newFixture(t)
 	var told []string
-	f.service.SetAgentMessages(func(_ context.Context, _ *store.Tx, _, agentID, text string) error {
+	f.service.SetAgentMessages(func(_ context.Context, _ *store.Tx, _, agentID, _, text string) error {
 		told = append(told, agentID+": "+text)
 		return nil
 	})

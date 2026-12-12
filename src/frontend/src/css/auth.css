@@ -149,7 +149,7 @@
 .gs-step { animation: gs-in var(--motion-slow) var(--ease); }
 @keyframes gs-in { from { opacity: 0; transform: translateY(4px); } }
 .gs-eye { margin: 0 0 6px; font-size: var(--text-sm); color: var(--color-faint); }
-.gs-title { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: var(--weight-strong); letter-spacing: -.01em; }
+.gs-title { overflow-wrap: anywhere; margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: var(--weight-strong); letter-spacing: -.01em; }
 .gs-lede { margin: 6px 0 28px; max-width: 48ch; color: var(--color-muted); text-wrap: pretty; }
 .gs-title + .gs-seg, .gs-title + .gs-machine { margin-top: 24px; }
 .gs-stack > * + * { margin-top: var(--space-4); }
@@ -182,7 +182,7 @@
 /* Hairline rows: a GitHub sign-in, and the repositories of the done step. */
 .gs-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-line); }
 .gs-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--color-line); }
-.gs-row b { display: block; font-weight: var(--weight-strong); }
+.gs-row b { overflow-wrap: anywhere; display: block; font-weight: var(--weight-strong); }
 .gs-row small { display: block; font-size: var(--text-sm); color: var(--color-muted); overflow-wrap: anywhere; }
 .gs-end { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
 .gs-row-body { grid-column: 2 / -1; display: grid; gap: var(--space-3); }

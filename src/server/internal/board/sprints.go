@@ -332,19 +332,28 @@ FROM tasks WHERE sprint_id = $1`, sprint.ID).Scan(&facts.OpenTasks, &facts.Tasks
 	}
 	holds, err := reviewHolds(ctx, q, []string{sprint.ID})
 	hold := holds[sprint.ID]
+	facts.ProductReviewMissing = hold.productMissing
 	facts.ProductReviewOpen, facts.StuckWaiting = hold.productOpen, hold.stuck
 	return facts, err
 }
 
 // reviewHold is what the review series of a sprint add to the gate review_closed from sprint C.
-type reviewHold struct{ productOpen, stuck bool }
+type reviewHold struct{ productMissing, productOpen, stuck bool }
 
-// reviewHolds reads, for each sprint, whether its product review is neither clean nor accepted, and
-// whether a stuck statement of its reviews waits for the owner. A sprint without a series is absent.
+// reviewHolds serves both the move and its preview. A sprint delivers the active statements
+// it names in its project's end result. Exclusions describe work outside that result.
 func reviewHolds(ctx context.Context, q querier, sprintIDs []string) (map[string]reviewHold, error) {
 	rows, err := q.Query(ctx, `
-SELECT sprint_id, bool_or(kind = 2 AND state NOT IN (2, 5)), bool_or(state = 3)
-FROM review_series WHERE sprint_id = ANY($1) GROUP BY sprint_id`, sprintIDs)
+SELECT s.id,
+       product.id IS NULL AND EXISTS (
+           SELECT FROM end_result_statements e
+           WHERE e.project_id = s.project_id AND e.number = ANY(s.statements)
+             AND NOT e.removed AND NOT e.exclusion
+       ),
+       product.id IS NOT NULL AND product.state NOT IN (2, 5),
+       EXISTS (SELECT FROM review_series r WHERE r.sprint_id = s.id AND r.state = 3)
+FROM sprints s LEFT JOIN review_series product ON product.sprint_id = s.id AND product.kind = 2
+WHERE s.id = ANY($1)`, sprintIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -353,7 +362,7 @@ FROM review_series WHERE sprint_id = ANY($1) GROUP BY sprint_id`, sprintIDs)
 	for rows.Next() {
 		var id string
 		var hold reviewHold
-		if err := rows.Scan(&id, &hold.productOpen, &hold.stuck); err != nil {
+		if err := rows.Scan(&id, &hold.productMissing, &hold.productOpen, &hold.stuck); err != nil {
 			return nil, err
 		}
 		holds[id] = hold
@@ -659,9 +668,10 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 			TasksInReview: int(counts.GetReview()),
 			Fix:           s.GetFix(),
 			// The lead states it with the move, so a fix sprint shows the move as open.
-			UsersCannotSee:    true,
-			ProductReviewOpen: holds[s.Id].productOpen,
-			StuckWaiting:      holds[s.Id].stuck,
+			UsersCannotSee:       true,
+			ProductReviewMissing: holds[s.Id].productMissing,
+			ProductReviewOpen:    holds[s.Id].productOpen,
+			StuckWaiting:         holds[s.Id].stuck,
 		})
 	}
 	rows, err = q.Query(ctx, `

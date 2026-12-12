@@ -287,6 +287,17 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	return nil
 }
 
+// The codec checks the decoded length. A compressed ordinary frame must
+// also fit the wire limit, even when it decodes to fewer bytes.
+func (h *openHandshake) receive(ctx context.Context) (*linkv1.OpenRequest, error) {
+	request, err := h.stream.Receive()
+	_, inventory := request.GetEvent().GetReport().(*linkv1.Event_AgentStarts)
+	if err == nil && !inventory && transport.LinkFrameBytes(ctx) > 64<<10 {
+		return nil, transport.ErrLinkFrameTooLarge
+	}
+	return request, err
+}
+
 func (h *openHandshake) read(ctx context.Context) {
 	defer close(h.readerDone)
 	defer close(h.frames)
@@ -299,7 +310,7 @@ func (h *openHandshake) read(ctx context.Context) {
 			return
 		case phase, ok := <-h.phases:
 			if ok {
-				request, err := h.stream.Receive()
+				request, err := h.receive(ctx)
 				interrupted := phase.closingRead.Load()
 				at := h.controls.now()
 				if h.controls.afterReceive != nil {
@@ -312,7 +323,7 @@ func (h *openHandshake) read(ctx context.Context) {
 		break
 	}
 	for ctx.Err() == nil {
-		request, err := h.stream.Receive()
+		request, err := h.receive(ctx)
 		if hb := request.GetHeartbeat(); err == nil && hb != nil && hb.GetCpuPercent() <= 100 && hb.GetMemoryPercent() <= 100 {
 			h.watchdog.refresh()
 		}

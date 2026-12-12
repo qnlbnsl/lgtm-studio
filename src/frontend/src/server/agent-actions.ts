@@ -13,7 +13,7 @@ import { agentActionFailure, agentActionUnresolved, refusedAgentSignIn } from '.
 import { attachmentFailure } from './attachments';
 import { agentChoiceMenus, currentLead, currentMachine, retainedAgent, type AgentChoiceMenus } from './agent-records';
 import type { LeadThreadView } from './agent-thread';
-import { requestActionFailure, type RequestAnswer } from './requests';
+import { questionSubmission, requestActionFailure, setQuestionSubmission, type RequestAnswer } from './requests';
 import { expireSession, observeWatchUpdates, type SessionScope } from './sync';
 
 const requestKeyHeader = 'Lgtm-Request-Key';
@@ -581,6 +581,7 @@ const fingerprint = (body: unknown) => JSON.stringify(body, (_key, value: unknow
 
 async function retainedServerCall<T>(
   scope: SessionScope, target: string, body: unknown, call: (options: CallOptions) => Promise<T>,
+  onResult?: (error?: string) => void,
 ): Promise<T | undefined> {
   const isCurrent = () => scope.isCurrent() && !scope.signal.aborted;
   if (!isCurrent()) return undefined;
@@ -595,12 +596,17 @@ async function retainedServerCall<T>(
   notify();
   try {
     const reply = await callAction(intent.key, { scope, signal: scope.signal, isCurrent }, call, { timeoutMs: serverAttemptTimeout });
-    if (reply !== undefined && intents.get(target) === intent) intents.delete(target);
+    if (reply !== undefined && intents.get(target) === intent) {
+      intents.delete(target);
+      onResult?.();
+    }
     return reply;
   } catch (error) {
     if (!isCurrent() || expireSession(scope, error)) return undefined;
     if (!agentActionUnresolved(error) && intents.get(target) === intent) intents.delete(target);
-    toast(requestActionFailure(error), 'error');
+    const message = requestActionFailure(error);
+    onResult?.(message);
+    toast(message, 'error');
     return undefined;
   } finally {
     intent.pending = false;
@@ -625,9 +631,11 @@ export function agentRunModePending(scope: SessionScope, agentId: string): boole
 
 /** Answers one open request. True when the server stored the answer. */
 export async function answerRequestOnServer(scope: SessionScope, requestId: string, answer: RequestAnswer): Promise<boolean> {
+  if (questionSubmission(scope, requestId)?.submitted) return false;
   const body: MessageInitShape<typeof AnswerRequestRequestSchema> = { requestId, ...answer };
   const reply = await retainedServerCall(scope, answerTarget(requestId), body,
-    (options) => scope.clients.requests.answerRequest(body, options));
+    (options) => scope.clients.requests.answerRequest(body, options),
+    (error) => setQuestionSubmission(scope, requestId, error === undefined ? { submitted: true } : { submitted: false, error }));
   return reply !== undefined;
 }
 

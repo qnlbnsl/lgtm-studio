@@ -62,6 +62,29 @@ func TestCreateProjectNeedsIsolation(t *testing.T) {
 	requireCreatedProject(t, runCreateProject(t.Context(), s, msg, "isolation-works"))
 }
 
+func TestCreateProjectChecksNestedCodexBeforeSaving(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 4)
+	s := f.projectService(t, f.db, f.commands)
+	repo := seedSprintFiveRepository(t, f.observer)
+	f.addFolder(t, f.machine, repo, "/work/isolation", nil)
+	msg := createProjectRequest(f.machine, repo)
+	msg.Harness = "codex"
+	msg.PermissionLevel = new(webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)
+	probe := &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_SEATBELT,
+		State: linkv1.IsolationState_ISOLATION_STATE_WORKS}
+	f.setMachineIsolation(t, probe)
+	before := f.snapshot(t)
+	requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, "codex-refused"), connect.CodeFailedPrecondition,
+		"Isolation unavailable on Operation fixture. Studio could not start the Codex sandbox inside its own sandbox. Choose another machine for this permission level.")
+	f.requireUnchanged(t, before)
+	probe.NestedHarnesses = []string{"codex"}
+	f.setMachineIsolation(t, probe)
+	requireCreatedProject(t, runCreateProject(t.Context(), s, msg, "codex-nested"))
+}
+
 // TestProjectReadOnlyFolders checks rules 51a, 51b and 51d of part 12: the owner saves a project's
 // read-only folders through UpdateProject, the project shows them cleaned and without repeats, a
 // forbidden path is refused with invalid_argument and its path, and an absent list keeps them.

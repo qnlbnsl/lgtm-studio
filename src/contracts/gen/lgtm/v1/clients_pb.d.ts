@@ -723,7 +723,7 @@ export declare type SetClientAgentLimitRequest = Message<"lgtm.v1.SetClientAgent
   id: string;
 
   /**
-   * The limit, 1 to 64, or 0 to clear it.
+   * The limit, 1 to 8,192, or 0 to clear it.
    *
    * @generated from field: uint32 limit = 2;
    */
@@ -1049,7 +1049,7 @@ export declare const ClientService: GenService<{
     output: typeof RemoveClientResponseSchema;
   },
   /**
-   * SetClientAgentLimit sets the limit of agents of a client, 1 to 64, or clears it with 0. It
+   * SetClientAgentLimit sets the limit of agents of a client, 1 to 8,192, or clears it with 0. It
    * requires Lgtm-Request-Key. Stage 2, part 9.
    *
    * @generated from rpc lgtm.v1.ClientService.SetClientAgentLimit

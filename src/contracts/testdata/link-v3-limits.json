@@ -19,7 +19,7 @@
   "branch_bytes": 1024,
   "adapter_version_bytes": 128,
   "unacked_events": 32,
-  "held_agent_starts": 64,
+  "held_agent_starts": 8192,
   "create_project_read_bytes": 262144,
   "send_message_read_bytes": 262144
 }

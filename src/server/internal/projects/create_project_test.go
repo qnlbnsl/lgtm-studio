@@ -763,7 +763,7 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 			t.Error("The closed gate must be observed at enqueue after allowing preflight.")
 		}
 	})
-	t.Run("AppliedLimitIsCapped", func(t *testing.T) {
+	t.Run("AppliedLimitAbove64", func(t *testing.T) {
 		f.applyLimit(t, f.machine, 65)
 		defer f.applyLimit(t, f.machine, 1)
 		execProjectMigrationSQL(t, f.observer, `
@@ -771,6 +771,9 @@ INSERT INTO project_test_leads (id, machine_id, agent, state, holds_folder, crea
 SELECT 'capacity-' || n, $1, ''::bytea, $2, true, transaction_timestamp()
 FROM generate_series(1, 64) AS n`, f.machine, int32(webv1.AgentState_AGENT_STATE_STARTING))
 		defer execProjectMigrationSQL(t, f.observer, "DELETE FROM project_test_leads WHERE id LIKE 'capacity-%'")
+		// With one free slot the request reaches the harness check.
+		refuse(t, unsupported, connect.CodeFailedPrecondition, createHarness)
+		f.applyLimit(t, f.machine, 64)
 		refuse(t, valid, connect.CodeResourceExhausted, createCapacity)
 	})
 	t.Run("FinalLeadCountsUntilRelease", func(t *testing.T) {
@@ -1277,6 +1280,8 @@ func TestCreateProjectRefusesALevelThatTheHarnessDoesNotOffer(t *testing.T) {
 
 	// The levels come from the machine's description of Codex, as the client's profile reports
 	// them (review M5): Codex offers no "Ask before every change".
+	f.setMachineIsolation(t, &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP,
+		State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"}})
 	f.agents.levels = map[string]selection.Levels{"codex": {1, 3, 4, 5}, "claude": {1, 2, 3, 4, 5}}
 	refused("codex-named", request("codex-named", "codex", &ask))
 	execProjectMigrationSQL(t, f.observer, `

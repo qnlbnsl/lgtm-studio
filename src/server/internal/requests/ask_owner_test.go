@@ -50,7 +50,7 @@ func refusedWith(err error, kind linkv1.ToolRefusalKind) bool {
 func TestAskOwner(t *testing.T) {
 	f := newFixture(t)
 	var told []string
-	f.service.SetAgentMessages(func(_ context.Context, _ *store.Tx, machineID, agentID, text string) error {
+	f.service.SetAgentMessages(func(_ context.Context, _ *store.Tx, machineID, agentID, _, text string) error {
 		told = append(told, agentID+": "+text)
 		return nil
 	})

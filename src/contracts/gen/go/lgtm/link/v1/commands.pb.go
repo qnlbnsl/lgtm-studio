@@ -1173,7 +1173,7 @@ type MachineState struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// 1 for the first standing of a machine id. It grows with each change, and it never wraps.
 	Revision uint64 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
-	// The limit of agents that the owner set, 1 to 64. Absent when the owner set none, and then the
+	// The limit of agents that the owner set, 1 to 8,192. Absent when the owner set none, and then the
 	// machine's own limit applies. Stage 2, part 9.
 	AgentLimit *uint32 `protobuf:"varint,4,opt,name=agent_limit,json=agentLimit,proto3,oneof" json:"agent_limit,omitempty"`
 	// True when the machine runs agents. Stage 2, part 11.

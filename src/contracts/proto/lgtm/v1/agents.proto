@@ -480,6 +480,8 @@ message ThreadItem {
   ModelResolution model_resolution = 18;
   // The current hard-policy evidence for a continuation, retaining original assignment authority.
   ModelContinuationValidation continuation_validation = 19;
+  // The request this user message answers. Present for an owner reply sent as a new message.
+  optional string answered_request_id = 20;
 }
 
 // PhaseSteps is the message with the steps of one phase of a project's workflow that a lead

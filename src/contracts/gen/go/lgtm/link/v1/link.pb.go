@@ -21,7 +21,7 @@
 //   CommandResult.last_event_number is in [0, 2^63 - 1].
 // - The complete Protocol Buffers message, including the outer wrapper, is limited to
 //   65,536 bytes on the wire and to 65,536 bytes after decompression.
-//   Transport framing is outside both measurements.
+//   Transport framing is outside both measurements. AgentStarts uses the limits in agents.proto.
 // - Facts.cores is at least 1. HarnessesFound holds at most 16 harnesses. Heartbeat.cpu_percent
 //   and Heartbeat.memory_percent, when present, are 0 to 100.
 // - Command.expires_at, Welcome.state and Welcome.server_time are present.

@@ -1,5 +1,4 @@
-// Settings → Notifications with ntfy only, the invitation on Home, and the first run's steps Repository and First
-// project on a server (item s2-rest-E-W of docs/specs/2026-12-02-rest-of-the-website-design.md).
+// Settings → Notifications with ntfy only, the invitation on Home, and the first run's repository handoff on a server (item s2-rest-E-W of docs/specs/2026-12-02-rest-of-the-website-design.md).
 //
 // The website is the real build. A fixture server answers the watches that the pages need, SettingsService,
 // NotificationService, and the folder and project calls of the first run, so each check sees what the website sent
@@ -354,7 +353,7 @@ notificationsTest('Home invites the owner to set up phone alerts until ntfy is o
 notificationsTest.describe('a fresh server', () => {
   notificationsTest.use({ fresh: true });
 
-  notificationsTest('opens the first run, adds the repository, starts the first project and does not open again', async ({ page, site }) => {
+  notificationsTest('opens the first run, adds the repository, opens repository chat and does not open again', async ({ page, site }) => {
     await page.goto(`${site.origin}/#/home`);
     await expect(page).toHaveURL(/#\/setup$/);
     await startSetup(page);
@@ -372,20 +371,10 @@ notificationsTest.describe('a fresh server', () => {
     const added = site.server.callsOf('addRepository');
     expect(added.map((c) => c.body)).toEqual([{ clientId: machine.id, path: '/work/app' }]);
     expect(added[0]!.key).toMatch(/^[0-9a-f]{32}$/);
-    await page.getByRole('button', { name: 'Start your first project', ...exact }).click();
-    await expect(page.getByRole('heading', { name: 'Start the first project', ...exact })).toBeVisible();
-
-    // A project requires a goal.
-    await page.getByRole('button', { name: 'Create project', ...exact }).click();
-    await expect(page.getByRole('alert')).toContainText('Write the goal.');
+    await page.getByRole('button', { name: 'Talk to a repository', ...exact }).click();
+    await expect(page).toHaveURL(/#\/r\/nt-repo$/);
+    await expect(page.getByRole('region', { name: 'Repository agent', ...exact })).toBeVisible();
     expect(site.server.callsOf('createProject')).toHaveLength(0);
-    await page.getByRole('textbox', { name: 'Goal', ...exact }).fill('Import the old records.');
-    await page.getByRole('button', { name: 'Create project', ...exact }).click();
-
-    await expect(page).toHaveURL(/#\/p\/nt-project\//);
-    expect(site.server.callsOf('createProject').map((c) => c.body)).toEqual([
-      { clientId: machine.id, repositoryId: repository.id, goal: 'Import the old records.', harness: 'claude' },
-    ]);
     expect(serviceSaved(site.server).at(-1)).toMatchObject({ firstRunDone: true });
 
     await page.goto(`${site.origin}/#/home`);
@@ -403,6 +392,8 @@ notificationsTest.describe('a fresh server', () => {
     expect(serviceSaved(site.server).at(-1)?.modelDefaults).toBeUndefined();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
+    await page.getByRole('region', { name: 'Recent repositories' }).getByRole('button', { name: 'Add repositories' }).click();
+    await expect(page.getByRole('dialog', { name: 'Add repository', ...exact })).toBeVisible();
     await expect(page).toHaveURL(/#\/home$/);
   });
 });

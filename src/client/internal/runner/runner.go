@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -246,10 +247,9 @@ type lead struct {
 	dispatchOrder  uint64 // Highest server dispatch revision admitted for this start.
 	// accountRefusal is the adapter diagnostic from the start's account check. Only runStart uses it.
 	accountRefusal string
-	// folderRefusal is the error message of a start that prepareStart refused because the folder
-	// at its path is gone, is not a Git repository or holds another repository (issues 1718 and
-	// 2033). Only runStart uses it.
-	folderRefusal string
+	// preparationRefusal explains an isolation or checkout failure before sign-in.
+	// Only runStart uses it.
+	preparationRefusal string
 	// instructions are the start's composed role instructions, fetched before its session opens.
 	instructions string
 	// worktree says that the start holds its agent's place and asked for a worktree of its own,
@@ -308,7 +308,7 @@ type releaseJob struct {
 // New opens the private lifecycle directory. Recover proves inherited process exit.
 func New(ctx context.Context, opts Options) (*Runner, error) {
 	if !filepath.IsAbs(opts.StateDir) || !acpIdentifier(opts.RunID, 128) ||
-		opts.Limit < 1 || opts.Limit > 64 || opts.Emit == nil ||
+		opts.Limit < 1 || opts.Limit > agentcapacity.Max || opts.Emit == nil ||
 		(opts.AdapterCacheDir != "" && !filepath.IsAbs(opts.AdapterCacheDir)) {
 		return nil, errRunnerOptions
 	}
@@ -609,7 +609,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		return actionExpired, nil
 	}
 	if reason != startPrepared {
-		return r.finishStartupReport(ctx, l, reason, l.folderRefusal)
+		return r.finishStartupReport(ctx, l, reason, l.preparationRefusal)
 	}
 	// A start of a covered harness gets its harness folder and the token of its sign-in first, so
 	// that the check of its account already uses the sign-in (harness_home.go).
@@ -751,9 +751,9 @@ const startPrepared linkv1.AgentReportReason = -1
 func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.StartAgent, canStart func() bool) linkv1.AgentReportReason {
 	reason := reasonOther
 	var checkout *folders.Reserved
-	l.folderRefusal = ""
+	l.preparationRefusal = ""
 	r.opts.Isolation.Ensure(ctx)
-	_, _, isolated := r.opts.Isolation.startIsolation(request)
+	probe, _, isolated := r.opts.Isolation.startIsolation(request)
 	switch {
 	case !l.held:
 	case interactiveRefused(request):
@@ -761,6 +761,9 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 		// StartAgent.run_mode).
 	case !isolated:
 		reason = errIsolationUnavailable.Reason()
+		if request.GetHarness() == codexHarness && probe.State == sandbox.StateWorks && probe.Program != "" {
+			l.preparationRefusal = "Studio could not start the Codex sandbox inside its own sandbox on this machine. Choose another machine for this permission level."
+		}
 	case r.opts.keeperCheckout != nil:
 		// The keeper's client opened and checked the folder, and keeps its claim.
 		checkout = r.opts.keeperCheckout
@@ -771,12 +774,12 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	case request.WorktreeBranch != nil:
 		var err error
 		checkout, reason, err = openAttachedWorktree(ctx, r.opts.Workspace, l.agent, request)
-		l.folderRefusal = refusalSentence(err)
+		l.preparationRefusal = refusalSentence(err)
 	default:
 		// The folder at the path must be the folder that the start's target names (issue 1718).
 		var err error
 		checkout, reason, err = folders.OpenAttached(ctx, request.ResolvedPath, request.GetFolderTarget())
-		l.folderRefusal = refusalSentence(err)
+		l.preparationRefusal = refusalSentence(err)
 	}
 	if checkout != nil && checkout.Branch != nil && !r.safeKey(*checkout.Branch, 1024) {
 		_ = checkout.Dir.Close()
@@ -867,7 +870,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		launch.Harness = antigravityHarness
 		if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
 			!launch.AntigravityToolsVerified && (r.opts.Launch == nil || r.opts.keeperCheckout != nil) {
-			return nil, sessionChoices{}, errAntigravityNotAdmitted
+			return nil, sessionChoices{}, errAntigravityToolsUnavailable
 		}
 	}
 	if launch, err = r.signInLaunch(ctx, l, request, launch); err != nil {
@@ -1647,7 +1650,7 @@ func (r *Runner) Recover(ctx context.Context) error {
 		if record, err := readGuardJournal(path); err == nil && r.journalPath(record.StartID) == path {
 			var l *lead
 			if l, ended = r.keeperRecovery(ctx, record); l != nil {
-				if heldAgents[l.agent] || len(heldAgents) == 64 {
+				if heldAgents[l.agent] || len(heldAgents) == agentcapacity.Max {
 					return errGuardJournal
 				}
 				heldAgents[l.agent] = true
@@ -1691,7 +1694,7 @@ func (r *Runner) Recover(ctx context.Context) error {
 		l := newLead(record.AgentID, record.StartID, record.RunID)
 		l.record, l.held = record, !evidence.Unheld
 		if l.held {
-			if heldAgents[l.agent] || len(heldAgents) == 64 {
+			if heldAgents[l.agent] || len(heldAgents) == agentcapacity.Max {
 				return errGuardJournal
 			}
 			heldAgents[l.agent] = true

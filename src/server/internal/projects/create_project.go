@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -35,7 +36,6 @@ const (
 	maxProjectNameBytes   = 128
 	maxProjectGoalBytes   = 32_768
 	maxProjectChoiceBytes = 128
-	maxProjectAgentLimit  = 64
 )
 
 var (
@@ -112,8 +112,6 @@ func (s *Service) SetProjectStages(stages ProjectStages) {
 // ErrProjectPromptTooLong refuses a work project whose goal leaves no room for the steps of its
 // first phase in the lead's first input, which a start carries in at most 32,768 bytes. It is the
 // refusal of a goal over its limit.
-var errRecoveryUnavailable = store.NewDomainError("No native session backup is available for this conversation, repository and account.")
-
 var ErrProjectPromptTooLong = store.NewDomainError("The goal or message is invalid.")
 
 // SetRoles installs the role instructions before the service starts serving. The lead's start
@@ -352,7 +350,7 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if err != nil {
 		return nil, err
 	}
-	if held >= min(facts.GetAgentLimit(), maxProjectAgentLimit) {
+	if held >= facts.GetAgentLimit() {
 		return nil, errProjectAgentLimit
 	}
 	if governed, ok := s.agents.(interface{ ModelPolicyEnabled() bool }); !ok || !governed.ModelPolicyEnabled() {
@@ -373,7 +371,7 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if !machine.IsolationWorks() {
 		return nil, isolationUnavailable(machine.Name)
 	}
-	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission)
+	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine)
 }
 
 func projectHarness(harness string) bool {
@@ -462,7 +460,7 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 // branch, made from the merge target's head. A repository project carries the repository's name,
 // and its lead, the repository agent, reserves the folder and works in it.
 func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest,
-	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel) ([]byte, error) {
+	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine) ([]byte, error) {
 	id, err := store.NewID()
 	if err != nil {
 		return nil, err
@@ -539,6 +537,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			return nil, err
 		}
 	}
+	// Model policy may have selected the lead's harness. Check the same sandbox
+	// requirement as a worker before committing the project or sending a start.
+	if !selection.IsolationAllows(lead.Harness, permission == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation()) {
+		return nil, store.NewDomainError(isolationUnavailablePrefix + machine.Name +
+			". Studio could not start the Codex sandbox inside its own sandbox. Choose another machine for this permission level.")
+	}
 	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
 	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal, leadSteps); err != nil {
 		if errors.Is(err, ErrLeadChoiceUnavailable) {
@@ -563,18 +567,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
 	}
 	if msg.RecoverAgentId != nil {
-		var backup, session string
-		err := tx.QueryRow(ctx, `SELECT b.id,b.session_id FROM native_session_heads h
-          JOIN native_session_backups b ON b.id=h.backup_id JOIN agents a ON a.id=h.agent_id
-          JOIN projects p ON p.id=a.project_id WHERE a.id=$1 AND p.repository_id=$2 AND b.sign_in_id=$3 AND b.harness=$4
-          AND a.sign_in_id=b.sign_in_id AND a.harness=b.harness FOR SHARE OF b,h`, msg.GetRecoverAgentId(), msg.RepositoryId, lead.GetSignInId(), lead.Harness).Scan(&backup, &session)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errRecoveryUnavailable
-		}
+		session, err := sessionrecovery.Claim(ctx, tx, msg.GetRecoverAgentId(), msg.RepositoryId, lead.GetSignInId(), lead.Harness, leadID)
 		if err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, "INSERT INTO native_session_restores(agent_id,backup_id) VALUES($1,$2)", leadID, backup); err != nil {
 			return nil, err
 		}
 		start.ResumeSessionId = &session
@@ -772,7 +766,7 @@ func createProjectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errRecoveryUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
+	case sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
 		errProjectMainBranchUnusable, ErrLeadSignInUnavailable, ErrLeadInteractiveUnavailable, selection.ErrLevelNotOffered:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:

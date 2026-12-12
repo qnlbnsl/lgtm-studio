@@ -124,6 +124,12 @@ The website enum `FolderScanRefusal` gained `FOLDER_SCAN_REFUSAL_NOT_FOUND`.
 On 2026-12-10, issue 2164 added `details_unavailable` to a scanned repository in revision 4.
 The website can show a discovered checkout while its branch and working-tree status are unknown.
 
+On 2026-12-12, all deployment modes amended revision 4 in place with the same base.
+A machine now uses its total memory to choose a default agent limit.
+A complete `AgentStarts` inventory may hold 8,192 agents.
+Only this inventory needs larger event and frame budgets.
+Update both peers before running more than 64 agents on a machine.
+
 ## What a server must do beyond the messages
 
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.

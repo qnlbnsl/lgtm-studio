@@ -6,10 +6,11 @@ import { Fragment, type ComponentChildren, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, taskPath, threadOf, threadRouteForRequest } from './data';
 import { HOUR, Icon, ago, clock, cx, dayLabel, go, href, live as liveMode, update, useNow, useRoute, useStore } from './lib';
+import { AnswerDelivery, questionFeedback } from './answer-feedback';
 import * as act from './actions';
 import * as chatLive from './live/chat';
 import { Attachments, Avatar, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, briefOfServer, type RichProps } from './ui';
-import { ThreadItemKind, type ThreadTool } from '@lgtm/api/agents';
+import { ThreadItemKind, type MessageDelivery, type ThreadTool } from '@lgtm/api/agents';
 import type { RuleMatch } from '@lgtm/api/requests';
 import { answeredBy, type ServerRequest } from './server/requests';
 import type { LeadThread, MessageReferenceView } from './server/agent-thread';
@@ -74,6 +75,7 @@ export interface MessageRefs { project: Id; items: MessageReferenceView[] }
 export type ThreadRow = { key: string } & (
   | { kind: 'day'; label: string }
   | {
+    answerDelivery?: MessageDelivery;
     kind: 'mine'; text?: RichProps | undefined; files?: Attachment[] | undefined; context?: string[] | undefined; ts?: Ms | undefined;
     /** The steps of a phase that a lead heard after the goal of this message, folded under one line (issue 1967). */
     steps?: { phase: string; text: string } | undefined;
@@ -303,6 +305,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
       {row.about && <button type="button" class="mc-ref" onClick={row.about.jump}>{row.about.label}</button>}
       <div class="mc-prose">
         {row.text && <Rich {...row.text} />}
+        {row.answerDelivery !== undefined && <AnswerDelivery delivery={row.answerDelivery} />}
         {row.steps && <PhaseSteps steps={row.steps} />}
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
@@ -342,6 +345,7 @@ function pageRow(row: ThreadRow): VNode | null {
       <div class="body">
         {row.about && <button type="button" class="mc-ref" onClick={row.about.jump}>{row.about.label}</button>}
         {row.text && <Rich {...row.text} />}
+        {row.answerDelivery !== undefined && <AnswerDelivery delivery={row.answerDelivery} />}
         {row.steps && <PhaseSteps steps={row.steps} />}
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
@@ -798,11 +802,11 @@ export function PermissionAnswers({ r, rule, busy, onAnswer, describedBy }: {
 }
 
 /** The form of a harness's question: each question with its choices, several choices, or the owner's own text. */
-export function QuestionForm({ r, onSent }: { r: ServerRequest; onSent?: () => void }) {
+export function QuestionForm({ r }: { r: ServerRequest }) {
   const questions = r.record.body.case === 'question' ? r.record.body.value.questions : [];
   const [picks, setPicks] = useState<number[][]>(() => questions.map(() => []));
   const [texts, setTexts] = useState<string[]>(() => questions.map(() => ''));
-  const [busy, run] = useAnswer();
+  const { locked, feedback, pending } = questionFeedback(r, briefOfServer(r));
   const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !!texts[i]?.trim());
   const pick = (q: number, option: number, multiple: boolean) => setPicks(picks.map((list, i) => i !== q ? list
     : multiple ? (list.includes(option) ? list.filter((x) => x !== option) : [...list, option]) : [option]));
@@ -813,14 +817,13 @@ export function QuestionForm({ r, onSent }: { r: ServerRequest; onSent?: () => v
   };
   const send = (e: Event) => {
     e.preventDefault();
-    if (!ready || busy) return;
-    run(act.answerQuestions(r.id, questions.map((_, i) => ({ options: picks[i] ?? [], ...(texts[i]?.trim() && { text: texts[i]!.trim() }) }))));
-    onSent?.();
+    if (!ready || locked) return;
+    void act.answerQuestions(r.id, questions.map((_, i) => ({ options: picks[i] ?? [], ...(texts[i]?.trim() && { text: texts[i]!.trim() }) })));
   };
-  return <form class="srq-form col" style="gap:12px" onSubmit={send} aria-busy={busy || undefined}>
+  return <form class="srq-form col" style="gap:12px" onSubmit={send} aria-busy={pending || undefined}>
     {questions.map((q, i) => {
       const own = q.ownText || !q.options.length;
-      return <fieldset key={i} class="srq-question col" style={{ ...FIELDSET, gap: '6px' }}>
+      return <fieldset disabled={locked} key={i} class="srq-question col" style={{ ...FIELDSET, gap: '6px' }}>
         <legend style="padding:0;margin-bottom:4px;font-weight:var(--weight-medium)">{q.header || q.text}</legend>
         {q.header && q.text && <p class="flat">{q.text}</p>}
         {q.options.map((o, j) => <label key={j} class="srq-option row" style="gap:6px;align-items:baseline">
@@ -832,7 +835,8 @@ export function QuestionForm({ r, onSent }: { r: ServerRequest; onSent?: () => v
           placeholder={tx('permissions.question.own')} onInput={(e) => type(i, e.currentTarget.value, q.multiple)} />}
       </fieldset>;
     })}
-    <div><button type="submit" class="btn" disabled={!ready || busy}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
+    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
+    {feedback}
   </form>;
 }
 
@@ -865,11 +869,12 @@ export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; 
     {isQ && r.body && r.body !== r.title && <div class="qc-sum"><Rich mode="inert" text={r.body} /></div>}
     {!isQ && <RequestSubject r={r} />}
     {open && !isQ && r.action !== 'mode' && <RuleChoice r={r} value={rule} onChange={setRule} />}
-    {open && isQ && <QuestionForm r={r} />}
+    {open && isQ && <QuestionForm key={r.id} r={r} />}
     {!open && <p class={cx('qc-outcome', r.status === 'cancelled' ? 'off' : r.answerKind?.startsWith('reject') ? 'no' : 'yes')} role="status">
       <b>{outcome || r.answer}</b>
       {made && <span>{tx('permissions.rule.made', { rule: made })}</span>}
     </p>}
+    {!open && isQ && questionFeedback(r).feedback}
     {(open && !isQ || openThread) && <div class="req-actions qc-actions">
       {open && !isQ && <PermissionAnswers r={r} rule={rule} busy={busy} describedBy={about} onAnswer={(o) => run(act.answerRequest(r.id, o))} />}
       {openThread && <a class="btn ghost qc-thread" href={href(openThread)} aria-describedby={about}>

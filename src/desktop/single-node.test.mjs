@@ -163,3 +163,21 @@ test('a desktop-only merge keeps the stack tag and a server change replaces it',
   git('commit', '-qam', 'server change');
   check(git('rev-parse', '--short=12', 'HEAD'));
 });
+
+test('a packaged image mismatch reports a local remedy without raw Docker output', async t => {
+  const log = t.mock.method(console, 'error', () => {});
+  const root = await mkdtemp(join(tmpdir(), 'studio package '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'single-node.sh'), `#!/bin/sh
+echo 'Studio startup: checking the packaged desktop images' >&2
+echo 'No such image: private-fixture-value' >&2
+echo 'The packaged desktop images are missing or do not match.' >&2
+exit 1
+`);
+  await assert.rejects(startSingleNode(root, root, new AbortController().signal, () => {}), error => {
+    assert.match(error.message, /checking the packaged desktop images.*Install the matching local images/);
+    assert.doesNotMatch(error.message, /private-fixture-value|pull|repository root/);
+    return true;
+  });
+  assert.doesNotMatch(log.mock.calls[0].arguments[0], /private-fixture-value/);
+});
