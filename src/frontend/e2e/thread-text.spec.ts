@@ -216,3 +216,67 @@ textTest('1967: the opening message shows the goal, and the steps of its phase o
   await fold.click();
   await expect(mine).not.toContainText('Agree on the end result');
 });
+
+textTest('chat renders a Markdown report with headings, aligned columns and literal snippets', async ({ page, rig }) => {
+  const snippet = 'const ready = left || right;\n  console.log("<b>ok</b>");';
+  const text = [
+    '## Test **results**', 'Two clients reported.',
+    '| Client | Status | Time |', '| :--- | :---: | ---: |',
+    '| **Local** | *Passed* | 3 s |',
+    '| Remote \\| test | `a | b` | 11 s |',
+    'After the table.', '> See `run.ts` for details.', '---',
+    '```ts', snippet, '```',
+    'Name | Value', '--- | ---', 'Source | <em>literal</em>',
+    'Link | [site](https://example.invalid)',
+  ].join('\n');
+  await openLead(page, rig, idle(2n), [goal, answer(2n, text, 2n)], 2n);
+  const body = prose(page);
+  await expect(body.getByRole('heading', { name: 'Test results' })).toBeVisible();
+  await expect(body.getByRole('table')).toHaveCount(2);
+  const table = body.getByRole('table').first();
+  await expect(table.getByRole('columnheader')).toHaveText(['Client', 'Status', 'Time']);
+  await expect(table.getByRole('cell')).toHaveText(['Local', 'Passed', '3 s', 'Remote | test', 'a | b', '11 s']);
+  await expect(table.locator('td b')).toHaveText('Local');
+  await expect(table.locator('td em')).toHaveText('Passed');
+  await expect(table.locator('td code')).toHaveText('a | b');
+  await expect(table.locator('td').nth(1)).toHaveCSS('text-align', 'center');
+  await expect(table.locator('td').nth(2)).toHaveCSS('text-align', 'right');
+  await expect(body.locator('blockquote code')).toHaveText('run.ts');
+  await expect(body.getByRole('separator')).toHaveCount(1);
+  expect(await body.locator('pre > code').textContent()).toBe(snippet);
+  await expect(body.getByRole('table').last().locator('a, em')).toHaveCount(0);
+  await expect(body.getByRole('table').last()).toContainText('<em>literal</em>');
+  await expect(body.getByText('After the table.', exact)).toBeVisible();
+});
+
+textTest('wide Markdown and an unfinished code block stay inside the chat', async ({ page, rig }) => {
+  const header = Array.from({ length: 12 }, (_, i) => 'Column ' + i).join(' | ');
+  const literal = '| one | two |\n| --- | --- |\n' + 'x'.repeat(240);
+  const text = ['A | B', '--- | --- | ---', '', header, Array(12).fill('---').join(' | '),
+    Array(12).fill('Value').join(' | '), '', '```text', literal].join('\n');
+  await openLead(page, rig, working(2n), [goal, answer(2n, text, 2n)], 2n);
+  const body = prose(page);
+  await expect(body.getByRole('table')).toHaveCount(1);
+  await expect(body.locator('p')).toContainText('--- | --- | ---');
+  expect(await body.locator('pre code').textContent()).toBe(literal);
+  for (const box of [body.getByRole('table').locator('..'), body.locator('pre')]) {
+    expect(await box.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto')).toBe(true);
+  }
+  expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});
+
+textTest('a streaming reply turns into a table when its divider arrives', async ({ page, rig }) => {
+  const header = '| Test | Result |';
+  const peer = await openLead(page, rig, working(2n), [goal, answer(2n, header, 2n)], 2n);
+  const body = prose(page);
+  await expect(body.locator('p')).toHaveText(header);
+  const partial = header + '\n| --- | --- |\n| `run.ts` | Pa';
+  const update = (text: string, revision: bigint) => peer.thread.attempts[0]!.send({
+    change: { case: 'saved', value: answer(2n, text, revision) }, position: { value: revision },
+  });
+  update(partial, 3n);
+  await expect(body.getByRole('cell')).toHaveText(['run.ts', 'Pa']);
+  update(partial + 'ssed |\n\n```js\nif (a || b) {\n  run();\n}\n```', 4n);
+  await expect(body.getByRole('cell')).toHaveText(['run.ts', 'Passed']);
+  await expect(body.locator('pre[data-language="js"] > code')).toHaveText('if (a || b) { run(); }');
+});

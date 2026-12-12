@@ -218,6 +218,23 @@ kbd, .kbd {
 .disclosure[open] > summary > .icon:first-child { transform: rotate(90deg); }
 pre.code, .code-block { font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.55; background: var(--color-sunken); border-radius: var(--radius-sm); padding: 8px 10px; overflow: auto; white-space: pre; font-feature-settings: 'liga' 0; margin: 0; }
 code { font-family: var(--font-mono); font-size: .92em; background: var(--color-raised); border-radius: 4px; padding: 1px 4px; font-feature-settings: 'liga' 0; }
+/* Markdown remains within its message, even on a narrow conversation rail. */
+.md-heading { margin: .35em 0 0; font-size: 1em; font-weight: var(--weight-strong); line-height: 1.35; }
+.md-heading:first-child { margin-top: 0; }
+h1.md-heading { font-size: 1.36em; }
+h2.md-heading { font-size: 1.2em; }
+h3.md-heading { font-size: 1.08em; }
+.md-rule { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--color-line); }
+.md-quote { margin: 0; padding: 2px 12px; border-inline-start: 3px solid var(--color-line-strong); color: var(--color-muted); }
+.md-table, pre.md-code { min-width: 0; max-width: 100%; overflow-x: auto; border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.md-table table { width: 100%; border-collapse: collapse; font-size: .96em; font-variant-numeric: tabular-nums; }
+.md-table :is(th, td) { padding: 7px 11px; min-width: 6ch; vertical-align: top; overflow-wrap: break-word; }
+.md-table th { background: var(--color-raised); font-weight: var(--weight-strong); }
+.md-table td { border-top: 1px solid var(--color-line); }
+.md-table tbody tr:nth-child(even) { background: var(--color-sunken); }
+pre.md-code { line-height: 1.6; tab-size: 4; padding: 11px 13px; }
+pre.md-code > code { font: inherit; background: transparent; padding: 0; }
+pre.md-code[data-language]::before { content: attr(data-language); display: block; width: fit-content; margin-bottom: 6px; color: var(--color-muted); font-size: var(--text-xs); user-select: none; }
 /* A link to a local file in a message, and the mark of a direction control. Neither opens anything. */
 .file-ref { font-family: var(--font-mono); font-size: .92em; overflow-wrap: anywhere; }
 .ctl { font-family: var(--font-mono); font-size: .75em; color: var(--color-faint); border: 1px solid currentColor; border-radius: 3px; padding: 0 2px; margin: 0 1px; unicode-bidi: isolate; }
@@ -440,7 +457,7 @@ button.resizer.edge { cursor: pointer; }
 .msg .meta { display: flex; align-items: baseline; gap: 8px; min-width: 0; min-height: 22px; }
 .msg .meta .who { font-weight: var(--weight-strong); white-space: nowrap; }
 .msg .meta .via, .msg .meta time { color: var(--color-faint); font-size: var(--text-xs); white-space: nowrap; }
-.msg .body { grid-column: 2; display: grid; gap: 8px; line-height: var(--leading-body); max-width: var(--measure); overflow-wrap: anywhere; }
+.msg .body { grid-column: 2; min-width: 0; grid-template-columns: minmax(0, 1fr); display: grid; gap: 8px; line-height: var(--leading-body); max-width: var(--measure); overflow-wrap: anywhere; }
 .msg .body p { margin: 0; }
 .msg .body ul.bul { list-style: disc; padding-left: 18px; display: grid; gap: 2px; }
 /* the owner on the right, agents on the left */

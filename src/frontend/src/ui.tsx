@@ -1,3 +1,4 @@
+import { tableCells, tableHeader } from './markdown-table';
 import * as chatLive from './live/chat';
 import { copyText as writeClipboard } from './secure-context';
 import { live as liveMode, refuse } from './lib';
@@ -116,13 +117,13 @@ function FileRef({ label, target }: { label: string; target: string }) {
   const name = target.replace(/^file:\/*/i, '/').replace(/\/+$/, '').split('/').pop() || target;
   return <span class="file-ref" title={target}>{marks(label)}{!label.includes(name) && <span class="faint"> ({marks(name)})</span>}</span>;
 }
-// A safe Markdown subset: paragraphs, lists, fenced code, **bold**, `code`, internal references and links to local files.
+// Render Markdown as Preact nodes. Agent replies never supply HTML.
 // In the inert mode a reference keeps its source text exactly as written, so text that a model wrote opens nothing.
 // A link of the web keeps its source text in both modes.
 function inline(text: string, pid: Id | undefined, inert: boolean) {
   const out: (string | VNode)[] = []; let rest = text; let k = 0;
   const push = (value: string) => { const shown = marks(value); if (typeof shown === 'string') out.push(shown); else out.push(...shown); };
-  const re = /(\*\*([^*]+)\*\*)|(`([^`]+)`)|(\[\[(\w+):([\w-]+)\|([^\]]+)\]\])|(\[([^[\]\n]+)\]\(([^()\s]+)\))/;
+  const re = /(\*\*([^*]+)\*\*)|(`([^`]+)`)|(\[\[(\w+):([\w-]+)\|([^\]]+)\]\])|(\[([^[\]\n]+)\]\(([^()\s]+)\))|(?<![\w*])\*(?!\s)([^*\n]+)(?<!\s)\*(?![\w*])|(?<![\w_])_(?!\s)([^_\n]+)(?<!\s)_(?![\w_])|~~([^~\n]+)~~/;
   while (rest) {
     const m = re.exec(rest);
     if (!m) { push(rest); break; }
@@ -134,6 +135,8 @@ function inline(text: string, pid: Id | undefined, inert: boolean) {
     if (m[1]) out.push(<b key={k++} style="font-weight:var(--weight-strong)">{marks(m[2]!)}</b>);
     else if (m[3]) out.push(<code key={k++}>{marks(m[4]!)}</code>);
     else if (m[9]) out.push(<FileRef key={k++} label={m[10]!} target={m[11]!} />);
+    else if (m[12] || m[13]) out.push(<em key={k++}>{marks((m[12] || m[13])!)}</em>);
+    else if (m[14]) out.push(<del key={k++}>{marks(m[14])}</del>);
     else if (inert) push(m[0]);
     else {
       const to = m[6] === 'task' ? taskPathById(pid!, m[7]!) : m[6] === 'sprint' ? `/p/${pid}/sprint/${m[7]}` : m[6] === 'tab' ? `/p/${pid}/${m[7]}`
@@ -163,7 +166,7 @@ export function Rich(props: RichProps) {
     [text, inert, pid, !!onCommand]);
 }
 function richBlocks(text: string | null | undefined, inert: boolean, pid: Id | undefined, onCommand: ((command: string) => void) | undefined): VNode[] {
-  const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
   const blocks: VNode[] = []; let i = 0;
   const list = (line: string) => /^(\s*)([-+*]|\d+[.)])\s+(.*)$/.exec(line);
   const fence = (line: string) => /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
@@ -193,7 +196,7 @@ function richBlocks(text: string | null | undefined, inert: boolean, pid: Id | u
       const after = fence(lines[i]!)![2]!.trim();
       if (after) lines[i] = /^\s*/.exec(lines[i]!)![0] + after; else i++;
     }
-    const pre = <pre class="code" tabindex={0}><code>{marks(code.join('\n'))}</code></pre>;
+    const pre = <pre class="code md-code" data-language={word(info) && info ? info : undefined} tabindex={0}><code>{marks(code.join('\n'))}</code></pre>;
     if (!word(info)) return <><p>{phrasing(info)}</p>{pre}</>;
     return onCommand && SHELLS.includes(info.toLowerCase())
       ? <div class="cmd">
@@ -227,14 +230,61 @@ function richBlocks(text: string | null | undefined, inert: boolean, pid: Id | u
     }
     return ordered ? <ol class="bul" start={start ?? undefined}>{entries}</ol> : <ul class="bul">{entries}</ul>;
   };
+  const heading = (line: string) => /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);
+  const quote = (line: string) => /^ {0,3}>[ \t]?(.*)$/.exec(line);
+  const rule = (line: string) => /^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line);
+  const startsBlock = (line: string) => fence(line) || list(line) || heading(line) || quote(line) || rule(line);
   while (i < lines.length) {
-    if (!lines[i]!.trim()) { i++; continue; }
-    const opening = fence(lines[i]!);
+    const line = lines[i]!;
+    if (!line.trim()) { i++; continue; }
+    const opening = fence(line);
     if (opening) { blocks.push(readFence(opening)); continue; }
-    const match = list(lines[i]!);
+    const match = list(line);
     if (match) { blocks.push(readList(match[1]!.length)); continue; }
+    const title = heading(line);
+    if (title) {
+      const Tag = ('h' + title[1]!.length) as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+      blocks.push(<Tag class="md-heading">{inline(title[2]!.replace(/\s+#+\s*$/, ''), pid, inert)}</Tag>);
+      i++;
+      continue;
+    }
+    if (rule(line)) { blocks.push(<hr class="md-rule" />); i++; continue; }
+    const firstQuote = quote(line);
+    if (firstQuote) {
+      const quoted = [firstQuote[1]!];
+      i++;
+      while (i < lines.length) {
+        const next = quote(lines[i]!);
+        if (!next) break;
+        quoted.push(next[1]!);
+        i++;
+      }
+      blocks.push(<blockquote class="md-quote">{phrasing(quoted.join('\n'))}</blockquote>);
+      continue;
+    }
+    const table = tableHeader(line, lines[i + 1]);
+    if (table) {
+      i += 2;
+      const rows: VNode[] = [];
+      while (i < lines.length && !startsBlock(lines[i]!)) {
+        const cells = tableCells(lines[i]!);
+        // Leave mismatched extra cells in the text instead of silently losing data.
+        if (!cells || cells.length > table.labels.length) break;
+        rows.push(<tr>{cells.map((cell, col) =>
+          <td style={{ textAlign: table.align[col] }}>{inline(cell, pid, inert)}</td>)}</tr>);
+        i++;
+      }
+      blocks.push(<div class="md-table" tabindex={0}><table>
+        <thead><tr>{table.labels.map((label, col) =>
+          <th scope="col" style={{ textAlign: table.align[col] }}>{inline(label, pid, inert)}</th>)}</tr></thead>
+        <tbody>{rows}</tbody>
+      </table></div>);
+      continue;
+    }
     const paragraph = [lines[i++]!];
-    while (i < lines.length && lines[i]!.trim() && !list(lines[i]!) && !fence(lines[i]!)) paragraph.push(lines[i++]!);
+    while (i < lines.length && lines[i]!.trim() && !startsBlock(lines[i]!) && !tableHeader(lines[i]!, lines[i + 1])) {
+      paragraph.push(lines[i++]!);
+    }
     blocks.push(<p>{phrasing(paragraph.join('\n'))}</p>);
   }
   return blocks;
