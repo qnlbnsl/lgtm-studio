@@ -3587,3 +3587,17 @@ The server now records the refusal for that account revision on that machine.
 An explicit sign-in can replace the rejected revision after a fresh provider login.
 A verified replacement lets an idle chat reopen its saved session without repeating the last prompt.
 The same checks apply to the local client and to each remote client.
+
+## 2204. An idle chat could repeat its original goal after an update
+
+On 2026-12-12, an updated client tried to reopen two idle chats after the owner renewed a sign-in.
+A change to the credential revision caused the server to discard the saved session link and send the original goal again.
+An idle restart now requires the saved session.
+The server checks the current machine, account, mode, and model choice before it resumes the session without a prompt.
+An incompatible choice leaves the session available for recovery in either deployment mode.
+
+## 2205. A Claude start reported additional skills after a client update
+
+On 2026-12-12, the client rejected skills from the anthropic-skills namespace during a Claude start.
+The launch report named skills outside the verified set.
+The origin of those skills needs confirmation before a client can admit them.
