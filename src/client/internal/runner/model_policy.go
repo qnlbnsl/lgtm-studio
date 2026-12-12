@@ -101,7 +101,7 @@ func observeModelPolicy(s *linkv1.StartAgent, c sessionChoices) (*v1.ModelObserv
 	}
 	o := &v1.ModelObservedSelection{AdapterVersion: c.AdapterVersion, ResolutionId: p.ResolutionId, Selection: &v1.ModelSelection{Harness: s.Harness, ModelId: c.ModelID, CanonicalModel: canonical, Effort: normalizedPolicyEffort(c.EffortID), EffortId: c.EffortID, LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, Placement: proto.CloneOf(p.Placement), ObservedAt: timestamppb.Now()}
 	if canonical == "" || normalizedPolicyEffort(c.EffortID) != p.NormalizedEffort {
-		return o, acpChoiceRefused
+		return o, acpDiagnostic{acpChoiceRefused, "The live model or effort did not match the server’s approved selection."}
 	}
 	return o, nil
 }
@@ -133,7 +133,7 @@ func validatePolicyCredentials(s *linkv1.StartAgent, material *harnessSignIn) er
 		return nil
 	}
 	if material == nil || material.SignInID != p.Placement.GetSignInId() || material.CredentialRevision != p.Placement.GetCredentialRevision() {
-		return acpChoiceRefused
+		return acpDiagnostic{acpChoiceRefused, "The sign-in or its revision changed after the server selected the account."}
 	}
 	return nil
 }

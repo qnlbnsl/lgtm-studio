@@ -3496,3 +3496,13 @@ A microtask could clear the paste flag before the terminal received the input.
 The terminal now consumes the flag when it forwards the input.
 A fixed mask and a reminder to press Enter appear in the terminal header.
 The mask reveals neither the value nor its length.
+
+## 2193. A refused launch hides which setting failed
+
+On 2026-12-11, a repository agent and a project lead failed before the first turn.
+Both launches used an account that had passed verification.
+The client recorded the same refusal for several different checks.
+Neither thread included a diagnostic from the harness.
+The client now identifies an unavailable option, a rejected option and a change that the session did not confirm.
+It also distinguishes the account revision check and the server’s model policy check.
+The messages omit the values supplied by the adapter.

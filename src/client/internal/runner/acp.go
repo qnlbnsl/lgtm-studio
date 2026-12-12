@@ -617,16 +617,33 @@ func selectHarnessConfig(harness string, config []acpConfig, category string) ac
 	return acpConfig{}
 }
 
+// Only fixed labels belong in a refused choice. Neither identifier is safe to display.
+func choiceLabel(category string) string {
+	switch category {
+	case "mode":
+		return "permission level"
+	case "model":
+		return "model"
+	case "thought_level":
+		return "effort level"
+	default:
+		return "option"
+	}
+}
+
 func (s *acpSession) setConfig(ctx context.Context, category, value string) error {
 	option := s.selectConfig(category)
 	if !option.offers(value) {
-		return acpChoiceRefused
+		return acpDiagnostic{acpChoiceRefused, "The live session did not offer the requested " + choiceLabel(category) + "."}
 	}
 	var reply struct {
 		Config []acpConfig `json:"configOptions"`
 	}
 	method, params := s.choiceRequest(s.id, option.ID, value)
 	if err := s.call(ctx, method, params, &reply, nil); err != nil {
+		if err == acpChoiceRefused {
+			return acpDiagnostic{acpChoiceRefused, "The harness rejected the requested " + choiceLabel(category) + "."}
+		}
 		return err
 	}
 	if s.olderChoices {
@@ -637,7 +654,7 @@ func (s *acpSession) setConfig(ctx context.Context, category, value string) erro
 	}
 	applied := s.selectConfig(category)
 	if applied.Current != value || !applied.offers(value) {
-		return acpChoiceRefused
+		return acpDiagnostic{acpChoiceRefused, "The harness did not confirm the requested " + choiceLabel(category) + "."}
 	}
 	return nil
 }
@@ -675,7 +692,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	if !s.safeKey(mode) ||
 		start.ModelId != nil && !s.safeKey(start.GetModelId()) ||
 		start.EffortId != nil && !s.safeKey(start.GetEffortId()) {
-		return sessionChoices{}, acpChoiceRefused
+		return sessionChoices{}, acpDiagnostic{acpChoiceRefused, "Studio could not validate the requested settings for safe display."}
 	}
 	if err := s.setConfig(ctx, "mode", mode); err != nil {
 		return sessionChoices{}, err
@@ -710,7 +727,7 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 		s.harness == antigravityHarness && (!model.offers(model.Current) || len(effort.Options) != 0 && !effort.offers(effort.Current)) ||
 		start.ModelId != nil && (model.Current != requestedModel || !model.offers(model.Current)) ||
 		start.EffortId != nil && (effort.Current != start.GetEffortId() || !effort.offers(effort.Current)) {
-		return sessionChoices{}, acpChoiceRefused
+		return sessionChoices{}, acpDiagnostic{acpChoiceRefused, "The final session settings did not match the requested permission level, model and effort."}
 	}
 	choices := sessionChoices{ModeID: mode, AdapterVersion: s.version}
 	s.requests.setLevel(start.GetPermissionLevel())

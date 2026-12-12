@@ -119,6 +119,10 @@ func TestSprint5SessionSetup(t *testing.T) {
 			requireACPSession(t, session, err)
 			_, err = session.configure(f.ctx, start)
 			requireACPReason(t, err, linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
+			var detail acpDiagnostic
+			if !errors.As(err, &detail) || detail.message != "The live session did not offer the requested model." {
+				t.Fatalf("unexpected choice diagnostic %q", detail.message)
+			}
 			f.requireNoGoal(t)
 			requireACPNoSelection(t, f.wire, "model")
 		})
@@ -134,6 +138,10 @@ func TestSprint5SessionSetup(t *testing.T) {
 			requireACPSession(t, session, err)
 			_, err = session.configure(f.ctx, start)
 			requireACPReason(t, err, linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
+			var detail acpDiagnostic
+			if !errors.As(err, &detail) || detail.message != "The live session did not offer the requested effort level." {
+				t.Fatalf("unexpected choice diagnostic %q", detail.message)
+			}
 			f.requireNoGoal(t)
 			requireACPNoSelection(t, f.wire, "effort")
 		})
@@ -149,6 +157,10 @@ func TestSprint5SessionSetup(t *testing.T) {
 		requireACPSession(t, session, err)
 		_, err = session.configure(f.ctx, f.command(linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW))
 		requireACPReason(t, err, linkv1.AgentReportReason_AGENT_REPORT_REASON_CHOICE_REFUSED)
+		var detail acpDiagnostic
+		if !errors.As(err, &detail) || detail.message != "The harness did not confirm the requested permission level." {
+			t.Fatalf("unexpected choice diagnostic %q", detail.message)
+		}
 		f.requireNoGoal(t)
 	})
 
