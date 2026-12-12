@@ -73,12 +73,7 @@ func readFile(parent *os.File, name string) ([]byte, error) {
 	if unix.Fstat(fd, &after) != nil || after.Nlink != 1 || st.Size != after.Size || st.Mtim != after.Mtim {
 		return nil, errFile
 	}
-	// Snapshot only complete native records. The next pass picks up an in-flight line.
-	end := bytes.LastIndexByte(data, '\n')
-	if end < 0 {
-		return nil, errFile
-	}
-	return data[:end+1], nil
+	return data, nil
 }
 
 func Snapshot(state, agent, harness, session string) (string, []byte, error) {
@@ -152,7 +147,12 @@ func Snapshot(state, agent, harness, session string) (string, []byte, error) {
 	if name == "" {
 		return "", nil, os.ErrNotExist
 	}
-	return name, data, nil
+	// Snapshot only complete native records. The next pass picks up an in-flight line.
+	end := bytes.LastIndexByte(data, '\n')
+	if end < 0 {
+		return "", nil, errFile
+	}
+	return name, data[:end+1], nil
 }
 
 func Restore(state, agent, harness, session, checkout, name string, data []byte) error {
@@ -178,8 +178,9 @@ func Restore(state, agent, harness, session, checkout, name string, data []byte)
 	defer dir.Close()
 	// Never replace local progress. A retry after a completed write can reuse it.
 	if prior, err := readFile(dir, name); err == nil {
+		defer clear(prior)
 		if bytes.Equal(prior, data) {
-			return nil
+			return dir.Sync()
 		}
 		return errFile
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -195,7 +196,11 @@ func Restore(state, agent, harness, session, checkout, name string, data []byte)
 	if err != nil {
 		return err
 	}
-	defer unix.Unlinkat(fd, temp, 0)
+	defer func() {
+		if temp != "" {
+			_ = unix.Unlinkat(fd, temp, 0)
+		}
+	}()
 	file := os.NewFile(uintptr(f), temp)
 	if _, err = file.Write(data); err == nil {
 		err = file.Sync()
@@ -210,5 +215,10 @@ func Restore(state, agent, harness, session, checkout, name string, data []byte)
 	if err = unix.Linkat(fd, temp, fd, name, 0); err != nil {
 		return err
 	}
+	// Persist the single-link state. Snapshot rejects hard-linked files.
+	if err = unix.Unlinkat(fd, temp, 0); err != nil {
+		return err
+	}
+	temp = ""
 	return dir.Sync()
 }

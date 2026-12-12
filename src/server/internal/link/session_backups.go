@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/sessionbackup"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -25,8 +26,12 @@ func (s *Service) ListSessionBackupTargets(ctx context.Context, req *connect.Req
 	after := req.Msg.GetAfterAgentId()
 	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader), after == "" || runUUID.MatchString(after), func(ctx context.Context, tx *store.Tx, _ *State, machineID, _ string) (*linkv1.ListSessionBackupTargetsResponse, error) {
 		rows, err := tx.Query(ctx, `SELECT a.id,a.session_id,a.harness,b.digest FROM agents a
- LEFT JOIN native_session_heads h ON h.agent_id=a.id LEFT JOIN native_session_backups b ON b.id=h.backup_id AND b.session_id=a.session_id
- WHERE a.machine_id=$1 AND a.id>$2 AND a.harness IN ('claude','codex') AND a.session_id IS NOT NULL AND a.sign_in_id IS NOT NULL ORDER BY a.id LIMIT $3`, machineID, after, sessionbackup.PageSize)
+ LEFT JOIN native_session_heads h ON h.agent_id=a.id
+ LEFT JOIN native_session_backups b ON b.id=h.backup_id AND b.session_id=a.session_id
+     AND b.harness=a.harness AND b.sign_in_id=a.sign_in_id
+ WHERE a.machine_id=$1 AND a.id>$2 AND a.harness IN ('claude','codex')
+     AND a.session_id IS NOT NULL AND a.sign_in_id IS NOT NULL AND NOT `+sessionrecovery.Claimed+`
+ ORDER BY a.id LIMIT $3`, machineID, after, sessionbackup.PageSize)
 		if err != nil {
 			return nil, err
 		}
@@ -111,35 +116,47 @@ func (s *Service) PutSessionBackup(ctx context.Context, stream *connect.ClientSt
 		return nil, err
 	}
 	sum := sha256.Sum256(data)
-	if len(data) == 0 || !bytes.Equal(h.Sha256, sum[:]) {
+	if len(data) == 0 || data[len(data)-1] != '\n' || !bytes.Equal(h.Sha256, sum[:]) {
 		return nil, invalid
 	}
 	if _, _, err := s.linkCaller(ctx, stream.RequestHeader().Values(linkTokenHeader)); err != nil {
 		return nil, err
 	}
+	// Keep expected refusals distinct from a database outage after Store
+	// sanitizes the transaction error. The client must refresh a stale head.
+	var refusal error
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		var acct string
 		err := tx.QueryRow(ctx, `SELECT sign_in_id FROM agents WHERE id=$1 AND machine_id=$2 AND session_id=$3 AND harness=$4 AND sign_in_id IS NOT NULL FOR UPDATE`, t.AgentId, machine, t.SessionId, t.Harness).Scan(&acct)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return wrongUnaryStart()
+			refusal = wrongUnaryStart()
+			return refusal
 		}
 		if err != nil {
 			return err
 		}
-		var oldID, oldSession string
+		var oldID, oldSession, oldHarness, oldAccount string
+		var claimed bool
 		var old []byte
-		err = tx.QueryRow(ctx, `SELECT b.id,b.session_id,b.digest FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id WHERE h.agent_id=$1`, t.AgentId).Scan(&oldID, &oldSession, &old)
+		err = tx.QueryRow(ctx, `SELECT b.id,b.session_id,b.harness,b.sign_in_id,b.digest,`+sessionrecovery.Claimed+`
+ FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
+ WHERE h.agent_id=$1`, t.AgentId).Scan(&oldID, &oldSession, &oldHarness, &oldAccount, &old, &claimed)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if oldSession != t.SessionId {
+		if oldSession == t.SessionId && claimed {
+			refusal = wrongUnaryStart()
+			return refusal
+		}
+		if oldSession != t.SessionId || oldHarness != t.Harness || oldAccount != acct {
 			old = nil
 		}
 		if bytes.Equal(old, sum[:]) {
 			return nil
 		}
 		if !bytes.Equal(old, t.PreviousSha256) {
-			return connect.NewError(connect.CodeAborted, errors.New("a newer session backup is available"))
+			refusal = connect.NewError(connect.CodeAborted, errors.New("a newer session backup is available"))
+			return refusal
 		}
 		aead, err := s.sessionCipher(ctx, t.AgentId, oldID == "")
 		if err != nil {
@@ -159,6 +176,9 @@ func (s *Service) PutSessionBackup(ctx context.Context, stream *connect.ClientSt
 		_, err = tx.Exec(ctx, `DELETE FROM native_session_backups WHERE id=$1 AND NOT EXISTS(SELECT FROM native_session_restores WHERE backup_id=$1)`, oldID)
 		return err
 	})
+	if refusal != nil {
+		return nil, refusal
+	}
 	if err != nil {
 		return nil, linkCallError(err)
 	}
@@ -176,7 +196,9 @@ func (s *Service) GetSessionBackup(ctx context.Context, req *connect.Request[lin
 	err = s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		return tx.QueryRow(ctx, `SELECT b.id,b.agent_id,b.session_id,b.harness,b.filename,b.digest,b.ciphertext FROM agents a
  JOIN native_session_restores r ON r.agent_id=a.id JOIN native_session_backups b ON b.id=r.backup_id
- WHERE a.id=$1 AND a.machine_id=$2 AND a.start_id=$3 AND a.harness=b.harness AND a.sign_in_id=b.sign_in_id AND a.state='starting'`, req.Msg.GetAgentId(), machine, req.Msg.GetStartId()).Scan(&backup, &h.Target.AgentId, &h.Target.SessionId, &h.Target.Harness, &h.Filename, &h.Sha256, &data)
+ WHERE a.id=$1 AND a.machine_id=$2 AND a.start_id=$3 AND a.harness=b.harness AND a.sign_in_id=b.sign_in_id
+     AND a.state='starting' AND a.holds_folder AND a.session_id IS NULL`,
+			req.Msg.GetAgentId(), machine, req.Msg.GetStartId()).Scan(&backup, &h.Target.AgentId, &h.Target.SessionId, &h.Target.Harness, &h.Filename, &h.Sha256, &data)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return wrongUnaryStart()

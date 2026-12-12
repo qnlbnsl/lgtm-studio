@@ -27,6 +27,11 @@ type fakeCallServer struct {
 	answer func(n int) error
 }
 
+// A connected run also looks for native sessions on its own clock.
+func (*fakeCallServer) ListSessionBackupTargets(context.Context, *connect.Request[linkv1.ListSessionBackupTargetsRequest]) (*connect.Response[linkv1.ListSessionBackupTargetsResponse], error) {
+	return connect.NewResponse(&linkv1.ListSessionBackupTargetsResponse{}), nil
+}
+
 func (f *fakeCallServer) record(header string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
