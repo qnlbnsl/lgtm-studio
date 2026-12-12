@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -59,5 +60,41 @@ func requirePendingDescription(t *testing.T, f *leadReportsFixture, choiceID, co
 	if !storetest.Scalar[bool](t, f.observer,
 		"SELECT present AND describe_command_id = $2 FROM harness_choices WHERE id = $1", choiceID, commandID) {
 		t.Error("The machine's harness choice does not wait for the new description.")
+	}
+}
+
+func TestRegistryChatAuthentication(t *testing.T) {
+	f := newSettlementFixture(t)
+	machine, peer, id := f.machine(t), f.machine(t), recordsID(t)
+	lead := f.lead(t, machine, "working", true)
+	f.fixtureStudioSignIn(id)
+	f.service.signIns.Outcome = func(context.Context, *store.Tx, string, string, bool, *string) error {
+		t.Error("A registry launch overwrote the account verification")
+		return nil
+	}
+	storetest.Exec(t, f.observer, `CREATE TABLE sign_ins(id text PRIMARY KEY, registry_id text, harness text, enabled boolean, revision bigint, document_revision bigint);
+CREATE TABLE sign_in_machines(sign_in_id text, machine_id text, session_revision bigint, description_revision bigint, state text, check_failure integer, checked_at timestamptz, harness_description bytea, registry_check_id text)`)
+	storetest.Exec(t, f.observer, "INSERT INTO sign_ins VALUES ($1,'claude-acp','claude',true,1,2)", id)
+	for _, m := range []string{machine, peer} {
+		storetest.Exec(t, f.observer, "INSERT INTO sign_in_machines VALUES ($1,$2,2,2,'works',0,now(),'profile','pending')", id, m)
+	}
+	storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id=$1,sign_in_revision=2 WHERE id=$2", id, lead.agent)
+	f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT)
+	if !storetest.Scalar[bool](t, f.observer, `SELECT state='refused' AND check_failure=$2 AND registry_check_id IS NULL AND harness_description IS NULL FROM sign_in_machines WHERE machine_id=$1`, machine, int32(webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)) {
+		t.Fatal("Chat rejected the sign-in but the machine still offered it")
+	}
+	if !storetest.Scalar[bool](t, f.observer, "SELECT state='works' FROM sign_in_machines WHERE machine_id=$1", peer) {
+		t.Fatal("A refusal invalidated the other machine")
+	}
+	storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=3")
+	storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=3,description_revision=3,harness_description='profile',state='works',check_failure=0 WHERE machine_id=$1", machine)
+	f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.recordAgentOutcome(ctx, tx, machine, lead.agent, signInTurnRefused)
+	})
+	if !storetest.Scalar[bool](t, f.observer, "SELECT state='works' FROM sign_in_machines WHERE machine_id=$1", machine) {
+		t.Fatal("An old turn invalidated the new sign-in")
+	}
+	if !storetest.Scalar[bool](t, f.observer, "SELECT sign_in_renewal='stopping' FROM agents WHERE id=$1", lead.agent) {
+		t.Fatal("The idle chat did not request renewal on the new revision")
 	}
 }

@@ -117,6 +117,7 @@ func attemptError(err error) error {
 // attempt is one row of sign_in_attempts. Open is true while the attempt neither ended nor
 // passed its expiry.
 type attempt struct {
+	reauthRevision                                  int64
 	id, signInID, machineID, harness, method, state string
 	stored                                          bool
 	startedAt                                       time.Time
@@ -130,12 +131,12 @@ type attempt struct {
 
 const attemptColumns = `id, sign_in_id, machine_id, method, state, stored, expires_at, ended_at,
 	    ended_at IS NULL AND expires_at > clock_timestamp(), verification_url, user_code, error_message, started_at,
-	    (SELECT harness FROM sign_ins WHERE id = sign_in_id)`
+	    (SELECT harness FROM sign_ins WHERE id = sign_in_id), reauth_revision`
 
 func scanAttempt(row interface{ Scan(...any) error }) (attempt, error) {
 	var a attempt
 	err := row.Scan(&a.id, &a.signInID, &a.machineID, &a.method, &a.state, &a.stored, &a.expiresAt, &a.endedAt, &a.open,
-		&a.verificationURL, &a.userCode, &a.errorMessage, &a.startedAt, &a.harness)
+		&a.verificationURL, &a.userCode, &a.errorMessage, &a.startedAt, &a.harness, &a.reauthRevision)
 	return a, err
 }
 
@@ -431,11 +432,22 @@ WHERE sign_in_id = $1 AND ended_at IS NULL AND expires_at <= clock_timestamp() F
 		if _, err := tx.Exec(ctx, `DELETE FROM sign_in_attempts WHERE sign_in_id = $1`, id); err != nil {
 			return nil, err
 		}
+		var reauthRevision int64
+		if method == methodRegistry && r.documentRevision > 0 {
+			m, found, err := readMachineRow(ctx, tx, id, machineID)
+			if err != nil {
+				return nil, err
+			}
+			if found && m.state == "refused" && m.sessionRevision == r.documentRevision &&
+				m.checkFailure == lgtmv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
+				reauthRevision = r.documentRevision
+			}
+		}
 		lifetime := pgtype.Interval{Microseconds: attemptLifetime.Microseconds(), Valid: true}
 		if _, err := tx.Exec(ctx, `
-INSERT INTO sign_in_attempts (id, sign_in_id, machine_id, method, state, started_at, expires_at)
-VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::interval)`,
-			attemptID, id, machineID, method, lifetime); err != nil {
+INSERT INTO sign_in_attempts (id, sign_in_id, machine_id, method, state, started_at, expires_at, reauth_revision)
+VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::interval, $6)`,
+			attemptID, id, machineID, method, lifetime, reauthRevision); err != nil {
 			return nil, err
 		}
 		linkMethod := linkv1.SignInMethod_SIGN_IN_METHOD_TERMINAL
@@ -452,7 +464,7 @@ VALUES ($1, $2, $3, $4, 'starting', clock_timestamp(), clock_timestamp() + $5::i
 			launcher = r.registryID
 		}
 		command := &linkv1.Command{Action: &linkv1.Command_BeginSignIn{BeginSignIn: &linkv1.BeginSignIn{
-			AttemptId: attemptID, SignInId: id, Harness: launcher, Method: linkMethod, LoginFolder: msg.LoginFolder, RestoreExisting: method == methodRegistry && r.documentRevision > 0,
+			AttemptId: attemptID, SignInId: id, Harness: launcher, Method: linkMethod, LoginFolder: msg.LoginFolder, RestoreExisting: method == methodRegistry && r.documentRevision > 0 && reauthRevision == 0,
 		}}}
 		if _, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, attemptLifetime); err != nil {
 			return nil, err
@@ -906,7 +918,7 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 		if err != nil {
 			return nil, err
 		}
-		if a.method != methodRegistry || !found || r.documentRevision == 0 || uint64(r.documentRevision) != document.VerifiedRevision || row.sessionRevision != r.documentRevision {
+		if a.method != methodRegistry || a.reauthRevision != 0 || !found || r.documentRevision == 0 || uint64(r.documentRevision) != document.VerifiedRevision || row.sessionRevision != r.documentRevision {
 			return nil, refused
 		}
 		if a.stored {
@@ -932,7 +944,7 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
 		}
 		if r.syncSession {
-			if a.method == methodRegistry && r.documentRevision > 0 && !a.stored {
+			if a.method == methodRegistry && r.documentRevision != a.reauthRevision && !a.stored {
 				return nil, refused
 			}
 			if a.stored {
@@ -985,7 +997,7 @@ WHERE id = $1`, r.id, replaced && r.harness != HarnessAntigravity); err != nil {
 	if sharedMaterial != nil {
 		if sharedDocument {
 			err = tx.QueryRow(ctx, `UPDATE sign_ins SET has_token=true,
-                revision=revision + 1, document_revision=greatest(revision, document_revision) + 1,
+                revision=greatest(revision, document_revision) + 1, document_revision=greatest(revision, document_revision) + 1,
                 secret_changed_at=clock_timestamp() WHERE id=$1 RETURNING document_revision`, r.id).Scan(&revision)
 			if err == nil {
 				err = recordSessionDelivery(ctx, tx, r, machineID, revision)
@@ -1042,7 +1054,8 @@ UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_
 			}
 		}
 	}
-	if replaced {
+	// Registry agents renew only after their machine has a usable chat profile.
+	if replaced && a.method != methodRegistry {
 		if r.harness == HarnessAntigravity && !r.syncSession {
 			if s.machineSecretChanged != nil {
 				if err := s.machineSecretChanged(ctx, tx, r.id, machineID, revision); err != nil {
