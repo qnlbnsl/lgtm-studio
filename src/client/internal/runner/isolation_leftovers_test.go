@@ -227,3 +227,33 @@ func isolationTestScript(t *testing.T, dir, name, body string) string {
 	}
 	return path
 }
+
+func TestCodexStartExplainsMissingNestedSandbox(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state sandbox.State
+		want  string
+	}{
+		{"nested sandbox failed", sandbox.StateWorks, "Studio could not start the Codex sandbox inside its own sandbox on this machine. Choose another machine for this permission level."},
+		{"outer sandbox failed", sandbox.StateRefused, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			iso := NewIsolation(t.Context(), IsolationOptions{})
+			iso.record(sandbox.Result{Kind: sandbox.KindSeatbelt, State: tc.state, Program: "/bin/sh"})
+			r := &Runner{opts: Options{Isolation: iso, Refresh: func() error {
+				t.Fatal("checked the folder after isolation was refused")
+				return nil
+			}}}
+			l := newLead(runnerAgent, runnerStart, runnerRun)
+			l.held = true
+			l.worktree, l.record.Worktree = true, true
+			request := &linkv1.StartAgent{Harness: codexHarness, PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY}
+			if got := r.prepareStart(t.Context(), l, request, nil); got != errIsolationUnavailable.Reason() || l.preparationRefusal != tc.want {
+				t.Fatalf("start returned %v with %q", got, l.preparationRefusal)
+			}
+			if l.worktree || l.record.Worktree || request.PermissionLevel != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+				t.Fatal("the refusal changed the level or claimed a worktree")
+			}
+		})
+	}
+}

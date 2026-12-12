@@ -27,6 +27,12 @@ const (
 
 var errAntigravityNotAdmitted = fmt.Errorf("%w: Antigravity's pinned target is not admitted", errGuardAdapter)
 
+// A verified installation can still lack evidence for the tool relay on this platform.
+var errAntigravityToolsUnavailable = acpDiagnostic{
+	acpStartError: acpSetupFailed,
+	message:       "Studio has not verified Antigravity tools on this platform. Choose another machine or harness for this project.",
+}
+
 var antigravityProfile = &harnessProfile{
 	name:             antigravityHarness,
 	nativeRegistryID: "antigravity-acp",
