@@ -490,6 +490,9 @@ func reportStart(event *linkv1.Event) string {
 // reports of kept starts that waited for it.
 func (r *clientRun) inventoryNumbered() {
 	if !r.inventoried.Swap(true) {
+		if r.runner != nil {
+			r.runner.InventoryNumbered()
+		}
 		r.store.notifySpace()
 	}
 }

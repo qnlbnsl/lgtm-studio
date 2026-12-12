@@ -299,6 +299,18 @@ func TestSurvivalHandoverToCurrentBuild(t *testing.T) {
 	f.buffer.wait(t, f.ctx, "the end of the first turn", func(e *linkv1.Event) bool {
 		return e.GetTurnEnded().GetTurn() == 1 && e.GetTurnEnded().GetRunId() == "client-run-two"
 	})
+	if err := second.WithInventory(func(starts *linkv1.AgentStarts) error {
+		if len(starts.Starts) != 1 || !starts.Starts[0].GetKept() || !starts.Starts[0].GetProcessAlive() {
+			t.Error("the first inventory must adopt the original live process")
+		}
+		if l := second.leads[runnerStart]; l == nil || l.keeper == nil || l.keeper.handover != nil {
+			t.Error("the build change began before the first inventory was numbered")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second.InventoryNumbered()
 	if !guardFixtureWait(f.ctx, func() bool {
 		link := keeperOf(second, runnerStart)
 		second.mu.Lock()
