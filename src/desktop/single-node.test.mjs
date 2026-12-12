@@ -5,7 +5,17 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { startSingleNode } from './single-node.mjs';
+import { desktopURL, localWebsite, startSingleNode } from './single-node.mjs';
+
+test('the local desktop opens the website root so the first run can start', () => {
+  assert.equal(desktopURL().href, localWebsite + '/');
+  assert.equal(desktopURL('').href, localWebsite + '/');
+});
+
+test('a configured website keeps its explicit harness settings link', () => {
+  const link = 'https://studio.example/team/#/harnesses';
+  assert.equal(desktopURL(link).href, link);
+});
 
 test('desktop distinguishes an image pull from a failure preparing database files', async t => {
   const log = t.mock.method(console, 'error', () => {});

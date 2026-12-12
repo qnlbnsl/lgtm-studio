@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { localWebsite, startSingleNode } from '../../src/desktop/single-node.mjs';
+import { desktopURL, localWebsite, startSingleNode } from '../../src/desktop/single-node.mjs';
 
 async function signInFromWebsite(browser, password, harness, method, provider, registryID) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -23,7 +23,8 @@ async function signInFromWebsite(browser, password, harness, method, provider, r
       await picker.selectOption(registryID, { timeout: 60000 });
       await picker.locator('..').getByRole('button', { name: 'Sign in', exact: true }).click({ timeout: 60000 });
     } else {
-      await page.goto(localWebsite + '/#/setup');
+      await page.goto(desktopURL().href);
+      await page.waitForURL('**/#/setup', { timeout: 60000 });
       await page.getByRole('button', { name: 'Start', exact: true }).click({ timeout: 60000 });
       const card = page.locator('.gs-agc').filter({ has: page.getByText(harness, { exact: true }) }).getByRole('button');
       const row = page.locator('.gs-row').filter({ has: page.getByText(harness, { exact: true }) }).getByRole('button', {name: 'Sign in', exact: true});

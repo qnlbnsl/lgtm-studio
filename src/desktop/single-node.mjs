@@ -8,6 +8,11 @@ import { X509Certificate } from 'node:crypto';
 
 export const localWebsite = 'https://127.0.0.1:18878';
 
+// The website decides whether Home or onboarding is due after the server syncs.
+export function desktopURL(configured) {
+  return new URL(configured || localWebsite);
+}
+
 // Docker output can include credentials and signed download URLs. Only show recognized causes.
 function startupFailure(step, output, code, signal) {
   const causes = [

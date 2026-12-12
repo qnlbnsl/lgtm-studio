@@ -12,7 +12,7 @@
 //   LGTM_DESKTOP_PASSWORD_FILE  a file that holds the server's password
 import { app, BrowserWindow, dialog, session, shell } from 'electron';
 import { installDebugShipping } from './debug-shipping.mjs';
-import { localWebsite, startSingleNode } from './single-node.mjs';
+import { desktopURL, startSingleNode } from './single-node.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,7 @@ function readSettings() {
   const url = process.env.LGTM_DESKTOP_URL || local.url;
   const data = join(app.getPath('userData'), 'single-node');
   return {
-    data, singleNode: !url, url: new URL(url || localWebsite + '/#/harnesses'),
+    data, singleNode: !url, url: desktopURL(url),
     certificate: process.env.LGTM_DESKTOP_CERTIFICATE || local.certificate || '',
     passwordFile: url ? process.env.LGTM_DESKTOP_PASSWORD_FILE || local.passwordFile || '' : join(data, 'website.password'),
   };
