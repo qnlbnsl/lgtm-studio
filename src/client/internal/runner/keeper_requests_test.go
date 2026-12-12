@@ -78,6 +78,7 @@ func TestKeeperRequestsAcrossHandover(t *testing.T) {
 	f.build.helper, f.launch = current, resumeLaunch
 	second, cancelSecond := f.open(t, "client-run-two")
 	defer cancelSecond()
+	second.InventoryNumbered()
 	if err := os.WriteFile(filepath.Join(f.dir, "go"), nil, 0o600); err != nil {
 		t.Fatal("could not release the scripted agent")
 	}

@@ -189,14 +189,15 @@ type Runner struct {
 
 	// Numbering callbacks take this lock after the link's numbering gate.
 	// No checkpoint or emitter runs under it.
-	mu      sync.Mutex
-	leads   map[string]*lead
-	claims  checkoutClaims
-	tools   toolRelay
-	closing bool
-	workers sync.WaitGroup
-	done    chan struct{}
-	fault   error
+	mu          sync.Mutex
+	leads       map[string]*lead
+	claims      checkoutClaims
+	tools       toolRelay
+	closing     bool
+	inventoried bool
+	workers     sync.WaitGroup
+	done        chan struct{}
+	fault       error
 
 	programOnce sync.Once
 	programSum  []byte
@@ -1730,10 +1731,26 @@ func (r *Runner) Recover(ctx context.Context) error {
 		r.leads[l.id] = l
 		link := l.keeper
 		r.workers.Go(func() { r.readKeeper(l, link) })
-		// A keeper of another build that is idle hands its agent over at once.
-		r.handOverLocked(l, link)
 	}
 	return nil
+}
+
+// InventoryNumbered allows an older keeper to hand over once the first
+// inventory is durable. During recovery the link cannot yet provide launch
+// instructions or account checks. Retiring a live process then can leave an
+// empty inventory ahead of the release report that explains its exit.
+func (r *Runner) InventoryNumbered() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.inventoried {
+		return
+	}
+	r.inventoried = true
+	for _, l := range r.leads {
+		if l.kept && l.keeper != nil {
+			r.handOverLocked(l, l.keeper)
+		}
+	}
 }
 
 // Shutdown stops managed groups, preserves unnumbered releases and joins the workers.

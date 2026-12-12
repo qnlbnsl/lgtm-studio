@@ -1712,7 +1712,7 @@ func endKeeperByFrame(dir string, record guardJournal) bool {
 // client sees no turn, command or tool call of it open. The keeper waits for its own idle moment
 // as well. From here, the commands of the agent wait in the client. Runner.mu is held.
 func (r *Runner) handOverLocked(l *lead, link *keeperLink) {
-	if !link.older || link.handover != nil || link.turnOpen || r.closing || l.keeper != link ||
+	if !r.inventoried || !link.older || link.handover != nil || link.turnOpen || r.closing || l.keeper != link ||
 		l.endReason != 0 || l.release != nil || !link.alive() || !link.quiet() {
 		return
 	}

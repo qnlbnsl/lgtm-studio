@@ -3545,3 +3545,25 @@ A successful handoff prevents a late upload or resume from the source.
 On 2026-12-12, the Mac could verify a Codex account but could not run a restricted checkout in a second sandbox.
 Studio now checks the selected harness and the machine’s isolation capability before saving the project.
 The owner can select a compatible machine and keep the same permissions.
+
+## 2199. An upgrade can lose an idle agent before the server learns about it
+
+On 2026-12-12, three idle agents lost their running status during a client upgrade.
+Each conversation retained its session identifier and a server backup.
+A restart on the same build preserved the two test conversations.
+The client could start replacing an older agent process before reporting the sessions that it had inherited.
+The client now waits until it has saved the first inventory for delivery.
+It still waits for any open turn and tool calls to finish.
+
+## 2200. The first proposed test definition disappears
+
+On 2026-12-12, the server received the test definition and refused to run it before approval.
+Rolling back the tool call also removed the proposal and the notification.
+The test tool now returns that refusal as a completed response.
+The owner can approve the proposal, and a repeated submission leaves one copy.
+
+## 2201. The server image missed the shared agent limit package
+
+On 2026-12-12, the desktop build omitted a required Go package from the Docker build context.
+The image now includes the package.
+The test checks the complete list of permitted inputs.
