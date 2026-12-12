@@ -1,13 +1,12 @@
 // The guided first run, as the owner chose on 2026-12-07: a step rail beside one content pane on a wide screen,
 // and one column on a phone. It holds the welcome, the repository step with its three tabs, and the done step.
-// The agent step and the first project come from auth.tsx, which drives the steps for the sample and for a server.
+// The agent step comes from auth.tsx, which drives the steps for the sample and for a server.
 //
 // The design is docs/specs/2026-12-07-guided-onboarding-design.md, and design/DESIGN.md "The first run".
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GithubAccountKind, GithubSignInState } from '@lgtm/api/connections';
 import { FolderScanRefusal, type ScannedFolder } from '@lgtm/api/projects';
-import { PermissionLevel } from '@lgtm/api/agents';
 import { Icon, ago, cx, go, update } from '../lib';
 import * as act from '../actions';
 import { FolderPickerDialog } from '../folder-picker';
@@ -24,7 +23,6 @@ import {
 } from '../server/connections';
 import { repoTracking, setUpRepository, trackRepository } from '../server/repositories';
 import { agentActionFailure as actionText } from '../server/agent-copy';
-import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { cloneFailure } from './service';
 import { passWelcome, welcomePath } from '../welcome';
 import type { Machine, State } from '../types';
@@ -603,19 +601,12 @@ function LinkTab({ p, machine, workspace }: { p: Picker; machine: Machine | unde
 /** One repository of the done step: what was picked, and how its addition or clone goes. */
 export interface AddRow {
   pick: RepoPick; phase: 'adding' | 'cloning' | 'added' | 'cloned' | 'failed'; text?: string;
-  repositoryId?: string; path: string; branch?: string;
-  /** True for a clone that starts no agent, because no agent was signed in. Its agent starts later on the repository page. */
-  agentless?: boolean;
+  repositoryId?: string; path: string;
 }
 
-const SETUP_HARNESS = 'claude';
-/**
- * Adds the picks: a folder with AddRepository, and a GitHub repository or a link with TrackRepository and SetUpRepository.
- * A clone starts the repository agent of a signed-in harness, and without one it clones alone, as the owner decided on
- * 2026-12-07. `sampleHarness` is the signed-in harness of the sample, if it has one.
- */
-export function useAdding({ s, scope, machine, workspace, sampleHarness }: {
-  s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string; sampleHarness?: string;
+/** Setup adds folders and clones repositories. Only the repository page can start an agent. */
+export function useAdding({ s, scope, machine, workspace }: {
+  s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string;
 }) {
   const [rows, setRows] = useState<AddRow[]>([]);
   const clientId = machine?.id ?? '';
@@ -636,13 +627,12 @@ export function useAdding({ s, scope, machine, workspace, sampleHarness }: {
             remote: pick.kind === 'folder' ? null : pick.link.replace(/^https:\/\//, '').replace(/\.git$/, ''), folders: { [clientId]: path } });
           st.expanded['repo:' + (known ? known.id : id)] = true;
         });
-        patch(pick.key, { phase: pick.kind === 'folder' ? 'added' : 'cloned', repositoryId: id, path, ...(pick.kind !== 'folder' && !sampleHarness && { agentless: true }) });
+        patch(pick.key, { phase: pick.kind === 'folder' ? 'added' : 'cloned', repositoryId: id, path });
       }, (pick.kind === 'folder' ? 500 : 1400) + i * 300);
       if (pick.kind === 'folder' || !scope) { finish(); return; }
-      // The sample's engine answers a clone's calls as a server does: with the signed-in harness, or with none.
       const projects = scope.clients.projects;
       void projects.trackRepository({ link: pick.link }, { signal: scope.signal }).then((reply) => projects.setUpRepository({
-        repositoryId: reply.repository?.id ?? '', clientId, ...(sampleHarness && { harness: sampleHarness }),
+        repositoryId: reply.repository?.id ?? '', clientId,
         ...(pick.name !== reply.repository?.name && { name: pick.name }),
         ...(pick.kind === 'link' && pick.parent !== workspace && { parentFolder: pick.parent }),
       }, { signal: scope.signal })).then(
@@ -665,16 +655,12 @@ export function useAdding({ s, scope, machine, workspace, sampleHarness }: {
       const repository = await trackRepository(scope, pick.link);
       if (!repository) return patch(pick.key, { phase: 'failed', text: folderRejected });
       if (repository.folders.some((f) => f.clientId === clientId)) return patch(pick.key, { phase: 'added', repositoryId: repository.id });
-      const harnesses = realLeadChoiceOptions(scope, clientId).map((c) => c.harness);
-      const harness = harnesses.includes(SETUP_HARNESS) ? SETUP_HARNESS : harnesses[0];
-      // Without a signed-in agent the clone goes ahead alone, and the repository's agent starts when the person picks one.
-      const choice = harness ? resolveRealLeadChoice(scope, clientId, { harness, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW }) : undefined;
       await setUpRepository(scope, {
-        repositoryId: repository.id, clientId, ...choice,
+        repositoryId: repository.id, clientId,
         ...(pick.name !== repository.name && { name: pick.name }),
         ...(pick.kind === 'link' && pick.parent !== workspace && { parentFolder: pick.parent }),
       });
-      patch(pick.key, { phase: 'cloning', repositoryId: repository.id, ...(!choice && { agentless: true }) });
+      patch(pick.key, { phase: 'cloning', repositoryId: repository.id });
     } catch (error) {
       if (expireSession(scope, error)) return;
       patch(pick.key, { phase: 'failed', text: pick.kind === 'folder' ? folderFailure(error).text : actionText(error) });
@@ -682,7 +668,7 @@ export function useAdding({ s, scope, machine, workspace, sampleHarness }: {
   };
 
   const add = (picks: RepoPick[]) => {
-    setRows(picks.map((pick) => ({ pick, phase: pick.kind === 'folder' ? 'adding' : 'cloning', path: pick.kind === 'folder' ? pick.shown : clonePath(pick), ...(pick.kind === 'folder' && pick.branch && { branch: pick.branch }) })));
+    setRows(picks.map((pick) => ({ pick, phase: pick.kind === 'folder' ? 'adding' : 'cloning', path: pick.kind === 'folder' ? pick.shown : clonePath(pick) })));
     if (sample) addSample(picks);
     else for (const pick of picks) void addOne(pick);
   };
@@ -695,25 +681,36 @@ export function useAdding({ s, scope, machine, workspace, sampleHarness }: {
     const setup = repoTracking(repo).setup;
     if (setup?.state === 'failed') return { ...row, phase: 'failed', text: cloneFailure(setup.failure, row.pick.name, machineName) };
     const folder = repo.folders[clientId];
-    return folder ? { ...row, phase: 'cloned', path: folder, branch: repo.main } : row;
+    return folder ? { ...row, phase: 'cloned', path: folder } : row;
   });
   const running = shown.some((r) => r.phase === 'adding' || r.phase === 'cloning');
   return { rows: shown, add, running, reset: () => setRows([]) };
 }
 
+export function readyRepository(row: AddRow): row is AddRow & { repositoryId: string } {
+  return (row.phase === 'added' || row.phase === 'cloned') && !!row.repositoryId;
+}
+
 /** The list of the done step. */
-export function DoneList({ rows, machine }: { rows: AddRow[]; machine: Machine | undefined }) {
+export function DoneList({ rows, machine, onTalk, working }: {
+  rows: AddRow[]; machine: Machine | undefined; onTalk?: (id: string) => void; working: boolean;
+}) {
   if (!rows.length) return <p class="gs-hint">{t('setup.done.none_hint')}</p>;
   return <>
     <p class="gs-sect">{t('setup.done.on', { machine: machine?.name ?? '' })}</p>
     <ul class="gs-rows" aria-label={t('setup.done.list')}>
       {rows.map((r) => <li key={r.pick.key} class="gs-row">
-        <span class={cx('gs-tile', (r.phase === 'added' || r.phase === 'cloned') && 'ok', r.phase === 'failed' && 'err')}><Icon name="folder-git-2" size={16} /></span>
+        <span class={cx('gs-tile', readyRepository(r) && 'ok', r.phase === 'failed' && 'err')}><Icon name="folder-git-2" size={16} /></span>
         <span><b>{r.pick.name}</b><small class="mono">{r.path}</small>{r.phase === 'failed' && <small class="error-text" role="alert">{r.text}</small>}
-          {r.phase === 'cloned' && r.agentless && <small>{t('setup.done.no_agent')}</small>}</span>
-        <span class={cx('gs-state', (r.phase === 'added' || r.phase === 'cloned') && 'ok', r.phase === 'failed' && 'err', (r.phase === 'adding' || r.phase === 'cloning') && 'off')}>
-          {r.phase === 'adding' || r.phase === 'cloning' ? <Spinner /> : <Icon name={r.phase === 'failed' ? 'circle-alert' : 'circle-check'} size={14} />}
-          {t(`setup.done.${r.phase}` as 'setup.done.added')}
+          {r.phase === 'cloned' && <small>{t('setup.done.no_agent')}</small>}</span>
+        <span class="gs-end">
+          <span role="status" class={cx('gs-state', readyRepository(r) && 'ok', r.phase === 'failed' && 'err', (r.phase === 'adding' || r.phase === 'cloning') && 'off')}>
+            {r.phase === 'adding' || r.phase === 'cloning' ? <Spinner /> : <Icon name={r.phase === 'failed' ? 'circle-alert' : 'circle-check'} size={14} />}
+            {t(`setup.done.${r.phase}` as 'setup.done.added')}
+          </span>
+          {onTalk && readyRepository(r) &&
+            <button type="button" class="btn sm primary" disabled={working} aria-label={t('setup.done.talk_name', { name: r.pick.name })}
+              onClick={() => onTalk(r.repositoryId)}>{t('setup.done.talk_short')}</button>}
         </span>
       </li>)}
     </ul>
@@ -722,7 +719,7 @@ export function DoneList({ rows, machine }: { rows: AddRow[]; machine: Machine |
 
 /** The title of the done step. */
 export function doneTitle(rows: AddRow[], running: boolean): string {
-  const ok = rows.filter((r) => r.phase === 'added' || r.phase === 'cloned');
+  const ok = rows.filter(readyRepository);
   if (running) return t('setup.done.title_running');
   if (ok.length === 1) return t('setup.done.title_one', { name: ok[0]!.pick.name });
   if (ok.length > 1) return t('setup.done.title_many', { count: ok.length });
@@ -732,11 +729,4 @@ export function doneTitle(rows: AddRow[], running: boolean): string {
 /** The primary button of the repository step names how many repositories it adds. */
 export function addLabel(count: number): string {
   return count ? t('setup.repositories.add_count', { count }) : t('setup.repositories.add');
-}
-
-/** Marks the store of the sample as past its first run and opens Home. */
-export function sampleHome(): void {
-  act.setSession('in');
-  update((st) => { st.session.firstRun = false; });
-  go('/home');
 }

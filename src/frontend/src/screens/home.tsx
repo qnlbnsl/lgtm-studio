@@ -1,6 +1,5 @@
 import { watchHome, loadRequest, busy } from '../live/chat';
-// Home is one triage table: everything that needs the owner, across every project.
-// Project navigation lives in the sidebar and on the All projects page, not here.
+import { openRepositoryChat } from '../repository-chat';
 import { useState, useEffect } from 'preact/hooks';
 import { Icon, cx, href, go, ago, clock, useNow, HOUR, live } from '../lib';
 import {
@@ -140,6 +139,37 @@ function RepositoryFileRow({ file, ex, toggle }: { file: RepositoryFileBellEntry
   </>;
 }
 
+function RecentRepositories({ s }: { s: State }) {
+  const latest = new Map<Id, number>();
+  const projects = new Map<Id, Id>();
+  const repositoryAgents = new Map<Id, Id>();
+  const record = (repo: Id, at = 0) => latest.set(repo, Math.max(latest.get(repo) ?? 0, at));
+  for (const p of s.projects) {
+    projects.set(p.id, p.repo);
+    record(p.repo, p.createdAt);
+  }
+  for (const r of s.repos) if (r.agent) repositoryAgents.set(r.agent, r.id);
+  for (const agent of s.agents) {
+    const repo = repositoryAgents.get(agent.id) ?? projects.get(agent.project);
+    if (repo) record(repo, agent.lastOutputAt ?? agent.startedAt);
+  }
+  // New additions are appended to the repository list. Prefer them when activity times tie.
+  const recent = s.repos.filter((r) => Object.keys(r.folders).length).reverse()
+    .sort((a, b) => (latest.get(b.id) ?? 0) - (latest.get(a.id) ?? 0)).slice(0, 3);
+  return <section class="home-recent" aria-labelledby="recent-title">
+    <h2 id="recent-title">{tx('home.home.recent')}</h2>
+    {recent.map((repo) => <button key={repo.id} type="button" class="btn sm"
+      onClick={() => openRepositoryChat(repo.id)}>
+      <Icon name="message-square" size={14} />
+      <span title={repo.name}>{repo.name}</span>
+      <strong>{repo.agent ? tx('home.home.resume') : tx('setup.done.talk_short')}</strong>
+    </button>)}
+    {!recent.length && <button type="button" class="btn sm" onClick={() => act.openDialog({ type: s.server.repositoryMode ? 'add-repository' : 'track-repository' })}>
+      {tx('setup.repositories.add')}
+    </button>}
+  </section>;
+}
+
 export function Home({ s, route }: { s: State; route: Route }) {
   useEffect(watchHome, []);
   const now = useNow();
@@ -189,6 +219,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
   const clickSort = (c: Col) => setSort(sort.col === c.id ? { col: c.id, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { col: c.id, dir: c.num ? 'desc' : 'asc' });
 
   return <div class="view home">
+    {!live.on && (!s.server.repositoryMode || s.server.agentMode) && <RecentRepositories s={s} />}
     <div class="home-head">
       <h1>{tx('home.home.needs_attention')}</h1>
       <span class={cx('count', (all.length || files.length) && 'warn')}>{all.length + files.length}</span>
