@@ -3579,3 +3579,11 @@ On 2026-12-12, the client began verifying the sandbox program before a test job 
 Each run has its own writable files.
 A missing sandbox stops the run.
 The client keeps the database administrator account outside the job.
+
+## 2203. A chat asked for authentication while Harnesses showed a working sign-in
+
+On 2026-12-12, a chat rejected a saved sign-in after the process started.
+The server now records the refusal for that account revision on that machine.
+An explicit sign-in can replace the rejected revision after a fresh provider login.
+A verified replacement lets an idle chat reopen its saved session without repeating the last prompt.
+The same checks apply to the local client and to each remote client.

@@ -395,24 +395,63 @@ func (s *Service) signInSubject(ctx context.Context, q machines.Querier, signInI
 	return proto.String(truncateSubject(name)), nil
 }
 
-// recordStartOutcome records the outcome of the agent's current start for its sign-in on the
-// machine: "Works" when the start began, and "Refused" when the harness refused the sign-in (rule
-// 40). A refused start names the sign-in in the note of its failure (rule 46).
-func (s *Service) recordStartOutcome(ctx context.Context, tx *store.Tx, machineID, agentID string, works bool) error {
+// Only an authentication failure from the current account revision can invalidate
+// a registry check. Fence pending results so a late success cannot undo the refusal.
+func refuseRegistrySession(ctx context.Context, tx *store.Tx, machineID, id string, revision int64) error {
+	tag, err := tx.Exec(ctx, `
+UPDATE sign_in_machines m SET state='refused', check_failure=$4, checked_at=clock_timestamp(),
+    harness_description=NULL, registry_check_id=NULL
+FROM sign_ins s WHERE s.id=$1 AND m.sign_in_id=s.id AND m.machine_id=$2 AND s.enabled
+    AND s.registry_id<>'' AND s.document_revision=$3 AND m.session_revision=$3 AND $3>0
+    AND m.state<>'signed_out'`, id, machineID, revision, int32(webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED))
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "sign_ins", Key: id, Change: store.Saved})
+}
+
+type agentSignInOutcome int
+
+const (
+	signInStarted agentSignInOutcome = iota
+	signInStartRefused
+	signInTurnRefused
+)
+
+// A successful process start alone cannot verify a registry login. Some adapters
+// authenticate only on the first prompt. Only failed starts need a note subject.
+func (s *Service) recordAgentOutcome(ctx context.Context, tx *store.Tx, machineID, agentID string, outcome agentSignInOutcome) error {
 	if s.signIns.Outcome == nil {
 		return nil
 	}
-	var signInID *string
-	if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&signInID); err != nil || signInID == nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+	var id string
+	var launchRevision int64
+	var registry bool
+	err := tx.QueryRow(ctx, `SELECT a.sign_in_id,a.sign_in_revision,s.registry_id<>''
+FROM agents a JOIN sign_ins s ON s.id=a.sign_in_id WHERE a.id=$1 AND a.machine_id=$2`, agentID, machineID).Scan(&id, &launchRevision, &registry)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if registry {
+		if outcome == signInStarted {
 			return nil
 		}
+		err = refuseRegistrySession(ctx, tx, machineID, id, launchRevision)
+		// The chat may still have an older session while the selected account
+		// already has a working replacement. Discovery can target another account.
+		if err == nil && outcome == signInTurnRefused {
+			return s.renewRegistryAgents(ctx, tx, machineID, id)
+		}
+	} else if launchRevision > 0 {
+		err = s.signIns.Outcome(ctx, tx, machineID, id, outcome == signInStarted, nil)
+	}
+	if err != nil || outcome != signInStartRefused {
 		return err
 	}
-	if err := s.signIns.Outcome(ctx, tx, machineID, *signInID, works, nil); err != nil || works {
-		return err
-	}
-	subject, err := s.signInSubject(ctx, tx, signInID)
+	subject, err := s.signInSubject(ctx, tx, &id)
 	if err != nil || subject == nil {
 		return err
 	}
@@ -460,6 +499,39 @@ SELECT sign_in_id FROM harness_choices WHERE machine_id = $1 AND harness = $2 AN
 	return stored, err
 }
 
+// Renew when a verified profile becomes available, including after reconnect.
+// Routine background rotations leave healthy sessions alone. An explicit login
+// replaces older sessions, and a rejected turn can use a newer verified rotation.
+func (s *Service) renewRegistryAgents(ctx context.Context, tx *store.Tx, machineID, id string) error {
+	rows, err := tx.Query(ctx, `
+UPDATE agents a SET sign_in_renewal='waiting'
+FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id
+WHERE s.id=$1 AND s.enabled AND s.registry_id<>'' AND m.machine_id=$2
+    AND m.state='works' AND m.session_revision=s.document_revision
+    AND m.description_revision=s.document_revision AND m.harness_description IS NOT NULL
+    AND a.machine_id=m.machine_id AND a.sign_in_id=s.id AND a.harness=s.harness
+    AND a.sign_in_revision>0 AND a.sign_in_revision<s.document_revision
+    AND a.state IN ('starting','working','idle') AND a.start_id IS NOT NULL
+    AND a.sign_in_renewal IS NULL AND a.handoff_mode IS NULL
+    AND (a.sign_in_revision<s.revision OR EXISTS (
+        SELECT FROM thread_items t WHERE t.agent_id=a.id AND t.turn=a.last_turn
+        AND t.kind='note' AND t.note_kind=$3))
+RETURNING a.id`, id, machineID, int32(webv1.ThreadNoteKind_THREAD_NOTE_KIND_SIGNED_OUT))
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, agent := range ids {
+		if err := s.renewWhenIdle(ctx, tx, machineID, agent); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // recordDescribedOutcome records the outcome of a description that ran with a sign-in (rule 40): a
 // signed-in description records "Works" and the account that the harness reports, and a
 // description that reports signed out records "Refused".
@@ -482,8 +554,17 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 	}
 	if registryAccount {
 		command, err := link.PendingHarnessDescription(ctx, tx, machineID, report.Harness, report.CommandId)
-		if err != nil || command.GetAccountRevision() == 0 {
+		if err != nil {
 			return err
+		}
+		if command.GetAccountRevision() == 0 {
+			if offered.GetSignedIn() && command.GetSignInId() == *signInID {
+				return s.renewRegistryAgents(ctx, tx, machineID, *signInID)
+			}
+			return nil
+		}
+		if signedOut || description != nil && !description.GetSignedIn() {
+			return refuseRegistrySession(ctx, tx, machineID, *signInID, int64(command.AccountRevision))
 		}
 		var data []byte
 		if offered.GetSignedIn() {
@@ -496,7 +577,13 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 		if err != nil {
 			return err
 		}
-		return tx.RecordOnce(store.ChangeRef{Topic: "sign_ins", Key: *signInID, Change: store.Saved})
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "sign_ins", Key: *signInID, Change: store.Saved}); err != nil {
+			return err
+		}
+		if offered.GetSignedIn() {
+			return s.renewRegistryAgents(ctx, tx, machineID, *signInID)
+		}
+		return nil
 	}
 	if description == nil && !signedOut {
 		return nil

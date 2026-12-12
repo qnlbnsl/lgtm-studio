@@ -170,7 +170,7 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 		if err := s.completeChange(ctx, tx, machineID, report.AgentId, report.StartId, c); err != nil {
 			return err
 		}
-		return s.recordStartOutcome(ctx, tx, machineID, report.AgentId, true)
+		return s.recordAgentOutcome(ctx, tx, machineID, report.AgentId, signInStarted)
 	}
 	if c.startMode == modeInteractive {
 		if err := s.progressInteractive(ctx, tx, machineID, report.AgentId, report.StartId, &report.RunId, c); err != nil {
@@ -180,9 +180,8 @@ WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.Sessi
 	if c.changing() {
 		return nil
 	}
-	// The start began, so its sign-in works on the machine, and an agent that became idle takes a
-	// changed secret of its sign-in now (rules 21 and 40 of stage 2, part 6).
-	if err := s.recordStartOutcome(ctx, tx, machineID, report.AgentId, true); err != nil {
+	// Record the start before renewing an idle agent that needs a newer sign-in.
+	if err := s.recordAgentOutcome(ctx, tx, machineID, report.AgentId, signInStarted); err != nil {
 		return err
 	}
 	if err := s.renewWhenIdle(ctx, tx, machineID, report.AgentId); err != nil {
@@ -267,7 +266,7 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 	if reason == "signed_out" {
 		// The harness refused the start's sign-in on the machine, and the note of the failure names
 		// it (rules 40 and 46 of stage 2, part 6).
-		if err := s.recordStartOutcome(ctx, tx, machineID, report.AgentId, false); err != nil {
+		if err := s.recordAgentOutcome(ctx, tx, machineID, report.AgentId, signInStartRefused); err != nil {
 			return err
 		}
 	}
@@ -334,6 +333,9 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 		}
 	}
 	if report.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT {
+		if err := s.recordAgentOutcome(ctx, tx, machineID, report.AgentId, signInTurnRefused); err != nil {
+			return err
+		}
 		if err := s.describeHarnessAgain(ctx, tx, machineID, report.AgentId); err != nil {
 			return err
 		}

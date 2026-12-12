@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
 )
 
 // Use the real outbox so pending commands and late reports have distinct identities.
@@ -232,5 +233,78 @@ func TestRegistryRefreshPropagatesPastPendingCheck(t *testing.T) {
 	f.result(t, f.peer, current, 2, 0)
 	if f.machineState(t, id, f.peer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
 		t.Fatal("the refreshed revision did not become usable after verification")
+	}
+}
+
+func TestRegistryReauthenticationRequiresSameRefusedRevision(t *testing.T) {
+	f := newRegistryFixture(t, "registry_reauth")
+	id := f.login(t, "Personal")
+	f.result(t, f.peer, f.checkID(t, f.peer, id), 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)
+	a, err := f.start(t, id, f.peer, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload []byte
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		return tx.QueryRow(ctx, "SELECT payload FROM link_commands WHERE machine_id=$1 AND action='begin_sign_in' ORDER BY seq DESC LIMIT 1", f.peer).Scan(&payload)
+	})
+	var cmd linkv1.Command
+	if err := proto.Unmarshal(payload, &cmd); err != nil || cmd.GetBeginSignIn().GetAttemptId() != a.Id || cmd.GetBeginSignIn().GetRestoreExisting() {
+		t.Fatalf("Expected a fresh provider login: %v", err)
+	}
+	_, err = f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: &linkv1.PutSignInRequest_VerifiedRevision{VerifiedRevision: 1}})
+	requireCode(t, err, connect.CodeFailedPrecondition)
+	retry := &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: registryDocument("dHdv")}
+	got, err := f.receive(t, f.peer, retry)
+	if err != nil || !got.GetStored() || got.GetRevision() != 2 {
+		t.Fatalf("Replacing the rejected session: %v", err)
+	}
+	if m := f.machineState(t, id, f.writer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED {
+		t.Fatal("Writer retained a stale verification")
+	}
+	if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
+		t.Fatal("New sign-in was not verified")
+	}
+}
+
+func TestRegistryReauthenticationCannotOverwriteRotation(t *testing.T) {
+	f := newRegistryFixture(t, "registry_reauth_race")
+	id := f.login(t, "Personal")
+	f.result(t, f.peer, f.checkID(t, f.peer, id), 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)
+	a, err := f.start(t, id, f.peer, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.receive(t, f.writer, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1, Document: registryDocument("dHdv")}); err != nil || !got.GetStored() {
+		t.Fatalf("Rotating the session: %v", err)
+	}
+	_, err = f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: registryDocument("b25l")})
+	requireCode(t, err, connect.CodeFailedPrecondition)
+}
+
+func TestRegistryProfileAuthenticationRefusal(t *testing.T) {
+	f := newRegistryFixture(t, "registry_profile_refusal")
+	id := f.add(t, HarnessClaude, "Personal", firstToken).GetId()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE sign_ins SET registry_id='claude-acp',sync_session=true,document_revision=1 WHERE id=$1", id); err != nil {
+			return err
+		}
+		if err := RecordOutcome(ctx, tx, f.writer, id, true, nil); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sign_in_machines SET session_revision=1 WHERE sign_in_id=$1", id); err != nil {
+			return err
+		}
+		return f.agents.PrepareRegistryProfile(ctx, tx, f.writer, HarnessClaude, "claude-acp", id, 1)
+	})
+	cmd := f.checkID(t, f.writer, id)
+	f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.agents.ApplyHarnessDescribed(ctx, tx, f.writer, &linkv1.HarnessDescribed{
+			CommandId: cmd, Harness: HarnessClaude,
+			Result: &linkv1.HarnessDescribed_Failure{Failure: linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT},
+		})
+	})
+	if m := f.machineState(t, id, f.writer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED || m.GetCheckFailure() != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
+		t.Fatal("A profile bound to this account revision reported signed out but the sign-in still appeared usable")
 	}
 }
