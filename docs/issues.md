@@ -3474,3 +3474,10 @@ The editor keeps its own tag.
 
 On 2026-12-11, the Git executable on a Mac rejected the initial branch option in the test.
 The test now selects the initial branch with a symbolic reference before the first commit.
+
+## 2190. The first run clips the last agents in a short window
+
+On 2026-12-11, a mouse wheel could not reach the last row of Add more agents on desktop or phone.
+The website locks page scrolling, and the setup step grew beyond the window.
+The step now scrolls within the available height and keeps its navigation buttons visible.
+Moving to the next step starts at its heading.
