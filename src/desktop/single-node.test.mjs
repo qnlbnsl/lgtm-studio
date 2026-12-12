@@ -135,7 +135,8 @@ test('a desktop-only merge keeps the stack tag and a server change replaces it',
   t.after(() => rm(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Studio', '-c', 'user.email=test@example.org',
     '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, encoding: 'utf8' }).trim();
-  git('init', '-q', '-b', 'main');
+  git('init', '-q');
+  git('symbolic-ref', 'HEAD', 'refs/heads/main');
   for (const dir of ['deploy/test', 'src/desktop', 'docs']) await mkdir(join(root, dir), { recursive: true });
   await writeFile(join(root, 'deploy/server.Dockerfile'), 'initial');
   git('add', 'deploy');

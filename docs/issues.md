@@ -3469,3 +3469,8 @@ The desktop now bases those tags on the last change along the first parent of th
 that includes files outside the desktop, deployment tests, and documentation.
 Both image builds already exclude those directories.
 The editor keeps its own tag.
+
+## 2189. The desktop image reuse test assumes a newer Git on macOS
+
+On 2026-12-11, the Git executable on a Mac rejected the initial branch option in the test.
+The test now selects the initial branch with a symbolic reference before the first commit.
