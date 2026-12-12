@@ -405,7 +405,9 @@ It does not leave startup waiting indefinitely.
 The recovery screen identifies the service whose identity could not be proved.
 Never remove a live guardian's lock or signal an unrelated process to escape that state.
 
-Closing the last macOS window keeps the app and work running.
+The [December 12 lifecycle decision](2026-12-12-desktop-and-server.md#what-keeps-running-after-the-window-closes) applies to macOS and Windows.
+Closing the last window leaves the background services and work running.
+The following shutdown sequence describes the earlier native service proposal.
 Quit names the number of active agents and offers Cancel or Stop and quit.
 An update uses the same stop path.
 First stop new starts and cancel sign-in attempts.
