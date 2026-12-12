@@ -3481,3 +3481,18 @@ On 2026-12-11, a mouse wheel could not reach the last row of Add more agents on 
 The website locks page scrolling, and the setup step grew beyond the window.
 The step now scrolls within the available height and keeps its navigation buttons visible.
 Moving to the next step starts at its heading.
+
+## 2191. Model rows show below the first-run buttons
+
+On 2026-12-11, padding left a gap below the sticky model controls.
+The gap measured 32 pixels on desktop and 12 pixels on a phone.
+The controls now provide the bottom spacing inside their own background.
+The browser test checks the bottom edge before, during and after scrolling.
+
+## 2192. A browser paste can leave the sign-in terminal without feedback
+
+On 2026-12-11, a real browser paste sent the test input and showed no confirmation.
+A microtask could clear the paste flag before the terminal received the input.
+The terminal now consumes the flag when it forwards the input.
+A fixed mask and a reminder to press Enter appear in the terminal header.
+The mask reveals neither the value nor its length.
