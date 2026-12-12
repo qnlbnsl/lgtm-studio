@@ -1277,6 +1277,8 @@ func TestCreateProjectRefusesALevelThatTheHarnessDoesNotOffer(t *testing.T) {
 
 	// The levels come from the machine's description of Codex, as the client's profile reports
 	// them (review M5): Codex offers no "Ask before every change".
+	f.setMachineIsolation(t, &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP,
+		State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"}})
 	f.agents.levels = map[string]selection.Levels{"codex": {1, 3, 4, 5}, "claude": {1, 2, 3, 4, 5}}
 	refused("codex-named", request("codex-named", "codex", &ask))
 	execProjectMigrationSQL(t, f.observer, `

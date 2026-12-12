@@ -431,3 +431,19 @@ func TestAntigravityReopensRecordedSessionWithRole(t *testing.T) {
 		t.Fatalf("The resume must preserve the original identifier and keep ordinary prompts queued (%v).", err)
 	}
 }
+
+func TestAntigravityToolRefusalDistinguishesInstalledAdapter(t *testing.T) {
+	r := &Runner{antigravity: func(context.Context, bool) (adapterLaunch, error) {
+		return adapterLaunch{Harness: antigravityHarness, AntigravityAuth: antigravityGoogleFiles}, nil
+	}}
+	req := &linkv1.StartAgent{Harness: antigravityHarness, ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD}
+	l := newLead(runnerAgent, runnerStart, runnerRun)
+	_, keeperErr := r.resolveLaunch(t.Context(), l, req)
+	_, _, directErr := r.openStart(t.Context(), l, req)
+	for _, err := range []error{keeperErr, directErr} {
+		var diagnostic acpDiagnostic
+		if startupReason(err) != reasonOther || !errors.As(err, &diagnostic) || !strings.Contains(diagnostic.message, "Antigravity tools") {
+			t.Fatalf("the installed adapter's tool refusal was %v", err)
+		}
+	}
+}

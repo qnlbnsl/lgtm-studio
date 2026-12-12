@@ -373,7 +373,7 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if !machine.IsolationWorks() {
 		return nil, isolationUnavailable(machine.Name)
 	}
-	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission)
+	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine)
 }
 
 func projectHarness(harness string) bool {
@@ -462,7 +462,7 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 // branch, made from the merge target's head. A repository project carries the repository's name,
 // and its lead, the repository agent, reserves the folder and works in it.
 func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest,
-	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel) ([]byte, error) {
+	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine) ([]byte, error) {
 	id, err := store.NewID()
 	if err != nil {
 		return nil, err
@@ -538,6 +538,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		if err := governed.ResolveLeadModels(ctx, tx, lead, msg); err != nil {
 			return nil, err
 		}
+	}
+	// Model policy may have selected the lead's harness. Check the same sandbox
+	// requirement as a worker before committing the project or sending a start.
+	if !selection.IsolationAllows(lead.Harness, permission == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation()) {
+		return nil, store.NewDomainError(isolationUnavailablePrefix + machine.Name +
+			". Studio could not start the Codex sandbox inside its own sandbox. Choose another machine for this permission level.")
 	}
 	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
 	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal, leadSteps); err != nil {

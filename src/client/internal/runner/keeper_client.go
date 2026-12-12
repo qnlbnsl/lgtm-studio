@@ -812,7 +812,7 @@ func (r *Runner) olderKeeper(attached *keeperv1.Attached) bool {
 func (r *Runner) runKeeperStart(ctx, setupCtx context.Context, l *lead, request *linkv1.StartAgent) (linkv1.CommandOutcome, error) {
 	launch, err := r.resolveLaunch(setupCtx, l, request)
 	if err != nil {
-		return r.finishStartup(ctx, l, startupReason(err))
+		return r.finishStartupFailure(ctx, l, err)
 	}
 	if err := r.checkpoint(setupCtx, "before-guard-spawn", l, 0); err != nil {
 		return r.finishStartup(ctx, l, startupReason(err))
@@ -886,7 +886,7 @@ func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.Sta
 			launch.AntigravityToolsVerified = true
 		}
 		if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED && !launch.AntigravityToolsVerified {
-			return adapterLaunch{}, errAntigravityNotAdmitted
+			return adapterLaunch{}, errAntigravityToolsUnavailable
 		}
 	}
 	// The keeper's launch carries the start's harness folder and sign-in (harness_home.go).
