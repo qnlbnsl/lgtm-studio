@@ -3008,3 +3008,12 @@ A desktop should start with SQLite and protected local secrets.
 The owner can attach clients without changing storage.
 A manual release workflow should publish desktop and server downloads from one revision.
 The [deliverables](specs/2026-12-12-self-hosted-deliverables.md) distinguish future work from the current development stack.
+
+## Keep work running when the desktop window closes
+
+On 2026-12-12, the owner chose the [server module as the local background service](specs/2026-12-12-desktop-and-server.md#what-keeps-running-after-the-window-closes).
+The local client also stays active after the last window closes.
+A client-only machine runs no local server.
+The macOS menu bar and Windows notification area show a single icon named `lgtm-studio` in single-node mode.
+In multi-node mode the icon identifies the server, client or both.
+Explicitly quitting handles active work before stopping the local services.

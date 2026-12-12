@@ -46,7 +46,7 @@ The app is ready for local use once real data, identity, enrollment and restart 
 Keep storage selection independent of whether the server accepts connections from other machines.
 A second client should change only the reachable address, enrollment and machine permissions.
 The website reads these choices from the server.
-The desktop manages the lifetime of services it started.
+The desktop can start or reconnect to the local services. Closing a window leaves the services running.
 The client must never infer which database to open from a count of machines.
 
 ### The runtime lead owns selection and local secrets
@@ -55,6 +55,27 @@ The client must never infer which database to open from a count of machines.
 - Provide protected local storage for the server identity, harness accounts, GitHub connections and other stored secrets. Preserve the existing separation between accounts. Decide how each platform protects and recovers the key before shipping.
 - Keep secret values out of ordinary database fields, logs and release artifacts. If the local store is locked, tell the user which action needs it. Never replace the existing identity to get past a failed unlock.
 - Give the website a description of available features and why any feature is unavailable. The server enforces the same limits. A remote client cannot change the server's storage by joining it.
+
+### How local secrets could work
+
+The choice of platform storage remains a proposal.
+Give a local server a random encryption key and keep its protection separate from the database.
+Store an encrypted record for each account and for the server identity.
+Protect the key with [Keychain on macOS](https://developer.apple.com/documentation/security/keychain-services), [user-scoped data protection on Windows](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) or a [Secret Service provider on Linux](https://specifications.freedesktop.org/secret-service-spec/latest/).
+This protects the selected secret records.
+The scope does not include encrypting every transcript or repository file.
+
+The background server must be able to use this key independently of the window.
+A client connected to another server keeps its own device identity locally.
+It does not receive the server's storage key.
+An ordinary relaunch should reuse the existing identity after the user's operating system session unlocks.
+If the store is unavailable, explain how to unlock it and retry without creating a replacement identity or saving plaintext.
+
+Test the same installation after closing the window, updating the signed app, restarting the service and logging out and back in.
+Check a machine without a usable desktop secret store separately.
+Before promising recovery on another computer, decide how to transfer the protected identity.
+A database copy alone should be insufficient to recover secrets.
+Distinguish restoring accounts from restoring chat history and explain when a new sign-in or client enrollment is required.
 
 ### The database lead owns SQLite behavior
 
@@ -69,7 +90,40 @@ A reconnecting browser must see the saved change once.
 Check schema upgrades, concurrent client updates, job ownership, cancellation, backup and restoration on both stores.
 Use the same server rules for account selection, approvals, chat state and test evidence.
 
-### The app and client leads own separate lifecycles
+## What keeps running after the window closes
+
+On 2026-12-12, the owner confirmed that the server module is the lightweight background service on a computer hosting Studio.
+In the local installation the server and client keep running after the last window closes, even with no other machines attached.
+The local client continues to own agent processes and test jobs.
+A computer that only supplies a client keeps that client running without starting a second server.
+Reopening the window connects to the existing services.
+Closing the window does not keep a sleeping or powered-off machine available.
+
+Show one Studio icon in the macOS menu bar or the Windows notification area on a desktop running either role.
+A headless deployment must also work without a desktop session.
+Use the configured roles to name the icon, even while a connection is down.
+
+| Desktop configuration | Proposed accessible name and menu heading |
+| --- | --- |
+| Single node | `lgtm-studio` |
+| Multi node, hosting the server only | `lgtm-studio · Server` |
+| Multi node, running the client only | `lgtm-studio · Client` |
+| Multi node, running both roles | `lgtm-studio · Server + Client` |
+
+Offer a way to reopen Studio and an explicit Quit action.
+Before quitting, identify running work and warn if other machines depend on this server.
+Let the user cancel or stop the work and quit.
+Keep the server reachable until the local client has sent its final status.
+Quit stops only the local components managed by this installation.
+Disconnecting a client must leave its remote server and other clients running.
+
+On both desktop platforms, close the last window during a turn, verify that the turn progresses and reopen the same thread.
+Check that reopening creates no duplicate client, server or icon.
+Repeat on a client-only computer and on a host with a remote client attached.
+Verify that cancelling Quit leaves the work alone and that confirmed Quit reports the interruption.
+Starting at system boot or login is a separate decision.
+
+## What the desktop and client each start
 
 The app starts the local server and local client, waits for readiness and opens the bundled website.
 The desktop also needs a native way to serve the editor assets that currently come from a [separate image](../../src/desktop/README.md).
