@@ -610,6 +610,23 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
       await expect(card).toContainText('Coming soon');
     }
 
+    // A locator click would auto-scroll even through a clipped body. Use a real
+    // wheel gesture in a short window and check that the footer covers no card.
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ ...viewport, height: 540 });
+    const last = more.last();
+    await expect(last).not.toBeInViewport();
+    await page.mouse.move(viewport.width / 2, 280);
+    await page.mouse.wheel(0, 2000);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    const footer = page.locator('.gs-foot');
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    expect(await last.evaluate(el => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(await footer.evaluate(el => el.getBoundingClientRect().top));
+    await page.mouse.wheel(0, -2000);
+    await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeInViewport();
+    await page.setViewportSize(viewport);
+
     // A later scan without Cursor offers its verified install on this machine.
     clients.attempts.at(-1)!.send({ change: { case: 'saved', value: {
       ...host, harnesses: host.harnesses!.filter((harness) => harness.harness !== 'cursor'),
@@ -653,9 +670,13 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await page.keyboard.press('Escape');
     await expect(second).toBeHidden();
 
-    // A ready agent is enough to continue.
+    // Continuing from the end of the registry opens the next step at its heading.
     await expect(page.getByRole('button', { name: 'Skip for now', ...exact })).toHaveCount(0);
+    await page.setViewportSize({ ...viewport, height: 540 });
+    await page.getByRole('button', { name: 'Custom ACP agent', ...exact }).scrollIntoViewIfNeeded();
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
+    await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeInViewport();
+    await page.setViewportSize(viewport);
     await continueModels(page);
     await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
   } finally {

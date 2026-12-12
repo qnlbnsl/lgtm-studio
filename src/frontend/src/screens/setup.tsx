@@ -84,7 +84,7 @@ export function Guided({ step, reach, onStep, locked, onSkip, skipping, foot, wi
       <div class="gs-rail-foot">{skip}</div>
     </aside>
     <section class="gs-main">
-      <div class="gs-body">
+      <div class="gs-body" key={step}>
         <div class={cx('gs-col', wide && 'wide')}>
           {at >= 0 && <div class="gs-mstep">
             <span>{t('setup.steps.step_of', { step: at + 1, count: RAIL.length })} · <b>{STEP_NAMES[RAIL[at]!]}</b></span>
