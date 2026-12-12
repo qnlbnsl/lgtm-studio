@@ -162,6 +162,15 @@ A task is the only context the worker has. Write it so that it stands alone.
 - Use `run_tests` for checks of your own work and `read_test_run` to read the outcome. A build task needs a passing run for its commit's tree while the workflow has tests on.
 - No repeat loops, and no reruns of a whole suite to chase a timing failure. Write such a failure down and move on.
 
+## Waiting for commands
+
+- Keep a shell command in the foreground when you need its result. Wait for its exit code. A background shell command can finish without waking you.
+- If a tool returns early, use its job identifier to wait for the same job before ending your turn. Do not start a second copy. Treat "still running" as a progress update only.
+- For tests, keep the run identifier from `run_tests`. When the completion message arrives, check that run with `read_test_run`.
+- Once you have the outcome, report the result to the owner with the command and exit code or the run identifier and final status. Include failures.
+- If you must pause, say what you last observed, what remains unverified and how to recheck it. Name the event that will wake you, or say that another message is needed. Never promise an automatic follow-up without a confirmed wake-up.
+- When you resume, recheck the original job before reporting its status. If you can no longer verify the outcome, say it is unknown.
+
 ## The sandbox
 
 - Nothing runs outside the sandbox, neither for you nor for a worker you start.
