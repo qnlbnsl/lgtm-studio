@@ -1561,6 +1561,8 @@
   "home.home.clear": "Clear",
   "home.home.clear_the_filters": "Clear the filters",
   "home.home.closed": "Closed",
+  "home.home.recent": "Recent repositories",
+  "home.home.resume": "Resume chat",
   "home.home.needs_attention": "Needs attention",
   "home.home.no_open_request_matches": "No open request matches.",
   "home.home.no_open_requests": "No open requests",
@@ -3570,7 +3572,10 @@
   "setup.done.none_hint": "You can add repositories later from Repositories.",
   "setup.done.on": "On {machine}",
   "setup.done.open_home": "Open Home",
-  "setup.done.start_project": "Start your first project",
+  "setup.done.retry": "Setup could not be saved. Try again.",
+  "setup.done.talk": "Talk to a repository",
+  "setup.done.talk_name": "Talk to {name}",
+  "setup.done.talk_short": "Talk",
   "setup.done.title_many": {
     "one": "{count} repository added",
     "other": "{count} repositories added"

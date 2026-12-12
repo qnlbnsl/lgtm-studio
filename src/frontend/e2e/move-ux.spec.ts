@@ -14,14 +14,14 @@ import { startSetup } from './support/welcome';
 test.use({ ignoreHTTPSErrors: true });
 
 const exact = { exact: true };
-const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE };
+const machine = { id: 'machine', name: 'Build machine', state: ClientState.ONLINE, harnessesScanned: true, harnesses: [{ harness: 'codex', version: '1' }] };
 const folder = { id: 'folder', clientId: machine.id, resolvedPath: '/fixture/repository' };
 const repository = { id: 'repo', name: 'Test repository', mainBranch: 'main', folders: [folder] };
 const project = { id: 'project', repositoryId: repository.id, clientId: machine.id, folderId: folder.id, leadAgentId: 'lead', name: 'First project' };
 const agent = { id: project.leadAgentId, projectId: project.id, clientId: machine.id, role: AgentRole.REPOSITORY_AGENT,
   name: 'Repository agent', harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 const sha256 = new Uint8Array(32).fill(7);
-const waiting = 'CLAUDE.md waits for approval';
+const waiting = 'This repository has an instructions file, CLAUDE.md.';
 
 async function open(page: Page, website: string, mode: 'repository' | 'import' | 'setup' | 'design') {
   const web = await serveWebsite(website);
@@ -54,7 +54,7 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
     });
     router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { choices: [{
-        id: 'choice', clientId: machine.id, harness: 'claude', result: { case: 'description', value: { signedIn: true, cut: true } },
+        id: 'choice', clientId: machine.id, harness: 'codex', result: { case: 'description', value: { signedIn: true, cut: true } },
       }] } } };
       await untilAborted(signal);
     });
@@ -116,8 +116,8 @@ test('the repository agent column reviews and approves the waiting file', async 
     if (await toggle.isVisible()) await toggle.click();
     const column = page.getByRole('region', { name: 'Repository agent', ...exact });
     await expect(column.getByText(waiting, exact)).toBeVisible();
-    await expect(column.getByText('AGENTS.md waits for approval', exact)).toHaveCount(0);
-    await column.getByRole('button', { name: 'Review', ...exact }).click();
+    await expect(column.getByText('This repository has an instructions file, AGENTS.md.', exact)).toHaveCount(0);
+    await column.getByRole('button', { name: 'Open file', ...exact }).click();
     await expect(column.getByText('Run the unit tests.', exact)).toBeVisible();
     await column.getByRole('button', { name: 'Approve', ...exact }).click();
     await expect(column.getByText(waiting, exact)).toHaveCount(0);
@@ -139,7 +139,7 @@ test('the last step of adding a folder shows a newly reported approval', async (
     await start.getByRole('textbox', { name: 'First message', ...exact }).fill('Read the repository.');
     await start.getByRole('button', { name: 'Start repository agent', ...exact }).click();
     await expect(start.getByText(waiting, exact)).toBeVisible({ timeout: 10_000 });
-    await start.getByRole('button', { name: 'Review', ...exact }).click();
+    await start.getByRole('button', { name: 'Open file', ...exact }).click();
     await start.getByRole('button', { name: 'Approve', ...exact }).click();
     await expect(start.getByText(waiting, exact)).toHaveCount(0);
     await start.getByRole('button', { name: 'Open repository', ...exact }).click();
@@ -151,25 +151,31 @@ test('the last step of adding a folder shows a newly reported approval', async (
   }
 });
 
-test('first run shows an approval on its final step after creating the project', async ({ page, website }) => {
+test('first run opens the repository agent pane without starting a project', async ({ page, website }) => {
   const site = await open(page, website, 'setup');
   try {
     await startSetup(page);
-    // The machine describes Claude Code as signed in, so the agent step is ready and continues.
+    await expect(page.getByRole('list', { name: 'Detected harnesses' })).toContainText('Ready');
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
+    await expect(page.getByRole('button', { name: 'Refresh', ...exact })).toBeVisible();
+    await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).click();
     await expect(page.getByRole('checkbox', { name: /^repository/ })).toHaveAttribute('aria-checked', 'false');
     await page.getByRole('checkbox', { name: /^repository/ }).click();
     await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'repository is ready', ...exact })).toBeVisible();
-    await page.getByRole('button', { name: 'Start your first project', ...exact }).click();
-    await page.getByRole('textbox', { name: 'Goal', ...exact }).fill('Read the repository.');
-    await page.getByRole('button', { name: 'Create project', ...exact }).click();
-    await expect(page.getByText(waiting, exact)).toBeVisible({ timeout: 10_000 });
-    await page.getByRole('button', { name: 'Review', ...exact }).click();
-    await page.getByRole('button', { name: 'Approve', ...exact }).click();
-    await expect(page.getByText(waiting, exact)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Open project', ...exact }).click();
-    await expect(page).toHaveURL(/#\/p\/project/);
+    const talk = page.getByRole('button', { name: 'Talk to a repository', ...exact });
+    await expect(talk).toBeInViewport();
+    expect(await page.locator('.guided').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await talk.click();
+    await expect(page).toHaveURL(/#\/r\/repo$/);
+    const column = page.getByRole('region', { name: 'Repository agent', ...exact });
+    await column.getByRole('textbox', { name: 'First message', ...exact }).fill('Read the repository.');
+    expect(site.starts()).toBe(0);
+    await column.getByRole('button', { name: 'Start repository agent', ...exact }).click();
+    await expect(column.getByText(waiting, exact)).toBeVisible({ timeout: 10_000 });
+    await column.getByRole('button', { name: 'Open file', ...exact }).click();
+    await column.getByRole('button', { name: 'Approve', ...exact }).click();
+    await expect(column.getByText(waiting, exact)).toHaveCount(0);
     expect(site.starts()).toBe(1);
     expect(site.approved).toEqual(['repo:7']);
   } finally {
@@ -182,6 +188,25 @@ test('Design file lists the unavailable families before the editor opens', async
   try {
     await expect(page.getByText('Missing font families: Example Display, Example Sans.', exact)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open in OpenPencil', ...exact })).toBeVisible();
+  } finally {
+    await site.stop();
+  }
+});
+
+test('Home keeps Needs attention and resumes the repository chat', async ({ page, website }, info) => {
+  const site = await open(page, website, 'repository');
+  try {
+    if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(new URL('#/home', page.url()).href);
+    await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
+    const recent = page.getByRole('region', { name: 'Recent repositories' });
+    const resume = recent.getByRole('button', { name: 'Test repository Resume chat' });
+    await expect(resume).toBeInViewport();
+    expect(await recent.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await resume.press('Enter');
+    await expect(page).toHaveURL(/#\/r\/repo$/);
+    await expect(page.getByRole('region', { name: 'Repository agent', ...exact })).toBeVisible();
+    expect(site.starts()).toBe(0);
   } finally {
     await site.stop();
   }
