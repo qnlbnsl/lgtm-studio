@@ -6,7 +6,8 @@
 // The whole website runs against a fixture server that offers the request service.
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
-import { AgentRole, AgentService, AgentState, ThreadItemKind, type ThreadItemSchema } from '@lgtm/api/agents';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { AgentRole, AgentService, AgentState, MessageDelivery, MessageOrigin, ThreadItemKind, type ThreadItemSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import {
@@ -354,4 +355,90 @@ cardTest('a request of the repository agent opens on the repository page, and it
   const row = page.locator('.cc-grid').getByRole('link', { name: /Pull the base branch/ });
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('href', `#/r/${repository.id}?req=${pull.id}`);
+});
+
+cardTest('an owner answer follows its request identifier through sending and delivery', async ({ page, rig }) => {
+  const question = request({
+    id: command.id, threadItem: 3n, recommendation: 'Blue',
+    body: { case: 'question', value: { questions: [{ text: 'Which colour?', options: [{ label: 'Blue' }] }] } },
+  });
+  await open(page, rig, `/p/${project.id}/conversation/${lead.id}`, [question]);
+  const card = page.locator('[data-thread-layout] #req-' + question.id);
+  const accept = card.getByRole('button', { name: 'Accept', ...exact });
+  await accept.click();
+  await expect(card.getByRole('status')).toHaveText('Submitting your answer…');
+  await expect(accept).toBeDisabled();
+  await expect.poll(() => rig.answer.calls.length).toBe(1);
+  const closed: RequestInit = {
+    ...question, state: RequestState.CLOSED, outcome: RequestOutcome.ANSWERED, closedAt: timestampFromMs(now),
+    answer: { by: RequestAnswerer.OWNER, answer: { case: 'accepted', value: true } },
+  };
+  rig.answer.calls[0]!.reply({ request: closed });
+  await expect(card.getByRole('status')).toHaveText(/Delivery to the agent is unconfirmed/);
+  await expect(accept).toBeDisabled();
+  rig.requests.attempts[0]!.send({ change: { case: 'saved', value: closed } });
+  await expect(card.getByText('Accepted', exact)).toBeVisible();
+
+  const thread = rig.thread.attempts[rig.thread.calls.findIndex(({ body }) => body.agentId === lead.id)]!;
+  let revision = 4n;
+  const save = (number: bigint, answeredRequestId: string | undefined, delivery: MessageDelivery, origin = MessageOrigin.OWNER) =>
+    thread.send({ change: { case: 'saved', value: {
+      ...text(number, ThreadItemKind.USER, 'Blue'), threadRevision: ++revision, origin, answeredRequestId, delivery,
+    } } });
+  save(5n, undefined, MessageDelivery.NOT_DELIVERED);
+  save(6n, question.id, MessageDelivery.NOT_DELIVERED, MessageOrigin.AGENT);
+  save(7n, 'another-question', MessageDelivery.BEGAN_TURN);
+  await expect(page.locator('.mine').getByText('Your answer started a new turn.', exact)).toBeVisible();
+  await expect(card.getByRole('status')).toHaveText(/unconfirmed/);
+  await expect(page.locator('[data-thread-layout]').getByRole('alert')).toHaveCount(0);
+  save(8n, question.id, MessageDelivery.SENT);
+  await expect(card.getByRole('status')).toHaveText('Sending your answer to the agent…');
+  save(8n, question.id, MessageDelivery.STEERED);
+  await expect(card.getByRole('status')).toHaveText('The agent received your answer in the current turn.');
+  save(9n, 'another-question-2', MessageDelivery.NOT_DELIVERED);
+  await expect(page.locator('.mine').getByRole('alert')).toHaveText(/did not reach the agent.*manually/);
+  await expect(card.getByRole('status')).toHaveText(/current turn/);
+  expect(rig.answer.calls).toHaveLength(1);
+});
+
+cardTest('a native form retains a refused answer and closes without claiming chat delivery', async ({ page, rig }) => {
+  await open(page, rig, `/p/${project.id}/questions/${form.id}`, [form]);
+  const doc = page.locator('article.qd');
+  const notes = doc.getByRole('textbox', { name: 'Your own answer to Notes', ...exact });
+  const next = doc.getByRole('radio', { name: 'next', ...exact });
+  const send = doc.getByRole('button', { name: 'Send answer', ...exact });
+  await next.check();
+  await notes.fill('Fixes only.');
+  await send.click();
+  await expect(notes).toBeDisabled();
+  await expect.poll(() => rig.answer.calls.length).toBe(1);
+  const error = 'The answer is not one the request offers.';
+  rig.answer.calls[0]!.refuse(new ConnectError(error, Code.InvalidArgument));
+  await expect(doc.getByRole('alert')).toHaveText(error);
+  await expect(notes).toHaveValue('Fixes only.');
+  await expect(next).toBeChecked();
+  await notes.fill('All changes.');
+  await send.click();
+  await expect.poll(() => rig.answer.calls.length).toBe(2);
+  const closed: RequestInit = {
+    ...form, state: RequestState.CLOSED, outcome: RequestOutcome.ANSWERED, closedAt: timestampFromMs(now),
+    answer: { by: RequestAnswerer.OWNER, answer: { case: 'answers', value: { answers: [{ options: [1] }, { text: 'All changes.' }] } } },
+  };
+  rig.answer.calls[1]!.reply({ request: closed });
+  await expect(doc.getByRole('status')).toHaveText('Answer submitted.');
+  await expect(send).toBeDisabled();
+  rig.requests.attempts[0]!.send({ change: { case: 'saved', value: closed } });
+  await expect(send).toHaveCount(0);
+  await expect(doc.getByRole('status')).toHaveText('Answer submitted.');
+  await expect(doc.getByRole('alert')).toHaveCount(0);
+});
+
+cardTest('a native delivery failure points to manual recovery without reopening the form', async ({ page, rig }) => {
+  await open(page, rig, `/p/${project.id}/questions/${form.id}`, [{
+    ...form, state: RequestState.CLOSED, outcome: RequestOutcome.NOT_DELIVERED, closedAt: timestampFromMs(now),
+  }]);
+  const doc = page.locator('article.qd');
+  await expect(doc.getByRole('alert')).toHaveText(/Delivery failed.*reopen the question/);
+  await expect(doc.getByRole('button', { name: 'Send answer' })).toHaveCount(0);
+  expect(rig.answer.calls).toHaveLength(0);
 });

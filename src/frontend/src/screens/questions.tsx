@@ -5,8 +5,9 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { Icon, cx, href, useMedia, ago, clock, dayLabel, useNow, HOUR } from '../lib';
 import { agentOf, agentLabel, questionRoute, taskPathById, threadRouteForRequest } from '../data';
 import { PermissionAnswers, QuestionForm, RequestSubject, RuleChoice, isServerRequest, requestActionWord, requestOutcomeText, ruleText } from '../thread';
+import { questionFeedback } from '../answer-feedback';
 import * as act from '../actions';
-import { Avatar, Back, Empty, Cited, CodeBox, ListResizer, Menu } from '../ui';
+import { briefOfServer, Avatar, Back, Empty, Cited, CodeBox, ListResizer, Menu } from '../ui';
 import { defineOf } from '../define';
 import { projectStage } from '../server/work-records';
 import type { Id, Project, Request, Route, State } from '../types';
@@ -123,7 +124,9 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
       {srv.action !== 'mode' && <RuleChoice r={srv} value={rule} onChange={setRule} />}
       <div class="qd-decide"><PermissionAnswers r={srv} rule={rule} busy={busy} onAnswer={(o) => run(act.answerRequest(r.id, o))} /></div>
     </div>)
-    : sec(t('questions.question_labels.answers'), done ? <p class="qd-body qd-decided">{outcome || r.answer}</p> : <div class="qd-body"><QuestionForm r={srv} /></div>));
+    : sec(t('questions.question_labels.answers'), <div class="qd-body">
+      {done ? <><p class="qd-decided">{outcome || r.answer}</p>{questionFeedback(srv, briefOfServer(srv)).feedback}</> : <QuestionForm r={srv} />}
+    </div>));
   const answers = serverAnswers || (isA
     ? sec(t('questions.question_labels.decision'), done ? <p class="qd-body qd-decided">{off ? t('questions.question_doc.cancelled') : <>{r.answer}{mine}</>}</p> : <div class="qd-body qd-decide">
       {split(allowLabel && allowLabel !== 'Allow' ? allowLabel : 'Allow', 'check', 'allow', 'Always allow', 'always')}

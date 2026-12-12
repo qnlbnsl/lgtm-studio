@@ -22,7 +22,8 @@ import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, signInsOffered, state
 import { captureSession, expireSession, type SessionScope } from './server/sync';
 import * as work from './server/work-records';
 // The recommendation and "Accept" of a request from the server, for BriefCard. Stage 2, part 9, sprint I.
-import { answerRequestOnServer, requestAnswerPending } from './server/agent-actions';
+import { questionFeedback } from './answer-feedback';
+import { answerRequestOnServer } from './server/agent-actions';
 import { LeadGrantKind, type Request as RequestRecord } from '@lgtm/api/requests';
 import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State, Status, ThreadItem, ToolDetail as ToolDetailRecord } from './types';
 import { t as tx } from './texts';
@@ -602,7 +603,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
   // An accepted question reads as answered with the recommendation.
   const r = asked?.accepted && askedRec ? { ...shown, answer: askedRec.label } : shown;
   const scope = asked ? captureSession() : null;
-  const accepting = !!scope && requestAnswerPending(scope, r.id);
+  const { locked, feedback, pending } = asked ? questionFeedback(r, true) : { locked: false, feedback: null, pending: false };
   const now = useNow(); const a = agentOf(s, r.agent); const isQ = r.kind === 'question';
   const toView = (isQ || r.kind === 'approval') && questionsView.on && !liveMode.on;
   const [open, setOpen] = useState(() => !toView && s.ui.panelReq === r.id);
@@ -694,15 +695,15 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
         <ul class="qc-opts">
           {others.map((o) => <li key={o.id}>
             <div><b>{o.label}</b>{o.note && <p>{o.note}</p>}</div>
-            {!done && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn sm" onClick={() => act.answerRequest(r.id, o.id)}>
+            {!done && <button disabled={locked || liveMode.on && chatLive.requestBusy(r)} type="button" class="btn sm" onClick={() => act.answerRequest(r.id, o.id)}>
               {tx('ui.brief_card.choose')}
             </button>}
           </li>)}
           {isQ && !done && <li class="own">
             {r.projectApproval && text.trim() && text.trim() !== 'Accepted' && <p role="status">{tx('ui.brief_card.this_answer_does_not_approve_use')}</p>}
-            <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) act.answerRequest(r.id, null, text.trim()); }}>
-              <input ref={own} class="input" placeholder={tx('ui.brief_card.your_own_answer')} aria-label={tx('ui.brief_card.your_own_answer')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-              <button type="submit" class="btn sm" disabled={!text.trim() || (liveMode.on && chatLive.requestBusy(r))}>{tx('ui.brief_card.send')}</button>
+            <form onSubmit={(e) => { e.preventDefault(); if (!locked && text.trim()) act.answerRequest(r.id, null, text.trim()); }}>
+              <input disabled={locked} ref={own} class="input" placeholder={tx('ui.brief_card.your_own_answer')} aria-label={tx('ui.brief_card.your_own_answer')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+              <button type="submit" class="btn sm" disabled={locked || !text.trim() || (liveMode.on && chatLive.requestBusy(r))}>{tx('ui.brief_card.send')}</button>
             </form>
           </li>}
         </ul>
@@ -727,6 +728,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
       {declined && <span class="qc-tag">{tx('ui.brief_card.declined')}</span>}
     </p>}
     {open && report}
+    {feedback}
     {done && isQ && r.answeredAt != null && <p class="qc-meta"><span>{tx('ui.brief_card.answered_at_clock', { clock: <time>{clock(r.answeredAt)}</time> })}</span></p>}
     {done && r.projectApproval && <p role="status">{approvalOutcome}</p>}
     <div class="req-actions qc-actions">
@@ -750,11 +752,11 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
         {!isQ && liveMode.on && opts.filter((o) => !['allow_once', 'allow_always', 'reject_once', 'reject_always'].includes(o.kind!)
         || (o.kind === 'allow_always' && !opts.some((x) => x.kind === 'allow_once')) || (o.kind === 'reject_always' && !opts.some((x) => x.kind === 'reject_once')))
         .map((o) => <button key={o.id} disabled={chatLive.requestBusy(r)} type="button" class="btn" onClick={() => answer(o.id)}>{o.label}</button>)}
-        {rec && !declined && <button disabled={liveMode.on && chatLive.requestBusy(r) || accepting} aria-busy={accepting || undefined} type="button" class="btn" aria-describedby={about} onClick={accept}>
+        {rec && !declined && <button disabled={liveMode.on && chatLive.requestBusy(r) || locked} aria-busy={pending || undefined} type="button" class="btn" aria-describedby={about} onClick={accept}>
         <Icon name="sparkles" size={14} class="qc-star" />
         {tx('ui.brief_card.accept')}
       </button>}
-        {rec && !declined && <button type="button" class="btn" aria-describedby={about} onClick={deny}><Icon name="x" size={14} />{tx('ui.brief_card.deny')}</button>}
+        {rec && !declined && <button disabled={locked} type="button" class="btn" aria-describedby={about} onClick={deny}><Icon name="x" size={14} />{tx('ui.brief_card.deny')}</button>}
         {!isQ && !liveMode.on && split(tx('ui.request_actions.allow'), 'check', 'Always allow', 'allow')}
         {!isQ && !liveMode.on && split(tx('ui.request_actions.deny'), 'x', 'Always deny', 'deny')}
       </>}
