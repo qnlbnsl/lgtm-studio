@@ -10,6 +10,13 @@ The holes in today's gates are issues 2126, 2127 and 2128 in [docs/issues.md](..
 The proposals are the section "Verification that the server holds, learned from the 100x engineer skill" in [docs/features.md](../features.md).
 The repository is at `github.com/DeadInternetStudios/100x-engineer-skill`.
 
+## What changed after the research
+
+This note preserves the findings of 2026-12-08.
+The [scoped testing design](../specs/2026-12-11-scoped-tests-and-held-gates-design.md) records the subsequent decisions about server evidence, Actions approval and full runs.
+Its update of 2026-12-12 identifies the first three repairs in `5a2ec884`.
+The [planning and review note](../specs/2026-12-12-planning-and-review.md) separates current rules from proposed additions.
+
 ## What 100x is
 
 100x is a set of agent skills with a Node.js command-line tool named `100x`.

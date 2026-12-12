@@ -19,14 +19,20 @@ The owner set these rules on 2026-12-11.
 The reason for rules 4 and 5 is cost.
 A full run on every change needs machines that stand ready, and a user cannot be expected to pay for them.
 
-## What exists on 2026-12-11
+## What the server checks as of 2026-12-12
 
-- A repository's test definition is the file `.lgtm/tests.json`. The owner approves each change to it.
-- The definition lists suites. Each suite has a list of path patterns.
-- A test run has a scope: changed or all. A run with the scope changed runs the suites whose patterns match a changed path.
-- A gate for a build task accepts any passing run of the same tree. It does not ask which suites ran. This is issue 2128.
-- A task of the kind "other" goes to no review and needs no run. This is issue 2127.
-- The review gate passes a sprint that never had a product review. This is issue 2126.
+Commit `5a2ec884` implements the first repairs for issues 2126, 2127 and 2128.
+This update comes from reading the code and regression cases.
+The [issue tracker](../issues.md#2126-a-sprint-could-skip-a-required-product-review) lists checks to run before closing them.
+
+- The [sprint review gate](../../src/server/internal/workflow/gates.go#L98) checks for a missing required product review.
+- The [task review rule](../../src/server/internal/board/reviews.go#L63) covers every completed task except reviews when agent review is enabled.
+- The [test evidence check](../../src/server/internal/board/task_runs.go#L29) applies when testing is enabled. A task of kind other without a reported commit or changed files is exempt. In tests-first mode, a tests task needs a failed test item in a relevant suite.
+- The [run matcher](../../src/server/internal/board/task_runs.go#L73) uses the repository, tree, approved definition when present, and required suite and operating system pairs. A missing client diff requires all suites. A task cannot substitute an unrelated passing suite.
+- The [coverage check](../../src/server/internal/board/task_runs.go#L129) rejects an uncovered path reported at completion. It does not independently classify all logic changes or identify individual tests.
+
+The repository still proposes changes to `.lgtm/tests.json` for [approval](../../src/server/internal/testruns/approved.go#L48).
+Approval of Actions workflow contents is a separate requirement.
 
 ## The test index
 
@@ -34,9 +40,9 @@ The index answers one question in two directions: which tests belong to which fi
 
 | Direction | Today | With the index |
 | --- | --- | --- |
-| Which tests run for a change | The agent that asks for the run picks the scope | The server picks every entry of the index that a changed file matches |
-| Which runs satisfy a gate | Any passing run of the same tree | A passing run of exactly the entries that the change requires |
-| A changed file that no entry covers | Nobody notices | The gate stops and names the file |
+| Which tests run for a change | A run requests changed or all suites, and the gate checks coverage | The server picks every entry of the index that a changed file matches |
+| Which runs satisfy a gate | The matching run must cover the required suites and operating systems | A passing run of exactly the entries that the change requires |
+| A changed file that no entry covers | An uncovered reported path fails the task check | The gate stops and names the file |
 
 ### What an entry holds
 
@@ -122,9 +128,9 @@ A repository without a plugin works as today: it lists its commands and its patt
 Such a repository gets no proof that a test can fail, and the gate says so on the screen instead of passing in silence.
 The first plugins are for Go and for TypeScript, because this repository needs them.
 
-## The holes in today's gates
+## The original requirements for the three repairs
 
-Issues 2126, 2127 and 2128 are repaired first, because the index rests on gates that hold.
+The test index builds on the suite checks above.
 The owner decided the three repairs on 2026-12-11.
 
 - **Issue 2126.** A sprint with user-visible statements closes its review only when a product review exists and is clean or accepted.
@@ -140,7 +146,7 @@ In the two multi node modes, a full run can be spread over several machines, and
 
 ## The order of the build
 
-1. The repairs of issues 2126, 2127 and 2128, and the gates on the moves that have none.
+1. Verify the repairs for issues 2126, 2127 and 2128. Check which workflow moves still lack a required gate.
 2. The gate reads the index: required entries, and the stop for a file that no entry covers.
 3. The setting for the full run, and the proposal of an entry after a full run that errors.
 4. The plugin interface, with the plugins for Go and TypeScript: parts of a suite, the import graph, a draft of the index.
