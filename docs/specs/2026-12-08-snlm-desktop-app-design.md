@@ -5,6 +5,14 @@ The first implementation stage ships debug logs from today's development app to 
 The later stages package the website, server, client, and their dependencies together.
 This document changes no product code.
 
+## Which decisions changed on 2026-12-12
+
+The [current desktop and server design](2026-12-12-desktop-and-server.md) supersedes the storage and packaging proposals below.
+The desktop target uses SQLite and protected local secrets, including when this computer accepts additional clients.
+Keep PostgreSQL and OpenBao in the dedicated Compose package.
+The native database and vault inventory, startup sequence and acceptance tests below record the earlier proposal.
+The [current development launcher](../../src/desktop/README.md) still uses Compose.
+
 ## Decisions recorded on 2026-12-08
 
 The owner decided on 2026-12-08 that Studio has four modes: SNLM, MNLM, SNRM, and MNRM.
@@ -67,7 +75,7 @@ The desktop README promises a future local-secret sign-in [1].
 The current server configuration still takes `LGTM_WEB_PASSWORD` [3].
 The local-secret lifecycle below is proposed work.
 
-## The app bundles native services
+## The earlier proposal bundled native services
 
 Bundle native PostgreSQL and OpenBao executables with the Electron app.
 Keep OpenBao's encrypted storage in its own database in the bundled PostgreSQL cluster.

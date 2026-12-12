@@ -1989,9 +1989,16 @@ A run with the system bubblewrap hidden installed the pinned copy, and the probe
 Where: `prepareRoot` in `src/client/internal/runner/adapter.go`; `probe` and `pinnedBubblewrap` in `src/client/internal/runner/sandbox_launch.go`.
 It does not block the move.
 
-## 2126. The gate `review_closed` passes a sprint that never had a product review
+## 2126. A sprint could skip a required product review
 
-Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether a product review is required.
+State: implemented in `5a2ec884` on 2026-12-12, pending verification.
+The [sprint facts](../src/server/internal/board/sprints.go#L345) detect a missing product review for a sprint delivering a current end result statement outside the exclusions.
+The [review gate](../src/server/internal/workflow/gates.go#L98) refuses a missing or unfinished required review.
+Verify with `TestReviewClosedNeedsThisSprintsProductReview` in [the sprint tests](../src/server/internal/board/stages_test.go#L261).
+
+<details>
+<summary>Original report of 2026-12-08</summary>
+
 The gate `review_closed` is refused only when a task is in review, a stuck statement waits, or the sprint's product review is neither clean nor accepted.
 The fact `ProductReviewOpen` is false for a sprint that has no product review series at all.
 A lead that never opens a product review therefore moves the sprint from 6 Review to 7 Hand over.
@@ -2000,9 +2007,20 @@ Where: the `Facts` type and the `GateReviewClosed` case of `Evaluate` in `src/se
 The research note `docs/research/2026-12-08-100x-verification-lessons.md` gives the context.
 It does not block the move.
 
-## 2127. A task of kind "other" skips review and tests, and a tests task skips the test run
+</details>
 
-Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether kind "other" may skip review.
+## 2127. Tasks other than builds could avoid review or test evidence
+
+State: implemented in `5a2ec884` on 2026-12-12, pending verification.
+With agent review enabled, [every completed task except review itself](../src/server/internal/board/reviews.go#L63) goes to review.
+With tests enabled, [the task check](../src/server/internal/board/task_runs.go#L29) requires evidence for a task of kind other that reports a commit or changed files.
+A tests task under the tests-first setting needs a failed test item in a relevant suite.
+Verify with `TestOtherAndTestsTaskEvidence` in [the gate tests](../src/server/internal/testruns/gate_test.go).
+An item failure alone does not prove which assertion failed.
+
+<details>
+<summary>Original report of 2026-12-08</summary>
+
 `goesToReview` sends only build and tests tasks to review, and `kindsOf` lets a builder, a test writer and a reviewer take a task of kind "other".
 Work that a lead files as kind "other" is therefore never reviewed and never needs a passing test run.
 The test-run check of a finish applies only to build tasks, so a tests task finishes without a run that shows its tests fail on their assertion.
@@ -2011,15 +2029,27 @@ What must hold: every task that changes product code goes to review, and a tests
 Where: `goesToReview` in `src/server/internal/board/reviews.go`; `kindsOf` and the run check in `FinishTask` in `src/server/internal/board/tasks.go`.
 It does not block the move.
 
-## 2128. The test gate of a build task accepts any passing run of its tree
+</details>
 
-Found on 2026-12-08 while the verification checks of the server were compared with the 100x engineer skill. State: open, and the owner decides whether the gate should name the suites.
+## 2128. An unrelated passing suite could satisfy a build task
+
+State: implemented in `5a2ec884` on 2026-12-12, pending verification.
+The [run check](../src/server/internal/board/task_runs.go#L73) compares the repository, tree, current definition when present, and the exact required suites and operating systems.
+[Coverage](../src/server/internal/board/task_runs.go#L129) also checks reported paths.
+Verify with `TestTaskGateMatchesTheChange` and `TestRunCoverageBelongsToTask`.
+The [individual test index](specs/2026-12-11-scoped-tests-and-held-gates-design.md) is separate work.
+
+<details>
+<summary>Original report of 2026-12-08</summary>
+
 `passingTaskRun` looks for a passed run whose tree matches the task's tree.
 The query does not compare the run's scope or its suites.
 An agent that asks for a run of one chosen suite, or of the changed scope only, satisfies the gate with that run.
 Issue 1173 ties the finish to the tested head, and this issue is about what the run on that head covered.
 What must hold: the run that satisfies the gate covers the suites that the approved test definition marks as required for a build task.
 Where: `passingTaskRun` in `src/server/internal/board/tasks.go`, and the request checks in `src/server/internal/testruns/runs.go`.
+
+</details>
 
 ## 2105. The Linux client does not install pasta for a private network
 
@@ -3609,3 +3639,18 @@ The conversation showed the same status as an agent writing a reply.
 In both deployment modes, the website now shows the elapsed wait after a minute without a tool result.
 A follow-up message leaves the timer in place while the same tool is pending.
 The timer clears when the tool finishes or the turn ends.
+
+## 2207. A project title can repeat a long goal
+
+Reported on 2026-12-12. State: open.
+The [project title function](../src/server/internal/projects/create_project.go#L682) shortens the first sentence to a byte limit.
+A repository agent can still create a project whose name contains twenty words.
+A short editable title must preserve the full goal, including when a chat becomes a project.
+
+## 2208. A repository can need a different development environment from the selected machine
+
+Reported on 2026-12-12. State: open.
+A repository agent and a project agent both found Node.js 24.14.0 where the [project](../package.json) requires at least 26.13 and less than 27.
+The package manager also failed to resolve Corepack metadata inside the agent environment.
+The user shell reported pnpm 12.16.1 successfully.
+Verify version selection and dependency availability inside the agent and the test runner independently.

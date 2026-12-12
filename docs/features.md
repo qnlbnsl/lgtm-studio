@@ -2904,10 +2904,11 @@ Recorded on 2026-12-03 as an idea of the owner, far down the road, after LGTM St
 ## Verification that the server holds, learned from the 100x engineer skill
 
 Recorded on 2026-12-08 at the owner's request, after a review of the open-source 100x engineer skill.
-Each item is an idea, not agreed, and none is built.
+These were proposals on 2026-12-08.
+The [later testing design](specs/2026-12-11-scoped-tests-and-held-gates-design.md) records the decisions of 2026-12-11 and the server checks present on 2026-12-12.
 The research note [docs/research/2026-12-08-100x-verification-lessons.md](research/2026-12-08-100x-verification-lessons.md) gives the evidence, the loopholes found in 100x, and what not to copy.
 The common thread is that 100x checks these rules over files the agent can write, and LGTM Studio's server can hold them where no agent can write.
-Issues 2126, 2127 and 2128 record holes in today's gates that the same review found.
+Issues 2126, 2127 and 2128 track verification of the repairs from that review.
 
 - **Mutation testing that the server runs** (idea): the server plants one small edit at a time in a copy of the commit, from its own fixed list of edits, with a fixed seed and a cap, and reruns the task's tests. It reports a score and every edit the tests did not notice. A gate requires a minimum score, and each unnoticed edit goes to the reviewer as a finding. This replaces the lead's step of breaking risky tests on a temporary branch. The agent never supplies the edits. It belongs in the Actions of part 9, and it needs an edit list for Go and one for TypeScript.
 - **A ledger of properties tied to end-result statements** (idea): each statement that carries logic gets one or more properties, each a sentence that can be false, with the files it covers and the command that checks it. The server computes a hash of the covered files at each checked commit. A change to a covered file makes the property stale, and a stale property blocks `review_closed`. The proof that a property's check can fail comes from the server's own mutation run.
@@ -2992,3 +2993,18 @@ On 2026-12-12, the owner asked to read formatted replies in the conversation.
 In both single-node and multi-node modes, the website formats Markdown as the agent writes.
 Wide tables and code blocks scroll inside the message.
 The reader can still see the rest of the chat at its usual width.
+
+## Chat scopes and project titles
+
+On 2026-12-12, the owner chose [overall, repository and project chats](specs/2026-12-06-chats-and-projects-design.md).
+The overall chat opens from a floating button and keeps its own history.
+A repository chat can become the lead conversation of a project.
+Chats and projects should have short, editable titles that preserve the original goals.
+
+## Standalone desktop and dedicated server downloads
+
+On 2026-12-12, the owner chose [a local desktop and a separate Compose distribution](specs/2026-12-12-desktop-and-server.md).
+A desktop should start with SQLite and protected local secrets.
+The owner can attach clients without changing storage.
+A manual release workflow should publish desktop and server downloads from one revision.
+The [deliverables](specs/2026-12-12-self-hosted-deliverables.md) distinguish future work from the current development stack.
