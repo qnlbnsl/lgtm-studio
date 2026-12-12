@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
@@ -207,6 +208,9 @@ func decodeNumberedReport(number uint64, data []byte) (*linkv1.Event, error) {
 }
 
 func reportWireLimit(event *linkv1.Event) int {
+	if event.GetAgentStarts() != nil {
+		return agentcapacity.InventoryEventBytes
+	}
 	if len(event.GetAgentStarted().GetSkippedReadOnlyFolders()) > 0 {
 		return startWithSkippedFoldersLimit
 	}
@@ -279,7 +283,7 @@ func isUnnumberedReport(event *linkv1.Event) bool {
 		return report != nil && validFolderReport(report.FolderSeen)
 	default:
 		// Sprint 5 arms carry no unknown field at any depth and respect the outer cap.
-		return !hasUnknownFields(event.ProtoReflect()) && proto.Size(event) <= linkMessageLimit &&
+		return !hasUnknownFields(event.ProtoReflect()) && proto.Size(event) <= max(linkMessageLimit, reportWireLimit(event)) &&
 			validAgentReport(event)
 	}
 }
@@ -381,7 +385,6 @@ const (
 	noteSubjectLimit    = 1024
 	descriptionLimit    = 32768
 	adapterVersionLimit = 128
-	heldStartsLimit     = 64
 	worktreePathLimit   = 8192
 	toolPreviewLimit    = 2048
 	toolOutputLimit     = 1 << 20
@@ -883,7 +886,7 @@ func validRepositoryMade(made *linkv1.RepositoryMade) bool {
 
 // validHeldStarts requires a sorted inventory without a repeated agent or start.
 func validHeldStarts(starts []*linkv1.HeldAgentStart) bool {
-	if len(starts) > heldStartsLimit {
+	if len(starts) > agentcapacity.Max {
 		return false
 	}
 	agents := make(map[string]struct{}, len(starts))

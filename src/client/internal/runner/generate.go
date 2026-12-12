@@ -13,15 +13,16 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // SetAgentLimit applies the owner's limit of agents from the machine's standing (stage 2, part 9,
-// "The agent limit of a machine"). A limit from 1 to 64 replaces the machine's own for new starts;
+// "The agent limit of a machine"). A valid limit replaces the machine's own for new starts;
 // nil or another value returns to the machine's own. An agent above a lowered limit keeps running.
 func (r *Runner) SetAgentLimit(limit *uint32) {
-	if limit == nil || *limit < 1 || *limit > 64 {
+	if limit == nil || *limit < 1 || *limit > agentcapacity.Max {
 		r.agentLimit.Store(0)
 		return
 	}

@@ -485,8 +485,8 @@ main() {
                 shift 2 ;;
             --agent-limit)
                 (( $# >= 2 )) && [[ -z $agent_limit ]] || usage
-                [[ $2 =~ ^[1-9][0-9]?$ ]] && (( $2 <= 64 )) ||
-                    fail "--agent-limit $2: the limit is a number from 1 to 64."
+                [[ $2 =~ ^[1-9][0-9]{0,3}$ ]] && (( $2 <= 8192 )) ||
+                    fail "--agent-limit $2: the limit is a number from 1 to 8192."
                 agent_limit=$2
                 shift 2 ;;
             *) usage ;;

@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 
 	"github.com/jackc/pgx/v5"
@@ -232,7 +233,9 @@ func validRepositoryRoot(root *string) bool {
 // permittedReportKind classifies the shape even when replay skips the report's effect.
 func permittedReportKind(approval machines.Approval, event *linkv1.Event) ReportKind {
 	limit := commandEventLimit
-	if len(event.GetAgentStarted().GetSkippedReadOnlyFolders()) > 0 {
+	if event.GetAgentStarts() != nil {
+		limit = agentcapacity.InventoryEventBytes
+	} else if len(event.GetAgentStarted().GetSkippedReadOnlyFolders()) > 0 {
 		limit = startWithSkippedFoldersLimit
 	}
 	if proto.Size(event) > limit {

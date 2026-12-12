@@ -385,9 +385,17 @@ applies. It needs no installation.
 
 ### The agents' limit and environment
 
-A machine runs at most four agents at a time by default. A lead with a test
-writer, a builder and a reviewer fills that. Pass `--agent-limit N`, with a
-number from 1 to 64, to raise the limit of this computer.
+In every deployment mode, the client counts complete blocks of 256 mebibytes
+of total memory when it starts.
+It reserves the first block and allows two agents for each remaining block.
+For example, a machine with 16 gibibytes allows 126 agents.
+The minimum is one agent.
+The maximum is 8,192 agents so that a complete inventory fits in one message.
+If the memory size is unknown, the default is four agents.
+
+Pass `--agent-limit N` with a number from 1 to 8192 to set a fixed local limit.
+An override on the Machines page takes precedence until you clear it.
+Lowering a limit leaves running agents in place.
 
 An agent receives the client service's search path, home folder, user, shell,
 language, terminal, temporary folder and time zone. The sandbox hides the

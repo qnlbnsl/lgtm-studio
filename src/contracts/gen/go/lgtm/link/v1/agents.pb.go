@@ -1006,9 +1006,11 @@ func (ToolStatus) EnumDescriptor() ([]byte, []int) {
 // Queue the snapshot after the retained suffix. Serialize capture and numbering with start
 // and teardown tracking. Discard an unnumbered snapshot if its stream is replaced.
 // Include preparation and cleanup until release confirmation is buffered. Both count against
-// the local slots. Send an empty list when there are no held starts and never exceed 64.
+// the local slots. Send an empty list when there are no held starts and never exceed 8,192.
 // Order the entries by start identifier. Use canonical version 7 identifiers for each
 // correlation. Reject duplicate agents or starts.
+// The complete AgentStarts event may use up to 2,359,296 bytes. Its OpenRequest may use
+// up to 2,359,312 bytes on the wire and after decompression.
 //
 // From stage 1, a start whose keeper outlived an earlier client process, and which the reporting
 // process has attached, is reported with kept set and with the reporting process's run. The new

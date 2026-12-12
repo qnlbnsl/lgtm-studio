@@ -15,7 +15,7 @@ import (
 
 // Stage 2, part 9, sprint B: the owner's agent limit of a machine replaces the machine's own in
 // its facts, its record on the Machines page and its standing, until the owner clears it. A limit
-// outside 1 to 64 is refused, and an approved machine's revision rises with each change.
+// outside 1 to 8,192 is refused, and an approved machine's revision rises with each change.
 func TestOwnerAgentLimit(t *testing.T) {
 	e := newRegEnv(t)
 	m := e.create(t, 7, "limit-host", false)
@@ -23,7 +23,7 @@ func TestOwnerAgentLimit(t *testing.T) {
 		if err := e.reg.SetApproved(ctx, tx, m.ID, "Limit host"); err != nil {
 			return err
 		}
-		return e.reg.ApplyFacts(ctx, tx, m.ID, &linkv1.Facts{Cores: 8, AgentLimit: 8})
+		return e.reg.ApplyFacts(ctx, tx, m.ID, &linkv1.Facts{Cores: 8, AgentLimit: 126})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -45,28 +45,28 @@ func TestOwnerAgentLimit(t *testing.T) {
 	}
 
 	before := e.mustGet(t, m.ID)
-	if changed, err := set(3); err != nil || !changed {
+	if changed, err := set(8192); err != nil || !changed {
 		t.Fatalf("Setting the limit answered %v, %v.", changed, err)
 	}
 	limited := e.mustGet(t, m.ID)
 	client := machines.Project(limited)
-	if agentLimit(limited) != 3 || client.GetAgentLimit() != 3 || !client.GetAgentLimitByOwner() ||
-		machines.Standing(limited).GetAgentLimit() != 3 || limited.StateRevision != before.StateRevision+1 {
+	if agentLimit(limited) != 8192 || client.GetAgentLimit() != 8192 || !client.GetAgentLimitByOwner() ||
+		machines.Standing(limited).GetAgentLimit() != 8192 || limited.StateRevision != before.StateRevision+1 {
 		t.Fatalf("The limited machine has facts %d, record %d by owner %v, standing %d, revision %d after %d.",
 			agentLimit(limited), client.GetAgentLimit(), client.GetAgentLimitByOwner(),
 			machines.Standing(limited).GetAgentLimit(), limited.StateRevision, before.StateRevision)
 	}
-	if changed, err := set(3); err != nil || changed {
+	if changed, err := set(8192); err != nil || changed {
 		t.Fatalf("The same limit again answered %v, %v.", changed, err)
 	}
-	if _, err := set(65); !errors.Is(err, machines.ErrInvalidAgentLimit) {
-		t.Fatalf("A limit of 65 answered %v.", err)
+	if _, err := set(8193); !errors.Is(err, machines.ErrInvalidAgentLimit) {
+		t.Fatalf("A limit of 8193 answered %v.", err)
 	}
 	if changed, err := set(0); err != nil || !changed {
 		t.Fatalf("Clearing the limit answered %v, %v.", changed, err)
 	}
 	cleared := e.mustGet(t, m.ID)
-	if agentLimit(cleared) != 8 || machines.Project(cleared).GetAgentLimitByOwner() || machines.Standing(cleared).AgentLimit != nil {
+	if agentLimit(cleared) != 126 || machines.Project(cleared).GetAgentLimitByOwner() || machines.Standing(cleared).AgentLimit != nil {
 		t.Fatalf("The cleared machine has facts %d and standing %v.", agentLimit(cleared), machines.Standing(cleared).AgentLimit)
 	}
 }

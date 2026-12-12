@@ -226,8 +226,8 @@ installer_writes_agent_environment_and_limit() {
     # A run without the options keeps both, a limit alone changes only the limit, and a later name
     # is added beside the earlier ones.
     installer || return 1
-    installer --agent-limit 9 || return 1
-    jq -e '.agent_limit == 9 and (.agent_environment | keys == ["GIT_AUTHOR_NAME", "SSH_AUTH_SOCK"])' \
+    installer --agent-limit 8192 || return 1
+    jq -e '.agent_limit == 8192 and (.agent_environment | keys == ["GIT_AUTHOR_NAME", "SSH_AUTH_SOCK"])' \
         "$client_state/settings.json" >/dev/null && installer --agent-limit 8 || return 1
     jq -e '.agent_limit == 8 and (.agent_environment | length == 2)' "$client_state/settings.json" >/dev/null &&
         EXTRA_NAME=value installer --agent-env EXTRA_NAME &&
@@ -253,7 +253,7 @@ installer_refuses_names_and_limits() {
     LONG=$(head -c 4097 /dev/zero | tr '\0' x) installer --agent-env LONG && return 1
     grep -Fq LONG <<<"$output" || return 1
     local limit
-    for limit in 0 65 abc -1 ''; do
+    for limit in 0 8193 10000 abc -1 ''; do
         installer --agent-limit "$limit" && return 1
         grep -Fq -- '--agent-limit' <<<"$output" || return 1
     done

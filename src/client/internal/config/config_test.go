@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 )
 
 func env(m map[string]string) func(string) string {
@@ -58,10 +60,35 @@ func writeSettings(t *testing.T, text string) string {
 	return path
 }
 
+func TestDefaultAgentLimit(t *testing.T) {
+	for _, tc := range []struct {
+		bytes uint64
+		want  uint32
+	}{
+		{0, 4},
+		{1, 1},
+		{256 << 20, 1},
+		{(512 << 20) - 1, 1},
+		{512 << 20, 2},
+		{(768 << 20) - 1, 2},
+		{768 << 20, 4},
+		{8 << 30, 62},
+		{16 << 30, 126},
+		{64 << 30, 510},
+		{1 << 40, 8190},
+		{^uint64(0), 8192},
+	} {
+		if got := defaultAgentLimit(tc.bytes); got != tc.want {
+			t.Errorf("%d bytes gave %d slots, want %d", tc.bytes, got, tc.want)
+		}
+	}
+}
+
 func TestLoadSettings(t *testing.T) {
 	const home = "/home/u"
 
-	def := Settings{RepositoriesFolder: "/home/u/studio-test", AgentLimit: 4}
+	facts, _ := sysinfo.ReadFacts("")
+	def := Settings{RepositoriesFolder: "/home/u/studio-test", AgentLimit: defaultAgentLimit(facts.MemoryBytes)}
 	got, err := LoadSettings(filepath.Join(t.TempDir(), "missing.json"), home)
 	if err != nil || !reflect.DeepEqual(got, def) {
 		t.Fatalf("missing file: got %+v, %v; want the defaults %+v", got, err, def)
@@ -72,9 +99,9 @@ func TestLoadSettings(t *testing.T) {
 		t.Fatalf("full file: got %+v, %v; want /home/u/repos and 8", got, err)
 	}
 
-	got, err = LoadSettings(writeSettings(t, `{"version":1,"repositories_folder":"/srv/repos","agent_limit":64}`), home)
-	if err != nil || got.RepositoriesFolder != "/srv/repos" || got.AgentLimit != 64 {
-		t.Fatalf("absolute folder: got %+v, %v; want /srv/repos and 64", got, err)
+	got, err = LoadSettings(writeSettings(t, `{"version":1,"repositories_folder":"/srv/repos","agent_limit":8192}`), home)
+	if err != nil || got.RepositoriesFolder != "/srv/repos" || got.AgentLimit != 8192 {
+		t.Fatalf("absolute folder: got %+v, %v; want /srv/repos and 8192", got, err)
 	}
 
 	got, err = LoadSettings(writeSettings(t, `{"version":1,"agent_limit":1}`), home)
@@ -95,7 +122,7 @@ func TestLoadSettings(t *testing.T) {
 		"unknown field":   `{"version":1,"agentLimit":4}`,
 		"relative folder": `{"version":1,"repositories_folder":"repos"}`,
 		"limit 0":         `{"version":1,"agent_limit":0}`,
-		"limit 65":        `{"version":1,"agent_limit":65}`,
+		"limit 8193":      `{"version":1,"agent_limit":8193}`,
 	}
 	for name, text := range bad {
 		got, err := LoadSettings(writeSettings(t, text), home)

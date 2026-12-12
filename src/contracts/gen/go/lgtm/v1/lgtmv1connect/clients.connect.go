@@ -103,7 +103,7 @@ type ClientServiceClient interface {
 	ReconnectClient(context.Context, *connect.Request[v1.ReconnectClientRequest]) (*connect.Response[v1.ReconnectClientResponse], error)
 	// RemoveClient disconnects a client and forgets it. It removes a client that waits for approval in the same way.
 	RemoveClient(context.Context, *connect.Request[v1.RemoveClientRequest]) (*connect.Response[v1.RemoveClientResponse], error)
-	// SetClientAgentLimit sets the limit of agents of a client, 1 to 64, or clears it with 0. It
+	// SetClientAgentLimit sets the limit of agents of a client, 1 to 8,192, or clears it with 0. It
 	// requires Lgtm-Request-Key. Stage 2, part 9.
 	SetClientAgentLimit(context.Context, *connect.Request[v1.SetClientAgentLimitRequest]) (*connect.Response[v1.SetClientAgentLimitResponse], error)
 	// SetClientRoles sets whether a client runs agents, tests or both, and its test slots. Neither
@@ -282,7 +282,7 @@ type ClientServiceHandler interface {
 	ReconnectClient(context.Context, *connect.Request[v1.ReconnectClientRequest]) (*connect.Response[v1.ReconnectClientResponse], error)
 	// RemoveClient disconnects a client and forgets it. It removes a client that waits for approval in the same way.
 	RemoveClient(context.Context, *connect.Request[v1.RemoveClientRequest]) (*connect.Response[v1.RemoveClientResponse], error)
-	// SetClientAgentLimit sets the limit of agents of a client, 1 to 64, or clears it with 0. It
+	// SetClientAgentLimit sets the limit of agents of a client, 1 to 8,192, or clears it with 0. It
 	// requires Lgtm-Request-Key. Stage 2, part 9.
 	SetClientAgentLimit(context.Context, *connect.Request[v1.SetClientAgentLimitRequest]) (*connect.Response[v1.SetClientAgentLimitResponse], error)
 	// SetClientRoles sets whether a client runs agents, tests or both, and its test slots. Neither

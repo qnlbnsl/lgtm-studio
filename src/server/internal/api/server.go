@@ -15,6 +15,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
@@ -145,7 +146,7 @@ const signInSecretReadMaxBytes = 512 << 10
 // envelope and the framing of a compressed message whose content fits the bound.
 const bodyFraming = 1 << 10
 
-// linkReadLimit bounds each incoming Link message. Open also applies it to the wire length.
+// linkReadLimit bounds ordinary Link messages. Only Open may carry a larger inventory.
 const linkReadLimit = 64 << 10
 
 // fileWriteReadMaxBytes allows a save of 1 MiB of text and the other fields of its request.
@@ -901,7 +902,7 @@ func NewHandler(options Options) http.Handler {
 			case linkv1connect.LinkServiceJoinProcedure:
 				return []connect.HandlerOption{redactMalformedJSON(messageMalformedJoin)}
 			case linkv1connect.LinkServiceOpenProcedure:
-				return []connect.HandlerOption{connect.WithCodec(linkOpenProto{})}
+				return []connect.HandlerOption{connect.WithCodec(linkOpenProto{}), connect.WithReadMaxBytes(agentcapacity.InventoryFrameBytes)}
 			case linkv1connect.LinkServiceReadAttachmentProcedure:
 				return []connect.HandlerOption{connect.WithReadMaxBytes(attachmentLinkReadLimit)}
 			default:
@@ -911,7 +912,7 @@ func NewHandler(options Options) http.Handler {
 		_, handler := linkv1connect.NewLinkServiceHandler(options.Link,
 			protocol, connect.WithReadMaxBytes(linkReadLimit), linkDecoding)
 		timed := transport.WithWriteDeadline(handler)
-		open := transport.WithLinkStream(timed, linkReadLimit)
+		open := transport.WithLinkStream(timed, agentcapacity.InventoryFrameBytes)
 		r.link = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			if req.URL.Path == linkv1connect.LinkServiceOpenProcedure {
 				open.ServeHTTP(w, req)

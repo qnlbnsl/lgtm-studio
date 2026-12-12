@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -991,12 +992,12 @@ func testRevisionThreeInventoryBudget(t *testing.T) {
 	peer.event(t, revisionThreeFacts("Inventory budget", &root))
 	probe := createProbeRepository(t, peer, f.projects, f.machine.ID, root, "inventory-probe")
 	// The oversized fresh inventory is consumed and cannot open readiness. The exact one opens it.
-	over := peer.event(t, padRevisionThreeEvent(t, peer.written+1, revisionThreeInventory(), revisionThreeInnerBudget+1))
+	over := peer.event(t, padRevisionThreeEvent(t, peer.written+1, revisionThreeInventory(), agentcapacity.InventoryEventBytes+1))
 	if revisionThreeMark(t, f.observer, f.machine.ID) != over || revisionThreeReady(t, f.observer, f.machine.ID) {
 		t.Fatal("The oversized inventory did not advance the mark alone.")
 	}
 	requireStartStorage(t, f.projects, f.machine.ID, probe, false, "A start after the oversized inventory")
-	exact := peer.event(t, padRevisionThreeEvent(t, peer.written+1, revisionThreeInventory(), revisionThreeInnerBudget))
+	exact := peer.event(t, padRevisionThreeEvent(t, peer.written+1, revisionThreeInventory(), agentcapacity.InventoryEventBytes))
 	if revisionThreeMark(t, f.observer, f.machine.ID) != exact || !revisionThreeReady(t, f.observer, f.machine.ID) {
 		t.Fatal("The inventory at the inner limit did not open readiness.")
 	}
@@ -1082,7 +1083,7 @@ func testRevisionThreeDescriptionBudget(t *testing.T) {
 	peer.result(t, describe, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.written)
 }
 
-// revisionThreeLeads is the number of leads in the backlog. A machine reports at most 64.
+// revisionThreeLeads is the number of leads in the backlog. This fixture sets the machine limit to 64.
 const revisionThreeLeads = 64
 
 type revisionThreeLead struct {

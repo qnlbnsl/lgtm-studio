@@ -45,7 +45,7 @@ service ClientService {
   rpc ReconnectClient(ReconnectClientRequest) returns (ReconnectClientResponse);
   // RemoveClient disconnects a client and forgets it. It removes a client that waits for approval in the same way.
   rpc RemoveClient(RemoveClientRequest) returns (RemoveClientResponse);
-  // SetClientAgentLimit sets the limit of agents of a client, 1 to 64, or clears it with 0. It
+  // SetClientAgentLimit sets the limit of agents of a client, 1 to 8,192, or clears it with 0. It
   // requires Lgtm-Request-Key. Stage 2, part 9.
   rpc SetClientAgentLimit(SetClientAgentLimitRequest) returns (SetClientAgentLimitResponse);
   // SetClientRoles sets whether a client runs agents, tests or both, and its test slots. Neither
@@ -292,7 +292,7 @@ message RemoveClientResponse {}
 message SetClientAgentLimitRequest {
   // The identifier of the client.
   string id = 1;
-  // The limit, 1 to 64, or 0 to clear it.
+  // The limit, 1 to 8,192, or 0 to clear it.
   uint32 limit = 2;
 }
 

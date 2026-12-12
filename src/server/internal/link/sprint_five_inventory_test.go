@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -330,7 +331,9 @@ func testInventoryValidation(t *testing.T) {
 		{"unsorted", func(s []*linkv1.HeldAgentStart) []*linkv1.HeldAgentStart { slices.Reverse(s); return s }},
 		{"duplicate start", func(s []*linkv1.HeldAgentStart) []*linkv1.HeldAgentStart { s[1].StartId = s[0].StartId; return s }},
 		{"duplicate agent", func(s []*linkv1.HeldAgentStart) []*linkv1.HeldAgentStart { s[1].AgentId = s[0].AgentId; return s }},
-		{"65 entries", func([]*linkv1.HeldAgentStart) []*linkv1.HeldAgentStart { return inventoryEntries(65) }},
+		{"too many entries", func([]*linkv1.HeldAgentStart) []*linkv1.HeldAgentStart {
+			return inventoryEntries(agentcapacity.Max + 1)
+		}},
 	}
 	mark := uint64(2)
 	for _, tc := range cases {
@@ -338,7 +341,7 @@ func testInventoryValidation(t *testing.T) {
 			mark++
 			event := inventoryEvent(mark, tc.change(inventoryEntries(2))...)
 			// A nil entry is represented as an empty entry on the wire.
-			if tc.name == "nil entry" {
+			if tc.name == "nil entry" || tc.name == "too many entries" {
 				applySprintFiveHistoryEvent(t, f.presenceFixture, m.ID, stream, event)
 			} else {
 				sendInventoryEvent(t, peer, event, mark)
@@ -349,11 +352,11 @@ func testInventoryValidation(t *testing.T) {
 	}
 
 	mark++
-	applySprintFiveHistoryEvent(t, f.presenceFixture, m.ID, stream, paddedInventory(t, mark, 49_153))
+	applySprintFiveHistoryEvent(t, f.presenceFixture, m.ID, stream, paddedInventory(t, mark, agentcapacity.InventoryEventBytes+1))
 	requireInventorySteps(t, f.presenceFixture, m.ID)
 	requireInventoryRow(t, f.presenceFixture, m.ID, stream, 1, false)
 	mark++
-	valid := paddedInventory(t, mark, 49_152)
+	valid := paddedInventory(t, mark, agentcapacity.InventoryEventBytes)
 	applySprintFiveHistoryEvent(t, f.presenceFixture, m.ID, stream, valid)
 	requireInventorySteps(t, f.presenceFixture, m.ID, "agents", "projects")
 	requireInventoryRow(t, f.presenceFixture, m.ID, stream, 1, true)
@@ -362,14 +365,14 @@ func testInventoryValidation(t *testing.T) {
 		payloads := storetest.Rows[[]byte](t, f.obs, "SELECT payload FROM fixture_inventory_journal WHERE step=$1", step)
 		got := new(linkv1.AgentStarts)
 		if len(payloads) != 1 || proto.Unmarshal(payloads[0], got) != nil || !proto.Equal(got, valid.GetAgentStarts()) {
-			t.Errorf("The %s callback did not receive all 64 held entries in order with their producing runs and liveness.", step)
+			t.Errorf("The %s callback did not receive all held entries in order with their producing runs and liveness.", step)
 		}
 	}
 }
 
 func paddedInventory(t *testing.T, number uint64, size int) *linkv1.Event {
 	t.Helper()
-	report := inventoryEvent(number, inventoryEntries(64)...)
+	report := inventoryEvent(number, inventoryEntries(agentcapacity.Max)...)
 	tag := protowire.AppendTag(nil, 250, protowire.BytesType)
 	// Both padded lengths are encoded in three bytes.
 	padding := make([]byte, size-proto.Size(report)-len(tag)-3)

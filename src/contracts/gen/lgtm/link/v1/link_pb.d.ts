@@ -21,7 +21,7 @@
 //   CommandResult.last_event_number is in [0, 2^63 - 1].
 // - The complete Protocol Buffers message, including the outer wrapper, is limited to
 //   65,536 bytes on the wire and to 65,536 bytes after decompression.
-//   Transport framing is outside both measurements.
+//   Transport framing is outside both measurements. AgentStarts uses the limits in agents.proto.
 // - Facts.cores is at least 1. HarnessesFound holds at most 16 harnesses. Heartbeat.cpu_percent
 //   and Heartbeat.memory_percent, when present, are 0 to 100.
 // - Command.expires_at, Welcome.state and Welcome.server_time are present.
@@ -1225,7 +1225,7 @@ export declare const PushPathSchema: GenEnum<PushPath>;
  * call that presents the connection token of the machine's current stream in the header
  * `Lgtm-Link-Token`. A call beside the stream is not a command. The history rule of 2026-11-28 does
  * not touch it, and no outcome of the command ledger applies to it. A request and a reply are each
- * at most 65,536 bytes, like every message of this package. The server decides in this order:
+ * at most 65,536 bytes. The server decides in this order:
  *   unauthenticated      The header is missing, or its token is not the connection token of the
  *                        machine's current stream. The client waits for its next Welcome.
  *   invalid_argument     The request breaks a value rule of its comment.
@@ -1389,7 +1389,7 @@ export declare const LinkService: GenService<{
    * After Welcome:
    * - The complete Protocol Buffers message, including the outer wrapper, is limited to
    *   65,536 bytes on the wire and to 65,536 bytes after decompression.
-   *   Transport framing is outside both measurements.
+   *   Transport framing is outside both measurements. AgentStarts uses the limits in agents.proto.
    * - After a reset the server waits for the first client frame after Welcome before sending
    *   any command other than SetState. The client sends no frame after Welcome before it has
    *   saved what the Welcome asks of its history.

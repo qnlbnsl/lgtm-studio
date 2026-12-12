@@ -13,6 +13,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -66,7 +67,7 @@ type Machine struct {
 	TestSlots     uint32
 	TestTools     []byte
 	TestMemoryCap *bool
-	// OwnerAgentLimit is the owner's agent limit of the machine, 1 to 64, or nil for the machine's
+	// OwnerAgentLimit is the owner's agent limit of the machine, 1 to 8,192, or nil for the machine's
 	// own. When it is set, Facts carries it as the agent limit, so that every check of a full
 	// machine and the Machines page use it. Stage 2, part 9, sprint B.
 	OwnerAgentLimit *uint32
@@ -139,11 +140,11 @@ func withAgentLimit(encoded []byte, limit uint32) []byte {
 // The bounds of the owner's agent limit of a machine. Stage 2, part 9, sprint B.
 const (
 	minOwnerAgentLimit = 1
-	maxOwnerAgentLimit = 64
+	maxOwnerAgentLimit = agentcapacity.Max
 )
 
-// ErrInvalidAgentLimit refuses an agent limit outside 1 to 64.
-var ErrInvalidAgentLimit = store.NewDomainError("The agent limit must be 1 to 64, or cleared.")
+// ErrInvalidAgentLimit refuses an agent limit outside 1 to 8,192.
+var ErrInvalidAgentLimit = store.NewDomainError("The agent limit must be 1 to 8,192, or cleared.")
 
 // SetAgentLimit sets the owner's agent limit of a machine, or clears it with 0, raises the
 // revision of an approved machine when it changed, and reports whether it changed. The machine
@@ -329,7 +330,7 @@ func lockMachine(ctx context.Context, tx *store.Tx, id, lock string) (Machine, e
 func (r *Registry) ApplyFacts(ctx context.Context, tx *store.Tx, id string, facts *linkv1.Facts) error {
 	saved := &linkv1.Facts{
 		Os: facts.GetOs(), Cores: facts.GetCores(), MemoryBytes: facts.GetMemoryBytes(),
-		ClientVersion: facts.GetClientVersion(), Workspace: facts.GetWorkspace(), AgentLimit: min(facts.GetAgentLimit(), 64),
+		ClientVersion: facts.GetClientVersion(), Workspace: facts.GetWorkspace(), AgentLimit: min(facts.GetAgentLimit(), agentcapacity.Max),
 	}
 	if facts != nil {
 		saved.RepositoryRoot = facts.RepositoryRoot

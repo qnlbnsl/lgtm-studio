@@ -79,6 +79,16 @@ func (b *linkBody) Close() error {
 	return b.closeErr
 }
 
+// LinkFrameBytes gives the wire size before decompression. Only the stream
+// reader may call it, between a successful Receive and the next Receive.
+func LinkFrameBytes(ctx context.Context) int {
+	stream, ok := ctx.Value(linkStreamKey{}).(*linkStream)
+	if !ok {
+		return 0
+	}
+	return int(binary.BigEndian.Uint32(stream.body.prefix[1:]))
+}
+
 // CloseLinkRead unblocks an open receive while leaving the response writable.
 func CloseLinkRead(ctx context.Context) error {
 	stream, ok := ctx.Value(linkStreamKey{}).(*linkStream)

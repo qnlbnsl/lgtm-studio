@@ -60,6 +60,11 @@ func (f *fakeCallServer) CallTool(_ context.Context, request *connect.Request[li
 	}}), nil
 }
 
+// The approved stream also polls for sessions to back up. These fixtures have none.
+func (*fakeCallServer) ListSessionBackupTargets(context.Context, *connect.Request[linkv1.ListSessionBackupTargetsRequest]) (*connect.Response[linkv1.ListSessionBackupTargetsResponse], error) {
+	return connect.NewResponse(&linkv1.ListSessionBackupTargetsResponse{}), nil
+}
+
 func (f *fakeCallServer) seen() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

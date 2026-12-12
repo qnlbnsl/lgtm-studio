@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -14,8 +15,6 @@ import (
 
 // ErrAgentStartsNotReady refuses a new start while the machine's start gate is closed.
 var ErrAgentStartsNotReady = store.NewDomainError("Agent starts are not ready.")
-
-const heldStartLimit = 64
 
 // AllowAgentStart reports whether the machine may store a new start.
 // The caller must hold the machine lock in its write.
@@ -68,12 +67,12 @@ func (s *State) requireAgentStartsReady(ctx context.Context, tx *store.Tx, machi
 func freshInventory(machine machines.Machine, event *linkv1.Event, number, cutoff uint64, received bool) bool {
 	report, ok := event.GetReport().(*linkv1.Event_AgentStarts)
 	return ok && report != nil && machine.Approval == machines.ApprovalApproved &&
-		number > cutoff && !received && proto.Size(event) <= commandEventLimit && validAgentStarts(report.AgentStarts)
+		number > cutoff && !received && proto.Size(event) <= agentcapacity.InventoryEventBytes && validAgentStarts(report.AgentStarts)
 }
 
 // validAgentStarts checks the snapshot shape without reading any part's records.
 func validAgentStarts(report *linkv1.AgentStarts) bool {
-	if report == nil || len(report.Starts) > heldStartLimit {
+	if report == nil || len(report.Starts) > agentcapacity.Max {
 		return false
 	}
 	agents := make(map[string]struct{}, len(report.Starts))

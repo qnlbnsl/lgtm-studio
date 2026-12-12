@@ -21,6 +21,7 @@ import (
 	boltErrors "go.etcd.io/bbolt/errors"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 )
 
 // StoreOptions are the limits of a store. A zero value uses the default.
@@ -165,7 +166,7 @@ func withStoreDefaults(opts StoreOptions) (StoreOptions, error) {
 		opts.MaxBytes = 64 << 20
 	}
 	if opts.MaxEventBytes == 0 {
-		opts.MaxEventBytes = 1 << 20
+		opts.MaxEventBytes = agentcapacity.InventoryEventBytes
 	}
 	if opts.MaxResultBytes == 0 {
 		opts.MaxResultBytes = 64 << 10

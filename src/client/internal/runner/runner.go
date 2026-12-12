@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
@@ -307,7 +308,7 @@ type releaseJob struct {
 // New opens the private lifecycle directory. Recover proves inherited process exit.
 func New(ctx context.Context, opts Options) (*Runner, error) {
 	if !filepath.IsAbs(opts.StateDir) || !acpIdentifier(opts.RunID, 128) ||
-		opts.Limit < 1 || opts.Limit > 64 || opts.Emit == nil ||
+		opts.Limit < 1 || opts.Limit > agentcapacity.Max || opts.Emit == nil ||
 		(opts.AdapterCacheDir != "" && !filepath.IsAbs(opts.AdapterCacheDir)) {
 		return nil, errRunnerOptions
 	}
@@ -1649,7 +1650,7 @@ func (r *Runner) Recover(ctx context.Context) error {
 		if record, err := readGuardJournal(path); err == nil && r.journalPath(record.StartID) == path {
 			var l *lead
 			if l, ended = r.keeperRecovery(ctx, record); l != nil {
-				if heldAgents[l.agent] || len(heldAgents) == 64 {
+				if heldAgents[l.agent] || len(heldAgents) == agentcapacity.Max {
 					return errGuardJournal
 				}
 				heldAgents[l.agent] = true
@@ -1693,7 +1694,7 @@ func (r *Runner) Recover(ctx context.Context) error {
 		l := newLead(record.AgentID, record.StartID, record.RunID)
 		l.record, l.held = record, !evidence.Unheld
 		if l.held {
-			if heldAgents[l.agent] || len(heldAgents) == 64 {
+			if heldAgents[l.agent] || len(heldAgents) == agentcapacity.Max {
 				return errGuardJournal
 			}
 			heldAgents[l.agent] = true

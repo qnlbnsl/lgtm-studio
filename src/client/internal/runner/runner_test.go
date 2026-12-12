@@ -1436,3 +1436,18 @@ func (f *runnerFixture) requireUnheld(t *testing.T, start string) {
 		}
 	}
 }
+
+func TestAgentCapacityAbove64(t *testing.T) {
+	opts := Options{
+		RunID: runnerRun, StateDir: t.TempDir(), Limit: 126,
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+	}
+	r, err := New(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.stop()
+	if got := r.startLimit(); got != 126 {
+		t.Fatalf("start limit = %d, want 126", got)
+	}
+}
