@@ -1,0 +1,21 @@
+# Staged as compose.prebuilt.yaml. The setup containers must stay offline too.
+services:
+  postgres:
+    pull_policy: never
+  prepare:
+    pull_policy: never
+  openbao:
+    pull_policy: never
+  openbao-init:
+    pull_policy: never
+  server:
+    build: !reset null
+    pull_policy: never
+  web:
+    build: !reset null
+    pull_policy: never
+  website-port:
+    pull_policy: never
+  editor:
+    build: !reset null
+    pull_policy: never

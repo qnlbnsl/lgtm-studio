@@ -38,6 +38,7 @@ function startupFailure(step, output, code, signal) {
     [/port is already allocated|address already in use/i, 'A desktop port is already in use.'],
     [/certificate signed by unknown authority|x509:/i, 'Docker could not verify a TLS certificate.'],
     [/failed to (fetch|resolve|download)|network is unreachable|no such host|timeout|timed out|proxyconnect|connection reset/i, 'The network request failed.'],
+    [/packaged desktop images are missing/i, 'Install the matching local images for this desktop release.'],
   ];
   const cause = causes.find(([pattern]) => pattern.test(output))?.[1] || 'The startup command failed.';
   const summary = `Studio stopped while ${step}. ${cause} ${exitDetail(code, signal)}`;
@@ -55,7 +56,7 @@ function exitDetail(code, signal) {
 }
 
 const startupSteps = new Set([
-  'checking the PostgreSQL image', 'preparing PostgreSQL files', 'starting the PostgreSQL container',
+  'checking the packaged desktop images', 'checking the PostgreSQL image', 'preparing PostgreSQL files', 'starting the PostgreSQL container',
   'connecting to PostgreSQL', 'preparing the OpenBao seal', 'starting OpenBao', 'initializing OpenBao',
   'preparing the OpenPencil editor image', 'building missing Studio images', 'waiting for the local services to become healthy',
   'downloading the prebuilt OpenPencil editor', 'verifying and loading the OpenPencil editor',
