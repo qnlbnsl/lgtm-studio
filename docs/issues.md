@@ -3461,3 +3461,11 @@ On 2026-12-11, the local desktop opened Harnesses with no repositories and an un
 That page stays accessible during onboarding so the owner can manage accounts.
 The desktop now opens the website root and lets the website choose between onboarding and Home.
 A configured website still opens the exact address that the owner supplied.
+
+## 2188. A desktop launch change rebuilds the unchanged local website and server
+
+On 2026-12-11, the onboarding fix changed the image tags for both services.
+The desktop now bases those tags on the last change along the first parent of the current branch
+that includes files outside the desktop, deployment tests, and documentation.
+Both image builds already exclude those directories.
+The editor keeps its own tag.

@@ -19,7 +19,11 @@ export COMPOSE_DISABLE_ENV_FILE=1 COMPOSE_ENV_FILES='' COMPOSE_PROFILES=''
 export LGTM_STACK_STATE_DIR="$data/stack" LGTM_WEB_ADDRESS=127.0.0.1
 export LGTM_WEB_PORT=18877 LGTM_WEB_HTTPS_PORT=18878
 export LGTM_DISPLAY_PORTS=18890-18909 LGTM_DISPLAY_PLAIN_PORTS=18930-18949
-revision=$(git rev-parse --short=12 HEAD)
+# These paths are outside both Docker build contexts. Keep the existing stack
+# tag across desktop-only merges, including when the merge itself changed no inputs.
+stack_commit=$(git -C .. rev-list --first-parent -1 HEAD -- . \
+    ':(exclude)src/desktop' ':(exclude)deploy/test' ':(exclude)docs')
+revision=$(git rev-parse --short=12 "${stack_commit:-HEAD}")
 export LGTM_WEB_PUBLIC_ORIGIN='' LGTM_IMAGE_TAG="desktop-$revision"
 export LGTM_BUILD_REVISION="$LGTM_IMAGE_TAG"
 # Build for the local engine. The editor alone uses its pinned x86-64 distribution.

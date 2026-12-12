@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -127,4 +128,37 @@ echo corrupt > "$2"
   await assert.rejects(start, /editor archive failed its checksum check/);
   assert.ok(!(await readdir(join(root, 'stack'))).includes('loaded'));
   assert.ok(!(await readdir(root)).some(name => name.startsWith('editor-image.')));
+});
+
+test('a desktop-only merge keeps the stack tag and a server change replaces it', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'studio stack tags '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Studio', '-c', 'user.email=test@example.org',
+    '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  for (const dir of ['deploy/test', 'src/desktop', 'docs']) await mkdir(join(root, dir), { recursive: true });
+  await writeFile(join(root, 'deploy/server.Dockerfile'), 'initial');
+  git('add', 'deploy');
+  git('commit', '-qm', 'stack');
+  const initial = git('rev-parse', '--short=12', 'HEAD');
+  git('checkout', '-qb', 'desktop');
+  for (const file of ['deploy/test/probe', 'src/desktop/main.mjs', 'docs/issues.md']) await writeFile(join(root, file), 'changed');
+  git('add', 'deploy', 'src', 'docs');
+  git('commit', '-qm', 'desktop');
+  git('checkout', '-q', 'main');
+  git('merge', '-q', '--no-ff', 'desktop', '-m', 'desktop merge');
+  // Stop at the first Compose command, before preparing the database.
+  await writeFile(join(root, 'docker'), '#!/bin/sh\necho "$LGTM_IMAGE_TAG"\nexit 42\n', { mode: 0o700 });
+  const check = revision => {
+    const result = spawnSync('bash', [fileURLToPath(new URL('single-node.sh', import.meta.url)),
+      join(root, 'profile'), join(root, 'deploy')], {
+      env: { ...process.env, PATH: root + delimiter + process.env.PATH }, encoding: 'utf8',
+    });
+    assert.equal(result.status, 42, result.stderr);
+    assert.equal(result.stdout.trim(), 'desktop-' + revision);
+  };
+  check(initial);
+  await writeFile(join(root, 'deploy/server.Dockerfile'), 'updated');
+  git('commit', '-qam', 'server change');
+  check(git('rev-parse', '--short=12', 'HEAD'));
 });
