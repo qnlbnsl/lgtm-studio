@@ -2968,3 +2968,20 @@ In single-node mode, the owner can recover a saved conversation into a new proje
 In multi-node mode, the owner can select another client with the same repository and verified account.
 Recovery opens a new checkout and leaves the source project in place.
 Uncommitted files belong to the source checkout.
+
+### Open a repository conversation after setup
+
+On 2026-12-12, Studio added a shortcut to the repository conversation on the last setup screen.
+The owner chooses a repository when several are available.
+Home shows up to three recent repositories.
+Opening the conversation leaves the decision to start an agent with the owner.
+
+### Size each client’s agent limit from its memory
+
+On 2026-12-12, the owner chose two agent slots per complete 256 mebibytes of memory after reserving one block.
+The client advertises at least one slot and at most 8,192 slots.
+It uses four slots if the system cannot report its memory.
+A machine with 16 gibibytes of memory advertises 126 slots by default.
+In single-node mode, the local client supplies the limit.
+In multi-node mode, each client reports its own limit.
+The existing client settings and server overrides still apply.

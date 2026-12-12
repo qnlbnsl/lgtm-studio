@@ -3436,9 +3436,12 @@ The same saved Codex account read a repository on a Linux client.
 ## 2184. The macOS Antigravity account can verify before a tool-enabled project is refused
 
 On 2026-12-11, the macOS client verified the account and discovered the native Antigravity profile.
-The Apple silicon release has no verified tool integration in Studio.
+The Apple silicon release lacked a verified tool integration in Studio.
 A tool-enabled project failed with a missing-adapter message even though the package was installed.
 The Linux client used the same saved account to read a project file.
+On 2026-12-12, Antigravity 1.5.23 called the authenticated worker list tool in a read-only test on Apple silicon.
+The test checked the child environment, the conversation stream and the private profile.
+Studio now admits that pinned release for tool use on Apple silicon.
 
 ## 2185. An older Git command can prevent the Mac from sending tests to another client
 
@@ -3506,3 +3509,39 @@ Neither thread included a diagnostic from the harness.
 The client now identifies an unavailable option, a rejected option and a change that the session did not confirm.
 It also distinguishes the account revision check and the server’s model policy check.
 The messages omit the values supplied by the adapter.
+
+## 2194. An answered question can leave the asking agent idle
+
+On 2026-12-12, the server saved an answer without starting another turn for the lead.
+The answer now enters the asking agent’s queue in the same transaction as the decision.
+The thread links the message to the original question.
+Delivery can wait for the client to reconnect.
+The change leaves earlier decisions alone.
+
+## 2195. A harness can finish a background job after its agent has ended the turn
+
+On 2026-12-12, a test finished after the lead had promised to report the result.
+Studio had no turn left to receive that result.
+Managed Claude Code sessions now disable the built-in background task option.
+The supplied lead instructions require the agent to check the original job and report its outcome.
+A program can still detach itself.
+Studio has no general completion notification for those programs.
+
+## 2196. A late verification result can replace a newer account check
+
+On 2026-12-12, a regression test reproduced this race with two clients.
+A reconnect now respects an outstanding check and its retry deadline.
+A credential renewal makes the new revision eligible for verification on the other clients.
+
+## 2197. Two clients can attempt to resume the same conversation
+
+On 2026-12-12, the server began reserving the current backup for one destination.
+The source must stop or fail and release its folder before the handoff.
+A destination that fails before opening the session releases the reservation after cleanup.
+A successful handoff prevents a late upload or resume from the source.
+
+## 2198. A project can select Codex before checking the machine’s sandbox
+
+On 2026-12-12, the Mac could verify a Codex account but could not run a restricted checkout in a second sandbox.
+Studio now checks the selected harness and the machine’s isolation capability before saving the project.
+The owner can select a compatible machine and keep the same permissions.
