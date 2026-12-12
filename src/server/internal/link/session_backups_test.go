@@ -3,9 +3,18 @@ package link
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"net/http"
+	"os"
 	"testing"
 
+	"connectrpc.com/connect"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
 type backupTestKeys map[string][]byte
@@ -60,5 +69,163 @@ func TestNativeBackupDispatch(t *testing.T) {
 	start.SignInId = nil
 	if _, _, err := agentCommandAction(cmd); err == nil {
 		t.Fatal("dispatched restore without an account")
+	}
+}
+
+// Exercise the real streams and encrypted store with two live fixture links.
+func TestNativeBackupAcrossClients(t *testing.T) {
+	f := newHandshakeFixture(t, handshakeFixtureOptions{})
+	f.svc.backupKeys = backupTestKeys{}
+	routes := f.route()
+	client := f.wire(t, handshakeWireOptions{wrap: func(open http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == linkv1connect.LinkServiceOpenProcedure {
+				open.ServeHTTP(w, r)
+				return
+			}
+			routes.ServeHTTP(w, r)
+		})
+	}})
+	enroll := func(name string) (string, string) {
+		t.Helper()
+		machine, key := f.register(t, name)
+		if err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error { return f.r.SetApproved(ctx, tx, machine.ID, name) }); err != nil {
+			t.Fatal(err)
+		}
+		peer := startHandshake(t, client, nil)
+		hello := helloFrame(machine.ID, LinkRevision, 1)
+		sendHandshake(t, peer, hello)
+		challenge := requireChallenge(t, peer, f.serverKey, hello.GetHello())
+		sendHandshake(t, peer, proofFrame(key, hello.GetHello(), challenge))
+		return machine.ID, requireWelcome(t, peer).GetConnectionToken()
+	}
+	source, first := enroll("source")
+	destination, second := enroll("destination")
+	storetest.Exec(t, f.obs, `CREATE TABLE agents(id text PRIMARY KEY,machine_id text,state text,holds_folder boolean,start_id text,session_id text,harness text,sign_in_id text,project_id text);
+        CREATE TABLE projects(id text PRIMARY KEY,repository_id text);
+        INSERT INTO projects VALUES('project','repository')`)
+	migration, err := os.ReadFile("../agents/migrations/0039_native_session_backups.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.obs, string(migration))
+	for _, harness := range []string{"claude", "codex"} {
+		t.Run(harness, func(t *testing.T) {
+			agent, next, start, session := fixtureStreamID(t), fixtureStreamID(t), fixtureStreamID(t), fixtureStreamID(t)
+			name := session + ".jsonl"
+			if harness == "codex" {
+				name = "rollout-2026-12-12T01-02-03-" + name
+			}
+			storetest.Exec(t, f.obs, `INSERT INTO agents VALUES
+              ($1,$2,'stopped',false,NULL,$3,$4,'account','project'),
+              ($5,$6,'starting',true,$7,NULL,$4,'account','new')`, agent, source, session, harness, next, destination, start)
+			target := func(token, id string) *linkv1.SessionBackupTarget {
+				t.Helper()
+				req := connect.NewRequest(&linkv1.ListSessionBackupTargetsRequest{})
+				req.Header().Set(linkTokenHeader, token)
+				reply, err := client.ListSessionBackupTargets(t.Context(), req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, v := range reply.Msg.Targets {
+					if v.AgentId == id {
+						return v
+					}
+				}
+				return nil
+			}
+			put := func(token string, v *linkv1.SessionBackupTarget, data string) error {
+				sum := sha256.Sum256([]byte(data))
+				h := &linkv1.SessionBackupHeader{Target: v, Filename: name, Sha256: sum[:]}
+				stream := client.PutSessionBackup(t.Context())
+				stream.RequestHeader().Set(linkTokenHeader, token)
+				if err := stream.Send(&linkv1.PutSessionBackupRequest{Part: &linkv1.PutSessionBackupRequest_Header{Header: h}}); err != nil {
+					return err
+				}
+				if err := stream.Send(&linkv1.PutSessionBackupRequest{Part: &linkv1.PutSessionBackupRequest_Data{Data: []byte(data)}}); err != nil {
+					return err
+				}
+				_, err := stream.CloseAndReceive()
+				return err
+			}
+			const initial = "{\"turn\":1}\n"
+			const latest = initial + "{\"turn\":2}\n"
+			empty := target(first, agent)
+			if empty == nil || len(empty.PreviousSha256) != 0 {
+				t.Fatal("missing initial target")
+			}
+			if err := put(first, empty, initial); err != nil {
+				t.Fatal(err)
+			}
+			if err := put(first, empty, latest); connect.CodeOf(err) != connect.CodeAborted {
+				t.Fatalf("stale upload: %v", err)
+			}
+			current := target(first, agent)
+			if err := put(first, current, latest+"{"); connect.CodeOf(err) != connect.CodeInvalidArgument {
+				t.Fatalf("incomplete upload: %v", err)
+			}
+			if err := put(first, current, latest); err != nil {
+				t.Fatal(err)
+			}
+			saved := target(first, agent)
+			sum := sha256.Sum256([]byte(latest))
+			if !bytes.Equal(saved.GetPreviousSha256(), sum[:]) {
+				t.Fatal("latest digest not persisted")
+			}
+			err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+				_, err := sessionrecovery.Claim(ctx, tx, agent, "repository", "account", harness, next)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if target(first, agent) != nil {
+				t.Fatal("old writer still scheduled")
+			}
+			if err := put(first, saved, latest+"{}\n"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Fatalf("late source upload: %v", err)
+			}
+			get := func(token, id string) (string, error) {
+				req := connect.NewRequest(&linkv1.GetSessionBackupRequest{AgentId: next, StartId: id})
+				req.Header().Set(linkTokenHeader, token)
+				stream, err := client.GetSessionBackup(t.Context(), req)
+				if err != nil {
+					return "", err
+				}
+				defer stream.Close()
+				var data []byte
+				for stream.Receive() {
+					data = append(data, stream.Msg().GetData()...)
+				}
+				return string(data), stream.Err()
+			}
+			if _, err := get(first, start); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Fatalf("wrong client: %v", err)
+			}
+			if _, err := get(second, fixtureStreamID(t)); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Fatalf("wrong start: %v", err)
+			}
+			if got, err := get(second, start); err != nil || got != latest {
+				t.Fatalf("destination got %d bytes: %v", len(got), err)
+			}
+			// The next checkpoint belongs to the new writer. Resuming it later
+			// must not fetch the initial restore again.
+			storetest.Exec(t, f.obs, `UPDATE agents SET session_id=$1 WHERE id=$2`, session, next)
+			if _, err := get(second, start); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Fatalf("replayed initial restore: %v", err)
+			}
+			storetest.Exec(t, f.obs, `UPDATE agents SET state='idle' WHERE id=$1`, next)
+			fresh := target(second, next)
+			if fresh == nil || fresh.SessionId != session || len(fresh.PreviousSha256) != 0 {
+				t.Fatal("destination did not become a backup target")
+			}
+			if err := put(second, fresh, latest+"{}\n"); err != nil {
+				t.Fatal(err)
+			}
+			after := sha256.Sum256([]byte(latest + "{}\n"))
+			if !bytes.Equal(target(second, next).GetPreviousSha256(), after[:]) || target(first, agent) != nil {
+				t.Fatal("handoff did not preserve a single checkpoint writer")
+			}
+		})
 	}
 }

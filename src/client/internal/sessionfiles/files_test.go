@@ -45,6 +45,10 @@ func TestSnapshotAndRestore(t *testing.T) {
 			if err != nil || !bytes.Equal(again, payload) {
 				t.Fatal("destination", err)
 			}
+			// The local file has more bytes even when its last record is incomplete.
+			if err := Restore(source, agent, tc.harness, session, "/old/checkout", name, data); err == nil {
+				t.Fatal("accepted an incomplete local record as an identical restore")
+			}
 			if err := os.Link(path, filepath.Join(dir, "extra")); err != nil {
 				t.Fatal(err)
 			}

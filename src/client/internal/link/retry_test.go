@@ -272,6 +272,18 @@ func newWirePeer(t *testing.T, p protocol) (*wirePeer, linkv1connect.LinkService
 	t.Helper()
 	keys := fixtureKeysOf(t)
 	peer := &wirePeer{opens: make(chan *wireLeg, 32), keys: keys}
+	client := newWireClient(t, p, peer)
+	server := enroll.Server{
+		Address:         peerOrigin,
+		MachineID:       keys.machineID,
+		PublicKey:       keys.serverKey.Public().(ed25519.PublicKey),
+		ClientPublicKey: keys.machineKey.Public().(ed25519.PublicKey),
+	}
+	return peer, client, server, credentialOf(t, keys.machineKey)
+}
+
+func newWireClient(t *testing.T, p protocol, peer linkv1connect.LinkServiceHandler) linkv1connect.LinkServiceClient {
+	t.Helper()
 	_, handler := linkv1connect.NewLinkServiceHandler(peer)
 	h1 := &http.Server{ErrorLog: log.New(io.Discard, "", 0)}
 	h2 := new(http2.Server)
@@ -301,14 +313,7 @@ func newWirePeer(t *testing.T, p protocol) (*wirePeer, linkv1connect.LinkService
 	}
 	t.Cleanup(transport.CloseIdleConnections)
 	opts := append([]connect.ClientOption{connect.WithReadMaxBytes(64 << 10)}, p.opts...)
-	client := linkv1connect.NewLinkServiceClient(&http.Client{Transport: transport}, peerOrigin, opts...)
-	server := enroll.Server{
-		Address:         peerOrigin,
-		MachineID:       keys.machineID,
-		PublicKey:       keys.serverKey.Public().(ed25519.PublicKey),
-		ClientPublicKey: keys.machineKey.Public().(ed25519.PublicKey),
-	}
-	return peer, client, server, credentialOf(t, keys.machineKey)
+	return linkv1connect.NewLinkServiceClient(&http.Client{Transport: transport}, peerOrigin, opts...)
 }
 
 type wireRead struct {
