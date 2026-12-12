@@ -216,7 +216,7 @@ func TestTestingPoolSelectsAffectedGoPackages(t *testing.T) {
 // starts a builder and reviewer, runs the tests, and opens the verdict in Chromium.
 func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 	const reviewGoal = "Review the test-gated build."
-	f := newTestingFixture(t)
+	f := newTestingFixtureWithReviewer(t, true)
 	board := &partThreeBFixture{partThreeAFixture: &partThreeAFixture{
 		sprintSevenFixture: f.sprintSevenFixture,
 		work:               lgtmv1connect.NewWorkServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL),
@@ -255,11 +255,12 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 		workflow["settings"].(map[string]any)["tests"] = true
 	})
 	defer restore()
-	f.writeArguments(t, lead, "args-tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
-		partThreeATask("Change the source", "build", []string{"tested.txt"}),
-	}})
+	buildTask := partThreeATask("Change the source", "build", []string{"tested.txt"})
+	buildTask["work_area"] = "backend"
+	buildTask["complexity_reason"] = "Reproduce the stale tree and check the committed fix."
+	f.writeArguments(t, lead, "args-tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{buildTask}})
 	taskID := partThreeATaskIDs(t, board.succeeded(t, lead, "tasks"))["1.1"]
-	f.writeArguments(t, lead, "args-builder", partThreeAStartOnTask(taskID))
+	f.writeArguments(t, lead, "args-builder", map[string]any{"role": "builder", "task_id": taskID})
 	worker := partThreeAText(board.succeeded(t, lead, "builder"), "worker_id")
 	start := f.nextStart(t, worker, 0)
 	where := f.where(t, start, "builder-where")
@@ -418,7 +419,7 @@ func TestTestingPoolBellFollowsOwnerRuns(t *testing.T) {
 	f.planMu.Unlock()
 	_, lead, _ := f.lead(t, "Start a builder to check the proposed tests",
 		[]sprintNineAction{nineCall(sprintSevenCall{
-			Tool: "start_worker", Result: "builder", Arguments: sprintSevenStartArguments("builder", builderGoal, nil),
+			Tool: "start_worker", Result: "builder", Arguments: modelPolicyWorkerArguments("builder", builderGoal),
 		})})
 	builder := sprintNineAnswer(t, f.started(t, lead, "builder")).WorkerID
 	start := f.nextStart(t, builder, 0)

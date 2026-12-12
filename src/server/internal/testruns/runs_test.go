@@ -373,3 +373,40 @@ VALUES ($1, $2, 'full', 2, $3, false, 6, $4, $5, $6, false, 'queued', clock_time
 		t.Fatalf("The runner got %v first, want the check %s.", sent, check.GetRunId())
 	}
 }
+
+// Tool calls run inside a savepoint. The agent must see a refusal while the
+// owner gets one proposal, even if a later call submits the same tree again.
+func TestFirstToolSubmissionKeepsProposal(t *testing.T) {
+	f := newFixture(t, "testruns_first_submission")
+	tree := strings.Repeat("b", 40)
+	data := []byte("source")
+	if _, err := f.upload(t, f.header(tree, data), data); err != nil {
+		t.Fatal(err)
+	}
+	definition := goDefinition
+	req := &linkv1.CallToolRequest{AgentId: f.agent, StartId: f.start, Tool: &linkv1.CallToolRequest_RunTests{
+		RunTests: &linkv1.RunTestsRequest{Source: &linkv1.TestSource{TreeId: tree, Definition: &definition}},
+	}}
+	for range 2 {
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return tx.Savepoint(ctx, func(child *store.Tx) error {
+				reply, err := f.part.CallTool(ctx, child, f.agentMachine, req)
+				if err != nil {
+					return err
+				}
+				if reply.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TEST_DEFINITION {
+					return errors.New("the test tool did not refuse the unapproved definition")
+				}
+				return nil
+			})
+		})
+	}
+	settings, err := f.part.GetTestSettings(t.Context(), connect.NewRequest(&lgtmv1.GetTestSettingsRequest{RepositoryId: f.repository}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposals := settings.Msg.GetProposals()
+	if len(proposals) != 1 || proposals[0].GetDefinition() != definition || settings.Msg.GetDefinition() != "" {
+		t.Fatal("the first tool submissions must leave one proposal awaiting approval")
+	}
+}

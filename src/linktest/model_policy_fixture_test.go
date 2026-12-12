@@ -3,6 +3,7 @@ package linktest
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -33,9 +34,25 @@ func modelPolicyWorkerArguments(role, task string) map[string]any {
 func newInteractiveFixture(t *testing.T) *accountUsageFixture {
 	t.Helper()
 	f := newAccountUsageFixture(t)
+	configureGovernedLead(t, f.sprintSixFixture, false)
+	return f
+}
+
+// Both interactive and testing scenarios launch real governed projects. Supply
+// a signed-in fixture account and models matching the shipped lead policy.
+func configureGovernedLead(t *testing.T, f *sprintSixFixture, reviewer bool) {
+	t.Helper()
 	session := modelPolicySession()
-	// These terminal scenarios need Claude workers, including its permission-request shape.
-	session.models = session.models[:2]
+	// Only the independent review needs a different provider. Keep terminal
+	// scenarios on Claude, including its permission-request shape.
+	if reviewer {
+		program := "#!/bin/sh\nprintf '%s\\n' '" + sprintEightCodexVersion + "'\n"
+		if err := os.WriteFile(filepath.Join(f.opts.Getenv("HOME"), "bin", "codex"), []byte(program), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		session.models = session.models[:2]
+	}
 	session.modes = append(slices.Clone(session.modes), sprintEightCodexModes...)
 	description := f.standIn("describe")
 	description.SessionID, description.Journal = sprintSixDescribe, ""
@@ -45,8 +62,9 @@ func newInteractiveFixture(t *testing.T) *accountUsageFixture {
 		t.Fatal("Could not write the governed harness description.")
 	}
 	f.lifecycleFixture.mu.Lock()
+	scenario := f.lifecycleFixture.scenario
 	f.lifecycleFixture.scenario = func(id string, start *linkv1.StartAgent) []byte {
-		body := f.scenario(id, start)
+		body := scenario(id, start)
 		var config map[string]any
 		if json.Unmarshal(body, &config) != nil {
 			panic("the stand-in configuration cannot be decoded")
@@ -58,7 +76,12 @@ func newInteractiveFixture(t *testing.T) *accountUsageFixture {
 		if effort == "" {
 			effort = "medium"
 		}
-		config["options"] = session.config(session.modes[0].id, model, effort, session.efforts)
+		launch := session
+		if start.GetHarness() == "codex" {
+			config["codex"] = true
+			launch.modes = sprintEightCodexModes
+		}
+		config["options"] = launch.config(launch.modes[0].id, model, effort, launch.efforts)
 		body, err := json.Marshal(config)
 		if err != nil {
 			panic("the stand-in configuration cannot be encoded")
@@ -72,8 +95,18 @@ func newInteractiveFixture(t *testing.T) *accountUsageFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.rescan(t)
-	waitFor(t, sprintSixWait, "the interactive fixture's Studio account", func() bool {
+	var reviewerID string
+	if reviewer {
+		other, err := signIns.AddSignIn(t.Context(), keyed(&v1.AddSignInRequest{Harness: "codex", Name: "Independent reviewer", Secret: &v1.AddSignInRequest_ApiKey{ApiKey: methodCodexKey}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reviewerID = other.Msg.GetSignIn().GetId()
+	}
+	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&v1.ScanClientHarnessesRequest{Id: f.id})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, sprintSixWait, "the fixture's Studio account", func() bool {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&v1.WatchHarnessChoicesRequest{}))
@@ -81,11 +114,15 @@ func newInteractiveFixture(t *testing.T) *accountUsageFixture {
 			return false
 		}
 		defer watch.Close()
-		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *v1.HarnessChoice) bool {
-			return choice.GetClientId() == f.id && choice.GetHarness() == "claude" &&
-				choice.GetSignInId() == added.Msg.GetSignIn().GetId() && choice.GetDescription().GetSignedIn()
-		})
+		if !watch.Receive() {
+			return false
+		}
+		ready := func(harness, account string) bool {
+			return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *v1.HarnessChoice) bool {
+				return choice.GetClientId() == f.id && choice.GetHarness() == harness && choice.GetSignInId() == account && choice.GetDescription().GetSignedIn()
+			})
+		}
+		return ready("claude", added.Msg.GetSignIn().GetId()) && (!reviewer || ready("codex", reviewerID))
 	})
 	f.server.KeepModelDefaults(t, newPairedID())
-	return f
 }

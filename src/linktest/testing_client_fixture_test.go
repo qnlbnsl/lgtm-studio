@@ -128,10 +128,15 @@ type testingRunnerOptions struct {
 // role "Tests" only.
 func newTestingFixture(t *testing.T) *testingFixture {
 	t.Helper()
+	return newTestingFixtureWithReviewer(t, false)
+}
+func newTestingFixtureWithReviewer(t *testing.T, reviewer bool) *testingFixture {
+	t.Helper()
 	nine := newSprintNineFixture(t, lifecycleOptions{})
 	f := &testingFixture{sprintNineFixture: nine, plans: make(map[string][][]sprintNineAction)}
 	f.tests = lgtmv1connect.NewTestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	f.plan9 = f.scenario
+	configureGovernedLead(t, f.sprintSixFixture, reviewer)
 	reports, err := os.MkdirTemp("", "r")
 	if err != nil {
 		t.Fatal("Could not create the folder of the reports.")

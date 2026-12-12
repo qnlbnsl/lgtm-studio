@@ -25,6 +25,16 @@ func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_RunTests:
 		result, err := p.RunTests(ctx, tx, machineID, req.GetAgentId(), req.GetStartId(), tool.RunTests)
+		// A first submission proposes a definition even though it cannot start
+		// a run. Return the refusal as a completed tool response so the team's
+		// savepoint commits the proposal and the owner notification together.
+		var refusal *Refusal
+		if errors.As(err, &refusal) && refusal.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TEST_DEFINITION &&
+			tool.RunTests.GetSource() != nil && tool.RunTests.GetSource().Definition != nil {
+			return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{
+				Refusal: &linkv1.ToolRefusal{Kind: refusal.Kind, Sentence: refusal.Sentence},
+			}}, nil
+		}
 		if err != nil {
 			return nil, err
 		}
