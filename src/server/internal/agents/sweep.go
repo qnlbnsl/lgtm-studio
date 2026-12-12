@@ -247,18 +247,40 @@ INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, text) VALUES 
 	return nil
 }
 
+// SendOwnerAnswer stores the answer in the write that closes the tool request.
+// The request card identifies the recipient even if the agent has since resumed.
+// The caller holds the machine lock, so a reconnect cannot race this delivery.
+func (s *Service) SendOwnerAnswer(ctx context.Context, tx *store.Tx, machineID, agentID, requestID, text string) error {
+	if !validMessageText(text) {
+		return errMessageInvalid
+	}
+	tag, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_notices (machine_id, lead_id, origin, text, answered_request_id)
+SELECT a.machine_id, a.id, 'owner', $4, t.request_id
+FROM agents a JOIN thread_items t ON t.agent_id = a.id
+WHERE a.machine_id = $1 AND a.id = $2 AND t.request_id = $3`, machineID, agentID, requestID, text)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return errActionNoAgent
+	}
+	return s.sendWaitingNotices(ctx, tx, machineID, agentID)
+}
+
 type waitingNotice struct {
 	ID     int64
 	LeadID string
 	// WorkerID is the agent that the message came from or is about, and empty for the origins
 	// owner and LGTM Studio.
 	WorkerID string
-	// Origin is the origin of the message: notice for a notice about a worker, and the origin of a
-	// message that an automatic resume sends again.
+	// Origin identifies the sender of a notice, post, answer or resumed message.
 	Origin string
 	Text   string
 	// PostID is the post whose wake this is, and empty for every other message.
 	PostID string
+	// AnsweredRequestID identifies an owner's answer to a tool request.
+	AnsweredRequestID string
 	// OlderRun is true while the lead is bound to a run that the machine announced before the run
 	// of its current stream: its client restarted, and the inventory has not adopted or failed it.
 	OlderRun bool
@@ -271,7 +293,8 @@ type waitingNotice struct {
 func (s *Service) sendWaitingNotices(ctx context.Context, tx *store.Tx, machineID, leadID string) error {
 	// An older run is one that the machine announced before the run of its current stream.
 	rows, err := tx.Query(ctx, `
-SELECT n.id, n.lead_id, coalesce(n.worker_id, ''), n.origin, n.text, coalesce(n.post_id, ''), EXISTS (
+SELECT n.id, n.lead_id, coalesce(n.worker_id, ''), n.origin, n.text, coalesce(n.post_id, ''),
+    coalesce(n.answered_request_id, ''), EXISTS (
     SELECT FROM agents a
     JOIN link_runs r ON r.machine_id = n.machine_id AND r.run_id = a.run_id
     JOIN link_machines m ON m.machine_id = n.machine_id
@@ -327,8 +350,10 @@ ORDER BY n.id`, machineID, leadID)
 // it. A stored notice may join the lead's queue of an account's reset (issue 134), and queue says
 // so. The caller's write holds the lock of the machine.
 func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice, queue bool) (bool, error) {
-	origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID}
-	if s.modelPolicy != nil {
+	origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID, answeredRequestID: notice.AnsweredRequestID}
+	// An answer has the owner's authority, just like SendMessage. Posts and
+	// worker notices still need their own continuation checks.
+	if s.modelPolicy != nil && notice.AnsweredRequestID == "" {
 		if notice.PostID != "" {
 			out, err := s.modelPolicy.ValidateWake(ctx, tx, notice.PostID, notice.LeadID)
 			if err != nil {
@@ -352,10 +377,13 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 
 	delivered, err := s.deliverStored(ctx, tx, machineID, notice.LeadID, origin, notice.Text, queue)
 	switch {
-	case errors.Is(err, modelpolicy.ErrAssignment):
-		return true, nil
 	case noticeWaits(err):
 		return false, nil
+	case err != nil && notice.AnsweredRequestID != "":
+		// Never consume a saved answer on a failed delivery.
+		return false, err
+	case errors.Is(err, modelpolicy.ErrAssignment):
+		return true, nil
 	case errors.Is(err, errActionNoAgent), errors.Is(err, errMessageInvalid):
 		// No lead can ever receive it, so it is dropped.
 		return true, nil

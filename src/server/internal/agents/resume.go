@@ -151,10 +151,11 @@ type resumeRequest struct {
 // carriedMessage is a message that waited for its delivery when the agent ended, and that an
 // automatic resume sends again after the opening message.
 type carriedMessage struct {
-	Item          int64
-	Text          string
-	Origin        string
-	OriginAgentID *string
+	Item              int64
+	Text              string
+	Origin            string
+	OriginAgentID     *string
+	AnsweredRequestID *string
 	// Sent is true when the message may have reached the agent: its Prompt or Steer was queued.
 	Sent bool
 }
@@ -589,7 +590,7 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 // message passes an earlier one.
 func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
 	rows, err := tx.Query(ctx, `
-SELECT w.item, t.text, t.origin, t.origin_agent_id,
+SELECT w.item, t.text, t.origin, t.origin_agent_id, t.answered_request_id,
     w.dispatched OR w.sends > 0 OR NOT (w.usage_held OR $2 = ANY(t.message_references))
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
@@ -675,8 +676,9 @@ func settleCarriedMessages(ctx context.Context, tx *store.Tx, machineID, agentID
 	}
 	for _, message := range resent {
 		if _, err := tx.Exec(ctx, `
-INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, origin, text) VALUES ($1, $2, $3, $4, $5)`,
-			machineID, agentID, message.OriginAgentID, message.Origin, message.Text); err != nil {
+INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, origin, text, answered_request_id)
+VALUES ($1, $2, $3, $4, $5, $6)`,
+			machineID, agentID, message.OriginAgentID, message.Origin, message.Text, message.AnsweredRequestID); err != nil {
 			return err
 		}
 	}

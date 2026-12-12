@@ -21,7 +21,7 @@ import (
 // An agent asks the owner for a copy of a file that the owner labelled "Personal", with the tool
 // request_personal_file. The request is a permission request of the action PERSONAL_FILE. No
 // runner holds it, as no runner holds a question of ask_owner, so it outlives the agent's turn and
-// the owner's answer reaches the agent as a message of the server. No standing rule answers the
+// the owner's answer reaches the agent as a message from the owner. No standing rule answers the
 // action and the request offers none, because ruleAction leaves the action out. The Labels part
 // hands an allowed copy to the agent at its next call of the tool.
 
@@ -158,7 +158,7 @@ func personalFileAnswerText(permission *linkv1.PermissionAsked, allow bool) stri
 }
 
 // answeredPersonalFile closes a request of the action "Personal file" with the owner's answer and
-// tells the agent. No command follows, because no runner holds the request.
+// queues a message for the agent. No runner holds the request.
 func (s *Service) answeredPersonalFile(ctx context.Context, tx *store.Tx, refresh bool, request stored,
 	outcome webv1.RequestOutcome, answer *webv1.RequestAnswer,
 ) error {
@@ -169,9 +169,6 @@ func (s *Service) answeredPersonalFile(ctx context.Context, tx *store.Tx, refres
 	if err := s.close(ctx, tx, refresh, request, outcome, answer, nil, nil); err != nil {
 		return err
 	}
-	if s.tellAgent == nil {
-		return nil
-	}
 	allow := outcome == webv1.RequestOutcome_REQUEST_OUTCOME_ALLOWED
-	return s.tellAgent(ctx, tx, request.machineID, request.agentID, personalFileAnswerText(permission, allow))
+	return s.tellAgent(ctx, tx, request.machineID, request.agentID, request.id, personalFileAnswerText(permission, allow))
 }

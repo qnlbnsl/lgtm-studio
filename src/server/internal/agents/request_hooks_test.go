@@ -165,3 +165,39 @@ func TestStallSkipsWaitingWorker(t *testing.T) {
 		t.Fatalf("The sweep called a worker that no longer waits stalled %d times, want 1.", stalls)
 	}
 }
+
+func TestOwnerAnswerKeepsItsRequestCard(t *testing.T) {
+	f := newActionsFixture(t)
+	asker := f.idleLead(t, f.connected)
+	other := f.idleLead(t, f.connected)
+	requestID := recordsID(t)
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := AppendRequestItem(ctx, tx, asker.agent, 1, requestID); err != nil {
+			return err
+		}
+		if err := f.service.SendOwnerAnswer(ctx, tx, f.connected, other.agent, requestID, "Yes."); err != errActionNoAgent {
+			t.Fatalf("An answer to another agent's question returned %v.", err)
+		}
+		return f.service.SendOwnerAnswer(ctx, tx, f.connected, asker.agent, requestID, "Yes.")
+	})
+	if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		page, err := readThreadPage(ctx, tx, asker.agent, ^uint64(0))
+		if err != nil {
+			return err
+		}
+		items := page.GetItems()
+		if len(items) < 2 {
+			t.Fatal("The thread is missing the request or the reply.")
+		}
+		card, reply := items[len(items)-2], items[len(items)-1]
+		if card.GetRequestId() != requestID || card.AnsweredRequestId != nil ||
+			reply.GetAnsweredRequestId() != requestID || reply.RequestId != nil ||
+			reply.GetKind() != webv1.ThreadItemKind_THREAD_ITEM_KIND_USER || reply.GetOrigin() != webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER ||
+			reply.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_SENT || reply.GetText() != "Yes." {
+			t.Fatalf("The thread did not link the answer to its request: %v, %v", card, reply)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

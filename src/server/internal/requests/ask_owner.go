@@ -23,7 +23,7 @@ import (
 // references, the task that waits on it and the statement of the end result that it is about. A
 // lead may also ask for a grant of its project. The request is a question of RequestService. The
 // tool returns at once, so no runner holds the request: it stays open past the agent's turn, and
-// the owner's answer reaches the agent as a message of the server.
+// the owner's answer reaches the agent as a message from the owner.
 
 // The limits of ask_owner, as the contract states them.
 const (
@@ -38,13 +38,11 @@ const (
 	maxAskReferenceBytes      = 1024
 )
 
-// AgentMessageFunc sends an agent a message from LGTM Studio in the caller's write, which holds the
-// lock of the agent's machine. A message that the agent cannot receive now waits. The application
-// wires it to the Agents part's notices.
-type AgentMessageFunc func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) error
+// AgentMessageFunc queues the owner's answer for the asking agent in the write that
+// closes the request. The caller holds the lock of the agent's machine.
+type AgentMessageFunc func(ctx context.Context, tx *store.Tx, machineID, agentID, requestID, text string) error
 
-// SetAgentMessages installs the function that tells an agent the owner's answer to its ask_owner.
-// Call it once, before the server serves. Without it, the agent is not told.
+// SetAgentMessages installs delivery for answers to tool requests before the server serves.
 func (s *Service) SetAgentMessages(tell AgentMessageFunc) { s.tellAgent = tell }
 
 func askRefusal(kind linkv1.ToolRefusalKind, sentence string) error {
@@ -245,10 +243,13 @@ func (s stored) acceptable() bool {
 }
 
 // answeredByTool closes a question of ask_owner with the owner's answer, records an accepted
-// grant, and tells the agent. No command follows, because no runner holds the question.
+// grant, and queues a message for the agent. No runner holds the question.
 func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool, request stored,
 	outcome webv1.RequestOutcome, answer *webv1.RequestAnswer, msg *webv1.AnswerRequestRequest,
 ) error {
+	if s.tellAgent == nil {
+		return errInternal
+	}
 	// A permission request of a tool is a request of the action "Personal file". Stage 2, part 9,
 	// sprint J.
 	if request.kind == permissionKind {
@@ -266,8 +267,5 @@ func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool
 			return err
 		}
 	}
-	if s.tellAgent == nil {
-		return nil
-	}
-	return s.tellAgent(ctx, tx, request.machineID, request.agentID, toolAnswerText(request, question, msg))
+	return s.tellAgent(ctx, tx, request.machineID, request.agentID, request.id, toolAnswerText(request, question, msg))
 }

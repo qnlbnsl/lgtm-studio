@@ -35,8 +35,9 @@ type MessageOrigin struct {
 	Kind webv1.MessageOrigin
 	// AgentID is the agent that wrote the message for MESSAGE_ORIGIN_AGENT, or the worker that a
 	// notice is about for MESSAGE_ORIGIN_NOTICE. It is empty for every other origin.
-	AgentID string
-	Binding *webv1.ModelContinuationBinding
+	AgentID           string
+	Binding           *webv1.ModelContinuationBinding
+	answeredRequestID string
 }
 
 // DeliveredMessage names the stored user item of a message and the turn it belongs to.
@@ -261,9 +262,9 @@ WHERE id = $1 RETURNING last_item_number, thread_revision`, lead.agentID).Scan(&
 // insertMessageItem stores a user item at the number, turn and revision allocated by the caller.
 func insertMessageItem(ctx context.Context, tx *store.Tx, agentID, startID string, number, turn, revision int64, origin MessageOrigin, text string) error {
 	_, err := tx.Exec(ctx, `
-INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text, origin, origin_agent_id, delivery, start_id)
-VALUES ($1, $2, $3, transaction_timestamp(), $4, 'user', $5, $6, NULLIF($7, ''), 'sent', $8)`,
-		agentID, number, turn, revision, text, messageOriginText(origin.Kind), origin.AgentID, startID)
+INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text, origin, origin_agent_id, delivery, start_id, answered_request_id)
+VALUES ($1, $2, $3, transaction_timestamp(), $4, 'user', $5, $6, NULLIF($7, ''), 'sent', $8, NULLIF($9, ''))`,
+		agentID, number, turn, revision, text, messageOriginText(origin.Kind), origin.AgentID, startID, origin.answeredRequestID)
 	if err != nil {
 		return err
 	}
