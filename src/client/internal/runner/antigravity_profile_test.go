@@ -39,7 +39,7 @@ func TestAntigravityPinChecksArchiveAndExecutable(t *testing.T) {
 	}{
 		{adapterPlatform{OS: "linux", Arch: "amd64", GNU: true}, 105384468, 286528488, true, true, true},
 		{adapterPlatform{OS: "linux", Arch: "arm64", GNU: true}, 96008628, 268391400, false, false, false},
-		{adapterPlatform{OS: "darwin", Arch: "arm64"}, 87513136, 234095040, true, false, true},
+		{adapterPlatform{OS: "darwin", Arch: "arm64"}, 87513136, 234095040, true, true, true},
 	} {
 		part, pin, ok := antigravityPin(target.platform)
 		if !ok || part.ArchiveSHA512 == ([64]byte{}) || part.MemberSHA256 == ([32]byte{}) ||
