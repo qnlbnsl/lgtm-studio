@@ -1,7 +1,7 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import {
-  AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, type AgentSchema, type ThreadItemSchema,
+  AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, ToolKind, ToolStatus, type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
@@ -279,4 +279,51 @@ textTest('a streaming reply turns into a table when its divider arrives', async 
   update(partial + 'ssed |\n\n```js\nif (a || b) {\n  run();\n}\n```', 4n);
   await expect(body.getByRole('cell')).toHaveText(['run.ts', 'Passed']);
   await expect(body.locator('pre[data-language="js"] > code')).toHaveText('if (a || b) { run(); }');
+});
+
+textTest('a long command stays visible after a follow-up until the tool reports its result', async ({ page, rig }) => {
+  const command = (status: ToolStatus, threadRevision: bigint): Item => ({
+    number: 2n, turn: 1n, threadRevision, beganAt: timestampFromMs(Date.now() - 390_000),
+    kind: ThreadItemKind.TOOLS, content: { case: 'tool', value: { title: 'Run tests', kind: ToolKind.EXECUTE, status } },
+  });
+  const followUp = { ...goal, number: 3n, threadRevision: 3n };
+  const peer = await openLead(page, rig, working(3n), [goal, command(ToolStatus.PENDING, 2n), followUp], 3n);
+  const status = region(page).locator('.mc-working');
+  await expect(status).toHaveText('Waiting for command result · 6 min elapsed');
+  const update = (value: Item, revision: bigint) => peer.thread.attempts[0]!.send({
+    change: { case: 'saved', value }, position: { value: revision },
+  });
+  update(command(ToolStatus.IN_PROGRESS, 4n), 4n);
+  await expect(status).toHaveText('Waiting for command result · 6 min elapsed');
+  update(command(ToolStatus.COMPLETED, 5n), 5n);
+  await expect(status).toHaveText('Working');
+});
+
+textTest('an earlier turn cannot leave a stale command timer in the next turn', async ({ page, rig }) => {
+  const previous: Item = {
+    number: 2n, turn: 1n, threadRevision: 2n, beganAt: timestampFromMs(Date.now() - 390_000),
+    kind: ThreadItemKind.TOOLS, content: { case: 'tool', value: { title: 'Run tests', kind: ToolKind.EXECUTE, status: ToolStatus.PENDING } },
+  };
+  await openLead(page, rig, { ...working(3n), activeTurn: 3n }, [goal, previous, { ...goal, number: 3n, turn: 3n, threadRevision: 3n }], 3n);
+  await expect(region(page).locator('.mc-working')).toHaveText('Working');
+});
+
+textTest('a quiet tool gains an elapsed time without another chat event and loses it on failure', async ({ page, rig }) => {
+  const time = Date.now();
+  await page.clock.install({ time });
+  const tool = (status: ToolStatus, threadRevision: bigint): Item => ({
+    number: 2n, turn: 1n, threadRevision, beganAt: timestampFromMs(time),
+    kind: ThreadItemKind.TOOLS, content: { case: 'tool', value: { title: 'Read file', kind: ToolKind.READ, status } },
+  });
+  const peer = await openLead(page, rig, working(2n), [goal, tool(ToolStatus.IN_PROGRESS, 2n)], 2n);
+  const status = region(page).locator('.mc-working');
+  await expect(status).toHaveText('Working');
+  await page.clock.fastForward(90_000);
+  await expect(status).toHaveText('Waiting for tool result · 1 min elapsed');
+  await page.clock.fastForward(60_000);
+  await expect(status).toHaveText('Waiting for tool result · 2 min elapsed');
+  peer.thread.attempts[0]!.send({
+    change: { case: 'saved', value: tool(ToolStatus.FAILED, 3n) }, position: { value: 3n },
+  });
+  await expect(status).toHaveText('Working');
 });
