@@ -31,6 +31,9 @@ import (
 // sandboxLaunch is the sandbox of one launch. The client fills it, and the guard's leader builds the
 // plan of the start from it, with the agent's folder from the descriptor that the start checked.
 type sandboxLaunch struct {
+	// ExternalCodex is the fixed checkout policy of a verified Seatbelt launch.
+	ExternalCodex  string `json:",omitempty"`
+	ModelProxyPort int    `json:",omitempty"`
 	// Program is the sandbox program. It is a member of the launch, so the guard checks its bytes
 	// before the start (rule 4).
 	Program string
@@ -308,7 +311,7 @@ func (i *Isolation) runningStarts() int {
 
 // startLaunch returns the launch of a start with its sandbox, or errIsolationUnavailable on a machine
 // whose last probe is not "Works" (rule 37), and for a Codex start below "Full access" where Codex's
-// own sandbox does not start inside LGTM Studio's (rule 27). A nil isolation and the stand-in of a
+// commands have no verified sandbox (rule 27). A nil isolation and the stand-in of a
 // test return the launch as it is.
 func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, toolSocket string, request *linkv1.StartAgent) (adapterLaunch, error) {
 	if i == nil || i.opts.StandIn {
@@ -323,6 +326,9 @@ func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, tool
 		return adapterLaunch{}, err
 	}
 	launch.Sandbox.AgentID = request.GetAgentId()
+	if externalCodex(result, request) {
+		launch.Sandbox.ExternalCodex = codexSeatbeltPolicy(request.GetPermissionLevel())
+	}
 	// The session opens after the adapter started, so the folder of the agent's files is made now.
 	if folder, err := privateAttachmentFolders(AttachmentsRoot(i.opts.StateFolder), request.GetAgentId()); err == nil {
 		launch.Sandbox.AttachmentsFolder = folder
@@ -338,7 +344,7 @@ func (i *Isolation) startIsolation(request *linkv1.StartAgent) (sandbox.Result, 
 	result, digest, ok := i.working()
 	allowsCodex := request.GetHarness() != codexHarness ||
 		request.GetPermissionLevel() == linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS ||
-		slices.Contains(result.Nested, codexHarness)
+		slices.Contains(result.Nested, codexHarness) || externalCodex(result, request)
 	return result, digest, ok && allowsCodex
 }
 
@@ -483,6 +489,13 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	if box == nil {
 		return true
 	}
+	if box.ExternalCodex != "" || box.ModelProxyPort != 0 {
+		if runtime.GOOS != "darwin" || launch.Harness != codexHarness || launch.Registry ||
+			(box.ExternalCodex != "readOnly" && box.ExternalCodex != "workspaceWrite") ||
+			box.ModelProxyPort < 1024 || box.ModelProxyPort > 65535 || box.RelaySocket == "" {
+			return false
+		}
+	}
 	if _, ok := launch.Members[box.Program]; !ok {
 		return false
 	}
@@ -569,6 +582,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	}
 	slices.Sort(members)
 	spec := sandbox.Spec{
+		ReadOnlyCheckout: box.ExternalCodex == "readOnly", ModelProxyPort: box.ModelProxyPort,
 		StateFolder: box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
 		SearchPath: environmentValue(env, "PATH"), Members: members,
@@ -647,6 +661,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 		return name == "TMPDIR" || name == "TMP" || name == "TEMP"
 	})
 	env = sandboxGitSettings(env, plan.Env, spec.SigningKey)
+	if box.ExternalCodex != "" {
+		env = codexProxyEnv(env, box.ModelProxyPort)
+	}
 	cmd := &exec.Cmd{Path: command.Path, Args: command.Args, Env: env, ExtraFiles: command.ExtraFiles}
 	return cmd, plan, nil
 }

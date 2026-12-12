@@ -136,6 +136,9 @@ message ClientIsolation {
   optional ClientIsolationLimits limits = 6;
   // Whether the private network of each agent works.
   ClientIsolationState private_network = 7;
+  // Whether the client can run Codex under Seatbelt at restricted permission levels
+  // without nesting a second sandbox. Only a working Seatbelt probe may report true.
+  bool codex_external_sandbox = 8;
 }
 
 // ClientIsolationLimits are the limits that the sandbox sets for each agent. Stage 2, part 12.

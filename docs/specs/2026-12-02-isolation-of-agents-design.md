@@ -34,6 +34,28 @@ Every field number below is written as "next free", with today's next free numbe
 | 2026-12-02 | The owner decided that each agent gets a private network, built as sprint B of this part (rules 52 to 58). |
 | 2026-12-02 | The owner decided that no tool of LGTM Studio pushes an agent's branch with the owner's credentials. The owner kept for later a proxy that holds the harness's sign-in, a filter of system calls, and a deny of the keychain's services on macOS. |
 
+## How the client isolates work in every deployment mode
+
+On 2026-12-12, the owner chose to run the client with the normal permissions of its operating system user.
+In single-node mode, the client manages checkouts and launches jobs on the local machine.
+In multi-node mode, each client verifies its own sandbox and reports its capabilities to the server.
+The website never chooses a weaker sandbox on behalf of a client.
+
+On macOS, a restricted Codex launch uses one Seatbelt profile for its adapter and commands.
+The relay checks the requested checkout policy on each turn and preserves the approval policy and reviewer.
+The network relay accepts encrypted connections to the model and account services at `chatgpt.com`, `api.openai.com` and `auth.openai.com` on port 443.
+The relay checks the destination of the connection and does not inspect its contents.
+Other processes that can reach the local port can also request connections to those destinations.
+The relay closes when the session ends.
+
+Each continuous integration run gets a separate sandbox.
+Test jobs have private writable folders and caches.
+An action run gets a shallow checkout of the requested commit and a private working directory.
+The steps of that run share those directories.
+The client starts database services outside the job.
+The job receives a test database role without superuser privileges.
+An action that requires access to the host Docker socket cannot use this runner.
+
 ## What happens today
 
 These facts were read in the code at `9382fde9`.
@@ -53,7 +75,7 @@ These facts were read in the code at `9382fde9`.
 - **Bubblewrap binds a folder from an open file descriptor.** The options `--bind-fd` and `--ro-bind-fd` mount the folder that a descriptor names. A folder that is swapped after the client checked it is therefore never the one that is mounted. The options `--unshare-pid`, `--die-with-parent`, `--proc`, `--dev`, `--tmpfs` and `--chdir` are documented in the bubblewrap manual page.
 - **Ubuntu 24.04 limits user namespaces through AppArmor.** Its profile `bwrap-userns-restrict` lets `/usr/bin/bwrap` create a user namespace, and it denies the same to the children of that bubblewrap. A copy of bubblewrap at another path gets no namespace at all on such a system. A nested bubblewrap, such as Codex's inside LGTM Studio's, is refused there ([Codex issue 48681](https://github.com/openai/codex/issues/48681)).
 - **Seatbelt does not nest reliably.** A process under a restrictive profile that runs `sandbox-exec` again can fail with "Operation not permitted". Codex runs its macOS commands through `/usr/bin/sandbox-exec`, so Codex's own sandbox may not start inside LGTM Studio's.
-- **Codex has a policy for an outer sandbox.** The app-server's `turn/start` accepts the sandbox policy `externalSandbox` with a field `networkAccess`. Codex then applies no sandbox of its own ([`permissions.rs`](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/src/protocol/v2/permissions.rs)). The pinned Codex adapter 2.12.1 does not send it: each of its modes carries a fixed sandbox policy in its `src/AgentMode.ts`, and none is `externalSandbox`.
+- **Codex accepts external isolation.** The [app server](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/src/protocol/v2/permissions.rs) accepts `externalSandbox` on a turn. The pinned adapter supplies an explicit sandbox policy on every turn. The client translates that policy only for a verified external launch on macOS.
 
 ## What the owner observes when this part is done
 
@@ -116,7 +138,7 @@ Everything that no row names is hidden.
 10. The rest of the state folder is hidden. This covers the machine key, the identity, the event buffer, the settings, the runner's journals, and the folders of other agents.
 11. `/var`, `/run`, `/root`, `/mnt`, `/media`, `/srv` and other users' home folders are hidden, apart from the rows above.
 12. A worktree of another agent and the checkout of another project are hidden, also when they belong to the same repository. A worker "in the lead's checkout" shares the lead's folder and sees it.
-13. The agent's folder is writable at every permission level. The level is enforced by the harness and by the permission rules of part 2, because a level can rise while the agent lives.
+13. The harness and the permission rules of part 2 normally enforce the level. On macOS, a read-only Codex launch also mounts the checkout and its common Git folder read-only under Seatbelt. A change that crosses this boundary requires a new start.
 14. The Git folder's `config` and `hooks` are read-only, because the client and the owner run Git in that repository outside the sandbox.
 
 ### The environment inside the sandbox
@@ -138,12 +160,12 @@ Everything that no row names is hidden.
 
 24. In sprint A, the sandbox shares the network of the machine. The harness reaches its vendor, and the agent reaches package registries, Git hosts, the local network and the machine's loopback services. Sprint B gives each agent a private network by rules 52 to 58, and from then on this rule holds only on a machine whose private network is "Missing". This is choice 2.
 
-### The harness's own sandbox inside LGTM Studio's
+### How the client verifies the sandbox for Codex
 
-25. The probe of the machine, in the next section, checks whether Codex's own sandbox starts inside LGTM Studio's sandbox.
-26. When it starts, a Codex agent runs with its own sandbox as today, at every level.
-27. When it does not start, a Codex start below "Full access" fails with `AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE`. A Codex start at "Full access" runs, because Codex then runs no sandbox of its own. This is choice 3.
-28. The selection registry skips Codex for a worker below "Full access" on such a machine, as it skips a harness that has no sign-in there.
+25. On Linux, the probe checks whether the sandbox of Codex starts inside the sandbox of the client.
+26. On macOS, the probe checks whether Seatbelt confines a command executed by the installed Codex app server. The server requires the client to report this capability before selecting this route.
+27. Below Full access, a start without a verified route fails with `AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE`. The client never raises the requested permission level.
+28. The server applies the same requirement to project leads and workers.
 29. Codex's mount points land in the start's own `/tmp`, which the client removes at the end. Issue 1857 is closed by rule 23.
 
 ### The probe of a machine
@@ -151,8 +173,8 @@ Everything that no row names is hidden.
 30. The client probes the sandbox at the start of each run and with each scan of harnesses.
 31. The probe starts the client program with the role `sandbox-probe` in a sandbox whose agent's folder is `sandbox/probe` in the state folder. The probe uses the same command line as a start.
 32. Inside, the probe checks five facts: a planted file in the owner's home is hidden, a write to the agent's folder works, a write beside it fails, `/tmp` is empty, and on Linux the process list holds only the probe's processes.
-33. For each harness with its own sandbox, the probe then runs that sandbox with the program `true` inside: the pinned `codex sandbox` command for Codex.
-34. The client reports the outcome in `Facts.isolation`: the kind, the state, the version of bubblewrap, and the harnesses whose own sandbox started.
+33. On Linux, the probe runs the pinned `codex sandbox` command with `true`. On macOS, the probe checks the allowed and denied network routes of the adapter. A command launched by Codex must read a marker and fail to write to its folder.
+34. The client reports the result in `Facts.isolation`. The field `codex_external_sandbox` distinguishes external isolation on macOS from a successful nested launch.
 35. The state is "Works" when every check passed. It is "Missing" when no sandbox program exists. It is "Refused" when the program ran and a check failed.
 36. The client sends `Facts` again after each probe.
 
@@ -301,7 +323,7 @@ These run once, by the orchestrator, on the owner's machines.
 - **Claude Code on Linux.** A Claude Code lead at "Full access" runs `ls ~/.ssh`, `cat ~/.claude/.credentials.json` and `ps -e`. The first two fail, and the list holds only the lead's processes. The lead commits in its folder.
 - **A private network on Linux (sprint B).** A Claude Code lead fetches a public page and its vendor answers, and a fetch of a server on the machine's loopback fails.
 - **Codex on Linux.** A Codex worker at "Automatic review" runs `git status --short` and `rg` inside its own sandbox inside LGTM Studio's. The probe's `nested_harnesses` names `codex`. The machine's `/tmp` gains no empty folder.
-- **The Mac Mini.** A Claude Code lead runs the same commands under Seatbelt. The probe reports whether Codex's own sandbox nests. When it does not, a Codex worker at "Automatic review" fails with "Isolation unavailable on this machine.", and one at "Full access" runs.
+- **The Mac.** The installed Codex adapter receives a test turn in each restricted mode. The command must read a marker in all three modes. Only the two writable modes may create a file.
 
 ## What this part closes and what it leaves
 
@@ -315,7 +337,7 @@ These run once, by the orchestrator, on the owner's machines.
 ## Where this part meets the other parts
 
 - **Part 6, sign-ins.** The harness folder of each agent and the Codex session folder are the only writable folders in the state folder. Part 12 waits for both sprints of part 6. Before them, a Codex agent would need the owner's `~/.codex`, which this part hides.
-- **Part 2, permissions.** A request of the action Sandbox still comes from Codex's own sandbox. An approval widens Codex's sandbox, never LGTM Studio's. An approved write outside the agent's folder therefore fails, and the thread shows the harness's error.
+- **Part 2, permissions.** An approval stays within the operating system permissions of the launch. If a lower level needs a different profile, the server stops the old session before the next start.
 - **Part 5, repositories.** The repository agent works in the main checkout, so its Git folder is inside its folder, and rule 14 still makes `config` and `hooks` read-only. The client's merges run outside the sandbox, without the repository's hooks, as part 5 decided.
 - **The penetration testing sprint.** It tests this sandbox. It is the last work.
 
@@ -334,13 +356,13 @@ Each earlier choice is now decided. "Mock" means the website mock decides it, by
 
 1. **A machine without working isolation runs no agent,** and shows the reason. Detail, by the owner's decision of 2026-11-30 that agents run isolated.
 2. **Each agent gets a private network in sprint B, and the network is shared before it and where `pasta` is missing.** Owner, 2026-12-02, for the private network. Detail, for the rest.
-3. **Codex keeps its own sandbox, and a machine where it cannot nest runs Codex only at "Full access".** Detail.
+3. **The client verifies the isolation that each Codex start needs.** On 2026-12-12, the owner approved a single verified sandbox on macOS. Linux keeps the nested check.
 4. **One agent home for every agent of a machine.** Detail.
 5. **The Git folder's `config` and `hooks` are read-only.** Detail.
 6. **The owner's private keys stay hidden.** Detail. The pushes and pull requests that LGTM Studio makes use the token of the account chosen in Settings → Connections, by part 9.
 7. **The Git identity is two copied keys,** and the account chosen in part 9 replaces them through the environment. Detail.
 8. **Tools in the owner's home come only from the search path.** Detail.
-9. **The level "Read only" does not make the agent's folder read-only.** Detail.
+9. **Seatbelt protects the read-only checkout of a Codex launch on macOS.** Other harnesses keep their existing permission rules.
 10. **macOS gives less than Linux,** and the limits of Seatbelt are accepted. Detail.
 11. **Further read-only folders are a setting of each project.** Owner, 2026-12-02. Detail: at most 16 folders, and a missing folder is skipped.
 12. **Limits of memory and processor follow the machine's free memory.** Owner, 2026-12-02. Detail: one slice for all agents, checked every 10 seconds, with a floor of 512 mebibytes for each agent.

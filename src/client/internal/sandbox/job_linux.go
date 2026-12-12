@@ -1,0 +1,33 @@
+package sandbox
+
+import "slices"
+
+func wrapJob(program, state string, writable, tools []string, socket string, loopback bool, argv []string) (Command, error) {
+	plan := &Plan{Dir: "/"}
+	for _, path := range systemPaths {
+		plan.addHostPath(path)
+	}
+	plan.Rows = append(plan.Rows,
+		Row{Kind: RowProc, Target: "/proc"},
+		Row{Kind: RowDev, Target: "/dev"},
+		Row{Kind: RowTmpfs, Target: "/tmp"},
+		Row{Kind: RowSymlink, Source: "/tmp", Target: "/var/tmp"},
+		Row{Kind: RowTmpfs, Target: state},
+	)
+	for _, path := range tools {
+		plan.bind(path, path, false)
+	}
+	if socket != "" {
+		plan.bind(socket, socket, false)
+	}
+	for _, path := range writable {
+		plan.bind(path, path, true)
+	}
+	plan.Rows = append(plan.Rows, Row{Kind: RowRemountRO, Target: state}, Row{Kind: RowRemountRO, Target: "/"})
+	cmd, err := BubblewrapCommand(program, plan, argv)
+	if err == nil && loopback {
+		// Bubblewrap brings up loopback in the same sandbox as the mounts.
+		cmd.Args = slices.Insert(cmd.Args, 1, "--unshare-net")
+	}
+	return cmd, err
+}

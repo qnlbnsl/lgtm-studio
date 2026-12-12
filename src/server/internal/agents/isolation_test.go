@@ -45,7 +45,7 @@ func upperASCII(text string) string {
 
 // TestWorkerStartIsolation checks rules 28 and 51d of part 12: a worker's start carries its
 // project's read-only folders, and the selection skips Codex below "Full access" on a machine
-// whose probe found that Codex's own sandbox does not start inside LGTM Studio's.
+// whose probe found neither nested nor external isolation for Codex.
 func TestWorkerStartIsolation(t *testing.T) {
 	f := newWorkersFixture(t, 32)
 	lead := f.leadReport
@@ -90,5 +90,16 @@ func TestWorkerStartIsolation(t *testing.T) {
 	setIsolation("codex")
 	if err := start("codex", webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW); err != nil {
 		t.Errorf("A Codex worker below Full access on a machine where Codex's sandbox nests was refused: %v", err)
+	}
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.registry.ApplyIsolation(ctx, tx, f.connected, &linkv1.Isolation{
+			Kind: linkv1.IsolationKind_ISOLATION_KIND_SEATBELT, State: linkv1.IsolationState_ISOLATION_STATE_WORKS,
+			CodexExternalSandbox: true}, time.Now())
+	})
+	if err := start("codex", webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW); err != nil {
+		t.Fatalf("A Codex worker under Seatbelt was refused: %v", err)
+	}
+	if got := f.lastStart(t).GetPermissionLevel(); got != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW {
+		t.Errorf("The worker under Seatbelt got %v, want automatic review.", got)
 	}
 }

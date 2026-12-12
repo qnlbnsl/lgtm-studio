@@ -548,8 +548,11 @@ type ClientIsolation struct {
 	Limits *ClientIsolationLimits `protobuf:"bytes,6,opt,name=limits,proto3,oneof" json:"limits,omitempty"`
 	// Whether the private network of each agent works.
 	PrivateNetwork ClientIsolationState `protobuf:"varint,7,opt,name=private_network,json=privateNetwork,proto3,enum=lgtm.v1.ClientIsolationState" json:"private_network,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Whether the client can run Codex under Seatbelt at restricted permission levels
+	// without nesting a second sandbox. Only a working Seatbelt probe may report true.
+	CodexExternalSandbox bool `protobuf:"varint,8,opt,name=codex_external_sandbox,json=codexExternalSandbox,proto3" json:"codex_external_sandbox,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ClientIsolation) Reset() {
@@ -629,6 +632,13 @@ func (x *ClientIsolation) GetPrivateNetwork() ClientIsolationState {
 		return x.PrivateNetwork
 	}
 	return ClientIsolationState_CLIENT_ISOLATION_STATE_UNSPECIFIED
+}
+
+func (x *ClientIsolation) GetCodexExternalSandbox() bool {
+	if x != nil {
+		return x.CodexExternalSandbox
+	}
+	return false
 }
 
 // ClientIsolationLimits are the limits that the sandbox sets for each agent. Stage 2, part 12.
@@ -1894,7 +1904,7 @@ const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\x05_archB\x12\n" +
 	"\x10_test_memory_capB\f\n" +
 	"\n" +
-	"_isolationJ\x04\b\x13\x10\x14R\x1cevent_history_needs_recovery\"\x97\x03\n" +
+	"_isolationJ\x04\b\x13\x10\x14R\x1cevent_history_needs_recovery\"\xcd\x03\n" +
 	"\x0fClientIsolation\x120\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.lgtm.v1.ClientIsolationKindR\x04kind\x123\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1d.lgtm.v1.ClientIsolationStateR\x05state\x12\x1d\n" +
@@ -1902,7 +1912,8 @@ const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\x10nested_harnesses\x18\x04 \x03(\tR\x0fnestedHarnesses\x127\n" +
 	"\tprobed_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bprobedAt\x12;\n" +
 	"\x06limits\x18\x06 \x01(\v2\x1e.lgtm.v1.ClientIsolationLimitsH\x01R\x06limits\x88\x01\x01\x12F\n" +
-	"\x0fprivate_network\x18\a \x01(\x0e2\x1d.lgtm.v1.ClientIsolationStateR\x0eprivateNetworkB\n" +
+	"\x0fprivate_network\x18\a \x01(\x0e2\x1d.lgtm.v1.ClientIsolationStateR\x0eprivateNetwork\x124\n" +
+	"\x16codex_external_sandbox\x18\b \x01(\bR\x14codexExternalSandboxB\n" +
 	"\n" +
 	"\b_versionB\t\n" +
 	"\a_limits\"\x83\x01\n" +

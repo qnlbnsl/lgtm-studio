@@ -24,6 +24,8 @@ type Emit func(context.Context, *linkv1.Event) (uint64, error)
 
 // Options configures a runner.
 type Options struct {
+	// SandboxProgram resolves the verified system or pinned sandbox for each job.
+	SandboxProgram func(context.Context) (string, error)
 	// StateDir is the client's state folder. The runner keeps its folders under tests/ there.
 	StateDir string
 	// Env is the client's environment that a test process may get, from BaseEnvironment.
@@ -53,8 +55,9 @@ type Options struct {
 
 // Runner runs the test jobs of one machine. It is safe for concurrent use.
 type Runner struct {
-	opts   Options
-	logger *slog.Logger
+	isolate func(context.Context, Options, partFolders, *database) (wrapProcess, error)
+	opts    Options
+	logger  *slog.Logger
 	// reportedOS is the system that the options named, or empty.
 	reportedOS string
 	ctx        context.Context
@@ -81,6 +84,9 @@ func New(opts Options) (*Runner, error) {
 	if !filepath.IsAbs(opts.StateDir) {
 		return nil, errors.New("testrun: the state folder must be absolute")
 	}
+	if opts.SandboxProgram == nil {
+		opts.SandboxProgram = systemSandbox
+	}
 	reportedOS := opts.OS
 	if opts.OS == "" {
 		opts.OS = hostOS()
@@ -99,7 +105,7 @@ func New(opts Options) (*Runner, error) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Runner{opts: opts, logger: logger, ctx: ctx, cancel: cancel, reportedOS: reportedOS}, nil
+	return &Runner{isolate: jobSandbox, opts: opts, logger: logger, ctx: ctx, cancel: cancel, reportedOS: reportedOS}, nil
 }
 
 // ReportedOS returns the operating system that the options named in place of the machine's, or
@@ -180,7 +186,7 @@ func (r *Runner) clearLeftovers(id string) {
 		stopPrograms(ctx, r.opts.SystemEnv, filepath.Join(dir, "data"))
 		releaseLeftMemoryFolder(ctx, r.opts.SystemEnv, dir)
 	}
-	_ = os.RemoveAll(r.folder("parts", id))
+	_ = removePartFolder(r.folder("parts", id))
 }
 
 // ScanTools looks for the test tools and whether the runner can cap memory, and returns the
@@ -222,7 +228,7 @@ func (r *Runner) Begin(cmd *linkv1.Command, slots uint32) linkv1.CommandOutcome 
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	spec, ok := jobSpecOf(cmd)
-	if !ok {
+	if !ok || !validJobID(spec.id) {
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	// Another page of a part that waits for its pages.
@@ -346,7 +352,7 @@ func (p *prepared) release() {
 		}
 		p.memory.stop()
 		if p.folders.root != "" {
-			_ = os.RemoveAll(p.folders.root)
+			_ = removePartFolder(p.folders.root)
 		}
 		if data, err := os.ReadFile(p.r.folder("jobs", p.listJob)); err == nil && string(data) == keptMarker {
 			_ = os.Remove(p.r.folder("jobs", p.listJob))

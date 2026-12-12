@@ -21,7 +21,7 @@ const kindPlaywright = "playwright"
 type playwrightKind struct{}
 
 func (playwrightKind) list(ctx context.Context, w *workspace) ([]string, string, error) {
-	dir, err := os.MkdirTemp(w.folders.tmp, "playwright-list-")
+	dir, err := os.MkdirTemp(w.folders.root, "playwright-list-")
 	if err != nil {
 		return nil, err.Error(), err
 	}
@@ -37,15 +37,27 @@ func (playwrightKind) list(ctx context.Context, w *workspace) ([]string, string,
 		return fileListError(kindPlaywright, result)
 	}
 
-	items, err := readPlaywrightFiles(reportPath, w.folders.source)
+	items, err := readPlaywrightFiles(w.folders, filepath.Join(filepath.Base(dir), "report.json"))
 	if err != nil {
 		return nil, withWords(result.output, err.Error()), err
 	}
 	return items, "", nil
 }
 
-func readPlaywrightFiles(reportPath, source string) ([]string, error) {
-	report, err := os.Open(reportPath)
+func readPlaywrightFiles(folders partFolders, reportPath string) ([]string, error) {
+	// The client reads the report outside the sandbox. A repository must not
+	// be able to redirect the read to another job or the client's state.
+	part, err := os.OpenRoot(folders.root)
+	if err != nil {
+		return nil, err
+	}
+	defer part.Close()
+	info, err := part.Lstat(reportPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("the Playwright list did not produce a regular report")
+	}
+	source := folders.source
+	report, err := part.Open(reportPath)
 	if err != nil {
 		return nil, fmt.Errorf("the Playwright list did not produce a report: %w", err)
 	}
@@ -88,7 +100,7 @@ func (playwrightKind) run(ctx context.Context, w *workspace, item string, limit 
 	if !exists {
 		return missingTestFile(item)
 	}
-	out, err := os.MkdirTemp(w.folders.tmp, "playwright-run-")
+	out, err := os.MkdirTemp(w.folders.root, "playwright-run-")
 	if err != nil {
 		return judge(item, processResult{err: err}, false, false)
 	}

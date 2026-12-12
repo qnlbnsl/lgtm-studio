@@ -226,10 +226,13 @@ func Run(ctx context.Context, opts Options) (status int) {
 	}
 	defer previewRunner.Shutdown()
 	linkOptions.Previews = previewRunner
+	// The test and action runners use the same verified sandbox executable
+	// as the agents, with a filesystem policy of their own.
+	linkOptions.Isolation = newIsolation(ctx, opts, paths.Dir, linkOptions.RunnerHelper)
 	// The actions of the machine (stage 2, part 9, sprint F). The runner stops a run that an earlier
 	// client left, the link reports it as errored at its start, and this client's run stops when it
 	// ends. The logs of the steps live 7 days.
-	actionRunner, err := newActionRunner(opts, paths.Dir, settings, linkOptions.Calls, logger)
+	actionRunner, err := newActionRunner(opts, paths.Dir, settings, linkOptions.Calls, linkOptions.Isolation, logger)
 	if err != nil {
 		logger.Error("client_start_failed", "code", "action_runner_failed", "message", err.Error())
 		return 1
@@ -274,7 +277,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	})
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
-	tests, err := newTestRunner(opts, paths.Dir, linkOptions.Calls, logger)
+	tests, err := newTestRunner(opts, paths.Dir, linkOptions.Calls, linkOptions.Isolation, logger)
 	if err != nil {
 		logger.Error("client_start_failed", "code", "test_runner_failed", "message", err.Error())
 		return 1
@@ -282,7 +285,6 @@ func Run(ctx context.Context, opts Options) (status int) {
 	linkOptions.Tests = tests
 	// The sandbox of the machine (stage 2, part 12). The first Facts of the run probes it, and the
 	// agents' slice follows the free memory while the link runs.
-	linkOptions.Isolation = newIsolation(ctx, opts, paths.Dir, linkOptions.RunnerHelper)
 	limits, stopLimits := context.WithCancel(ctx)
 	go linkOptions.Isolation.RunLimits(limits)
 	outcome, err = runLink(ctx, linkOptions)
@@ -311,12 +313,13 @@ func linkExitStatus(outcome link.RunOutcome, err error, logger *slog.Logger) int
 
 // newActionRunner makes the runner of the machine's actions. A run gets the agents' environment, in
 // a checkout that the client knows.
-func newActionRunner(opts Options, stateDir string, settings config.Settings, calls *link.Calls, logger *slog.Logger) (*actions.Runner, error) {
+func newActionRunner(opts Options, stateDir string, settings config.Settings, calls *link.Calls, isolation *runner.Isolation, logger *slog.Logger) (*actions.Runner, error) {
 	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
 	return actions.New(actions.Options{
-		StateDir:  stateDir,
-		Workspace: filepath.Clean(settings.RepositoriesFolder),
-		Env:       runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
+		SandboxProgram: isolation.JobSandboxProgram,
+		StateDir:       stateDir,
+		Workspace:      filepath.Clean(settings.RepositoriesFolder),
+		Env:            runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
 		Check: func(ctx context.Context, path string) (string, error) {
 			opened, err := locator.Open(ctx, path)
 			if err != nil {
@@ -771,7 +774,7 @@ func scratchSweepInterval(opts Options) (time.Duration, error) {
 
 // newTestRunner makes the test runner of the client. Its sources come through the calls beside
 // the stream.
-func newTestRunner(opts Options, stateDir string, calls *link.Calls, logger *slog.Logger) (*testrun.Runner, error) {
+func newTestRunner(opts Options, stateDir string, calls *link.Calls, isolation *runner.Isolation, logger *slog.Logger) (*testrun.Runner, error) {
 	env := testrun.BaseEnvironment(opts.Getenv)
 	system := append([]string(nil), env...)
 	for _, name := range testSystemNames {
@@ -779,7 +782,10 @@ func newTestRunner(opts Options, stateDir string, calls *link.Calls, logger *slo
 			system = append(system, name+"="+value)
 		}
 	}
-	runnerOptions := testrun.Options{StateDir: stateDir, Env: env, SystemEnv: system, Logger: logger}
+	runnerOptions := testrun.Options{
+		StateDir: stateDir, Env: env, SystemEnv: system, Logger: logger,
+		SandboxProgram: isolation.JobSandboxProgram,
+	}
 	if value := opts.Getenv(testStopMinimumVariable); value != "" {
 		minimum, err := time.ParseDuration(value)
 		if err != nil || minimum <= 0 {

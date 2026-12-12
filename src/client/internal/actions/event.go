@@ -57,7 +57,7 @@ func (c *run) event(workflow *Workflow) (string, []byte, []string, error) {
 	case "push":
 		payload["after"], payload["deleted"] = c.commit, false
 		if _, ok := payload["before"]; !ok {
-			if before, err := c.runner.gitIn(c.runner.ctx, c.worktree, "rev-parse", "--verify", c.commit+"^1"); err == nil {
+			if before, err := c.runner.gitIn(c.runner.ctx, c.main, "rev-parse", "--verify", c.commit+"^1"); err == nil {
 				payload["before"] = strings.TrimSpace(string(before))
 			} else {
 				payload["before"] = strings.Repeat("0", len(c.commit))

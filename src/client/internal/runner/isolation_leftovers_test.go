@@ -234,7 +234,7 @@ func TestCodexStartExplainsMissingNestedSandbox(t *testing.T) {
 		state sandbox.State
 		want  string
 	}{
-		{"nested sandbox failed", sandbox.StateWorks, "Studio could not start the Codex sandbox inside its own sandbox on this machine. Choose another machine for this permission level."},
+		{"nested sandbox failed", sandbox.StateWorks, "Studio could not verify that Codex can run at this permission level. Choose another machine."},
 		{"outer sandbox failed", sandbox.StateRefused, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

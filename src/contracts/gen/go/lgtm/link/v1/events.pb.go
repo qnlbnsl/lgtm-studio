@@ -1080,8 +1080,11 @@ type Isolation struct {
 	Limits *IsolationLimits `protobuf:"bytes,5,opt,name=limits,proto3,oneof" json:"limits,omitempty"`
 	// Whether the private network of each agent works.
 	PrivateNetwork IsolationState `protobuf:"varint,6,opt,name=private_network,json=privateNetwork,proto3,enum=lgtm.link.v1.IsolationState" json:"private_network,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Whether the client can run Codex under Seatbelt at restricted permission levels
+	// without nesting a second sandbox. Only a working Seatbelt probe may report true.
+	CodexExternalSandbox bool `protobuf:"varint,7,opt,name=codex_external_sandbox,json=codexExternalSandbox,proto3" json:"codex_external_sandbox,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Isolation) Reset() {
@@ -1154,6 +1157,13 @@ func (x *Isolation) GetPrivateNetwork() IsolationState {
 		return x.PrivateNetwork
 	}
 	return IsolationState_ISOLATION_STATE_UNSPECIFIED
+}
+
+func (x *Isolation) GetCodexExternalSandbox() bool {
+	if x != nil {
+		return x.CodexExternalSandbox
+	}
+	return false
 }
 
 // IsolationLimits are the limits that the sandbox sets for each agent, as last set.
@@ -1566,14 +1576,15 @@ const file_lgtm_link_v1_events_proto_rawDesc = "" +
 	"\x10_repository_rootB\a\n" +
 	"\x05_archB\f\n" +
 	"\n" +
-	"_isolation\"\xd4\x02\n" +
+	"_isolation\"\x8a\x03\n" +
 	"\tIsolation\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.lgtm.link.v1.IsolationKindR\x04kind\x122\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1c.lgtm.link.v1.IsolationStateR\x05state\x12\x1d\n" +
 	"\aversion\x18\x03 \x01(\tH\x00R\aversion\x88\x01\x01\x12)\n" +
 	"\x10nested_harnesses\x18\x04 \x03(\tR\x0fnestedHarnesses\x12:\n" +
 	"\x06limits\x18\x05 \x01(\v2\x1d.lgtm.link.v1.IsolationLimitsH\x01R\x06limits\x88\x01\x01\x12E\n" +
-	"\x0fprivate_network\x18\x06 \x01(\x0e2\x1c.lgtm.link.v1.IsolationStateR\x0eprivateNetworkB\n" +
+	"\x0fprivate_network\x18\x06 \x01(\x0e2\x1c.lgtm.link.v1.IsolationStateR\x0eprivateNetwork\x124\n" +
+	"\x16codex_external_sandbox\x18\a \x01(\bR\x14codexExternalSandboxB\n" +
 	"\n" +
 	"\b_versionB\t\n" +
 	"\a_limits\"}\n" +

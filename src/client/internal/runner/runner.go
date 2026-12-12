@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"sync"
@@ -763,7 +764,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	case !isolated:
 		reason = errIsolationUnavailable.Reason()
 		if request.GetHarness() == codexHarness && probe.State == sandbox.StateWorks && probe.Program != "" {
-			l.preparationRefusal = "Studio could not start the Codex sandbox inside its own sandbox on this machine. Choose another machine for this permission level."
+			l.preparationRefusal = "Studio could not verify that Codex can run at this permission level. Choose another machine."
 		}
 	case r.opts.keeperCheckout != nil:
 		// The keeper's client opened and checked the folder, and keeps its claim.
@@ -977,7 +978,18 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	}
 	if profile.limitsByRelay {
 		// A Codex start of a bound account observes Codex's limit updates through the relay.
-		relayDone := r.prepareCodexRelay(&launch, setup.Limits)
+		if runtime.GOOS == "darwin" && launch.Sandbox != nil && request.GetHarness() == codexHarness {
+			setup.fixedCodexLevel = request.GetPermissionLevel()
+		}
+		var relayDone func()
+		if box := launch.Sandbox; box != nil && box.ExternalCodex != "" {
+			relayDone, err = r.prepareExternalCodex(&launch, &setup)
+			if err != nil {
+				return nil, sessionChoices{}, err
+			}
+		} else {
+			relayDone = r.prepareCodexRelay(&launch, setup.Limits)
+		}
 		r.mu.Lock()
 		l.relayDone = relayDone
 		r.mu.Unlock()

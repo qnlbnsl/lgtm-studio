@@ -62,14 +62,14 @@ func TestCreateProjectNeedsIsolation(t *testing.T) {
 	requireCreatedProject(t, runCreateProject(t.Context(), s, msg, "isolation-works"))
 }
 
-func TestCreateProjectChecksNestedCodexBeforeSaving(t *testing.T) {
+func TestCreateProjectChecksCodexIsolationBeforeSaving(t *testing.T) {
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
 	f.applyLimit(t, f.machine, 4)
 	s := f.projectService(t, f.db, f.commands)
 	repo := seedSprintFiveRepository(t, f.observer)
-	f.addFolder(t, f.machine, repo, "/work/isolation", nil)
+	folder := f.addFolder(t, f.machine, repo, "/work/isolation", nil)
 	msg := createProjectRequest(f.machine, repo)
 	msg.Harness = "codex"
 	msg.PermissionLevel = new(webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)
@@ -78,8 +78,14 @@ func TestCreateProjectChecksNestedCodexBeforeSaving(t *testing.T) {
 	f.setMachineIsolation(t, probe)
 	before := f.snapshot(t)
 	requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, "codex-refused"), connect.CodeFailedPrecondition,
-		"Isolation unavailable on Operation fixture. Studio could not start the Codex sandbox inside its own sandbox. Choose another machine for this permission level.")
+		"Isolation unavailable on Operation fixture. Studio could not verify that Codex can run at this permission level. Choose another machine.")
 	f.requireUnchanged(t, before)
+	probe.CodexExternalSandbox = true
+	f.setMachineIsolation(t, probe)
+	reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, "codex-external"))
+	f.requireCommit(t, before, reply, msg, "codex-external", createName, folder)
+
+	probe.CodexExternalSandbox = false
 	probe.NestedHarnesses = []string{"codex"}
 	f.setMachineIsolation(t, probe)
 	requireCreatedProject(t, runCreateProject(t.Context(), s, msg, "codex-nested"))

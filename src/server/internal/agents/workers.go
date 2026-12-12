@@ -698,8 +698,7 @@ func (s *Service) launchOn(ctx context.Context, tx *store.Tx, machineID, harness
 	if err != nil {
 		return workerLaunch{}, "", 0, err
 	}
-	// A harness whose own sandbox does not start inside the machine's is skipped below "Full
-	// access", as a harness without a sign-in is (stage 2, part 12, rule 28).
+	// Skip a harness if the machine cannot isolate it at the requested permission level.
 	machine, err := s.registry.Get(ctx, tx, machineID)
 	if err != nil {
 		return workerLaunch{}, "", 0, err

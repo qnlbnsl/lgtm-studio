@@ -103,6 +103,9 @@ func fixture(t *testing.T) (string, string, string) {
 	if err := os.CopyFS(repo, os.DirFS(filepath.Join("testdata", "fixture"))); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.CopyFS(filepath.Join(repo, ".github", "actions", "greet"), os.DirFS(filepath.Join("testdata", "greet"))); err != nil {
+		t.Fatal(err)
+	}
 	gitCommand(t, repo, "init", "--quiet")
 	gitCommand(t, repo, "add", "-A")
 	gitCommand(t, repo, "commit", "--quiet", "-m", "fixture")
@@ -111,15 +114,11 @@ func fixture(t *testing.T) (string, string, string) {
 
 func newTestRunner(t *testing.T, program, workspace string, minute time.Duration) *Runner {
 	t.Helper()
-	greet, err := filepath.Abs(filepath.Join("testdata", "greet"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	r, err := New(Options{
 		StateDir: t.TempDir(), Workspace: workspace, Program: program,
 		Env:    []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "LGTM_SECRET=x"},
 		Minute: minute, StopGrace: 500 * time.Millisecond, Tick: 50 * time.Millisecond,
-		ExtraArgs: []string{"--local-repository", "example/greet@v1=" + greet},
+		ExtraArgs: []string{"--local-repository", "example/greet@v1=./.github/actions/greet"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +152,7 @@ func TestPinnedActFixture(t *testing.T) {
 	}
 	ended := rec.wait(t, 90*time.Second)
 	if ended.GetOutcome() != linkv1.RunState_RUN_STATE_PASSED {
-		t.Fatalf("end = %v, want passed", ended)
+		t.Fatalf("end = %v, want passed, action log = %q", ended, readStepLog(t, r, id, 0, 4))
 	}
 	if tests := ended.GetTests(); tests.GetPassed() != 3 || tests.GetSkipped() != 1 || tests.GetFailed() != 0 {
 		t.Errorf("tests = %v, want 3 passed and 1 skipped", tests)

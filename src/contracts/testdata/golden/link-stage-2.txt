@@ -37,6 +37,7 @@ message lgtm.link.v1.Isolation
   4 nested_harnesses string repeated
   5 limits lgtm.link.v1.IsolationLimits optional
   6 private_network lgtm.link.v1.IsolationState
+  7 codex_external_sandbox bool
 message lgtm.link.v1.IsolationLimits
   1 memory_max uint64
   2 memory_high uint64

@@ -70,6 +70,7 @@ const (
 	reasonTooManyJobs    = "The action has more than 64 jobs."
 	reasonTooManySteps   = "A job of the action has more than 64 steps."
 	reasonNoStart        = "The runner of actions could not start."
+	reasonIsolation      = "The machine could not isolate the action."
 	reasonPrepare        = "The machine could not prepare the run."
 	reasonRunnerFailed   = "The runner of actions ended with an error."
 	reasonMissingNode    = "Node.js (node) is not on the action's search path."
@@ -90,6 +91,8 @@ type Options struct {
 	Env []string
 	// Program is the runner of actions. Empty finds act on the search path.
 	Program string
+	// SandboxProgram selects the verified sandbox. A nil callback requires the system sandbox.
+	SandboxProgram func(context.Context) (string, error)
 	// Git is the Git program. Empty finds git on the search path.
 	Git string
 	// Check resolves the checkout of a run, which must be a checkout that the client knows. Nil
@@ -149,6 +152,10 @@ func New(opts Options) (*Runner, error) {
 	if err := os.MkdirAll(r.runsRoot(), 0o700); err != nil {
 		stop()
 		return nil, err
+	}
+	if info, err := os.Lstat(r.runsRoot()); err != nil || !info.IsDir() {
+		stop()
+		return nil, errors.New("actions: invalid run folder")
 	}
 	r.earlier = r.recoverRecords()
 	return r, nil
@@ -267,9 +274,7 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 	}
 	r.current = current
 	r.mu.Unlock()
-	// The record names the checkout only after the run checked it, so that the cleanup of a refused
-	// run runs no Git there (issue 1718).
-	if err := r.saveRecord(&record{RunID: id, Worktree: current.worktree, Scratch: current.scratch}); err != nil {
+	if err := r.saveRecord(&record{RunID: id}); err != nil {
 		r.logger.Warn("action_record_failed", "run_id", id, "message", err.Error())
 	}
 	r.wait.Add(1)
@@ -345,8 +350,9 @@ func (r *Runner) findProgram() (string, string) {
 	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, "--version")
-	// The runner refuses to start without HOME.
-	cmd.Env = append(append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.TempDir()}, r.opts.Env...), "ACT_DISABLE_VERSION_CHECK=1")
+	// Version discovery needs no checkout, workflow, agent variables or owner configuration.
+	cmd.Dir = r.runsRoot()
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + r.runsRoot(), "ACT_DISABLE_VERSION_CHECK=1"}
 	out, err := cmd.Output()
 	if err != nil {
 		return "", reasonNoProgram
@@ -497,9 +503,6 @@ type run struct {
 	worktree string
 	events   *queue
 	request  *linkv1.RunAction
-	// verified is set when the check of the command's folder target passed. Only then is main the
-	// run's repository, in which its worktree is made and removed (issue 1718).
-	verified bool
 
 	mu        sync.Mutex
 	cancelled bool
@@ -561,17 +564,10 @@ func (c *run) execute() {
 		}
 	}()
 	ended := c.runAll()
-	// A refused run runs no Git in the folder that it refused.
-	main := ""
-	if c.verified {
-		main = c.main
-	}
-	r.removeWorktree(main, c.worktree)
-	_ = os.RemoveAll(c.scratch)
 	// The end is kept in the record before it is reported, so that a stop between the two does not
 	// lose it.
 	data, _ := proto.Marshal(ended)
-	_ = r.saveRecord(&record{RunID: c.id, Main: main, Worktree: c.worktree, Scratch: c.scratch, Ended: data})
+	_ = r.saveRecord(&record{RunID: c.id, Ended: data})
 	c.events.close()
 	<-emitted
 	r.mu.Lock()
@@ -599,9 +595,9 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if err := folders.CheckTarget(r.ctx, c.request.GetCheckoutPath(), c.request.GetFolderTarget()); err != nil {
 		return errored(err.Error())
 	}
-	c.verified = true
-	if err := r.saveRecord(&record{RunID: c.id, Main: c.main, Worktree: c.worktree, Scratch: c.scratch}); err != nil {
-		r.logger.Warn("action_record_failed", "run_id", c.id, "message", err.Error())
+	program, err := r.sandboxProgram()
+	if err != nil {
+		return errored(reasonIsolation)
 	}
 	parent := filepath.Join(r.opts.Workspace, worktreesFolder)
 	if r.opts.Workspace == "" || !filepath.IsAbs(r.opts.Workspace) {
@@ -613,14 +609,28 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return errored(reasonPrepare)
 	}
+	if info, err := os.Lstat(parent); err != nil || !info.IsDir() {
+		return errored(reasonPrepare)
+	}
+	if err := os.Mkdir(c.scratch, 0o700); err != nil {
+		return errored(reasonPrepare)
+	}
+	defer os.RemoveAll(c.scratch)
+	if err := os.Mkdir(c.worktree, 0o700); err != nil {
+		return errored(reasonPrepare)
+	}
+	defer os.RemoveAll(c.worktree)
+	if err := r.saveRecord(&record{RunID: c.id, Worktree: c.worktree, Scratch: c.scratch}); err != nil {
+		return errored(reasonPrepare)
+	}
 	artifacts := filepath.Join(c.scratch, "artifacts")
 	cache := filepath.Join(c.scratch, "cache")
-	for _, folder := range []string{c.scratch, cache, filepath.Join(c.scratch, "reports"), artifacts} {
-		if err := os.MkdirAll(folder, 0o700); err != nil {
+	for _, folder := range []string{cache, filepath.Join(c.scratch, "reports"), artifacts, filepath.Join(c.scratch, "home"), filepath.Join(c.scratch, "tmp")} {
+		if err := os.Mkdir(folder, 0o700); err != nil {
 			return errored(reasonPrepare)
 		}
 	}
-	if _, err := r.gitIn(r.ctx, c.main, "worktree", "add", "--detach", "--quiet", c.worktree, c.commit+"^{commit}"); err != nil {
+	if err := c.checkoutCommit(); err != nil {
 		return errored(reasonNoCommit)
 	}
 	opened, err := os.OpenRoot(c.worktree)
@@ -706,14 +716,15 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	args = append(args, r.opts.ExtraArgs...)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.ctx))
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.program, args...)
+	cmd, err := c.isolatedCommand(ctx, program, args)
+	if err != nil {
+		return errored(reasonIsolation)
+	}
 	// The runner and its own children are a process group, which a cancellation signals. Each step
 	// runs in a session of its own, which the client finds by the run's variable LGTM_RUN_ID.
 	cmd.Cancel = func() error { return signalGroup(cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = r.opts.StopGrace + time.Second
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Dir = c.worktree
-	cmd.Env = c.environment()
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return errored(reasonNoStart)
@@ -754,13 +765,21 @@ func (c *run) environment() []string {
 	env := make([]string, 0, len(c.runner.opts.Env)+10)
 	for _, entry := range c.runner.opts.Env {
 		name, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(name, "LGTM_") || strings.HasPrefix(name, "ACT_") || name == "GITHUB_TOKEN" ||
-			name == "CI" || name == "PAGER" || name == "GIT_PAGER" {
+		if strings.HasPrefix(name, "LGTM_") || strings.HasPrefix(name, "ACT_") || strings.HasPrefix(name, "DOCKER_") ||
+			strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "GIT_") {
+			continue
+		}
+		switch name {
+		case "HOME", "TMP", "TEMP", "TMPDIR", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "GITHUB_TOKEN", "CI", "PAGER":
 			continue
 		}
 		env = append(env, entry)
 	}
 	return append(env,
+		"HOME="+filepath.Join(c.scratch, "home"),
+		"TMPDIR="+filepath.Join(c.scratch, "tmp"),
+		"TMP="+filepath.Join(c.scratch, "tmp"),
+		"TEMP="+filepath.Join(c.scratch, "tmp"),
 		"CI=true",
 		"LGTM_RUN_ID="+c.id,
 		"LGTM_TEST_REPORTS="+filepath.Join(c.scratch, "reports"),

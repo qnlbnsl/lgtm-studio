@@ -17,6 +17,10 @@ import (
 // its spelling from the host, so that a transcript, a tool result and the server's records name
 // the same paths inside and outside.
 type Spec struct {
+	// ReadOnlyCheckout includes the common Git folder of a linked worktree.
+	ReadOnlyCheckout bool
+	// ModelProxyPort confines outbound IP to the model service relay on macOS.
+	ModelProxyPort int
 	// StateFolder is the client's state folder. Only the rows below show parts of it.
 	StateFolder string
 	// Home is the owner's home folder. Inside the sandbox it shows the agent home.
@@ -120,6 +124,7 @@ type Plan struct {
 	Hidden    []string
 	Protected []string
 
+	modelProxyPort int
 	mainCheckout   string
 	opened         []*os.File
 	interactive    bool
@@ -164,7 +169,8 @@ func NewPlan(spec Spec) (*Plan, error) {
 		}
 	}
 	plan := &Plan{
-		Dir: spec.AgentFolder, TempFolder: TempFolder(spec.StateFolder, spec.StartID),
+		modelProxyPort: spec.ModelProxyPort,
+		Dir:            spec.AgentFolder, TempFolder: TempFolder(spec.StateFolder, spec.StartID),
 		Env: append([]string(nil), tempVariables...), interactive: spec.HookSocket != "",
 		managedAccount: spec.HarnessFolder != "",
 	}
@@ -267,11 +273,11 @@ func NewPlan(spec Spec) (*Plan, error) {
 		plan.opened = append(plan.opened, file)
 		agent = file
 	}
-	plan.Rows = append(plan.Rows, Row{Kind: RowBindFD, Target: spec.AgentFolder, File: agent, Writable: true})
+	plan.Rows = append(plan.Rows, Row{Kind: RowBindFD, Target: spec.AgentFolder, File: agent, Writable: !spec.ReadOnlyCheckout})
 	if spec.GitFolder != "" {
 		realGit := resolvePath(spec.GitFolder)
 		if !within(spec.GitFolder, spec.AgentFolder) {
-			plan.bind(spec.GitFolder, spec.GitFolder, true)
+			plan.bind(spec.GitFolder, spec.GitFolder, !spec.ReadOnlyCheckout)
 		}
 		// The client and the owner run Git in this repository outside the sandbox (rule 14).
 		for _, name := range []string{"config", "hooks"} {

@@ -274,7 +274,7 @@ func (s *Suite) legs() []string {
 	return s.OS
 }
 
-// loopback says whether the suite's processes run in a network namespace with only loopback.
+// loopback says whether the suite restricts test connections to loopback.
 func (s *Suite) loopback() bool { return s.Network == "loopback" }
 
 // toolNeeds returns the tools that the suite needs and its kind needs, by name, with the version

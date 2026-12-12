@@ -1,8 +1,6 @@
 package testrun
 
 import (
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,9 +19,8 @@ func TestGoSuiteListsAndRunsEachTest(t *testing.T) {
 	}
 	source := packDir(t, filepath.Join("testdata", "go-suite"), nil)
 	state := t.TempDir()
-	shareBuildCache(t, state)
 	rec := newRecorder()
-	r := newTestRunner(t, state, source, rec, func(o *Options) {
+	r := fixtureRunner(t, state, source, rec, func(o *Options) {
 		o.Env = append(o.Env, "GOTOOLCHAIN=local", "LGTM_TOKEN=secret")
 		o.SystemEnv = append(o.SystemEnv, "GOTOOLCHAIN=local")
 		o.StopMinimum = time.Minute
@@ -71,23 +68,5 @@ func TestGoSuiteListsAndRunsEachTest(t *testing.T) {
 	broken := results["example.com/suite/b [build failed]"]
 	if broken.GetOutcome() != outcomeFailed || !strings.Contains(broken.GetOutput(), "undefinedName") {
 		t.Errorf("the package that does not compile ended %v: %q", broken.GetOutcome(), broken.GetOutput())
-	}
-}
-
-// shareBuildCache points the runner's Go build cache at the machine's, so that the standard
-// library is not compiled again for the test.
-func shareBuildCache(t *testing.T, state string) {
-	t.Helper()
-	out, err := exec.Command("go", "env", "GOCACHE").Output()
-	cache := strings.TrimSpace(string(out))
-	if err != nil || !filepath.IsAbs(cache) {
-		return
-	}
-	caches := filepath.Join(state, "tests", "caches", "default")
-	if err := os.MkdirAll(caches, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(cache, filepath.Join(caches, "go-build")); err != nil {
-		t.Fatal(err)
 	}
 }

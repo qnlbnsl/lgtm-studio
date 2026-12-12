@@ -130,6 +130,10 @@ A complete `AgentStarts` inventory may hold 8,192 agents.
 Only this inventory needs larger event and frame budgets.
 Update both peers before running more than 64 agents on a machine.
 
+On 2026-12-12, revision 4 gained `codex_external_sandbox` in `Isolation` and `ClientIsolation`.
+In every deployment mode, a working Seatbelt probe may report that it can isolate Codex at the requested permission level.
+When the field is absent or false, Codex still needs a nested sandbox below full access.
+
 ## What a server must do beyond the messages
 
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.

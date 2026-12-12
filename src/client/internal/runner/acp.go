@@ -225,6 +225,7 @@ type acpRequest struct {
 
 // acpSessionSetup holds what a start gives its session when it opens.
 type acpSessionSetup struct {
+	fixedCodexLevel linkv1.PermissionLevel
 	// Harness names the adapter's harness. Empty means Claude Code.
 	Harness string
 	// ResumeID names a saved session, which the session continues instead of opening a new one.

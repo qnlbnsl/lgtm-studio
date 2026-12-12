@@ -185,6 +185,14 @@ func testEnv(t *testing.T) []string {
 
 func newTestRunner(t *testing.T, state string, source *testSource, rec *recorder, change func(*Options)) *Runner {
 	t.Helper()
+	program := testSandboxProgram(t)
+	r := testRunner(t, state, source, rec, change)
+	r.opts.SandboxProgram = func(context.Context) (string, error) { return program, nil }
+	return r
+}
+
+func testRunner(t *testing.T, state string, source *testSource, rec *recorder, change func(*Options)) *Runner {
+	t.Helper()
 	opts := Options{
 		StateDir: state, Env: testEnv(t), SystemEnv: append(testEnv(t), "HOME="+os.Getenv("HOME"), "XDG_RUNTIME_DIR="+os.Getenv("XDG_RUNTIME_DIR")),
 		Processors: 4, MemoryBytes: 8 << 30, NoMemoryCap: true, StopMinimum: 2 * time.Second,
@@ -201,6 +209,24 @@ func newTestRunner(t *testing.T, state string, source *testSource, rec *recorder
 	}
 	r.Bind(rec.emit)
 	t.Cleanup(r.Shutdown)
+	return r
+}
+
+// Fixture commands use host-side log files, fake tool folders and the Go build
+// cache of the test itself. They exercise the scheduler independently of the
+// system sandbox. The isolation and loopback tests use the production launcher.
+func fixtureRunner(t *testing.T, state string, source *testSource, rec *recorder, change func(*Options)) *Runner {
+	t.Helper()
+	r := testRunner(t, state, source, rec, change)
+	cache, _ := exec.Command("go", "env", "GOCACHE").Output()
+	r.isolate = func(context.Context, Options, partFolders, *database) (wrapProcess, error) {
+		return func(p process) (process, error) {
+			if path := strings.TrimSpace(string(cache)); filepath.IsAbs(path) {
+				p.env = setVariable(slices.Clone(p.env), "GOCACHE", path)
+			}
+			return p, nil
+		}, nil
+	}
 	return r
 }
 
@@ -272,7 +298,7 @@ env)
   [ "$SUITE_WORD" = "kept" ] || { echo "the suite's variable is missing"; exit 1; }
   case "$HOME" in */tests/parts/*/home) ;; *) echo "HOME is $HOME"; exit 1 ;; esac
   case "$TMPDIR" in */tests/parts/*/tmp) ;; *) echo "TMPDIR is $TMPDIR"; exit 1 ;; esac
-  case "$GOCACHE" in */tests/caches/*) ;; *) echo "GOCACHE is $GOCACHE"; exit 1 ;; esac
+  case "$GOCACHE" in */tests/parts/*/caches/*) ;; *) echo "GOCACHE is $GOCACHE"; exit 1 ;; esac
   exit 0 ;;
 esac
 exit 9
@@ -324,7 +350,7 @@ func TestListJobRunsEveryItem(t *testing.T) {
 func TestBusyRunnerAndStop(t *testing.T) {
 	source := packSource(t, map[string]string{"x": ""})
 	rec := newRecorder()
-	r := newTestRunner(t, t.TempDir(), source, rec, func(o *Options) { o.StopMinimum = time.Minute })
+	r := fixtureRunner(t, t.TempDir(), source, rec, func(o *Options) { o.StopMinimum = time.Minute })
 	definition := definitionText(t, map[string]any{"key": "slow", "kind": "command", "command": map[string]string{"whole": "sleep 60"}})
 	first, job := partCommand(source, definition, "slow", "", "slow")
 	if got := r.Begin(first, 1); got != outcomeDone {
@@ -355,7 +381,7 @@ func TestInterruptedJobAfterRestart(t *testing.T) {
 	state := t.TempDir()
 	source := packSource(t, map[string]string{"x": ""})
 	first := newRecorder()
-	r := newTestRunner(t, state, source, first, func(o *Options) { o.StopMinimum = time.Minute })
+	r := fixtureRunner(t, state, source, first, func(o *Options) { o.StopMinimum = time.Minute })
 	definition := definitionText(t, map[string]any{"key": "slow", "kind": "command", "command": map[string]string{"whole": "sleep 60"}})
 	cmd, job := partCommand(source, definition, "slow", "", "slow")
 	if got := r.Begin(cmd, 1); got != outcomeDone {
@@ -371,7 +397,7 @@ func TestInterruptedJobAfterRestart(t *testing.T) {
 	first.mu.Unlock()
 
 	second := newRecorder()
-	newTestRunner(t, state, source, second, nil)
+	fixtureRunner(t, state, source, second, nil)
 	ended := second.ended(t, job, 10*time.Second)
 	if ended.GetFault() != linkv1.TestJobFault_TEST_JOB_FAULT_INTERRUPTED {
 		t.Fatalf("the restarted client reported %v", ended.GetFault())
@@ -387,7 +413,7 @@ func TestInterruptedJobAfterRestart(t *testing.T) {
 func TestJobFaults(t *testing.T) {
 	source := packSource(t, map[string]string{"x": ""})
 	rec := newRecorder()
-	r := newTestRunner(t, t.TempDir(), source, rec, nil)
+	r := fixtureRunner(t, t.TempDir(), source, rec, nil)
 	run := func(definition, suite string, change func(*linkv1.ListTests)) *linkv1.TestPartEnded {
 		t.Helper()
 		cmd, job := listCommand(source, definition, suite)
@@ -433,7 +459,7 @@ func TestJobFaults(t *testing.T) {
 func TestPartInPages(t *testing.T) {
 	source := packSource(t, map[string]string{"item.sh": "#!/bin/sh\n[ \"$1\" = slow ] && sleep 30\necho ran \"$1\" >> \"$HOME/../ran\"\nexit 0\n"})
 	rec := newRecorder()
-	r := newTestRunner(t, t.TempDir(), source, rec, func(o *Options) { o.StopMinimum = 500 * time.Millisecond })
+	r := fixtureRunner(t, t.TempDir(), source, rec, func(o *Options) { o.StopMinimum = 500 * time.Millisecond })
 	definition := definitionText(t, map[string]any{"key": "p", "kind": "command",
 		"command": map[string]string{"list": "printf '%s\\n' fast slow third never", "run": "./item.sh {item}"}})
 	job := newID()
@@ -594,7 +620,7 @@ func TestLoopbackSuite(t *testing.T) {
 	if hostOS() != osLinux {
 		t.Skip("the namespace exists on Linux only")
 	}
-	if exec.Command("unshare", "--user", "--map-root-user", "--net", "true").Run() != nil {
+	if exec.Command(testSandboxProgram(t), "--unshare-net", "--ro-bind", "/", "/", "--", "true").Run() != nil {
 		t.Skip("this machine does not allow a user namespace")
 	}
 	source := packSource(t, map[string]string{"x": ""})

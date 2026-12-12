@@ -56,6 +56,8 @@ type Result struct {
 	Version string
 	// Nested names each harness whose own sandbox started inside this one.
 	Nested []string
+	// CodexExternalSandbox means Seatbelt can enforce Codex's restricted permission levels.
+	CodexExternalSandbox bool
 	// Limits is nil on a machine without limits (rule 51j).
 	Limits *Limits
 	// Program is the sandbox program that the probe used. It is empty when the state is Missing.
@@ -96,6 +98,7 @@ func (r Result) Proto() *linkv1.Isolation {
 		StateMissing: linkv1.IsolationState_ISOLATION_STATE_MISSING,
 		StateRefused: linkv1.IsolationState_ISOLATION_STATE_REFUSED,
 	}[r.PrivateNetwork]}
+	out.CodexExternalSandbox = r.CodexExternalSandbox && r.Kind == KindSeatbelt && r.State == StateWorks
 	if r.Version != "" && r.Kind == KindBubblewrap {
 		version := r.Version
 		if len(version) > maxVersionBytes {

@@ -57,7 +57,7 @@ exit 9
 			}
 			source := packSource(t, map[string]string{tt.items[0]: "", tt.items[1]: ""})
 			rec := newRecorder()
-			r := newTestRunner(t, t.TempDir(), source, rec, func(o *Options) {
+			r := fixtureRunner(t, t.TempDir(), source, rec, func(o *Options) {
 				o.Env = append([]string{"PATH=" + bin + ":" + os.Getenv("PATH")}, "LANG=C")
 			})
 			definition := definitionText(t, map[string]any{"key": "files", "kind": tt.kind})

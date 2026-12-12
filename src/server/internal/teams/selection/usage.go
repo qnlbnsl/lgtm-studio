@@ -124,13 +124,17 @@ func ValidFallbacks(named string, fallbacks []string, supported func(string) boo
 // commands. Stage 2, part 12.
 var ownSandboxHarnesses = []string{"codex"}
 
-// IsolationAllows reports whether a worker of the harness can start on a machine at a level. A
-// harness with a sandbox of its own runs below "Full access" only where the machine's probe found
-// that sandbox starting inside LGTM Studio's. At "Full access" the harness runs no sandbox of its
-// own. A machine that reported no probe allows it, because the client refuses its every start for
-// the missing probe (rules 27, 28 and 37 of part 12).
+// IsolationAllows checks the harness's sandbox below "Full access". Codex can also run
+// when a working Seatbelt probe explicitly reports support for external isolation.
+// The client refuses all starts if it has no probe (rule 37 of part 12).
 func IsolationAllows(harness string, fullAccess bool, isolation *linkv1.Isolation) bool {
 	if fullAccess || isolation == nil || !slices.Contains(ownSandboxHarnesses, harness) {
+		return true
+	}
+	if isolation.GetState() != linkv1.IsolationState_ISOLATION_STATE_WORKS {
+		return false
+	}
+	if harness == "codex" && isolation.GetKind() == linkv1.IsolationKind_ISOLATION_KIND_SEATBELT && isolation.GetCodexExternalSandbox() {
 		return true
 	}
 	return slices.Contains(isolation.GetNestedHarnesses(), harness)

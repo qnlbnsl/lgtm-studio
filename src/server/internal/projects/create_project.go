@@ -541,7 +541,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	// requirement as a worker before committing the project or sending a start.
 	if !selection.IsolationAllows(lead.Harness, permission == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation()) {
 		return nil, store.NewDomainError(isolationUnavailablePrefix + machine.Name +
-			". Studio could not start the Codex sandbox inside its own sandbox. Choose another machine for this permission level.")
+			". Studio could not verify that Codex can run at this permission level. Choose another machine.")
 	}
 	// CreateLead chooses the lead's sign-in and may give the lead its model for new agents.
 	if err := s.agents.CreateLead(ctx, tx, lead, msg.Goal, leadSteps); err != nil {

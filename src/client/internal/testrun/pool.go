@@ -27,7 +27,7 @@ type process struct {
 	env  []string
 	// limit stops the process when it runs longer. Zero means no limit.
 	limit time.Duration
-	// loopback runs the process in a network namespace that holds only loopback (rule 12).
+	// loopback restricts the process to local connections (rule 12).
 	loopback bool
 	// detach leaves the children of the process running after it ended, as a server that the
 	// process started.
@@ -63,19 +63,24 @@ func (r processResult) failureOutput() string {
 }
 
 // launcher starts the processes of a part: inside the scope of the memory cap when the runner
-// has one, and in a namespace with only loopback when the suite asks for it.
+// has one, and with only loopback when the suite asks for it.
 type launcher struct {
-	cap *memoryCap
+	cap  *memoryCap
+	wrap wrapProcess
 	// extraEnv is the environment of the wrappers only, such as the runtime folder that the scope
 	// needs to reach the user's service manager. The process itself never sees it.
 	extraEnv []string
 }
 
 func (l *launcher) run(ctx context.Context, p process) processResult {
-	argv := p.argv
-	if p.loopback {
-		argv = loopbackWrap(argv)
+	if l != nil && l.wrap != nil {
+		wrapped, err := l.wrap(p)
+		if err != nil {
+			return processResult{exitCode: -1, err: err, output: err.Error()}
+		}
+		p = wrapped
 	}
+	argv := p.argv
 	env := p.env
 	var unit string
 	if l != nil && l.cap != nil {

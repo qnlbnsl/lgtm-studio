@@ -272,6 +272,14 @@ export declare type ClientIsolation = Message<"lgtm.v1.ClientIsolation"> & {
    * @generated from field: lgtm.v1.ClientIsolationState private_network = 7;
    */
   privateNetwork: ClientIsolationState;
+
+  /**
+   * Whether the client can run Codex under Seatbelt at restricted permission levels
+   * without nesting a second sandbox. Only a working Seatbelt probe may report true.
+   *
+   * @generated from field: bool codex_external_sandbox = 8;
+   */
+  codexExternalSandbox: boolean;
 };
 
 /**

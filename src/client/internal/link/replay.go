@@ -340,6 +340,10 @@ func validIsolation(isolation *linkv1.Isolation) bool {
 		isolation.GetKind() == linkv1.IsolationKind_ISOLATION_KIND_UNSPECIFIED {
 		return false
 	}
+	if isolation.GetCodexExternalSandbox() && (isolation.GetKind() != linkv1.IsolationKind_ISOLATION_KIND_SEATBELT ||
+		isolation.GetState() != linkv1.IsolationState_ISOLATION_STATE_WORKS) {
+		return false
+	}
 	for _, state := range []linkv1.IsolationState{isolation.GetState(), isolation.GetPrivateNetwork()} {
 		if _, ok := linkv1.IsolationState_name[int32(state)]; !ok {
 			return false
