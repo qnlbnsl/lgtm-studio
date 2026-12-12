@@ -1966,8 +1966,10 @@ type ThreadItem struct {
 	ModelResolution *ModelResolution `protobuf:"bytes,18,opt,name=model_resolution,json=modelResolution,proto3" json:"model_resolution,omitempty"`
 	// The current hard-policy evidence for a continuation, retaining original assignment authority.
 	ContinuationValidation *ModelContinuationValidation `protobuf:"bytes,19,opt,name=continuation_validation,json=continuationValidation,proto3" json:"continuation_validation,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// The request this user message answers. Present for an owner reply sent as a new message.
+	AnsweredRequestId *string `protobuf:"bytes,20,opt,name=answered_request_id,json=answeredRequestId,proto3,oneof" json:"answered_request_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ThreadItem) Reset() {
@@ -2144,6 +2146,13 @@ func (x *ThreadItem) GetContinuationValidation() *ModelContinuationValidation {
 		return x.ContinuationValidation
 	}
 	return nil
+}
+
+func (x *ThreadItem) GetAnsweredRequestId() string {
+	if x != nil && x.AnsweredRequestId != nil {
+		return *x.AnsweredRequestId
+	}
+	return ""
 }
 
 type isThreadItem_Content interface {
@@ -4378,7 +4387,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x0eThreadItemList\x12)\n" +
 	"\x05items\x18\x01 \x03(\v2\x13.lgtm.v1.ThreadItemR\x05items\x12'\n" +
 	"\x0fthread_revision\x18\x02 \x01(\x04R\x0ethreadRevision\x12&\n" +
-	"\x0fhas_older_items\x18\x03 \x01(\bR\rhasOlderItems\"\xdb\a\n" +
+	"\x0fhas_older_items\x18\x03 \x01(\bR\rhasOlderItems\"\xa8\b\n" +
 	"\n" +
 	"ThreadItem\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x04R\x06number\x12\x12\n" +
@@ -4404,12 +4413,14 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"phaseSteps\x12M\n" +
 	"\x14model_override_grant\x18\x11 \x01(\v2\x1b.lgtm.v1.ModelOverrideGrantR\x12modelOverrideGrant\x12C\n" +
 	"\x10model_resolution\x18\x12 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\x12]\n" +
-	"\x17continuation_validation\x18\x13 \x01(\v2$.lgtm.v1.ModelContinuationValidationR\x16continuationValidationB\t\n" +
+	"\x17continuation_validation\x18\x13 \x01(\v2$.lgtm.v1.ModelContinuationValidationR\x16continuationValidation\x123\n" +
+	"\x13answered_request_id\x18\x14 \x01(\tH\x04R\x11answeredRequestId\x88\x01\x01B\t\n" +
 	"\acontentB\x12\n" +
 	"\x10_origin_agent_idB\r\n" +
 	"\v_request_idB\n" +
 	"\n" +
-	"\b_post_id\"?\n" +
+	"\b_post_idB\x16\n" +
+	"\x14_answered_request_id\"?\n" +
 	"\n" +
 	"PhaseSteps\x12\x1d\n" +
 	"\n" +

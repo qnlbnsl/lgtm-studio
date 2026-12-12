@@ -711,6 +711,13 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
    * @generated from field: lgtm.v1.ModelContinuationValidation continuation_validation = 19;
    */
   continuationValidation?: ModelContinuationValidation | undefined;
+
+  /**
+   * The request this user message answers. Present for an owner reply sent as a new message.
+   *
+   * @generated from field: optional string answered_request_id = 20;
+   */
+  answeredRequestId?: string | undefined;
 };
 
 /**
