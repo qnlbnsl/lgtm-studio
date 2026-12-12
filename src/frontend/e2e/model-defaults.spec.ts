@@ -185,6 +185,15 @@ test('Models keeps a draft through Agents and visits its empty state after skipp
     await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
     await expect(claude).toContainText('Ready', { timeout: 5000 });
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
+    const footer = page.locator('.model-footer');
+    await expect(footer.getByRole('button', { name: 'Keep defaults and continue', ...exact })).toBeVisible();
+    const gap = () => footer.evaluate(el => Math.abs(innerHeight - el.getBoundingClientRect().bottom));
+    await expect.poll(gap).toBeLessThan(1);
+    const body = page.locator('.gs-body');
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight / 2; });
+    await expect.poll(gap).toBeLessThan(1);
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect.poll(gap).toBeLessThan(1);
     await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Remove: Leads, rung 1', ...exact }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();

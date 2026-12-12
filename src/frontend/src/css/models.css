@@ -53,7 +53,9 @@
   .model-editor .dialog-head h2 { white-space: normal; }
   .model-editor .dialog-head button { min-width: 44px; }
 }
+/* The model actions stick to the scrollport. Only the bar itself needs bottom padding. */
 .guided:has(.models-page) .gs-foot { display: none; }
+.guided:has(.models-page) .gs-body, .guided .models-page { padding-bottom: 0; }
 .guided:has(.models-page) .model-footer { position: sticky; bottom: 0; background: var(--color-bg); border-top: 1px solid var(--color-line); z-index: 2; }
 @media (max-width: 1023px) {
   .guided:has(.models-page) { grid-template-columns: 1fr; }
@@ -62,7 +64,7 @@
   .guided:has(.models-page) .gs-steps { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .guided:has(.models-page) .gs-steps button { min-height: 44px; }
   .guided:has(.models-page) .gs-main { min-height: 0; }
-  .guided:has(.models-page) .gs-body { padding: var(--space-3); }
+  .guided:has(.models-page) .gs-body { padding: var(--space-3) var(--space-3) 0; }
   .guided:has(.models-page) .gs-mstep { display: flex; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
   .guided:has(.models-page) .gs-eye { display: none; }
 }

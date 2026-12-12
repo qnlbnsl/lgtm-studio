@@ -607,15 +607,20 @@ signInTest('a registry-only harness can start a second account on a client with 
   await expect(dialog.getByRole('link', {name: /Open the sign-in page/})).toHaveAttribute('href', 'https://accounts.example.test/authorize');
   await expect(dialog.getByRole('button', {name: 'Device approval', exact:true})).toHaveCount(0);
 
+  await page.setViewportSize({ ...page.viewportSize()!, height: 540 });
   const keys = dialog.locator('.xterm-helper-textarea');
   await keys.focus();
-  await keys.evaluate(el => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', 'example-approval');
-    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles:true, cancelable:true }));
-  });
-  await expect(dialog.getByText('Pasted. Press Enter to submit.')).toBeVisible();
+  await dialog.locator('.signin-xterm').evaluate(el => el.scrollIntoView({ block: 'start' }));
+  // A browser paste can run microtasks between capture and xterm's own listener.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('example-approval'));
+  await keys.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+Shift+v');
   await expect.poll(() => rig.calls.input.some(({body}) => new TextDecoder().decode(body.data).includes('example-approval'))).toBe(true);
+  await expect(dialog.getByText('Pasted. Press Enter to submit.')).toBeInViewport();
+  const mask = dialog.getByText('********', { exact: true });
+  await expect(mask).toBeInViewport();
+  await expect(dialog).not.toContainText('example-approval');
   await keys.press('Enter');
+  await expect(mask).toHaveCount(0);
   await expect(dialog.getByText('Pasted. Press Enter to submit.')).toHaveCount(0);
 });

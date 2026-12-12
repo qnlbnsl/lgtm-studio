@@ -120,6 +120,10 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
   const [ready, setReady] = useState(false);
   const pasting = useRef(false);
   const [pasted, setPasted] = useState(false);
+  const pasteStatus = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (visible && pasted) pasteStatus.current?.scrollIntoView({ block: 'nearest' });
+  }, [visible, pasted]);
   const [renderError, setRenderError] = useState(false);
   const [font] = useState(() => Math.max(11, Math.min(18, persist('termFont', 13))));
   useEffect(() => {
@@ -138,8 +142,10 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
         xterm.onData((data) => {
           if (!acceptsInput()) return;
           latest.current.terminal.write(data);
-          if (pasting.current) setPasted(true);
-          else if (data.includes('\r') || data.includes('\n')) setPasted(false);
+          if (pasting.current) {
+            pasting.current = false;
+            setPasted(true);
+          } else if (data.includes('\r') || data.includes('\n')) setPasted(false);
         });
         xterm.onBinary((data) => {
           if (acceptsInput()) latest.current.terminal.write(Uint8Array.from(data, (c) => c.charCodeAt(0)));
@@ -177,14 +183,19 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
   }, [visible, ready]);
   return <section hidden={!visible} class="signin-terminal" aria-label={tx('live.signin.terminal_panel.sign_in_terminal')}>
     <div class="signin-terminal-head">
-      <b>{tx('live.signin.terminal_panel.sign_in_terminal')}</b>
+      {pasted && terminal.running
+        ? <span ref={pasteStatus} role="status" class="success-text">
+            <b class="mono" aria-hidden="true">********</b> <span>{tx('signins.terminal_pasted')}</span>
+          </span>
+        : <b>{tx('live.signin.terminal_panel.sign_in_terminal')}</b>}
       <button type="button" class="btn sm" disabled={!terminal.running} onClick={terminal.stop}>{tx('live.signin.terminal_panel.stop')}</button>
     </div>
     <div ref={host} class="term-host signin-xterm" onPasteCapture={() => {
+      // Native paste can run microtasks between capture and xterm's paste listener.
+      // Let onData consume the flag and expire it next task if no input was sent.
       pasting.current = true;
-      queueMicrotask(() => { pasting.current = false; });
+      setTimeout(() => { pasting.current = false; }, 0);
     }} onKeyDown={(e) => { if (e.key === 'Escape' || e.key === 'Enter') e.stopPropagation(); }} />
-    {pasted && terminal.running && <p role="status">{tx('signins.terminal_pasted')}</p>}
     {renderError && <p role="alert" class="error-text">{tx('signins.terminal_unavailable')}</p>}
     {address && <a class="link signin-terminal-link" href={address} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">{address}</a>}
   </section>;
