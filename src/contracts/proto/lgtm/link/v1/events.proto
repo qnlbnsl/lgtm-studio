@@ -50,7 +50,7 @@
 // The complete encoded Command or Event is limited to 49,152 bytes. The server budgets a
 // command before storing it, using the widest attempt it can send. The machine budgets an
 // event with the number it will receive before allocating that number. A failed append
-// consumes no event number.
+// consumes no event number. AgentStarts has a separate budget defined in agents.proto.
 syntax = "proto3";
 
 package lgtm.link.v1;
@@ -184,7 +184,9 @@ message Facts {
   // The display path of the workspace under the user's home, such as "~/projects".
   // Empty for a workspace outside the home. At most 256 bytes.
   string workspace = 5;
-  // How many agents the machine may run at once.
+  // How many agents the machine may run at once, from 1 to 8,192. By default the client
+  // reserves the first complete 256 mebibytes and counts two agents for each remaining
+  // complete block of that size. It uses four when the memory size is unknown.
   uint32 agent_limit = 6;
   // The canonical usable configured repository root, at most 8,192 bytes. It is separate
   // from the display workspace. Omit it when unsafe or unavailable.

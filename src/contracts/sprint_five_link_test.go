@@ -10,6 +10,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -311,7 +312,7 @@ func TestSprintFiveLinkBudgets(t *testing.T) {
 		"choice_label_bytes": 128, "choice_id_bytes": 128, "harness_description_bytes": 32768,
 		"repository_name_bytes": 128, "harness_name_bytes": 32, "first_commit_bytes": 128,
 		"session_id_bytes": 256, "branch_bytes": 1024, "adapter_version_bytes": 128,
-		"unacked_events": 32, "held_agent_starts": 64, "create_project_read_bytes": 262144, "send_message_read_bytes": 262144,
+		"unacked_events": 32, "held_agent_starts": agentcapacity.Max, "create_project_read_bytes": 262144, "send_message_read_bytes": 262144,
 	}
 	if !maps.Equal(limits, want) {
 		t.Fatalf("link-v3-limits.json has limits %v, want %v", limits, want)
@@ -736,8 +737,8 @@ func TestSprintFiveLinkRules(t *testing.T) {
 				`usable welcome[^.]*fresh[^.]*\.\s*[^.]*approval[^.]*\.\s*[^.]*after[^.]*retained|welcome[^.]*approval[^.]*after[^.]*retained`},
 			{"held preparation and cleanup count until release is buffered",
 				`preparation[^.]*cleanup[^.]*until[^.]*release[^.]*buffer`},
-			{"the inventory is complete, ordered by start identifier, and bounded at 64",
-				`(64|sixty-four)[^.]*\.\s*[^.]*order[^.]*start (id|identifier)|order[^.]*start (id|identifier)[^.]*\.\s*[^.]*(64|sixty-four)`},
+			{"the inventory is complete, ordered by start identifier, and bounded at 8,192",
+				`8,192[^.]*\.\s*[^.]*order[^.]*start (id|identifier)|order[^.]*start (id|identifier)[^.]*\.\s*[^.]*8,192`},
 			{"the sender discards an unnumbered snapshot when its stream is replaced",
 				`discard[^.]*unnumbered[^.]*stream[^.]*replaced`},
 			{"entry correlations use canonical version 7 identifiers and reject duplicate agents or starts",

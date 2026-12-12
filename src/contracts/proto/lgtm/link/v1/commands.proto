@@ -262,7 +262,7 @@ message MachineState {
   string name = 2;
   // 1 for the first standing of a machine id. It grows with each change, and it never wraps.
   uint64 revision = 3;
-  // The limit of agents that the owner set, 1 to 64. Absent when the owner set none, and then the
+  // The limit of agents that the owner set, 1 to 8,192. Absent when the owner set none, and then the
   // machine's own limit applies. Stage 2, part 9.
   optional uint32 agent_limit = 4;
   // True when the machine runs agents. Stage 2, part 11.

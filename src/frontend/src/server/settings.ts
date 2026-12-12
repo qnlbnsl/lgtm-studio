@@ -177,7 +177,7 @@ export function publicAddressProblem(value: string): string | null {
 }
 
 // ---- a machine's agent limit -------------------------------------------------------------
-/** Sets a machine's agent limit, 1 to 64, or clears it with 0. */
+/** Sets a machine's agent limit, 1 to 8,192, or clears it with 0. */
 export async function setAgentLimit(clientId: string, limit: number): Promise<void> {
   await change(`limit:${clientId}:${limit}`, (scope, options) => scope.clients.clients.setClientAgentLimit({ id: clientId, limit }, options));
 }

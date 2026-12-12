@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -34,6 +35,9 @@ func (linkOpenProto) Unmarshal(data []byte, message any) error {
 	if !ok || proto.Unmarshal(data, msg) != nil {
 		return errMalformedLinkFrame
 	}
+	if len(data) > linkReadLimit && msg.GetEvent().GetAgentStarts() == nil {
+		return errMalformedLinkFrame
+	}
 	if event := msg.GetEvent(); event != nil {
 		fields := msg.ProtoReflect().Descriptor().Fields()
 		eventSize, descriptionSize, err := openEventWireSizes(data, fields)
@@ -41,11 +45,19 @@ func (linkOpenProto) Unmarshal(data []byte, message any) error {
 			return err
 		}
 		eventLimit := linkEventLimit
-		if len(event.GetAgentStarted().GetSkippedReadOnlyFolders()) > 0 {
+		if event.GetAgentStarts() != nil {
+			eventLimit = agentcapacity.InventoryEventBytes
+		} else if len(event.GetAgentStarted().GetSkippedReadOnlyFolders()) > 0 {
 			eventLimit = startWithSkippedFoldersLimit
 		}
 		if eventSize > eventLimit || descriptionSize > linkDescriptionLimit {
-			event.Report = nil
+			// Keep the inventory arm for the wire-length check. Its missing
+			// snapshot is invalid, so only the event number is consumed.
+			if event.GetAgentStarts() != nil {
+				event.Report = &linkv1.Event_AgentStarts{}
+			} else {
+				event.Report = nil
+			}
 		}
 	}
 	return nil

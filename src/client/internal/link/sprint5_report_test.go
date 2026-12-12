@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -78,14 +79,14 @@ func sprint5ReportCases() map[string]*linkv1.Event {
 				}},
 			},
 		}},
-		"empty inventory": sprint5Inventory(run, 0),
-		"full inventory":  sprint5Inventory(run, 64),
+		"empty inventory":     sprint5Inventory(run, 0),
+		"populated inventory": sprint5Inventory(run, 126),
 	}
 }
 
 func TestSprint5ReportShapes(t *testing.T) {
 	valid := sprint5ReportCases()
-	for _, name := range []string{"start", "start failure", "text", "tool", "note", "turn end", "agent end", "description refusal", "repository", "empty inventory", "full inventory"} {
+	for _, name := range []string{"start", "start failure", "text", "tool", "note", "turn end", "agent end", "description refusal", "repository", "empty inventory", "populated inventory"} {
 		t.Run(name, func(t *testing.T) {
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
@@ -168,17 +169,17 @@ func testSprint5InvalidReports(t *testing.T, valid map[string]*linkv1.Event) {
 		{"no repository result", "repository", func(e *linkv1.Event) { e.GetRepositoryMade().Result = nil }},
 		{"missing repository operation", "repository", func(e *linkv1.Event) { e.GetRepositoryMade().OperationId = "" }},
 		{"invalid repository refusal", "repository", func(e *linkv1.Event) { e.GetRepositoryMade().Result = &linkv1.RepositoryMade_Refusal{} }},
-		{"unsorted starts", "full inventory", func(e *linkv1.Event) {
+		{"unsorted starts", "populated inventory", func(e *linkv1.Event) {
 			starts := e.GetAgentStarts().Starts
 			starts[0], starts[1] = starts[1], starts[0]
 		}},
-		{"duplicate start", "full inventory", func(e *linkv1.Event) {
+		{"duplicate start", "populated inventory", func(e *linkv1.Event) {
 			e.GetAgentStarts().Starts[1].StartId = e.GetAgentStarts().Starts[0].StartId
 		}},
-		{"duplicate agent", "full inventory", func(e *linkv1.Event) {
+		{"duplicate agent", "populated inventory", func(e *linkv1.Event) {
 			e.GetAgentStarts().Starts[1].AgentId = e.GetAgentStarts().Starts[0].AgentId
 		}},
-		{"65 starts", "full inventory", func(e *linkv1.Event) { e.Report = sprint5Inventory(sprint5ID(12), 65).Report }},
+		{"too many starts", "populated inventory", func(e *linkv1.Event) { e.Report = sprint5Inventory(sprint5ID(12), agentcapacity.Max+1).Report }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			candidate := proto.CloneOf(valid[tc.report])

@@ -26,8 +26,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -127,8 +129,33 @@ var newRunLinkClient = func(server enroll.Server) (linkv1connect.LinkServiceClie
 		return nil, nil, err
 	}
 	client := linkv1connect.NewLinkServiceClient(httpClient, server.Address,
-		connect.WithReadMaxBytes(linkMessageLimit), connect.WithSendMaxBytes(linkMessageLimit))
+		connect.WithReadMaxBytes(linkMessageLimit), connect.WithSendMaxBytes(agentcapacity.InventoryFrameBytes),
+		connect.WithInterceptors(openSendLimits{}))
 	return client, retire, nil
+}
+
+// Open carries one large report type. The transport applies its larger limit,
+// while this check preserves the ordinary frame limit for everything else.
+type openSendLimits struct{}
+
+func (openSendLimits) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc { return next }
+func (openSendLimits) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return next
+}
+func (openSendLimits) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
+		return limitedSendConn{next(ctx, spec)}
+	}
+}
+
+type limitedSendConn struct{ connect.StreamingClientConn }
+
+func (c limitedSendConn) Send(message any) error {
+	frame, _ := message.(*linkv1.OpenRequest)
+	if msg, ok := message.(proto.Message); ok && frame.GetEvent().GetAgentStarts() == nil && proto.Size(msg) > linkMessageLimit {
+		return connect.NewError(connect.CodeResourceExhausted, ErrEventTooLarge)
+	}
+	return c.StreamingClientConn.Send(message)
 }
 
 var runReportProbes reportProbes

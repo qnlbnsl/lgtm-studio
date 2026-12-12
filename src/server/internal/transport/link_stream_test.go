@@ -18,6 +18,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protowire"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
@@ -412,7 +413,9 @@ func TestOpenOversizeStopsAtPrefix(t *testing.T) {
 	if len(valid) != limit {
 		t.Fatal("The exact-limit fixture frame has the wrong length.")
 	}
-	oversized := append(bytes.Clone(valid), 0x78, 0x01)
+	// The prefix cannot distinguish inventory from ordinary frames. Reject
+	// anything larger than the largest inventory before reading its body.
+	oversized := protowire.AppendBytes(protowire.AppendTag(nil, 15, protowire.BytesType), make([]byte, agentcapacity.InventoryFrameBytes-4))
 	var compressed bytes.Buffer
 	zip := gzip.NewWriter(&compressed)
 	_, _ = zip.Write(oversized)

@@ -35,7 +35,6 @@ const (
 	maxProjectNameBytes   = 128
 	maxProjectGoalBytes   = 32_768
 	maxProjectChoiceBytes = 128
-	maxProjectAgentLimit  = 64
 )
 
 var (
@@ -352,7 +351,7 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if err != nil {
 		return nil, err
 	}
-	if held >= min(facts.GetAgentLimit(), maxProjectAgentLimit) {
+	if held >= facts.GetAgentLimit() {
 		return nil, errProjectAgentLimit
 	}
 	if governed, ok := s.agents.(interface{ ModelPolicyEnabled() bool }); !ok || !governed.ModelPolicyEnabled() {

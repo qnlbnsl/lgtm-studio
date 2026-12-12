@@ -76,7 +76,7 @@ func (s *Service) projectOne(ctx context.Context, q Querier, machine Machine) (*
 	return withRoles(machine, ProjectWithPresence(machine, &presence)), nil
 }
 
-// SetClientAgentLimit sets the owner's agent limit of a machine, 1 to 64, or clears it with 0. An
+// SetClientAgentLimit sets the owner's agent limit of a machine, 1 to 8,192, or clears it with 0. An
 // approved machine receives its new standing with the limit. Stage 2, part 9, sprint B.
 func (s *Service) SetClientAgentLimit(ctx context.Context, req *connect.Request[lgtmv1.SetClientAgentLimitRequest]) (*connect.Response[lgtmv1.SetClientAgentLimitResponse], error) {
 	msg := req.Msg

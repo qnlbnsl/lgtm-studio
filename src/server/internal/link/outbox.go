@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -157,7 +158,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		if err != nil {
 			break
 		}
-		if limit := state.AgentLimit; limit != nil && (*limit < 1 || *limit > 64) {
+		if limit := state.AgentLimit; limit != nil && (*limit < 1 || *limit > agentcapacity.Max) {
 			break
 		}
 		return "set_state", &linkv1.Command{

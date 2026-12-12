@@ -81,8 +81,13 @@ func TestClaudeCreditSettingInTheSession(t *testing.T) {
 }
 
 func TestAgentLimitOfTheStanding(t *testing.T) {
-	r := &Runner{opts: Options{Limit: 4}}
-	one, zero, high := uint32(1), uint32(0), uint32(65)
+	r := &Runner{opts: Options{Limit: 126}}
+	one, zero, high := uint32(1), uint32(0), uint32(8193)
+	expanded := uint32(8192)
+	r.SetAgentLimit(&expanded)
+	if r.startLimit() != 8192 {
+		t.Fatalf("limit = %d after the owner raised it to 8192", r.startLimit())
+	}
 	r.SetAgentLimit(&one)
 	if r.startLimit() != 1 {
 		t.Fatalf("limit = %d after the owner set 1", r.startLimit())
@@ -90,7 +95,7 @@ func TestAgentLimitOfTheStanding(t *testing.T) {
 	for _, cleared := range []*uint32{nil, &zero, &high} {
 		r.SetAgentLimit(&one)
 		r.SetAgentLimit(cleared)
-		if r.startLimit() != 4 {
+		if r.startLimit() != 126 {
 			t.Fatalf("limit = %d after the owner's limit was cleared, want the machine's own", r.startLimit())
 		}
 	}

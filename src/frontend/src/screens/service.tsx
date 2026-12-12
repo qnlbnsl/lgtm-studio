@@ -313,7 +313,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
         {!!m.connectedFor && m.status === 'online' && <><dt>{tx('service.machine_detail.connected')}</dt><dd>{ago(now - m.connectedFor!, now)}</dd></>}
         <dt>{tx('service.machine_detail.agent_limit')}</dt>
         <dd>
-          {repositoryMode && settings.settingsOffered() ? <AgentLimit m={m} /> : repositoryMode ? <>{tx('service.machine_detail.limit_at_once', { limit: m.slots.limit })}</> : <Num id={'lim-' + m.id} value={live.on ? '' : m.slots.limit} min={1} max={64} unit="at once" onChange={(v) => update(() => { m.slots.limit = v; })} />}
+          {repositoryMode && settings.settingsOffered() ? <AgentLimit m={m} /> : repositoryMode ? <>{tx('service.machine_detail.limit_at_once', { limit: m.slots.limit })}</> : <Num id={'lim-' + m.id} value={live.on ? '' : m.slots.limit} min={1} max={MAX_AGENT_LIMIT} unit="at once" onChange={(v) => update(() => { m.slots.limit = v; })} />}
         </dd>
         {isolation && <MachineIsolationRows isolation={isolation} />}
       </dl>
@@ -393,7 +393,9 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
     </div>
   </div>;
 }
-// A machine's agent limit on a server: the owner sets 1 to 64 or clears it, and the machine's own limit holds again.
+const MAX_AGENT_LIMIT = 8192;
+
+// Clearing the owner's override restores the machine's own limit.
 function AgentLimit({ m }: { m: Machine }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -412,11 +414,11 @@ function AgentLimit({ m }: { m: Machine }) {
   };
   const commit = (text: string) => {
     const limit = Number(text);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 64 || limit === m.slots.limit) { setDraft(null); return; }
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_AGENT_LIMIT || limit === m.slots.limit) { setDraft(null); return; }
     void send(limit);
   };
   return <span class="row" style="gap:6px;flex-wrap:wrap;min-width:0" aria-busy={busy}>
-    <input id={'lim-' + m.id} class="input num-field" type="number" inputmode="numeric" min={1} max={64} disabled={busy}
+    <input id={'lim-' + m.id} class="input num-field" type="number" inputmode="numeric" min={1} max={MAX_AGENT_LIMIT} disabled={busy}
       aria-label={tx('settings.machine.limit_of', { name: m.name })} value={draft ?? String(m.slots.limit)}
       onInput={(e) => setDraft(e.currentTarget.value)} onChange={(e) => commit(e.currentTarget.value)}
       onKeyDown={(e) => { if (e.key === 'Escape') setDraft(null); }} />

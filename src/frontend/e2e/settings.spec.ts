@@ -320,12 +320,19 @@ settingsTest('a machine’s agent limit is set and cleared on Machines', async (
   await page.getByRole('button', { name: 'Show details for Studio host', ...exact }).click();
   const limit = page.getByRole('spinbutton', { name: 'Agent limit of Studio host', ...exact });
   await expect(limit).toHaveValue('4');
+  await expect(limit).toHaveAttribute('max', '8192');
+  await limit.fill('8193');
+  await limit.press('Tab');
+  await expect(limit).toHaveValue('4');
+  await limit.fill('126');
+  await limit.press('Tab');
+  await expect(toast(page)).toContainText('Studio host runs at most 126 agents at once.');
   await limit.fill('1');
   await limit.press('Tab');
   await expect(toast(page)).toContainText('Studio host runs at most 1 agent at once.');
   await page.getByRole('button', { name: 'Use the machine\'s own', ...exact }).click();
   await expect(toast(page)).toContainText('Studio host uses its own agent limit.');
-  expect(site.server.callsOf('setClientAgentLimit').map((c) => c.body)).toEqual([{ id: machine.id, limit: 1 }, { id: machine.id, limit: 0 }]);
+  expect(site.server.callsOf('setClientAgentLimit').map((c) => c.body)).toEqual([{ id: machine.id, limit: 126 }, { id: machine.id, limit: 1 }, { id: machine.id, limit: 0 }]);
 });
 
 settingsTest('a project is renamed, its goal changed, its account chosen, and an archived project restored and deleted', async ({ page, site }) => {
