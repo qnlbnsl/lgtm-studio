@@ -8,6 +8,7 @@
 !src/contracts/registryhome/**
 !src/contracts/sessionbackup/**
 !src/contracts/clientupdate/**
+!src/contracts/agentcapacity/**
 !src/client/**
 !src/screening/**
 !src/debuglog/**
