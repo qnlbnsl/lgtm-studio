@@ -19,21 +19,41 @@ export const gatesFor = (scope: wf.PhaseScope): readonly string[] => scope === w
 export const sideName = (draft: wf.Workflow, phaseId: string, blockId = ''): string => { const p = draft.phases.find((p) => p.id === phaseId); return (p?.name ?? phaseId) + (blockId ? ' › ' + (p?.blocks.find((b) => b.id === blockId)?.name ?? blockId) : ''); };
 export const back = (draft: wf.Workflow, move: wf.WorkflowMove): boolean => draft.phases.findIndex((p) => p.id === move.toPhaseId) <= draft.phases.findIndex((p) => p.id === move.fromPhaseId);
 export const bytesOf = (p: wf.WorkflowPhase): number => new TextEncoder().encode(p.steps + p.blocks.map((b) => b.steps).join('')).length;
-export function problemTarget(draft: wf.Workflow, problem: string): { phase: string; block?: string } | undefined {
-  // A move's number identifies its source even when a missing target has no row.
-  const move = /\bmove\s+(\d+)/i.exec(problem);
-  if (move) { const m = draft.moves[Number(move[1]) - 1]; if (m) return { phase: m.fromPhaseId, block: m.fromBlockId || undefined }; }
-  for (const p of draft.phases) {
-    for (const b of p.blocks) if ((b.id && problem.includes(b.id)) || (b.name && problem.includes(b.name))) return { phase: p.id, block: b.id };
-    if ((p.id && problem.includes(p.id)) || (p.name && problem.includes(p.name))) return { phase: p.id };
-  }
-  return undefined;
+// The contract has reason sentences, but no phase or move location fields.
+// Keep a resolved location with each problem. Gate scope is checked from the
+// identifiers in the draft, independently of the server's wording.
+export type Problem = { reason: string; phase?: string; block?: string; move?: number };
+export function workflowProblems(draft: wf.Workflow, reasons: string[]): Problem[] {
+  const gates: Problem[] = draft.moves.flatMap((m, move) => {
+    const phase = draft.phases.find((p) => p.id === m.fromPhaseId);
+    if (!phase || !wf.GATES.includes(m.gate as typeof wf.GATES[number]) || gatesFor(phase.scope).includes(m.gate)) return [];
+    return [{ phase: phase.id, ...(m.fromBlockId ? { block: m.fromBlockId } : {}), move,
+      reason: t(phase.scope === wf.PhaseScope.SPRINT ? 'workflows.moves.project_gate_problem' : 'workflows.moves.sprint_gate_problem', { label: m.label, from: sideName(draft, m.fromPhaseId, m.fromBlockId), gate: gateName(m.gate) }) }];
+  });
+  const located = reasons.flatMap((reason): Problem[] => {
+    const ordinal = /^Move\s+(\d+)\b/i.exec(reason);
+    const move = ordinal ? Number(ordinal[1]) - 1 : undefined;
+    if (move !== undefined) {
+      // Suppress only the duplicate legacy gate sentence. The displayed gate
+      // problem and its location above come from the draft, not this sentence.
+      if (gates.some((p) => p.move === move) && /\bgate\b/i.test(reason)) return [];
+      const m = draft.moves[move];
+      if (m) return [{ reason: reason.replace(ordinal![0], t('workflows.moves.problem_source', { from: sideName(draft, m.fromPhaseId, m.fromBlockId), to: sideName(draft, m.toPhaseId, m.toBlockId), label: m.label })), phase: m.fromPhaseId, ...(m.fromBlockId ? { block: m.fromBlockId } : {}), move }];
+    }
+    // Exact quoted identifiers avoid matching a short identifier inside a name
+    // or an unrelated word in the sentence.
+    const blockId = /\bblock "([^"]+)"/i.exec(reason)?.[1];
+    const phaseId = /\bphase "([^"]+)"/i.exec(reason)?.[1];
+    const phase = draft.phases.find((p) => blockId ? p.blocks.some((b) => b.id === blockId) : p.id === phaseId);
+    if (phase) {
+      if (/\bsteps\b/i.test(reason) && bytesOf(phase) > 24576) return [{ phase: phase.id, reason: t('workflows.phase.limit_problem', { name: phase.name, count: bytesOf(phase) - 24576 }) }];
+      return [{ reason, phase: phase.id, ...(blockId ? { block: blockId } : {}) }];
+    }
+    return [{ reason }];
+  });
+  return [...located, ...gates].filter((p, i, all) => all.findIndex((q) => q.reason === p.reason) === i);
 }
-
-export function problemText(draft: wf.Workflow, problem: string): string {
-  const match = /\bmove\s+(\d+)/i.exec(problem);
-  const move = match ? draft.moves[Number(match[1]) - 1] : undefined;
-  return move ? problem.replace(match![0], t('workflows.moves.problem_source', { from: sideName(draft, move.fromPhaseId, move.fromBlockId), to: sideName(draft, move.toPhaseId, move.toBlockId), label: move.label })) : problem;
-}
+export const problemTarget = (_draft: wf.Workflow, problem: Problem): { phase: string; block?: string; move?: number } | undefined => problem.phase ? { phase: problem.phase, ...(problem.block ? { block: problem.block } : {}), ...(problem.move !== undefined ? { move: problem.move } : {}) } : undefined;
+export const problemText = (_draft: wf.Workflow, problem: Problem): string => problem.reason;
 
 export const savedAgo = (time: number): string => Date.now() - time < 60000 ? t('workflows.list.just_now') : t('workflows.list.saved_ago', { ago: ago(time) });

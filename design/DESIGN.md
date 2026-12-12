@@ -979,18 +979,30 @@ Blocks disclose under their phase.
 The selected phase draws its outgoing moves in the navigator gutter.
 Instructions use the shared code editor.
 Moves are edited beside the phase or block they leave.
+Editing replaces that move’s row while the other rows remain visible.
+The add form is hidden until the edit is applied or cancelled.
+A gate-scope problem is derived from the move and phase identifiers.
+Its actionable message marks the offending move row.
+The problems list opens in a closable panel below the tabs.
+The instructions meter names its total when it includes block instructions.
+An empty phase editor says when its blocks have their own instructions.
 Loop settings uses the shared setting rows and switches.
 Map is read only.
 The Map layout was revised on 2026-12-11.
 Project and Each sprint each have one horizontal phase row in file order.
 The Board lane appears as a muted caption below each node.
 Neighbouring forward moves have straight arrows.
-A label that does not fit above its arrow remains in its tooltip and accessible name.
+Every forward move has a visible label.
+Labels longer than about 16 characters end with an ellipsis.
+The accessible name retains the full label.
+Neighbour spacing allows a short label to fit.
 Other forward moves arc above the row.
 Back moves arc below the row with dashed lines.
 Each arc has its own track, with 20 pixels between tracks.
 Shorter arcs take the inner tracks.
 Each label masks its own line and stays clear of other routes.
+A band with more than 12 moves shows the selected or focused phase’s moves and neighbour arrows.
+The legend names the phase whose moves are shown.
 Gate and owner glyphs precede the label.
 A move between scopes has one vertical connector between the bands at its source column.
 The legend is one line above the Map.

@@ -13,16 +13,21 @@ import { LoopSettings } from './loop-settings';
 import { WorkflowMap } from './map';
 import { Navigator } from './navigator';
 import { PhaseDetail } from './phase';
-import { placeName, placeOf, placePath, problemTarget, problemText, type Tab } from './shared';
+import { placeName, placeOf, placePath, type Problem, problemTarget, problemText, workflowProblems, type Tab } from './shared';
 
 export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Route; place: wf.WorkflowPlace; tab: Tab }) {
   const [session] = useState(captureSession);
   const current = () => !!session?.isCurrent();
   const [opened, setOpened] = useState<wf.GetWorkflowDefinitionResponse | null>(null), [draft, setDraft] = useState<wf.Workflow | null>(null);
   const [entries, setEntries] = useState<wf.WorkflowEntry[]>([]), [folder, setFolder] = useState('');
-  const [error, setError] = useState(''), [problems, setProblems] = useState<string[]>([]), [checking, setChecking] = useState(true);
+  const [error, setError] = useState(''), [problems, setProblems] = useState<Problem[]>([]), [checking, setChecking] = useState(true);
   const [pending, setPending] = useState(false), [status, setStatus] = useState(''), [restored, setRestored] = useState<number | null>(null);
   const [conflict, setConflict] = useState<number | null>(null), [copying, setCopying] = useState(false), [readCount, setReadCount] = useState(0);
+  const [showProblems, setShowProblems] = useState(false);
+  const problemButton = useRef<HTMLButtonElement>(null);
+  const problemPanel = useRef<HTMLDivElement>(null);
+  const closeProblems = () => { setShowProblems(false); problemButton.current?.focus(); };
+  useEffect(() => { if (showProblems) problemPanel.current?.querySelector('button')?.focus(); }, [showProblems]);
   const [editorKey, setEditorKey] = useState(0), [focusName, setFocusName] = useState(''), [navWidth, setNavWidth] = useState(280);
   const generation = useRef(0), permitLeave = useRef(false);
   const readOnly = place.scope === wf.WorkflowScope.SHIPPED;
@@ -41,7 +46,7 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
   useEffect(() => {
     if (!draft) return; if (readOnly) { setChecking(false); return; }
     let active = true; const gen = ++generation.current; setChecking(true);
-    wf.validateWorkflow(draft).then((p) => { if (active && current() && gen === generation.current) setProblems(p); }).catch((e) => { if (active && current()) setProblems([wf.failure(e)]); }).finally(() => { if (active && current() && gen === generation.current) setChecking(false); });
+    wf.validateWorkflow(draft).then((p) => { if (active && current() && gen === generation.current) setProblems(workflowProblems(draft, p)); }).catch((e) => { if (active && current()) setProblems([{ reason: wf.failure(e) }]); }).finally(() => { if (active && current() && gen === generation.current) setChecking(false); });
     return () => { active = false; };
   }, [draft]);
   // Tabs and phase choices stay in this editor. Every other route must decide about its draft.
@@ -89,14 +94,20 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
   };
   const state = checking ? t('workflows.editor.checking') : status || (restored !== null ? t('workflows.editor.restored', { version: restored }) : dirty ? t('workflows.editor.unsaved') : '');
   const blocked = pending || checking || problems.length > 0 || !dirty;
-  const saveControls = (phone = false) => <><span class="wfb-state muted" role="status" aria-live="polite">{state}</span>{dirty && <button class="btn" type="button" disabled={pending} onClick={() => opened && accept(opened)}>{t('workflows.editor.discard')}</button>}<span title={problems.length ? t('workflows.editor.fix_problems', { count: problems.length }) : undefined}><button class="btn primary" type="button" disabled={blocked} onClick={save}>{phone ? t('workflows.editor.save') : t('workflows.editor.save_version', { version: (opened?.version ?? 0) + 1 })}</button></span></>;
+  const saveReason = problems.length ? t('workflows.editor.fix_problems', { count: problems.length }) : checking ? t('workflows.editor.checking') : pending ? t('workflows.editor.saving') : !dirty ? t('workflows.editor.no_changes') : undefined;
+  const saveControls = () => <><span class="wfb-state" role="status" aria-live="polite">{state}</span>{dirty && <button class="btn" type="button" disabled={pending} onClick={() => opened && accept(opened)}>{t('workflows.editor.discard')}</button>}<span class="wfb-save-reason" title={saveReason}><button class="btn primary" type="button" disabled={blocked} onClick={save}>{t('workflows.editor.save_version', { version: (opened?.version ?? 0) + 1 })}</button></span></>;
+
   const currentEntry = entries.find((e) => placePath(placeOf(e)) === base);
   return <div class="wfb" aria-busy={pending}>
     <div class="tabrow wfb-tabs"><Tabs current={tab} base={base + '/'} tabs={[{ id: 'phases', label: t('workflows.editor.phases') }, { id: 'map', label: t('workflows.editor.map') }, { id: 'settings', label: t('workflows.editor.settings') }, { id: 'history', label: t('workflows.editor.history'), count: opened?.versions.length }]} /><span class="grow" />
-      {opened && <div class="wfb-toolbar">{problems.length > 0 && draft && <Menu class="btn wfb-warn" label={t('workflows.common.problems', { count: problems.length })} align="end" width={360} trigger={<><Icon name="triangle-alert" size={14} />{t('workflows.common.problems', { count: problems.length })}</>} items={problems.map((p) => ({ label: <span class="wfb-problem-text">{problemText(draft, p)}</span>, onSelect: () => { const target = problemTarget(draft, p); if (target) select(target.phase, target.block); } }))} />}
+      {opened && <div class="wfb-toolbar">{problems.length > 0 && draft && <button ref={problemButton} type="button" class="btn wfb-warn" aria-expanded={showProblems} aria-controls="wfb-problems" onClick={() => setShowProblems(!showProblems)}><Icon name="triangle-alert" size={14} />{t('workflows.common.problems', { count: problems.length })}</button>}
         {readOnly ? <><span class="wfb-read-only muted"><Icon name="lock" size={14} />{t('workflows.editor.read_only')}</span><button class="btn primary" type="button" onClick={() => setCopying(true)}>{entries.some((e) => e.scope === wf.WorkflowScope.SERVICE) ? t('workflows.editor.copy_repository') : t('workflows.editor.copy_server')}</button></> : <><div class="wfb-desktop-save">{saveControls()}</div>{!dirty && status && <span class="wfb-state wfb-phone-status muted" role="status">{status}</span>}<Menu class="btn icon" label={t('workflows.common.actions')} align="end" trigger={<Icon name="ellipsis" size={15} />} items={[{ label: t('workflows.list.copy'), onSelect: () => leave(() => setCopying(true)) }, { sep: true }, { label: t('workflows.list.delete'), danger: true, onSelect: () => currentEntry && removeWorkflow(currentEntry, entries, opened.folder || folder, s, () => { permitLeave.current = true; go('/workflows'); }) }]} /></>}
       </div>}
     </div>
+    {showProblems && problems.length > 0 && draft && <div ref={problemPanel} id="wfb-problems" class="wfb-problems-panel" role="region" aria-label={t('workflows.common.problem_list')} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeProblems(); } }}>
+      <div class="wfb-section-head"><h2>{t('workflows.common.problems', { count: problems.length })}</h2><button class="btn" type="button" onClick={closeProblems}>{t('workflows.common.close_problems')}</button></div>
+      <ul>{problems.map((p, i) => <li key={i}>{problemTarget(draft, p) ? <button type="button" class="link wfb-problem-text" onClick={() => { const target = problemTarget(draft, p)!; setShowProblems(false); select(target.phase, target.block); requestAnimationFrame(() => { const row = target.move !== undefined ? document.querySelector<HTMLElement>(`.wfb-moves [data-move="${target.move}"]`) : document.querySelector<HTMLElement>('.wfb-title'); row?.focus(); }); }}>{problemText(draft, p)}</button> : <span>{problemText(draft, p)}</span>}</li>)}</ul>
+    </div>}
     {conflict !== null && <div class="wfb-conflict" role="alert"><span>{t('workflows.editor.conflict', { version: conflict })}</span><button class="btn" type="button" onClick={() => leave(() => { setConflict(null); setReadCount((n) => n + 1); })}>{t('workflows.editor.open_version', { version: conflict })}</button><button class="btn" type="button" onClick={() => setConflict(null)}>{t('workflows.editor.keep')}</button></div>}
     {error && <div class="wfb-error-banner" role="alert">{error}{!draft && <button class="btn" type="button" onClick={() => setReadCount((n) => n + 1)}>{t('workflows.common.retry')}</button>}</div>}
     {!draft && pending && <div class="wfb-loading"><div class="wfb-skeleton">{[0, 1, 2, 3, 4, 5].map((n) => <div key={n} />)}</div><div class="wfb-skeleton">{[0, 1, 2].map((n) => <div key={n} />)}</div></div>}
@@ -104,7 +115,7 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
       <div class="wfb-nav-pane"><Navigator draft={draft} selected={phase?.id ?? ''} block={blockId} select={select} problems={problems} readOnly={readOnly} add={add} reorder={reorder} /><Resizer side="right" class="wfb-resizer" label={t('workflows.phase.resize')} min={240} max={400} value={navWidth} reset={280} onChange={setNavWidth} /></div>
       <PhaseDetail key={editorKey} draft={draft} phase={phase} block={block} edit={edit} select={select} problems={problems} readOnly={readOnly} save={save} reorder={reorder} backToList={() => go(base + '/phases')} focusName={focusName} />
     </div>}{tab === 'map' && <WorkflowMap draft={draft} selected={phase?.id ?? ''} select={select} />}{tab === 'settings' && <LoopSettings draft={draft} readOnly={readOnly} edit={edit} />}{tab === 'history' && <History opened={opened} readOnly={readOnly} restore={restore} pending={pending} />}</>}
-    {dirty && !readOnly && <div class="wfb-phone-save">{saveControls(true)}</div>}
+    {dirty && !readOnly && <div class="wfb-phone-save">{saveControls()}</div>}
     {copying && <CopyDialog s={s} entries={entries} folder={folder} source={savedPlace()} close={() => setCopying(false)} />}
   </div>;
 }

@@ -2,9 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../../lib';
 import { t } from '../../texts';
 import * as wf from '../../server/workflows';
-import { back, laneName, problemTarget, roleIcon, type Select } from './shared';
+import { back, laneName, type Problem, problemTarget, roleIcon, type Select } from './shared';
 
-export function Navigator({ draft, selected, block, select, problems, readOnly, add, reorder }: { draft: wf.Workflow; selected: string; block: string; select: Select; problems: string[]; readOnly: boolean; add: (scope: wf.PhaseScope) => void; reorder: (id: string, delta: number) => void }) {
+export function Navigator({ draft, selected, block, select, problems, readOnly, add, reorder }: { draft: wf.Workflow; selected: string; block: string; select: Select; problems: Problem[]; readOnly: boolean; add: (scope: wf.PhaseScope) => void; reorder: (id: string, delta: number) => void }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(block ? [selected] : []));
   const host = useRef<HTMLElement>(null);
   const [arcs, setArcs] = useState<{ from: number; to: number; target: string; gate: boolean; owner: boolean; back: boolean }[]>([]);

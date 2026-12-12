@@ -38,8 +38,12 @@ The Map layout was revised on 2026-12-11.
 Project and Each sprint each have one horizontal phase row in file order.
 Board lanes appear as muted captions below the nodes.
 Neighbouring forward moves use short straight arrows.
-A move label appears above its arrow when it fits.
-The full label remains in the tooltip and accessible name otherwise.
+Every forward move has a visible label above its arrow.
+Long labels are shortened to about 16 characters with an ellipsis.
+The accessible name retains the full label.
+Neighbour spacing fits a short label.
+A band with more than 12 moves shows only the selected or focused phase’s moves and neighbour arrows.
+The legend names the phase whose moves are shown.
 Other forward moves arc above the row.
 Back moves arc below the row with dashed lines.
 Each arc has its own track.
@@ -50,10 +54,11 @@ Vertical legs detour around other move labels.
 Gate and owner glyphs precede the label on the same run.
 Owner glyphs use the warning colour.
 A move between scopes uses a vertical connector at its source column between the bands.
-Its label also names the destination.
+Its accessible name also names the destination.
 Each band's height follows its row and tracks.
 The legend occupies one line above the scroll container.
-The demo fits at 1440 × 900 without scrolling.
+Both demo bands fit vertically at 1440 × 900.
+Their wider labels can require sideways scrolling.
 Wider rows scroll sideways inside the Map.
 Band labels stay at the left edge during sideways scrolling.
 The scroll sentence appears only when the Map overflows.
@@ -67,7 +72,7 @@ These rules are the same in all four deployment modes.
 
 captured: The final captures are in [workflow-builder](workflow-builder/).
 The initial eight captures have been replaced.
-The demo set has 46 captures.
+The demo set has 50 captures.
 The stress set has 54 captures.
 Field and Dusk were set through `data-theme`.
 Every capture uses the real frontend and the workflow contract.
@@ -84,7 +89,8 @@ The filename ends with the width and the theme, such as `list-1440-light.png`.
 | `settings` | The draft's loop settings. |
 | `history` | The server's four kept versions. |
 | `block` | The Threat model block of the payment workflow. |
-| `problems` | The payment workflow's one problem in the open popover. |
+| `problems` | The payment workflow’s one problem in the open panel. |
+| `problem-move` | The actionable gate-scope problem beside the offending move. |
 | `move-edit` | An outgoing move edited inside its phase. |
 | `unsaved` | A changed draft, including the phone's bottom save bar. |
 | `readonly` | The shipped Build phase and its copy action. |
@@ -168,7 +174,7 @@ They include `list`, `phases`, `map`, `map-bottom`, and `map-right` at desk widt
 The phone also has `navigator` captures.
 The 1440-pixel and phone sets also include `blocks`, `block`, `near-limit`, `over-limit`, `moves`, `no-moves`, and `history`.
 
-## The measured space and access gates
+## The earlier space and access gates
 
 gate: Confirmed live on 2026-12-11, seven of twelve space runs exit zero.
 The remaining five runs report only the intentional empty areas explained below.
@@ -235,7 +241,7 @@ The manual checks and their limits are recorded below.
 
 review: run by the coordinator.
 
-## The manual access checks
+## The earlier manual access checks
 
 Confirmed live on 2026-12-11, the browser checks exercised the following behavior at 1440 and 390 pixels.
 The external bundle retains the keyboard results and visual evidence.
@@ -315,7 +321,7 @@ An owner decision preserves an explicit handoff requirement or avoids inventing 
 | 17. Instructions have nested scrolling. | Owner decision, with an improvement. | The approved shared editor and separate detail pane remain. Its scroller now has a keyboard stop and visible focus. Automatic expansion changes the minimum-height design. |
 | 18. Instructions and moves appear to duplicate meaning. | Owner decision. | Instruction text and graph moves are separate contract fields. Rewriting one from the other would invent execution behavior. |
 
-## The final verification
+## The earlier verification
 
 Confirmed live on 2026-12-11:
 
@@ -349,3 +355,58 @@ Each run exits zero with zero findings and zero checks left unrun.
 Their plans and raw reports remain in the external task gate bundle.
 Optional instruction-grammar highlighting remains deferred.
 The owner decisions above and the screen-reader status check remain open.
+
+## The second blind review fixes
+
+Confirmed live on 2026-12-11, the second review’s nine major findings are addressed.
+The gate-scope check resolves a move from the identifiers in the draft.
+It does not depend on the server’s reason sentence.
+The contract supplies no phase or move location fields for other server problems.
+Legacy reasons are resolved once using their move number or exact quoted identifier.
+The website replaces the gate-scope wording, so the mock sentence is not shown verbatim.
+The mock and Go server were outside this frontend assignment.
+
+The offending move row carries the problem and a warning icon.
+An unrelated block does not show the parent move’s problem.
+The problems panel opens below the tabs and has a visible Close problems button.
+Escape returns focus to its trigger.
+Editing replaces one move row and temporarily hides the add form.
+The other move rows remain visible.
+A changed valid draft has a filled Save as version button.
+A clean draft has a muted disabled button and a No changes to save tooltip.
+
+The empty stress editor reflects an empty phase document.
+Its 1.3 KiB total belongs to the block documents.
+The meter now says that it includes blocks.
+The empty phase explains that its 32 blocks have their own instructions.
+The Map shows every forward label.
+Dense bands show the selected or focused phase’s moves and neighbour arrows.
+Long labels end with an ellipsis and keep their full accessible name.
+The dense view has no hatched attachment bars.
+The broken-file row shows File not valid with its first reason and Not used.
+On a phone, State says Not valid and the reason appears below the workflow name.
+The filter has a visible Filter label.
+
+The small fixes add gutter inset, suppress the closed drawer’s leaked shadow, reserve phone toolbar space, align Go to moves, prevent lane words from wrapping, expose numeric setting hints, label the title, preserve its focus ring, use the same Save wording on both widths, and clarify instruction syntax and size errors.
+The 16-line editor and phone font remain owner-fixed.
+Embedded numbering, existing navigation destinations, native selects, status colours, and History’s available contract data remain as previously decided.
+
+The final verification for this revision is recorded in the external result and gate bundle.
+Earlier gate measurements above describe the preceding revisions.
+
+## The second review verification
+
+Confirmed live on 2026-12-11, both workflow browser specifications pass with 24 passes.
+The two phone Map cases remain skipped because the Map is hidden on a phone.
+All ten required access runs pass with zero findings and zero checks left unrun.
+They cover the list and Phases at 1440 and 390 pixels with demo and stress data.
+They cover the Map at 1440 pixels with both data sets.
+The frontend and whole-repository typechecks pass.
+The production build passes with the existing chunk-size warning.
+Privacy and whitespace checks pass.
+All 104 captures were refreshed.
+The unsaved desktop captures contain a changed draft and a filled Save button.
+The new problem-move captures show the marked row and its recovery instruction.
+The external task bundle retains the plans, raw reports, capture scripts, and logs.
+Screen-reader announcement timing remains untested.
+A broken file’s detail is limited to the reason supplied by the server.

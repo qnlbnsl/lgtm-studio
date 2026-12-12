@@ -4912,7 +4912,7 @@
   "workflows.moves.editing": "Editing “{label}” to {to}",
   "workflows.moves.problem_source": "The move from {from} to {to}, “{label}”,",
   "workflows.map.scroll": "Scroll to see all phases and moves.",
-  "workflows.phase.syntax": "Write one step per line as before -> after: action; [OWNER] asks the owner to act.",
+  "workflows.phase.syntax": "Write one step per line: before -> after: action. [OWNER] asks the owner to act.",
   "workflows.settings.approval_hint": "Each round waits for the owner’s approval from this round onward.",
   "workflows.settings.points_hint": "A statement is stuck when its points in one round reach this count.",
   "workflows.settings.share_hint": "A statement is stuck when its points reach this share of the round total.",
@@ -5849,7 +5849,7 @@
   "workflows.list.just_now": "Just now",
   "workflows.list.saved_ago": "{ago} ago",
   "workflows.list.short_version": "v{version}",
-  "workflows.list.invalid": "Not valid; projects use {fallback}'s",
+  "workflows.list.invalid": "Not valid",
   "workflows.list.open": "Open",
   "workflows.list.copy": "Copy to…",
   "workflows.list.delete": "Delete workflow",
@@ -5993,5 +5993,18 @@
   "workflows.map.blocks": {
     "one": "{count} block",
     "other": "{count} blocks"
-  }
+  },
+  "workflows.moves.project_gate_problem": "The move “{label}” from {from} uses the gate {gate}, which only project phases can use. Choose a sprint gate or no gate.",
+  "workflows.moves.sprint_gate_problem": "The move “{label}” from {from} uses the gate {gate}, which only sprint phases can use. Choose a project gate or no gate.",
+  "workflows.phase.limit_problem": "The instructions of {name} and its blocks exceed 24 KiB. Remove at least {count} bytes to save.",
+  "workflows.phase.total_bytes": "{size} of 24 KiB, including blocks",
+  "workflows.phase.empty_with_blocks": "This phase has no instructions. Its {count} blocks have their own instructions.",
+  "workflows.phase.empty_instructions": "No instructions yet.",
+  "workflows.editor.no_changes": "No changes to save",
+  "workflows.editor.saving": "Saving…",
+  "workflows.common.problem_list": "Workflow problems",
+  "workflows.common.close_problems": "Close problems",
+  "workflows.list.file_invalid": "File not valid: {reason}",
+  "workflows.list.filter_label": "Filter",
+  "workflows.map.showing": "Showing moves of {name}. Select a phase to see its moves."
 }

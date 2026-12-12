@@ -58,18 +58,24 @@ test('The navigator supports the keyboard, and a move is added and edited beside
   await expect(row).toContainText('Tasks done');
   await row.getByRole('button', { name: 'Move actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await expect(page.locator('.wfb-moves tbody tr')).toHaveCount(3);
+  await expect(page.locator('.wfb-moves')).toContainText('Plan wrong');
+  await expect(page.locator('.wfb-moves')).toContainText('All teams merged');
+  await expect(page.getByRole('group', { name: 'Add move', exact: true })).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Label', exact: true }).first().fill('Ready to ship');
   await page.getByRole('textbox', { name: 'Label', exact: true }).first().press('Enter');
   await expect(page.getByRole('row').filter({ hasText: 'Ready to ship' })).toContainText('Owner');
   const name = page.getByRole('textbox', { name: 'Phase name', exact: true });
   await name.fill('');
   await page.getByRole('button', { name: '1 problem', exact: true }).click();
-  await expect(page.getByRole('menu')).toContainText('has a name that is missing or not valid');
+  await expect(page.getByRole('region', { name: 'Workflow problems', exact: true })).toContainText('has a name that is missing or not valid');
+  await expect(page.getByRole('button', { name: 'Close problems', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Workflow problems', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '1 problem', exact: true })).toBeFocused();
   await expect(page.getByRole('button', { name: /Save as version 2|^Save$/ }).filter({ visible: true })).toBeDisabled();
   await name.fill('Build');
+  await expect.poll(() => name.evaluate((el) => el.getBoundingClientRect().top - el.closest('.wfb-detail')!.getBoundingClientRect().top)).toBeGreaterThan(4);
   await expect(page.getByRole('button', { name: /Save as version 2|^Save$/ }).filter({ visible: true })).toBeEnabled();
   await name.press('ControlOrMeta+s');
   await expect(page.locator('.wfb-state').filter({ visible: true })).toHaveText('Saved as version 2');
@@ -194,7 +200,7 @@ test('The Map keeps two horizontal phase rows, compact tracks, and keyboard file
     expect(geometry.legendHeight).toBeLessThan(40);
     if (width === 1440) {
       expect(geometry.bottom).toBeLessThanOrEqual(geometry.viewport);
-      await expect(page.getByText('Scroll to see all phases and moves.', { exact: true })).toHaveCount(0);
+      await expect(page.locator('.wfb-map-chart')).toBeVisible();
     }
     const selected = nodes.filter({ hasText: '4 Build' });
     await expect(selected).toHaveCSS('border-top-width', '2px');
@@ -210,13 +216,20 @@ test('The Map keeps two horizontal phase rows, compact tracks, and keyboard file
   await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('4 Build');
 });
 
-test('The stress Map scrolls internally and keeps every label clear of other routes', async ({ page, site }, info) => {
+test('The stress Map shows the focused phase moves and neighbour arrows with visible labels', async ({ page, site }, info) => {
   test.skip(info.project.name === 'phone', 'The Map is hidden below 860 pixels.');
   const workflow = [...workflowSample(true).places.values()][0]!.at(-1)!.workflow;
   site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
-  await page.goto(`${site.origin}/#/workflows/server/map`);
+  await page.goto(`${site.origin}/#/workflows/server/map?phase=build`);
   await expect(page.locator('.wfb-map-node')).toHaveCount(14);
-  await expect(page.locator('.wfb-map-route')).toHaveCount(40);
+  await expect(page.getByText(`Showing moves of ${workflow.phases.find((p) => p.id === 'build')!.name}. Select a phase to see its moves.`, { exact: true })).toBeVisible();
+  await expect(page.locator('.wfb-map-route')).not.toHaveCount(40);
+  for (const phase of ['build', 'plan']) {
+    await page.locator(`.wfb-map-node[data-phase="${phase}"]`).focus();
+    const routes = await page.locator('.wfb-map-route').evaluateAll((paths) => paths.map((p) => ({ from: p.getAttribute('data-from'), kind: p.getAttribute('data-kind') })));
+    expect(routes.every((r) => r.from === phase || r.kind === 'direct')).toBe(true);
+    await expect(page.locator('.wfb-map-annotation text')).toHaveCount(routes.length);
+  }
   for (const width of [1440, 1000]) {
     await page.setViewportSize({ width, height: 900 });
     const geometry = await page.locator('.wfb-map-scroll').evaluate((pane) => {
@@ -252,4 +265,43 @@ test('The stress Map scrolls internally and keeps every label clear of other rou
     await expect(page.locator(`.wfb-map-node[data-phase="${phase.id}"]`)).toBeFocused();
     await page.keyboard.press('Tab');
   }
+});
+
+test('Gate scope problems follow the move identifier and stay out of unrelated blocks', async ({ page, site }, info) => {
+  const workflow = workflowSample().places.get('billing-api')!.at(-1)!.workflow;
+  site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
+  await page.goto(`${site.origin}/#/workflows/server/phases?phase=security&block=threat-model`);
+  await expect(page.getByRole('textbox', { name: 'Block name', exact: true })).toHaveValue('Threat model');
+  await expect(page.locator('.wfb-detail-problem')).toHaveCount(0);
+  await page.getByRole('button', { name: '1 problem', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Workflow problems', exact: true });
+  await expect(panel).toContainText('Choose a sprint gate or no gate.');
+  const close = panel.getByRole('button', { name: 'Close problems', exact: true });
+  await expect(close).toBeVisible();
+  if (info.project.name === 'phone') {
+    const geometry = await panel.evaluate((el) => ({ top: el.getBoundingClientRect().top, tabs: document.querySelector('.wfb-tabs')!.getBoundingClientRect().bottom, width: el.getBoundingClientRect().width, viewport: innerWidth }));
+    expect(geometry.top).toBeGreaterThanOrEqual(geometry.tabs);
+    expect(geometry.width).toBe(geometry.viewport);
+  }
+  await panel.getByRole('button', { name: /The move “Findings closed”/ }).click();
+  const row = page.locator('.wfb-moves tr[data-problem="true"]');
+  await expect(row).toContainText('Findings closed');
+  await expect(row).toContainText('Choose a sprint gate or no gate.');
+  await row.getByRole('button', { name: 'Move actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await page.getByRole('group', { name: 'Edit', exact: true }).getByRole('combobox', { name: 'Gate', exact: true }).selectOption('review_closed');
+  await page.getByRole('button', { name: 'Apply move', exact: true }).click();
+  await expect(page.getByRole('button', { name: '1 problem', exact: true })).toHaveCount(0);
+});
+
+test('An empty phase editor explains the block total and clean Save has a reason', async ({ page, site }) => {
+  const workflow = workflowSample(true).places.values().next().value!.at(-1)!.workflow;
+  // Keep this case saveable while preserving the empty phase and its 32 blocks.
+  workflow.phases.find((p) => p.id === 'review')!.steps = 'Review the work.';
+  site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
+  await page.goto(`${site.origin}/#/workflows/server/phases?phase=build`);
+  await expect(page.locator('.wfb-meter')).toContainText('including blocks');
+  await expect(page.locator('.wfb-empty-instructions')).toContainText('This phase has no instructions. Its 32 blocks have their own instructions.');
+  const save = page.locator('.wfb-desktop-save .wfb-save-reason');
+  await expect(save).toHaveAttribute('title', 'No changes to save');
 });

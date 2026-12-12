@@ -227,3 +227,58 @@
 }
 
 .wfb-problem-text { display: block; white-space: normal; overflow-wrap: anywhere; }
+
+/* Review fixes keep problems beside their move and reserve phone toolbar space. */
+.wfb-filter { display: grid; gap: var(--space-1); font-size: var(--text-sm); }
+.wfb-invalid-phone, .wfb-phone-file-reason { display: none !important; }
+.wfb-file-state .wfb-health { align-items: baseline; min-width: 0; }
+.wfb-invalid-desktop { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wfb-problems-panel { flex: none; max-height: 35vh; overflow: auto; padding: var(--space-3) var(--inset); border-bottom: 1px solid var(--color-line-strong); background: var(--color-surface); }
+.wfb-problems-panel h2 { font-size: var(--text-md); }
+.wfb-problems-panel li + li { margin-top: var(--space-2); }
+.wfb-problems-panel .link { text-align: left; }
+.wfb-moves tr[data-problem="true"] { background: var(--color-error-soft); }
+.wfb-move-problem { font-size: var(--text-sm); margin-block: var(--space-2); }
+.wfb-move-problem > .icon { vertical-align: middle; margin-right: var(--space-1); }
+.wfb-title-label { font-size: var(--text-xs); color: var(--color-muted); }
+.wfb-phase-head { flex-wrap: wrap; }
+.wfb-phase-head > .wfb-title-label { flex-basis: 100%; }
+.wfb-title { flex: 1; width: auto; scroll-margin-block: var(--space-4); }
+.wfb-section-head:has(.wfb-meter) { display: grid; grid-template-columns: 1fr auto; }
+.wfb-section-head:has(.wfb-meter) h3 { grid-column: 1; grid-row: 1; }
+.wfb-section-head:has(.wfb-meter) > .link { grid-column: 2; grid-row: 1; justify-self: end; }
+.wfb-section-head .wfb-meter { grid-column: 1 / -1; }
+.wfb-empty-instructions { font-size: var(--text-sm); margin-bottom: var(--space-2); }
+.wfb-save-reason .btn.primary:disabled { background: var(--color-raised); color: var(--color-muted); border-color: var(--color-line); }
+.wfb-nav { padding-left: var(--space-2); }
+.wfb-arcs { left: var(--space-2); }
+.wfb-lane { white-space: nowrap; max-width: none; flex: none; }
+@media (max-width: 1100px) and (min-width: 861px) {
+  .wfb-body { grid-template-columns: calc(var(--space-10) * 7) minmax(0, 1fr); }
+}
+@media (max-width: 860px) {
+  .app:has(.wfb, .wfb-list):not(.drawer-open) .sidebar { box-shadow: none; }
+  .wfb-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wfb-tabs .wfb-toolbar { grid-column: 1 / -1; min-height: calc(var(--space-12) + var(--space-2)); justify-content: end; border-top: 1px solid var(--color-line); padding: var(--space-1) var(--space-2); }
+  .wfb-toolbar > .btn.icon { margin-left: auto; }
+  .wfb-phase-head .wfb-title { flex: 1 0 100%; }
+  .wfb-detail { scroll-padding-block: var(--space-4); }
+  .wfb-phone-save .wfb-state { flex-basis: 100%; font-size: var(--text-sm); }
+  .wfb-table th:first-child { width: 55%; }
+  .wfb-table th:nth-child(5) { width: 30%; }
+  .wfb-table th:last-child { width: 15%; }
+  .wfb-table .wfb-row-actions > svg.icon { display: none; }
+  .wfb-table .wfb-health { gap: var(--space-1); }
+  .wfb-invalid-desktop, .wfb-file-problem { display: none; }
+  .wfb-invalid-phone { display: block !important; }
+  .wfb-file-state > .wfb-invalid-phone { display: none !important; }
+  .wfb-table tr:has(.wfb-invalid-desktop) > td:nth-child(5) { font-size: var(--text-sm); }
+  .wfb-phone-file-reason { display: block !important; }
+}
+
+.wfb-placeholder { font-variant-ligatures: none; }
+.wfb-setting-number .svc-row { border-bottom: 0; padding-bottom: var(--space-1); }
+.wfb-setting-hint { font-size: var(--text-sm); color: var(--color-muted); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-line); }
+
+.wfb-table tr:has(.wfb-invalid-desktop) > td { border-bottom: 0; }
+.wfb-file-problem td { padding-top: 0; font-size: var(--text-sm); }
