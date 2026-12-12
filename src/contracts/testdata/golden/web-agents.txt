@@ -135,6 +135,7 @@ message lgtm.v1.ThreadItem
   17 model_override_grant lgtm.v1.ModelOverrideGrant
   18 model_resolution lgtm.v1.ModelResolution
   19 continuation_validation lgtm.v1.ModelContinuationValidation
+  20 answered_request_id string optional
 message lgtm.v1.PhaseSteps
   1 phase_name string
   2 text string
