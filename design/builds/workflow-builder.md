@@ -26,7 +26,7 @@ The editor keeps its own draft across four tabs.
 | Blocks | Open the parts of a phase. | A list. | Each block has a role and instructions. | Up to 32 rows, with scrolling. | The implicit lead block is described. |
 | Moves out | Edit destinations, labels, actors, and gates. | A table with an inline form. | Every move has the same properties. | Usually one to three rows. | A terminal or unreachable-phase sentence. |
 | Arrives from | Open incoming move sources. | An inline list. | Incoming moves are references. | A wrapped line. | Nothing moves here. |
-| Map | Inspect lanes, scopes, and moves. | A chart with buttons over an inline vector image. | Positions follow lane and scope. | All ordinary phases. | No phases. |
+| Map | Inspect phase order, scopes, and moves. | Two horizontal bands over an inline vector image. | Each scope follows file order. | Both demo rows and the legend fit at 1440 × 900. | No phases. |
 | Loop settings | Edit the draft's execution rules. | Shared setting rows. | Each setting has one control. | One column. | The contract supplies the settings shape. |
 | History | Open an older version as a draft. | A table. | Versions share a saved time and action. | Up to 20 versions. | The shipped workflow has no local versions. |
 
@@ -34,12 +34,41 @@ The list's target main offset is 0.16 of a 900-pixel viewport.
 The editor's target main offset is 0.09 of that viewport.
 The measured offsets are recorded in the gate matrix below.
 
+The Map layout was revised on 2026-12-11.
+Project and Each sprint each have one horizontal phase row in file order.
+Board lanes appear as muted captions below the nodes.
+Neighbouring forward moves use short straight arrows.
+A move label appears above its arrow when it fits.
+The full label remains in the tooltip and accessible name otherwise.
+Other forward moves arc above the row.
+Back moves arc below the row with dashed lines.
+Each arc has its own track.
+Tracks are 20 pixels apart.
+Shorter arcs occupy the inner tracks.
+Labels are centred on their horizontal runs with opaque backgrounds.
+Vertical legs detour around other move labels.
+Gate and owner glyphs precede the label on the same run.
+Owner glyphs use the warning colour.
+A move between scopes uses a vertical connector at its source column between the bands.
+Its label also names the destination.
+Each band's height follows its row and tracks.
+The legend occupies one line above the scroll container.
+The demo fits at 1440 × 900 without scrolling.
+Wider rows scroll sideways inside the Map.
+Band labels stay at the left edge during sideways scrolling.
+The scroll sentence appears only when the Map overflows.
+Selection uses a two-pixel border.
+Every node remains a button in file order.
+Enter opens its phase on Phases.
+Hovering or focusing a node fades unrelated moves to 30 percent.
+These rules are the same in all four deployment modes.
+
 ## The captures and visual findings
 
 captured: The final captures are in [workflow-builder](workflow-builder/).
 The initial eight captures have been replaced.
 The demo set has 46 captures.
-The stress set has 50 captures.
+The stress set has 54 captures.
 Field and Dusk were set through `data-theme`.
 Every capture uses the real frontend and the workflow contract.
 The demo uses the separate mock process.
@@ -87,23 +116,11 @@ A gate mark sits on its own arc near the target.
 The Build to Verify arc carries the Tasks done lock.
 Expanded blocks and wrapped names are included in the row measurements.
 
-Map gives every move its own horizontal track.
-The endpoint gutters stay outside the phase boxes.
-Forward routes use tracks above the nodes.
-Back routes use tracks below the nodes.
-Adjacent phases in the same scope and lane have straight connectors.
-Labels wrap inside their own tracks.
-The track pitch grows with the tallest label.
-The minimum pitch is 24 pixels.
-Labels have opaque backgrounds above the route layer.
-Gate and owner marks stay on the route, including moves between scope bands in an invalid draft.
-The ordinary diagram is 1024 pixels wide and about 982 pixels high.
-The stress diagram is 1216 pixels wide and about 5404 pixels high.
-The diagram scrolls without scaling its text or track spacing.
-The legend stays visible during vertical scrolling.
-A visible sentence explains the scrolling.
-The selected node has a check mark.
-Hovering or focusing a phase fades unrelated moves.
+The Map captures show the revised two-row layout.
+The selected Build phase has no check mark over its name.
+The full demo loop and legend remain above the bottom of the 900-pixel viewport.
+At 1000 pixels, sideways scrolling stays inside the Map pane.
+The stress set also includes captures of the far right of the diagram.
 
 ## The shared parts and deployment modes
 
@@ -142,11 +159,12 @@ The instruction meter warns at 23.9 kibibytes.
 At 24.1 kibibytes, it shows Too long and the workflow cannot be saved.
 The message gives the number of bytes to remove from the phase or its blocks.
 History contains 20 kept versions.
-The stress Map scrolls vertically so its labels and nodes remain readable.
+The stress Map scrolls sideways for its wider row.
+It also scrolls vertically when its 40 moves require more tracks than fit in the pane.
 The page itself has no horizontal overflow at the inspected widths.
 
 The stress filenames start with `worst-`.
-They include `list`, `phases`, `map`, and `map-bottom` at desk widths.
+They include `list`, `phases`, `map`, `map-bottom`, and `map-right` at desk widths.
 The phone also has `navigator` captures.
 The 1440-pixel and phone sets also include `blocks`, `block`, `near-limit`, `over-limit`, `moves`, `no-moves`, and `history`.
 
@@ -279,7 +297,7 @@ An owner decision preserves an explicit handoff requirement or avoids inventing 
 | Finding | Status | Change or reason |
 |---|---|---|
 | 1. Instructions hide moves. | Owner decision, with an improvement. | The editor now uses the specified 16-line minimum and has Go to moves. Reducing that minimum or moving Moves above Blocks changes the approved handoff. |
-| 2. Map routes and labels collide. | Fixed. | Distinct tracks, wrapped labels, opaque label backgrounds, direct adjacent connectors, a sticky legend, a scrolling cue, and a selection check mark replace the tangled layout. The stress Map grows vertically. |
+| 2. Map routes and labels collide. | Fixed. | The Map revision on 2026-12-11 uses two phase rows, 20-pixel tracks, clear labels, straight neighbour arrows, internal scrolling, sticky band labels, and border selection. |
 | 3. Navigator arcs are unreadable. | Fixed. | Complete brackets use a 36-pixel gutter. Gate and owner marks stay on their arcs. The Phases tab explains the marks. Nine outgoing brackets were checked. |
 | 4. Problems and vendor selection rely on color. | Fixed. | Warning triangles identify problems. A check circle identifies the selected vendor choice. |
 | 5. Problems lack a source and phone affordance. | Fixed. | An outlined button opens a menu. Each move problem names its source, destination, and label. The selected phase shows it inline. Escape returns focus. |
@@ -304,16 +322,30 @@ Confirmed live on 2026-12-11:
 - The frontend typecheck passes.
 - The frontend production build passes with the existing large-chunk warning.
 - The whole-repository typecheck passes.
-- Both workflow browser specifications pass on desktop and phone, with 18 passes.
+- Both workflow browser specifications pass on desktop and phone, with 20 passes.
+  The two new Map checks are skipped on the phone because its Map tab is hidden.
 - The shared access specification adds eight passes and four existing phone skips.
 - The bracket regression failed on desktop and phone before the routing fix.
 - The privacy check passes.
 - The whitespace check passes.
 - No real-server browser specification opens the Workflows list or editor.
 
-The 96 captures were refreshed in both themes.
+The Map captures were refreshed in both themes after the layout revision.
+The full capture set now contains 100 images.
 A live geometry probe found all nine outgoing navigator arcs.
 The 40-move Map has zero overlapping label pairs.
-Its minimum distinct track gap is 86.4 pixels.
+Its arc tracks are 20 pixels apart.
+The demo diagram measures 1104 × 482 pixels after rounding.
+Its bottom is at 618 pixels in the 1440 × 900 capture.
+The stress diagram measures 5374 × 1140 pixels.
+All 16 Map captures were checked by eye in both themes at 1440 and 1000 pixels.
+No move label crosses another move label or an unrelated route.
+A browser geometry check also samples every stress route against the other label rectangles.
+The stress nodes keep their full names and block counts within their borders.
+The keyboard checks visit all nine demo nodes and all 14 stress nodes in file order.
+Enter opens the selected phase on Phases.
+The four Map access runs cover demo and stress data at 1440 and 1000 pixels.
+Each run exits zero with zero findings and zero checks left unrun.
+Their plans and raw reports remain in the external task gate bundle.
 Optional instruction-grammar highlighting remains deferred.
 The owner decisions above and the screen-reader status check remain open.

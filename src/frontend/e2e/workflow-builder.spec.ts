@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { workflowTest as test } from './support/workflow-server';
+import { workflowSample } from '../../mock-server/src/workflows';
 
 test('The list explains precedence and opens the shipped workflow as read only', async ({ page, site }) => {
   await page.goto(`${site.origin}/#/workflows`);
@@ -146,7 +147,7 @@ test('The Map attaches gate marks to cross-scope routes and opens a phase', asyn
   await add.getByRole('button', { name: 'Add move', exact: true }).click();
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   const distance = await page.locator('.wfb-map-svg').evaluate((svg) => {
-    const group = [...svg.querySelectorAll('g')].find((g) => g.querySelector('text')?.textContent === 'Agree again')!;
+    const group = [...svg.querySelectorAll('.wfb-map-annotation')].find((g) => g.querySelector('text')?.textContent?.startsWith('Agree again'))!;
     const path = svg.querySelector<SVGPathElement>(`.wfb-map-route[data-move="${group.getAttribute('data-move')}"]`)!;
     const lock = group.querySelector('svg')!;
     const rect = lock.getBoundingClientRect(), center = new DOMPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -158,6 +159,97 @@ test('The Map attaches gate marks to cross-scope routes and opens a phase', asyn
     return closest;
   });
   expect(distance).toBeLessThan(8);
+  await expect(page.getByRole('img', { name: 'Build → Define: Agree again · Lead · Tasks done', exact: true })).toBeAttached();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('Done');
+});
+
+test('The Map keeps two horizontal phase rows, compact tracks, and keyboard file order', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'The Map is hidden below 860 pixels.');
+  const sample = workflowSample();
+  const workflow = [...sample.places.values()][0]!.at(-1)!.workflow;
+  site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
+  await page.goto(`${site.origin}/#/workflows/server/map?phase=build`);
+  const nodes = page.locator('.wfb-map-node');
+  await expect(nodes).toHaveCount(workflow.phases.length);
+  for (const width of [1440, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.locator('.wfb-map-band').count()).toBe(2);
+    const geometry = await page.locator('.wfb-map').evaluate((map) => {
+      const rows = [...map.querySelectorAll<HTMLElement>('.wfb-map-node')].map((n) => ({ id: n.dataset.phase, x: n.offsetLeft, y: n.offsetTop }));
+      const tracks = [...map.querySelectorAll('.wfb-map-route[data-kind="arc"]')].map((p) => Number(p.getAttribute('data-track')));
+      return { rows, tracks, viewport: innerHeight, bottom: map.querySelector('.wfb-map-chart')!.getBoundingClientRect().bottom,
+        checks: map.querySelectorAll('.wfb-map-node svg').length, legendHeight: map.querySelector('.wfb-map-legend')!.getBoundingClientRect().height };
+    });
+    for (const scope of [1, 2]) {
+      const row = geometry.rows.filter((n) => workflow.phases.find((p) => p.id === n.id)!.scope === scope);
+      expect(new Set(row.map((n) => n.y)).size).toBe(1);
+      expect(row.every((n, i) => !i || n.x > row[i - 1]!.x)).toBe(true);
+    }
+    expect(new Set(geometry.tracks).size).toBe(geometry.tracks.length);
+    const ordered = geometry.tracks.sort((a, b) => a - b);
+    expect(ordered.every((y, i) => !i || y - ordered[i - 1]! >= 20)).toBe(true);
+    expect(ordered.some((y, i) => i && y - ordered[i - 1]! === 20)).toBe(true);
+    expect(geometry.checks).toBe(0);
+    expect(geometry.legendHeight).toBeLessThan(40);
+    if (width === 1440) {
+      expect(geometry.bottom).toBeLessThanOrEqual(geometry.viewport);
+      await expect(page.getByText('Scroll to see all phases and moves.', { exact: true })).toHaveCount(0);
+    }
+    const selected = nodes.filter({ hasText: '4 Build' });
+    await expect(selected).toHaveCSS('border-top-width', '2px');
+    await nodes.first().focus();
+    for (const phase of workflow.phases) {
+      await expect(page.locator(`.wfb-map-node[data-phase="${phase.id}"]`)).toBeFocused();
+      await page.keyboard.press('Tab');
+    }
+  }
+  await nodes.filter({ hasText: '4 Build' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/phases\?phase=build/);
+  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('4 Build');
+});
+
+test('The stress Map scrolls internally and keeps every label clear of other routes', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'The Map is hidden below 860 pixels.');
+  const workflow = [...workflowSample(true).places.values()][0]!.at(-1)!.workflow;
+  site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
+  await page.goto(`${site.origin}/#/workflows/server/map`);
+  await expect(page.locator('.wfb-map-node')).toHaveCount(14);
+  await expect(page.locator('.wfb-map-route')).toHaveCount(40);
+  for (const width of [1440, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    const geometry = await page.locator('.wfb-map-scroll').evaluate((pane) => {
+      const boxes = [...pane.querySelectorAll<SVGRectElement>('.wfb-map-annotation > rect')].map((r) => ({
+        id: r.parentElement!.getAttribute('data-move'), x: r.x.baseVal.value, y: r.y.baseVal.value, w: r.width.baseVal.value, h: r.height.baseVal.value,
+      }));
+      const overlaps = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y));
+      const crossings: string[] = [];
+      for (const path of pane.querySelectorAll<SVGPathElement>('.wfb-map-route')) {
+        for (let d = 0; d <= path.getTotalLength(); d += 2) {
+          const p = path.getPointAtLength(d);
+          const hit = boxes.find((b) => b.id !== path.getAttribute('data-move') && p.x > b.x + .5 && p.x < b.x + b.w - .5 && p.y > b.y + .5 && p.y < b.y + b.h - .5);
+          if (hit) { crossings.push(`${path.getAttribute('data-move')} crosses ${hit.id}`); break; }
+        }
+      }
+      return { overlaps: overlaps.length, crossings, internal: pane.scrollWidth > pane.clientWidth,
+        page: document.documentElement.scrollWidth, viewport: innerWidth,
+        clipped: [...pane.querySelectorAll<HTMLElement>('.wfb-map-node')].filter((n) => n.scrollHeight > n.clientHeight).map((n) => n.dataset.phase) };
+    });
+    expect(geometry.overlaps).toBe(0);
+    expect(geometry.crossings).toEqual([]);
+    expect(geometry.clipped).toEqual([]);
+    expect(geometry.internal).toBe(true);
+    expect(geometry.page).toBe(geometry.viewport);
+    const pane = page.locator('.wfb-map-scroll');
+    await pane.evaluate((p) => { p.scrollLeft = p.scrollWidth; });
+    const sticky = await page.locator('.wfb-map-band h2').first().boundingBox();
+    expect(Math.abs(sticky!.x - (await pane.boundingBox())!.x)).toBeLessThan(1);
+    await pane.evaluate((p) => { p.scrollLeft = 0; });
+  }
+  await page.locator('.wfb-map-node').first().focus();
+  for (const phase of workflow.phases) {
+    await expect(page.locator(`.wfb-map-node[data-phase="${phase.id}"]`)).toBeFocused();
+    await page.keyboard.press('Tab');
+  }
 });

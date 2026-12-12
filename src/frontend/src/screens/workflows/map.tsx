@@ -1,112 +1,183 @@
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../../lib';
 import { Empty } from '../../ui';
 import { t } from '../../texts';
 import * as wf from '../../server/workflows';
-import { back, laneName, lanes, type Select } from './shared';
+import { back, gateName, laneName, sideName, type Select } from './shared';
+
+type Point = { x: number; y: number };
+type Band = { scope: wf.PhaseScope; top: number; bottom: number; nodeH: number; column: number };
+type Route = { m: wf.WorkflowMove; kind: 'direct' | 'arc' | 'cross'; track: number; points: Point[]; label: string; x: number; y: number; width: number };
 
 export function WorkflowMap({ draft, selected, select }: { draft: wf.Workflow; selected: string; select: Select }) {
   const [hovered, hover] = useState<string | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  const [, setFontVersion] = useState(0);
+  useLayoutEffect(() => {
+    const pane = host.current; if (!pane) return;
+    const measure = () => setOverflow(pane.scrollWidth > pane.clientWidth + 1 || pane.scrollHeight > pane.clientHeight + 1);
+    let frame = 0;
+    const observer = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); });
+    measure();
+    observer.observe(pane); observer.observe(pane.firstElementChild!);
+    let active = true;
+    void document.fonts.ready.then(() => { if (active) setFontVersion((v) => v + 1); });
+    return () => { active = false; cancelAnimationFrame(frame); observer.disconnect(); };
+  }, [draft]);
   if (!draft.phases.length) return <Empty title={t('workflows.phase.none')} />;
   const css = getComputedStyle(document.documentElement);
   const size = (token: string) => parseFloat(css.getPropertyValue(token));
-  const unit = size('--space-1'), left = size('--space-12'), nodeW = size('--space-12') * 4;
-  const line = size('--text-xs') * size('--leading-body');
-  const moves = draft.moves.filter((m) => draft.phases.some((p) => p.id === m.fromPhaseId) && draft.phases.some((p) => p.id === m.toPhaseId));
-  // Bound every label to its column. Its full height determines the track spacing.
+  const unit = size('--space-1'), pitch = size('--space-5'), pad = size('--space-4');
+  const nodeW = size('--space-7') * 4, gap = size('--space-10') * 2;
+  const captionH = size('--space-6'), labelH = size('--space-4'), icon = size('--space-3');
   const canvas = document.createElement('canvas').getContext('2d')!;
   canvas.font = `${size('--text-xs')}px ${css.getPropertyValue('--font-body')}`;
-  const labels = new Map(moves.map((m) => {
-    const lines: string[] = []; let current = '';
-    for (const word of m.label.split(/\s+/)) {
-      const next = current ? current + ' ' + word : word;
-      if (current && canvas.measureText(next).width > nodeW - unit * 8) { lines.push(current); current = word; } else current = next;
-    }
-    if (current) lines.push(current);
-    return [m, lines.length ? lines : ['']];
-  }));
-  const pitch = Math.max(size('--space-6'), ...[...labels.values()].map((lines) => lines.length * line + unit * 4));
-  const nodeH = Math.max(size('--space-8'), ...draft.phases.map((p) => Math.ceil(p.name.length / 24) * line + unit * 2 + (p.blocks.length ? line : 0)));
-  const peersOf = (p: wf.WorkflowPhase) => draft.phases.filter((other) => other.scope === p.scope && other.lane === p.lane);
+  const textWidth = (s: string) => canvas.measureText(s).width;
+  const markWidth = (m: wf.WorkflowMove) => (Number(!!m.gate) + Number(m.by === wf.MoveActor.OWNER)) * (icon + unit);
+  const labelWidth = (m: wf.WorkflowMove, label = m.label) => textWidth(label) + markWidth(m) + unit * 2;
+  const phases = new Map(draft.phases.map((p) => [p.id, p]));
+  const moves = draft.moves.filter((m) => phases.has(m.fromPhaseId) && phases.has(m.toPhaseId));
+  const scopes = [wf.PhaseScope.PROJECT, wf.PhaseScope.SPRINT];
+  const peers = (scope: wf.PhaseScope) => draft.phases.filter((p) => p.scope === scope);
+  const cross = (m: wf.WorkflowMove) => phases.get(m.fromPhaseId)!.scope !== phases.get(m.toPhaseId)!.scope;
   const direct = (m: wf.WorkflowMove) => {
-    const a = draft.phases.find((p) => p.id === m.fromPhaseId)!, b = draft.phases.find((p) => p.id === m.toPhaseId)!;
-    const peers = peersOf(a);
-    return a.scope === b.scope && a.lane === b.lane && Math.abs(peers.indexOf(a) - peers.indexOf(b)) === 1;
+    const row = peers(phases.get(m.fromPhaseId)!.scope);
+    return !cross(m) && row.findIndex((p) => p.id === m.toPhaseId) === row.findIndex((p) => p.id === m.fromPhaseId) + 1;
   };
-  // Every endpoint has a separate lane, at least one spacing unit from its neighbour.
-  const degree = Math.max(1, ...draft.phases.flatMap((p) => [moves.filter((m) => !direct(m) && m.fromPhaseId === p.id).length, moves.filter((m) => !direct(m) && m.toPhaseId === p.id).length]));
-  const gutter = unit * (degree * 2 + 4), column = nodeW + gutter;
-  const width = left * 2 + column * lanes.length;
-  const points = new Map<string, { x: number; y: number }>();
+  const span = (m: wf.WorkflowMove) => {
+    const row = peers(phases.get(m.fromPhaseId)!.scope);
+    return Math.abs(row.findIndex((p) => p.id === m.fromPhaseId) - row.findIndex((p) => p.id === m.toPhaseId));
+  };
+  // A full single-line arc label must fit even on the shortest return arc.
+  // Longer stress labels widen the row, rather than increasing the 20-pixel track pitch.
+  const columns = new Map(scopes.map((scope) => [scope, Math.max(nodeW + gap, ...moves.filter((m) => !direct(m) && !cross(m) && phases.get(m.fromPhaseId)!.scope === scope).map((m) => (labelWidth(m) + pad * 2) / Math.max(1, span(m))))]));
+  const width = Math.max(...scopes.map((scope) => pad * 2 + nodeW + (peers(scope).length - 1) * columns.get(scope)!));
+  const points = new Map<string, Point>();
   const tracks = new Map<wf.WorkflowMove, number>();
-  const bands: { scope: wf.PhaseScope; top: number; bottom: number }[] = [];
-  let cursor = pitch;
-  for (const scope of [wf.PhaseScope.PROJECT, wf.PhaseScope.SPRINT]) {
-    const phases = draft.phases.filter((p) => p.scope === scope);
-    const outgoing = moves.filter((m) => phases.some((p) => p.id === m.fromPhaseId) && !direct(m));
-    const forward = outgoing.filter((m) => !back(draft, m)), backward = outgoing.filter((m) => back(draft, m));
-    const top = cursor + size('--space-6');
-    const start = top + pitch * (forward.length + 1);
-    let end = start + nodeH;
-    for (const lane of lanes) {
-      const peers = phases.filter((p) => p.lane === lane);
-      let y = start;
-      peers.forEach((p, i) => {
-        points.set(p.id, { x: left + lanes.indexOf(lane) * column, y });
-        end = Math.max(end, y + nodeH);
-        const next = peers[i + 1];
-        const between = moves.filter((m) => next && direct(m) && [p.id, next.id].includes(m.fromPhaseId) && [p.id, next.id].includes(m.toPhaseId));
-        between.forEach((m, j) => tracks.set(m, y + nodeH + pitch * (j + 1)));
-        y += nodeH + pitch * (between.length + 1);
-      });
-    }
-    forward.forEach((m, i) => tracks.set(m, top + pitch * (i + 1)));
-    backward.forEach((m, i) => tracks.set(m, end + pitch * (i + 1)));
-    const bottom = end + pitch * (backward.length + 1);
-    bands.push({ scope, top, bottom }); cursor = bottom + pitch;
+  const bands: Band[] = [];
+  const crossMoves = moves.filter(cross);
+  let cursor = 0;
+  for (const scope of scopes) {
+    const row = peers(scope);
+    const column = columns.get(scope)!;
+    const arcs = moves.filter((m) => !cross(m) && !direct(m) && phases.get(m.fromPhaseId)!.scope === scope);
+    const ordered = (backward: boolean) => arcs.filter((m) => back(draft, m) === backward).sort((a, b) => span(a) - span(b));
+    const above = ordered(false), below = ordered(true);
+    canvas.font = `${size('--text-sm')}px ${css.getPropertyValue('--font-body')}`;
+    const lines = (name: string) => {
+      let count = 1, current = '';
+      const limit = nodeW - unit * 5;
+      for (const word of name.split(/\s+/)) {
+        const next = current ? current + ' ' + word : word;
+        if (current && canvas.measureText(next).width > limit) { count++; current = word; } else current = next;
+        if (canvas.measureText(current).width > limit) {
+          const long = current; current = '';
+          for (const char of long) {
+            if (canvas.measureText(current + char).width > limit) { count++; current = char; } else current += char;
+          }
+        }
+      }
+      return count;
+    };
+    const parallel = Math.max(1, ...moves.filter(direct).filter((m) => phases.get(m.fromPhaseId)!.scope === scope).map((m) => moves.filter((n) => direct(n) && n.fromPhaseId === m.fromPhaseId && n.toPhaseId === m.toPhaseId).length));
+    const nodeH = Math.max(size('--space-12'), (parallel + 1) * (pitch + unit), ...row.map((p) => (lines(p.name) + Number(!!p.blocks.length)) * size('--text-sm') * size('--leading-body') + pad));
+    canvas.font = `${size('--text-xs')}px ${css.getPropertyValue('--font-body')}`;
+    const top = cursor, rowY = top + captionH + (above.length + 1) * pitch;
+    row.forEach((p, i) => points.set(p.id, { x: pad + i * column, y: rowY }));
+    above.forEach((m, i) => tracks.set(m, rowY - (i + 1) * pitch));
+    below.forEach((m, i) => tracks.set(m, rowY + nodeH + captionH + (i + 1) * pitch));
+    const bottom = rowY + nodeH + captionH + (below.length + 1) * pitch;
+    bands.push({ scope, top, bottom, nodeH, column });
+    cursor = bottom + (scope === wf.PhaseScope.PROJECT ? (crossMoves.length + 1) * pitch : 0);
   }
-  const height = cursor;
-  const routes = moves.map((m) => {
+  const routes: Route[] = moves.map((m) => {
     const a = points.get(m.fromPhaseId)!, b = points.get(m.toPhaseId)!;
-    const track = tracks.get(m)!;
-    if (direct(m)) {
-      const pair = moves.filter((edge) => direct(edge) && [m.fromPhaseId, m.toPhaseId].includes(edge.fromPhaseId) && [m.fromPhaseId, m.toPhaseId].includes(edge.toPhaseId));
-      const x = a.x + nodeW / 2 + (pair.indexOf(m) - (pair.length - 1) / 2) * unit * 4;
-      const ay = a.y < b.y ? a.y + nodeH : a.y, by = a.y < b.y ? b.y : b.y + nodeH;
-      return { m, track, middle: a.x + nodeW / 2, markX: x, path: `M ${x} ${ay} V ${by}`, direct: true };
+    const band = bands.find((s) => s.scope === phases.get(m.fromPhaseId)!.scope)!;
+    if (cross(m)) {
+      // Cross-scope moves use one vertical spine at the source column.
+      // Its landing is named explicitly even when the destination has a different x position.
+      const down = a.y < b.y, targetBand = bands.find((s) => s.scope === phases.get(m.toPhaseId)!.scope)!;
+      const x = a.x + nodeW / 2, track = bands[0]!.bottom + (crossMoves.indexOf(m) + 1) * pitch;
+      const label = `${m.label} → ${sideName(draft, m.toPhaseId, m.toBlockId)}`;
+      return { m, kind: 'cross', track, points: [{ x, y: down ? band.bottom : band.top }, { x, y: down ? targetBand.top : targetBand.bottom }], label, x: x - unit * 2, y: track, width: labelWidth(m, label) };
     }
-    const outgoing = moves.filter((edge) => !direct(edge) && edge.fromPhaseId === m.fromPhaseId);
-    const incoming = moves.filter((edge) => !direct(edge) && edge.toPhaseId === m.toPhaseId);
-    const sourceX = a.x + nodeW + unit * (outgoing.indexOf(m) + 2);
-    const targetX = b.x - unit * (incoming.indexOf(m) + 2);
-    const ax = a.x + nodeW, ay = a.y + nodeH * (outgoing.indexOf(m) + 1) / (outgoing.length + 1);
-    const bx = b.x, by = b.y + nodeH * (incoming.indexOf(m) + 1) / (incoming.length + 1);
-    return { m, track, middle: (sourceX + targetX) / 2, markX: (sourceX + targetX) / 2, path: `M ${ax} ${ay} H ${sourceX} V ${track} H ${targetX} V ${by} H ${bx}`, direct: false };
+    if (direct(m)) {
+      const pair = moves.filter((n) => direct(n) && n.fromPhaseId === m.fromPhaseId && n.toPhaseId === m.toPhaseId);
+      const y = a.y + band.nodeH * (pair.indexOf(m) + 1) / (pair.length + 1);
+      const fits = labelWidth(m) <= band.column - nodeW - unit * 2;
+      const label = fits ? m.label : '', w = label ? labelWidth(m) : markWidth(m);
+      return { m, kind: 'direct', track: y, points: [{ x: a.x + nodeW, y }, { x: b.x, y }], label, x: (a.x + nodeW + b.x - w) / 2, y: y - icon, width: w };
+    }
+    const backward = back(draft, m), track = tracks.get(m)!;
+    const ax = a.x + nodeW / 2, bx = b.x + nodeW / 2;
+    // Give parallel endpoints separate attachment points along the node edge.
+    const slot = (id: string) => {
+      const attached = moves.filter((n) => !direct(n) && !cross(n) && back(draft, n) === backward && (n.fromPhaseId === id || n.toPhaseId === id));
+      return (attached.indexOf(m) - (attached.length - 1) / 2) * Math.min(unit * 2, nodeW / (attached.length + 1));
+    };
+    const edge = (id: string) => {
+      const attached = moves.filter((n) => !direct(n) && !cross(n) && back(draft, n) === backward && (n.fromPhaseId === id || n.toPhaseId === id));
+      return unit * 2 + (attached.indexOf(m) + 1) / (attached.length + 1) * unit * 3;
+    };
+    // Return legs hug the node corners so the lane caption stays clear.
+    const sourceX = backward ? a.x + nodeW - edge(m.fromPhaseId) : ax + slot(m.fromPhaseId);
+    const targetX = backward ? b.x + edge(m.toPhaseId) : bx + slot(m.toPhaseId);
+    const y = a.y + (backward ? band.nodeH : 0);
+    const self = m.fromPhaseId === m.toPhaseId;
+    const leftX = self ? a.x + unit * 2 : sourceX, rightX = self ? a.x + nodeW - unit * 2 : targetX;
+    return { m, kind: 'arc', track, points: [{ x: leftX, y }, { x: leftX, y: track }, { x: rightX, y: track }, { x: rightX, y }], label: m.label, x: (leftX + rightX - labelWidth(m)) / 2, y: track, width: labelWidth(m) };
   });
-  const legend = <div class="wfb-map-legend"><span>→ {t('workflows.map.forward')}</span><span>↶ {t('workflows.map.back')}</span><span class="wfb-health wfb-warn"><Icon name="user" size={14} />{t('workflows.moves.owner')}</span><span class="wfb-health"><Icon name="lock" size={14} />{t('workflows.moves.gate')}</span></div>;
-  return <div class="wfb-map"><div class="wfb-map-key">{legend}<p class="muted">{t('workflows.map.scroll')}</p></div><div class="wfb-map-chart" role="region" aria-label={t('workflows.editor.map')} tabindex={0} style={{ width: width + 'px', height: height + 'px' }}>
-    <svg viewBox={`0 0 ${width} ${height}`} class="wfb-map-svg" role="img" aria-label={t('workflows.map.description')}>
-      <defs><marker id="wfb-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M 0 0 L 6 3 L 0 6 z" fill="context-stroke" /></marker></defs>
-      {lanes.map((lane, i) => <g key={lane}><text x={left + i * column} y={size('--space-4')} class="wfb-map-label">{laneName(lane)}</text><line x1={left + i * column - unit * 6} y1={size('--space-6')} x2={left + i * column - unit * 6} y2={height - pitch} class="wfb-map-line" /></g>)}
-      {bands.map(({ scope, top }) => <text key={scope} x={unit} y={top} class="wfb-map-label">{scope === wf.PhaseScope.PROJECT ? t('workflows.phase.project') : t('workflows.phase.sprint')}</text>)}
-      {routes.map(({ m, path }, i) => <path key={i} class={'wfb-map-route' + (m.by === wf.MoveActor.OWNER ? ' wfb-map-owner' : '')} data-move={i} d={path} fill="none" stroke="currentColor" stroke-dasharray={back(draft, m) ? '4 4' : undefined} marker-end="url(#wfb-arrow)" opacity={hovered && m.fromPhaseId !== hovered && m.toPhaseId !== hovered ? .3 : 1} />)}
-      {/* Labels are painted after all routes, so another endpoint can never cross their text. */}
-      {routes.map(({ m, track, middle, markX, direct: straight }, i) => {
-        const lines = labels.get(m)!, marks = Number(!!m.gate) + Number(m.by === wf.MoveActor.OWNER);
-        const markWidth = marks * unit * 4, boxH = lines.length * line + unit * 2;
-        const boxW = Math.max(...lines.map((s) => canvas.measureText(s).width)) + unit * 4 + markWidth;
-        const x = straight ? markX + unit * 3 : Math.max(left, Math.min(width - left - boxW, middle - boxW / 2));
-        return <g key={i} data-move={i} class={'wfb-map-annotation' + (m.by === wf.MoveActor.OWNER ? ' wfb-map-owner' : '')} opacity={hovered && m.fromPhaseId !== hovered && m.toPhaseId !== hovered ? .3 : 1}>
-          <rect x={x} y={track - boxH / 2} width={boxW} height={boxH} fill="var(--color-bg)" />
-          <text x={x + markWidth + unit * 2} y={track - (lines.length - 1) * line / 2} dominant-baseline="middle" class="wfb-map-edge-label">{lines.map((s, j) => <tspan key={j} x={x + markWidth + unit * 2} dy={j ? line : 0}>{s}</tspan>)}</text>
-          {marks > 0 && <g transform={`translate(${straight ? markX - unit * 1.5 : x + unit},${track - unit * 1.5})`}>
-            <rect width={markWidth} height={unit * 3} fill="var(--color-bg)" />
-            {m.gate && <Icon name="lock" size={unit * 3} />}
-            {m.by === wf.MoveActor.OWNER && <g transform={`translate(${m.gate ? unit * 4 : 0},0)`}><Icon name="user" size={unit * 3} /></g>}
-          </g>}
-        </g>;
-      })}
-    </svg>
-    {draft.phases.map((p) => { const point = points.get(p.id)!; return <button key={p.id} type="button" class="wfb-map-node" aria-current={p.id === selected ? 'true' : undefined} style={{ left: point.x + 'px', top: point.y + 'px', width: nodeW + 'px', height: nodeH + 'px' }} onMouseEnter={() => hover(p.id)} onMouseLeave={() => hover(null)} onFocus={() => hover(p.id)} onBlur={() => hover(null)} onClick={() => select(p.id)}>{p.id === selected && <Icon name="check" size={12} />}{p.name}{p.blocks.length > 0 && <small class="muted">{t('workflows.map.blocks', { count: p.blocks.length })}</small>}</button>; })}
-  </div></div>;
+  const annotations = routes.filter((r) => r.width > 0);
+  // Detour vertical legs around other labels. Painting text over a crossing would
+  // conceal the crossing without actually keeping the routes clear of the label.
+  const pathOf = (route: Route) => {
+    let path = `M ${route.points[0]!.x} ${route.points[0]!.y}`;
+    for (let i = 1; i < route.points.length; i++) {
+      const a = route.points[i - 1]!, b = route.points[i]!;
+      if (a.x === b.x) {
+        const down = b.y > a.y;
+        const obstacles = annotations.filter((r) => r !== route && a.x >= r.x - unit && a.x <= r.x + r.width + unit && r.y - labelH / 2 > Math.min(a.y, b.y) && r.y + labelH / 2 < Math.max(a.y, b.y)).sort((c, d) => down ? c.y - d.y : d.y - c.y);
+        for (const r of obstacles) {
+          const enter = r.y - (down ? 1 : -1) * (labelH / 2 + unit / 2), leave = r.y + (down ? 1 : -1) * (labelH / 2 + unit / 2);
+          const detour = a.x - r.x < r.x + r.width - a.x ? r.x - unit : r.x + r.width + unit;
+          path += ` V ${enter} H ${detour} V ${leave} H ${a.x}`;
+        }
+      }
+      path += ` L ${b.x} ${b.y}`;
+    }
+    return path;
+  };
+  const nameOf = (m: wf.WorkflowMove) => `${sideName(draft, m.fromPhaseId, m.fromBlockId)} → ${sideName(draft, m.toPhaseId, m.toBlockId)}: ${m.label} · ${m.by === wf.MoveActor.OWNER ? t('workflows.moves.owner') : t('workflows.moves.lead')}${m.gate ? ' · ' + gateName(m.gate) : ''}`;
+  const opacity = (m: wf.WorkflowMove) => hovered && m.fromPhaseId !== hovered && m.toPhaseId !== hovered ? .3 : 1;
+  const chartWidth = Math.max(width, ...annotations.map((r) => r.x + r.width + pad));
+  return <div class="wfb-map">
+    <div class="wfb-map-key"><div class="wfb-map-legend"><span>→ {t('workflows.map.forward')}</span><span>↶ {t('workflows.map.back')}</span><span class="wfb-health wfb-warn"><Icon name="user" size={icon} />{t('workflows.moves.owner')}</span><span class="wfb-health"><Icon name="lock" size={icon} />{t('workflows.moves.gate')}</span></div>{overflow && <p class="muted">{t('workflows.map.scroll')}</p>}</div>
+    <div class="wfb-map-scroll" ref={host} role="region" aria-label={t('workflows.editor.map')} tabindex={0}>
+      <div class="wfb-map-chart" style={{ width: chartWidth + 'px', height: cursor + 'px' }}>
+        <svg viewBox={`0 0 ${chartWidth} ${cursor}`} class="wfb-map-svg" role="group" aria-label={t('workflows.map.description')}>
+          <defs><marker id="wfb-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M 0 0 L 6 3 L 0 6 z" fill="context-stroke" /></marker></defs>
+          {routes.map((r, i) => <g key={i} role="img" aria-label={nameOf(r.m)} opacity={opacity(r.m)} class={r.m.by === wf.MoveActor.OWNER ? 'wfb-map-owner' : ''}>
+            <title>{nameOf(r.m)}</title>
+            <path class="wfb-map-route" data-move={i} data-kind={r.kind} data-track={r.track} d={pathOf(r)} fill="none" stroke="currentColor" stroke-dasharray={back(draft, r.m) ? '4 4' : undefined} marker-end="url(#wfb-arrow)" />
+            <path d={pathOf(r)} fill="none" stroke="transparent" stroke-width={unit * 3} aria-hidden="true" />
+          </g>)}
+          {routes.map((r, i) => r.width > 0 && <g key={i} data-move={i} class={'wfb-map-annotation' + (r.m.by === wf.MoveActor.OWNER ? ' wfb-map-owner' : '')} opacity={opacity(r.m)}>
+            <title>{nameOf(r.m)}</title>
+            <rect x={r.x} y={r.y - labelH / 2} width={r.width} height={labelH} fill="var(--color-bg)" />
+            {r.label && <text x={r.x + markWidth(r.m) + unit} y={r.y} dominant-baseline="middle" class="wfb-map-edge-label">{r.label}</text>}
+            <g transform={`translate(${r.x + (r.label ? unit : 0)},${r.y - icon / 2})`}>
+              {r.m.gate && <Icon name="lock" size={icon} />}
+              {r.m.by === wf.MoveActor.OWNER && <g class="wfb-map-owner" transform={`translate(${r.m.gate ? icon + unit : 0},0)`}><Icon name="user" size={icon} /></g>}
+            </g>
+          </g>)}
+        </svg>
+        {bands.map((band) => <div key={band.scope} class="wfb-map-band" style={{ top: band.top + 'px' }}><h2>{band.scope === wf.PhaseScope.PROJECT ? t('workflows.phase.project') : t('workflows.phase.sprint')}</h2></div>)}
+        {draft.phases.map((p) => { const point = points.get(p.id)!, band = bands.find((b) => b.scope === p.scope)!; return <div key={p.id}>
+          <button type="button" class="wfb-map-node" data-phase={p.id} aria-current={p.id === selected ? 'true' : undefined} style={{ left: point.x + 'px', top: point.y + 'px', width: nodeW + 'px', height: band.nodeH + 'px' }} onMouseEnter={() => hover(p.id)} onMouseLeave={() => hover(null)} onFocus={() => hover(p.id)} onBlur={() => hover(null)} onClick={() => select(p.id)}>{p.name}{p.blocks.length > 0 && <small class="muted">{t('workflows.map.blocks', { count: p.blocks.length })}</small>}</button>
+          <span class="wfb-map-lane" style={{ left: point.x + 'px', top: point.y + band.nodeH + 'px', width: nodeW + 'px' }}>{laneName(p.lane)}</span>
+        </div>; })}
+      </div>
+    </div>
+  </div>;
 }

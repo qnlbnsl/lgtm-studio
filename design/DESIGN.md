@@ -981,6 +981,25 @@ Instructions use the shared code editor.
 Moves are edited beside the phase or block they leave.
 Loop settings uses the shared setting rows and switches.
 Map is read only.
+The Map layout was revised on 2026-12-11.
+Project and Each sprint each have one horizontal phase row in file order.
+The Board lane appears as a muted caption below each node.
+Neighbouring forward moves have straight arrows.
+A label that does not fit above its arrow remains in its tooltip and accessible name.
+Other forward moves arc above the row.
+Back moves arc below the row with dashed lines.
+Each arc has its own track, with 20 pixels between tracks.
+Shorter arcs take the inner tracks.
+Each label masks its own line and stays clear of other routes.
+Gate and owner glyphs precede the label.
+A move between scopes has one vertical connector between the bands at its source column.
+The legend is one line above the Map.
+Both demo bands fit at 1440 × 900.
+Wider rows scroll sideways inside the Map with sticky band labels.
+The scroll sentence appears only when the Map overflows.
+The selected node has a two-pixel border.
+Every node is a button in file order.
+Enter opens its phase on Phases.
 The shipped workflow is read only throughout the editor.
 
 Below 860 pixels, the navigator and its detail use separate panes.
