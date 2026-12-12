@@ -110,6 +110,9 @@ prepare_seal_file() {
 
 # The launcher and this helper use the same Compose file and settings.
 compose() {
+    if [ -f "$here/compose.prebuilt.yaml" ]; then
+        set -- -f "$here/compose.desktop.yaml" -f "$here/compose.prebuilt.yaml" "$@"
+    fi
     docker compose -f "$here/compose.yaml" "$@"
 }
 
