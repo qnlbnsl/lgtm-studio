@@ -1,0 +1,236 @@
+package signins
+
+import (
+	"bytes"
+	"context"
+	"testing"
+
+	"connectrpc.com/connect"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// Use the real outbox so pending commands and late reports have distinct identities.
+type registryLink struct{ *link.State }
+
+func (l registryLink) Presence(ctx context.Context, q machines.Querier, ids []string) (map[string]machines.Presence, error) {
+	return (&heldLink{}).Presence(ctx, q, ids)
+}
+
+type registryFixture struct {
+	*attemptFixture
+	writer, peer string
+	agents       *agents.Service
+}
+
+func newRegistryFixture(t *testing.T, schema string) *registryFixture {
+	t.Helper()
+	f := newAttemptFixture(t, schema)
+	queue := registryLink{link.NewState(f.store, f.service.registry, link.NewHub())}
+	f.service.commands = queue
+	a := agents.NewService(f.store, nil, f.service.registry, queue, nil, nil, t.Context())
+	a.SetSignIns(AgentHooks(nil))
+	return &registryFixture{f, f.addMachine(t, "writer"), f.addMachine(t, "peer"), a}
+}
+
+func registryDocument(value string) *linkv1.PutSignInRequest_SessionDocument {
+	return &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"acpRegistryAccount":"gemini","files":{"session":"` + value + `"}}`)}
+}
+
+func (f *registryFixture) login(t *testing.T, name string) string {
+	t.Helper()
+	added, err := f.service.AddSignIn(t.Context(), request(f.fixture, &webv1.AddSignInRequest{
+		Harness: "gemini", RegistryId: "gemini", SyncSession: true, Name: name,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := added.Msg.SignIn.Id
+	a, err := f.start(t, id, f.writer, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := f.receive(t, f.writer, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: registryDocument("b25l")})
+	if err != nil || !saved.GetStored() || saved.GetRevision() != 1 {
+		t.Fatalf("saving the first revision: %v", err)
+	}
+	f.report(t, f.writer, finished(a.Id, linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
+	if got, err := f.handOut(t, f.peer, id); err != nil || got.GetRevision() != 1 {
+		t.Fatalf("delivering the first revision: %v", err)
+	}
+	return id
+}
+
+func (f *registryFixture) checkID(t *testing.T, machine, id string) string {
+	t.Helper()
+	var command string
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		return tx.QueryRow(ctx, "SELECT coalesce(registry_check_id,'') FROM sign_in_machines WHERE sign_in_id=$1 AND machine_id=$2", id, machine).Scan(&command)
+	})
+	return command
+}
+
+func (f *registryFixture) requestCheck(t *testing.T, id string) {
+	t.Helper()
+	if _, err := f.service.CheckSignIn(t.Context(), request(f.fixture, &webv1.CheckSignInRequest{SignInId: id})); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *registryFixture) result(t *testing.T, machine, command string, revision uint64, failure webv1.RegistryCheckFailure) {
+	t.Helper()
+	f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.agents.ApplyHarnessDescribed(ctx, tx, machine, &linkv1.HarnessDescribed{
+			CommandId: command, Harness: "gemini",
+			Result: &linkv1.HarnessDescribed_RegistryAccount{RegistryAccount: &linkv1.RegistryAccountCheck{
+				Revision: revision, Works: failure == 0, Failure: failure,
+			}},
+		})
+	})
+	f.settle(t, command)
+}
+
+func TestRegistryReconnectRetriesOnlyDueTransientChecks(t *testing.T) {
+	f := newRegistryFixture(t, "registry_reconnect")
+	transient := f.login(t, "Transient")
+	auth := f.login(t, "Needs login")
+	old, refused := f.checkID(t, f.peer, transient), f.checkID(t, f.peer, auth)
+	f.result(t, f.peer, old, 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_OPEN_SESSION)
+	f.result(t, f.peer, refused, 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)
+	reconnect := func(run string) {
+		f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.AttemptsRunChanged(ctx, tx, link.RunChange{MachineID: f.peer, PreviousRunID: "previous", RunID: run})
+		})
+	}
+	reconnect("second")
+	retry := f.checkID(t, f.peer, transient)
+	if retry == "" || retry == old {
+		t.Fatal("the transient failure did not get another check")
+	}
+	if f.checkID(t, f.peer, auth) != refused {
+		t.Error("reconnected machine retried an explicit request to log in")
+	}
+	reconnect("third")
+	if f.checkID(t, f.peer, transient) != retry {
+		t.Error("reconnect superseded a pending retry")
+	}
+	f.result(t, f.peer, retry, 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_INITIALIZE)
+	reconnect("fourth")
+	if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f.checkID(t, f.peer, transient) != retry {
+		t.Error("retried before the deadline")
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE sign_in_machines SET retry_after=now() WHERE sign_in_id=$1 AND machine_id=$2", transient, f.peer)
+		return err
+	})
+	if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	next := f.checkID(t, f.peer, transient)
+	if next == retry || f.checkID(t, f.peer, auth) != refused {
+		t.Fatal("the sweep did not retry just the due account")
+	}
+	f.result(t, f.peer, next, 1, 0)
+	if f.machineState(t, transient, f.peer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
+		t.Fatal("the successful retry did not restore the account")
+	}
+}
+
+func TestRegistryVerifiedLoginSupersedesEarlierCheck(t *testing.T) {
+	f := newRegistryFixture(t, "registry_late_check")
+	id := f.login(t, "Personal")
+	old := f.checkID(t, f.peer, id)
+	a, err := f.start(t, id, f.peer, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified := &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: &linkv1.PutSignInRequest_VerifiedRevision{VerifiedRevision: 1}}
+	if got, err := f.receive(t, f.peer, verified); err != nil || !got.GetStored() {
+		t.Fatalf("verifying the restored revision: %v", err)
+	}
+	f.result(t, f.peer, old, 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)
+	if f.machineState(t, id, f.peer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
+		t.Fatal("a late check undid a newer verified login")
+	}
+	f.requestCheck(t, id)
+	newer := f.checkID(t, f.peer, id)
+	if got, err := f.receive(t, f.peer, verified); err != nil || !got.GetStored() {
+		t.Fatalf("replaying a verified login: %v", err)
+	}
+	f.result(t, f.peer, newer, 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)
+	if f.machineState(t, id, f.peer).GetCheckFailure() != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
+		t.Fatal("a replayed login displaced a newer explicit check")
+	}
+}
+
+func TestRegistryRefreshPropagatesPastPendingCheck(t *testing.T) {
+	f := newRegistryFixture(t, "registry_refresh")
+	id, other := f.login(t, "Personal"), f.login(t, "Work")
+	f.result(t, f.peer, f.checkID(t, f.peer, id), 1, 0)
+	f.requestCheck(t, id)
+	old, unrelated := f.checkID(t, f.peer, id), f.checkID(t, f.peer, other)
+	writerCheck := f.checkID(t, f.writer, id)
+	a, err := f.start(t, id, f.peer, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := func() int {
+		var n int
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return tx.QueryRow(ctx, "SELECT count(*) FROM feed WHERE topic=$1 AND key=$2 AND change='saved'", topic, id).Scan(&n)
+		})
+		return n
+	}
+	before := changes()
+	update := &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1, Document: registryDocument("dHdv")}
+	if saved, err := f.receive(t, f.writer, update); err != nil || !saved.GetStored() || saved.GetRevision() != 2 {
+		t.Fatalf("refreshing the saved revision: %v", err)
+	}
+	stale := &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1, Document: registryDocument("b25l")}
+	if saved, err := f.receive(t, f.peer, stale); err != nil || saved.GetStored() || saved.GetRevision() != 2 {
+		t.Fatalf("a stale writer did not get the current revision: %v", err)
+	}
+	if changes() != before+1 {
+		t.Error("the accepted refresh and stale write should produce one watch update")
+	}
+	if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED || m.CheckedAt != nil {
+		t.Fatal("the peer still showed a check of the previous revision")
+	}
+	f.result(t, f.writer, writerCheck, 2, 0)
+	if f.machineState(t, id, f.writer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
+		t.Fatal("the writer could not finish the check that renewed the revision")
+	}
+	verify := func(revision uint64) error {
+		_, err := f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: &linkv1.PutSignInRequest_VerifiedRevision{VerifiedRevision: revision}})
+		return err
+	}
+	requireCode(t, verify(1), connect.CodeFailedPrecondition)
+	requireCode(t, verify(2), connect.CodeFailedPrecondition)
+	if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	current := f.checkID(t, f.peer, id)
+	if current == old || current == "" || f.checkID(t, f.peer, other) != unrelated {
+		t.Fatal("the new revision did not get its own check while the old check was pending")
+	}
+	got, err := f.handOut(t, f.peer, id)
+	if err != nil || got.GetRevision() != 2 || !bytes.Equal(got.GetSessionDocument(), update.GetSessionDocument()) {
+		t.Fatalf("delivering the refreshed revision: %v", err)
+	}
+	requireCode(t, verify(1), connect.CodeFailedPrecondition)
+	f.result(t, f.peer, old, 1, 0)
+	if f.machineState(t, id, f.peer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED {
+		t.Fatal("delivery or a stale result verified the refreshed revision")
+	}
+	f.result(t, f.peer, current, 2, 0)
+	if f.machineState(t, id, f.peer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
+		t.Fatal("the refreshed revision did not become usable after verification")
+	}
+}
