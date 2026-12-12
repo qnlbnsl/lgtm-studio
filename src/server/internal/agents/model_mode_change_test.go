@@ -21,7 +21,7 @@ import (
 
 func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 	for _, target := range []v1.RunMode{modeInteractive, modeACP} {
-		for _, change := range []string{"same-credential", "changed-inventory", "changed-credential"} {
+		for _, change := range []string{"same-credential", "changed-inventory", "changed-credential", "idle-renewal", "idle-other-account"} {
 			t.Run(target.String()+"/"+change, func(t *testing.T) {
 				f, _, lead := newInteractiveAgent(t)
 				if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), terminals.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
@@ -74,6 +74,33 @@ func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 				}
 				if change == "changed-inventory" {
 					inventoryRevision = "refreshed-snapshot"
+				}
+				if change == "idle-renewal" || change == "idle-other-account" {
+					credentialRevision++
+					inventoryRevision = "updated"
+					if change == "idle-other-account" {
+						signInID = recordsID(t)
+					}
+					storetest.Exec(t, f.observer, "UPDATE agents SET state='stopped' WHERE id=$1", lead.agent)
+					err := f.write(t, lead.machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+						_, err := f.service.resumeLocked(ctx, tx, lead.machine, lead.agent, resumeRequest{automatic: true, withoutTurn: true})
+						return err
+					})
+					starts := f.resumeStarts(t, lead.machine)
+					if change == "idle-other-account" {
+						if !errors.Is(err, errResumeSessionChanged) || len(starts) != 0 || !storetest.Scalar[bool](t, f.observer, "SELECT session_id='scripted-session' FROM agents WHERE id=$1", lead.agent) {
+							t.Fatalf("An incompatible idle restart must preserve the saved session without dispatch: %v", err)
+						}
+						return
+					}
+					if err != nil || len(starts) != 1 {
+						t.Fatalf("Expected one idle renewal, got %d: %v", len(starts), err)
+					}
+					start := starts[0].GetStartAgent()
+					if start.GetResumeSessionId() != "scripted-session" || start.GetOpeningTurn() != 0 || start.GetGoal() != "" || start.GetSignInId() != signInID {
+						t.Fatal("The idle renewal dropped the session or replayed a prompt")
+					}
+					return
 				}
 				err := f.write(t, lead.machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
 					_, err := f.service.resumeLocked(ctx, tx, lead.machine, lead.agent, resumeRequest{handoffMode: &target})

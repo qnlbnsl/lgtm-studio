@@ -49,6 +49,7 @@ var (
 	errResumeFolderHeld     = store.NewDomainError("Another agent holds the folder.")
 	errResumeSignedOut      = store.NewDomainError("The harness is not signed in on the machine.")
 	errResumeNotReady       = store.NewDomainError("The machine is checking its running agents.")
+	errResumeSessionChanged = store.NewDomainError("The saved session cannot be resumed with the current agent choice.")
 	errResumeTransferred    = store.NewDomainError("This conversation has moved to another project.")
 	errResumeArchived       = store.NewDomainError("The project is archived.")
 )
@@ -256,6 +257,15 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			priorPlacement.RunMode = resolution.Placement.RunMode
 			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 		}
+		// An idle restart revalidates the placement above. A newer credential for
+		// the same Studio sign-in and an updated inventory can keep that session.
+		// Mode switches still require the exact credential revision.
+		if req.automatic && req.withoutTurn && !handoff && priorPlacement != nil &&
+			savedSignIn != "" && savedSignIn == priorPlacement.SignInId && machineID == priorPlacement.MachineId &&
+			priorPlacement.CredentialRevision > 0 && resolution.Placement.GetCredentialRevision() >= priorPlacement.CredentialRevision {
+			priorPlacement.CredentialRevision = resolution.Placement.CredentialRevision
+			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
+		}
 		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(priorPlacement, resolution.Placement))
 		if changedAuthority || c.Harness != lead.harness || c.ModelId != valueOrBlank(lead.modelID) || c.EffortId != valueOrBlank(lead.effortID) {
 			if handoff {
@@ -287,6 +297,11 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			return 0, err
 		}
 		terminalID = &id
+	}
+	// An idle restart must never fall back to a new conversation with the
+	// original goal. Leave the saved session and its history for the owner.
+	if req.automatic && req.withoutTurn && lead.resumeOpensNewSession() {
+		return 0, errResumeSessionChanged
 	}
 	// The writer fence grows with each start of a change and with each start of an agent that has
 	// one (rule 2).
@@ -356,6 +371,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	}
 
 	start.SignInId = startSignInID(signIn)
+	if req.automatic && req.withoutTurn && start.GetSignInId() != savedSignIn {
+		return 0, errResumeSessionChanged
+	}
 	if (handoff || mode == modeInteractive && lead.sessionID != nil) && start.GetSignInId() != savedSignIn {
 		return 0, errResumeSignedOut
 	}
@@ -780,7 +798,7 @@ ORDER BY role <> 'lead', id`, machineID)
 // the owner's Resume, rather than fail the write.
 func automaticResumeRefused(err error) bool {
 	for _, refusal := range []error{
-		errResumeAgentLive, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
+		errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
 		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,
 	} {
