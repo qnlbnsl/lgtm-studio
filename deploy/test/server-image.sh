@@ -41,7 +41,7 @@ server_image_context_is_allow_listed() {
     local actual
     actual=$(sed -E '/^[[:space:]]*(#|$)/d' "$web_root/$dockerfile.dockerignore") || return 1
     # The client and its installer are built and copied into the image (issue 1661).
-    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/contracts/gen/go/**\n!src/client/**\n!src/screening/**\n!src/debuglog/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n!deploy/act.sha256\n**/*_test.go' ]]
+    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/contracts/gen/go/**\n!src/contracts/registryhome/**\n!src/contracts/sessionbackup/**\n!src/contracts/clientupdate/**\n!src/contracts/agentcapacity/**\n!src/client/**\n!src/screening/**\n!src/debuglog/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n!deploy/act.sha256\n**/*_test.go\n!third_party/acp_registry/**' ]]
 }
 
 build_images() {
