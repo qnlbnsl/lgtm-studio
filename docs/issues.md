@@ -3454,3 +3454,10 @@ An approved machine now needs the agent role to participate in account checks an
 The server checks the current role even for a command that it queued before a role change.
 Restoring the agent role allows account verification to resume.
 The change leaves cleanup commands available on machines that previously ran agents.
+
+## 2187. The desktop skips onboarding on a fresh local server
+
+On 2026-12-11, the local desktop opened Harnesses with no repositories and an unfinished first run.
+That page stays accessible during onboarding so the owner can manage accounts.
+The desktop now opens the website root and lets the website choose between onboarding and Home.
+A configured website still opens the exact address that the owner supplied.
