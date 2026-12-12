@@ -60,10 +60,9 @@ func vendorOf(harness, model string) string {
 	return selection.ShippedVendor(harness, model)
 }
 
-// goesToReview reports whether a task that finishes as complete goes to review: a build or tests
-// task, while the sprint's workflow has agent review on.
+// With agent review on, every completed task except a review gets its own review.
 func goesToReview(ctx context.Context, q querier, task taskRow) (bool, error) {
-	if task.Kind != linkv1.TaskKind_TASK_KIND_BUILD && task.Kind != linkv1.TaskKind_TASK_KIND_TESTS {
+	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
 		return false, nil
 	}
 	settings, err := sprintSettings(ctx, q, task.SprintID)
@@ -154,7 +153,12 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 		head.WriteString("Its commit: none. Your worktree starts from the head of its holder's branch.\n")
 	}
 	if tested != nil {
-		fmt.Fprintf(&head, "Test run %s passed. Test time was %s. Wall time was %s.\n", tested.RunID,
+		if tested.Failed {
+			fmt.Fprintf(&head, "Test run %s reported a failed test. Check that each new test failed on its assertion. ", tested.RunID)
+		} else {
+			fmt.Fprintf(&head, "Test run %s passed. ", tested.RunID)
+		}
+		fmt.Fprintf(&head, "Test time was %s. Wall time was %s.\n",
 			time.Duration(tested.TestMS)*time.Millisecond, time.Duration(tested.WallMS)*time.Millisecond)
 	}
 	head.WriteString("\nIts brief:\n" + subject.Brief + "\n")

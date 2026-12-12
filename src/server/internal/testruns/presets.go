@@ -12,6 +12,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
 )
 
 //go:embed presets/go.json presets/node-playwright.json presets/python.json
@@ -59,7 +60,7 @@ func selectPreset(markers []string) (approvedDefinition, bool, error) {
 			return approvedDefinition{}, false, err
 		}
 		var suite presetSuite
-		if err := strictDecode(data, &suite); err != nil {
+		if err := testdefinition.StrictDecode(data, &suite); err != nil {
 			return approvedDefinition{}, false, fmt.Errorf("read the %s preset: %w", name, err)
 		}
 		switch name {
