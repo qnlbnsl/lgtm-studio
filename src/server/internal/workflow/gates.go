@@ -15,8 +15,8 @@ const (
 	GateEndResultAgreed = "end_result_agreed"
 	// GateTasksDone is met when every task of the sprint is done or dropped.
 	GateTasksDone = "tasks_done"
-	// GateReviewClosed is met when no task of the sprint is in review. From sprint C, the sprint's
-	// product review must also be clean or accepted, with no stuck statement waiting for the owner.
+	// GateReviewClosed holds a sprint for a pending task review, a stuck statement, an open
+	// product review or a missing product review of the statements the sprint delivers.
 	GateReviewClosed = "review_closed"
 	// GateFixUsersCannotSee is met when the sprint is a fix sprint and the lead states with the
 	// move that no person using the product would notice the change.
@@ -38,7 +38,7 @@ var gateScopes = map[string]webv1.PhaseScope{
 var gateConditions = map[string]string{
 	GateEndResultAgreed:   "when the owner agreed the end result",
 	GateTasksDone:         "when every task of the sprint is done or dropped",
-	GateReviewClosed:      "when no task of the sprint is in review, the sprint's product review is clean or accepted, and no stuck statement waits for the owner",
+	GateReviewClosed:      "when no task is in review, no stuck statement waits for the owner, and any product review is clean or accepted. A sprint that delivers an end result statement needs a product review",
 	GateFixUsersCannotSee: "when the sprint is a fix sprint and the lead states with the move that no person using the product would notice the change",
 }
 
@@ -70,6 +70,8 @@ type Facts struct {
 	// UsersCannotSee is the lead's statement with the move that no person using the product would
 	// notice the change.
 	UsersCannotSee bool
+	// ProductReviewMissing is true when the sprint delivers a statement but has no product review.
+	ProductReviewMissing bool
 	// ProductReviewOpen is true when the sprint has a product review that is neither clean nor
 	// accepted. A sprint without a product review has none open.
 	ProductReviewOpen bool
@@ -99,6 +101,8 @@ func Evaluate(gate string, facts Facts) (bool, string) {
 			return false, count(facts.TasksInReview, "task of the sprint is", "tasks of the sprint are") + " in review."
 		case facts.StuckWaiting:
 			return false, "A stuck statement of the sprint's review waits for the owner."
+		case facts.ProductReviewMissing:
+			return false, "The sprint delivers an end result statement and needs a product review."
 		case facts.ProductReviewOpen:
 			return false, "The sprint's product review is neither clean nor accepted."
 		}

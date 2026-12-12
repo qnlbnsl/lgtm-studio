@@ -58,14 +58,12 @@ func gateRefusal(err error) string {
 // unmet gate only with the override, which the output records. Each phase that a sprint enters
 // sends the lead the steps of that phase.
 func TestGatedMoves(t *testing.T) {
-	f := newFixture(t)
+	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Gates").GetSprintId()
 	if told := f.lastTold(); !strings.Contains(told, "Sprint 1, Gates, was planned in 3 Plan.") ||
 		!strings.Contains(told, "Teams started -> Plan read: Read the plan") {
 		t.Errorf("The lead was told on planning:\n%s", told)
 	}
-	// From sprint B a complete build task goes to review, so the task is of the kind other, which is
-	// done when it finishes as complete.
 	gate := build("the gate", []string{"gate.go"})
 	gate.Kind = linkv1.TaskKind_TASK_KIND_OTHER
 	task := f.add(sprint, gate)[0].GetTaskId()
@@ -93,6 +91,10 @@ func TestGatedMoves(t *testing.T) {
 		t.Errorf("The next move to 5 Verify shows %v, want the unmet gate tasks_done with a sentence.", toVerify)
 	}
 	f.finish(builder1, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Built."})
+	if sentence := gateRefusal(f.leadMove(sprint, "verify", false)); sentence == "" {
+		t.Fatal("The sprint left Build before the other task passed review.")
+	}
+	f.passReview(task)
 	for _, to := range []string{"verify", "review", "handover"} {
 		if err := f.leadMove(sprint, to, false); err != nil {
 			t.Fatalf("The lead's move to %s failed: %v", to, err)
@@ -253,5 +255,66 @@ func TestProjectMoves(t *testing.T) {
 	if stage.GetPhaseId() != "running" || len(stage.GetOutputs()) != 1 || stage.GetOutputs()[0].GetPhaseId() != "design" ||
 		stage.GetOutputs()[0].GetText() != "No more sprints." || stage.GetOutputs()[0].GetByOwner() {
 		t.Errorf("The project's stage is %v.", stage)
+	}
+}
+
+func TestReviewClosedNeedsThisSprintsProductReview(t *testing.T) {
+	f := newFixture(t)
+	written, err := f.writeEndResult(lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{
+		{Text: "A person can see the report."}, {Text: "No export.", Exclusion: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write("Agree to the statements", func(ctx context.Context, tx *store.Tx) error {
+		return f.board.AgreeEndResult(ctx, tx, "p1", written.GetRevision())
+	})
+	f.leaveDefine(lead)
+	plan := func(name string, number uint32) string {
+		t.Helper()
+		id := must(f, "Plan the sprint", func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {
+			return f.board.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{Name: name, Goal: name, Statements: []uint32{number}})
+		}).GetSprintId()
+		for _, to := range []string{"build", "verify", "review"} {
+			if err := f.leadMove(id, to, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	excluded := plan("Exclusion only", 2)
+	if err := f.leadMove(excluded, "handover", false); err != nil {
+		t.Fatal(err)
+	}
+	clean := plan("Clean", 1)
+	waiting := plan("Waiting", 1)
+	f.write("Record a product review and a plan review", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO review_series (id, project_id, sprint_id, kind, state)
+VALUES ('clean', 'p1', $1, 2, 2), ('plan', 'p1', $2, 1, 2)`, clean, waiting)
+		return err
+	})
+	if err := f.leadMove(clean, "handover", false); err != nil {
+		t.Fatal(err)
+	}
+	sentence := gateRefusal(f.leadMove(waiting, "handover", true))
+	if !strings.Contains(sentence, "product review") {
+		t.Fatalf("A plan review and another sprint's product review gave %q.", sentence)
+	}
+	var preview *webv1.GateState
+	for _, move := range f.sprint("p1", waiting).GetNextMoves() {
+		if move.GetGate() == workflow.GateReviewClosed {
+			preview = move
+		}
+	}
+	if preview.GetMet() || preview.GetSentence() != sentence {
+		t.Fatalf("The preview %v disagrees with the refusal %q.", preview, sentence)
+	}
+	f.write("Accept the product review", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO review_series (id, project_id, sprint_id, kind, state)
+VALUES ('accepted', 'p1', $1, 2, 5)`, waiting)
+		return err
+	})
+	if err := f.leadMove(waiting, "handover", false); err != nil {
+		t.Fatal(err)
 	}
 }

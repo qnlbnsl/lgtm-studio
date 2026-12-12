@@ -296,3 +296,16 @@ func refusedAs(err error, kind linkv1.ToolRefusalKind) bool {
 	refusal, ok := err.(*Refusal)
 	return ok && refusal.Kind == kind
 }
+
+func (f *fixture) passReview(subjectID string) {
+	f.t.Helper()
+	ids := f.task(subjectID).GetReviewTaskIds()
+	if len(ids) != 1 || f.task(ids[0]).GetSubjectTaskId() != subjectID {
+		f.t.Fatalf("Expected a review of %s, got %v.", subjectID, ids)
+	}
+	if _, err := f.claim("reviewer-1", &ids[0]); err != nil {
+		f.t.Fatal(err)
+	}
+	f.finish("reviewer-1", &linkv1.FinishTaskRequest{TaskId: ids[0], Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
+		Summary: "Checked.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS})
+}

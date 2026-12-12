@@ -1164,20 +1164,18 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	default:
 		return nil, invalid("The outcome must be complete, blocked or handoff.")
 	}
-	if state == stateDone && b.modelPolicy != nil {
-		if err := b.modelPolicy.CompleteAssignment(ctx, tx, worker.ID, task.ID); err != nil {
-			return nil, err
-		}
-	}
 	var tested *taskTestEvidence
-	if state == stateDone && task.Kind == linkv1.TaskKind_TASK_KIND_BUILD {
-		tested, err = passingTaskRun(ctx, tx, task, req)
+	if state == stateDone {
+		// Tool refusals commit. Check the run before giving the assignment completion credit.
+		tested, err = taskRun(ctx, tx, task, req)
 		if err != nil {
 			return nil, err
 		}
-	}
-	// From sprint B, a complete build or tests task goes to review and keeps its holder.
-	if state == stateDone {
+		if b.modelPolicy != nil {
+			if err := b.modelPolicy.CompleteAssignment(ctx, tx, worker.ID, task.ID); err != nil {
+				return nil, err
+			}
+		}
 		review, err := goesToReview(ctx, tx, task)
 		if err != nil {
 			return nil, err
@@ -1247,62 +1245,6 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		}
 	}
 	return &linkv1.FinishTaskResult{State: stateValues[state]}, nil
-}
-
-type taskTestEvidence struct {
-	RunID          string
-	TestMS, WallMS int64
-}
-
-// testGateInstalled lets the Board part also run with its own isolated schema.
-func testGateInstalled(ctx context.Context, q querier) (bool, error) {
-	var installed bool
-	err := q.QueryRow(ctx, `SELECT to_regclass('test_task_runs') IS NOT NULL`).Scan(&installed)
-	return installed, err
-}
-
-func passingTaskRun(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) (*taskTestEvidence, error) {
-	settings, err := sprintSettings(ctx, tx, task.SprintID)
-	if err != nil || !settings.GetTests() {
-		return nil, err
-	}
-	installed, err := testGateInstalled(ctx, tx)
-	if err != nil || !installed {
-		return nil, err
-	}
-	const refusal = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TESTS_NOT_PASSED
-	if req.GetCommit() == "" || !commitForm.MatchString(req.GetTreeId()) {
-		return nil, refuse(refusal, "A build needs a commit and its tree before the server can look up a passing test run.")
-	}
-	found := &taskTestEvidence{}
-	var passed bool
-	var newestID, newestState string
-	err = tx.QueryRow(ctx, `
-WITH tree_runs AS (
-    SELECT r.* FROM test_runs r JOIN projects p USING (repository_id)
-    WHERE p.id = $1 AND r.tree_id = $2
-), newest AS (
-    SELECT id, state FROM tree_runs ORDER BY created_at DESC, id DESC LIMIT 1
-), admitted AS (
-    SELECT id, started_at, finished_at FROM tree_runs WHERE state = 'passed'
-    ORDER BY finished_at DESC, id DESC LIMIT 1
-)
-SELECT a.id IS NOT NULL, coalesce(a.id, ''), coalesce(n.id, ''), coalesce(n.state, ''),
-       coalesce((SELECT sum(archived_test_ms)::bigint FROM test_legs WHERE run_id = a.id), 0),
-       coalesce((extract(epoch FROM (a.finished_at - a.started_at)) * 1000)::bigint, 0)
-FROM (VALUES (1)) AS row(i) LEFT JOIN newest n ON true LEFT JOIN admitted a ON true`,
-		task.ProjectID, req.GetTreeId()).Scan(&passed, &found.RunID, &newestID, &newestState, &found.TestMS, &found.WallMS)
-	if err != nil {
-		return nil, err
-	}
-	if passed {
-		return found, nil
-	}
-	if newestID == "" {
-		return nil, refuse(refusal, "No test run exists for the tree of this commit in this repository.")
-	}
-	return nil, refuse(refusal, "The newest test run of this commit's tree is "+newestID+" and its state is "+
-		strings.ReplaceAll(newestState, "_", " ")+". A passing run is required.")
 }
 
 // HeldTask returns the task that a worker holds claimed, or found false. The Teams part names it

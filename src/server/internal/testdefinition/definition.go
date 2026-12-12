@@ -1,9 +1,8 @@
-package testruns
+// Package testdefinition parses the test suites used by the scheduler and the task gate.
+package testdefinition
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,17 +12,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 // The bounds of a test definition, rules 24 and 25.
 const (
 	definitionLimit   = 16 << 10
-	suiteLimit        = 16
+	SuiteLimit        = 16
 	prepareLimit      = 8
 	prepareBytes      = 1 << 10
 	pathLimit         = 64
@@ -131,9 +126,9 @@ var (
 // agent_environment refuses them.
 var refusedEnvironmentPrefixes = []string{"LGTM_", "CLAUDE_", "CODEX_", "ANTHROPIC_", "OPENAI_"}
 
-// ParseDefinition reads a test definition and checks every rule of rules 24, 25 and 30. The error
+// Parse reads a test definition and checks every rule of rules 24, 25 and 30. The error
 // is a sentence that the owner reads beside a proposal.
-func ParseDefinition(text string) (Definition, error) {
+func Parse(text string) (Definition, error) {
 	if text == "" || len(text) > definitionLimit {
 		return Definition{}, errors.New("The file must hold 1 byte to 16 KiB.")
 	}
@@ -154,10 +149,10 @@ func ParseDefinition(text string) (Definition, error) {
 		}
 	}
 	var raw rawDefinition
-	if err := strictDecode([]byte(text), &raw); err != nil {
+	if err := StrictDecode([]byte(text), &raw); err != nil {
 		return Definition{}, errors.New("The file does not follow the shape of a test definition.")
 	}
-	if len(raw.Suites) == 0 || len(raw.Suites) > suiteLimit {
+	if len(raw.Suites) == 0 || len(raw.Suites) > SuiteLimit {
 		return Definition{}, errors.New("The file must list 1 to 16 suites.")
 	}
 	definition := Definition{Suites: make([]Suite, 0, len(raw.Suites))}
@@ -196,7 +191,7 @@ func parseSuite(message json.RawMessage) (Suite, error) {
 		}
 	}
 	var raw rawSuite
-	if err := strictDecode(message, &raw); err != nil {
+	if err := StrictDecode(message, &raw); err != nil {
 		return Suite{}, errors.New("the suite does not follow the shape of a suite.")
 	}
 	suite := Suite{Key: raw.Key, Kind: raw.Kind, Network: raw.Network}
@@ -374,8 +369,8 @@ func checkCommand(raw *rawCommand) error {
 	return nil
 }
 
-// strictDecode decodes one JSON value and refuses an unknown key or trailing data.
-func strictDecode(data []byte, into any) error {
+// StrictDecode decodes one JSON value and refuses an unknown key or trailing data.
+func StrictDecode(data []byte, into any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(into); err != nil {
@@ -403,53 +398,4 @@ func refusedEnvironmentName(name string) bool {
 		}
 	}
 	return false
-}
-
-// approvedDefinition is the definition that the owner approved for a repository.
-type approvedDefinition struct {
-	Text   string
-	SHA256 []byte
-}
-
-// readApproved returns the approved definition of a repository, and false when it has none.
-func readApproved(ctx context.Context, q machines.Querier, repositoryID string) (approvedDefinition, bool, error) {
-	var approved approvedDefinition
-	err := q.QueryRow(ctx, `SELECT definition, sha256 FROM test_definitions WHERE repository_id = $1`,
-		repositoryID).Scan(&approved.Text, &approved.SHA256)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return approvedDefinition{}, false, nil
-	}
-	return approved, err == nil, err
-}
-
-// proposeDefinition stores the file of a source as a proposal of the repository, once for each
-// digest, when it differs from the approved definition (rule 27). It reports whether the file
-// differs.
-func proposeDefinition(ctx context.Context, tx *store.Tx, repositoryID, runID, text string, approved []byte) (bool, error) {
-	sum := sha256.Sum256([]byte(text))
-	if bytes.Equal(sum[:], approved) {
-		return false, nil
-	}
-	id, err := store.NewID()
-	if err != nil {
-		return false, err
-	}
-	var problem *string
-	if _, err := ParseDefinition(text); err != nil {
-		sentence := err.Error()
-		problem = &sentence
-	}
-	tag, err := tx.Exec(ctx, `
-INSERT INTO test_proposals (id, repository_id, definition, sha256, error, run_id)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (repository_id, sha256) DO NOTHING`, id, repositoryID, text, sum[:], problem, runID)
-	if err != nil {
-		return false, err
-	}
-	if tag.RowsAffected() == 1 {
-		if err := tx.Record(store.ChangeRef{Topic: bellTopic, Key: id, Change: store.Saved}); err != nil {
-			return false, err
-		}
-	}
-	return true, nil
 }
