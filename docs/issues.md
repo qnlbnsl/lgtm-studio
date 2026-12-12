@@ -3601,3 +3601,11 @@ An incompatible choice leaves the session available for recovery in either deplo
 On 2026-12-12, the client rejected skills from the anthropic-skills namespace during a Claude start.
 The launch report named skills outside the verified set.
 The origin of those skills needs confirmation before a client can admit them.
+
+## 2206. A quiet tool call left the chat showing only Working
+
+On 2026-12-12, a command ran for several minutes without returning output.
+The conversation showed the same status as an agent writing a reply.
+In both deployment modes, the website now shows the elapsed wait after a minute without a tool result.
+A follow-up message leaves the timer in place while the same tool is pending.
+The timer clears when the tool finishes or the turn ends.

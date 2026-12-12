@@ -1,11 +1,11 @@
 import { useEffect, useMemo } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as AgentRecord, type Attachment as AttachmentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
+import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolKind, ToolStatus, type Agent as AgentRecord, type Attachment as AttachmentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
 import { RunMode } from '@lgtm/api/harness_settings';
 import { live } from '../lib';
 import { compact, busy, watchThread } from '../live/chat';
 // The Chat tab: one agent's thread at full size, with what it is working on beside it.
-import { Icon, cx, dayLabel, href, useMedia, ago, useNow } from '../lib';
+import { Icon, cx, dayLabel, href, useMedia, ago, MIN, useNow } from '../lib';
 import {
   agentOf, teamOf, teamName, agentStatus, HARNESSES, subLabel, machineOf, sprintsOf, sprintProgress, agentsOfTeam, agentsOfProject, routeForAgent,
   openRequests, permissionModesOf, roleLabel,
@@ -256,7 +256,26 @@ function sentFile(scope: SessionScope, x: AttachmentRecord): SentAttachment {
   };
 }
 
-function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Agent, now: number): ThreadRow[] {
+// A follow-up can arrive while a command is still open. Only a result for that
+// tool closes the wait. The elapsed time measures the wait, not process health.
+function toolWait(view: LeadThreadView, now: number): string | null {
+  const agent = view.eligibleAgent;
+  if (agent?.state !== AgentState.WORKING || agent.stopping || agent.activeTurn === undefined) return null;
+  for (const { turn, content, beganAt } of view.items) {
+    if (turn !== agent.activeTurn || content.case !== 'tool' || !beganAt) continue;
+    const { status, kind } = content.value;
+    if (status !== ToolStatus.PENDING && status !== ToolStatus.IN_PROGRESS) continue;
+    const start = timestampMs(beganAt);
+    if (now - start < MIN) continue;
+    const elapsed = ago(start, now);
+    return kind === ToolKind.EXECUTE
+      ? tx('mission.lead_rows.command_wait', { elapsed })
+      : tx('mission.lead_rows.tool_wait', { elapsed });
+  }
+  return null;
+}
+
+function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Agent, now: number, progress: string | null): ThreadRow[] {
   const rows: ThreadRow[] = [];
   if (view.hasOlderItems) rows.push({ kind: 'older', key: 'older', text: tx('mission.lead_rows.earlier_messages_are_outside_this_view') });
   let lastDay: string | null = null;
@@ -312,7 +331,7 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
     rows.push({ kind: 'request', key: 'sign-in-refused', body: <RefusedStartNote s={s} signInId={signIn} clientId={failed.clientId} /> });
   }
   if (view.eligibleAgent?.state === AgentState.WORKING) {
-    rows.push({ kind: 'working', key: 'working', typing: false, text: tx('mission.lead_rows.working'), agent, name: agent.name });
+    rows.push({ kind: 'working', key: 'working', typing: false, text: progress ?? tx('mission.lead_rows.working'), agent, name: agent.name });
   }
   return rows;
 }
@@ -346,7 +365,8 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
   const shown = shownAgent(agent, view.eligibleAgent);
   // An open request, or else a dialog of the program in the terminal, names the state as the roster does (issue 1931).
   const wait = view.eligibleAgent ? agentWaitWord(s, agent) : null;
-  const word = wait ?? stateWord(view.eligibleAgent, agent);
+  const progress = wait ?? toolWait(view, now);
+  const word = progress ?? stateWord(view.eligibleAgent, agent);
   const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
   const interactive = retainedAgent(scope, agent.id)?.agent?.runMode === RunMode.INTERACTIVE;
   const runs = [interactive && tx('interactive.mode_interactive'), agentRunsLine(s, shown)].filter(Boolean).join(' · ');
@@ -395,7 +415,7 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
       {terminal}
       {menu}
     </div>}
-    <ThreadView layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now)} resetKey={agent.id} history={thread}
+    <ThreadView layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     {!interactive && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">

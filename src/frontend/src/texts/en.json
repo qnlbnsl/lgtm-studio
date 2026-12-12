@@ -2069,6 +2069,8 @@
   "mission.lead_rows.earlier_messages_are_outside_this_view": "Earlier messages are outside this view.",
   "mission.lead_rows.loading_thread": "Loading thread…",
   "mission.lead_rows.no_messages": "No messages",
+  "mission.lead_rows.command_wait": "Waiting for command result · {elapsed} elapsed",
+  "mission.lead_rows.tool_wait": "Waiting for tool result · {elapsed} elapsed",
   "mission.lead_rows.working": "Working",
   "mission.lead_tool_status.completed": "Completed",
   "mission.lead_tool_status.failed": "Errored",
