@@ -15,13 +15,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The disposable PostgreSQL of a part (rule 46).
 const (
 	// postgresImage is the image of deploy/test/with-postgres.sh.
 	postgresImage  = "postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
-	postgresLogin  = "lgtm_test"
+	postgresLogin  = "postgres"
 	postgresDB     = "postgres"
 	postgresReady  = 90 * time.Second
 	dockerLimit    = 2 * time.Minute
@@ -37,8 +39,9 @@ var (
 // database is the disposable PostgreSQL of one part.
 type database struct {
 	// url is the address that the suite's variable receives.
-	url  string
-	stop func()
+	url    string
+	socket string
+	stop   func()
 }
 
 // postgresStarter starts the database of a part: with Docker when the runner has it, and otherwise
@@ -61,14 +64,14 @@ func (s postgresStarter) start(ctx context.Context, jobID string, folders partFo
 	if _, ok := s.tools["docker"]; ok {
 		db, err := s.startDocker(ctx, jobID, password, loopback)
 		if err == nil {
-			return db, nil
+			return db.forSuite(ctx)
 		}
 		dockerErr = err
 	}
 	if _, ok := s.tools["postgres"]; ok {
 		db, err := s.startPrograms(ctx, jobID, password, folders, loopback)
 		if err == nil {
-			return db, nil
+			return db.forSuite(ctx)
 		}
 		return nil, errors.Join(dockerErr, err)
 	}
@@ -76,6 +79,45 @@ func (s postgresStarter) start(ctx context.Context, jobID string, folders partFo
 		return nil, dockerErr
 	}
 	return nil, errNoPostgres
+}
+
+// forSuite gives tests a disposable database and a login that may create
+// databases, as in deploy/test/with-postgres.sh. The bootstrap superuser can
+// access the host when the client runs PostgreSQL outside a container.
+func (db *database) forSuite(ctx context.Context) (*database, error) {
+	ctx, cancel := context.WithTimeout(ctx, postgresReady)
+	defer cancel()
+	ready := false
+	defer func() {
+		if !ready {
+			db.stop()
+		}
+	}()
+	login, err := url.Parse(db.url)
+	if err != nil {
+		return nil, errors.New("testrun: invalid database address")
+	}
+	conn, err := pgx.Connect(ctx, db.url)
+	if err != nil {
+		return nil, errors.New("testrun: could not open the disposable database")
+	}
+	defer conn.Close(ctx)
+	password, err := randomHex(24)
+	if err != nil {
+		return nil, err
+	}
+	// The password contains only hexadecimal digits.
+	if _, err := conn.Exec(ctx, "CREATE ROLE lgtm_test LOGIN CREATEDB NOSUPERUSER NOCREATEROLE PASSWORD '"+password+"'"); err != nil {
+		return nil, errors.New("testrun: could not create the test login")
+	}
+	if _, err := conn.Exec(ctx, "CREATE DATABASE lgtm_store_test OWNER lgtm_test"); err != nil {
+		return nil, errors.New("testrun: could not create the test database")
+	}
+	login.User = url.UserPassword("lgtm_test", password)
+	login.Path = "/lgtm_store_test"
+	db.url = login.String()
+	ready = true
+	return db, nil
 }
 
 func (s postgresStarter) docker(ctx context.Context, args ...string) (string, error) {
@@ -99,6 +141,7 @@ func (s postgresStarter) startDocker(ctx context.Context, jobID, password string
 		"--publish", "127.0.0.1::5432",
 		"--env", "POSTGRES_USER=" + postgresLogin, "--env", "POSTGRES_PASSWORD=" + password,
 		"--env", "POSTGRES_DB=" + postgresDB,
+		"--env", "POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 --auth-local=scram-sha-256",
 		"--mount", "type=tmpfs,destination=/var/lib/postgresql/data,tmpfs-size=8g"}
 	var cap *memoryCap
 	if s.launch != nil && s.launch.cap != nil {
@@ -164,7 +207,7 @@ func (s postgresStarter) startDocker(ctx context.Context, jobID, password string
 		time.Sleep(500 * time.Millisecond)
 	}
 	if socket != "" {
-		return &database{url: socketURL(password, socket), stop: stop}, nil
+		return &database{url: socketURL(password, socket), socket: socket, stop: stop}, nil
 	}
 	binding, err := s.docker(ctx, "port", container, "5432/tcp")
 	match := dockerPortRegex.FindStringSubmatch(strings.TrimSpace(strings.SplitN(binding, "\n", 2)[0]))
@@ -221,7 +264,7 @@ func (s postgresStarter) startPrograms(ctx context.Context, jobID, password stri
 		return nil, fmt.Errorf("testrun: the database did not start: %s %s", tailText(string(log), 1024), tailText(start.failureOutput(), 1024))
 	}
 	if loopback {
-		return &database{url: socketURL(password, socket), stop: cleanup}, nil
+		return &database{url: socketURL(password, socket) + "&port=" + strconv.Itoa(port), socket: socket, stop: cleanup}, nil
 	}
 	return &database{url: tcpURL(password, strconv.Itoa(port)), stop: cleanup}, nil
 }

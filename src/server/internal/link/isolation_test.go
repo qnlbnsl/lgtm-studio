@@ -41,10 +41,21 @@ func TestIsolationFactsBounds(t *testing.T) {
 	seatbelt := facts(func(i *linkv1.Isolation) {
 		i.Kind, i.State, i.Version, i.Limits = linkv1.IsolationKind_ISOLATION_KIND_SEATBELT, linkv1.IsolationState_ISOLATION_STATE_REFUSED, nil, nil
 	})
+	seatbelt.Os = "macOS"
+	seatbelt.Isolation.NestedHarnesses = nil
 	if !validFacts(seatbelt) {
 		t.Error("A refused Seatbelt probe without a version or limits must be valid.")
 	}
+	seatbelt.Isolation.CodexExternalSandbox = true
+	if validFacts(seatbelt) {
+		t.Error("A refused Seatbelt probe cannot report external isolation for Codex.")
+	}
+	seatbelt.Isolation.State = linkv1.IsolationState_ISOLATION_STATE_WORKS
+	if !validFacts(seatbelt) {
+		t.Error("A working Seatbelt probe may report external isolation for Codex.")
+	}
 	for name, change := range map[string]func(*linkv1.Isolation){
+		"ExternalOnLinux":  func(i *linkv1.Isolation) { i.CodexExternalSandbox = true },
 		"UnspecifiedKind":  func(i *linkv1.Isolation) { i.Kind = linkv1.IsolationKind_ISOLATION_KIND_UNSPECIFIED },
 		"UnknownKind":      func(i *linkv1.Isolation) { i.Kind = 9 },
 		"UnspecifiedState": func(i *linkv1.Isolation) { i.State = linkv1.IsolationState_ISOLATION_STATE_UNSPECIFIED },
@@ -161,5 +172,21 @@ func TestIsolationStoredFromFacts(t *testing.T) {
 		Report: &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "Linux", Cores: 2, Isolation: refused}}}, 4, true)
 	if read().IsolationWorks() || machines.Project(read()).GetIsolation().GetState() != lgtmv1.ClientIsolationState_CLIENT_ISOLATION_STATE_REFUSED {
 		t.Error("A refused probe must replace the working one.")
+	}
+
+	mac := factsEvent(5, "macOS")
+	mac.GetFacts().Isolation = &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_SEATBELT,
+		State: linkv1.IsolationState_ISOLATION_STATE_WORKS, CodexExternalSandbox: true}
+	requireEvent(t, f, m.ID, s.ID, mac, 5, true)
+	if got := machines.Project(read()).GetIsolation(); !got.GetCodexExternalSandbox() || len(got.GetNestedHarnesses()) != 0 {
+		t.Errorf("The Machines page must distinguish external isolation from nesting, got %v.", got)
+	}
+
+	older := factsEvent(6, "macOS")
+	older.GetFacts().Isolation = &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_SEATBELT,
+		State: linkv1.IsolationState_ISOLATION_STATE_WORKS}
+	requireEvent(t, f, m.ID, s.ID, older, 6, true)
+	if read().LastIsolation().GetCodexExternalSandbox() {
+		t.Error("An older client's probe must clear the previous external isolation capability.")
 	}
 }

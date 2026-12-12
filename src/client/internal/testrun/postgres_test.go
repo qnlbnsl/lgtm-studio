@@ -3,6 +3,7 @@ package testrun
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func TestPartDatabase(t *testing.T) {
 	starter := postgresStarter{launch: &launcher{}, env: env, tools: tools}
 	for _, loopback := range []bool{false, true} {
 		job := newID()
-		folders, err := newPartFolders(t.TempDir())
+		folders, err := newPartFolders(filepath.Join(t.TempDir(), "part"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +59,10 @@ func TestPartDatabase(t *testing.T) {
 			cancel()
 			t.Fatalf("loopback %v: could not connect: %v", loopback, err)
 		}
-		for setting, want := range map[string]string{"fsync": "off", "synchronous_commit": "off", "full_page_writes": "off"} {
+		if conn.Config().Database != "lgtm_store_test" {
+			t.Error("The test login did not open its maintenance database.")
+		}
+		for setting, want := range map[string]string{"is_superuser": "off", "fsync": "off", "synchronous_commit": "off", "full_page_writes": "off"} {
 			var got string
 			if err := conn.QueryRow(ctx, "SHOW "+setting).Scan(&got); err != nil || got != want {
 				t.Errorf("loopback %v: %s is %q (%v)", loopback, setting, got, err)

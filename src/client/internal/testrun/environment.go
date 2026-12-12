@@ -1,6 +1,7 @@
 package testrun
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,15 +46,49 @@ func newPartFolders(root string) (partFolders, error) {
 		tmp:    filepath.Join(root, "tmp"),
 		bin:    filepath.Join(root, "bin"),
 	}
-	for _, dir := range []string{f.root, f.source, f.home, f.tmp, f.bin} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
+		return f, err
+	}
+	if err := os.Mkdir(root, 0o700); err != nil {
+		return f, err
+	}
+	for _, dir := range []string{f.source, f.home, f.tmp, f.bin, filepath.Join(root, "caches")} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			_ = os.RemoveAll(root)
 			return f, err
 		}
 	}
 	return f, nil
 }
 
-// cacheVariables are the caches of a repository (rule 10): the Go build and module caches, the
+// removePartFolder also removes read-only directories left by Go's module cache.
+// Repair permissions only on directory handles opened inside the part.
+func removePartFolder(path string) error {
+	removeErr := os.RemoveAll(path)
+	if removeErr == nil {
+		return nil
+	}
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+		return removeErr
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	_ = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			if dir, err := root.Open(name); err == nil {
+				_ = dir.Chmod(0o700)
+				_ = dir.Close()
+			}
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
+}
+
+// cacheVariables are the caches of a part: the Go build and module caches, the
 // package stores of Node, the browsers of Playwright, and the caches of uv and pip.
 var cacheVariables = [][2]string{
 	{"GOCACHE", "go-build"},

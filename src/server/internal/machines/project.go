@@ -90,12 +90,13 @@ func projectIsolation(machine Machine) *lgtmv1.ClientIsolation {
 	}
 	projected := &lgtmv1.ClientIsolation{
 		// The public enums carry the link's names with the prefix CLIENT_.
-		Kind:            lgtmv1.ClientIsolationKind(lgtmv1.ClientIsolationKind_value["CLIENT_"+isolation.GetKind().String()]),
-		State:           lgtmv1.ClientIsolationState(lgtmv1.ClientIsolationState_value["CLIENT_"+isolation.GetState().String()]),
-		Version:         isolation.Version,
-		NestedHarnesses: isolation.GetNestedHarnesses(),
-		ProbedAt:        timestamppb.New(*machine.IsolationAt),
-		PrivateNetwork:  lgtmv1.ClientIsolationState(lgtmv1.ClientIsolationState_value["CLIENT_"+isolation.GetPrivateNetwork().String()]),
+		Kind:                 lgtmv1.ClientIsolationKind(lgtmv1.ClientIsolationKind_value["CLIENT_"+isolation.GetKind().String()]),
+		State:                lgtmv1.ClientIsolationState(lgtmv1.ClientIsolationState_value["CLIENT_"+isolation.GetState().String()]),
+		Version:              isolation.Version,
+		NestedHarnesses:      isolation.GetNestedHarnesses(),
+		CodexExternalSandbox: isolation.GetCodexExternalSandbox(),
+		ProbedAt:             timestamppb.New(*machine.IsolationAt),
+		PrivateNetwork:       lgtmv1.ClientIsolationState(lgtmv1.ClientIsolationState_value["CLIENT_"+isolation.GetPrivateNetwork().String()]),
 	}
 	if limits := isolation.GetLimits(); limits != nil {
 		projected.Limits = &lgtmv1.ClientIsolationLimits{

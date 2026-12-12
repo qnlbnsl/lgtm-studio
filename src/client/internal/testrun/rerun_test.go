@@ -36,7 +36,7 @@ func TestListerKeepsItsFolderForItsPart(t *testing.T) {
 	source := packSource(t, map[string]string{"item.sh": "#!/bin/sh\necho ran \"$1\" >> \"$RUN_LOG\"\nexit 0\n"})
 	state := t.TempDir()
 	rec := newRecorder()
-	r := newTestRunner(t, state, source, rec, nil)
+	r := fixtureRunner(t, state, source, rec, nil)
 	logs := t.TempDir()
 	definition := definitionText(t, map[string]any{"key": "unit", "kind": "command",
 		"env":     map[string]string{"PREPARE_LOG": filepath.Join(logs, "prepared"), "RUN_LOG": filepath.Join(logs, "ran")},
@@ -108,7 +108,7 @@ func TestListerKeepsItsFolderForItsPart(t *testing.T) {
 func TestMissingItems(t *testing.T) {
 	source := packSource(t, map[string]string{"item.sh": "#!/bin/sh\nexit 0\n"})
 	rec := newRecorder()
-	r := newTestRunner(t, t.TempDir(), source, rec, nil)
+	r := fixtureRunner(t, t.TempDir(), source, rec, nil)
 	definition := definitionText(t, map[string]any{"key": "unit", "kind": "command",
 		"command": map[string]string{"list": "printf 'a\\nb\\n'", "run": "./item.sh {item}"}})
 	list, listJob := listCommand(source, definition, "unit")
@@ -144,9 +144,8 @@ func TestMissingItems(t *testing.T) {
 	}
 	goSource := packDir(t, filepath.Join("testdata", "go-suite"), nil)
 	state := t.TempDir()
-	shareBuildCache(t, state)
 	goRec := newRecorder()
-	goRunner := newTestRunner(t, state, goSource, goRec, func(o *Options) {
+	goRunner := fixtureRunner(t, state, goSource, goRec, func(o *Options) {
 		o.Env = append(o.Env, "GOTOOLCHAIN=local")
 		o.SystemEnv = append(o.SystemEnv, "GOTOOLCHAIN=local")
 	})
@@ -188,7 +187,7 @@ exit 9
 `
 	source := packSource(t, map[string]string{"item.sh": script})
 	rec := newRecorder()
-	r := newTestRunner(t, t.TempDir(), source, rec, nil)
+	r := fixtureRunner(t, t.TempDir(), source, rec, nil)
 	logs := t.TempDir()
 	items := []string{"holder", "lonely"}
 	for i := 1; i <= 11; i++ {

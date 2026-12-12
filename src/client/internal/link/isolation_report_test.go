@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -102,5 +103,34 @@ func TestIsolationRefusalCanBeEncodedAndReplayed(t *testing.T) {
 	}
 	if got := replayed.GetAgentStartFailed().GetReason(); got != reason {
 		t.Errorf("replayed start failure reason = %s, want %s", got, reason)
+	}
+}
+
+func TestCodexExternalSandboxFactReplay(t *testing.T) {
+	probe := sandbox.Result{Kind: sandbox.KindSeatbelt, State: sandbox.StateWorks, CodexExternalSandbox: true}
+	event := &linkv1.Event{
+		HappenedAt: timestamppb.New(tNow),
+		Report:     &linkv1.Event_Facts{Facts: &linkv1.Facts{Os: "macOS", Cores: 2, Isolation: probe.Proto()}},
+	}
+	payload, err := (*OutgoingFilter)(nil).encodeFilteredReport(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := decodeNumberedReport(1, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := replayed.GetFacts().GetIsolation()
+	if !got.GetCodexExternalSandbox() || len(got.GetNestedHarnesses()) != 0 {
+		t.Fatalf("Expected external isolation without nesting, got %v.", got)
+	}
+	got.State = linkv1.IsolationState_ISOLATION_STATE_REFUSED
+	if validIsolation(got) {
+		t.Error("A refused Seatbelt probe cannot report external isolation for Codex.")
+	}
+	got.State = linkv1.IsolationState_ISOLATION_STATE_WORKS
+	got.Kind = linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP
+	if validIsolation(got) {
+		t.Error("A bubblewrap probe cannot report external isolation for Codex.")
 	}
 }

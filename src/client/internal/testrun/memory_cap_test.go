@@ -68,7 +68,7 @@ func TestItemEndedAtMemoryCap(t *testing.T) {
 
 // A runner whose cap is turned off reports no cap.
 func TestNoMemoryCapReported(t *testing.T) {
-	r := newTestRunner(t, t.TempDir(), nil, newRecorder(), nil)
+	r := testRunner(t, t.TempDir(), nil, newRecorder(), nil)
 	if r.ScanTools(context.Background()).GetMemoryCap() {
 		t.Error("a runner without a cap reported one")
 	}

@@ -58,10 +58,11 @@ const (
 
 // usageRelaySetup is the relay's private file.
 type usageRelaySetup struct {
-	Socket string
-	Token  string
-	Codex  string
-	Digest string
+	ExternalCodex string `json:",omitempty"`
+	Socket        string
+	Token         string
+	Codex         string
+	Digest        string
 }
 
 // UsageRelayMain runs the relay with the folder of its script and Codex's arguments.
@@ -80,13 +81,34 @@ func runUsageRelay(dir string, args []string, stdin io.Reader, stdout io.Writer)
 	}
 	defer codex.Close()
 	cmd := exec.Command(setup.Codex, args...)
-	cmd.Stdin, cmd.Stderr = stdin, os.Stderr
+	cmd.Stderr = os.Stderr
+	var requests io.WriteCloser
+	var err error
+	if setup.ExternalCodex != "" {
+		if len(args) == 0 || args[0] != "app-server" {
+			return 1
+		}
+		requests, err = cmd.StdinPipe()
+		if err != nil {
+			return 1
+		}
+	} else {
+		cmd.Stdin = stdin
+	}
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		return 1
 	}
 	if err := cmd.Start(); err != nil {
 		return 1
+	}
+	if requests != nil {
+		go func() {
+			defer requests.Close()
+			if forwardExternalCodex(stdin, requests, setup.ExternalCodex) != nil {
+				_ = cmd.Process.Kill()
+			}
+		}()
 	}
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, unix.SIGTERM, unix.SIGINT, unix.SIGHUP)
@@ -311,8 +333,13 @@ func (r *Runner) prepareCodexRelay(launch *adapterLaunch, limits func(*linkv1.Ac
 		remove()
 		return func() {}
 	}
+	var external string
+	if launch.Sandbox != nil {
+		external = launch.Sandbox.ExternalCodex
+	}
 	setup, _ := json.Marshal(usageRelaySetup{
-		Socket: socket, Token: hex.EncodeToString(token), Codex: launch.CodexOverride, Digest: hex.EncodeToString(digest[:]),
+		ExternalCodex: external,
+		Socket:        socket, Token: hex.EncodeToString(token), Codex: launch.CodexOverride, Digest: hex.EncodeToString(digest[:]),
 	})
 	script := "#!/bin/sh\nexec " + shellQuote(r.opts.HelperExecutable) + " " + UsageRelayRole + " " + shellQuote(dir) + " \"$@\"\n"
 	scriptPath := filepath.Join(dir, usageRelayScript)

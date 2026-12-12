@@ -68,7 +68,7 @@ var probeMu sync.Mutex
 
 // Probe checks whether the sandbox works on this machine (rules 30 to 35): it runs the client
 // program in a sandbox with the command line of a start, and the five checks inside. Then it runs
-// the own sandbox of each harness that has one with the program true inside.
+// Codex with the isolation policy for this platform, if installed.
 func Probe(ctx context.Context, opts ProbeOptions) Result {
 	probeMu.Lock()
 	defer probeMu.Unlock()
@@ -107,7 +107,9 @@ func Probe(ctx context.Context, opts ProbeOptions) Result {
 	if result.Pasta != "" && result.Pasta == opts.PinnedPasta {
 		result.PastaSHA256 = opts.PinnedPastaSHA256
 	}
-	if len(opts.Codex) > 0 && probeNested(ctx, program, opts, opts.Codex, []string{"sandbox", "--", "true"}) == nil {
+	if len(opts.Codex) > 0 && platformKind == KindSeatbelt {
+		result.CodexExternalSandbox = probeExternalCodex(ctx, program, opts)
+	} else if len(opts.Codex) > 0 && probeNested(ctx, program, opts, opts.Codex, []string{"sandbox", "--", "true"}) == nil {
 		result.Nested = append(result.Nested, "codex")
 	}
 	return result

@@ -43,8 +43,16 @@ func NewCounts(folder string) *Counts {
 // Gather reads every report under the folder that it has not read yet, within the run's budget of
 // 20 MiB. A file that is not a JUnit report counts nothing.
 func (c *Counts) Gather() {
+	// A running step can replace a report or a parent folder while the client
+	// reads it. Keep every lookup inside the run's scratch folder.
+	root, err := os.OpenRoot(filepath.Dir(c.folder))
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	folder := filepath.Base(c.folder)
 	var files []string
-	_ = filepath.WalkDir(c.folder, func(path string, entry fs.DirEntry, err error) error {
+	_ = fs.WalkDir(root.FS(), folder, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -56,7 +64,7 @@ func (c *Counts) Gather() {
 	sort.Strings(files)
 	for _, path := range files {
 		c.seen[path] = true
-		info, err := os.Lstat(path)
+		info, err := root.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
@@ -64,11 +72,11 @@ func (c *Counts) Gather() {
 			continue
 		}
 		c.read += info.Size()
-		relative, err := filepath.Rel(c.folder, path)
+		relative, err := filepath.Rel(folder, path)
 		if err != nil {
 			relative = filepath.Base(path)
 		}
-		c.readReport(path, filepath.ToSlash(relative))
+		c.readReport(root, path, filepath.ToSlash(relative))
 	}
 }
 
@@ -84,8 +92,8 @@ func (c *Counts) Tests() *linkv1.TestCounts {
 
 // readReport counts the test cases of one report. A test case with a failure or an error failed, one
 // marked skipped was skipped, and every other passed.
-func (c *Counts) readReport(path, relative string) {
-	file, err := os.Open(path)
+func (c *Counts) readReport(root *os.Root, path, relative string) {
+	file, err := root.Open(path)
 	if err != nil {
 		return
 	}

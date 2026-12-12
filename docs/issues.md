@@ -3433,6 +3433,11 @@ Its own sandbox failed while applying the second macOS sandbox profile.
 Studio refused the read-only project with an isolation error.
 The same saved Codex account read a repository on a Linux client.
 
+On 2026-12-12, the client began verifying the external sandbox of Codex on macOS.
+The installed adapter ran commands in all three restricted modes against a local model fixture.
+The operating system denied the write in Read only.
+The other two modes allowed the write.
+
 ## 2184. The macOS Antigravity account can verify before a tool-enabled project is refused
 
 On 2026-12-11, the macOS client verified the account and discovered the native Antigravity profile.
@@ -3567,3 +3572,10 @@ The owner can approve the proposal, and a repeated submission leaves one copy.
 On 2026-12-12, the desktop build omitted a required Go package from the Docker build context.
 The image now includes the package.
 The test checks the complete list of permitted inputs.
+
+## 2202. Repository test commands and actions shared the access of the client
+
+On 2026-12-12, the client began verifying the sandbox program before a test job or an action run.
+Each run has its own writable files.
+A missing sandbox stops the run.
+The client keeps the database administrator account outside the job.

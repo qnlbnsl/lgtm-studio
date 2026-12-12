@@ -177,9 +177,8 @@ func TestChangedSelectsGoPackages(t *testing.T) {
 	}
 	source := packSource(t, pickModule)
 	state := t.TempDir()
-	shareBuildCache(t, state)
 	rec := newRecorder()
-	r := newTestRunner(t, state, source, rec, func(o *Options) {
+	r := fixtureRunner(t, state, source, rec, func(o *Options) {
 		o.Env = append(o.Env, "GOTOOLCHAIN=local")
 		o.SystemEnv = append(o.SystemEnv, "GOTOOLCHAIN=local")
 	})

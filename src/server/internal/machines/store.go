@@ -354,7 +354,8 @@ func (r *Registry) ApplyIsolation(ctx context.Context, tx *store.Tx, id string, 
 	}
 	saved := &linkv1.Isolation{
 		Kind: isolation.GetKind(), State: isolation.GetState(), Version: isolation.Version,
-		NestedHarnesses: isolation.GetNestedHarnesses(),
+		NestedHarnesses:      isolation.GetNestedHarnesses(),
+		CodexExternalSandbox: isolation.GetCodexExternalSandbox(),
 		// The private network of sprint B; unspecified from a client that has none to report.
 		PrivateNetwork: isolation.GetPrivateNetwork(),
 	}

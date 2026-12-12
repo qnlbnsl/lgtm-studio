@@ -949,6 +949,9 @@ var guardFixtureLifetime *os.File
 // such a parent, and a host whose mask is 002 would otherwise create every temporary folder of
 // these tests writable by its group.
 func TestMain(m *testing.M) {
+	if len(os.Args) >= 4 && os.Args[1] == UsageRelayRole {
+		os.Exit(UsageRelayMain(os.Args[2], os.Args[3:]))
+	}
 	unix.Umask(0o022)
 	if len(os.Args) != 2 {
 		os.Exit(m.Run())

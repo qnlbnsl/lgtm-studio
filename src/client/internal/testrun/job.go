@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -199,13 +199,6 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	}()
 	tools, capOK := r.knownTools(ctx)
 	missing := missingTools(suite, tools)
-	if suite.loopback() {
-		for _, program := range loopbackTools() {
-			if lookPath(program, r.opts.SystemEnv) == "" {
-				missing = append(missing, program)
-			}
-		}
-	}
 	if suite.Services != nil && suite.Services.Postgres != nil {
 		_, docker := tools["docker"]
 		_, programs := tools["postgres"]
@@ -223,10 +216,10 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 		return j.listFault(faultSource, err.Error(), started)
 	}
 	folders, err := newPartFolders(r.folder("parts", j.id))
-	ws.folders = folders
 	if err != nil {
 		return j.listFault(faultOther, "The folder of the part could not be made.", started)
 	}
+	ws.folders = folders
 	if err := unpack(archive, folders.source); err != nil {
 		return j.listFault(faultSource, err.Error(), started)
 	}
@@ -261,10 +254,13 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 		databaseURL = db.url
 	}
 
-	caches := r.folder("caches", "default")
-	if err := os.MkdirAll(caches, 0o700); err != nil {
-		return j.listFault(faultOther, "The caches could not be made.", started)
+	// Only the client starts services. Every repository command, including
+	// prepare, shares the same private writable part and its tool caches.
+	launch.wrap, err = r.isolate(ctx, r.opts, folders, ws.db)
+	if err != nil {
+		return j.listFault(faultPrepare, err.Error(), started)
 	}
+	caches := filepath.Join(folders.root, "caches")
 	env := partEnvironment(r.opts.Env, folders, caches, suite, databaseURL)
 	work := &workspace{launch: launch, folders: folders, env: env, suite: suite, slots: j.slots, changes: changes}
 	if output, err := runPrepare(ctx, launch, suite, folders.source, env); err != nil {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -139,11 +140,13 @@ func seatbeltProfile(plan *Plan) (string, error) {
 	}
 	w.line("(deny file-write*)")
 	// Rule 43: macOS has no private /tmp, so the shared temporary folders stay writable.
-	w.rule("allow", "file-write*", "subpath", "/private/tmp")
-	if folder := userFolder(); folder != "" {
-		w.rule("allow", "file-write*", "subpath", folder)
-	}
+	if plan.modelProxyPort == 0 {
+		w.rule("allow", "file-write*", "subpath", "/private/tmp")
+		if folder := userFolder(); folder != "" {
+			w.rule("allow", "file-write*", "subpath", folder)
+		}
 
+	}
 	var shown []string
 	for _, row := range plan.Rows {
 		switch row.Kind {
@@ -241,7 +244,15 @@ func seatbeltProfile(plan *Plan) (string, error) {
 	// Rule 58: no outbound connection reaches the loopback addresses, or a local socket outside the
 	// paths of the paths table. The socket of mDNSResponder stays reachable, because every name
 	// lookup of macOS goes through it. Other outbound connections stay allowed.
-	w.line(`(deny network-outbound (remote ip "localhost:*"))`)
+	if port := plan.modelProxyPort; port != 0 {
+		if port < 1024 || port > 65535 {
+			return "", errors.New("sandbox: invalid model relay port")
+		}
+		w.line(`(deny network-outbound (remote ip "*:*"))`)
+		w.line(`(allow network-outbound (remote ip "localhost:` + strconv.Itoa(port) + `"))`)
+	} else {
+		w.line(`(deny network-outbound (remote ip "localhost:*"))`)
+	}
 	w.line(`(deny network-outbound (remote unix-socket (subpath "/")))`)
 	for _, path := range append(shown, mDNSResponderSocket) {
 		literal, err := sbplString(resolvePath(path))
