@@ -26,6 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientinstall"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
@@ -307,7 +308,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations())
 	if err == nil {
 		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
 	}
@@ -489,6 +490,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools := teams.New(agentService)
 	// The repository agent's tools of projects and of the plan reach the Projects part.
 	tools.SetRepositories(teams.NewRepositories(projectService, agentService))
+	chatService := chats.New(s, agentService, projectService)
+	tools.SetRepositoryChats(chatService)
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -924,6 +927,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	// Install launch authority and all agent sweep dependencies before the sweep can read them.
 	// release waits for this worker before it closes the follower and the Store.
+	st.workers.Go(func() { chatService.RunSweep(st.life, report) })
 	st.workers.Go(func() {
 		agentService.RunSweep(st.life, report)
 		if agentSeams.afterAgentSweep != nil {
@@ -1009,6 +1013,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Link:        streamService,
 		Projects:    projectService,
 		Agents:      agentService,
+		Chats:       chatService,
 		Usage:       usageService,
 		Work:        workService,
 		Reviews:     reviewService,
