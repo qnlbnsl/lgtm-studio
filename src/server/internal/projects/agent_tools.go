@@ -17,7 +17,7 @@ import (
 
 // The Projects side of the repository agent's tools, from stage 1, part 5. The Teams part calls
 // these functions in Link's write of a tool call, which holds the lock of the caller's machine,
-// after it checked that the caller is the working agent of the repository.
+// after it checked that the caller is the working repository agent or one of its active chats.
 
 // maxAgentProjectsListed is the most work projects that AgentProjects returns.
 const maxAgentProjectsListed = 256
@@ -51,10 +51,9 @@ type AgentProjectStarted struct {
 }
 
 // StartAgentProject stores a work project of the repository and its lead's start, as CreateProject
-// does for the owner, and names the caller as the agent that started both. The lead therefore
-// sends its notices to the caller. The caller's machine is the machine of the main checkout, so
-// the lead's worktree is made from the main checkout. A rule that the request breaks returns an
-// error that AgentProjectRefusal maps.
+// does for the owner. The project records the caller for list_projects. Its lead reports to
+// the repository agent even after the calling chat retires. The lead's worktree is made from
+// the main checkout on the caller's machine. AgentProjectRefusal maps any rule the request breaks.
 func (s *Service) StartAgentProject(ctx context.Context, tx *store.Tx, start AgentProjectStart) (AgentProjectStarted, error) {
 	if start.MergeTarget != nil && !validBranchName(*start.MergeTarget) {
 		return AgentProjectStarted{}, errAgentProjectBranch
@@ -88,10 +87,18 @@ UPDATE projects SET started_by_agent_id = $2 WHERE id = $1 RETURNING name, branc
 		started.ProjectID, start.StartedBy).Scan(&started.Name, &started.Branch); err != nil {
 		return AgentProjectStarted{}, err
 	}
-	// The lead's record names the repository agent, as the Agents part allows for a project lead.
-	if _, err := tx.Exec(ctx, "UPDATE agents SET started_by_agent_id = $2 WHERE id = $1",
-		started.LeadID, start.StartedBy); err != nil {
+	// Resolve the parent from the caller's own repository project in the same write.
+	tag, err := tx.Exec(ctx, `
+UPDATE agents AS child SET started_by_agent_id = p.lead_agent_id
+FROM agents AS caller JOIN projects AS p ON p.id = caller.project_id
+WHERE child.id = $1 AND caller.id = $2 AND p.repository_id = $3 AND p.machine_id = $4
+    AND p.kind = 'repository' AND NOT p.archived AND NOT p.deleted`,
+		started.LeadID, start.StartedBy, start.RepositoryID, start.MachineID)
+	if err != nil {
 		return AgentProjectStarted{}, err
+	}
+	if tag.RowsAffected() != 1 {
+		return AgentProjectStarted{}, errors.New("The project lead has no repository agent.")
 	}
 	return started, nil
 }
@@ -101,7 +108,7 @@ type AgentProject struct {
 	ID, Name, MachineID, LeadID string
 	// Branch and MergeTarget are empty for a project from before stage 1.
 	Branch, MergeTarget string
-	// StartedBy is the repository agent that started the project, absent when the owner did.
+	// StartedBy identifies the repository agent or chat that called start_project.
 	StartedBy *string
 	// LeadState is the lead's stored state, such as "working".
 	LeadState string
