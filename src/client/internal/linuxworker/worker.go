@@ -19,7 +19,7 @@ const (
 	search       = "/usr/local/bin:/usr/bin:/bin"
 )
 
-var errUsage = errors.New("use linux-worker status, setup <image> <folder>, check [local-server], join <server> -, run or end-agents")
+var errUsage = errors.New("use linux-worker status, setup <image> <folder>, upgrade, check [local-server], join <server> -, run or end-agents")
 
 func validArgs(args []string) bool {
 	if len(args) == 1 {
@@ -47,11 +47,15 @@ func command(version string, args []string, stopOnEOF bool) ([]string, error) {
 	if !validArgs(args) {
 		return nil, errUsage
 	}
-	argv := []string{"--distribution", distribution, "--user", account, "--cd", "/", "--exec", "/usr/bin/env", "-i",
-		"HOME=" + home, "USER=" + account, "LOGNAME=" + account, "PATH=" + search, "LANG=C.UTF-8"}
+	argv := guestAccount()
 	if stopOnEOF && args[0] == "run" {
 		argv = append(argv, "LGTM_STOP_ON_STDIN_EOF=true")
 	}
 	argv = append(argv, client, GuestRole, version)
 	return append(argv, args...), nil
+}
+
+func guestAccount() []string {
+	return []string{"--distribution", distribution, "--user", account, "--cd", "/", "--exec", "/usr/bin/env", "-i",
+		"HOME=" + home, "USER=" + account, "LOGNAME=" + account, "PATH=" + search, "LANG=C.UTF-8"}
 }
