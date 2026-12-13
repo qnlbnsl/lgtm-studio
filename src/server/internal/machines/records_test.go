@@ -78,7 +78,7 @@ func newRecordsWithAccess(t *testing.T, access *machines.ClientAccess) *recordsF
 		Link:    link.NewService(s, tokens, key),
 	})
 	if access != nil {
-		if err := access.Start(api.LinkOnly(router)); err != nil {
+		if err := access.Start(t.Context(), api.LinkOnly(router)); err != nil {
 			t.Fatal(err)
 		}
 	}
