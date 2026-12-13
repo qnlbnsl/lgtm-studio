@@ -64,23 +64,8 @@ func newLimitsFixture(t *testing.T, limits app.Limits) *limitsFixture {
 	f.projects = lgtmv1connect.NewProjectServiceClient(web, f.server.URL)
 	f.agents = lgtmv1connect.NewAgentServiceClient(web, f.server.URL)
 	root := revisionThreeRoot
-	f.peer = connectRevisionThree(t, f.server.Link(), machine, 0)
-	f.peer.event(t, revisionThreeFacts("Limits", &root))
-	version := "fixture-harness"
-	f.peer.awaitAck(t, f.peer.sendEvent(t, &linkv1.Event{Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
-		Harnesses: []*linkv1.Harness{{Name: revisionThreeHarness, Version: &version}},
-	}}}))
-	describe := f.peer.awaitCommand(t, "the description command", func(command *linkv1.Command) bool {
-		return command.GetDescribeHarness().GetHarness() == revisionThreeHarness
-	})
-	f.peer.event(t, &linkv1.Event{Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: &linkv1.HarnessDescribed{
-		CommandId: describe.GetId(), Harness: revisionThreeHarness,
-		Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{
-			AdapterVersion: revisionThreeAdapter, SignedIn: true, Modes: []*linkv1.HarnessOption{{Id: "auto", Label: "Auto"}},
-		}},
-	}}})
-	f.peer.result(t, describe, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, f.peer.written)
-	f.peer.event(t, revisionThreeInventory())
+	f.peer = connectRevisionThree(t, revisionThreeLeadLink(f.server), machine, 0)
+	f.peer.qualifyLead(t, "Limits", &root)
 	return f
 }
 
@@ -90,10 +75,10 @@ func (f *limitsFixture) createLead(t *testing.T, name string) (string, *linkv1.C
 	repository := createProbeRepository(t, f.peer, f.projects, f.machine.ID, revisionThreeRoot, name)
 	f.peer.heartbeat(t)
 	reply, err := f.projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
-		ClientId: f.machine.ID, RepositoryId: repository, Goal: revisionThreeGoal, Harness: revisionThreeHarness,
+		ClientId: f.machine.ID, RepositoryId: repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
 	}, "fixture-limits-project-"+name))
 	if err != nil {
-		t.Fatalf("The project was not created. Received code %s.", connect.CodeOf(err))
+		t.Fatalf("The project was not created: %v", err)
 	}
 	lead := reply.Msg.GetLeadAgentId()
 	start := f.peer.awaitCommand(t, "the start of the lead", func(command *linkv1.Command) bool {
@@ -105,13 +90,15 @@ func (f *limitsFixture) createLead(t *testing.T, name string) (string, *linkv1.C
 // runLead reports the start of the lead and the end of its goal turn, so the lead is idle.
 func (f *limitsFixture) runLead(t *testing.T, lead string, start *linkv1.Command) {
 	t.Helper()
+	observed := leadObservation(t, start)
 	f.peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
 		AgentId: lead, StartId: start.GetId(), RunId: f.machine.RunID, SessionId: "limits-session",
+		ObservedSelection: observed,
 	}}})
 	f.peer.result(t, start, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, f.peer.written)
 	f.peer.event(t, &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
 		AgentId: lead, StartId: start.GetId(), RunId: f.machine.RunID, Turn: 1,
-		Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED,
+		Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: observed,
 	}}})
 	f.waitLead(t, "the lead to be idle after its goal", lead, "idle")
 }
@@ -205,7 +192,7 @@ func TestLimitsAgentTurn(t *testing.T) {
 		began := time.Now()
 		if _, err := f.agents.SendMessage(t.Context(), keyedRequest(&webv1.SendMessageRequest{AgentId: lead, Text: "first message"},
 			"fixture-limits-message-1")); err != nil {
-			t.Fatalf("The message was refused with code %s.", connect.CodeOf(err))
+			t.Fatalf("The message was refused: %v", err)
 		}
 		prompt := f.peer.awaitCommand(t, "the prompt", func(command *linkv1.Command) bool {
 			return command.GetPrompt().GetAgentId() == lead
@@ -251,7 +238,7 @@ func TestLimitsAgentTurn(t *testing.T) {
 		reply, err := f.agents.SendMessage(t.Context(), keyedRequest(&webv1.SendMessageRequest{AgentId: lead, Text: "zero message"},
 			"fixture-limits-message-zero"))
 		if err != nil {
-			t.Fatalf("The message was refused with code %s.", connect.CodeOf(err))
+			t.Fatalf("The message was refused: %v", err)
 		}
 		prompt := f.peer.awaitCommand(t, "the prompt", func(command *linkv1.Command) bool {
 			return command.GetPrompt().GetAgentId() == lead
