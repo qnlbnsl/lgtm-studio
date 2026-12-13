@@ -26,6 +26,9 @@ var (
 
 // Config is the server's settings.
 type Config struct {
+	// Profile selects the storage pair. The zero value preserves dedicated deployments.
+	Profile               string
+	StopOnStdinEOF        bool
 	ListenAddr            string
 	PublicURL             string
 	AllowedOrigins        []string
@@ -87,6 +90,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg := Config{
+		Profile:               withDefault("LGTM_SERVER_PROFILE", Dedicated),
 		ListenAddr:            withDefault("LGTM_LISTEN_ADDR", "127.0.0.1:8080"),
 		PublicURL:             value("LGTM_PUBLIC_URL"),
 		WebsiteAdminDigest:    value("LGTM_WEBSITE_ADMIN_DIGEST"),
@@ -100,6 +104,18 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		ClientDownloads:       value("LGTM_CLIENT_DOWNLOADS"),
 		GitHubAppClientID:     value("LGTM_GITHUB_APP_CLIENT_ID"),
 		GitHubAppSlug:         value("LGTM_GITHUB_APP_SLUG"),
+	}
+	switch cfg.Profile {
+	case Local, Dedicated:
+	default:
+		return cfg, ErrProfile
+	}
+	switch withDefault("LGTM_STOP_ON_STDIN_EOF", "false") {
+	case "true":
+		cfg.StopOnStdinEOF = true
+	case "false":
+	default:
+		return cfg, ErrStopOnEOF
 	}
 	if cfg.WebsiteAddress == "" {
 		if host, _, err := net.SplitHostPort(cfg.ListenAddr); err == nil {
@@ -167,6 +183,15 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	default:
 		cfg.PrivateStackInvalid = true
 		return cfg, errors.New("LGTM_ALLOW_PRIVATE_STACK must be true or false")
+	}
+
+	if cfg.Profile == Local {
+		for _, name := range []string{"LGTM_POSTGRES_HOST", "LGTM_POSTGRES_PORT", "LGTM_POSTGRES_DATABASE", "LGTM_POSTGRES_USER", "LGTM_POSTGRES_PASSWORD_FILE"} {
+			if value(name) != "" {
+				return cfg, ErrMixedProfile
+			}
+		}
+		return cfg, cfg.ValidateProfile()
 	}
 
 	host := withDefault("LGTM_POSTGRES_HOST", "127.0.0.1")
