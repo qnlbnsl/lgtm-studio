@@ -122,8 +122,8 @@ export async function saveServiceSettings(edit: (next: ServiceSettings) => void)
   const mine = current();
   const record = mine?.record;
   if (!mine || !record || mine.saving) return { stored: false };
-  // SetServiceSettings preserves the model policy. Its own setter handles policy changes.
-  const next = clone(ServiceSettingsSchema, { ...record.settings, modelDefaults: undefined });
+  // Separate calls own model policy and the restored setup checklist.
+  const next = clone(ServiceSettingsSchema, { ...record.settings, modelDefaults: undefined, setupChecklist: undefined });
   edit(next);
   mine.saving = true;
   update(() => {});

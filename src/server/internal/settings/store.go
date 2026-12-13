@@ -95,9 +95,8 @@ func Read(ctx context.Context, q Querier) (*lgtmv1.ServiceSettings, error) {
 	return normalize(&s), nil
 }
 
-// save replaces the settings when base is the stored revision, raises the revision, and records
-// the change for the watch.
-func save(ctx context.Context, tx *store.Tx, base uint64, next *lgtmv1.ServiceSettings) (*lgtmv1.ServiceSettings, error) {
+// lockSettings reads the settings only if the owner reviewed the latest revision.
+func lockSettings(ctx context.Context, tx *store.Tx, base uint64) (*lgtmv1.ServiceSettings, error) {
 	var revision int64
 	if err := tx.QueryRow(ctx, "SELECT revision FROM service_settings WHERE id = 1 FOR UPDATE").Scan(&revision); err != nil {
 		return nil, err
@@ -105,10 +104,21 @@ func save(ctx context.Context, tx *store.Tx, base uint64, next *lgtmv1.ServiceSe
 	if uint64(revision) != base {
 		return nil, errChanged
 	}
-	current, err := Read(ctx, tx)
+	return Read(ctx, tx)
+}
+
+// save replaces the settings when base is the stored revision, raises the revision, and records
+// the change for the watch.
+func save(ctx context.Context, tx *store.Tx, base uint64, next *lgtmv1.ServiceSettings) (*lgtmv1.ServiceSettings, error) {
+	current, err := lockSettings(ctx, tx, base)
 	if err != nil {
 		return nil, err
 	}
+	// Only a reviewed restore can replace a checklist. Older clients omit it.
+	if next.SetupChecklist != nil && !proto.Equal(next.SetupChecklist, current.SetupChecklist) {
+		return nil, errInvalid
+	}
+	next.SetupChecklist = current.SetupChecklist
 	if next.ModelDefaults != nil && !proto.Equal(next.ModelDefaults, current.ModelDefaults) {
 		return nil, errInvalid
 	}

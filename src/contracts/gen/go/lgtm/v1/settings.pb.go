@@ -233,8 +233,10 @@ type ServiceSettings struct {
 	SiteCheckIntervalSeconds *uint32 `protobuf:"varint,16,opt,name=site_check_interval_seconds,json=siteCheckIntervalSeconds,proto3,oneof" json:"site_check_interval_seconds,omitempty"`
 	// The saved model defaults. Older writes that omit this preserve it. Conflicting legacy Git-message writes are refused after migration.
 	ModelDefaults *ModelDefaults `protobuf:"bytes,17,opt,name=model_defaults,json=modelDefaults,proto3" json:"model_defaults,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The inert checklist from the last restore. Only RestorePortableSetup can change it.
+	SetupChecklist *SetupChecklist `protobuf:"bytes,18,opt,name=setup_checklist,json=setupChecklist,proto3" json:"setup_checklist,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ServiceSettings) Reset() {
@@ -375,6 +377,13 @@ func (x *ServiceSettings) GetSiteCheckIntervalSeconds() uint32 {
 func (x *ServiceSettings) GetModelDefaults() *ModelDefaults {
 	if x != nil {
 		return x.ModelDefaults
+	}
+	return nil
+}
+
+func (x *ServiceSettings) GetSetupChecklist() *SetupChecklist {
+	if x != nil {
+		return x.SetupChecklist
 	}
 	return nil
 }
@@ -1279,11 +1288,387 @@ func (*RestartServerResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{14}
 }
 
+// PortableRepository identifies a repository by its code on the source server only.
+type PortableRepository struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The two assigned uppercase letters or digits and any uppercase collision suffix.
+	Letters string `protobuf:"bytes,1,opt,name=letters,proto3" json:"letters,omitempty"`
+	// Whether the source tracked the repository by link. The link itself is excluded.
+	Tracked       bool `protobuf:"varint,2,opt,name=tracked,proto3" json:"tracked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PortableRepository) Reset() {
+	*x = PortableRepository{}
+	mi := &file_lgtm_v1_settings_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PortableRepository) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PortableRepository) ProtoMessage() {}
+
+func (x *PortableRepository) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_settings_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PortableRepository.ProtoReflect.Descriptor instead.
+func (*PortableRepository) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *PortableRepository) GetLetters() string {
+	if x != nil {
+		return x.Letters
+	}
+	return ""
+}
+
+func (x *PortableRepository) GetTracked() bool {
+	if x != nil {
+		return x.Tracked
+	}
+	return false
+}
+
+// SetupChecklist is a reminder to sign in again and link folders manually.
+type SetupChecklist struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Unique built-in harness names, without any account information.
+	Harnesses []string `protobuf:"bytes,1,rep,name=harnesses,proto3" json:"harnesses,omitempty"`
+	// At most 1,024 distinct source repository codes with their tracking state.
+	Repositories  []*PortableRepository `protobuf:"bytes,2,rep,name=repositories,proto3" json:"repositories,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetupChecklist) Reset() {
+	*x = SetupChecklist{}
+	mi := &file_lgtm_v1_settings_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetupChecklist) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetupChecklist) ProtoMessage() {}
+
+func (x *SetupChecklist) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_settings_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetupChecklist.ProtoReflect.Descriptor instead.
+func (*SetupChecklist) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *SetupChecklist) GetHarnesses() []string {
+	if x != nil {
+		return x.Harnesses
+	}
+	return nil
+}
+
+func (x *SetupChecklist) GetRepositories() []*PortableRepository {
+	if x != nil {
+		return x.Repositories
+	}
+	return nil
+}
+
+// PortableSetup is the complete allowlist for a versioned setup file.
+type PortableSetup struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The only supported version is 1.
+	Version uint32 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	// The time between browser checks, from 5 to 120 seconds.
+	SiteCheckIntervalSeconds uint32 `protobuf:"varint,2,opt,name=site_check_interval_seconds,json=siteCheckIntervalSeconds,proto3" json:"site_check_interval_seconds,omitempty"`
+	// The checklist must be present, even when both lists are empty.
+	Checklist     *SetupChecklist `protobuf:"bytes,3,opt,name=checklist,proto3" json:"checklist,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PortableSetup) Reset() {
+	*x = PortableSetup{}
+	mi := &file_lgtm_v1_settings_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PortableSetup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PortableSetup) ProtoMessage() {}
+
+func (x *PortableSetup) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_settings_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PortableSetup.ProtoReflect.Descriptor instead.
+func (*PortableSetup) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *PortableSetup) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *PortableSetup) GetSiteCheckIntervalSeconds() uint32 {
+	if x != nil {
+		return x.SiteCheckIntervalSeconds
+	}
+	return 0
+}
+
+func (x *PortableSetup) GetChecklist() *SetupChecklist {
+	if x != nil {
+		return x.Checklist
+	}
+	return nil
+}
+
+// GetPortableSetupRequest asks for the current setup, excluding any imported checklist.
+type GetPortableSetupRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPortableSetupRequest) Reset() {
+	*x = GetPortableSetupRequest{}
+	mi := &file_lgtm_v1_settings_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPortableSetupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPortableSetupRequest) ProtoMessage() {}
+
+func (x *GetPortableSetupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_settings_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPortableSetupRequest.ProtoReflect.Descriptor instead.
+func (*GetPortableSetupRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{18}
+}
+
+// GetPortableSetupResponse returns only values suitable for the file.
+type GetPortableSetupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The portable setup for this server.
+	Setup         *PortableSetup `protobuf:"bytes,1,opt,name=setup,proto3" json:"setup,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPortableSetupResponse) Reset() {
+	*x = GetPortableSetupResponse{}
+	mi := &file_lgtm_v1_settings_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPortableSetupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPortableSetupResponse) ProtoMessage() {}
+
+func (x *GetPortableSetupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_settings_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPortableSetupResponse.ProtoReflect.Descriptor instead.
+func (*GetPortableSetupResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *GetPortableSetupResponse) GetSetup() *PortableSetup {
+	if x != nil {
+		return x.Setup
+	}
+	return nil
+}
+
+// RestorePortableSetupRequest carries one reviewed change.
+type RestorePortableSetupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The service settings revision the owner reviewed.
+	BaseRevision uint64 `protobuf:"varint,1,opt,name=base_revision,json=baseRevision,proto3" json:"base_revision,omitempty"`
+	// The validated file contents. Absent only when clearing the checklist.
+	Setup *PortableSetup `protobuf:"bytes,2,opt,name=setup,proto3" json:"setup,omitempty"`
+	// Explicit confirmation to replace an existing checklist.
+	ReplaceChecklist bool `protobuf:"varint,3,opt,name=replace_checklist,json=replaceChecklist,proto3" json:"replace_checklist,omitempty"`
+	// Remove the checklist alone. This excludes setup and replace_checklist.
+	ClearChecklist bool `protobuf:"varint,4,opt,name=clear_checklist,json=clearChecklist,proto3" json:"clear_checklist,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RestorePortableSetupRequest) Reset() {
+	*x = RestorePortableSetupRequest{}
+	mi := &file_lgtm_v1_settings_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestorePortableSetupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestorePortableSetupRequest) ProtoMessage() {}
+
+func (x *RestorePortableSetupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_settings_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestorePortableSetupRequest.ProtoReflect.Descriptor instead.
+func (*RestorePortableSetupRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *RestorePortableSetupRequest) GetBaseRevision() uint64 {
+	if x != nil {
+		return x.BaseRevision
+	}
+	return 0
+}
+
+func (x *RestorePortableSetupRequest) GetSetup() *PortableSetup {
+	if x != nil {
+		return x.Setup
+	}
+	return nil
+}
+
+func (x *RestorePortableSetupRequest) GetReplaceChecklist() bool {
+	if x != nil {
+		return x.ReplaceChecklist
+	}
+	return false
+}
+
+func (x *RestorePortableSetupRequest) GetClearChecklist() bool {
+	if x != nil {
+		return x.ClearChecklist
+	}
+	return false
+}
+
+// RestorePortableSetupResponse acknowledges the change. The settings watch sends the record.
+type RestorePortableSetupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The new service settings revision.
+	Revision      uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestorePortableSetupResponse) Reset() {
+	*x = RestorePortableSetupResponse{}
+	mi := &file_lgtm_v1_settings_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestorePortableSetupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestorePortableSetupResponse) ProtoMessage() {}
+
+func (x *RestorePortableSetupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_settings_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestorePortableSetupResponse.ProtoReflect.Descriptor instead.
+func (*RestorePortableSetupResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_settings_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *RestorePortableSetupResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
 var File_lgtm_v1_settings_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x19lgtm/v1/connections.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\xd1\x06\n" +
+	"\x16lgtm/v1/settings.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\x1a\x19lgtm/v1/connections.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\x93\a\n" +
 	"\x0fServiceSettings\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x120\n" +
 	"\x14remove_agent_credits\x18\x02 \x01(\bR\x12removeAgentCredits\x12%\n" +
@@ -1303,7 +1688,8 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\fsite_enabled\x18\x0e \x01(\bH\x01R\vsiteEnabled\x88\x01\x01\x12 \n" +
 	"\tsite_port\x18\x0f \x01(\rH\x02R\bsitePort\x88\x01\x01\x12B\n" +
 	"\x1bsite_check_interval_seconds\x18\x10 \x01(\rH\x03R\x18siteCheckIntervalSeconds\x88\x01\x01\x12=\n" +
-	"\x0emodel_defaults\x18\x11 \x01(\v2\x16.lgtm.v1.ModelDefaultsR\rmodelDefaultsB\x0f\n" +
+	"\x0emodel_defaults\x18\x11 \x01(\v2\x16.lgtm.v1.ModelDefaultsR\rmodelDefaults\x12@\n" +
+	"\x0fsetup_checklist\x18\x12 \x01(\v2\x17.lgtm.v1.SetupChecklistR\x0esetupChecklistB\x0f\n" +
 	"\r_git_messagesB\x0f\n" +
 	"\r_site_enabledB\f\n" +
 	"\n" +
@@ -1370,7 +1756,27 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x06result\x18\x01 \x01(\x0e2\x14.lgtm.v1.UpdateCheckR\x06result\x12%\n" +
 	"\x0enewest_version\x18\x02 \x01(\tR\rnewestVersion\"\x16\n" +
 	"\x14RestartServerRequest\"\x17\n" +
-	"\x15RestartServerResponse*\x8b\x01\n" +
+	"\x15RestartServerResponse\"H\n" +
+	"\x12PortableRepository\x12\x18\n" +
+	"\aletters\x18\x01 \x01(\tR\aletters\x12\x18\n" +
+	"\atracked\x18\x02 \x01(\bR\atracked\"o\n" +
+	"\x0eSetupChecklist\x12\x1c\n" +
+	"\tharnesses\x18\x01 \x03(\tR\tharnesses\x12?\n" +
+	"\frepositories\x18\x02 \x03(\v2\x1b.lgtm.v1.PortableRepositoryR\frepositories\"\x9f\x01\n" +
+	"\rPortableSetup\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x12=\n" +
+	"\x1bsite_check_interval_seconds\x18\x02 \x01(\rR\x18siteCheckIntervalSeconds\x125\n" +
+	"\tchecklist\x18\x03 \x01(\v2\x17.lgtm.v1.SetupChecklistR\tchecklist\"\x19\n" +
+	"\x17GetPortableSetupRequest\"H\n" +
+	"\x18GetPortableSetupResponse\x12,\n" +
+	"\x05setup\x18\x01 \x01(\v2\x16.lgtm.v1.PortableSetupR\x05setup\"\xc6\x01\n" +
+	"\x1bRestorePortableSetupRequest\x12#\n" +
+	"\rbase_revision\x18\x01 \x01(\x04R\fbaseRevision\x12,\n" +
+	"\x05setup\x18\x02 \x01(\v2\x16.lgtm.v1.PortableSetupR\x05setup\x12+\n" +
+	"\x11replace_checklist\x18\x03 \x01(\bR\x10replaceChecklist\x12'\n" +
+	"\x0fclear_checklist\x18\x04 \x01(\bR\x0eclearChecklist\":\n" +
+	"\x1cRestorePortableSetupResponse\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\x04R\brevision*\x8b\x01\n" +
 	"\x0eSiteApplyState\x12 \n" +
 	"\x1cSITE_APPLY_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18SITE_APPLY_STATE_APPLIED\x10\x01\x12\x1c\n" +
@@ -1387,12 +1793,14 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\x17UPDATE_CHECK_UP_TO_DATE\x10\x01\x12\x16\n" +
 	"\x12UPDATE_CHECK_NEWER\x10\x02\x12\x1a\n" +
 	"\x16UPDATE_CHECK_NO_SOURCE\x10\x03\x12\x1b\n" +
-	"\x17UPDATE_CHECK_UNREADABLE\x10\x042\x8a\x05\n" +
+	"\x17UPDATE_CHECK_UNREADABLE\x10\x042\xc8\x06\n" +
 	"\x0fSettingsService\x12_\n" +
 	"\x12WatchModelDefaults\x12\".lgtm.v1.WatchModelDefaultsRequest\x1a#.lgtm.v1.WatchModelDefaultsResponse0\x01\x12W\n" +
 	"\x10SetModelDefaults\x12 .lgtm.v1.SetModelDefaultsRequest\x1a!.lgtm.v1.SetModelDefaultsResponse\x12e\n" +
 	"\x14WatchServiceSettings\x12$.lgtm.v1.WatchServiceSettingsRequest\x1a%.lgtm.v1.WatchServiceSettingsResponse0\x01\x12]\n" +
-	"\x12SetServiceSettings\x12\".lgtm.v1.SetServiceSettingsRequest\x1a#.lgtm.v1.SetServiceSettingsResponse\x12T\n" +
+	"\x12SetServiceSettings\x12\".lgtm.v1.SetServiceSettingsRequest\x1a#.lgtm.v1.SetServiceSettingsResponse\x12W\n" +
+	"\x10GetPortableSetup\x12 .lgtm.v1.GetPortableSetupRequest\x1a!.lgtm.v1.GetPortableSetupResponse\x12c\n" +
+	"\x14RestorePortableSetup\x12$.lgtm.v1.RestorePortableSetupRequest\x1a%.lgtm.v1.RestorePortableSetupResponse\x12T\n" +
 	"\x0fGetServerStatus\x12\x1f.lgtm.v1.GetServerStatusRequest\x1a .lgtm.v1.GetServerStatusResponse\x12Q\n" +
 	"\x0eCheckForUpdate\x12\x1e.lgtm.v1.CheckForUpdateRequest\x1a\x1f.lgtm.v1.CheckForUpdateResponse\x12N\n" +
 	"\rRestartServer\x12\x1d.lgtm.v1.RestartServerRequest\x1a\x1e.lgtm.v1.RestartServerResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
@@ -1410,7 +1818,7 @@ func file_lgtm_v1_settings_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_settings_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_lgtm_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_lgtm_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_lgtm_v1_settings_proto_goTypes = []any{
 	(SiteApplyState)(0),                  // 0: lgtm.v1.SiteApplyState
 	(VaultState)(0),                      // 1: lgtm.v1.VaultState
@@ -1430,52 +1838,68 @@ var file_lgtm_v1_settings_proto_goTypes = []any{
 	(*CheckForUpdateResponse)(nil),       // 15: lgtm.v1.CheckForUpdateResponse
 	(*RestartServerRequest)(nil),         // 16: lgtm.v1.RestartServerRequest
 	(*RestartServerResponse)(nil),        // 17: lgtm.v1.RestartServerResponse
-	(GithubAs)(0),                        // 18: lgtm.v1.GithubAs
-	(GithubMode)(0),                      // 19: lgtm.v1.GithubMode
-	(*ModelDefaults)(nil),                // 20: lgtm.v1.ModelDefaults
-	(*FeedPosition)(nil),                 // 21: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),        // 22: google.protobuf.Timestamp
-	(*WatchModelDefaultsRequest)(nil),    // 23: lgtm.v1.WatchModelDefaultsRequest
-	(*SetModelDefaultsRequest)(nil),      // 24: lgtm.v1.SetModelDefaultsRequest
-	(*WatchModelDefaultsResponse)(nil),   // 25: lgtm.v1.WatchModelDefaultsResponse
-	(*SetModelDefaultsResponse)(nil),     // 26: lgtm.v1.SetModelDefaultsResponse
+	(*PortableRepository)(nil),           // 18: lgtm.v1.PortableRepository
+	(*SetupChecklist)(nil),               // 19: lgtm.v1.SetupChecklist
+	(*PortableSetup)(nil),                // 20: lgtm.v1.PortableSetup
+	(*GetPortableSetupRequest)(nil),      // 21: lgtm.v1.GetPortableSetupRequest
+	(*GetPortableSetupResponse)(nil),     // 22: lgtm.v1.GetPortableSetupResponse
+	(*RestorePortableSetupRequest)(nil),  // 23: lgtm.v1.RestorePortableSetupRequest
+	(*RestorePortableSetupResponse)(nil), // 24: lgtm.v1.RestorePortableSetupResponse
+	(GithubAs)(0),                        // 25: lgtm.v1.GithubAs
+	(GithubMode)(0),                      // 26: lgtm.v1.GithubMode
+	(*ModelDefaults)(nil),                // 27: lgtm.v1.ModelDefaults
+	(*FeedPosition)(nil),                 // 28: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),        // 29: google.protobuf.Timestamp
+	(*WatchModelDefaultsRequest)(nil),    // 30: lgtm.v1.WatchModelDefaultsRequest
+	(*SetModelDefaultsRequest)(nil),      // 31: lgtm.v1.SetModelDefaultsRequest
+	(*WatchModelDefaultsResponse)(nil),   // 32: lgtm.v1.WatchModelDefaultsResponse
+	(*SetModelDefaultsResponse)(nil),     // 33: lgtm.v1.SetModelDefaultsResponse
 }
 var file_lgtm_v1_settings_proto_depIdxs = []int32{
-	18, // 0: lgtm.v1.ServiceSettings.github_as:type_name -> lgtm.v1.GithubAs
+	25, // 0: lgtm.v1.ServiceSettings.github_as:type_name -> lgtm.v1.GithubAs
 	4,  // 1: lgtm.v1.ServiceSettings.git_messages:type_name -> lgtm.v1.GitMessagesModel
 	5,  // 2: lgtm.v1.ServiceSettings.stall:type_name -> lgtm.v1.StallWatch
-	19, // 3: lgtm.v1.ServiceSettings.github_mode:type_name -> lgtm.v1.GithubMode
-	20, // 4: lgtm.v1.ServiceSettings.model_defaults:type_name -> lgtm.v1.ModelDefaults
-	3,  // 5: lgtm.v1.ServiceSettingsView.settings:type_name -> lgtm.v1.ServiceSettings
-	0,  // 6: lgtm.v1.ServiceSettingsView.site_apply_state:type_name -> lgtm.v1.SiteApplyState
-	9,  // 7: lgtm.v1.WatchServiceSettingsResponse.all:type_name -> lgtm.v1.ServiceSettingsViewList
-	6,  // 8: lgtm.v1.WatchServiceSettingsResponse.saved:type_name -> lgtm.v1.ServiceSettingsView
-	21, // 9: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
-	6,  // 10: lgtm.v1.ServiceSettingsViewList.views:type_name -> lgtm.v1.ServiceSettingsView
-	3,  // 11: lgtm.v1.SetServiceSettingsRequest.settings:type_name -> lgtm.v1.ServiceSettings
-	3,  // 12: lgtm.v1.SetServiceSettingsResponse.settings:type_name -> lgtm.v1.ServiceSettings
-	22, // 13: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
-	1,  // 14: lgtm.v1.GetServerStatusResponse.vault:type_name -> lgtm.v1.VaultState
-	2,  // 15: lgtm.v1.CheckForUpdateResponse.result:type_name -> lgtm.v1.UpdateCheck
-	23, // 16: lgtm.v1.SettingsService.WatchModelDefaults:input_type -> lgtm.v1.WatchModelDefaultsRequest
-	24, // 17: lgtm.v1.SettingsService.SetModelDefaults:input_type -> lgtm.v1.SetModelDefaultsRequest
-	7,  // 18: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
-	10, // 19: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
-	12, // 20: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
-	14, // 21: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
-	16, // 22: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
-	25, // 23: lgtm.v1.SettingsService.WatchModelDefaults:output_type -> lgtm.v1.WatchModelDefaultsResponse
-	26, // 24: lgtm.v1.SettingsService.SetModelDefaults:output_type -> lgtm.v1.SetModelDefaultsResponse
-	8,  // 25: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
-	11, // 26: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
-	13, // 27: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
-	15, // 28: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
-	17, // 29: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
-	23, // [23:30] is the sub-list for method output_type
-	16, // [16:23] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	26, // 3: lgtm.v1.ServiceSettings.github_mode:type_name -> lgtm.v1.GithubMode
+	27, // 4: lgtm.v1.ServiceSettings.model_defaults:type_name -> lgtm.v1.ModelDefaults
+	19, // 5: lgtm.v1.ServiceSettings.setup_checklist:type_name -> lgtm.v1.SetupChecklist
+	3,  // 6: lgtm.v1.ServiceSettingsView.settings:type_name -> lgtm.v1.ServiceSettings
+	0,  // 7: lgtm.v1.ServiceSettingsView.site_apply_state:type_name -> lgtm.v1.SiteApplyState
+	9,  // 8: lgtm.v1.WatchServiceSettingsResponse.all:type_name -> lgtm.v1.ServiceSettingsViewList
+	6,  // 9: lgtm.v1.WatchServiceSettingsResponse.saved:type_name -> lgtm.v1.ServiceSettingsView
+	28, // 10: lgtm.v1.WatchServiceSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	6,  // 11: lgtm.v1.ServiceSettingsViewList.views:type_name -> lgtm.v1.ServiceSettingsView
+	3,  // 12: lgtm.v1.SetServiceSettingsRequest.settings:type_name -> lgtm.v1.ServiceSettings
+	3,  // 13: lgtm.v1.SetServiceSettingsResponse.settings:type_name -> lgtm.v1.ServiceSettings
+	29, // 14: lgtm.v1.GetServerStatusResponse.started_at:type_name -> google.protobuf.Timestamp
+	1,  // 15: lgtm.v1.GetServerStatusResponse.vault:type_name -> lgtm.v1.VaultState
+	2,  // 16: lgtm.v1.CheckForUpdateResponse.result:type_name -> lgtm.v1.UpdateCheck
+	18, // 17: lgtm.v1.SetupChecklist.repositories:type_name -> lgtm.v1.PortableRepository
+	19, // 18: lgtm.v1.PortableSetup.checklist:type_name -> lgtm.v1.SetupChecklist
+	20, // 19: lgtm.v1.GetPortableSetupResponse.setup:type_name -> lgtm.v1.PortableSetup
+	20, // 20: lgtm.v1.RestorePortableSetupRequest.setup:type_name -> lgtm.v1.PortableSetup
+	30, // 21: lgtm.v1.SettingsService.WatchModelDefaults:input_type -> lgtm.v1.WatchModelDefaultsRequest
+	31, // 22: lgtm.v1.SettingsService.SetModelDefaults:input_type -> lgtm.v1.SetModelDefaultsRequest
+	7,  // 23: lgtm.v1.SettingsService.WatchServiceSettings:input_type -> lgtm.v1.WatchServiceSettingsRequest
+	10, // 24: lgtm.v1.SettingsService.SetServiceSettings:input_type -> lgtm.v1.SetServiceSettingsRequest
+	21, // 25: lgtm.v1.SettingsService.GetPortableSetup:input_type -> lgtm.v1.GetPortableSetupRequest
+	23, // 26: lgtm.v1.SettingsService.RestorePortableSetup:input_type -> lgtm.v1.RestorePortableSetupRequest
+	12, // 27: lgtm.v1.SettingsService.GetServerStatus:input_type -> lgtm.v1.GetServerStatusRequest
+	14, // 28: lgtm.v1.SettingsService.CheckForUpdate:input_type -> lgtm.v1.CheckForUpdateRequest
+	16, // 29: lgtm.v1.SettingsService.RestartServer:input_type -> lgtm.v1.RestartServerRequest
+	32, // 30: lgtm.v1.SettingsService.WatchModelDefaults:output_type -> lgtm.v1.WatchModelDefaultsResponse
+	33, // 31: lgtm.v1.SettingsService.SetModelDefaults:output_type -> lgtm.v1.SetModelDefaultsResponse
+	8,  // 32: lgtm.v1.SettingsService.WatchServiceSettings:output_type -> lgtm.v1.WatchServiceSettingsResponse
+	11, // 33: lgtm.v1.SettingsService.SetServiceSettings:output_type -> lgtm.v1.SetServiceSettingsResponse
+	22, // 34: lgtm.v1.SettingsService.GetPortableSetup:output_type -> lgtm.v1.GetPortableSetupResponse
+	24, // 35: lgtm.v1.SettingsService.RestorePortableSetup:output_type -> lgtm.v1.RestorePortableSetupResponse
+	13, // 36: lgtm.v1.SettingsService.GetServerStatus:output_type -> lgtm.v1.GetServerStatusResponse
+	15, // 37: lgtm.v1.SettingsService.CheckForUpdate:output_type -> lgtm.v1.CheckForUpdateResponse
+	17, // 38: lgtm.v1.SettingsService.RestartServer:output_type -> lgtm.v1.RestartServerResponse
+	30, // [30:39] is the sub-list for method output_type
+	21, // [21:30] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_settings_proto_init() }
@@ -1500,7 +1924,7 @@ func file_lgtm_v1_settings_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_settings_proto_rawDesc), len(file_lgtm_v1_settings_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   15,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

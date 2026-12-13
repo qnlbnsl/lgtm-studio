@@ -47,6 +47,12 @@ const (
 	// SettingsServiceSetServiceSettingsProcedure is the fully-qualified name of the SettingsService's
 	// SetServiceSettings RPC.
 	SettingsServiceSetServiceSettingsProcedure = "/lgtm.v1.SettingsService/SetServiceSettings"
+	// SettingsServiceGetPortableSetupProcedure is the fully-qualified name of the SettingsService's
+	// GetPortableSetup RPC.
+	SettingsServiceGetPortableSetupProcedure = "/lgtm.v1.SettingsService/GetPortableSetup"
+	// SettingsServiceRestorePortableSetupProcedure is the fully-qualified name of the SettingsService's
+	// RestorePortableSetup RPC.
+	SettingsServiceRestorePortableSetupProcedure = "/lgtm.v1.SettingsService/RestorePortableSetup"
 	// SettingsServiceGetServerStatusProcedure is the fully-qualified name of the SettingsService's
 	// GetServerStatus RPC.
 	SettingsServiceGetServerStatusProcedure = "/lgtm.v1.SettingsService/GetServerStatus"
@@ -69,6 +75,11 @@ type SettingsServiceClient interface {
 	// SetServiceSettings replaces the settings. A base revision that is not the latest gets
 	// `aborted`.
 	SetServiceSettings(context.Context, *connect.Request[v1.SetServiceSettingsRequest]) (*connect.Response[v1.SetServiceSettingsResponse], error)
+	// GetPortableSetup reads a snapshot of the allowlisted settings and setup hints.
+	GetPortableSetup(context.Context, *connect.Request[v1.GetPortableSetupRequest]) (*connect.Response[v1.GetPortableSetupResponse], error)
+	// RestorePortableSetup saves reviewed hints and the browser check interval, or clears the hints.
+	// It never configures a connection, grants access, or schedules work.
+	RestorePortableSetup(context.Context, *connect.Request[v1.RestorePortableSetupRequest]) (*connect.Response[v1.RestorePortableSetupResponse], error)
 	// GetServerStatus reads the status of the server. It only reads.
 	GetServerStatus(context.Context, *connect.Request[v1.GetServerStatusRequest]) (*connect.Response[v1.GetServerStatusResponse], error)
 	// CheckForUpdate asks whether a newer version exists. It only reads.
@@ -112,6 +123,18 @@ func NewSettingsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(settingsServiceMethods.ByName("SetServiceSettings")),
 			connect.WithClientOptions(opts...),
 		),
+		getPortableSetup: connect.NewClient[v1.GetPortableSetupRequest, v1.GetPortableSetupResponse](
+			httpClient,
+			baseURL+SettingsServiceGetPortableSetupProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("GetPortableSetup")),
+			connect.WithClientOptions(opts...),
+		),
+		restorePortableSetup: connect.NewClient[v1.RestorePortableSetupRequest, v1.RestorePortableSetupResponse](
+			httpClient,
+			baseURL+SettingsServiceRestorePortableSetupProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("RestorePortableSetup")),
+			connect.WithClientOptions(opts...),
+		),
 		getServerStatus: connect.NewClient[v1.GetServerStatusRequest, v1.GetServerStatusResponse](
 			httpClient,
 			baseURL+SettingsServiceGetServerStatusProcedure,
@@ -139,6 +162,8 @@ type settingsServiceClient struct {
 	setModelDefaults     *connect.Client[v1.SetModelDefaultsRequest, v1.SetModelDefaultsResponse]
 	watchServiceSettings *connect.Client[v1.WatchServiceSettingsRequest, v1.WatchServiceSettingsResponse]
 	setServiceSettings   *connect.Client[v1.SetServiceSettingsRequest, v1.SetServiceSettingsResponse]
+	getPortableSetup     *connect.Client[v1.GetPortableSetupRequest, v1.GetPortableSetupResponse]
+	restorePortableSetup *connect.Client[v1.RestorePortableSetupRequest, v1.RestorePortableSetupResponse]
 	getServerStatus      *connect.Client[v1.GetServerStatusRequest, v1.GetServerStatusResponse]
 	checkForUpdate       *connect.Client[v1.CheckForUpdateRequest, v1.CheckForUpdateResponse]
 	restartServer        *connect.Client[v1.RestartServerRequest, v1.RestartServerResponse]
@@ -162,6 +187,16 @@ func (c *settingsServiceClient) WatchServiceSettings(ctx context.Context, req *c
 // SetServiceSettings calls lgtm.v1.SettingsService.SetServiceSettings.
 func (c *settingsServiceClient) SetServiceSettings(ctx context.Context, req *connect.Request[v1.SetServiceSettingsRequest]) (*connect.Response[v1.SetServiceSettingsResponse], error) {
 	return c.setServiceSettings.CallUnary(ctx, req)
+}
+
+// GetPortableSetup calls lgtm.v1.SettingsService.GetPortableSetup.
+func (c *settingsServiceClient) GetPortableSetup(ctx context.Context, req *connect.Request[v1.GetPortableSetupRequest]) (*connect.Response[v1.GetPortableSetupResponse], error) {
+	return c.getPortableSetup.CallUnary(ctx, req)
+}
+
+// RestorePortableSetup calls lgtm.v1.SettingsService.RestorePortableSetup.
+func (c *settingsServiceClient) RestorePortableSetup(ctx context.Context, req *connect.Request[v1.RestorePortableSetupRequest]) (*connect.Response[v1.RestorePortableSetupResponse], error) {
+	return c.restorePortableSetup.CallUnary(ctx, req)
 }
 
 // GetServerStatus calls lgtm.v1.SettingsService.GetServerStatus.
@@ -190,6 +225,11 @@ type SettingsServiceHandler interface {
 	// SetServiceSettings replaces the settings. A base revision that is not the latest gets
 	// `aborted`.
 	SetServiceSettings(context.Context, *connect.Request[v1.SetServiceSettingsRequest]) (*connect.Response[v1.SetServiceSettingsResponse], error)
+	// GetPortableSetup reads a snapshot of the allowlisted settings and setup hints.
+	GetPortableSetup(context.Context, *connect.Request[v1.GetPortableSetupRequest]) (*connect.Response[v1.GetPortableSetupResponse], error)
+	// RestorePortableSetup saves reviewed hints and the browser check interval, or clears the hints.
+	// It never configures a connection, grants access, or schedules work.
+	RestorePortableSetup(context.Context, *connect.Request[v1.RestorePortableSetupRequest]) (*connect.Response[v1.RestorePortableSetupResponse], error)
 	// GetServerStatus reads the status of the server. It only reads.
 	GetServerStatus(context.Context, *connect.Request[v1.GetServerStatusRequest]) (*connect.Response[v1.GetServerStatusResponse], error)
 	// CheckForUpdate asks whether a newer version exists. It only reads.
@@ -229,6 +269,18 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(settingsServiceMethods.ByName("SetServiceSettings")),
 		connect.WithHandlerOptions(opts...),
 	)
+	settingsServiceGetPortableSetupHandler := connect.NewUnaryHandler(
+		SettingsServiceGetPortableSetupProcedure,
+		svc.GetPortableSetup,
+		connect.WithSchema(settingsServiceMethods.ByName("GetPortableSetup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	settingsServiceRestorePortableSetupHandler := connect.NewUnaryHandler(
+		SettingsServiceRestorePortableSetupProcedure,
+		svc.RestorePortableSetup,
+		connect.WithSchema(settingsServiceMethods.ByName("RestorePortableSetup")),
+		connect.WithHandlerOptions(opts...),
+	)
 	settingsServiceGetServerStatusHandler := connect.NewUnaryHandler(
 		SettingsServiceGetServerStatusProcedure,
 		svc.GetServerStatus,
@@ -257,6 +309,10 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 			settingsServiceWatchServiceSettingsHandler.ServeHTTP(w, r)
 		case SettingsServiceSetServiceSettingsProcedure:
 			settingsServiceSetServiceSettingsHandler.ServeHTTP(w, r)
+		case SettingsServiceGetPortableSetupProcedure:
+			settingsServiceGetPortableSetupHandler.ServeHTTP(w, r)
+		case SettingsServiceRestorePortableSetupProcedure:
+			settingsServiceRestorePortableSetupHandler.ServeHTTP(w, r)
 		case SettingsServiceGetServerStatusProcedure:
 			settingsServiceGetServerStatusHandler.ServeHTTP(w, r)
 		case SettingsServiceCheckForUpdateProcedure:
@@ -286,6 +342,14 @@ func (UnimplementedSettingsServiceHandler) WatchServiceSettings(context.Context,
 
 func (UnimplementedSettingsServiceHandler) SetServiceSettings(context.Context, *connect.Request[v1.SetServiceSettingsRequest]) (*connect.Response[v1.SetServiceSettingsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.SetServiceSettings is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) GetPortableSetup(context.Context, *connect.Request[v1.GetPortableSetupRequest]) (*connect.Response[v1.GetPortableSetupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.GetPortableSetup is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) RestorePortableSetup(context.Context, *connect.Request[v1.RestorePortableSetupRequest]) (*connect.Response[v1.RestorePortableSetupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.RestorePortableSetup is not implemented"))
 }
 
 func (UnimplementedSettingsServiceHandler) GetServerStatus(context.Context, *connect.Request[v1.GetServerStatusRequest]) (*connect.Response[v1.GetServerStatusResponse], error) {
