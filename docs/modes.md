@@ -20,7 +20,7 @@ The number of accounts, agents, windows or containers does not determine a mode.
 
 ## The storage choice is separate from the client count
 
-On 2026-12-12, the owner chose SQLite for the planned desktop installation.
+On 2026-12-12, the owner chose SQLite for a fresh desktop installation.
 It can stay in use when the owner adds a second client.
 The laptop remains the only server in that configuration.
 A dedicated server package uses PostgreSQL and OpenBao through Docker Compose.
@@ -35,7 +35,9 @@ It does not claim that each mode has been tested as a complete product.
 |---|---|
 | [Personal on the welcome](../src/frontend/src/screens/setup.tsx), in `Welcome` | Personal promises SNLM. Today its button records the choice and continues setup against the server behind the website. It does not start a local server or client, and choosing it does not prove that the deployment is SNLM. |
 | [The stack in `deploy/`](../deploy/README.md) | The container stack and separately installed clients support deployment across machines. The owner's first-run test used MNLM. Running the stack and its only client on the same computer gives the single node local topology. A stack hosted elsewhere with one client is SNRM, and with many clients is MNRM. |
-| [The desktop development app](../src/desktop/README.md) and [its launcher](../src/desktop/main.mjs) | With no external website configured, the [local launcher](../src/desktop/single-node.mjs#L136) starts the Compose stack, enrolls the local client and runs it. An explicit website address uses the selected deployment. The current local path still requires Docker. |
+| [The packaged desktop](../src/desktop/README.md) and [its profile selection](../src/desktop/settings.mjs) | A fresh local installation starts the bundled server and client without Docker in SNLM. Enabling client access in Machines lets another machine join the same server in MNLM. The host must stay awake and Studio must keep running. |
+| [The desktop connected to a separate server](../src/desktop/README.md#choose-what-runs-on-this-computer) | The client profile runs an enrolled client. The dedicated profile opens the website only. The location of the server and the number of enrolled clients in use determine the mode. |
+| [The desktop development launcher](../src/desktop/single-node.mjs) | The Compose profile still uses Docker. Existing local stacks keep their own database and accounts. Switching to the local profile creates a separate workspace. |
 | [Remote access for the stack](../deploy/README.md#reach-the-stack-from-another-computer) | Access over the local network enables MNLM clients. A hosted server with one client is SNRM, and a hosted server with many clients is MNRM. A phone viewing the website does not change the client count or move the server. |
 
 The stack's Remote access instructions cover local-network publication and a proxy for a public address.
