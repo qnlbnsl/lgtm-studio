@@ -276,3 +276,25 @@ func TestSixtyFifthCallIsRefused(t *testing.T) {
 	wantCode(t, waitCall(t, startCall(hub, t.Context(), "m1", Request{Call: readCall("a.txt")})).err,
 		connect.CodeResourceExhausted, "The machine is busy.")
 }
+
+func TestChatPromotionWaitsPastOrdinaryReplyLimit(t *testing.T) {
+	hub := NewHub(Limits{Reply: 10 * time.Millisecond})
+	stream, _, _ := serveStream(t, hub, "m1")
+	call := &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_StageChatPromotion{
+		StageChatPromotion: &linkv1.StageChatPromotion{},
+	}}
+	out := startCall(hub, t.Context(), "m1", Request{Call: call})
+	id := stream.next(t).GetCall().GetCallId()
+	// Two ordinary calls can time out while this checkout is still running.
+	for range 2 {
+		read := startCall(hub, t.Context(), "m1", Request{Call: readCall("file")})
+		stream.next(t)
+		wantCode(t, waitCall(t, read).err, connect.CodeDeadlineExceeded, sentenceNoAnswer)
+	}
+	stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{
+		CallId: id, Result: &linkv1.CallReply_StageChatPromotion{StageChatPromotion: &linkv1.StageChatPromotionReply{}},
+	}}})
+	if got := waitCall(t, out); got.err != nil || got.result.Reply.GetStageChatPromotion() == nil {
+		t.Fatalf("The promotion did not get its longer reply budget: %v", got.err)
+	}
+}

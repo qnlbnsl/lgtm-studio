@@ -6,9 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -21,12 +26,18 @@ func (promotionCommands) AllowAgentStart(context.Context, *store.Tx, string) (bo
 }
 
 type promotionMachine struct {
-	conflict bool
-	request  *linkv1.MachineCall
+	beforeReply func(*linkv1.MachineCall) error
+	conflict    bool
+	request     *linkv1.MachineCall
 }
 
 func (m *promotionMachine) Call(_ context.Context, _ string, req machinecalls.Request) (machinecalls.Result, error) {
 	m.request = req.Call
+	if m.beforeReply != nil {
+		if err := m.beforeReply(req.Call); err != nil {
+			return machinecalls.Result{}, err
+		}
+	}
 	reply := &linkv1.CallReply{}
 	if m.conflict {
 		reply.Result = &linkv1.CallReply_Error{Error: &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY}}
@@ -67,16 +78,22 @@ started_by_agent_id=$4, sign_in_id=$5, sign_in_revision=1, session_id=$6, chat_i
 			s.SetAgentLifecycle(f.service)
 			s.SetPromotionClient(client)
 			const goal = "  Edited goal.\nKeep every detail, including spaces.  "
+			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations()); err != nil {
+				t.Fatal(err)
+			}
+			chat.Promotion.Id = recordsID(t)
+			storetest.Exec(t, f.observer, `INSERT INTO chats(id,scope,repository_id,agent_id,title,promotion_id,promotion_goal)
+VALUES ($1,'repository',$2,$3,$4,$5,$6)`, chat.Id, chat.RepositoryId, chat.AgentId, chat.Title, chat.Promotion.Id, chat.Promotion.Goal)
+			service := chats.New(f.db, f.service, s)
 			var project, lead string
 			promote := func() error {
-				return f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-					var err error
-					project, lead, err = s.PromoteChat(ctx, tx, chat, goal)
-					if err != nil && client.request == nil {
-						t.Errorf("promotion failed before staging: %v", err)
-					}
-					return err
-				})
+				req := connect.NewRequest(&webv1.AnswerPromotionRequest{ChatId: chat.Id, PromotionId: chat.Promotion.Id, Accept: true, Goal: goal})
+				req.Header().Set(store.RequestKeyHeader, recordsID(t))
+				result, err := service.AnswerPromotion(t.Context(), req)
+				if err == nil {
+					project, lead = result.Msg.ProjectId, result.Msg.AgentId
+				}
+				return err
 			}
 			if err := promote(); err == nil || !strings.Contains(err.Error(), "overlapping") {
 				t.Fatalf("expected a recoverable conflict, got %v", err)

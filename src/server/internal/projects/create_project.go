@@ -498,13 +498,19 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 // and its lead, the repository agent, reserves the folder and works in it.
 func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest,
 	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, promotion *chatPromotion) ([]byte, error) {
-	id, err := store.NewID()
-	if err != nil {
-		return nil, err
-	}
-	leadID, err := store.NewID()
-	if err != nil {
-		return nil, err
+	var id, leadID string
+	var err error
+	if promotion != nil {
+		id, leadID = promotion.stage.ProjectID, promotion.stage.LeadID
+	} else {
+		id, err = store.NewID()
+		if err != nil {
+			return nil, err
+		}
+		leadID, err = store.NewID()
+		if err != nil {
+			return nil, err
+		}
 	}
 	var name string
 	leadName, toolSet := projectLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
@@ -686,7 +692,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		}
 	}
 	if promotion != nil {
-		if err := s.stageChat(ctx, tx, msg, promotion, start); err != nil {
+		if err := bindChatPromotion(ctx, tx, msg, promotion, start); err != nil {
 			return nil, err
 		}
 	}

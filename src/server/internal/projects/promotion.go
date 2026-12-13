@@ -2,7 +2,9 @@ package projects
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -36,16 +38,46 @@ var (
 	errChatStage       = store.NewDomainError("The machine could not prepare the project worktree. Check the main branch and reconnect the client before retrying.")
 )
 
+// PromotionStage reserves one worktree and one changing call. Only its
+// identifiers, fingerprint and result need to survive a server restart.
+type PromotionStage struct {
+	ProjectID, LeadID, CallID, Fingerprint string
+	SessionReady                           *bool
+	Refused                                bool
+	call                                   *linkv1.MachineCall
+}
+
 type chatPromotion struct {
+	stage                                    *PromotionStage
+	startID                                  string
+	revision                                 int64
 	lifecycle                                promotionLifecycle
 	source, folder, session, title, proposal string
 	replaceLive                              bool
 }
 
-// PromoteChat runs inside the same keyed write as approval and retirement.
-// The machine only copies files before commit. Only the durable StartAgent can
-// release the originals, after checking both copies again.
-func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Chat, goal string) (string, string, error) {
+var errPrepared = errors.New("promotion stage prepared")
+
+// PrepareChatPromotion runs normal launch checks in a savepoint. Discard the
+// provisional stop, lead, project and feed entries before reserving the copy.
+// No start command is queued until PromoteChat rechecks the launch.
+func (s *Service) PrepareChatPromotion(ctx context.Context, tx *store.Tx, chat *webv1.Chat, goal string, stage *PromotionStage) error {
+	err := tx.Savepoint(ctx, func(child *store.Tx) error {
+		_, _, err := s.PromoteChat(ctx, child, chat, goal, stage)
+		if err == nil {
+			return errChatUnavailable
+		}
+		return err
+	})
+	if err == errPrepared {
+		return nil
+	}
+	return err
+}
+
+// PromoteChat runs the same checks on both sides of staging. Only the durable
+// start can release originals, after checking both copies again.
+func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Chat, goal string, stage *PromotionStage) (string, string, error) {
 	if chat.GetScope() != webv1.ChatScope_CHAT_SCOPE_REPOSITORY || chat.ProjectId != "" ||
 		chat.Id == "" || chat.AgentId == "" || chat.RepositoryId == "" || chat.ClientId == "" {
 		return "", "", errChatUnavailable
@@ -60,7 +92,7 @@ func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Cha
 	if _, err := s.registry.Lock(ctx, tx, chat.ClientId); err != nil {
 		return "", "", err
 	}
-	p := &chatPromotion{lifecycle: lifecycle, source: chat.AgentId, title: chat.Title, proposal: chat.GetPromotion().GetGoal()}
+	p := &chatPromotion{stage: stage, lifecycle: lifecycle, source: chat.AgentId, title: chat.Title, proposal: chat.GetPromotion().GetGoal()}
 	msg := &webv1.CreateProjectRequest{ClientId: chat.ClientId, RepositoryId: chat.RepositoryId,
 		Goal: goal, Kind: webv1.ProjectKind_PROJECT_KIND_WORK}
 	var state string
@@ -72,7 +104,7 @@ func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Cha
 SELECT a.state, a.holds_folder, a.harness, a.model_id, a.effort_id, a.sign_in_id,
        least(a.permission_level, a.requested_level, parent.permission_level, parent.requested_level),
        a.run_mode, a.owner_harness_default, coalesce(a.session_id, ''),
-       p.folder_id, transaction_timestamp(),
+       p.folder_id, transaction_timestamp(), coalesce(a.start_id,''), a.thread_revision,
        EXISTS (SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
                WHERE h.agent_id=a.id AND b.session_id=a.session_id AND `+sessionrecovery.Claimed+`)
 FROM agents a JOIN projects p ON p.id=a.project_id
@@ -85,7 +117,7 @@ WHERE a.id=$1 AND a.chat_id=$2 AND a.role='repository_chat' AND NOT a.chat_retir
   AND NOT EXISTS (SELECT FROM agent_stop_intents i WHERE i.agent_id=a.id AND i.start_id=a.start_id)
 FOR UPDATE OF a`, chat.AgentId, chat.Id, chat.ClientId, chat.RepositoryId).Scan(
 		&state, &held, &msg.Harness, &msg.ModelId, &msg.EffortId, &msg.SignInId, &permission, &mode,
-		&msg.OwnerHarnessDefault, &p.session, &p.folder, &cutoff, &claimed)
+		&msg.OwnerHarnessDefault, &p.session, &p.folder, &cutoff, &p.startID, &p.revision, &claimed)
 	if errors.Is(err, pgx.ErrNoRows) || claimed {
 		return "", "", errChatUnavailable
 	}
@@ -134,13 +166,9 @@ JOIN agents a ON a.id=i.agent_id AND a.start_id=i.start_id WHERE a.id=$1 AND i.c
 	return result.ProjectId, result.LeadAgentId, nil
 }
 
-func (s *Service) stageChat(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, p *chatPromotion, start *linkv1.StartAgent) error {
+func bindChatPromotion(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, p *chatPromotion, start *linkv1.StartAgent) error {
 	if start.Harness != msg.Harness || start.GetSignInId() != msg.GetSignInId() {
 		return ErrLeadChoiceUnavailable
-	}
-	turn, handover, err := p.lifecycle.CopyChatHistory(ctx, tx, p.source, start.AgentId)
-	if err != nil {
-		return err
 	}
 	stage := &linkv1.StageChatPromotion{SourceAgentId: p.source, LeadAgentId: start.AgentId,
 		FolderTarget: start.FolderTarget, Branch: start.GetWorktreeBranch(), StartPoint: start.GetWorktreeStartPoint(),
@@ -149,23 +177,58 @@ func (s *Service) stageChat(ctx context.Context, tx *store.Tx, msg *webv1.Create
 		start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE {
 		stage.SessionId = p.session
 	}
-	answer, err := s.promotionClient.Call(ctx, msg.ClientId, machinecalls.Request{Call: &linkv1.MachineCall{
-		CheckoutPath: start.ResolvedPath, Changes: true, Kind: &linkv1.MachineCall_StageChatPromotion{StageChatPromotion: stage},
-	}})
+	plan := p.stage
+	plan.call = &linkv1.MachineCall{CallId: plan.CallID, CheckoutPath: start.ResolvedPath, Changes: true,
+		Kind: &linkv1.MachineCall_StageChatPromotion{StageChatPromotion: stage}}
+	encoded, err := (proto.MarshalOptions{Deterministic: true}).Marshal(plan.call)
 	if err != nil {
-		return errChatStage
+		return err
 	}
-	if answer.Reply.GetError().GetKind() == linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY {
-		return errChatConflict
+	// A receipt belongs to one source start and thread revision. Even if a
+	// new turn has already returned to idle, it cannot use an older copy.
+	hash := sha256.New()
+	fmt.Fprintf(hash, "%q %q %q %d ", msg.ClientId, msg.GetSignInId(), p.startID, p.revision)
+	hash.Write(encoded)
+	fingerprint := fmt.Sprintf("%x", hash.Sum(nil))
+	if plan.Fingerprint != "" && plan.Fingerprint != fingerprint {
+		return store.NewDomainError("The chat or its checkout changed. Decline the pending promotion and propose it again.")
 	}
-	if answer.Reply.GetStageChatPromotion() == nil {
-		return errChatStage
+	if plan.SessionReady == nil {
+		plan.Fingerprint = fingerprint
+		return errPrepared
 	}
-	if stage.SessionId != "" && answer.Reply.GetStageChatPromotion().SessionReady {
+	turn, handover, err := p.lifecycle.CopyChatHistory(ctx, tx, p.source, start.AgentId)
+	if err != nil {
+		return err
+	}
+	if stage.SessionId != "" && *plan.SessionReady {
 		start.ResumeSessionId = &stage.SessionId
 	}
 	start.PromotionSourceAgentId, start.OpeningTurn, start.KeepCheckout = p.source, turn, true
 	start.Goal = PromotionPrompt(start.Goal, handover, p.proposal)
+	return nil
+}
+
+// StageChatPromotion runs without a database transaction. The client caches
+// both success and refusal by call ID. A transport failure is ambiguous, so
+// only an explicit refusal allows the next attempt to use a fresh call ID.
+func (s *Service) StageChatPromotion(ctx context.Context, machine string, plan *PromotionStage) error {
+	answer, err := s.promotionClient.Call(ctx, machine, machinecalls.Request{Call: plan.call})
+	if err != nil {
+		return errChatStage
+	}
+	if refusal := answer.Reply.GetError(); refusal != nil {
+		plan.Refused = true
+		if refusal.Kind == linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY {
+			return errChatConflict
+		}
+		return errChatStage
+	}
+	reply := answer.Reply.GetStageChatPromotion()
+	if reply == nil {
+		return errChatStage
+	}
+	plan.SessionReady = &reply.SessionReady
 	return nil
 }
 

@@ -15,6 +15,7 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	rpc "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -34,13 +35,16 @@ func Migrations() store.Migrations {
 // must recheck the idle cutoff after locking the machine, before queuing a stop.
 type Runtime interface {
 	StartChat(context.Context, *store.Tx, string, *webv1.CreateChatRequest, string) (string, error)
+	LockChatMachine(context.Context, *store.Tx, string) error
 	StopIdleChat(context.Context, *store.Tx, string, time.Time) error
 }
 
-// Promoter returns the new project and lead only after transferring the chat.
-// Refusing the transfer rolls back the answer and leaves the proposal available.
+// Only StageChatPromotion talks to the client. The other two methods run
+// inside separate writes and check the source and the launch policy each time.
 type Promoter interface {
-	PromoteChat(context.Context, *store.Tx, *webv1.Chat, string) (string, string, error)
+	PrepareChatPromotion(context.Context, *store.Tx, *webv1.Chat, string, *projects.PromotionStage) error
+	StageChatPromotion(context.Context, string, *projects.PromotionStage) error
+	PromoteChat(context.Context, *store.Tx, *webv1.Chat, string, *projects.PromotionStage) (string, string, error)
 }
 
 type Service struct {

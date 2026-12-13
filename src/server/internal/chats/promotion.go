@@ -2,12 +2,16 @@ package chats
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	rpc "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -66,37 +70,27 @@ func (s *Service) AnswerPromotion(ctx context.Context, req *connect.Request[webv
 		return nil, publicError(errInvalid)
 	}
 	res := new(webv1.AnswerPromotionResponse)
-	err := s.write(ctx, req.Header(), rpc.ChatServiceAnswerPromotionProcedure, m, res, func(ctx context.Context, tx *store.Tx) error {
-		// Claim the exact pending request before invoking the promoter. A
-		// concurrent denial or acceptance must never act on its replacement.
-		var goal string
-		err := tx.QueryRow(ctx, `
-SELECT promotion_goal FROM chats WHERE id = $1 AND promotion_id = $2
-AND scope = 'repository' AND promoted_project_id IS NULL FOR UPDATE`, m.ChatId, m.PromotionId).Scan(&goal)
-		if err == pgx.ErrNoRows {
-			return errStale
-		}
+	// First honor an existing receipt (including a conflicting key). A new
+	// acceptance needs a completed stage before it can save a receipt.
+	answer := func(ctx context.Context, tx *store.Tx) error {
+		chat, stage, err := s.lockProposal(ctx, tx, m)
 		if err != nil {
 			return err
 		}
 		if m.Accept {
-			if s.promoter == nil {
-				return errUnavailable
+			if stage.SessionReady == nil {
+				return errNeedsStage
 			}
-			chat, err := byID(ctx, tx, m.ChatId)
+			res.ProjectId, res.AgentId, err = s.promoter.PromoteChat(ctx, tx, chat, approvedGoal(chat, m), stage)
 			if err != nil {
 				return err
 			}
-			if m.Goal != "" {
-				goal = m.Goal
-			}
-			res.ProjectId, res.AgentId, err = s.promoter.PromoteChat(ctx, tx, chat, goal)
-			if err != nil {
-				return err
-			}
-			if res.ProjectId == "" || res.AgentId == "" {
+			if res.ProjectId != stage.ProjectID || res.AgentId != stage.LeadID {
 				return errUnavailable
 			}
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM chat_promotion_stages WHERE promotion_id=$1", m.PromotionId); err != nil {
+			return err
 		}
 		tag, err := tx.Exec(ctx, `
 UPDATE chats SET promotion_id = NULL, promotion_goal = NULL,
@@ -106,9 +100,147 @@ WHERE id = $1 AND promotion_id = $2`, m.ChatId, m.PromotionId, res.ProjectId)
 			return errStale
 		}
 		return err
-	})
+	}
+	write := func() error {
+		return s.write(ctx, req.Header(), rpc.ChatServiceAnswerPromotionProcedure, m, res, answer)
+	}
+	err := write()
+	if errors.Is(err, errNeedsStage) {
+		if err := s.stagePromotion(ctx, m); err != nil {
+			return nil, publicError(err)
+		}
+		err = write()
+	}
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(res), nil
+}
+
+var (
+	errNeedsStage = store.NewDomainError("The project worktree has not been prepared.")
+	errStaging    = store.NewDomainError("This promotion is already being prepared. Try again shortly.")
+)
+
+func approvedGoal(chat *webv1.Chat, m *webv1.AnswerPromotionRequest) string {
+	if m.Goal != "" {
+		return m.Goal
+	}
+	return chat.Promotion.Goal
+}
+
+// Link takes the machine before updating the chat. A denial needs only
+// the chat lock, so it still works after a machine has been removed.
+func (s *Service) lockProposal(ctx context.Context, tx *store.Tx, m *webv1.AnswerPromotionRequest) (*webv1.Chat, *projects.PromotionStage, error) {
+	var machine string
+	if m.Accept {
+		if s.promoter == nil || s.runtime == nil {
+			return nil, nil, errUnavailable
+		}
+		err := tx.QueryRow(ctx, `SELECT a.machine_id FROM chats c JOIN agents a ON a.id=c.agent_id
+WHERE c.id=$1 AND c.promotion_id=$2`, m.ChatId, m.PromotionId).Scan(&machine)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil, errStale
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := s.runtime.LockChatMachine(ctx, tx, machine); err != nil {
+			return nil, nil, err
+		}
+	}
+	var id string
+	err := tx.QueryRow(ctx, `SELECT id FROM chats WHERE id=$1 AND promotion_id=$2
+AND scope='repository' AND promoted_project_id IS NULL FOR UPDATE`, m.ChatId, m.PromotionId).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, errStale
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	stage := new(projects.PromotionStage)
+	var busy bool
+	err = tx.QueryRow(ctx, `SELECT project_id, lead_id, call_id, fingerprint, session_ready,
+coalesce(lease_until > clock_timestamp(), false)
+FROM chat_promotion_stages WHERE promotion_id=$1 FOR UPDATE`, m.PromotionId).Scan(
+		&stage.ProjectID, &stage.LeadID, &stage.CallID, &stage.Fingerprint, &stage.SessionReady, &busy)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, err
+	}
+	if busy {
+		return nil, nil, errStaging
+	}
+	if !m.Accept {
+		return nil, nil, nil
+	}
+	chat, err := byID(ctx, tx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if chat.ClientId != machine {
+		return nil, nil, errStale
+	}
+	return chat, stage, nil
+}
+
+func (s *Service) stagePromotion(ctx context.Context, m *webv1.AnswerPromotionRequest) error {
+	lease, err := store.NewID()
+	if err != nil {
+		return errUnavailable
+	}
+	var stage *projects.PromotionStage
+	var machine string
+	err = s.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		chat, plan, err := s.lockProposal(ctx, tx, m)
+		if err != nil || plan.SessionReady != nil {
+			return err
+		}
+		if plan.CallID == "" {
+			for _, id := range []*string{&plan.ProjectID, &plan.LeadID, &plan.CallID} {
+				if *id, err = store.NewID(); err != nil {
+					return err
+				}
+			}
+		}
+		if err := s.promoter.PrepareChatPromotion(ctx, tx, chat, approvedGoal(chat, m), plan); err != nil {
+			return err
+		}
+		stage, machine = plan, chat.ClientId
+		_, err = tx.Exec(ctx, `INSERT INTO chat_promotion_stages
+(promotion_id, project_id, lead_id, call_id, fingerprint, lease_id, lease_until)
+VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp() + $7::bigint * interval '1 microsecond')
+ON CONFLICT (promotion_id) DO UPDATE SET lease_id=excluded.lease_id, lease_until=excluded.lease_until`,
+			m.PromotionId, plan.ProjectID, plan.LeadID, plan.CallID, plan.Fingerprint, lease,
+			(machinecalls.PromotionReplyLimit + 30*time.Second).Microseconds())
+		return err
+	})
+	if err != nil || stage == nil {
+		return err
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, machinecalls.PromotionReplyLimit)
+	callErr := s.promoter.StageChatPromotion(callCtx, machine, stage)
+	cancel()
+	// Save success before the final keyed write. A failed recheck or a page
+	// disconnect must not strand the lease or repeat a successful copy.
+	cleanup, release := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer release()
+	err = s.db.Write(cleanup, func(ctx context.Context, tx *store.Tx) error {
+		query := `UPDATE chat_promotion_stages SET lease_id=NULL, lease_until=NULL, session_ready=$3
+WHERE promotion_id=$1 AND lease_id=$2`
+		args := []any{m.PromotionId, lease, stage.SessionReady}
+		if stage.Refused {
+			query = "DELETE FROM chat_promotion_stages WHERE promotion_id=$1 AND lease_id=$2"
+			args = args[:2]
+		}
+		tag, err := tx.Exec(ctx, query, args...)
+		if err == nil && tag.RowsAffected() != 1 {
+			return errStale
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return callErr
 }
