@@ -144,11 +144,19 @@ func harnessHasStartReport(harness string) bool {
 // as long as the client holds it (issue 1861). Codex starts a tool server with an empty
 // environment and does not expand a reference, so the table holds the launch ticket's value.
 func codexSessionConfig(tools *acpToolServer) string {
+	return codexLaunchConfig(tools, false)
+}
+
+func codexLaunchConfig(tools *acpToolServer, globalChat bool) string {
 	config := map[string]any{
 		"notify":                []string{},
 		"project_doc_max_bytes": 0,
 	}
-	if tools != nil {
+	if globalChat {
+		config["features"] = map[string]bool{"shell_tool": false, "unified_exec": false, "multi_agent": false}
+		config["web_search"] = "disabled"
+		config["shell_environment_policy"] = map[string]string{"inherit": "none"}
+	} else if tools != nil {
 		config["mcp_servers"] = map[string]any{toolsServerName: map[string]any{
 			"command":          tools.Command,
 			"args":             append([]string{}, tools.Args...),
@@ -185,8 +193,8 @@ func withCodexSearchPath(env []string, folder string) []string {
 
 // codexEnvironment is the fixed environment that a Codex adapter receives beside the
 // short list that every adapter receives.
-func codexEnvironment(codex string, tools *acpToolServer) []string {
-	env := []string{"NO_BROWSER=1", "CODEX_CONFIG=" + codexSessionConfig(tools)}
+func codexEnvironment(codex string, tools *acpToolServer, globalChat bool) []string {
+	env := []string{"NO_BROWSER=1", "CODEX_CONFIG=" + codexLaunchConfig(tools, globalChat)}
 	if codex != "" {
 		env = append(env, "CODEX_PATH="+codex)
 	}
@@ -200,7 +208,7 @@ func codexLaunchEnvironment(launch adapterLaunch) []string {
 	if signIn := launch.SignIn; signIn != nil && signIn.Home != "" {
 		env = append(env, "CODEX_HOME="+signIn.Home)
 	}
-	return append(env, codexEnvironment(launch.CodexOverride, launch.Tools)...)
+	return append(env, codexEnvironment(launch.CodexOverride, launch.Tools, launch.Sandbox != nil && launch.Sandbox.GlobalChat)...)
 }
 
 // claudeEnvironment is the fixed environment of a Claude Code launch: the harness folder and the

@@ -207,6 +207,7 @@ func TestToolSetLists(t *testing.T) {
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, wantLeadTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, wantWorkerTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, wantRepositoryTools},
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, []string{"list_tasks", "read_task", "read_posts"}},
 	}
 	for i, tc := range cases {
 		start := "start-" + string(rune('a'+i))
@@ -230,6 +231,83 @@ func TestToolSetLists(t *testing.T) {
 			if _, err := dialToolTicket(t.Context(), server.Args[1], server.Ticket); err == nil {
 				t.Fatal("A start that ended still accepts its old ticket.")
 			}
+		}
+	}
+}
+
+func TestProjectChatToolRelay(t *testing.T) {
+	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
+		{Result: &linkv1.CallToolResponse_ListTasks{ListTasks: &linkv1.ListTasksResult{}}},
+	}}
+	r, err := New(t.Context(), Options{
+		StateDir: t.TempDir(), RunID: "run-1", Limit: 1, Tools: caller, toolsSocket: shortRunnerSocket(t),
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		r.stop()
+		r.workers.Wait()
+	}()
+	l := newLead("chat", "start", "run-1")
+	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT
+	r.mu.Lock()
+	r.leads[l.id] = l
+	r.mu.Unlock()
+	server, err := r.grantTools(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := dialToolTicket(t.Context(), server.Args[1], server.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RunTests{RunTests: &linkv1.RunTestsRequest{}}}
+	if _, err := r.relayTool(t.Context(), secret, bad); err != errToolsRefused || len(caller.recorded()) != 0 {
+		t.Fatalf("The relay did not refuse a test run locally: %v", err)
+	}
+	read := &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{}}}
+	if result, err := r.relayTool(t.Context(), secret, read); err != nil || result.GetListTasks() == nil {
+		t.Fatalf("The relay failed to read project tasks: %v", err)
+	}
+}
+
+func TestRepositoryChatToolSet(t *testing.T) {
+	r, err := New(t.Context(), Options{
+		StateDir: t.TempDir(), RunID: "run-1", Limit: 1, Tools: &fakeToolCaller{}, toolsSocket: shortRunnerSocket(t),
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		r.stop()
+		r.workers.Wait()
+	}()
+	l := newLead("chat", "start", "run-1")
+	l.toolScope = startToolScope(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY})
+	r.mu.Lock()
+	r.leads[l.id] = l
+	r.mu.Unlock()
+	server, err := r.grantTools(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, failure := listToolNames(t, server)
+	if failure != "" {
+		t.Fatal(failure)
+	}
+	for _, name := range wantRepositoryTools {
+		want := true
+		switch name {
+		case "start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
+			"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
+			"post", "write_end_result", "move_project", "start_review_round", "close_review_round":
+			want = false
+		}
+		if slices.Contains(names, name) != want {
+			t.Errorf("The chat should list %q = %t, got %v", name, want, names)
 		}
 	}
 }

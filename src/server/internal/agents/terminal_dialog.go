@@ -72,6 +72,8 @@ func (s *Service) applyTerminalDialog(ctx context.Context, tx *store.Tx, report 
 	err := tx.QueryRow(ctx, `
 WITH old AS (SELECT terminal_state, terminal_dialog_shown FROM agents WHERE id = $1::text FOR UPDATE)
 UPDATE agents a SET terminal_state = $2::integer, terminal_run_id = $3::text,
+    chat_idle_since = CASE WHEN a.chat_id IS NOT NULL AND a.state = 'idle'
+        AND old.terminal_state <> $2::integer THEN clock_timestamp() ELSE a.chat_idle_since END,
     last_output_at = CASE WHEN old.terminal_state = $4::integer AND $2::integer <> $4::integer AND a.active_turn IS NOT NULL
         THEN clock_timestamp() ELSE a.last_output_at END,
     terminal_dialog_text = $5::text,

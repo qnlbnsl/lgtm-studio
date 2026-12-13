@@ -757,7 +757,22 @@ func validReportedTerminalTurn(turn uint64, terminal *string) bool {
 func validTurnEnded(report *linkv1.TurnEnded) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
 		validReportedTerminalTurn(report.Turn, report.TerminalTurnId) && report.Outcome >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
-		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validReportText(report.GetErrorMessage(), diagnosticMessageLimit)
+		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validReportText(report.GetErrorMessage(), diagnosticMessageLimit) &&
+		validProjectChatChanges(report.ProjectChatChangedPaths)
+}
+
+func validProjectChatChanges(paths []string) bool {
+	if len(paths) > 256 {
+		return false
+	}
+	total := 0
+	for _, name := range paths {
+		total += len(name)
+		if total > 8192 || !validLabelledPath(name) {
+			return false
+		}
+	}
+	return true
 }
 
 func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {

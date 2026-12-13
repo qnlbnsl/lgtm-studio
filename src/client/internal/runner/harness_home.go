@@ -235,7 +235,11 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 	if held != nil {
 		return *held, nil
 	}
-	home, err := agentHarnessHome(r.opts.StateDir, request.GetAgentId())
+	homeID := request.GetAgentId()
+	if request.GetGlobalChat() {
+		homeID = globalChatKey(homeID, request.GetChatId())
+	}
+	home, err := agentHarnessHome(r.opts.StateDir, homeID)
 	if err != nil {
 		return harnessSignIn{}, acpSetupFailed
 	}

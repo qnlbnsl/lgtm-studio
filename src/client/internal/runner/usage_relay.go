@@ -367,6 +367,9 @@ func (r *Runner) prepareCodexRelay(launch *adapterLaunch, limits func(*linkv1.Ac
 		members[configPath] = sha256.Sum256(setup)
 		box := *launch.Sandbox
 		box.RelaySocket = socket
+		if box.GlobalChat {
+			box.ClientProgram = r.opts.HelperExecutable
+		}
 		launch.Sandbox = &box
 	}
 	launch.Members, launch.CodexOverride = members, scriptPath

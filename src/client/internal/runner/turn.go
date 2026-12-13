@@ -20,6 +20,7 @@ var (
 
 type runnerTurn struct {
 	number uint64
+	chat   *projectChatTurn
 	// initial marks the first turn of a start, which StartAgent.opening_turn numbers.
 	initial  bool
 	previous <-chan struct{}
@@ -106,6 +107,7 @@ func (r *Runner) admitTurnWith(agent, start string, turn, dispatchOrder uint64, 
 	}
 	l := r.leads[start]
 	if l == nil || l.agent != agent || l.preparing || l.agyRestarting || l.session == nil ||
+		l.session.setup.globalChat && files != nil ||
 		l.endReason != 0 || !l.turn.finished && l.turn.report == nil || turn == l.turn.number ||
 		dispatchOrder == 0 && turn <= l.latest || dispatchOrder != 0 && dispatchOrder <= l.dispatchOrder {
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
@@ -215,6 +217,7 @@ func (r *Runner) finishUnwritten(l *lead, t *runnerTurn, err error) {
 }
 
 func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, session *acpSession, text string, canStart func() bool) (<-chan linkv1.TurnOutcome, error) {
+	chat := r.beginProjectChatTurn(ctx, l)
 	if err := r.checkpoint(ctx, "before-prompt-write", l, t.number); err != nil {
 		return nil, err
 	}
@@ -258,7 +261,7 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 			if !allowed(canStart) {
 				return errPromptExpired
 			}
-			t.writing = true
+			t.chat, t.writing = chat, true
 			if !t.initial {
 				l.promptWrites.Add(1)
 			}
@@ -401,6 +404,7 @@ func (r *Runner) publishTerminal(l *lead, t *runnerTurn, outcome linkv1.TurnOutc
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_TurnEnded{
 		TurnEnded: &linkv1.TurnEnded{AgentId: l.agent, StartId: l.id, RunId: l.run, Turn: t.number, Outcome: outcome, ErrorMessage: message},
 	}}
+	t.chat.report(r.ctx, r.opts.Filter, event.GetTurnEnded())
 	r.mu.Lock()
 	event.GetTurnEnded().Usage = t.usage
 	event.GetTurnEnded().ObservedSelection = l.session.modelObservation()

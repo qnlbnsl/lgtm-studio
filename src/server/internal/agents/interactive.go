@@ -378,7 +378,7 @@ WHERE id = $1`, id)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE agents SET writer_closed = true, state = 'idle', active_turn = NULL, holds_folder = false, `+clearTerminalDialog+`,
+UPDATE agents SET writer_closed = true, state = 'idle', active_turn = NULL, chat_idle_since = NULL, holds_folder = false, `+clearTerminalDialog+`,
     handoff_stop_id = NULL, handoff_release_start = NULL, handoff_release_by = NULL, handoff_release_stops = 0, handoff_closing = false, state_thread_revision = thread_revision WHERE id = $1`, id); err != nil {
 		return true, err
 	}

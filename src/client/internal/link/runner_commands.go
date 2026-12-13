@@ -182,7 +182,9 @@ func runnerCommandKind(msg *linkv1.Command) (runnerKind, error) {
 	case *linkv1.Command_StartAgent:
 		start := action.StartAgent
 		if action == nil || start == nil || !validLinkCommandID(start.GetAgentId()) ||
-			!commandString(start.GetHarness(), harnessSlugLimit) || !commandString(start.GetResolvedPath(), resolvedPathLimit) ||
+			!commandString(start.GetHarness(), harnessSlugLimit) ||
+			(start.GetGlobalChat() && !runner.ValidGlobalChatStart(start)) ||
+			(!start.GetGlobalChat() && !commandString(start.GetResolvedPath(), resolvedPathLimit)) ||
 			!optionalCommandString(start.FirstCommit, commitLimit) || !optionalCommandString(start.ModelId, choiceIDLimit) ||
 			!optionalCommandString(start.EffortId, choiceIDLimit) ||
 			start.GetPermissionLevel() < linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY ||
@@ -463,6 +465,9 @@ func (h *commandHandler) runnerKeysUnsafe(msg *linkv1.Command) bool {
 	case *linkv1.Command_StartAgent:
 		start := action.StartAgent
 		keys = []string{start.GetAgentId()}
+		if start.GetChatId() != "" {
+			keys = append(keys, start.GetChatId())
+		}
 		if start.ResumeSessionId != nil {
 			keys = append(keys, start.GetResumeSessionId())
 		}

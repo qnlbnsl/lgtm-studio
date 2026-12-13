@@ -995,6 +995,11 @@ message TurnEnded {
   optional string terminal_turn_id = 8;
   // The last observed selection, retaining the first discrepancy when present.
   lgtm.v1.ModelObservedSelection observed_selection = 9;
+  // A project chat reports up to 256 screened worktree-relative paths (8,192
+  // bytes total) that changed during the turn. Concurrent edits can be included.
+  repeated string project_chat_changed_paths = 10;
+  // True when observation failed or the changed path list was truncated.
+  bool project_chat_changes_incomplete = 11;
 }
 
 // TurnOutcome gives the observed end of a turn.

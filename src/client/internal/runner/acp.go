@@ -226,6 +226,7 @@ type acpRequest struct {
 
 // acpSessionSetup holds what a start gives its session when it opens.
 type acpSessionSetup struct {
+	globalChat      bool
 	fixedCodexLevel linkv1.PermissionLevel
 	// Harness names the adapter's harness. Empty means Claude Code.
 	Harness string
@@ -376,7 +377,7 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 			return nil, err
 		}
 	}
-	if !acpIdentifier(opened.ID, 256) {
+	if !acpIdentifier(opened.ID, 256) || setup.globalChat && !validGlobalSession(opened.ID) {
 		return nil, acpSetupFailed
 	}
 	s.mu.Lock()
@@ -457,6 +458,9 @@ func claudeSessionParams(s *acpSession, directory string) map[string]any {
 	params := acpNewSessionParams(directory).(map[string]any)
 	meta := params["_meta"].(map[string]any)
 	options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
+	if s.setup.globalChat {
+		options["tools"] = []string{}
+	}
 	if tools := s.setup.Tools; tools != nil {
 		params["mcpServers"] = []any{map[string]any{
 			"name":    toolsServerName,

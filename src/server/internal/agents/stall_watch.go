@@ -168,7 +168,7 @@ SELECT a.machine_id FROM agents a WHERE ($1::timestamptz IS NULL OR true) AND ` 
 		args = append(args, threshold.Microseconds())
 		arms = append(arms, `
 SELECT a.machine_id FROM agents a
-WHERE a.state = 'working' AND a.active_turn IS NOT NULL
+WHERE a.state = 'working' AND a.active_turn IS NOT NULL AND a.chat_id IS NULL
     AND `+stallSince+` <= COALESCE($1::timestamptz, statement_timestamp()) - $`+strconv.Itoa(len(args))+`::bigint * interval '1 microsecond'
     AND NOT EXISTS (SELECT FROM agent_stalls st WHERE st.agent_id = a.id AND st.turn = a.active_turn
         AND (st.told_at IS NOT NULL OR (st.woken_at IS NOT NULL AND a.last_output_at > st.woken_at)))`)
@@ -300,7 +300,7 @@ SELECT a.id, a.active_turn, a.role, a.started_by_agent_id, coalesce(p.kind = 're
 FROM agents a
 LEFT JOIN projects p ON p.id = a.project_id AND p.machine_id = a.machine_id
 LEFT JOIN agent_stalls st ON st.agent_id = a.id AND st.turn = a.active_turn
-WHERE a.machine_id = $1 AND a.state = 'working' AND a.active_turn IS NOT NULL
+WHERE a.machine_id = $1 AND a.state = 'working' AND a.active_turn IS NOT NULL AND a.chat_id IS NULL
     AND NOT (`+terminalDialogExemption+`)
 ORDER BY a.id`, machine.ID)
 	if err != nil {

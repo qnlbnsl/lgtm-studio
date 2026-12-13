@@ -600,6 +600,9 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 		Checkpoints: r.opts.Checkpoint != nil, Attachments: r.attachmentsRoot(),
 		TerminalRecords: r.nativeTerminalRecords(),
 	}
+	if request.GetGlobalChat() {
+		handoff.Env, handoff.Workspace, handoff.Attachments, handoff.TerminalRecords = nil, "", "", ""
+	}
 	if r.opts.Secrets != nil {
 		// The keeper starts with the filter's secrets (issue 1876).
 		handoff.Secrets = r.filterSecrets()
@@ -627,7 +630,7 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	defer closeGuardFiles(handoffPipe.read, handoffPipe.write, status.read, status.write)
 	cmd := exec.Command(helper, KeeperRole)
 	cmd.Env = []string{}
-	if r.opts.Env == nil {
+	if r.opts.Env == nil && !request.GetGlobalChat() {
 		// A runner without its own environment gives the agent the client's, as a guard does.
 		cmd.Env = os.Environ()
 	}
@@ -894,7 +897,7 @@ func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.Sta
 		return adapterLaunch{}, err
 	}
 	// And its sandbox, or the refusal of a machine without isolation (stage 2, part 12, rule 37).
-	if r.opts.Isolation == nil {
+	if r.opts.Isolation == nil && !request.GetGlobalChat() {
 		return launch, nil
 	}
 	r.mu.Lock()
@@ -1812,7 +1815,7 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 		}
 	}
 	request, err := r.readStartRequest(l.id)
-	if err != nil || checkout == nil {
+	if err != nil || checkout == nil || !record.matchesChatScope(request) {
 		return nil, errGuardJournal
 	}
 	request.ResumeSessionId, request.Goal, request.OpeningTurn = &session, "", 0
@@ -1824,7 +1827,8 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	pending := guardJournal{
 		AgentID: record.AgentID, StartID: record.StartID, RunID: l.run, Phase: guardPendingLaunch,
 		CheckoutPath: record.CheckoutPath, Device: record.Device, Inode: record.Inode, Unborn: record.Unborn,
-		GitIdentity: record.GitIdentity, CheckoutBoot: record.CheckoutBoot,
+		GlobalChatID: record.GlobalChatID,
+		GitIdentity:  record.GitIdentity, CheckoutBoot: record.CheckoutBoot,
 		FirstCommit: record.FirstCommit, Worktree: record.Worktree, SharedClaimAgent: record.SharedClaimAgent,
 		Requests: written.Requests, Handover: true,
 	}

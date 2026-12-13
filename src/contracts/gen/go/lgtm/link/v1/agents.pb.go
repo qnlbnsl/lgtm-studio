@@ -4136,8 +4136,13 @@ type TurnEnded struct {
 	TerminalTurnId *string `protobuf:"bytes,8,opt,name=terminal_turn_id,json=terminalTurnId,proto3,oneof" json:"terminal_turn_id,omitempty"`
 	// The last observed selection, retaining the first discrepancy when present.
 	ObservedSelection *v1.ModelObservedSelection `protobuf:"bytes,9,opt,name=observed_selection,json=observedSelection,proto3" json:"observed_selection,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// A project chat reports up to 256 screened worktree-relative paths (8,192
+	// bytes total) that changed during the turn. Concurrent edits can be included.
+	ProjectChatChangedPaths []string `protobuf:"bytes,10,rep,name=project_chat_changed_paths,json=projectChatChangedPaths,proto3" json:"project_chat_changed_paths,omitempty"`
+	// True when observation failed or the changed path list was truncated.
+	ProjectChatChangesIncomplete bool `protobuf:"varint,11,opt,name=project_chat_changes_incomplete,json=projectChatChangesIncomplete,proto3" json:"project_chat_changes_incomplete,omitempty"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
 }
 
 func (x *TurnEnded) Reset() {
@@ -4231,6 +4236,20 @@ func (x *TurnEnded) GetObservedSelection() *v1.ModelObservedSelection {
 		return x.ObservedSelection
 	}
 	return nil
+}
+
+func (x *TurnEnded) GetProjectChatChangedPaths() []string {
+	if x != nil {
+		return x.ProjectChatChangedPaths
+	}
+	return nil
+}
+
+func (x *TurnEnded) GetProjectChatChangesIncomplete() bool {
+	if x != nil {
+		return x.ProjectChatChangesIncomplete
+	}
+	return false
 }
 
 // AgentEnded confirms a natural end, a stop or cleanup after settlement only after the
@@ -4690,7 +4709,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.lgtm.link.v1.OutputNoteKindR\x04kind\x12\x1d\n" +
 	"\asubject\x18\x02 \x01(\tH\x00R\asubject\x88\x01\x01B\n" +
 	"\n" +
-	"\b_subject\"\x8e\x03\n" +
+	"\b_subject\"\x92\x04\n" +
 	"\tTurnEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4700,7 +4719,10 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x05usage\x18\x06 \x03(\v2\x1c.lgtm.link.v1.TurnModelUsageR\x05usage\x12#\n" +
 	"\rerror_message\x18\a \x01(\tR\ferrorMessage\x12-\n" +
 	"\x10terminal_turn_id\x18\b \x01(\tH\x00R\x0eterminalTurnId\x88\x01\x01\x12N\n" +
-	"\x12observed_selection\x18\t \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelectionB\x13\n" +
+	"\x12observed_selection\x18\t \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\x12;\n" +
+	"\x1aproject_chat_changed_paths\x18\n" +
+	" \x03(\tR\x17projectChatChangedPaths\x12E\n" +
+	"\x1fproject_chat_changes_incomplete\x18\v \x01(\bR\x1cprojectChatChangesIncompleteB\x13\n" +
 	"\x11_terminal_turn_id\"\xc6\x02\n" +
 	"\n" +
 	"AgentEnded\x12\x19\n" +
