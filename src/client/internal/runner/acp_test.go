@@ -1355,6 +1355,7 @@ func acpCleanSessionParams(dir string) json.RawMessage {
 				"settings": acpFields{
 					"disableRemoteControl": true, "remoteControlAtStartup": false,
 					"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
+					"syncClaudeAiSkills": false, "syncClaudeAiPlugins": false,
 				},
 			},
 			"emitRawSDKMessages": []acpFields{{"type": "system", "subtype": "init"}},

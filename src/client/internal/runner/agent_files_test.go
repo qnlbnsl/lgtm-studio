@@ -447,6 +447,11 @@ func TestClaudeSessionReadsUserSettingsAndTheStartsServers(t *testing.T) {
 	if !options.Settings["disableRemoteControl"] || !options.Settings["disableClaudeAiConnectors"] {
 		t.Errorf("LGTM Studio's inline settings are gone: %v", options.Settings)
 	}
+	for _, key := range []string{"syncClaudeAiSkills", "syncClaudeAiPlugins"} {
+		if enabled, set := options.Settings[key]; !set || enabled {
+			t.Errorf("a managed user profile must explicitly disable %s", key)
+		}
+	}
 	var names []string
 	for _, server := range params.MCPServers {
 		names = append(names, server["name"].(string))
@@ -522,6 +527,11 @@ func TestStartReportAcceptsTheStartsServersAndSkills(t *testing.T) {
 		report.Servers = []acpFields{{"name": "owners-server", "status": "connected"}}
 		run(t, report, linkv1.TurnOutcome_TURN_OUTCOME_FAILED)
 	})
+	t.Run("a synced skill with the same name as a managed skill", func(t *testing.T) {
+		report := acpCleanReport(acpHeldPlaceholder)
+		report.Skills = append(report.Skills, "anthropic-skills:team-rules")
+		run(t, report, linkv1.TurnOutcome_TURN_OUTCOME_FAILED)
+	})
 	t.Run("a skill that the start does not have", func(t *testing.T) {
 		report := acpCleanReport(acpHeldPlaceholder)
 		report.Skills = append(report.Skills, "owners-skill")
@@ -542,7 +552,7 @@ func TestPinnedHarnessesReadTheAgentFiles(t *testing.T) {
 	}
 	// The inline settings of `_meta.claudeCode.options.settings` are the tier below a managed policy,
 	// so LGTM Studio's fixed keys stay inline.
-	params, _ := json.Marshal(acpNewSessionParams("/work"))
+	params, _ := json.Marshal(acpNewSessionParams("/work", false))
 	for _, key := range []string{"disableRemoteControl", "remoteControlAtStartup", "disableClaudeAiConnectors", "autoMemoryEnabled", "strictMcpConfig"} {
 		if !strings.Contains(string(params), `"`+key+`"`) {
 			t.Errorf("session/new lost the fixed key %s", key)

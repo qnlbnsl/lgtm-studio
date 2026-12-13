@@ -15,6 +15,7 @@ var reservedPaths = map[string][][]string{
 		{"model"}, {"effortLevel"}, {"permissions", "defaultMode"}, {"apiKeyHelper"}, {"forceLoginMethod"},
 		{"forceLoginOrgUUID"}, {"enabledPlugins"}, {"extraKnownMarketplaces"}, {"autoMemoryEnabled"},
 		{"disableRemoteControl"}, {"remoteControlAtStartup"}, {"disableClaudeAiConnectors"},
+		{"syncClaudeAiSkills"}, {"syncClaudeAiPlugins"},
 	},
 	HarnessCodex: {
 		{"model"}, {"model_reasoning_effort"}, {"model_provider"}, {"model_providers"}, {"profile"}, {"profiles"},

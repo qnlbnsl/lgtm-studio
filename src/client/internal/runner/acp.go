@@ -391,7 +391,7 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 	return s, nil
 }
 
-func acpNewSessionParams(directory string) any {
+func acpNewSessionParams(directory string, removeCredits bool) map[string]any {
 	return map[string]any{
 		"cwd":        directory,
 		"mcpServers": []any{},
@@ -399,12 +399,7 @@ func acpNewSessionParams(directory string) any {
 			"options": map[string]any{
 				"settingSources":  []string{},
 				"strictMcpConfig": true,
-				"settings": map[string]bool{
-					"disableRemoteControl":      true,
-					"remoteControlAtStartup":    false,
-					"disableClaudeAiConnectors": true,
-					"autoMemoryEnabled":         false,
-				},
+				"settings":        claudeSessionSettings(removeCredits),
 			},
 			"emitRawSDKMessages": []map[string]string{{"type": "system", "subtype": "init"}},
 		}},
@@ -455,7 +450,7 @@ func codexSessionParams(s *acpSession, directory string) map[string]any {
 
 // claudeSessionParams are the parameters of a Claude Code session.
 func claudeSessionParams(s *acpSession, directory string) map[string]any {
-	params := acpNewSessionParams(directory).(map[string]any)
+	params := acpNewSessionParams(directory, s.setup.RemoveCredits)
 	meta := params["_meta"].(map[string]any)
 	options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
 	if s.setup.globalChat {
@@ -482,9 +477,6 @@ func claudeSessionParams(s *acpSession, directory string) map[string]any {
 			servers = append(servers, server.params())
 		}
 		params["mcpServers"] = servers
-	}
-	if s.setup.RemoveCredits {
-		options["settings"] = withoutClaudeCredits(options["settings"])
 	}
 	s.addAttachmentsDirectory(params)
 	return params
