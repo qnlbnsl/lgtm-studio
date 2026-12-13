@@ -101,9 +101,12 @@ func (a *ClientAccess) Start(ctx context.Context, clientsOnly http.Handler) erro
 }
 
 var (
-	errAccessState   = errors.New("Studio could not read or save the client access setting.")
-	errAccessAddress = errors.New("Select an available private network address on this computer.")
-	errAccessBusy    = errors.New("Studio could not listen at this address. Check the interface and port, then try again.")
+	errRenameUnsynced      = errors.New("directory sync failed after rename")
+	errAccessSavedInactive = errors.New("The client address was written but is inactive. Access may turn on after restart. Refresh Machines and disable client access to remove the setting.")
+	errAccessOffUnsynced   = errors.New("Client access is off now, but the setting may return after a crash. Retry disabling client access.")
+	errAccessState         = errors.New("Studio could not read or save the client access setting.")
+	errAccessAddress       = errors.New("Select an available private network address on this computer.")
+	errAccessBusy          = errors.New("Studio could not listen at this address. Check the interface and port, then try again.")
 )
 
 func (a *ClientAccess) snapshot() (addresses []string, active, configured string, leaf *x509.Certificate) {
@@ -123,20 +126,24 @@ func (a *ClientAccess) set(address string) error {
 		return errAccessState
 	}
 	if address == "" {
-		if err := os.Remove(a.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return errAccessState
-		}
-		a.configured, a.upgrade = "", false
-		a.stop()
-		if err := a.syncDir(a.path); err != nil {
-			return errAccessState
-		}
-		return nil
+		return a.disable()
 	}
 	if a.configured != "" && a.configured != address {
 		return errors.New("Turn off the existing client address before selecting another one.")
 	}
 	return a.open(address)
+}
+
+func (a *ClientAccess) disable() error {
+	if err := os.Remove(a.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errAccessState
+	}
+	a.configured, a.upgrade = "", false
+	a.stop()
+	if err := a.syncDir(a.path); err != nil {
+		return errAccessOffUnsynced
+	}
+	return nil
 }
 
 func (a *ClientAccess) open(address string) error {
@@ -163,11 +170,10 @@ func (a *ClientAccess) open(address string) error {
 		return err
 	}
 	if save {
-		if err := a.saveFile(a.path, []byte(address+"\n")); err != nil {
+		if err := a.saveAddress(address); err != nil {
 			_ = listener.Close()
-			return errAccessState
+			return err
 		}
-		a.configured, a.upgrade = address, false
 	}
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
@@ -201,6 +207,32 @@ func (a *ClientAccess) open(address string) error {
 	return nil
 }
 
+func (a *ClientAccess) saveAddress(address string) error {
+	err := a.saveFile(a.path, []byte(address+"\n"))
+	if err == nil {
+		a.configured, a.upgrade = address, false
+		return nil
+	}
+	if err != errRenameUnsynced {
+		return errAccessState
+	}
+	// The rename succeeded. Preserve an existing preview choice, but
+	// roll back a new enable before reporting failure. If removal fails,
+	// keep the saved address visible so the owner can disable it.
+	a.configured = address
+	if a.upgrade {
+		return errAccessSavedInactive
+	}
+	switch a.disable() {
+	case nil:
+		return errAccessState
+	case errAccessOffUnsynced:
+		return errAccessOffUnsynced
+	default:
+		return errAccessSavedInactive
+	}
+}
+
 func (a *ClientAccess) saveFile(path string, data []byte) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".client-access-*")
 	if err != nil {
@@ -221,8 +253,12 @@ func (a *ClientAccess) saveFile(path string, data []byte) error {
 	if err := os.Rename(file.Name(), path); err != nil {
 		return err
 	}
-	// Publish the key durably before writing the address that depends on it.
-	return a.syncDir(path)
+	// A sync failure after rename leaves a visible file. The caller must
+	// distinguish this from a failure before publication.
+	if err := a.syncDir(path); err != nil {
+		return errRenameUnsynced
+	}
+	return nil
 }
 
 func syncAccessDir(path string) error {

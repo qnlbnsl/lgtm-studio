@@ -43,8 +43,12 @@ case "$*" in
     'image load -i images.tar') touch "$FIXTURE/loaded" ;;
     'context inspect --format '*) echo "${ENDPOINT:-unix://fixture}" ;;
     'version --format '*) echo "${ENGINE:-28.1.0} linux/amd64" ;;
-    'volume ls --format '*) ;;
-    'volume inspect lgtm-dedicated-'*) [[ -d $FIXTURE/$3 ]] ;;
+    'volume ls --format '*)
+        [[ -z ${FAIL_VOLUME_LIST:-} ]] || exit 1
+        for pg in "$FIXTURE"/lgtm-dedicated-*_pgdata; do
+            if [[ -d $pg ]]; then basename "$pg"; fi
+        done ;;
+    'volume inspect lgtm-dedicated-'*) [[ -z ${FAIL_VOLUME_INSPECT:-} && -d $FIXTURE/$3 ]] ;;
     'inspect --format '*) echo healthy ;;
     'network ls '*) ;;
     'compose -f '*)
@@ -139,7 +143,22 @@ echo archive >images.tar
 [[ ! -e $FIXTURE/loaded && ! -e $data/state ]]
 FAIL_PREPARE=true reject ./server.sh start --confirm
 [[ -f $data/state/website-admin.key && $(<"$data/release") == "v1.2.0 $REVISION" ]]
+# Only an interrupted first start without a volume or database state can
+# switch to a newer release before a backup exists.
+reject ./server.sh backup --confirm
+grep -q 'No database was created' "$FIXTURE/error"
+FAIL_VOLUME_LIST=true reject "$new/server.sh" start --confirm
+grep -q 'Could not verify the PostgreSQL volume' "$FIXTURE/error"
+project=$(<"$data/project")
+mkdir "$FIXTURE/${project}_pgdata"
+FAIL_VOLUME_INSPECT=true reject "$new/server.sh" start --confirm
+grep -q 'Could not inspect the existing PostgreSQL volume' "$FIXTURE/error"
 reject "$new/server.sh" start --confirm
+rmdir "$FIXTURE/${project}_pgdata"
+mkdir "$data/state/admin"
+reject "$new/server.sh" start --confirm
+rmdir "$data/state/admin"
+[[ $(<"$data/release") == "v1.2.0 $REVISION" ]]
 # Once the volume is prepared, a failed health check must still guard the schema.
 FAIL_HEALTH=true reject ./server.sh start --confirm
 [[ -e $FIXTURE/health-failed && $(<"$data/release") == "v1.2.0 $REVISION" ]]
@@ -169,6 +188,21 @@ grep -Fxq LGTM_WEB_ADDRESS=127.0.0.1 "$data/stack.env"
 grep -Fq "v1.2.1 $REVISION" "$data/release"
 "$new/server.sh" stop --confirm
 reject ./server.sh start --confirm
+
+# Retry an empty first start on a newer version, and never allow a downgrade.
+mkdir "$FIXTURE/empty"
+for version in v1.2.0 v1.2.1; do
+    tar -xzpf "$FIXTURE/$version.tar.gz" -C "$FIXTURE/empty"
+done
+cd "$FIXTURE/empty/lgtm-server-v1.2.0"
+./server.sh init >>"$FIXTURE/out"
+FAIL_PREPARE=true reject ./server.sh start --confirm
+FAIL_PREPARE=true reject ../lgtm-server-v1.2.1/server.sh start --confirm
+[[ $(<../lgtm-data/release) == "v1.2.1 $REVISION" ]]
+reject ./server.sh start --confirm
+grep -q 'Refusing to downgrade' "$FIXTURE/error"
+../lgtm-server-v1.2.1/server.sh start --confirm >>"$FIXTURE/out"
+[[ ! -e ../lgtm-data/initializing ]]
 
 # A new install can fail after the newer server ran its migrations.
 # Even an intact backup of that failed start cannot authorize a downgrade.
