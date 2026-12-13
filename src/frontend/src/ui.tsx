@@ -423,7 +423,8 @@ export function Dialog({ title, onClose, children, foot, size, onSubmit, closeOn
     addEventListener('hashchange', close);
     return () => removeEventListener('hashchange', close);
   }, [closeOnNavigation]);
-  useEffect(() => {
+  // Move focus before paint so Escape reaches a replacement dialog as soon as it appears.
+  useLayoutEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     // The page behind a dialog is inert, so the keyboard and a screen reader stay inside the dialog.
     const held: HTMLElement[] = [];

@@ -372,8 +372,10 @@ type Level struct {
 	// The number of agents whose setup changed since their start, which RestartChangedAgents
 	// starts again.
 	ChangedAgents uint32 `protobuf:"varint,10,opt,name=changed_agents,json=changedAgents,proto3" json:"changed_agents,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The server enforces the role selection on each skill.
+	SupportsSkillRoles bool `protobuf:"varint,11,opt,name=supports_skill_roles,json=supportsSkillRoles,proto3" json:"supports_skill_roles,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Level) Reset() {
@@ -476,6 +478,13 @@ func (x *Level) GetChangedAgents() uint32 {
 	return 0
 }
 
+func (x *Level) GetSupportsSkillRoles() bool {
+	if x != nil {
+		return x.SupportsSkillRoles
+	}
+	return false
+}
+
 // HarnessDocument is the settings document of one harness.
 type HarnessDocument struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -548,7 +557,9 @@ type Skill struct {
 	// The text of SKILL.md.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// The skill's other files.
-	Files         []*SkillFile `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
+	Files []*SkillFile `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
+	// Only these roles receive the skill. An empty list includes all roles.
+	Roles         []AgentRole `protobuf:"varint,4,rep,packed,name=roles,proto3,enum=lgtm.v1.AgentRole" json:"roles,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -600,6 +611,13 @@ func (x *Skill) GetText() string {
 func (x *Skill) GetFiles() []*SkillFile {
 	if x != nil {
 		return x.Files
+	}
+	return nil
+}
+
+func (x *Skill) GetRoles() []AgentRole {
+	if x != nil {
+		return x.Roles
 	}
 	return nil
 }
@@ -947,7 +965,11 @@ type SaveSkillRequest struct {
 	// The skill's other files, which replace its files.
 	Files []*SkillFile `protobuf:"bytes,5,rep,name=files,proto3" json:"files,omitempty"`
 	// The repository of a repository's level. Absent otherwise.
-	RepositoryId  *string `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	RepositoryId *string `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	// Only these roles receive the skill. An empty list includes all roles.
+	Roles []AgentRole `protobuf:"varint,7,rep,packed,name=roles,proto3,enum=lgtm.v1.AgentRole" json:"roles,omitempty"`
+	// A client must explicitly clear an existing restriction.
+	ReplaceRoles  bool `protobuf:"varint,8,opt,name=replace_roles,json=replaceRoles,proto3" json:"replace_roles,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1022,6 +1044,20 @@ func (x *SaveSkillRequest) GetRepositoryId() string {
 		return *x.RepositoryId
 	}
 	return ""
+}
+
+func (x *SaveSkillRequest) GetRoles() []AgentRole {
+	if x != nil {
+		return x.Roles
+	}
+	return nil
+}
+
+func (x *SaveSkillRequest) GetReplaceRoles() bool {
+	if x != nil {
+		return x.ReplaceRoles
+	}
+	return false
 }
 
 // SaveSkillResponse holds the level after the change.
@@ -3159,7 +3195,7 @@ const file_lgtm_v1_agent_files_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\tLevelList\x12&\n" +
-	"\x06levels\x18\x01 \x03(\v2\x0e.lgtm.v1.LevelR\x06levels\"\xc9\x03\n" +
+	"\x06levels\x18\x01 \x03(\v2\x0e.lgtm.v1.LevelR\x06levels\"\xfb\x03\n" +
 	"\x05Level\x12\"\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tH\x00R\tprojectId\x88\x01\x01\x12\x1a\n" +
@@ -3173,17 +3209,19 @@ const file_lgtm_v1_agent_files_proto_rawDesc = "" +
 	"\rrepository_id\x18\b \x01(\tH\x01R\frepositoryId\x88\x01\x01\x12.\n" +
 	"\x05fixed\x18\t \x03(\v2\x18.lgtm.v1.HarnessDocumentR\x05fixed\x12%\n" +
 	"\x0echanged_agents\x18\n" +
-	" \x01(\rR\rchangedAgentsB\r\n" +
+	" \x01(\rR\rchangedAgents\x120\n" +
+	"\x14supports_skill_roles\x18\v \x01(\bR\x12supportsSkillRolesB\r\n" +
 	"\v_project_idB\x10\n" +
 	"\x0e_repository_id\"g\n" +
 	"\x0fHarnessDocument\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12&\n" +
-	"\x04mode\x18\x03 \x01(\x0e2\x12.lgtm.v1.LevelModeR\x04mode\"Y\n" +
+	"\x04mode\x18\x03 \x01(\x0e2\x12.lgtm.v1.LevelModeR\x04mode\"\x83\x01\n" +
 	"\x05Skill\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12(\n" +
-	"\x05files\x18\x03 \x03(\v2\x12.lgtm.v1.SkillFileR\x05files\"S\n" +
+	"\x05files\x18\x03 \x03(\v2\x12.lgtm.v1.SkillFileR\x05files\x12(\n" +
+	"\x05roles\x18\x04 \x03(\x0e2\x12.lgtm.v1.AgentRoleR\x05roles\"S\n" +
 	"\tSkillFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\fR\acontent\x12\x18\n" +
@@ -3210,7 +3248,7 @@ const file_lgtm_v1_agent_files_proto_rawDesc = "" +
 	"\v_project_idB\x10\n" +
 	"\x0e_repository_id\"<\n" +
 	"\x14SaveDocumentResponse\x12$\n" +
-	"\x05level\x18\x01 \x01(\v2\x0e.lgtm.v1.LevelR\x05level\"\xf8\x01\n" +
+	"\x05level\x18\x01 \x01(\v2\x0e.lgtm.v1.LevelR\x05level\"\xc7\x02\n" +
 	"\x10SaveSkillRequest\x12\"\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tH\x00R\tprojectId\x88\x01\x01\x12#\n" +
@@ -3218,7 +3256,9 @@ const file_lgtm_v1_agent_files_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12(\n" +
 	"\x05files\x18\x05 \x03(\v2\x12.lgtm.v1.SkillFileR\x05files\x12(\n" +
-	"\rrepository_id\x18\x06 \x01(\tH\x01R\frepositoryId\x88\x01\x01B\r\n" +
+	"\rrepository_id\x18\x06 \x01(\tH\x01R\frepositoryId\x88\x01\x01\x12(\n" +
+	"\x05roles\x18\a \x03(\x0e2\x12.lgtm.v1.AgentRoleR\x05roles\x12#\n" +
+	"\rreplace_roles\x18\b \x01(\bR\freplaceRolesB\r\n" +
 	"\v_project_idB\x10\n" +
 	"\x0e_repository_id\"9\n" +
 	"\x11SaveSkillResponse\x12$\n" +
@@ -3474,79 +3514,81 @@ var file_lgtm_v1_agent_files_proto_depIdxs = []int32{
 	6,  // 8: lgtm.v1.Level.fixed:type_name -> lgtm.v1.HarnessDocument
 	0,  // 9: lgtm.v1.HarnessDocument.mode:type_name -> lgtm.v1.LevelMode
 	8,  // 10: lgtm.v1.Skill.files:type_name -> lgtm.v1.SkillFile
-	0,  // 11: lgtm.v1.SaveTextRequest.mode:type_name -> lgtm.v1.LevelMode
-	5,  // 12: lgtm.v1.SaveTextResponse.level:type_name -> lgtm.v1.Level
-	0,  // 13: lgtm.v1.SaveDocumentRequest.mode:type_name -> lgtm.v1.LevelMode
-	5,  // 14: lgtm.v1.SaveDocumentResponse.level:type_name -> lgtm.v1.Level
-	8,  // 15: lgtm.v1.SaveSkillRequest.files:type_name -> lgtm.v1.SkillFile
-	5,  // 16: lgtm.v1.SaveSkillResponse.level:type_name -> lgtm.v1.Level
-	5,  // 17: lgtm.v1.RemoveSkillResponse.level:type_name -> lgtm.v1.Level
-	19, // 18: lgtm.v1.WatchToolSecretsResponse.all:type_name -> lgtm.v1.ToolSecretList
-	20, // 19: lgtm.v1.WatchToolSecretsResponse.saved:type_name -> lgtm.v1.ToolSecret
-	51, // 20: lgtm.v1.WatchToolSecretsResponse.position:type_name -> lgtm.v1.FeedPosition
-	20, // 21: lgtm.v1.ToolSecretList.secrets:type_name -> lgtm.v1.ToolSecret
-	52, // 22: lgtm.v1.ToolSecret.changed_at:type_name -> google.protobuf.Timestamp
-	27, // 23: lgtm.v1.WatchRoleTextsResponse.all:type_name -> lgtm.v1.RoleTextList
-	28, // 24: lgtm.v1.WatchRoleTextsResponse.saved:type_name -> lgtm.v1.RoleText
-	51, // 25: lgtm.v1.WatchRoleTextsResponse.position:type_name -> lgtm.v1.FeedPosition
-	28, // 26: lgtm.v1.RoleTextList.roles:type_name -> lgtm.v1.RoleText
-	53, // 27: lgtm.v1.RoleText.role:type_name -> lgtm.v1.AgentRole
-	52, // 28: lgtm.v1.RoleText.changed_at:type_name -> google.protobuf.Timestamp
-	53, // 29: lgtm.v1.SaveRoleTextRequest.role:type_name -> lgtm.v1.AgentRole
-	28, // 30: lgtm.v1.SaveRoleTextResponse.role:type_name -> lgtm.v1.RoleText
-	33, // 31: lgtm.v1.GetAgentSetupResponse.files:type_name -> lgtm.v1.StartFile
-	34, // 32: lgtm.v1.GetAgentSetupResponse.repository_file:type_name -> lgtm.v1.RepositoryFile
-	52, // 33: lgtm.v1.GetAgentSetupResponse.composed_at:type_name -> google.protobuf.Timestamp
-	33, // 34: lgtm.v1.GetAgentSetupResponse.fixed:type_name -> lgtm.v1.StartFile
-	37, // 35: lgtm.v1.ListLevelHistoryResponse.revisions:type_name -> lgtm.v1.LevelRevision
-	52, // 36: lgtm.v1.LevelRevision.changed_at:type_name -> google.protobuf.Timestamp
-	5,  // 37: lgtm.v1.GetLevelRevisionResponse.level:type_name -> lgtm.v1.Level
-	5,  // 38: lgtm.v1.RestoreLevelRevisionResponse.level:type_name -> lgtm.v1.Level
-	46, // 39: lgtm.v1.ListRepositoryFileApprovalsResponse.approvals:type_name -> lgtm.v1.RepositoryFileApproval
-	1,  // 40: lgtm.v1.RepositoryFileApproval.decision:type_name -> lgtm.v1.RepositoryFileDecision
-	52, // 41: lgtm.v1.RepositoryFileApproval.seen_at:type_name -> google.protobuf.Timestamp
-	52, // 42: lgtm.v1.RepositoryFileApproval.decided_at:type_name -> google.protobuf.Timestamp
-	2,  // 43: lgtm.v1.AgentFilesService.WatchLevel:input_type -> lgtm.v1.WatchLevelRequest
-	9,  // 44: lgtm.v1.AgentFilesService.SaveText:input_type -> lgtm.v1.SaveTextRequest
-	11, // 45: lgtm.v1.AgentFilesService.SaveDocument:input_type -> lgtm.v1.SaveDocumentRequest
-	13, // 46: lgtm.v1.AgentFilesService.SaveSkill:input_type -> lgtm.v1.SaveSkillRequest
-	15, // 47: lgtm.v1.AgentFilesService.RemoveSkill:input_type -> lgtm.v1.RemoveSkillRequest
-	17, // 48: lgtm.v1.AgentFilesService.WatchToolSecrets:input_type -> lgtm.v1.WatchToolSecretsRequest
-	21, // 49: lgtm.v1.AgentFilesService.SetToolSecret:input_type -> lgtm.v1.SetToolSecretRequest
-	23, // 50: lgtm.v1.AgentFilesService.RemoveToolSecret:input_type -> lgtm.v1.RemoveToolSecretRequest
-	25, // 51: lgtm.v1.AgentFilesService.WatchRoleTexts:input_type -> lgtm.v1.WatchRoleTextsRequest
-	29, // 52: lgtm.v1.AgentFilesService.SaveRoleText:input_type -> lgtm.v1.SaveRoleTextRequest
-	31, // 53: lgtm.v1.AgentFilesService.GetAgentSetup:input_type -> lgtm.v1.GetAgentSetupRequest
-	35, // 54: lgtm.v1.AgentFilesService.ListLevelHistory:input_type -> lgtm.v1.ListLevelHistoryRequest
-	38, // 55: lgtm.v1.AgentFilesService.GetLevelRevision:input_type -> lgtm.v1.GetLevelRevisionRequest
-	40, // 56: lgtm.v1.AgentFilesService.RestoreLevelRevision:input_type -> lgtm.v1.RestoreLevelRevisionRequest
-	42, // 57: lgtm.v1.AgentFilesService.RestartChangedAgents:input_type -> lgtm.v1.RestartChangedAgentsRequest
-	44, // 58: lgtm.v1.AgentFilesService.ListRepositoryFileApprovals:input_type -> lgtm.v1.ListRepositoryFileApprovalsRequest
-	47, // 59: lgtm.v1.AgentFilesService.ApproveRepositoryFile:input_type -> lgtm.v1.ApproveRepositoryFileRequest
-	49, // 60: lgtm.v1.AgentFilesService.RefuseRepositoryFile:input_type -> lgtm.v1.RefuseRepositoryFileRequest
-	3,  // 61: lgtm.v1.AgentFilesService.WatchLevel:output_type -> lgtm.v1.WatchLevelResponse
-	10, // 62: lgtm.v1.AgentFilesService.SaveText:output_type -> lgtm.v1.SaveTextResponse
-	12, // 63: lgtm.v1.AgentFilesService.SaveDocument:output_type -> lgtm.v1.SaveDocumentResponse
-	14, // 64: lgtm.v1.AgentFilesService.SaveSkill:output_type -> lgtm.v1.SaveSkillResponse
-	16, // 65: lgtm.v1.AgentFilesService.RemoveSkill:output_type -> lgtm.v1.RemoveSkillResponse
-	18, // 66: lgtm.v1.AgentFilesService.WatchToolSecrets:output_type -> lgtm.v1.WatchToolSecretsResponse
-	22, // 67: lgtm.v1.AgentFilesService.SetToolSecret:output_type -> lgtm.v1.SetToolSecretResponse
-	24, // 68: lgtm.v1.AgentFilesService.RemoveToolSecret:output_type -> lgtm.v1.RemoveToolSecretResponse
-	26, // 69: lgtm.v1.AgentFilesService.WatchRoleTexts:output_type -> lgtm.v1.WatchRoleTextsResponse
-	30, // 70: lgtm.v1.AgentFilesService.SaveRoleText:output_type -> lgtm.v1.SaveRoleTextResponse
-	32, // 71: lgtm.v1.AgentFilesService.GetAgentSetup:output_type -> lgtm.v1.GetAgentSetupResponse
-	36, // 72: lgtm.v1.AgentFilesService.ListLevelHistory:output_type -> lgtm.v1.ListLevelHistoryResponse
-	39, // 73: lgtm.v1.AgentFilesService.GetLevelRevision:output_type -> lgtm.v1.GetLevelRevisionResponse
-	41, // 74: lgtm.v1.AgentFilesService.RestoreLevelRevision:output_type -> lgtm.v1.RestoreLevelRevisionResponse
-	43, // 75: lgtm.v1.AgentFilesService.RestartChangedAgents:output_type -> lgtm.v1.RestartChangedAgentsResponse
-	45, // 76: lgtm.v1.AgentFilesService.ListRepositoryFileApprovals:output_type -> lgtm.v1.ListRepositoryFileApprovalsResponse
-	48, // 77: lgtm.v1.AgentFilesService.ApproveRepositoryFile:output_type -> lgtm.v1.ApproveRepositoryFileResponse
-	50, // 78: lgtm.v1.AgentFilesService.RefuseRepositoryFile:output_type -> lgtm.v1.RefuseRepositoryFileResponse
-	61, // [61:79] is the sub-list for method output_type
-	43, // [43:61] is the sub-list for method input_type
-	43, // [43:43] is the sub-list for extension type_name
-	43, // [43:43] is the sub-list for extension extendee
-	0,  // [0:43] is the sub-list for field type_name
+	53, // 11: lgtm.v1.Skill.roles:type_name -> lgtm.v1.AgentRole
+	0,  // 12: lgtm.v1.SaveTextRequest.mode:type_name -> lgtm.v1.LevelMode
+	5,  // 13: lgtm.v1.SaveTextResponse.level:type_name -> lgtm.v1.Level
+	0,  // 14: lgtm.v1.SaveDocumentRequest.mode:type_name -> lgtm.v1.LevelMode
+	5,  // 15: lgtm.v1.SaveDocumentResponse.level:type_name -> lgtm.v1.Level
+	8,  // 16: lgtm.v1.SaveSkillRequest.files:type_name -> lgtm.v1.SkillFile
+	53, // 17: lgtm.v1.SaveSkillRequest.roles:type_name -> lgtm.v1.AgentRole
+	5,  // 18: lgtm.v1.SaveSkillResponse.level:type_name -> lgtm.v1.Level
+	5,  // 19: lgtm.v1.RemoveSkillResponse.level:type_name -> lgtm.v1.Level
+	19, // 20: lgtm.v1.WatchToolSecretsResponse.all:type_name -> lgtm.v1.ToolSecretList
+	20, // 21: lgtm.v1.WatchToolSecretsResponse.saved:type_name -> lgtm.v1.ToolSecret
+	51, // 22: lgtm.v1.WatchToolSecretsResponse.position:type_name -> lgtm.v1.FeedPosition
+	20, // 23: lgtm.v1.ToolSecretList.secrets:type_name -> lgtm.v1.ToolSecret
+	52, // 24: lgtm.v1.ToolSecret.changed_at:type_name -> google.protobuf.Timestamp
+	27, // 25: lgtm.v1.WatchRoleTextsResponse.all:type_name -> lgtm.v1.RoleTextList
+	28, // 26: lgtm.v1.WatchRoleTextsResponse.saved:type_name -> lgtm.v1.RoleText
+	51, // 27: lgtm.v1.WatchRoleTextsResponse.position:type_name -> lgtm.v1.FeedPosition
+	28, // 28: lgtm.v1.RoleTextList.roles:type_name -> lgtm.v1.RoleText
+	53, // 29: lgtm.v1.RoleText.role:type_name -> lgtm.v1.AgentRole
+	52, // 30: lgtm.v1.RoleText.changed_at:type_name -> google.protobuf.Timestamp
+	53, // 31: lgtm.v1.SaveRoleTextRequest.role:type_name -> lgtm.v1.AgentRole
+	28, // 32: lgtm.v1.SaveRoleTextResponse.role:type_name -> lgtm.v1.RoleText
+	33, // 33: lgtm.v1.GetAgentSetupResponse.files:type_name -> lgtm.v1.StartFile
+	34, // 34: lgtm.v1.GetAgentSetupResponse.repository_file:type_name -> lgtm.v1.RepositoryFile
+	52, // 35: lgtm.v1.GetAgentSetupResponse.composed_at:type_name -> google.protobuf.Timestamp
+	33, // 36: lgtm.v1.GetAgentSetupResponse.fixed:type_name -> lgtm.v1.StartFile
+	37, // 37: lgtm.v1.ListLevelHistoryResponse.revisions:type_name -> lgtm.v1.LevelRevision
+	52, // 38: lgtm.v1.LevelRevision.changed_at:type_name -> google.protobuf.Timestamp
+	5,  // 39: lgtm.v1.GetLevelRevisionResponse.level:type_name -> lgtm.v1.Level
+	5,  // 40: lgtm.v1.RestoreLevelRevisionResponse.level:type_name -> lgtm.v1.Level
+	46, // 41: lgtm.v1.ListRepositoryFileApprovalsResponse.approvals:type_name -> lgtm.v1.RepositoryFileApproval
+	1,  // 42: lgtm.v1.RepositoryFileApproval.decision:type_name -> lgtm.v1.RepositoryFileDecision
+	52, // 43: lgtm.v1.RepositoryFileApproval.seen_at:type_name -> google.protobuf.Timestamp
+	52, // 44: lgtm.v1.RepositoryFileApproval.decided_at:type_name -> google.protobuf.Timestamp
+	2,  // 45: lgtm.v1.AgentFilesService.WatchLevel:input_type -> lgtm.v1.WatchLevelRequest
+	9,  // 46: lgtm.v1.AgentFilesService.SaveText:input_type -> lgtm.v1.SaveTextRequest
+	11, // 47: lgtm.v1.AgentFilesService.SaveDocument:input_type -> lgtm.v1.SaveDocumentRequest
+	13, // 48: lgtm.v1.AgentFilesService.SaveSkill:input_type -> lgtm.v1.SaveSkillRequest
+	15, // 49: lgtm.v1.AgentFilesService.RemoveSkill:input_type -> lgtm.v1.RemoveSkillRequest
+	17, // 50: lgtm.v1.AgentFilesService.WatchToolSecrets:input_type -> lgtm.v1.WatchToolSecretsRequest
+	21, // 51: lgtm.v1.AgentFilesService.SetToolSecret:input_type -> lgtm.v1.SetToolSecretRequest
+	23, // 52: lgtm.v1.AgentFilesService.RemoveToolSecret:input_type -> lgtm.v1.RemoveToolSecretRequest
+	25, // 53: lgtm.v1.AgentFilesService.WatchRoleTexts:input_type -> lgtm.v1.WatchRoleTextsRequest
+	29, // 54: lgtm.v1.AgentFilesService.SaveRoleText:input_type -> lgtm.v1.SaveRoleTextRequest
+	31, // 55: lgtm.v1.AgentFilesService.GetAgentSetup:input_type -> lgtm.v1.GetAgentSetupRequest
+	35, // 56: lgtm.v1.AgentFilesService.ListLevelHistory:input_type -> lgtm.v1.ListLevelHistoryRequest
+	38, // 57: lgtm.v1.AgentFilesService.GetLevelRevision:input_type -> lgtm.v1.GetLevelRevisionRequest
+	40, // 58: lgtm.v1.AgentFilesService.RestoreLevelRevision:input_type -> lgtm.v1.RestoreLevelRevisionRequest
+	42, // 59: lgtm.v1.AgentFilesService.RestartChangedAgents:input_type -> lgtm.v1.RestartChangedAgentsRequest
+	44, // 60: lgtm.v1.AgentFilesService.ListRepositoryFileApprovals:input_type -> lgtm.v1.ListRepositoryFileApprovalsRequest
+	47, // 61: lgtm.v1.AgentFilesService.ApproveRepositoryFile:input_type -> lgtm.v1.ApproveRepositoryFileRequest
+	49, // 62: lgtm.v1.AgentFilesService.RefuseRepositoryFile:input_type -> lgtm.v1.RefuseRepositoryFileRequest
+	3,  // 63: lgtm.v1.AgentFilesService.WatchLevel:output_type -> lgtm.v1.WatchLevelResponse
+	10, // 64: lgtm.v1.AgentFilesService.SaveText:output_type -> lgtm.v1.SaveTextResponse
+	12, // 65: lgtm.v1.AgentFilesService.SaveDocument:output_type -> lgtm.v1.SaveDocumentResponse
+	14, // 66: lgtm.v1.AgentFilesService.SaveSkill:output_type -> lgtm.v1.SaveSkillResponse
+	16, // 67: lgtm.v1.AgentFilesService.RemoveSkill:output_type -> lgtm.v1.RemoveSkillResponse
+	18, // 68: lgtm.v1.AgentFilesService.WatchToolSecrets:output_type -> lgtm.v1.WatchToolSecretsResponse
+	22, // 69: lgtm.v1.AgentFilesService.SetToolSecret:output_type -> lgtm.v1.SetToolSecretResponse
+	24, // 70: lgtm.v1.AgentFilesService.RemoveToolSecret:output_type -> lgtm.v1.RemoveToolSecretResponse
+	26, // 71: lgtm.v1.AgentFilesService.WatchRoleTexts:output_type -> lgtm.v1.WatchRoleTextsResponse
+	30, // 72: lgtm.v1.AgentFilesService.SaveRoleText:output_type -> lgtm.v1.SaveRoleTextResponse
+	32, // 73: lgtm.v1.AgentFilesService.GetAgentSetup:output_type -> lgtm.v1.GetAgentSetupResponse
+	36, // 74: lgtm.v1.AgentFilesService.ListLevelHistory:output_type -> lgtm.v1.ListLevelHistoryResponse
+	39, // 75: lgtm.v1.AgentFilesService.GetLevelRevision:output_type -> lgtm.v1.GetLevelRevisionResponse
+	41, // 76: lgtm.v1.AgentFilesService.RestoreLevelRevision:output_type -> lgtm.v1.RestoreLevelRevisionResponse
+	43, // 77: lgtm.v1.AgentFilesService.RestartChangedAgents:output_type -> lgtm.v1.RestartChangedAgentsResponse
+	45, // 78: lgtm.v1.AgentFilesService.ListRepositoryFileApprovals:output_type -> lgtm.v1.ListRepositoryFileApprovalsResponse
+	48, // 79: lgtm.v1.AgentFilesService.ApproveRepositoryFile:output_type -> lgtm.v1.ApproveRepositoryFileResponse
+	50, // 80: lgtm.v1.AgentFilesService.RefuseRepositoryFile:output_type -> lgtm.v1.RefuseRepositoryFileResponse
+	63, // [63:81] is the sub-list for method output_type
+	45, // [45:63] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_agent_files_proto_init() }

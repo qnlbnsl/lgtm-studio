@@ -15,7 +15,7 @@ import { offers } from './api';
 import { captureSession, expireSession, observeWatchUpdates, reason, refreshAgents, type SessionScope } from './sync';
 
 export type ChatParent = { scope: ChatScope; repositoryId?: string; projectId?: string };
-export type ChatChoices = Pick<MessageInitShape<typeof CreateChatRequestSchema>, 'clientId' | 'harness' | 'signInId' | 'modelId' | 'effortId'>;
+export type ChatChoices = Pick<MessageInitShape<typeof CreateChatRequestSchema>, 'clientId' | 'harness' | 'signInId' | 'modelId' | 'effortId' | 'skillsLevel' | 'title'>;
 export const chatsOffered = () => offers(ChatService.typeName);
 
 // A Chat is also a ChatParent. Send only the identifier that belongs to the requested scope.
@@ -40,6 +40,7 @@ interface Query<T> {
 interface Intent { key: string; firstWall: number; firstElapsed: number; pending: boolean }
 interface Records {
   session: SessionScope;
+  supportsSkills?: boolean;
   lists: Map<string, Query<Chat[]>>;
   summaries: Map<string, Query<string>>;
   intents: Map<string, Intent>;
@@ -201,8 +202,11 @@ function openList(records: Records, parent: ChatParent) {
   let agents = store.state.agents;
   let seen = snapshot([]);
   const query = openQuery(records, parent.repositoryId, async (options) => {
-    const { chats } = await session.clients.chats.listChats(parent, options);
-    if (!options.signal?.aborted) seen = snapshot(chats);
+    const { chats, supportsSkills } = await session.clients.chats.listChats(parent, options);
+    if (!options.signal?.aborted) {
+      if (parent.scope === ChatScope.GLOBAL) records.supportsSkills = supportsSkills;
+      seen = snapshot(chats);
+    }
     return chats;
   }, () => release());
   const release = observeWatchUpdates(session, () => {
@@ -245,7 +249,7 @@ export function useChats(parent: ChatParent) {
   const { value, ...status } = useQuery(records?.lists, listKey(parent), () => openList(records!, target(parent)));
   const chats = useMemo(() => records && value ? recentChats(records.session, value) : [],
     [records, value, store.state.chatAgents]);
-  return { chats, ...status };
+  return { chats, supportsSkills: records?.supportsSkills, ...status };
 }
 
 export function useReadUp(repositoryId: string) {

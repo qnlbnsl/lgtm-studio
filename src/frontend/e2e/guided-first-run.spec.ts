@@ -671,11 +671,24 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     const ways = dialog.getByRole('list', { name: 'Ways to sign in', ...exact }).getByRole('listitem');
     await expect(ways.locator('b')).toHaveText(['Use the sign-in on this computer', 'Sign in with Codex']);
     // The Sign-ins page's dialog, with an API key and a choice of machine, is one link away.
+    // Capture the first frame before Playwright's visibility checks can wait out a missed focus change.
+    const firstFrame = await dialog.evaluateHandle(el => {
+      const state = { focused: false };
+      const observer = new MutationObserver(() => {
+        const next = document.querySelector('[role="dialog"]');
+        if (!next || next === el) return;
+        state.focused = next.contains(document.activeElement);
+        observer.disconnect();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      return state;
+    });
     await dialog.getByRole('button', { name: 'Other ways to sign in', ...exact }).click();
     const addAccount = page.getByRole('dialog', { name: 'Add account · Codex', ...exact });
     await expect(addAccount).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(addAccount).toBeHidden();
+    expect(await firstFrame.evaluate(frame => frame.focused)).toBe(true);
 
     // The machine's own Claude login still needs a Studio sign-in.
     await claude.getByRole('button', { name: 'Sign in', ...exact }).click();

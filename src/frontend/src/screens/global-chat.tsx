@@ -10,7 +10,7 @@ import { captureSession } from '../server/sync';
 import { runsAgents } from '../server/tests';
 import { t } from '../texts';
 import type { State } from '../types';
-import { ChatConversation, chatStatus, NewChat, useNewChatFocus } from './scoped-chat';
+import { ChatConversation, chatStatus, NewChat, useNewChatFocus, type ChatOpening } from './scoped-chat';
 import '../css/global-chat.css';
 
 // The floating chat never takes a parent, machine or account from the page behind it.
@@ -32,7 +32,8 @@ function StudioChoice({ label, options, value = '', onPick, fallback }: {
   </label>;
 }
 
-function StudioSetup({ s, active, pending, onPending, onCreated, close }: {
+export function StudioSetup({ s, active, pending, onPending, onCreated, close, opening }: {
+  opening?: ChatOpening;
   s: State; active: boolean; pending: boolean; onPending: (value: boolean) => void; onCreated: (chat: Chat) => void; close: () => void;
 }) {
   const scope = active ? captureSession() : null;
@@ -70,8 +71,10 @@ function StudioSetup({ s, active, pending, onPending, onCreated, close }: {
   const fallback = t('repositories.page.harness_default');
   return <>
     <div class="studio-setup">
-      <h3>{t('chats.new')}</h3>
-      <p class="muted">{t('chats.global.hint')}</p>
+      {!opening && <>
+        <h3>{t('chats.new')}</h3>
+        <p class="muted">{t('chats.global.hint')}</p>
+      </>}
       <fieldset disabled={pending}>
         <StudioChoice label={t('chat.aside.machine')} value={clientId} onPick={(id) => setPick({ clientId: id })}
           options={machines.map((m) => ({ id: m.id, label: m.status === 'online' ? m.name : m.name + ' ' + t('dialogs.real_new_project.offline'),
@@ -90,16 +93,17 @@ function StudioSetup({ s, active, pending, onPending, onCreated, close }: {
           : (!signInsOffered() || ready) && !harnesses.length && <a class="link" href={href('/harnesses')} onClick={close}>{t('ui.page_names.harnesses')}</a>}
       </p>}
     </div>
-    <NewChat parent={parent} choices={choices} disabled={!valid} onCreated={onCreated} onPending={onPending} />
+    <NewChat parent={parent} opening={opening} choices={choices} disabled={!valid} onCreated={onCreated} onPending={onPending} />
   </>;
 }
 
 function StudioChats({ s, selected, history, choose, requested, focusId }: {
   s: State; selected?: Chat; history: boolean; choose: (chat: Chat) => void; requested: string | null; focusId?: string;
 }) {
-  const { chats, loading, error, refresh } = useChats(parent);
+  const { chats: all, loading, error, refresh } = useChats(parent);
+  const chats = all.filter((chat) => !chat.skillsLevel);
   const now = useNow();
-  const linked = requested && chats.find((chat) => chat.id === requested);
+  const linked = requested && all.find((chat) => chat.id === requested);
   useLayoutEffect(() => { if (linked) choose(linked); }, [linked]);
   if (requested) return <div class="studio-history" role="status">
     {loading || linked ? t('app.app.loading') : <>

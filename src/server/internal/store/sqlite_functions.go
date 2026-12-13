@@ -33,6 +33,9 @@ func init() {
 			return f(a)
 		})
 	}
+	scalar("lgtm_lower", 1, func(a []driver.Value) (driver.Value, error) {
+		return strings.ToLower(fmt.Sprint(a[0])), nil
+	})
 	scalar("regexp", 2, func(a []driver.Value) (driver.Value, error) {
 		match, err := regexp.MatchString(fmt.Sprint(a[0]), fmt.Sprint(a[1]))
 		if match {

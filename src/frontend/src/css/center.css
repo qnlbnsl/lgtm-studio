@@ -32,7 +32,7 @@
   display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; min-width: 0;
   border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); padding: 10px var(--space-3) var(--space-3);
 }
-.cc-head { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.cc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 24px; }
 .cc-head h2 { font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--color-muted); letter-spacing: .01em; white-space: nowrap; }
 .cc-head h2 a { display: inline-flex; align-items: center; gap: 1px; border-radius: var(--radius-sm); }
 .cc-head h2 a .icon { color: var(--color-faint); }
@@ -66,6 +66,12 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 @container (max-width: 520px) {
   .cc-row .who { flex-basis: 104px; }
   .cc-row .kind { display: none; }
+}
+
+@container (max-width: 420px) {
+  .cc-row:has(.who):not(.check) { flex-wrap: wrap; row-gap: 2px; padding-block: 6px; }
+  .cc-row:has(.who):not(.check) .who { flex: 1; }
+  .cc-row:has(.who):not(.check) .what { order: 1; flex-basis: 100%; }
 }
 
 /* ---- the phases ---- */
@@ -125,6 +131,15 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 .cc-table th:nth-child(4), .cc-table td:nth-child(4) { width: 30%; }
 .cc-table .meter > .progress { width: 48px; }
 .cc-now { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+@container (max-width: 460px) {
+  .cc-table, .cc-table tbody { display: block; }
+  .cc-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cc-table tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 10px; padding-block: 8px; }
+  .cc-table tbody tr + tr { border-top: 1px solid var(--color-line); }
+  .cc-table tbody td:nth-child(n) { height: auto; width: auto; border: 0; padding: 0; }
+  .cc-table td:first-child { grid-column: 1 / -1; }
+}
 
 /* ---- a repository that has no agent yet ---- */
 .rp-fill { overflow: hidden; display: flex; flex-direction: column; }

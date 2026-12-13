@@ -1924,60 +1924,35 @@ The owner wants LGTM Studio split into a server, a client process on each workin
 Several server nodes behind a load balancer, a replicated database, and one clone per agent on any machine are part of the idea.
 The full record, with the open questions, is in [the direction document](specs/2026-11-20-server-client-website-direction.md).
 
-## Session reports kept by the server, and an agent that learns from them and cleans them up
+## The server keeps searchable session reports
 
-State: Idea. Stated by the owner on 2026-11-20. Narrowed by the owner on 2026-11-25.
+On 2026-12-12, the owner chose a server database for session reports.
+Studio never writes these reports to the working tree.
+In all four [deployment modes](modes.md), open Settings, then Session reports.
+Recording is off until the owner turns it on.
+A desktop server can keep the records in SQLite.
+A dedicated server keeps them in PostgreSQL.
+Users with access to the same server settings can read the reports.
 
-### The decision of 2026-11-25
+Studio records the first successful turn of a session and failures that need attention.
+It includes the identifiers of the agent and project.
+It uses known failure categories to explain problems.
+It excludes the prompt, reply, tool output and file paths from automatic reports.
+A person can add a lesson with the outcome, the problem, a prevention step and a proposed improvement.
+The search looks for literal text in the reports.
+Turning recording off leaves the existing records available for search and deletion.
 
-Session reports go to the data store of LGTM Studio, not to the repository.
-This settles the choice between the two ways named under "The idea".
-The reason is privacy as well as litter.
-A report records what a person said and the names and paths of that person's machine.
-A repository can be public, so a report in it publishes those details.
-The owner also decided on 2026-11-25 against a commit hook that scans for such details.
-A pattern check cannot find every private detail, so the reports must not reach the repository at all.
+The owner can run a review now or turn on daily reviews.
+The server checks for a due review when it starts and once an hour after that.
+The review groups matching recommendations and links to the twenty most recent reports that support each one.
+It uses fixed rules for known failures and the notes that people add.
+The owner can dismiss a suggestion without losing the reports.
+Deleting a report removes its contribution to a suggestion.
+Only the owner applies changes to a skill or a workflow.
 
-### An open point of 2026-11-28
-
-The owner raised on 2026-11-28 that keeping the reports in the repository may stay as an option that a user turns on.
-The data store stays the default.
-Whether the option exists is decided when this work is planned.
-
-### The problem
-
-Session reports are stored in the repository today.
-The owner finds that they litter it.
-Whether to keep session reports at all is each user's choice; LGTM Studio must not require them.
-
-### The idea
-
-Session reports go to a central place.
-The owner named two ways to think about it: skills that manage them, or a central area in the data store that the server holds.
-The owner's direction for a server with its own data store is in [the direction document](specs/2026-11-20-server-client-website-direction.md).
-
-A separate agent reads the stored reports.
-It is launched only after the user approves.
-It looks for what can be improved in the software, what went well and what went badly.
-Cleaning the reports up afterwards is part of the evaluation phase.
-
-Where a finding is an improvement or a fault of LGTM Studio itself, the agent opens an issue on GitHub.
-The data in that issue is sanitised first.
-The agent cleans up the session reports as it goes.
-
-### Related entries
-
-The model evaluation records read the same reports to grade models.
-The entry "A repository agent that works in the main checkout and prepares a repository for projects" could set this choice up for a repository.
-
-### Undecided
-
-- Whether reports leave the repository entirely, or a short summary stays in it.
-- What "sanitised" requires before anything is sent to a public issue tracker: no names, no paths, no repository content, no secrets. A report from a private repository must never leak into a public issue.
-- Whether the user sees and approves each issue before it is opened, in addition to approving the agent's launch.
-- Which repository receives the issues, and under whose account.
-- How long reports are kept, and what "cleaned up" means: deleted, or condensed into findings.
-- How this relates to the existing lists `docs/issues.md` and `docs/features.md` in this repository.
+The earlier proposal for a model to read reports and file public issues remains separate.
+Studio sends no reports to a model or a public issue tracker during a review.
+Hooks installed outside Studio still follow their own settings.
 
 ## How an agent receives its purpose, and which settings, hooks and memory it gets
 
@@ -2139,7 +2114,7 @@ Switching a lead from one harness to another, for example from Claude to Codex, 
 - What the handoff file must hold, and whether the engine writes part of it from its own records, such as the board, the units and the open requests.
 - Whether a handover needs the owner's approval, or only a notice.
 - What a project open for a month should trigger.
-- How this relates to the entry "Session reports kept by the server, and an agent that learns from them and cleans them up".
+- How this relates to the entry "The server keeps searchable session reports".
 
 ## A Usage page for every harness account
 
@@ -2575,11 +2550,23 @@ What is not decided:
 
 ## The Browser page: an address, an element picker, and a message to any lead
 
-The owner's ideas of 2026-11-23, after trying the Browser page. Nothing of this is built, except a "Pick an element" button on the Browser page that does nothing yet.
+On 2026-12-12, the owner chose an embedded browser in the desktop app.
+In a project or repository, open Design, then Browser.
+Enter the address of a running development server in Address.
+The site opens as a separate top-level page inside the app.
+The page can refuse to run in a frame and still open here.
+It has its own temporary browsing session and no access to the Studio desktop bridge.
+Closing the view ends the session.
+The address bar offers navigation, reload, stop and three widths.
 
-The owner decided the same day that the first picker is a browser extension, and that a desktop client comes later. The research and the decision are in [docs/research/2026-11-23-element-picker-and-browser.md](research/2026-11-23-element-picker-and-browser.md).
+In every [deployment mode](modes.md), a local address refers to the computer displaying the desktop window.
+A server on another machine must be reachable from that computer.
+Project previews still use the managed connection to a client.
+The website offers those previews without the desktop address bar.
 
-- **The Browser page loads an address.** The owner decided not to run the product's development command for now. The page loads a given IP address and port as an embedded web page. This replaces the list of previews with a command. The Previews page of the project's Settings would hold addresses, or go away.
+The [element picker research](research/2026-11-23-element-picker-and-browser.md) records the earlier ideas below.
+The desktop browser does not yet send a selected element to a lead.
+
 - **An element picker.** The owner wants a tool that selects elements of the page. The selection is added by itself to the project lead's message box, or to any other open message box. The owner types the request after it, such as "I want to modify this row", so that an agent knows which element is meant. The owner named Cursor's browser as the model to look at.
 - **The picker also works on the Design file.** The picker works while the owner talks to a build lead with the design file or the Browser page open.
 - **A message to a build lead from any view.** Drawn on sample data on 2026-11-24: a menu beside the conversation's button chooses the project lead or a team lead, and a team lead takes a message. The picker needs a way to message a build lead from any view. The chat column beside a view holds only the project lead today.
@@ -2723,15 +2710,36 @@ A lead that is still starting has no reply yet, so its first goal cannot be canc
 A later sprint could let a person withdraw the first goal while the start is still on its way.
 This needs a decision of the owner on what the lead shows afterwards.
 
-## A setup wizard for the skills of an agent
+## Import skills and choose the roles that receive them
 
-Decided by the owner on 2026-11-28, with issue 1723.
+On 2026-12-12, the owner chose to import skills and organize them in a dedicated chat.
+In all [deployment modes](modes.md), open Settings, then Agent files and Skills to reach the global collection.
+A repository or project can keep its own collection.
+Choose a folder of skills or a single SKILL.md file.
+The preview lists the packages, their supporting files and any conflicts.
+Only the selected packages are uploaded.
+Check the program flag in the editor for files that should be executable.
 
-A lead starts clean. It does not load the Claude Code setup of the user who runs the client.
-A setup wizard asks the user whether they have skills and whether they want to add some.
-The wizard installs skills from a small number of supported plugin registries.
-The set of skills that a lead gets is the set chosen in the wizard, which stays cleaner than the user's ordinary install.
-This needs a design of its own: where the chosen skills are stored, which registries are supported, and how a skill reaches the client of each machine.
+Each level holds up to 16 skills.
+A package holds one instruction file of up to 96 kibibytes and up to 32 supporting files of up to 64 kibibytes each.
+The whole package must fit in 256 kibibytes.
+The combined files for a start must fit in one mebibyte.
+A plugin that depends on files outside its skill folder needs those dependencies separately.
+
+Choose all roles or a set of roles when saving a skill.
+The server combines the levels before applying role restrictions to each new start.
+A more specific version of a skill shadows the earlier version even for a role excluded from the new version.
+Claude Code, Codex and Antigravity currently read managed skill files.
+A project side chat receives only skills saved for all roles.
+The server can restart agents whose setup changed.
+
+Open Skills chat to discuss a collection with an agent in a separate scratch session.
+Each level has its own chat history.
+A new chat can include a preview of the selected names, roles, file counts and the first 512 characters of each instruction file.
+The person reviews what to send.
+The chat can suggest groupings and assignments.
+The person applies the changes in Agent files.
+Direct installation from a plugin registry remains a separate idea.
 
 ## One catalog for every screen text
 

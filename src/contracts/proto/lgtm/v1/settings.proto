@@ -31,6 +31,18 @@ service SettingsService {
   // RestorePortableSetup saves reviewed hints and the browser check interval, or clears the hints.
   // It never configures a connection, grants access, or schedules work.
   rpc RestorePortableSetup(RestorePortableSetupRequest) returns (RestorePortableSetupResponse);
+  // ListSessionReports searches the owner's private reports, including after recording stops.
+  rpc ListSessionReports(ListSessionReportsRequest) returns (ListSessionReportsResponse);
+  // ConfigureSessionReports opts in to recording future sessions and optionally to daily reviews.
+  rpc ConfigureSessionReports(ConfigureSessionReportsRequest) returns (ConfigureSessionReportsResponse);
+  // AddSessionReport records a lesson supplied by the owner.
+  rpc AddSessionReport(AddSessionReportRequest) returns (AddSessionReportResponse);
+  // DeleteSessionReport removes a report and its evidence from the review.
+  rpc DeleteSessionReport(DeleteSessionReportRequest) returns (DeleteSessionReportResponse);
+  // ReviewSessionReports reconciles the evidence without editing any skill or workflow.
+  rpc ReviewSessionReports(ReviewSessionReportsRequest) returns (ReviewSessionReportsResponse);
+  // DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
+  rpc DismissSessionSuggestion(DismissSessionSuggestionRequest) returns (DismissSessionSuggestionResponse);
   // GetServerStatus reads the status of the server. It only reads.
   rpc GetServerStatus(GetServerStatusRequest) returns (GetServerStatusResponse);
   // CheckForUpdate asks whether a newer version exists. It only reads.
@@ -300,3 +312,119 @@ message RestorePortableSetupResponse {
   // The new service settings revision.
   uint64 revision = 1;
 }
+
+// SessionReport is a private lesson or an agent outcome without conversation content.
+message SessionReport {
+  // The identifier of the report.
+  string id = 1;
+  // When the server recorded the report.
+  google.protobuf.Timestamp created_at = 2;
+  // The agent identifier, if known.
+  string agent_id = 3;
+  // The project identifier, if known.
+  string project_id = 4;
+  // What happened.
+  string outcome = 5;
+  // The problem, if any.
+  string what_went_wrong = 6;
+  // How the problem could have been prevented.
+  string prevention = 7;
+  // A proposed change to a skill or workflow.
+  string improvement = 8;
+  // True for an outcome recorded from an agent state transition.
+  bool automatic = 9;
+}
+
+// SessionSuggestion is a proposal for the owner to review.
+message SessionSuggestion {
+  // The identifier of the proposal.
+  string id = 1;
+  // What to consider changing.
+  string suggestion = 2;
+  // Reports that support this proposal.
+  repeated string report_ids = 3;
+}
+
+// ListSessionReportsRequest filters the reports, newest first.
+message ListSessionReportsRequest {
+  // A literal search string of up to 256 bytes.
+  string query = 1;
+  // A single report identifier takes precedence over the search and offset.
+  string report_id = 2;
+  // How many matches to skip.
+  uint32 offset = 3;
+  // How many suggestion groups to skip, independent of the report search.
+  uint32 suggestion_offset = 4;
+}
+
+// ListSessionReportsResponse contains up to 100 matches and the current review.
+message ListSessionReportsResponse {
+  // True when the owner opted in to recording reports.
+  bool enabled = 1;
+  // True when the owner requested daily reviews.
+  bool automatic_review = 2;
+  // The time of the last completed review, if any.
+  google.protobuf.Timestamp last_review_at = 3;
+  // The matching reports.
+  repeated SessionReport reports = 4;
+  // The open suggestions, independent of the search.
+  repeated SessionSuggestion suggestions = 5;
+  // True if more matches follow this page.
+  bool has_more = 6;
+  // True if more suggestion groups follow this page of up to 100.
+  bool has_more_suggestions = 7;
+}
+
+// ConfigureSessionReportsRequest replaces both opt-in choices.
+message ConfigureSessionReportsRequest {
+  // Whether to record future outcomes and accept new lessons.
+  bool enabled = 1;
+  // Whether to reconcile reports daily while recording is enabled.
+  bool automatic_review = 2;
+}
+
+// ConfigureSessionReportsResponse acknowledges the change.
+message ConfigureSessionReportsResponse {}
+
+// AddSessionReportRequest supplies a private lesson. Each text field permits up to 2,000 bytes.
+message AddSessionReportRequest {
+  // What happened. Required.
+  string outcome = 1;
+  // The problem, if any.
+  string what_went_wrong = 2;
+  // How it could have been prevented.
+  string prevention = 3;
+  // A proposed skill or workflow change.
+  string improvement = 4;
+  // The optional agent identifier.
+  string agent_id = 5;
+  // The optional project identifier.
+  string project_id = 6;
+}
+
+// AddSessionReportResponse acknowledges the new lesson.
+message AddSessionReportResponse {}
+
+// DeleteSessionReportRequest identifies a report.
+message DeleteSessionReportRequest {
+  // The report identifier.
+  string id = 1;
+}
+
+// DeleteSessionReportResponse acknowledges the deletion.
+message DeleteSessionReportResponse {}
+
+// ReviewSessionReportsRequest requests an immediate review.
+message ReviewSessionReportsRequest {}
+
+// ReviewSessionReportsResponse acknowledges a completed review.
+message ReviewSessionReportsResponse {}
+
+// DismissSessionSuggestionRequest identifies a suggestion.
+message DismissSessionSuggestionRequest {
+  // The suggestion identifier.
+  string id = 1;
+}
+
+// DismissSessionSuggestionResponse acknowledges the dismissal.
+message DismissSessionSuggestionResponse {}

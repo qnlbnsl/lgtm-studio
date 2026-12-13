@@ -1,0 +1,22 @@
+.af-import { display: grid; gap: var(--space-2); padding-block: var(--space-3); }
+.af-import, .af-import .af-packages, .af-skill-body { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.af-import .af-save { padding-top: 0; }
+.af-save .btn:has(.af-file-input:focus-visible) { outline: 2px solid var(--color-focus); }
+.af-packages { max-height: min(50dvh, 480px); overflow-y: auto; border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.af-package { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: var(--space-3); }
+.af-package + .af-package { border-top: 1px solid var(--color-line); }
+.af-package:has(:checked) { background: var(--color-selected); }
+.af-package summary { color: var(--color-primary); cursor: pointer; }
+.af-skill-roles { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0; padding: var(--space-2) 0; min-width: 0; border: 0; }
+.af-skill-roles legend { font-weight: var(--weight-medium); }
+.af-skill-roles label { font-size: var(--text-sm); }
+.af-skill > summary { flex-wrap: wrap; overflow-wrap: anywhere; }
+@container agent-files (max-width: 560px) {
+  .af-skill .af-files, .af-skill .af-files tbody { display: block; }
+  .af-skill .af-files thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .af-skill .af-files tbody tr { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-block: 6px; }
+  .af-skill .af-files td { display: flex; align-items: center; gap: 4px; height: auto; padding: 0; border: 0; white-space: normal; }
+  .af-skill .af-files td:first-child { flex-basis: 100%; }
+  .af-skill .af-files td:last-child { margin-left: auto; }
+  .af-skill .af-files td[data-label]::before { content: attr(data-label); }
+}

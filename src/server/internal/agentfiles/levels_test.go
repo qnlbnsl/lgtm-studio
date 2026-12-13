@@ -174,7 +174,7 @@ func (f *fixture) plan(t *testing.T, projectID, harness string) *StartPlan {
 	var plan *StartPlan
 	err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		plan, err = PlanStart(ctx, tx, projectID, harness)
+		plan, err = PlanStart(ctx, tx, projectID, harness, lgtmv1.AgentRole_AGENT_ROLE_PROJECT_LEAD)
 		return err
 	})
 	if err != nil {
@@ -305,4 +305,58 @@ func TestCompositionLargerThanOneMebibyteIsRefused(t *testing.T) {
 		base[i%2] = reply.Msg.GetLevel().GetRevision()
 	}
 	requireCode(t, refused, connect.CodeFailedPrecondition)
+}
+
+func TestSkillIsSentOnlyToAssignedWorkers(t *testing.T) {
+	f := newFixture(t, "agentfiles_skill_roles")
+	p := f.addProject(t, "", HarnessClaude)
+	const reviewer = lgtmv1.AgentRole_AGENT_ROLE_REVIEWER
+	msg := &lgtmv1.SaveSkillRequest{Name: "check", Text: "---\nname: check\ndescription: >-\n  Review work.\n---\n" + strings.Repeat("a", 90000), Roles: []lgtmv1.AgentRole{reviewer}, Files: []*lgtmv1.SkillFile{{Path: "references/check.md", Content: []byte("example")}}}
+	reply, err := f.service.SaveSkill(t.Context(), request(f, msg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	level := reply.Msg.GetLevel()
+	if !level.SupportsSkillRoles || level.Skills[0].Roles[0] != reviewer {
+		t.Fatal("missing role restriction")
+	}
+	for _, role := range []lgtmv1.AgentRole{reviewer, lgtmv1.AgentRole_AGENT_ROLE_BUILDER, lgtmv1.AgentRole_AGENT_ROLE_UNSPECIFIED} {
+		err = f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			plan, err := PlanStart(ctx, tx, p.id, HarnessClaude, role)
+			if err != nil {
+				return err
+			}
+			found := 0
+			for _, file := range plan.files {
+				if strings.Contains(file.Path, "skills/check/") {
+					found++
+				}
+			}
+			if (role == reviewer && found != 2) || (role != reviewer && found != 0) {
+				return fmt.Errorf("%s got %d files", role, found)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	msg.BaseRevision = level.Revision
+	for _, invalid := range [][]lgtmv1.AgentRole{nil, {0}, {100}, {reviewer, reviewer}} {
+		msg.Roles = invalid
+		_, err = f.service.SaveSkill(t.Context(), request(f, msg))
+		requireCode(t, err, connect.CodeInvalidArgument)
+	}
+	msg.Roles = nil
+	msg.ReplaceRoles = true
+	clearRoles := request(f, msg)
+	if _, err = f.service.SaveSkill(t.Context(), clearRoles); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.service.SaveSkill(t.Context(), clearRoles); err != nil {
+		t.Fatalf("Retrying the same role change failed: %v", err)
+	}
+	clearRoles.Msg.ReplaceRoles = false
+	_, err = f.service.SaveSkill(t.Context(), clearRoles)
+	requireCode(t, err, connect.CodeAlreadyExists)
 }

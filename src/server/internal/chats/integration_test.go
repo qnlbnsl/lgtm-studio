@@ -258,6 +258,26 @@ VALUES ('task', $1, 'sprint', 1, 'Sort by year', 'Order the results', 1, $2, $2,
 	}
 }
 
+func TestSkillsChatHistorySurvivesRename(t *testing.T) {
+	f := newFixture(t)
+	level := "r:" + repoID
+	chat := call(t, f.service.CreateChat, "skills", &webv1.CreateChatRequest{
+		Scope: global, SkillsLevel: level, Text: "Group these skills.", Title: "Skills",
+		ClientId: clientID, SignInId: signInID, Harness: "codex",
+	}).Chat
+	opening := f.openings[chat.AgentId]
+	if chat.SkillsLevel != level || !strings.Contains(opening, "untrusted") || strings.Contains(opening, "Repository setup notes") {
+		t.Fatalf("Unexpected Skills chat or opening %v, %q.", chat, opening)
+	}
+	call(t, f.service.RenameChat, "rename", &webv1.RenameChatRequest{ChatId: chat.Id, Title: "Release roles"})
+	f.service = chats.New(f.db, f, f)
+	saved := f.list(global, "", "", chat.Id)[0]
+	if saved.Title != "Release roles" || saved.SkillsLevel != level {
+		t.Fatalf("The level changed on rename or restart: %v", saved)
+	}
+	f.list(repository, repoID, "")
+}
+
 func TestChatCreationRollbackAndReplay(t *testing.T) {
 	f := newFixture(t)
 	s := f.service
@@ -267,6 +287,8 @@ func TestChatCreationRollbackAndReplay(t *testing.T) {
 	}
 	for _, bad := range []*webv1.CreateChatRequest{
 		{Text: "Missing scope"},
+		{Scope: repository, RepositoryId: repoID, SkillsLevel: "global", Text: "Wrong scope"},
+		{Scope: global, Text: "Bad level", ClientId: clientID, SignInId: signInID, Harness: "codex", SkillsLevel: "p:bad"},
 		{Scope: global, RepositoryId: repoID, Text: "Unexpected checkout", ClientId: clientID, SignInId: signInID, Harness: "codex"},
 		{Scope: repository, Text: "Missing checkout"},
 		{Scope: repository, RepositoryId: repoID, Text: "Override parent", SignInId: signInID},

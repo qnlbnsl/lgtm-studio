@@ -386,7 +386,7 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
   const now = useNow();
   const real = s.server.agentMode;
   useEveryStage(s, projects.filter((p) => !p.archived).map((p) => p.id));
-  return <table class="table">
+  return <div class="project-list"><table class="table">
     <thead>
       <tr>
         <th>{tx('home.project_table.project')}</th>
@@ -411,13 +411,13 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
             {p.name}
           </a>
         </td>
-        {showRepo && <td class="mono muted">{repoOf(s, p).name}</td>}
-        <td>{p.archived ? <span class="muted">—</span> : real ? <ServerPhase project={p} /> : <StageDots stage={p.stage} />}</td>
-        <td><StateWord status={st} /></td>
-        <td class="muted truncate" style="max-width:260px">{p.archived ? '—' : real ? leadActivity(lead, now) : (lead.activity || agentStatus(s, lead).word)}</td>
-        <td class="num muted">{p.archived ? '—' : tx('home.project_table.working_of_ags', { working, ags: ags.length })}</td>
-        <td class="muted">{machineOf(s, p.machine)?.name ?? record?.removedMachineName}</td>
-        <td class="mono muted">{real && p.branch ? <button type="button" class="link mono" aria-label={tx('repositories.code.code_of_name', { name: p.name })}
+        {showRepo && <td class="mono muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.repository')} />{repoOf(s, p).name}</td>}
+        <td><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.stage')} />{p.archived ? <span class="muted">—</span> : real ? <ServerPhase project={p} /> : <StageDots stage={p.stage} />}</td>
+        <td><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.status')} /><StateWord status={st} /></td>
+        <td class="muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.project_lead')} />{p.archived ? '—' : real ? leadActivity(lead, now) : (lead.activity || agentStatus(s, lead).word)}</td>
+        <td class="num muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.agents')} />{p.archived ? '—' : tx('home.project_table.working_of_ags', { working, ags: ags.length })}</td>
+        <td class="muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.machine')} />{machineOf(s, p.machine)?.name ?? record?.removedMachineName}</td>
+        <td class="mono muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.branch')} />{real && p.branch ? <button type="button" class="link mono" aria-label={tx('repositories.code.code_of_name', { name: p.name })}
           onClick={(e) => { e.stopPropagation(); act.openDialog({ type: 'project-code', project: p.id }); }}>{p.branch}</button> : p.branch}</td>
         <td style="text-align:right">
           {archivable && <button type="button" class="btn sm" aria-label={tx('repositories.archive.archive_name_label', { name: p.name })}
@@ -431,7 +431,7 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
     })}
       {projects.length === 0 && <tr><td colspan={9} class="muted" data-empty>{tx('home.project_table.no_project_matches')}</td></tr>}
     </tbody>
-  </table>;
+  </table></div>;
 }
 export function AllProjects({ s }: { s: State }) {
   const [q, setQ] = useState(''); const [status, setStatus] = useState('all');

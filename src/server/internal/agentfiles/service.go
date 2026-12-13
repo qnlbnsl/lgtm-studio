@@ -219,7 +219,7 @@ func (s *Service) SaveSkill(ctx context.Context, req *connect.Request[lgtmv1.Sav
 	if err != nil {
 		return nil, err
 	}
-	skill := &lgtmv1.Skill{Name: msg.GetName(), Text: msg.GetText(), Files: msg.GetFiles()}
+	skill := &lgtmv1.Skill{Name: msg.GetName(), Text: msg.GetText(), Files: msg.GetFiles(), Roles: msg.GetRoles()}
 	if err := validateSkill(skill); err != nil {
 		return nil, publicError(err)
 	}
@@ -228,9 +228,16 @@ func (s *Service) SaveSkill(ctx context.Context, req *connect.Request[lgtmv1.Sav
 		return nil, publicError(err)
 	}
 	fields := append(levelFields(ref, msg.GetBaseRevision()), encoded)
+	// Preserve old fingerprints for ordinary saves. Clearing a restriction is a distinct intent.
+	if msg.GetReplaceRoles() {
+		fields = append(fields, []byte("replace_roles"))
+	}
 	level, err := s.saveAndRead(ctx, req.Header(), lgtmv1connect.AgentFilesServiceSaveSkillProcedure, ref, fields,
 		func(ctx context.Context, tx *store.Tx) (uint64, error) {
 			return s.saveLevel(ctx, tx, ref, msg.GetBaseRevision(), func(level *lgtmv1.Level) (*lgtmv1.Level, error) {
+				if len(skillOf(level, skill.GetName()).GetRoles()) != 0 && len(skill.GetRoles()) == 0 && !msg.GetReplaceRoles() {
+					return nil, invalid("Confirm that the skill should apply to all roles.")
+				}
 				level.Skills = append(withoutSkill(level.GetSkills(), skill.GetName()), skill)
 				return level, nil
 			})

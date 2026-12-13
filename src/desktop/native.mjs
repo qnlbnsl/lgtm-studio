@@ -285,7 +285,7 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
     }
     startup.throwIfAborted();
     running = true;
-    return { stop, fetch: request, signIn: sessions?.signIn, role, workerId };
+    return { stop, fetch: request, signIn: sessions?.signIn, role, workerId, editorURL: host?.editorURL };
   } catch (error) {
     await stop();
     if (startup.aborted) throw startup.reason;

@@ -80,6 +80,13 @@ export declare type Chat = Message<"lgtm.v1.Chat"> & {
    * @generated from field: lgtm.v1.ChatPromotion promotion = 12;
    */
   promotion?: ChatPromotion | undefined;
+
+  /**
+   * Only for read-only Skills chats. The level identifies their history and grants no access.
+   *
+   * @generated from field: string skills_level = 13;
+   */
+  skillsLevel: string;
 };
 
 /**
@@ -143,6 +150,13 @@ export declare type ListChatsResponse = Message<"lgtm.v1.ListChatsResponse"> & {
    * @generated from field: repeated lgtm.v1.Chat chats = 1;
    */
   chats: Chat[];
+
+  /**
+   * The server can keep dedicated Skills chats in read-only global sessions.
+   *
+   * @generated from field: bool supports_skills = 2;
+   */
+  supportsSkills: boolean;
 };
 
 /**
@@ -208,6 +222,14 @@ export declare type CreateChatRequest = Message<"lgtm.v1.CreateChatRequest"> & {
    * @generated from field: string effort_id = 10;
    */
   effortId: string;
+
+  /**
+   * A global chat may organize skills at "global", "r:<repository ID>" or "p:<project ID>".
+   * The owner sends the selected skill excerpts in text. No workspace is opened.
+   *
+   * @generated from field: string skills_level = 11;
+   */
+  skillsLevel: string;
 };
 
 /**

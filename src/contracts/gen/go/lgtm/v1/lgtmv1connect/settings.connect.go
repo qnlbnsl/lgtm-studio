@@ -53,6 +53,24 @@ const (
 	// SettingsServiceRestorePortableSetupProcedure is the fully-qualified name of the SettingsService's
 	// RestorePortableSetup RPC.
 	SettingsServiceRestorePortableSetupProcedure = "/lgtm.v1.SettingsService/RestorePortableSetup"
+	// SettingsServiceListSessionReportsProcedure is the fully-qualified name of the SettingsService's
+	// ListSessionReports RPC.
+	SettingsServiceListSessionReportsProcedure = "/lgtm.v1.SettingsService/ListSessionReports"
+	// SettingsServiceConfigureSessionReportsProcedure is the fully-qualified name of the
+	// SettingsService's ConfigureSessionReports RPC.
+	SettingsServiceConfigureSessionReportsProcedure = "/lgtm.v1.SettingsService/ConfigureSessionReports"
+	// SettingsServiceAddSessionReportProcedure is the fully-qualified name of the SettingsService's
+	// AddSessionReport RPC.
+	SettingsServiceAddSessionReportProcedure = "/lgtm.v1.SettingsService/AddSessionReport"
+	// SettingsServiceDeleteSessionReportProcedure is the fully-qualified name of the SettingsService's
+	// DeleteSessionReport RPC.
+	SettingsServiceDeleteSessionReportProcedure = "/lgtm.v1.SettingsService/DeleteSessionReport"
+	// SettingsServiceReviewSessionReportsProcedure is the fully-qualified name of the SettingsService's
+	// ReviewSessionReports RPC.
+	SettingsServiceReviewSessionReportsProcedure = "/lgtm.v1.SettingsService/ReviewSessionReports"
+	// SettingsServiceDismissSessionSuggestionProcedure is the fully-qualified name of the
+	// SettingsService's DismissSessionSuggestion RPC.
+	SettingsServiceDismissSessionSuggestionProcedure = "/lgtm.v1.SettingsService/DismissSessionSuggestion"
 	// SettingsServiceGetServerStatusProcedure is the fully-qualified name of the SettingsService's
 	// GetServerStatus RPC.
 	SettingsServiceGetServerStatusProcedure = "/lgtm.v1.SettingsService/GetServerStatus"
@@ -80,6 +98,18 @@ type SettingsServiceClient interface {
 	// RestorePortableSetup saves reviewed hints and the browser check interval, or clears the hints.
 	// It never configures a connection, grants access, or schedules work.
 	RestorePortableSetup(context.Context, *connect.Request[v1.RestorePortableSetupRequest]) (*connect.Response[v1.RestorePortableSetupResponse], error)
+	// ListSessionReports searches the owner's private reports, including after recording stops.
+	ListSessionReports(context.Context, *connect.Request[v1.ListSessionReportsRequest]) (*connect.Response[v1.ListSessionReportsResponse], error)
+	// ConfigureSessionReports opts in to recording future sessions and optionally to daily reviews.
+	ConfigureSessionReports(context.Context, *connect.Request[v1.ConfigureSessionReportsRequest]) (*connect.Response[v1.ConfigureSessionReportsResponse], error)
+	// AddSessionReport records a lesson supplied by the owner.
+	AddSessionReport(context.Context, *connect.Request[v1.AddSessionReportRequest]) (*connect.Response[v1.AddSessionReportResponse], error)
+	// DeleteSessionReport removes a report and its evidence from the review.
+	DeleteSessionReport(context.Context, *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error)
+	// ReviewSessionReports reconciles the evidence without editing any skill or workflow.
+	ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error)
+	// DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
+	DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error)
 	// GetServerStatus reads the status of the server. It only reads.
 	GetServerStatus(context.Context, *connect.Request[v1.GetServerStatusRequest]) (*connect.Response[v1.GetServerStatusResponse], error)
 	// CheckForUpdate asks whether a newer version exists. It only reads.
@@ -135,6 +165,42 @@ func NewSettingsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(settingsServiceMethods.ByName("RestorePortableSetup")),
 			connect.WithClientOptions(opts...),
 		),
+		listSessionReports: connect.NewClient[v1.ListSessionReportsRequest, v1.ListSessionReportsResponse](
+			httpClient,
+			baseURL+SettingsServiceListSessionReportsProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("ListSessionReports")),
+			connect.WithClientOptions(opts...),
+		),
+		configureSessionReports: connect.NewClient[v1.ConfigureSessionReportsRequest, v1.ConfigureSessionReportsResponse](
+			httpClient,
+			baseURL+SettingsServiceConfigureSessionReportsProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("ConfigureSessionReports")),
+			connect.WithClientOptions(opts...),
+		),
+		addSessionReport: connect.NewClient[v1.AddSessionReportRequest, v1.AddSessionReportResponse](
+			httpClient,
+			baseURL+SettingsServiceAddSessionReportProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("AddSessionReport")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteSessionReport: connect.NewClient[v1.DeleteSessionReportRequest, v1.DeleteSessionReportResponse](
+			httpClient,
+			baseURL+SettingsServiceDeleteSessionReportProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("DeleteSessionReport")),
+			connect.WithClientOptions(opts...),
+		),
+		reviewSessionReports: connect.NewClient[v1.ReviewSessionReportsRequest, v1.ReviewSessionReportsResponse](
+			httpClient,
+			baseURL+SettingsServiceReviewSessionReportsProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("ReviewSessionReports")),
+			connect.WithClientOptions(opts...),
+		),
+		dismissSessionSuggestion: connect.NewClient[v1.DismissSessionSuggestionRequest, v1.DismissSessionSuggestionResponse](
+			httpClient,
+			baseURL+SettingsServiceDismissSessionSuggestionProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("DismissSessionSuggestion")),
+			connect.WithClientOptions(opts...),
+		),
 		getServerStatus: connect.NewClient[v1.GetServerStatusRequest, v1.GetServerStatusResponse](
 			httpClient,
 			baseURL+SettingsServiceGetServerStatusProcedure,
@@ -158,15 +224,21 @@ func NewSettingsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // settingsServiceClient implements SettingsServiceClient.
 type settingsServiceClient struct {
-	watchModelDefaults   *connect.Client[v1.WatchModelDefaultsRequest, v1.WatchModelDefaultsResponse]
-	setModelDefaults     *connect.Client[v1.SetModelDefaultsRequest, v1.SetModelDefaultsResponse]
-	watchServiceSettings *connect.Client[v1.WatchServiceSettingsRequest, v1.WatchServiceSettingsResponse]
-	setServiceSettings   *connect.Client[v1.SetServiceSettingsRequest, v1.SetServiceSettingsResponse]
-	getPortableSetup     *connect.Client[v1.GetPortableSetupRequest, v1.GetPortableSetupResponse]
-	restorePortableSetup *connect.Client[v1.RestorePortableSetupRequest, v1.RestorePortableSetupResponse]
-	getServerStatus      *connect.Client[v1.GetServerStatusRequest, v1.GetServerStatusResponse]
-	checkForUpdate       *connect.Client[v1.CheckForUpdateRequest, v1.CheckForUpdateResponse]
-	restartServer        *connect.Client[v1.RestartServerRequest, v1.RestartServerResponse]
+	watchModelDefaults       *connect.Client[v1.WatchModelDefaultsRequest, v1.WatchModelDefaultsResponse]
+	setModelDefaults         *connect.Client[v1.SetModelDefaultsRequest, v1.SetModelDefaultsResponse]
+	watchServiceSettings     *connect.Client[v1.WatchServiceSettingsRequest, v1.WatchServiceSettingsResponse]
+	setServiceSettings       *connect.Client[v1.SetServiceSettingsRequest, v1.SetServiceSettingsResponse]
+	getPortableSetup         *connect.Client[v1.GetPortableSetupRequest, v1.GetPortableSetupResponse]
+	restorePortableSetup     *connect.Client[v1.RestorePortableSetupRequest, v1.RestorePortableSetupResponse]
+	listSessionReports       *connect.Client[v1.ListSessionReportsRequest, v1.ListSessionReportsResponse]
+	configureSessionReports  *connect.Client[v1.ConfigureSessionReportsRequest, v1.ConfigureSessionReportsResponse]
+	addSessionReport         *connect.Client[v1.AddSessionReportRequest, v1.AddSessionReportResponse]
+	deleteSessionReport      *connect.Client[v1.DeleteSessionReportRequest, v1.DeleteSessionReportResponse]
+	reviewSessionReports     *connect.Client[v1.ReviewSessionReportsRequest, v1.ReviewSessionReportsResponse]
+	dismissSessionSuggestion *connect.Client[v1.DismissSessionSuggestionRequest, v1.DismissSessionSuggestionResponse]
+	getServerStatus          *connect.Client[v1.GetServerStatusRequest, v1.GetServerStatusResponse]
+	checkForUpdate           *connect.Client[v1.CheckForUpdateRequest, v1.CheckForUpdateResponse]
+	restartServer            *connect.Client[v1.RestartServerRequest, v1.RestartServerResponse]
 }
 
 // WatchModelDefaults calls lgtm.v1.SettingsService.WatchModelDefaults.
@@ -197,6 +269,36 @@ func (c *settingsServiceClient) GetPortableSetup(ctx context.Context, req *conne
 // RestorePortableSetup calls lgtm.v1.SettingsService.RestorePortableSetup.
 func (c *settingsServiceClient) RestorePortableSetup(ctx context.Context, req *connect.Request[v1.RestorePortableSetupRequest]) (*connect.Response[v1.RestorePortableSetupResponse], error) {
 	return c.restorePortableSetup.CallUnary(ctx, req)
+}
+
+// ListSessionReports calls lgtm.v1.SettingsService.ListSessionReports.
+func (c *settingsServiceClient) ListSessionReports(ctx context.Context, req *connect.Request[v1.ListSessionReportsRequest]) (*connect.Response[v1.ListSessionReportsResponse], error) {
+	return c.listSessionReports.CallUnary(ctx, req)
+}
+
+// ConfigureSessionReports calls lgtm.v1.SettingsService.ConfigureSessionReports.
+func (c *settingsServiceClient) ConfigureSessionReports(ctx context.Context, req *connect.Request[v1.ConfigureSessionReportsRequest]) (*connect.Response[v1.ConfigureSessionReportsResponse], error) {
+	return c.configureSessionReports.CallUnary(ctx, req)
+}
+
+// AddSessionReport calls lgtm.v1.SettingsService.AddSessionReport.
+func (c *settingsServiceClient) AddSessionReport(ctx context.Context, req *connect.Request[v1.AddSessionReportRequest]) (*connect.Response[v1.AddSessionReportResponse], error) {
+	return c.addSessionReport.CallUnary(ctx, req)
+}
+
+// DeleteSessionReport calls lgtm.v1.SettingsService.DeleteSessionReport.
+func (c *settingsServiceClient) DeleteSessionReport(ctx context.Context, req *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error) {
+	return c.deleteSessionReport.CallUnary(ctx, req)
+}
+
+// ReviewSessionReports calls lgtm.v1.SettingsService.ReviewSessionReports.
+func (c *settingsServiceClient) ReviewSessionReports(ctx context.Context, req *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error) {
+	return c.reviewSessionReports.CallUnary(ctx, req)
+}
+
+// DismissSessionSuggestion calls lgtm.v1.SettingsService.DismissSessionSuggestion.
+func (c *settingsServiceClient) DismissSessionSuggestion(ctx context.Context, req *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error) {
+	return c.dismissSessionSuggestion.CallUnary(ctx, req)
 }
 
 // GetServerStatus calls lgtm.v1.SettingsService.GetServerStatus.
@@ -230,6 +332,18 @@ type SettingsServiceHandler interface {
 	// RestorePortableSetup saves reviewed hints and the browser check interval, or clears the hints.
 	// It never configures a connection, grants access, or schedules work.
 	RestorePortableSetup(context.Context, *connect.Request[v1.RestorePortableSetupRequest]) (*connect.Response[v1.RestorePortableSetupResponse], error)
+	// ListSessionReports searches the owner's private reports, including after recording stops.
+	ListSessionReports(context.Context, *connect.Request[v1.ListSessionReportsRequest]) (*connect.Response[v1.ListSessionReportsResponse], error)
+	// ConfigureSessionReports opts in to recording future sessions and optionally to daily reviews.
+	ConfigureSessionReports(context.Context, *connect.Request[v1.ConfigureSessionReportsRequest]) (*connect.Response[v1.ConfigureSessionReportsResponse], error)
+	// AddSessionReport records a lesson supplied by the owner.
+	AddSessionReport(context.Context, *connect.Request[v1.AddSessionReportRequest]) (*connect.Response[v1.AddSessionReportResponse], error)
+	// DeleteSessionReport removes a report and its evidence from the review.
+	DeleteSessionReport(context.Context, *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error)
+	// ReviewSessionReports reconciles the evidence without editing any skill or workflow.
+	ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error)
+	// DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
+	DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error)
 	// GetServerStatus reads the status of the server. It only reads.
 	GetServerStatus(context.Context, *connect.Request[v1.GetServerStatusRequest]) (*connect.Response[v1.GetServerStatusResponse], error)
 	// CheckForUpdate asks whether a newer version exists. It only reads.
@@ -281,6 +395,42 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(settingsServiceMethods.ByName("RestorePortableSetup")),
 		connect.WithHandlerOptions(opts...),
 	)
+	settingsServiceListSessionReportsHandler := connect.NewUnaryHandler(
+		SettingsServiceListSessionReportsProcedure,
+		svc.ListSessionReports,
+		connect.WithSchema(settingsServiceMethods.ByName("ListSessionReports")),
+		connect.WithHandlerOptions(opts...),
+	)
+	settingsServiceConfigureSessionReportsHandler := connect.NewUnaryHandler(
+		SettingsServiceConfigureSessionReportsProcedure,
+		svc.ConfigureSessionReports,
+		connect.WithSchema(settingsServiceMethods.ByName("ConfigureSessionReports")),
+		connect.WithHandlerOptions(opts...),
+	)
+	settingsServiceAddSessionReportHandler := connect.NewUnaryHandler(
+		SettingsServiceAddSessionReportProcedure,
+		svc.AddSessionReport,
+		connect.WithSchema(settingsServiceMethods.ByName("AddSessionReport")),
+		connect.WithHandlerOptions(opts...),
+	)
+	settingsServiceDeleteSessionReportHandler := connect.NewUnaryHandler(
+		SettingsServiceDeleteSessionReportProcedure,
+		svc.DeleteSessionReport,
+		connect.WithSchema(settingsServiceMethods.ByName("DeleteSessionReport")),
+		connect.WithHandlerOptions(opts...),
+	)
+	settingsServiceReviewSessionReportsHandler := connect.NewUnaryHandler(
+		SettingsServiceReviewSessionReportsProcedure,
+		svc.ReviewSessionReports,
+		connect.WithSchema(settingsServiceMethods.ByName("ReviewSessionReports")),
+		connect.WithHandlerOptions(opts...),
+	)
+	settingsServiceDismissSessionSuggestionHandler := connect.NewUnaryHandler(
+		SettingsServiceDismissSessionSuggestionProcedure,
+		svc.DismissSessionSuggestion,
+		connect.WithSchema(settingsServiceMethods.ByName("DismissSessionSuggestion")),
+		connect.WithHandlerOptions(opts...),
+	)
 	settingsServiceGetServerStatusHandler := connect.NewUnaryHandler(
 		SettingsServiceGetServerStatusProcedure,
 		svc.GetServerStatus,
@@ -313,6 +463,18 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 			settingsServiceGetPortableSetupHandler.ServeHTTP(w, r)
 		case SettingsServiceRestorePortableSetupProcedure:
 			settingsServiceRestorePortableSetupHandler.ServeHTTP(w, r)
+		case SettingsServiceListSessionReportsProcedure:
+			settingsServiceListSessionReportsHandler.ServeHTTP(w, r)
+		case SettingsServiceConfigureSessionReportsProcedure:
+			settingsServiceConfigureSessionReportsHandler.ServeHTTP(w, r)
+		case SettingsServiceAddSessionReportProcedure:
+			settingsServiceAddSessionReportHandler.ServeHTTP(w, r)
+		case SettingsServiceDeleteSessionReportProcedure:
+			settingsServiceDeleteSessionReportHandler.ServeHTTP(w, r)
+		case SettingsServiceReviewSessionReportsProcedure:
+			settingsServiceReviewSessionReportsHandler.ServeHTTP(w, r)
+		case SettingsServiceDismissSessionSuggestionProcedure:
+			settingsServiceDismissSessionSuggestionHandler.ServeHTTP(w, r)
 		case SettingsServiceGetServerStatusProcedure:
 			settingsServiceGetServerStatusHandler.ServeHTTP(w, r)
 		case SettingsServiceCheckForUpdateProcedure:
@@ -350,6 +512,30 @@ func (UnimplementedSettingsServiceHandler) GetPortableSetup(context.Context, *co
 
 func (UnimplementedSettingsServiceHandler) RestorePortableSetup(context.Context, *connect.Request[v1.RestorePortableSetupRequest]) (*connect.Response[v1.RestorePortableSetupResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.RestorePortableSetup is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) ListSessionReports(context.Context, *connect.Request[v1.ListSessionReportsRequest]) (*connect.Response[v1.ListSessionReportsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.ListSessionReports is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) ConfigureSessionReports(context.Context, *connect.Request[v1.ConfigureSessionReportsRequest]) (*connect.Response[v1.ConfigureSessionReportsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.ConfigureSessionReports is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) AddSessionReport(context.Context, *connect.Request[v1.AddSessionReportRequest]) (*connect.Response[v1.AddSessionReportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.AddSessionReport is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) DeleteSessionReport(context.Context, *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.DeleteSessionReport is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.ReviewSessionReports is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.DismissSessionSuggestion is not implemented"))
 }
 
 func (UnimplementedSettingsServiceHandler) GetServerStatus(context.Context, *connect.Request[v1.GetServerStatusRequest]) (*connect.Response[v1.GetServerStatusResponse], error) {

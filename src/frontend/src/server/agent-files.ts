@@ -29,7 +29,7 @@ export const agentFilesOffered = (): boolean => offers(AgentFilesService.typeNam
 // ---- the bounds of the design's rules 3 to 6, 15b and 39 -----------------------------------------
 export const TEXT_BYTES = 12_288;
 export const DOCUMENT_BYTES = 16_384;
-export const SKILL_TEXT_BYTES = 16_384;
+export const SKILL_TEXT_BYTES = 98_304;
 export const SKILL_FILES = 32;
 export const SKILL_FILE_BYTES = 65_536;
 export const SKILL_BYTES = 262_144;
@@ -394,10 +394,10 @@ export async function saveDocument(scope: SessionScope, key: LevelKey, baseRevis
 }
 
 /** Saves a skill with all its files. */
-export async function saveSkill(scope: SessionScope, key: LevelKey, baseRevision: bigint, name: string, text: string, files: SkillFile[]): Promise<Level | undefined> {
+export async function saveSkill(scope: SessionScope, key: LevelKey, baseRevision: bigint, name: string, text: string, files: SkillFile[], roles: AgentRole[], replaceRoles = false): Promise<Level | undefined> {
   const body = files.map((f) => ({ path: f.path, content: f.content, program: f.program }));
-  const reply = await keyed(scope, ['skill', levelId(key), baseRevision, name, text, body], (options) =>
-    scope.clients.agentFiles.saveSkill({ ...levelFields(key), baseRevision, name, text, files: body }, options));
+  const reply = await keyed(scope, ['skill', levelId(key), baseRevision, name, text, body, roles, replaceRoles], (options) =>
+    scope.clients.agentFiles.saveSkill({ ...levelFields(key), baseRevision, name, text, files: body, roles, replaceRoles }, options));
   keepLevel(reply.level);
   return reply.level;
 }

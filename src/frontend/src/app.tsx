@@ -48,7 +48,7 @@ import { inDefine, phaseName, projectStage, useStage, useWorkspaceTeams, workOff
 import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, ServerProjectGeneral, seedService, Saved, machineAction } from './screens/service';
 import { settingsOffered } from './server/settings';
 import { workflowsOffered } from './server/workflows';
-import { PreviewSettings, previewsOffered } from './screens/browser';
+import { browserAvailable, PreviewSettings, previewsOffered } from './screens/browser';
 import { mapsOffered } from './screens/map';
 import { mockupsOffered } from './server/mockups';
 import { Login, FirstRun, seedAuth, serverFirstRunOpens, serverFirstRunPending } from './screens/auth';
@@ -876,7 +876,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       </div>
     </div>
   </div>;
-  const serverDesign = !!realPage && tab === 'design' && (mockupsOffered() || previewsOffered() || mapsOffered());
+  const serverDesign = !!realPage && tab === 'design' && (mockupsOffered() || browserAvailable() || mapsOffered());
   let body: ComponentChildren;
   if (real) body = realPage && finishedPage ? <div class="wf" data-main>
       <ServerStatusNav project={project} current="finished" />
@@ -1053,6 +1053,9 @@ function App() {
   // The mock has the Questions view, so a question's card opens there.
   questionsView.on = compatibility;
   const [drawer, setDrawer] = useState(false); const [peek, setPeek] = useState(false);
+  const mobile = useMedia('(max-width: 860px)');
+  // Keep the desktop preference, and close the drawer when a dialog opens or the window grows.
+  useLayoutEffect(() => { if (!mobile || s.dialog) setDrawer(false); }, [mobile, s.dialog]);
   const [repositoryTerminal, setRepositoryTerminal] = useState(false);
   const repositoryReady = s.server.repositoryMode && s.server.status === 'ready' && s.session.status === 'in' && s.server.synced;
   useEffect(() => { if (!repositoryReady) setRepositoryTerminal(false); }, [repositoryReady]);
@@ -1061,6 +1064,7 @@ function App() {
     setDrawer(false);
   });
   useKey((e) => {
+    if (e.key === 'Escape') setDrawer(false);
     const mod = isMac ? e.metaKey : e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); act.openDialog({ type: 'switcher' }); }
     if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); act.setPref('sidebarFolded', !store.state.prefs.sidebarFolded); }
@@ -1163,12 +1167,12 @@ function App() {
   if (looseServer) content = <div class="with-term"><div class="wt-view fill">{content}</div><ServerTerminalPanel s={s} place={looseServer} /></div>;
   // Focus hides the sidebar, the top bar, the tab row and the lead panel, so the board fills the window.
   const focus = s.ui.focus && (top === 'p' && ((route.parts[2] || homeTab()) === 'board' || route.parts[2] === 'design' && route.parts[3] === 'architecture') || top === 'r' && route.parts[2] === 'board');
-  return <div class={cx('app', s.prefs.sidebarFolded && 'folded', s.prefs.sidebarFolded && peek && 'peek', drawer && 'drawer-open', focus && 'focus')} style={{ '--sidebar-w': s.prefs.sidebarWidth + 'px' }}>
+  return <div class={cx('app', !mobile && s.prefs.sidebarFolded && 'folded', !mobile && s.prefs.sidebarFolded && peek && 'peek', mobile && drawer && 'drawer-open', focus && 'focus')} style={{ '--sidebar-w': s.prefs.sidebarWidth + 'px' }}>
     <button type="button" class="btn skip" onClick={() => { const m = document.querySelector<HTMLElement>('.view-body'); m?.setAttribute('tabindex', '-1'); m?.focus(); }}>
       {tx('app.app.skip_to_content')}
     </button>
     <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} terminalOpen={s.server.repositoryMode && !terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
-    {drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
+    {mobile && drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
     <div class="main"><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</div>
     {repositoryReady && s.server.agentMode && chatsOffered() && <GlobalChat s={s} />}
     <DialogHost s={s} />

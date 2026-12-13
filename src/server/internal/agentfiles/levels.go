@@ -127,6 +127,7 @@ func stamp(level *lgtmv1.Level, ref LevelRef) {
 		level.RepositoryId = proto.String(ref.RepositoryID)
 	}
 	level.Fixed = fixedLevelDocuments()
+	level.SupportsSkillRoles = true
 }
 
 // changedParts names the parts in which two contents differ, as LevelRevision.changed names them.

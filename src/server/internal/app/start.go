@@ -430,6 +430,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
 	agentService.SetModelPolicy(modelPolicy)
+	agentService.RecordSessionReport = settings.RecordAgentOutcome
 	state.SetCommandPolicy(func(ctx context.Context, tx *store.Tx, machineID string, command *linkv1.Command) (bool, error) {
 		if allowed, err := agentService.CheckCommandModel(ctx, tx, machineID, command); err != nil || !allowed {
 			return false, err
@@ -963,6 +964,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Online:  machineCalls.Online,
 		Restart: st.restarter.Restart,
 	})
+	st.workers.Go(func() { settingsService.RunReportReviews(st.life, report) })
 	websiteCtx, cancelWebsite := context.WithTimeout(st.life, probeBudget)
 	err = settingsService.LoadWebsiteAccess(websiteCtx)
 	cancelWebsite()

@@ -1,6 +1,7 @@
 // Electron keeps one background owner of the configured services. Windows can
 // be hidden, reopened or recreated without launching a second set of children.
-import { app, BrowserWindow, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, WebContentsView, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
+import { attachBrowser, studioDestination } from './browser.mjs';
 import { installDebugShipping } from './debug-shipping.mjs';
 import { startNative } from './native.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
@@ -10,7 +11,7 @@ import { startSingleNode } from './single-node.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, stopLocalWork } from './work.mjs';
 import { readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -88,7 +89,13 @@ async function signIn(contents) {
 function createWindow(show) {
   const win = new BrowserWindow({
     width: 1440, height: 900, title: 'LGTM Studio', show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(here, 'browser-preload.cjs') },
+  });
+  const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
+  attachBrowser(win, { WebContentsView, session }, ownAddress, blocked);
+  win.webContents.on('did-create-window', child => {
+    attachBrowser(child, { WebContentsView, session }, ownAddress, blocked);
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   });
   primary = win;
   tray.track(win);
@@ -197,6 +204,12 @@ async function start() {
   tray = installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, role: settings.role, profile: settings.profile,
     signIn: signInLocal,
     open, describeWork: () => ready ? describeWork(work()) : 'Studio is still starting.', stop });
+  // Do not present a machine certificate to a site in a guest session.
+  app.on('select-client-certificate', (event, contents, _url, _list, answer) => {
+    if (contents?.session === session.defaultSession) return;
+    event.preventDefault();
+    answer();
+  });
   // A renderer with unsaved changes must not leave a half-stopped desktop after confirmation.
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-prevent-unload', event => { if (stopping.signal.aborted) event.preventDefault(); });

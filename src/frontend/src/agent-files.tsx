@@ -7,7 +7,7 @@
 // page and a project's page add the owner's approvals of the repository's own instruction file.
 // The Setup of an agent's start opens from the agent actions of its thread.
 import type { ComponentChildren } from 'preact';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useId, useMemo, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole } from '@lgtm/api/agents';
 import { Icon, ago, cx, go, useNow } from './lib';
@@ -27,6 +27,9 @@ import {
 } from './server/agent-files';
 import type { DialogState, State } from './types';
 import { t } from './texts';
+import { inspectSkills, readSkillFiles, type SkillPackage } from './skill-import';
+import { SkillsChat } from './skills-chat';
+import './css/skill-import.css';
 
 export { agentFilesOffered };
 
@@ -195,7 +198,132 @@ function DocumentPart({ scope, levelKey, level, harness }: { scope: SessionScope
 }
 
 // ---- the skills ------------------------------------------------------------------------------------
-interface SkillDraft { name: string; text: string; files: SkillFile[] }
+// Null means all roles. A briefly empty selection never grants all agents a skill.
+type Assignment = AgentRole[] | null;
+function SkillRoles({ roles, onChange, disabled }: { roles: Assignment; onChange: (roles: Assignment) => void; disabled: boolean }) {
+  const id = useId();
+  return <fieldset class="af-skill-roles" disabled={disabled}>
+    <legend>{t('agent_files.import.assign')}</legend>
+    <small class="muted" style="flex-basis:100%">{t('agent_files.import.side_chats')}</small>
+    <label class="check"><input type="checkbox" checked={roles === null} onChange={() => onChange(roles ? null : [])} />{t('agent_files.import.all')}</label>
+    {Object.keys(ROLE_NAME).map(Number).map((role) => <label class="check" key={role}>
+      <input type="checkbox" checked={!!roles?.includes(role)} aria-describedby={roles?.length === 0 ? id : undefined}
+        onChange={(e) => onChange(e.currentTarget.checked ? [...(roles ?? []), role] : (roles ?? []).filter((r) => r !== role))} />
+      {roleName(role)}
+    </label>)}
+    {roles?.length === 0 && <span id={id} class="svc-err">{t('agent_files.import.choose')}</span>}
+  </fieldset>;
+}
+
+function SkillImport({ scope, levelKey, level }: { scope: SessionScope | null; levelKey: LevelKey; level: Level }) {
+  const [packages, setPackages] = useState<SkillPackage[]>([]);
+  const [chosen, setChosen] = useState<SkillPackage[]>([]);
+  const [query, setQuery] = useState('');
+  const [roles, setRoles] = useState<Assignment>(null);
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome>(null);
+  const available = SKILLS - level.skills.length;
+  const exists = (item: SkillPackage) => level.skills.some((skill) => skill.name === item.name);
+  const selected = chosen.filter((item) => !exists(item));
+  const canUpload = !!scope && !busy && selected.length > 0 && selected.length <= available && roles?.length !== 0 && (!roles || level.supportsSkillRoles);
+  const names = new Set<string>();
+  const repeated = new Set<string>();
+  for (const { name } of packages) {
+    if (names.has(name)) repeated.add(name);
+    names.add(name);
+  }
+  const reset = () => { setPackages([]); setChosen([]); setQuery(''); setRoles(null); setOutcome(null); };
+  const load = async (input: HTMLInputElement) => {
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length) return;
+    reset();
+    setBusy(true);
+    try {
+      const items = await inspectSkills(files);
+      setPackages(items);
+      if (!items.length) setOutcome({ tone: 'error', text: t('agent_files.import.missing') });
+      else if (items.length === 1 && !items[0]!.problem && !exists(items[0]!)) setChosen(items);
+    } finally { setBusy(false); }
+  };
+  const upload = async () => {
+    if (!scope || !canUpload) return;
+    setBusy(true);
+    setOutcome(null);
+    let revision = level.revision;
+    let count = 0;
+    try {
+      // Advance only on a confirmed save. Another editor's concurrent change must stop the batch.
+      for (const item of selected) {
+        if (!scope.isCurrent()) return;
+        const files = await readSkillFiles(item);
+        if (!scope.isCurrent()) return;
+        const next = await saveSkill(scope, levelKey, revision, item.name, item.text, files, roles ?? []);
+        if (!scope.isCurrent()) return;
+        if (!next || !next.skills.some((skill) => skill.name === item.name)) throw new Error(t('agent_files.import.no_reply'));
+        revision = next.revision;
+        count++;
+        setChosen((prev) => prev.filter((x) => x !== item));
+        setPackages((prev) => prev.filter((x) => x !== item));
+      }
+      setOutcome({ tone: 'ok', text: t('agent_files.import.saved', { count }) });
+    } catch (e) {
+      if (scope.isCurrent()) setOutcome({ tone: 'error', text: [count && t('agent_files.import.saved', { count }), refusal(e)].filter(Boolean).join(' ') });
+    } finally { setBusy(false); }
+  };
+  return <div class="af-import" aria-busy={busy}>
+    <p>{t('agent_files.import.help')}</p>
+    <div class="af-save">
+      <label class="btn">{t('agent_files.import.folder')}
+        <input type="file" class="af-file-input" multiple ref={(el) => { if (el) el.webkitdirectory = true; }}
+          disabled={busy} onChange={(e) => void load(e.currentTarget)} />
+      </label>
+      <label class="btn">{t('agent_files.import.file')}
+        <input type="file" class="af-file-input" accept=".md" disabled={busy} onChange={(e) => void load(e.currentTarget)} />
+      </label>
+      {busy && !packages.length && <span role="status">{t('agent_files.import.reading')}</span>}
+    </div>
+    {packages.length > 0 && <>
+      <p class="muted">{t('agent_files.import.review')}</p>
+      {packages.length > 4 && <input class="input" type="search" value={query} placeholder={t('agent_files.import.search')}
+        aria-label={t('agent_files.import.search')} onInput={(e) => setQuery(e.currentTarget.value)} />}
+      <div class="af-packages">
+        {packages.filter((item) => [item.name, item.path, item.description].some((s) => s.toLowerCase().includes(query.trim().toLowerCase()))).map((item) => {
+          const name = item.name || item.path;
+          const issue = item.problem || (exists(item) ? t('agent_files.import.conflict') : '');
+          return <div key={item.path} class="af-package">
+            <label class="check"><input type="checkbox" aria-label={t('agent_files.import.select', { name })}
+              checked={selected.includes(item)} disabled={busy || !!issue}
+              onChange={(e) => {
+                const others = selected.filter((other) => other.name !== item.name);
+                setChosen(e.currentTarget.checked ? [...others, item] : others);
+              }} /><b>{name}</b></label>
+            <small class="mono muted">{item.path}</small>
+            {issue ? <span class="svc-err">{issue}</span> : <>
+              {repeated.has(name) && <span class="warn-text">{t('agent_files.import.duplicates')}</span>}
+              <p>{item.description}</p>
+              <details>
+                <summary>{t('agent_files.import.preview', { name })} · {t('agent_files.skill.count_files', { count: item.files.length })}</summary>
+                <pre class="code af-pre">{item.text}</pre>
+                <ul>{item.files.map(({ path, file }) => <li key={path}><code>{path}</code> · {t('agent_files.bytes', { bytes: file.size })}</li>)}</ul>
+              </details>
+            </>}
+          </div>;
+        })}
+      </div>
+      {level.supportsSkillRoles && <SkillRoles roles={roles} onChange={setRoles} disabled={busy} />}
+      <div class="af-save">
+        <button type="button" class="btn primary" disabled={!canUpload}
+          onClick={upload}>{t('agent_files.import.save', { count: selected.length })}</button>
+        <button type="button" class="btn" disabled={busy} onClick={reset}>{t('agent_files.import.close')}</button>
+        <span class={selected.length > available ? 'svc-err' : 'muted'}>{t('agent_files.import.limit', { available, max: SKILLS })}</span>
+      </div>
+    </>}
+    <OutcomeLine outcome={outcome} />
+  </div>;
+}
+
+interface SkillDraft { name: string; text: string; files: SkillFile[]; roles: Assignment; rolesTouched?: boolean }
 const skillTemplate = (name: string) => `---\nname: ${name}\ndescription: \n---\n`;
 
 function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
@@ -203,7 +331,9 @@ function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
 }) {
   const draft = useDraft<SkillDraft>(skill, level.revision);
   const save = useSave();
+  // A text or file edit follows the current server assignment, including on a stale retry.
   const v = draft.value;
+  const assigned = v.rolesTouched ? v.roles : skill.roles;
   const size = skillBytes(v.text, v.files);
   const badPath = v.files.find((f) => !skillPathShaped(f.path) || v.files.filter((g) => g.path === f.path).length > 1);
   const problem = byteLength(v.text) > SKILL_TEXT_BYTES ? t('agent_files.longer_than', { bytes: SKILL_TEXT_BYTES.toLocaleString('en-GB') })
@@ -219,13 +349,14 @@ function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
     setFiles([...v.files.filter((f) => !added.some((a) => a.path === f.path)), ...added]);
   };
   const submit = async () => {
-    if (await save.run(scope, (sc) => saveSkill(sc, levelKey, draft.base, v.name, v.text, v.files), draft.rebase)) { draft.clear(); onDone?.(); }
+    if (await save.run(scope, (sc) => saveSkill(sc, levelKey, draft.base, v.name, v.text, v.files, assigned ?? [], !!v.rolesTouched && assigned === null), draft.rebase)) { draft.clear(); onDone?.(); }
   };
   const remove = () => act.confirm({
     title: t('agent_files.skill.remove_title', { name: v.name }), action: t('agent_files.skill.remove'),
     onConfirm: () => void save.run(scope, (sc) => removeSkill(sc, levelKey, level.revision, v.name)),
   });
   return <div class="af-skill-body" role="group" aria-label={t('agent_files.skill.label', { name: v.name })}>
+    {level.supportsSkillRoles && <SkillRoles roles={assigned} disabled={save.busy} onChange={(roles) => { draft.edit({ ...v, roles, rolesTouched: true }); save.setOutcome(null); }} />}
     <label class="af-label" for={domId('skill-' + v.name)}>{t('agent_files.skill_editor.skill_md')}</label>
     <textarea id={domId('skill-' + v.name)} class="textarea mono af-editor" rows={8} spellcheck={false} value={v.text}
       onInput={(e) => { draft.edit({ ...v, text: e.currentTarget.value }); save.setOutcome(null); }} />
@@ -236,7 +367,7 @@ function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
           <td><input class="input mono" aria-label={t('agent_files.skill.path_of', { path: f.path })} value={f.path}
             onInput={(e) => setFiles(v.files.map((g, j) => j === i ? { ...g, path: e.currentTarget.value } as SkillFile : g))} /></td>
           <td class="muted">{t('agent_files.bytes', { bytes: f.content.length.toLocaleString('en-GB') })}</td>
-          <td><input type="checkbox" aria-label={t('agent_files.skill.program_of', { path: f.path })} checked={f.program}
+          <td data-label={t('agent_files.skill.program')}><input type="checkbox" aria-label={t('agent_files.skill.program_of', { path: f.path })} checked={f.program}
             onChange={(e) => setFiles(v.files.map((g, j) => j === i ? { ...g, program: e.currentTarget.checked } as SkillFile : g))} /></td>
           <td><button type="button" class="icon-btn sm" aria-label={t('agent_files.skill.remove_file', { path: f.path })}
             onClick={() => setFiles(v.files.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button></td>
@@ -254,7 +385,7 @@ function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
       <span class="muted">{t('agent_files.bytes', { bytes: size.toLocaleString('en-GB') })}</span>
       {!fresh && <button type="button" class="btn danger" disabled={save.busy} onClick={remove}>{t('agent_files.skill.remove')}</button>}
       {fresh && <button type="button" class="btn" onClick={onDone}>{t('agent_files.cancel')}</button>}
-      <button type="button" class="btn primary" disabled={(!draft.dirty && !fresh) || !!problem || save.busy} aria-busy={save.busy} onClick={submit}>{t('agent_files.save')}</button>
+      <button type="button" class="btn primary" disabled={(!draft.dirty && !fresh) || assigned?.length === 0 || !!problem || save.busy} aria-busy={save.busy} onClick={submit}>{t('agent_files.save')}</button>
       <OutcomeLine outcome={save.outcome} />
     </div>
   </div>;
@@ -267,15 +398,20 @@ function SkillsPart({ scope, levelKey, level }: { scope: SessionScope | null; le
   const why = !name ? '' : !skillNameShaped(name) ? t('agent_files.skill.name_shape') : taken ? t('agent_files.skill.name_taken') : '';
   const full = level.skills.length >= SKILLS;
   return <Part title={t('agent_files.skills')} id="af-skills">
+    <p class="muted">{t('agent_files.import.how')}</p>
+    {!level.supportsSkillRoles && <p class="muted">{t('agent_files.import.legacy')}</p>}
+    <SkillImport scope={scope} levelKey={levelKey} level={level} />
     <div class="af-skills">
       {level.skills.map((x) => <details key={x.name} class="af-skill">
-        <summary><b>{x.name}</b><span class="muted">{t('agent_files.skill.count_files', { count: x.files.length })}</span></summary>
-        <SkillEditor scope={scope} levelKey={levelKey} level={level} skill={{ name: x.name, text: x.text, files: x.files }} />
+        <summary><b>{x.name}</b><span class="muted">{t('agent_files.skill.count_files', { count: x.files.length })}</span>
+          <span class="muted">{x.roles.length ? x.roles.map(roleName).join(', ') : t('agent_files.import.all')}</span>
+        </summary>
+        <SkillEditor scope={scope} levelKey={levelKey} level={level} skill={{ name: x.name, text: x.text, files: x.files, roles: x.roles.length ? x.roles : null }} />
       </details>)}
       {!level.skills.length && !fresh && <span class="muted">{t('agent_files.none')}</span>}
       {fresh && <div class="af-skill af-fresh">
         <b>{fresh}</b>
-        <SkillEditor scope={scope} levelKey={levelKey} level={level} skill={{ name: fresh, text: skillTemplate(fresh), files: [] }} fresh onDone={() => setFresh(null)} />
+        <SkillEditor scope={scope} levelKey={levelKey} level={level} skill={{ name: fresh, text: skillTemplate(fresh), files: [], roles: null }} fresh onDone={() => setFresh(null)} />
       </div>}
     </div>
     {!fresh && !full && <form class="af-save" onSubmit={(e) => { e.preventDefault(); if (name && !why) { setFresh(name); setName(''); } }}>
@@ -484,7 +620,7 @@ export function useRepositoryFileBellEntries(s: State): RepositoryFileBellEntry[
 
 // ---- the whole page --------------------------------------------------------------------------------
 /** The page "Agent files" of one level. */
-export function AgentFilesPage({ s: _s, levelKey, repositoryId }: { s: State; levelKey: LevelKey; repositoryId?: string | undefined }) {
+export function AgentFilesPage({ s, levelKey, repositoryId }: { s: State; levelKey: LevelKey; repositoryId?: string | undefined }) {
   const [scope] = useState(captureSession);
   const { level, ready } = useLevel(scope, levelKey);
   const global = isGlobal(levelKey);
@@ -505,6 +641,9 @@ export function AgentFilesPage({ s: _s, levelKey, repositoryId }: { s: State; le
   const head = <div class="af-head">
     <h1 class="page-title">{t('agent_files.title')}</h1>
     <span class="grow" />
+    <button type="button" class="btn" disabled={!level} onClick={() => document.getElementById('af-skills')?.scrollIntoView({ block: 'start' })}>
+      {t('agent_files.skills')}
+    </button>
     <button type="button" class="btn" disabled={!level} onClick={() => act.openDialog({ type: 'agent-files-history', levelKey })}>
       <Icon name="history" size={14} />{t('agent_files.history')}
     </button>
@@ -517,7 +656,8 @@ export function AgentFilesPage({ s: _s, levelKey, repositoryId }: { s: State; le
     {head}
     <TextPart key={'text:' + levelKey.projectId + levelKey.repositoryId} scope={scope} levelKey={levelKey} level={level} />
     {DOCUMENT_HARNESSES.map((h) => <DocumentPart key={h} scope={scope} levelKey={levelKey} level={level} harness={h} />)}
-    <SkillsPart scope={scope} levelKey={levelKey} level={level} />
+    <SkillsPart key={'skills:' + levelKey.projectId + levelKey.repositoryId} scope={scope} levelKey={levelKey} level={level} />
+    <SkillsChat s={s} levelKey={levelKey} level={level} />
     {global && <SecretsPart scope={scope} />}
     {global && <RolesPart scope={scope} />}
     {repositoryId && <RepositoryFilePart repositoryId={repositoryId} />}
@@ -528,6 +668,7 @@ export function AgentFilesPage({ s: _s, levelKey, repositoryId }: { s: State; le
 function partLabel(key: string): string {
   if (key === 'text') return t('agent_files.guardrail_text');
   if (key.startsWith('document:')) return documentTitle(key.slice('document:'.length));
+  if (key.startsWith('roles:')) return t('agent_files.import.assigned', { name: key.slice('roles:'.length) });
   if (key.startsWith('skill:')) { const rest = key.slice('skill:'.length); const slash = rest.indexOf('/'); return t('agent_files.scope.path_and_name', { path: rest.slice(0, slash), name: rest.slice(slash + 1) }); }
   return key;
 }
@@ -541,6 +682,8 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.e
 
 function Differences({ before, after }: { before: Level | undefined; after: Level | undefined }) {
   const a = levelParts(before); const b = levelParts(after);
+  for (const skill of before?.skills ?? []) if (skill.roles.length) a.set('roles:' + skill.name, skill.roles.map(roleName).join(', '));
+  for (const skill of after?.skills ?? []) if (skill.roles.length) b.set('roles:' + skill.name, skill.roles.map(roleName).join(', '));
   const keys = [...new Set([...a.keys(), ...b.keys()])].sort();
   const changed = keys.filter((k) => {
     const x = a.get(k); const y = b.get(k);

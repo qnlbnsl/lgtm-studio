@@ -55,6 +55,8 @@ message Chat {
   string client_id = 11;
   // Present while the owner has a promotion request to answer.
   ChatPromotion promotion = 12;
+  // Only for read-only Skills chats. The level identifies their history and grants no access.
+  string skills_level = 13;
 }
 
 message ChatPromotion {
@@ -70,6 +72,8 @@ message ListChatsRequest {
 
 message ListChatsResponse {
   repeated Chat chats = 1;
+  // The server can keep dedicated Skills chats in read-only global sessions.
+  bool supports_skills = 2;
 }
 
 message CreateChatRequest {
@@ -85,6 +89,9 @@ message CreateChatRequest {
   string sign_in_id = 8;
   string model_id = 9;
   string effort_id = 10;
+  // A global chat may organize skills at "global", "r:<repository ID>" or "p:<project ID>".
+  // The owner sends the selected skill excerpts in text. No workspace is opened.
+  string skills_level = 11;
 }
 
 message CreateChatResponse {

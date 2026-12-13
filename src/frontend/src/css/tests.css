@@ -29,6 +29,7 @@
 .ts-none { padding: var(--space-2) 0; }
 
 /* ---- the Tests view of a repository ------------------------------------------------------- */
+.ts-view > .btn { white-space: normal; overflow-wrap: anywhere; height: auto; min-height: var(--control); }
 .ts-scroll { overflow: auto; flex: 1 1 auto; min-height: 0; }
 .wf-log.ts-definition { margin: 6px 0 0; max-height: 320px; overflow-y: auto; }
 .ts-proposal { display: grid; gap: 6px; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line); min-width: 0; }
@@ -51,7 +52,7 @@
 .ts-trend-bars > i.exp { background: var(--color-warn-line); }
 .ts-trend-bars > i.skip { background: var(--color-line-strong); }
 .ts-trend-as { justify-self: start; font-size: var(--text-sm); }
-@media (max-width: 640px) {
-  .ts-facts { padding-left: 0; }
+@media (max-width: 640px) { .ts-facts { padding-left: 0; } }
+@container workflow (max-width: 560px) {
   .ts-budget-rows { grid-template-columns: minmax(0, 1fr); }
 }

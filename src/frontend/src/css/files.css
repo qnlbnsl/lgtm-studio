@@ -11,7 +11,7 @@
 .fx-mach > span:nth-child(2) { flex: none; color: var(--color-text); }
 .fx-find { margin: 4px var(--space-3) 6px; }
 .fx-find .input { width: 100%; }
-.fx-note { margin: 0 var(--space-3) 6px; font-size: var(--text-sm); color: var(--color-warn); line-height: 1.45; }
+.fx-note { overflow-wrap: anywhere; margin: 0 var(--space-3) 6px; font-size: var(--text-sm); color: var(--color-warn); line-height: 1.45; }
 .fx-tree { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px var(--space-3); }
 .fx-tree ul { list-style: none; margin: 0; padding: 0; }
 .fx-row { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 6px 0 calc(4px + var(--d, 0) * 14px); border-radius: var(--radius-sm); text-align: left; color: var(--color-text); font-size: var(--text-sm); min-width: 0; }
@@ -37,7 +37,12 @@
 .fx-crumbs b { flex: 0 0.01 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-text); font-weight: var(--weight-medium); }
 .fx-size { flex: none; font-size: var(--text-sm); white-space: nowrap; }
 @container fxmain (max-width: 620px) { .fx-size, .fx-lbl, .fx-ro { display: none; } }
-@container fxmain (max-width: 460px) { .fx-head .fx-st { display: none; } .fx-crumbs b { min-width: 64px; } }
+@container fxmain (max-width: 460px) {
+  .fx-head .fx-st { display: none; }
+  .fx-head { height: auto; min-height: var(--tabrow); flex-wrap: wrap; gap: 4px 8px; padding-block: 4px; }
+  .fx-crumbs { flex: 1 1 90px; }
+  .fx-crumbs b { min-width: 64px; }
+}
 .fx-editor { flex: 1; min-height: 0; overflow: hidden; }
 .fx-editor .cm-editor { height: 100%; }
 .fx-unsaved { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-text); }
@@ -45,7 +50,7 @@
 .fx-busy { flex: none; display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px var(--space-4); font-size: var(--text-sm); color: var(--color-muted); background: var(--color-info-soft); border-bottom: 1px solid var(--color-line); }
 .fx-busy .icon { flex: none; color: var(--color-info); }
 .fx-commit-note { font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
-.fx-state { flex: 1; display: grid; place-content: center; justify-items: center; gap: 6px; padding: var(--space-6); text-align: center; color: var(--color-muted); }
+.fx-state { overflow-wrap: anywhere; flex: 1; display: grid; place-content: center; justify-items: center; gap: 6px; padding: var(--space-6); text-align: center; color: var(--color-muted); }
 .fx-state strong { color: var(--color-text); font-weight: var(--weight-medium); }
 .fx-state .btn { margin-top: 6px; }
 .fx-pic { flex: 1; display: grid; place-items: center; padding: var(--space-6); background-color: var(--color-sunken); background-image: radial-gradient(var(--color-line-strong) 1px, transparent 1px); background-size: 16px 16px; }
