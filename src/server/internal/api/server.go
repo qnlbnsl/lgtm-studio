@@ -254,6 +254,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.SettingsServiceSetModelDefaultsProcedure:     true,
 	lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure: true,
 	lgtmv1connect.SettingsServiceSetServiceSettingsProcedure:   true,
+	lgtmv1connect.SettingsServiceGetPortableSetupProcedure:     true,
+	lgtmv1connect.SettingsServiceRestorePortableSetupProcedure: true,
 	lgtmv1connect.SettingsServiceGetServerStatusProcedure:      true,
 	lgtmv1connect.SettingsServiceCheckForUpdateProcedure:       true,
 	lgtmv1connect.SettingsServiceRestartServerProcedure:        true,
@@ -694,6 +696,8 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.SettingsServiceSetModelDefaultsProcedure,
 			lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure,
 			lgtmv1connect.SettingsServiceSetServiceSettingsProcedure,
+			lgtmv1connect.SettingsServiceGetPortableSetupProcedure,
+			lgtmv1connect.SettingsServiceRestorePortableSetupProcedure,
 			lgtmv1connect.SettingsServiceGetServerStatusProcedure,
 			lgtmv1connect.SettingsServiceCheckForUpdateProcedure,
 			lgtmv1connect.SettingsServiceRestartServerProcedure)
