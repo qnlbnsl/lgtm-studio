@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -75,6 +76,11 @@ func serve(ctx context.Context, lookup func(string) (string, bool), stdout, stde
 	}
 	cfg, err := config.Load(lookup)
 	if err != nil {
+		// A partial local configuration must never reach startup.
+		if cfg.Profile != config.Dedicated || errors.Is(err, config.ErrStopOnEOF) {
+			fmt.Fprintln(stderr, err)
+			return exitFailed
+		}
 		// The application reports the database settings, after it has handled the password.
 		cfg.Postgres = nil
 	}

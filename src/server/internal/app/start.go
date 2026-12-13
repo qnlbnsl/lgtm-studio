@@ -132,6 +132,8 @@ type phaseBudgets struct {
 
 // LinkSeams lets tests observe handshake, event and command phases.
 type LinkSeams struct {
+	// LocalKeys lets a test use disposable keys without opening a real user's key store.
+	LocalKeys                  vault.UserKeys
 	AfterProof, AfterAdmission func(context.Context, string)
 	BeforeEventAck             func(context.Context, string, uint64)
 	BeforeEventCommit          func(context.Context, string, uint64) error
