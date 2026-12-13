@@ -6,8 +6,41 @@ trap 'rm -rf -- "$fixture"' EXIT
 export fixture PATH=$fixture/tools:$PATH
 mkdir -p "$fixture"/{tools,scripts/release,src/client/windows-worker,payload/linux-amd64,payload/client-downloads}
 cp "$(dirname "$0")/worker.sh" "$fixture/scripts/release/"
+cp "$(dirname "$0")/../../src/client/windows-worker/Dockerfile" "$fixture/src/client/windows-worker/"
 cd "$fixture"
-printf 'FROM scratch\n' >src/client/windows-worker/Dockerfile
+recipe=src/client/windows-worker/Dockerfile
+grep -Eq '^FROM debian:trixie-slim@sha256:[0-9a-f]{64}$' "$recipe"
+grep -Eq '^snapshot=[0-9]{8}T000000Z$' "$recipe"
+grep -Fq 'https://snapshot.debian.org/archive/debian/$snapshot/' "$recipe"
+grep -Fq 'https://snapshot.debian.org/archive/debian-security/$snapshot/' "$recipe"
+grep -Fq 'keyring=/usr/share/keyrings/debian-archive-keyring.gpg' "$recipe"
+grep -Fq 'Dir::Etc::sourceparts=-' "$recipe"
+[[ $(grep -Fc 'deb [signed-by=$keyring' "$recipe") == 3 ]]
+! grep -Eq 'trusted=yes|allow-insecure|allow-unauthenticated' "$recipe" || exit 1
+echo 'PASS pinned worker sources'
+
+# Exercise the actual build's date guard with synthetic signed-index fields.
+snapshot=$(sed -n 's/^snapshot=//p' "$recipe")
+export snapshot lists=$fixture/lists
+mkdir "$lists"
+sed -n '/^instant=/,/^done$/p' "$recipe" >check-dates.sh
+test -s check-dates.sh
+instant=$(date -u -d "${snapshot%T*}" +%s)
+index() {
+    printf 'Date: %s\nValid-Until: %s\n' "$(date -u -R -d "@$1")" "$(date -u -R -d "@$2")"
+}
+for suite in trixie-updates trixie-security; do
+    index "$((instant-60))" "$((instant+60))" >"$lists/snapshot.debian.org_archive_debian_${snapshot}_dists_${suite}_InRelease"
+done
+sh -eu check-dates.sh
+security="$lists/snapshot.debian.org_archive_debian_${snapshot}_dists_trixie-security_InRelease"
+index "$((instant-60))" "$instant" >"$security"
+if sh -eu check-dates.sh; then echo 'Accepted an expired index' >&2; exit 1; fi
+index "$((instant+60))" "$((instant+120))" >"$security"
+if sh -eu check-dates.sh; then echo 'Accepted a future index' >&2; exit 1; fi
+rm "$security"
+if sh -eu check-dates.sh; then echo 'Accepted a missing index' >&2; exit 1; fi
+echo 'PASS snapshot validity intervals'
 client=payload/linux-amd64/lgtm-client
 printf '#!/bin/sh\ntest "$1" = version && echo 1.2.3\n' >"$client"
 chmod 0755 "$client"
@@ -17,6 +50,8 @@ cat >tools/docker <<'DOCKER'
 set -euo pipefail
 case "$1" in
     build)
+        [[ $2 == --pull && $3 == --no-cache ]]
+        shift 2
         [[ $2 == --platform=linux/amd64 && $3 == -f && $4 -ef src/client/windows-worker/Dockerfile ]]
         [[ $5 == -t && $6 == lgtm-windows-worker:v1.2.3 ]]
         [[ $(ls -A "$7") == lgtm-client-linux-amd64 ]]

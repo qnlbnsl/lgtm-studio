@@ -100,8 +100,8 @@ function workerFixture(t) {
   return { input, output, archive, digest, work: dirname(input) };
 }
 
-test('the Windows installer probe rejects an omitted or damaged guest without invoking setup', async t => {
-  for (const fault of ['none', 'omit', 'damage']) {
+test('the Windows upgrade probe rejects a stale backup or a missing or damaged guest', async t => {
+  for (const fault of ['none', 'stale', 'omit', 'damage']) {
     const { work, input, digest } = workerFixture(t);
     const electron = join(work, 'electron');
     const artifact = join(work, 'setup.exe');
@@ -122,6 +122,12 @@ test('the Windows installer probe rejects an omitted or damaged guest without in
         assert.deepEqual(args, ['/S', '/PROBE']);
         const install = join(work, 'installation');
         const app = join(install, 'lgtm-studio-app');
+        const old = join(install, 'lgtm-studio-old');
+        assert.ok(existsSync(join(app, 'LGTM Studio.exe')));
+        assert.ok(existsSync(join(old, 'leftover')));
+        assert.ok(!existsSync(join(old, 'LGTM Studio.exe')));
+        if (fault !== 'stale') rmSync(old, { recursive: true });
+        rmSync(app, { recursive: true });
         cpSync(join(work, 'app'), app, { recursive: true });
         writeFileSync(join(install, 'Uninstall.exe'), 'fixture');
         const archive = join(app, 'resources/worker/rootfs.tar');
@@ -130,6 +136,7 @@ test('the Windows installer probe rejects an omitted or damaged guest without in
       },
     });
     if (fault === 'none') await build();
+    else if (fault === 'stale') await assert.rejects(build(), /stale installation files/);
     else await assert.rejects(build(), /verified Linux export/);
   }
 });

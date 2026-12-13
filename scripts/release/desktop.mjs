@@ -191,9 +191,19 @@ export async function buildWindows({ work, artifact, input, version, publish, cr
     ...(publish ? ['/DSIGN'] : []), join(packaging, 'installer.nsi')], { env: credentials, timeout: 1_800_000 });
   if (publish) sign(artifact);
   const installed = join(work, 'installation');
-  run(artifact, ['/S', '/PROBE']);
-  required(join(installed, 'Uninstall.exe'));
+  // Exercise an upgrade with an incomplete backup from a previous cleanup.
   const app = join(installed, 'lgtm-studio-app');
+  const old = join(installed, 'lgtm-studio-old');
+  mkdirSync(app, { recursive: true });
+  mkdirSync(old);
+  writeFileSync(join(app, 'LGTM Studio.exe'), 'previous version');
+  writeFileSync(join(app, 'previous-only'), 'obsolete');
+  writeFileSync(join(old, 'leftover'), 'incomplete backup');
+  run(artifact, ['/S', '/PROBE']);
+  if (existsSync(old) || existsSync(join(app, 'previous-only')) || existsSync(join(installed, 'lgtm-studio-new'))) {
+    throw Error('Windows upgrade left stale installation files');
+  }
+  required(join(installed, 'Uninstall.exe'));
   verify(join(app, 'LGTM Studio.exe'), join(app, 'resources'), version);
   await verifyWorker(join(app, 'resources'), workerDigest);
 }
