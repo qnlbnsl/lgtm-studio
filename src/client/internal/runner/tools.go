@@ -65,7 +65,7 @@ func ToolsMain(ctx context.Context, socket string, input io.Reader, output io.Wr
 		relay: func(ctx context.Context, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 			return dialToolRelay(ctx, socket, secret, call)
 		},
-		toolSet: func(ctx context.Context) (linkv1.AgentToolSet, error) {
+		toolSet: func(ctx context.Context) (toolScope, error) {
 			return dialToolSet(ctx, socket, secret)
 		},
 	}
@@ -87,14 +87,14 @@ type mcpToolServer struct {
 	relay  func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
 	// toolSet asks the client which set of tools the start offers. The tool server lists only the
 	// tools of that set.
-	toolSet func(context.Context) (linkv1.AgentToolSet, error)
+	toolSet func(context.Context) (toolScope, error)
 
 	writeMu sync.Mutex
 	calls   sync.WaitGroup
 
 	// setMu guards set, the start's set once the client named it.
 	setMu sync.Mutex
-	set   *linkv1.AgentToolSet
+	set   *toolScope
 }
 
 type mcpMessage struct {
@@ -160,7 +160,7 @@ func (m *mcpToolServer) handle(ctx context.Context, line []byte) {
 					"error": map[string]any{"code": -32603, "message": err.Error()}})
 				return
 			}
-			m.reply(message.ID, map[string]any{"tools": toolsOfSet(set)})
+			m.reply(message.ID, map[string]any{"tools": set.definitions()})
 		})
 	case "tools/call":
 		m.calls.Go(func() { m.reply(message.ID, m.call(ctx, message.Params)) })
@@ -172,18 +172,18 @@ func (m *mcpToolServer) handle(ctx context.Context, line []byte) {
 
 // startToolSet returns the start's set of tools. It asks the client once, and again after a
 // failure.
-func (m *mcpToolServer) startToolSet(ctx context.Context) (linkv1.AgentToolSet, error) {
+func (m *mcpToolServer) startToolSet(ctx context.Context) (toolScope, error) {
 	m.setMu.Lock()
 	defer m.setMu.Unlock()
 	if m.set != nil {
 		return *m.set, nil
 	}
 	if m.toolSet == nil {
-		return linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, errToolsNoLink
+		return toolScope{}, errToolsNoLink
 	}
 	set, err := m.toolSet(ctx)
 	if err != nil {
-		return linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, err
+		return toolScope{}, err
 	}
 	m.set = &set
 	return set, nil
@@ -925,8 +925,9 @@ const proposeModelsTool = "propose_models"
 // write_end_result and move_project of sprint B, and the review rounds of sprint C. A team lead lists the same tools, and the server refuses it the tools
 // of a project lead, including propose_models (stage 2, part 10). A worker has the tools of its
 // tasks and the posts. The repository agent shares the lead's general tools and has its own
-// project and plan tools. Every set has ask_owner, run_action and read_action_run.
+// project and plan tools. A project chat can only read its project's board.
 var (
+	projectChatToolNames       = []string{"list_tasks", "read_task", "read_posts"}
 	leadAndRepositoryToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		answerWorkerTool, "plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
@@ -1171,18 +1172,52 @@ func (r *Runner) personalFileCopy(folder, agent, callID, path string, response *
 	return response, nil
 }
 
+// A repository chat has the repository tool set, but no workers or board
+// authority. Keep that distinction on the private tool socket for both modes.
+type toolScope struct {
+	toolSet        linkv1.AgentToolSet
+	repositoryChat bool
+}
+
+func startToolScope(start *linkv1.StartAgent) toolScope {
+	return toolScope{toolSet: start.GetToolSet(), repositoryChat: start.GetChatId() != "" &&
+		start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}
+}
+
+func teamControlTool(name string) bool {
+	switch name {
+	case "start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", answerWorkerTool:
+		return true
+	}
+	return boardTools[name] && !slices.Contains(projectChatToolNames, name)
+}
+
+func (s toolScope) names() []string {
+	switch s.toolSet {
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
+		return leadToolNames
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
+		if s.repositoryChat {
+			return slices.DeleteFunc(slices.Clone(repositoryToolNames), teamControlTool)
+		}
+		return repositoryToolNames
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
+		return workerToolNames
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT:
+		return projectChatToolNames
+	default:
+		return nil
+	}
+}
+
 // toolsOfSet returns the definitions of the tools of one set, in the order of toolDefinitions. A
 // start without tools lists none.
 func toolsOfSet(set linkv1.AgentToolSet) []map[string]any {
-	var names []string
-	switch set {
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
-		names = leadToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
-		names = repositoryToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
-		names = workerToolNames
-	}
+	return toolScope{toolSet: set}.definitions()
+}
+
+func (s toolScope) definitions() []map[string]any {
+	names := s.names()
 	list := []map[string]any{}
 	for _, definition := range toolDefinitions() {
 		if name, _ := definition["name"].(string); slices.Contains(names, name) {

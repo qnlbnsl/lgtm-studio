@@ -1063,7 +1063,7 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 // that it refuses by itself, which leaves the note "permission refused" in the thread. A request
 // outside an active proven turn is answered with the outcome cancelled.
 func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, id json.RawMessage, request acpPermission) error {
-	if !s.allowsTool(pending, request) && s.holdPermission(ctx, pending, id, &request) {
+	if !s.setup.globalChat && !s.allowsTool(pending, request) && s.holdPermission(ctx, pending, id, &request) {
 		return nil
 	}
 	if pending.needsProof() || pending == nil || pending.output == nil {
@@ -1079,7 +1079,9 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 	s.mu.Unlock()
 	note := active && !unproved
 	option := request.option
-	if s.allowsTool(pending, request) {
+	if s.setup.globalChat {
+		option = ""
+	} else if s.allowsTool(pending, request) {
 		option = request.allow
 	}
 	err := s.readerWrite(ctx, func() any {

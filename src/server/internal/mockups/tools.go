@@ -217,6 +217,10 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if err != nil {
 		return nil, publicError(err)
 	}
+	if caller.kind == "repository" && role == "repository_chat" {
+		// Repository chats share the repository agent's design tools.
+		role = "lead"
+	}
 	if caller.kind == "repository" && role != "lead" {
 		return toolRefusal(errInvalid)
 	}

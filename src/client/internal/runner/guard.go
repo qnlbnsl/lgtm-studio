@@ -701,6 +701,11 @@ func withoutAgentEnvironmentDeclaration(env []string) []string {
 // gives none, declares nothing. The variables that the guard sets for a harness are always its
 // own. The result keeps the declaration, so that the guard's leader passes the same list.
 func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
+	if box := launch.Sandbox; box != nil && box.GlobalChat {
+		// The account selected for this session is supplied separately. No owner
+		// configuration, search path, environment secret or forwarded socket.
+		source = []string{"HOME=" + box.Home, "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "TERM=xterm-256color"}
+	}
 	if launch.Registry {
 		return registryEnvironment(source, launch)
 	}

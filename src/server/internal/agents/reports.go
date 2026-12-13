@@ -139,13 +139,17 @@ WHERE id = $1 AND start_mode = $3 AND NOT writer_closed AND session_id IS DISTIN
 	// back from its terminal: an ACP session reports its own, and a terminal is read again.
 	var opened *int64
 	err = tx.QueryRow(ctx, `
-UPDATE agents SET run_id = $2, session_id = $3, model_id = $4, effort_id = $5, mode_id = $6,
+UPDATE agents SET run_id = $2, session_id = $3, mode_id = $6,
+    -- A harness may omit its model report. Keep the chat's inherited choice for resume.
+    model_id = coalesce($4, CASE WHEN chat_id IS NOT NULL THEN model_id END),
+    effort_id = coalesce($5, CASE WHEN chat_id IS NOT NULL THEN effort_id END),
     observed_model_id = NULL, observed_effort_id = NULL, started_at = clock_timestamp(),
     context_used_tokens = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_used_tokens END,
     context_window_tokens = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_window_tokens END,
     context_observed_at = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_observed_at END,
     context_event_number = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_event_number END,
     state = CASE WHEN start_without_turn THEN 'idle' ELSE 'working' END,
+    chat_idle_since = CASE WHEN chat_id IS NOT NULL AND start_without_turn THEN clock_timestamp() END,
     active_turn = CASE WHEN start_without_turn THEN NULL ELSE start_turn END,
     start_without_turn = false, state_thread_revision = thread_revision,
     -- A worker with a branch keeps the worktree that its first start made; a resume reports none.
@@ -345,6 +349,9 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 		if _, err := tx.Exec(ctx, "UPDATE agents SET last_answer_turn = $2 WHERE id = $1", report.AgentId, *lead.activeTurn); err != nil {
 			return err
 		}
+	}
+	if err := recordProjectChatChanges(ctx, tx, report); err != nil {
+		return err
 	}
 	// The requests of the ended turn stop waiting before a waiting message begins the next turn.
 	if err := s.requestTurnEnded(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn); err != nil {
@@ -602,6 +609,7 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 	// The mark reads the active turn as it was before this write.
 	_, err := tx.Exec(ctx, `
 UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_start = $4,
+    chat_idle_since = CASE WHEN chat_id IS NOT NULL AND $2 = 'idle' THEN clock_timestamp() END,
     holds_folder = $5, active_turn = NULL, state_thread_revision = thread_revision,
     start_without_turn = false,
     run_mode_change = CASE WHEN $2 IN ('failed', 'stopped') AND handoff_mode IS NOT NULL AND run_mode_change = 2 THEN 1 ELSE run_mode_change END,

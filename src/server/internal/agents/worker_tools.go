@@ -153,13 +153,23 @@ var (
 		"The calling agent is not an agent of this machine with LGTM Studio's tools.")
 	errToolAgentNotWorking = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING,
 		"A tool works only during the agent's turn.")
+	errChatBoardReadOnly = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+		"A chat can only list tasks, read tasks and read posts on the project board.")
 )
 
-// CheckToolAgent checks the caller of one of the Board's tools against its record: it is a lead or
-// a worker of the machine, and it is working, because a tool is called inside a turn. It returns
-// the stored role: "lead", "builder", "test_writer" or "reviewer". The tools of one set refuse the
-// other role by that role. A caller that breaks a rule returns a *WorkerRefusal.
+// CheckToolAgent checks the caller of a general tool. Project chats can only
+// read the board, and global chats have no Studio tools.
 func CheckToolAgent(ctx context.Context, q machines.Querier, machineID, agentID string) (string, error) {
+	return checkToolAgent(ctx, q, machineID, agentID, nil)
+}
+
+// CheckBoardAgent grants a chat only the board reads it can perform in its own
+// project. A chat has no team and cannot act as a worker or its lead.
+func CheckBoardAgent(ctx context.Context, q machines.Querier, machineID string, req *linkv1.CallToolRequest) (string, error) {
+	return checkToolAgent(ctx, q, machineID, req.GetAgentId(), req)
+}
+
+func checkToolAgent(ctx context.Context, q machines.Querier, machineID, agentID string, board *linkv1.CallToolRequest) (string, error) {
 	var role, state string
 	err := q.QueryRow(ctx, "SELECT role, state FROM agents WHERE id = $1 AND machine_id = $2",
 		agentID, machineID).Scan(&role, &state)
@@ -169,11 +179,37 @@ func CheckToolAgent(ctx context.Context, q machines.Querier, machineID, agentID 
 	if err != nil {
 		return "", err
 	}
-	if _, known := agentRoles[role]; !known {
+	switch role {
+	case "lead", roleTeamLead, "builder", "test_writer", "reviewer":
+	case roleRepositoryChat, roleProjectChat:
+		if (role == roleProjectChat || board != nil) && board.GetListTasks() == nil &&
+			board.GetReadTask() == nil && board.GetReadPosts() == nil {
+			return "", errChatBoardReadOnly
+		}
+	default:
 		return "", errToolAgentUnknown
 	}
 	if state != "working" {
 		return "", errToolAgentNotWorking
+	}
+	if role == roleProjectChat || role == roleRepositoryChat {
+		// Some board queries treat an empty project identifier as unscoped.
+		// Check the parent before any tool can use it.
+		var active bool
+		err := q.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT FROM agents a JOIN projects p ON p.id = a.project_id
+    WHERE a.id = $1 AND a.chat_id IS NOT NULL AND NOT a.chat_retired AND p.id <> ''
+        AND p.machine_id = a.machine_id AND p.lead_agent_id = a.started_by_agent_id
+        AND NOT p.archived AND NOT p.deleted
+        AND (p.kind IS NOT DISTINCT FROM 'repository') = (a.role = 'repository_chat')
+)`, agentID).Scan(&active)
+		if err != nil {
+			return "", err
+		}
+		if !active {
+			return "", errToolAgentUnknown
+		}
 	}
 	return role, nil
 }

@@ -505,6 +505,14 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		}
 	case *linkv1.Event_TurnEnded:
 		if report.TurnEnded != nil {
+			ended := report.TurnEnded
+			ended.ProjectChatChangedPaths = slices.DeleteFunc(ended.ProjectChatChangedPaths, func(name string) bool {
+				if !f.safeKey(name, 4096) {
+					ended.ProjectChatChangesIncomplete = true
+					return true
+				}
+				return false
+			})
 			report.TurnEnded.Usage = f.screenTurnUsage(report.TurnEnded.Usage)
 			report.TurnEnded.ErrorMessage = f.diagnostic(report.TurnEnded.GetErrorMessage())
 		}

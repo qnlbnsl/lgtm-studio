@@ -86,19 +86,6 @@ func prepareAntigravityDirectories(home string) error {
 	return err
 }
 
-func antigravityToolNames(set linkv1.AgentToolSet) []string {
-	switch set {
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
-		return leadToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
-		return workerToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
-		return repositoryToolNames
-	default:
-		return nil
-	}
-}
-
 func writeAntigravitySettings(home, workspace, server string, level linkv1.PermissionLevel, signIn *harnessSignIn, toolNames []string) error {
 	mode := harnessPermissionMode(antigravityHarness, level)
 	if mode == "" || !filepath.IsAbs(workspace) {

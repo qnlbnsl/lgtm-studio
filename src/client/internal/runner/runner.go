@@ -262,9 +262,9 @@ type lead struct {
 	toolTicketUntil time.Time
 	toolKey         toolKey
 	tools           bool
-	toolSet         linkv1.AgentToolSet
-	turnReports     sync.WaitGroup
-	promptWrites    sync.WaitGroup
+	toolScope
+	turnReports  sync.WaitGroup
+	promptWrites sync.WaitGroup
 
 	// keeper is the connection to the start's keeper. kept says that the start's keeper outlived an
 	// earlier client process, and that this process attached it. beforeStart says that the start
@@ -523,6 +523,9 @@ func (r *Runner) Start(ctx context.Context, id string, request *linkv1.StartAgen
 }
 
 func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func() bool) (action, error) {
+	if request.GetGlobalChat() && !ValidGlobalChatStart(request) {
+		return nil, errRunnerCommand
+	}
 	if request.GetLaunchPolicy() != nil && (r.opts.MachineID == "" || r.opts.MachineID != request.LaunchPolicy.Placement.GetMachineId()) || !validTarget(request.GetAgentId(), id) || !knownHarness(request.GetHarness()) || validateModelPolicy(request) != nil {
 		return nil, errRunnerCommand
 	}
@@ -534,6 +537,9 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	if l := r.leads[id]; l != nil && l.kept && l.keeper != nil && l.agent == request.GetAgentId() {
 		// The link hands an earlier process's StartAgent to the runner again when this process
 		// attached the start's keeper in its recovery.
+		if !l.record.matchesChatScope(request) {
+			return nil, errRunnerCommand
+		}
 		return r.keptStartAction(l), nil
 	}
 	_, exists := r.leads[id]
@@ -559,6 +565,9 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	}
 
 	l := newLead(request.AgentId, id, r.opts.RunID)
+	if request.GetGlobalChat() {
+		l.record.GlobalChatID = request.GetChatId()
+	}
 	if err := r.keepCheckoutOfStart(l, request); err != nil {
 		return nil, err
 	}
@@ -641,7 +650,11 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	}
 	// The repository file of the ready folder follows the instructions when the owner approved its
 	// content (stage 2, part 10, rules 30 to 34a).
-	repositoryFile, given := readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
+	var repositoryFile *linkv1.RepositoryFile
+	var given string
+	if !request.GetGlobalChat() {
+		repositoryFile, given = readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
+	}
 	r.mu.Lock()
 	l.instructions = withRepositoryFile(instructions, given)
 	r.mu.Unlock()
@@ -756,6 +769,10 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	l.preparationRefusal = ""
 	r.opts.Isolation.Ensure(ctx)
 	probe, _, isolated := r.opts.Isolation.startIsolation(request)
+	if request.GetGlobalChat() && r.opts.keeperCheckout != nil {
+		// The keeper verifies the sandbox in its handoff and again before guard spawn.
+		isolated = true
+	}
 	switch {
 	case !l.held:
 	case interactiveRefused(request):
@@ -770,6 +787,12 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 		// The keeper's client opened and checked the folder, and keeps its claim.
 		checkout = r.opts.keeperCheckout
 	case r.opts.Refresh != nil && r.opts.Refresh() != nil:
+	case request.GetGlobalChat():
+		var err error
+		checkout, err = openGlobalScratch(r.opts.StateDir, l.agent, request.GetChatId())
+		if err != nil {
+			reason = errIsolationUnavailable.Reason()
+		}
 	case !r.safeKey(request.ResolvedPath, 8192),
 		request.FirstCommit != nil && !r.safeKey(*request.FirstCommit, 128):
 		reason = reasonChanged
@@ -790,23 +813,25 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if l.endReason != 0 || l.interrupted {
+	closePrepared := func() {
 		if checkout != nil {
+			if request.GetGlobalChat() && r.opts.keeperCheckout == nil && acpDirectoryMatches(checkout.Dir) {
+				_ = unix.Rmdir(checkout.Path)
+			}
 			_ = checkout.Dir.Close()
 		}
+	}
+	if l.endReason != 0 || l.interrupted {
+		closePrepared()
 		return reasonOther
 	}
 	if !allowed(canStart) {
-		if checkout != nil {
-			_ = checkout.Dir.Close()
-		}
+		closePrepared()
 		delete(r.leads, l.id)
 		return 0
 	}
 	if ctx.Err() != nil {
-		if checkout != nil {
-			_ = checkout.Dir.Close()
-		}
+		closePrepared()
 		return startupReason(ctx.Err())
 	}
 	if checkout == nil {
@@ -878,10 +903,13 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	if launch, err = r.signInLaunch(ctx, l, request, launch); err != nil {
 		return nil, sessionChoices{}, err
 	}
-	if launch.Sandbox == nil {
+	if launch.Sandbox == nil || request.GetGlobalChat() && r.opts.keeperCheckout == nil {
 		if launch, err = r.opts.Isolation.startLaunch(launch, l.id, l.checkout.Path, "", request); err != nil {
 			return nil, sessionChoices{}, err
 		}
+	}
+	if request.GetGlobalChat() && !validGlobalLaunch(launch, request, l.id, l.checkout.Path) {
+		return nil, sessionChoices{}, errIsolationUnavailable
 	}
 	if err := r.checkpoint(ctx, "before-guard-spawn", l, 0); err != nil {
 		return nil, sessionChoices{}, err
@@ -893,9 +921,13 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	if profile == nil {
 		return nil, sessionChoices{}, errGuardAdapter
 	}
-	attachments := r.agentAttachments(request.GetAgentId())
+	var attachments string
+	if !request.GetGlobalChat() {
+		attachments = r.agentAttachments(request.GetAgentId())
+	}
 	r.mu.Lock()
 	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
+	setup.globalChat = request.GetGlobalChat()
 	setup.Context = r.startContextReporter(l)
 	setup.Attachments = attachments
 	setup.Limits = r.signInLimitSink(request.GetHarness(), request.GetAccountId(), request.GetSignInId())
@@ -911,7 +943,8 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		shown.Servers, shown.Skills = nil, nil
 		launch.SignIn = &shown
 	}
-	l.toolSet = request.GetToolSet()
+	scope := startToolScope(request)
+	l.toolScope = scope
 	r.mu.Unlock()
 	env := r.opts.Env
 	if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
@@ -958,7 +991,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 			if err != nil {
 				return nil, sessionChoices{}, acpSetupFailed
 			}
-			setup.agyTools = antigravityToolNames(request.GetToolSet())
+			setup.agyTools = scope.names()
 		}
 		if writeAntigravitySettings(setup.agyHome, l.checkout.Dir.Name(), setup.agyServer, request.GetPermissionLevel(), launch.SignIn, setup.agyTools) != nil {
 			return nil, sessionChoices{}, acpSetupFailed
@@ -1350,6 +1383,9 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 			evidence.AdapterRefusal = ""
 		}
 		record.FirstCommit = r.firstCommit(ctx, record, l.checkout)
+		if record.GlobalChatID != "" && r.opts.keeperCheckout == nil {
+			removeGlobalScratch(r.opts.StateDir, record)
+		}
 	}
 	if evidence.Reason != 0 {
 		if sealed {
@@ -1358,7 +1394,7 @@ func (r *Runner) sealRelease(l *lead, evidence *releaseEvidence) error {
 				evidence.ErrorMessage = saved.ErrorMessage
 				evidence.AdapterRefusal = saved.AdapterRefusal
 			}
-		} else if !evidence.Unheld && r.opts.keeperCheckout == nil && !keepCheckout {
+		} else if record.GlobalChatID == "" && !evidence.Unheld && r.opts.keeperCheckout == nil && !keepCheckout {
 			// The group is gone, and the start's claim lasts until its report is numbered, so no
 			// other start can claim the folder during the removal.
 			path := record.CheckoutPath

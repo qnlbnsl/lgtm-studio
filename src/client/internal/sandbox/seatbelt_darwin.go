@@ -138,9 +138,15 @@ func seatbeltProfile(plan *Plan) (string, error) {
 		hidden = append(hidden, resolvePath(state))
 		w.rule("deny", "file-read*", "subpath", state)
 	}
+	if plan.globalChat {
+		// Other agents can read outside the owner and state folders. A global
+		// chat can read only the paths that its plan grants below.
+		w.line("(deny file-read*)")
+		hidden = []string{"/"}
+	}
 	w.line("(deny file-write*)")
 	// Rule 43: macOS has no private /tmp, so the shared temporary folders stay writable.
-	if plan.modelProxyPort == 0 {
+	if plan.modelProxyPort == 0 && !plan.globalChat {
 		w.rule("allow", "file-write*", "subpath", "/private/tmp")
 		if folder := userFolder(); folder != "" {
 			w.rule("allow", "file-write*", "subpath", folder)
@@ -173,6 +179,9 @@ func seatbeltProfile(plan *Plan) (string, error) {
 			shown = append(shown, path)
 		case RowDev:
 			for _, device := range devices {
+				if plan.globalChat {
+					w.rule("allow", "file-read*", "literal", device)
+				}
 				w.rule("allow", "file-write*", "literal", device)
 			}
 			w.line(`(allow file-write* (regex #"^/dev/ttys[0-9]+$"))`)

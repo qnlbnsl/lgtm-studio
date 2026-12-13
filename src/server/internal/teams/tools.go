@@ -149,7 +149,10 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	if err == nil && reply != nil && p.work() != nil {
 		ids := []string{req.AgentId}
 		var parent *string
-		if e := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", req.AgentId).Scan(&parent); e != nil {
+		// A chat shares a checkout with its parent but has no authority to
+		// continue the parent's assignment.
+		if e := tx.QueryRow(ctx, `SELECT CASE WHEN role NOT IN ('repository_chat', 'project_chat', 'global_chat')
+    THEN started_by_agent_id END FROM agents WHERE id=$1`, req.AgentId).Scan(&parent); e != nil {
 			return nil, e
 		}
 		if parent != nil {
@@ -604,7 +607,7 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 	if work == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errBoardMissing)
 	}
-	role, err := agents.CheckToolAgent(ctx, tx, machineID, callerID)
+	role, err := agents.CheckBoardAgent(ctx, tx, machineID, req)
 	if err != nil {
 		return nil, err
 	}

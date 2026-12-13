@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode) (*v1.ModelResolution, error) {
+func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string) (*v1.ModelResolution, error) {
 	if err := modelpolicy.CheckClient(ctx, tx, machine, false); err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 	r.Request.ReviewException = nil
 	r.Request.ProjectID = project
 	r.Request.TargetMachine = machine
-	r.Request.TargetSignIn = ""
+	r.Request.TargetSignIn = targetSignIn
 	r.Request.UseConfiguredRunModes = false
 	r.Request.RunMode = "acp"
 	if mode == modeInteractive {

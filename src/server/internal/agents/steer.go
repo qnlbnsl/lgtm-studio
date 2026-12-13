@@ -196,7 +196,7 @@ func (s *Service) promptIdleAgent(ctx context.Context, tx *store.Tx, machineID s
 	err := tx.QueryRow(ctx, `
 UPDATE agents SET last_item_number = last_item_number + 1, last_turn = last_item_number + 1,
     active_turn = last_item_number + 1, state = 'working', thread_revision = thread_revision + 1,
-    state_thread_revision = thread_revision + 1
+    chat_idle_since = NULL, state_thread_revision = thread_revision + 1
 WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &revision)
 	if err != nil {
 		return DeliveredMessage{}, err
@@ -587,7 +587,7 @@ RETURNING revision`, agentID, item).Scan(&revision)
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-UPDATE agents SET state = 'working', active_turn = $2, last_turn = $2, state_thread_revision = thread_revision
+UPDATE agents SET state = 'working', active_turn = $2, last_turn = $2, chat_idle_since = NULL, state_thread_revision = thread_revision
 WHERE id = $1`, agentID, item)
 	if err != nil {
 		return err

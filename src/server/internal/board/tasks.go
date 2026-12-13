@@ -972,7 +972,7 @@ func (b *Board) checkAssignWorker(ctx context.Context, tx *store.Tx, leadID stri
 	}
 	worker, err := ReadAgent(ctx, tx, req.GetWorkerId())
 	var refusal *Refusal
-	if errors.As(err, &refusal) || err == nil && worker.LeadID != lead.ID {
+	if errors.As(err, &refusal) || err == nil && (worker.LeadID != lead.ID || worker.isChat()) {
 		return assignment{}, Agent{}, unknown
 	}
 	if err != nil {

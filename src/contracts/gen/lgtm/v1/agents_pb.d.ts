@@ -2569,6 +2569,13 @@ export enum ThreadNoteKind {
    * @generated from enum value: THREAD_NOTE_KIND_SIGN_IN_REMOVED = 30;
    */
   SIGN_IN_REMOVED = 30,
+
+  /**
+   * A project side chat observed changed paths during its turn. The subject lists them.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES = 31;
+   */
+  PROJECT_CHAT_CHANGES = 31,
 }
 
 /**

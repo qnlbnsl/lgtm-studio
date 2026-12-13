@@ -223,6 +223,7 @@ func (r *Runner) admitSteer(request *linkv1.Steer, canStart func() bool) (action
 	}
 	l := r.leads[request.StartId]
 	if l == nil || l.agent != request.AgentId || l.session == nil || l.turn == nil ||
+		l.session.setup.globalChat && len(request.GetAttachments()) != 0 ||
 		!request.GetSteerOnly() && request.Item <= l.latest {
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
 			return refusedAction(ctx, canStart)

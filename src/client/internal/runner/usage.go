@@ -556,6 +556,24 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
 	}
 	d.harness = profileHarness(harness)
+	if request.GetGlobalChat() {
+		// The account probe uses a fresh directory and the same restricted file
+		// and environment policy as the agent it is checking.
+		d.start = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+			i := r.opts.Isolation
+			result, digest, ok := i.startIsolation(request)
+			if !ok {
+				return nil, errIsolationUnavailable
+			}
+			folder := spec.Directory.Name()
+			checked, err := i.attach(spec.Launch, result, digest, filepath.Base(folder), folder, "", nil, true)
+			if err != nil {
+				return nil, err
+			}
+			spec.Launch = checked
+			return r.opts.StartGuard(ctx, spec)
+		}
+	}
 	if signInHarness(harness) {
 		// The account of the start's sign-in, read in a new harness folder (harness_home.go).
 		launch.SignIn = r.accountSignIn(l)

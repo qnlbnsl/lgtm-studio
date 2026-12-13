@@ -105,9 +105,8 @@ type repositoryAgent struct {
 	permission                  webv1.PermissionLevel
 }
 
-// checkRepositoryAgent checks the caller against its record: it is the lead of a repository's own
-// project that is not archived, it runs on the machine, and it is working, because a tool is
-// called inside a turn.
+// The canonical repository agent and its chats share the repository's tools.
+// The caller must be working on the machine in the repository's own project.
 func checkRepositoryAgent(ctx context.Context, tx *store.Tx, machineID, agentID string) (repositoryAgent, error) {
 	var role, state, kind string
 	var archived bool
@@ -123,8 +122,13 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).
 	if err != nil {
 		return repositoryAgent{}, err
 	}
-	if role != "lead" || kind != "repository" || archived {
+	if (role != "lead" && role != "repository_chat") || kind != "repository" || archived {
 		return repositoryAgent{}, errNotARepositoryAgent
+	}
+	if role == "repository_chat" {
+		if _, err := agents.CheckToolAgent(ctx, tx, machineID, agentID); err != nil {
+			return repositoryAgent{}, err
+		}
 	}
 	if state != "working" {
 		return repositoryAgent{}, errRepositoryAgentNotWorking

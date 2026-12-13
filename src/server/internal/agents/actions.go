@@ -33,6 +33,7 @@ const (
 )
 
 type actionLead struct {
+	globalChat bool
 	agentID    string
 	startID    *string
 	state      string
@@ -66,6 +67,9 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 	response := new(webv1.SendMessageResponse)
 	err = s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceSendMessageProcedure, agentID, response,
 		func(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
+			if lead.globalChat && (len(attachmentIDs) > 0 || len(refs) > 0) {
+				return errGlobalChatAction
+			}
 			text, err := referencedText(ctx, tx, agentID, body, refs)
 			if err != nil {
 				return err
@@ -425,13 +429,16 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 		}
 
 		lead := actionLead{agentID: agentID}
-		err = tx.QueryRow(ctx, "SELECT start_id, state, active_turn FROM agents WHERE id = $1 AND machine_id = $2",
-			agentID, machineID).Scan(&lead.startID, &lead.state, &lead.activeTurn)
+		err = tx.QueryRow(ctx, "SELECT start_id, state, active_turn, role='global_chat' FROM agents WHERE id = $1 AND machine_id = $2 AND NOT chat_retired",
+			agentID, machineID).Scan(&lead.startID, &lead.state, &lead.activeTurn, &lead.globalChat)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errActionNoAgent
 		}
 		if err != nil {
 			return nil, err
+		}
+		if isModeChange && lead.globalChat {
+			return nil, errGlobalChatAction
 		}
 		// A historical lead can outlive its machine. Its final state still answers StopAgent.
 		if lockErr != nil && !lead.final() {

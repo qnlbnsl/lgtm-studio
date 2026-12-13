@@ -449,7 +449,7 @@ func (s *nativeSession) flushQueue() {
 		// its next Prompt with the line of a possible repeat.
 		_, _ = r.reportMessage(r.ctx, s.l, t.t.number, linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
 	}
-	if opened != nil && opened.owned() {
+	if opened != nil {
 		s.openTranscriptTurn(opened)
 	}
 }
@@ -551,7 +551,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 	// A start with a tools grant gets the MCP server lgtm, whose child redeems a launch ticket, as an
 	// ACP start does (openStart, issue 1905). The tool server lists the tools of the start's set.
 	r.mu.Lock()
-	l.toolSet = request.GetToolSet()
+	l.toolScope = startToolScope(request)
 	r.mu.Unlock()
 	if request.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
 		if launch.Tools, err = r.grantTools(l); err != nil {
@@ -723,7 +723,7 @@ func (s *nativeSession) observe(signal nativeSignal) {
 		}
 		s.awaitReturn(signal.prompt)
 		r.mu.Lock()
-		var owner *nativeTurn
+		var opened *nativeTurn
 		var unreported *nativeUse
 		typed := false
 		// The program queues a prompt that arrives while a turn runs, and the turn runs on. The
@@ -740,15 +740,16 @@ func (s *nativeSession) observe(signal nativeSignal) {
 			// The program took the delivery at idle, and its hook names the delivery's own
 			// identifier: the delivery begins its turn now.
 			t.submitted, typed, t.promptID = true, true, signal.promptID
+			opened = t
 			unreported = s.useLocked(t)
 		}
 		if s.transcript != nil && !typed && signal.prompt != "" {
-			owner = s.ownerPromptLocked(signal.prompt, signal.promptID, revision)
+			opened = s.ownerPromptLocked(signal.prompt, signal.promptID, revision)
 		}
 		s.screenState.hook = nativeWorking
 		r.mu.Unlock()
-		if owner != nil {
-			s.openTranscriptTurn(owner)
+		if opened != nil {
+			s.openTranscriptTurn(opened)
 		}
 		s.reportUse(unreported)
 		if typed {
@@ -844,6 +845,7 @@ func (s *nativeSession) finishNativeTurn(turn *nativeTurn, outcome linkv1.TurnOu
 	}
 	s.flushTranscriptText(turn)
 	report := s.transcriptTurnEnd(turn, outcome)
+	turn.t.chat.report(s.r.ctx, s.r.opts.Filter, report)
 	if message != "" {
 		report.ErrorMessage = message
 	}

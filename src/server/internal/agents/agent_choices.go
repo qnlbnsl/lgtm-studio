@@ -164,7 +164,11 @@ func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, ag
 		}
 	}
 	var machineID string
-	err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id = $1", agentID).Scan(&machineID)
+	var chat bool
+	err := tx.QueryRow(ctx, "SELECT machine_id,chat_id IS NOT NULL FROM agents WHERE id = $1", agentID).Scan(&machineID, &chat)
+	if chat {
+		return errChoiceUnavailable
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errActionNoAgent
 	}

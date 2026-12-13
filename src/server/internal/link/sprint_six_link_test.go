@@ -77,7 +77,7 @@ func TestRevisionFourCommands(t *testing.T) {
 				t.Errorf("The outbox accepted the start point %q.", point)
 			}
 		}
-		for _, set := range []linkv1.AgentToolSet{-1, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY + 1} {
+		for _, set := range []linkv1.AgentToolSet{-1, linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT + 1} {
 			start := worktree()
 			start.ToolSet = set
 			if _, _, err := commandAction(&linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}); !errors.Is(err, ErrInvalidMessage) {

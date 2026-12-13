@@ -77,6 +77,7 @@ type guardJournal struct {
 	GuardStartTime      uint64          `json:"guard_start_time"`
 	BootIdentity        string          `json:"boot_identity"`
 	CheckoutPath        string          `json:"checkout_path"`
+	GlobalChatID        string          `json:"global_chat_id,omitempty"`
 	Device              uint64          `json:"device"`
 	Inode               uint64          `json:"inode"`
 	Unborn              bool            `json:"unborn"`

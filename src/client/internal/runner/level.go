@@ -102,6 +102,9 @@ func (l *acpLevels) enter(ctx context.Context, done <-chan struct{}) (func(), bo
 // turns. It reports true once the adapter confirmed the mode. A lowering bounds the choices of a
 // request to change the mode at once, and a raising widens them only after the confirmation.
 func (s *acpSession) setLevel(ctx context.Context, level linkv1.PermissionLevel) bool {
+	if s.setup.globalChat && level != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		return false
+	}
 	// The server stops a session that cannot safely lower its level. A
 	// later start receives a new Seatbelt profile for the requested level.
 	if fixed := s.setup.fixedCodexLevel; fixed != 0 && codexSeatbeltPolicy(fixed) != codexSeatbeltPolicy(level) {

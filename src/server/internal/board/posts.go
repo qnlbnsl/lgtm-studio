@@ -610,7 +610,8 @@ ORDER BY `+order+` LIMIT $5`, caller.ProjectID, caller.ID, teamOf(caller), req.G
 		if view.FromOwner {
 			view.AuthorName = ownerName
 		}
-		if b.modelPolicy != nil {
+		// Chat reads do not grant authority to resume another agent's work.
+		if b.modelPolicy != nil && !caller.isChat() {
 			view.AuthorContinuation, err = b.modelPolicy.PostAuthor(ctx, tx, r.post.ID)
 			if err != nil {
 				return nil, err
@@ -694,7 +695,7 @@ func (b *Board) ownerCreatePost(ctx context.Context, tx *store.Tx, req *webv1.Cr
 	for _, id := range req.GetToAgentIds() {
 		agent, err := ReadAgent(ctx, tx, id)
 		var refusal *Refusal
-		if errors.As(err, &refusal) || err == nil && agent.ProjectID != p.ID {
+		if errors.As(err, &refusal) || err == nil && (agent.ProjectID != p.ID || agent.isChat()) {
 			return "", ownerError{codeInvalidArgument, "An addressee is not an agent of the project."}
 		}
 		if err != nil {

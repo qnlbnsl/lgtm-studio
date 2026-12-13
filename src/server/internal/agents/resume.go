@@ -180,7 +180,8 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var machine machines.Machine
 	var savedMode webv1.RunMode
 	var writerRevision int64
-	var savedSignIn string
+	var savedSignIn, role, chatID, chatOpening, name string
+	var retired bool
 	var ownerDefault bool
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
@@ -188,14 +189,24 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
        coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
-       run_mode, writer_fence, coalesce(sign_in_id, ''),owner_harness_default
+       run_mode, writer_fence, coalesce(sign_in_id, ''),owner_harness_default,role,coalesce(chat_id,''),coalesce(chat_opening,''),chat_retired,name
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault); err != nil {
+		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &role, &chatID, &chatOpening, &retired, &name); err != nil {
 		return 0, err
 	}
 	handoff := req.handoffMode != nil
+	if retired {
+		return 0, errResumeTransferred
+	}
+	var targetSignIn string
+	if chatID != "" {
+		if role == roleGlobalChat && (handoff || savedMode == modeInteractive || lead.permission != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY || savedSignIn == "") {
+			return 0, errGlobalChatAction
+		}
+		targetSignIn = savedSignIn
+	}
 	if !handoff && lead.state != "stopped" && lead.state != "failed" {
 		return 0, errResumeAgentLive
 	}
@@ -207,6 +218,15 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		return 0, errResumeCleaningUp
 	}
 
+	if chatID != "" && !handoff {
+		m, err := s.registry.Lock(ctx, tx, machineID)
+		if err != nil {
+			return 0, err
+		}
+		if err = s.checkChatMachine(ctx, tx, m, lead.harness, lead.permission); err != nil {
+			return 0, err
+		}
+	}
 	// A recovery can be queued by a different machine. Check after taking
 	// the agent lock so a simultaneous handoff and resume cannot both win.
 	if lead.sessionID != nil && (lead.harness == "claude" || lead.harness == "codex") {
@@ -237,7 +257,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 		resolution = req.modelRetry
 		if resolution == nil {
-			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode)
+			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn)
 		}
 		if err != nil {
 			return 0, err
@@ -260,7 +280,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		// An idle restart revalidates the placement above. A newer credential for
 		// the same Studio sign-in and an updated inventory can keep that session.
 		// Mode switches still require the exact credential revision.
-		if req.automatic && req.withoutTurn && !handoff && priorPlacement != nil &&
+		if (chatID != "" || req.automatic && req.withoutTurn) && !handoff && priorPlacement != nil &&
 			savedSignIn != "" && savedSignIn == priorPlacement.SignInId && machineID == priorPlacement.MachineId &&
 			priorPlacement.CredentialRevision > 0 && resolution.Placement.GetCredentialRevision() >= priorPlacement.CredentialRevision {
 			priorPlacement.CredentialRevision = resolution.Placement.CredentialRevision
@@ -268,6 +288,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(priorPlacement, resolution.Placement))
 		if changedAuthority || c.Harness != lead.harness || c.ModelId != valueOrBlank(lead.modelID) || c.EffortId != valueOrBlank(lead.effortID) {
+			if chatID != "" {
+				return 0, errResumeSessionChanged
+			}
 			if handoff {
 				return 0, errModeSession
 			}
@@ -317,28 +340,39 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	modeStart(start, mode, writerRevision, terminalID)
 	// The start of a change keeps the checkout that the earlier start left (rule 5).
 	start.KeepCheckout = handoff
-	// The folder of a worker and the holds that a lead shares with its workers are in workers.go.
-	folder, err := s.resumeFolder(ctx, tx, agentID, machineID, start)
-	if err != nil {
-		return 0, err
-	}
-	// A resume carries the project's read-only folders as they are now. Stage 2, part 12, rule 51d.
-	if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
-		return 0, err
-	}
-	if start.GitIdentity, start.RemoveCredits, err = s.startGit(ctx, tx, lead.projectID); err != nil {
-		return 0, err
-	}
-	folderID, originalGoal = folder.id, folder.goal
-	// A resumed agent keeps the tool set of its first start. The repository agent has the tools of
-	// a lead and the tools for projects and the plan, and a worker has the tools of a worker.
-	switch {
-	case folder.repository:
-		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
-	case folder.worker:
-		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
-	default:
-		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	var folder resumedFolder
+	var err error
+	if chatID != "" {
+		start.ChatId, start.GlobalChat = chatID, role == roleGlobalChat
+		folder, err = s.chatFolder(ctx, tx, machineID, lead.projectID, role, start)
+		if err != nil {
+			return 0, err
+		}
+		folderID, originalGoal = folder.id, chatOpening
+	} else {
+		// The folder of a worker and the holds that a lead shares with its workers are in workers.go.
+		folder, err = s.resumeFolder(ctx, tx, agentID, machineID, start)
+		if err != nil {
+			return 0, err
+		}
+		// A resume carries the project's read-only folders as they are now. Stage 2, part 12, rule 51d.
+		if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
+			return 0, err
+		}
+		if start.GitIdentity, start.RemoveCredits, err = s.startGit(ctx, tx, lead.projectID); err != nil {
+			return 0, err
+		}
+		folderID, originalGoal = folder.id, folder.goal
+		// A resumed agent keeps the tool set of its first start. The repository agent has the tools of
+		// a lead and the tools for projects and the plan, and a worker has the tools of a worker.
+		switch {
+		case folder.repository:
+			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
+		case folder.worker:
+			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+		default:
+			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+		}
 	}
 	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
 	// the preferred sign-in, which the agent's record then names (rule 45). Stage 2, part 6.
@@ -371,7 +405,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	}
 
 	start.SignInId = startSignInID(signIn)
-	if req.automatic && req.withoutTurn && start.GetSignInId() != savedSignIn {
+	if (chatID != "" || req.automatic && req.withoutTurn) && start.GetSignInId() != savedSignIn {
 		return 0, errResumeSessionChanged
 	}
 	if (handoff || mode == modeInteractive && lead.sessionID != nil) && start.GetSignInId() != savedSignIn {
@@ -433,12 +467,18 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		// original goal, also when it resumes by itself. A project lead hears the steps of the
 		// phase that its project is in now after its goal, in the same input (issue 1894).
 		start.Goal = originalGoal
-		if !folder.worker && !folder.repository {
+		if chatID == "" && !folder.worker && !folder.repository {
 			if openingSteps, err = s.leadOpeningSteps(ctx, tx, agentID); err != nil {
 				return 0, err
 			}
 		}
 		opening = originalGoal
+		if chatID != "" {
+			// Restore only the original owner text to the thread. The brief belongs on the wire.
+			if err = tx.QueryRow(ctx, "SELECT text FROM thread_items WHERE agent_id=$1 AND number=1", agentID).Scan(&opening); err != nil {
+				return 0, err
+			}
+		}
 		if openingSteps != nil {
 			start.Goal += "\n\n" + openingSteps.GetText()
 		}
@@ -503,7 +543,13 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 
 	// A resume composes the instructions, the guardrail text and the agent files as they are now,
 	// so a change since the earlier start reaches it. Stage 2, part 10, rule 36.
-	instructions, plan, err := s.composeResumeInstructions(ctx, tx, agentID, lead.projectID, lead.harness, start)
+	var instructions roles.Instructions
+	var plan roles.StartPlan
+	if chatID != "" {
+		instructions, plan, err = s.chatInstructions(ctx, tx, lead.projectID, name, start)
+	} else {
+		instructions, plan, err = s.composeResumeInstructions(ctx, tx, agentID, lead.projectID, lead.harness, start)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -539,14 +585,16 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			return 0, err
 		}
 	}
-	if err := s.saveStartSetup(ctx, tx, instructions, plan, machineID, agentID, startID); err != nil {
-		return 0, err
-	}
-	if err := folder.reserve(ctx, tx, agentID, startID); err != nil {
-		return 0, err
-	}
-	if err := recordFolderNeighbours(ctx, tx, folderID, agentID); err != nil {
-		return 0, err
+	if !start.GlobalChat {
+		if err := s.saveStartSetup(ctx, tx, instructions, plan, machineID, agentID, startID); err != nil {
+			return 0, err
+		}
+		if err := folder.reserve(ctx, tx, agentID, startID); err != nil {
+			return 0, err
+		}
+		if err := recordFolderNeighbours(ctx, tx, folderID, agentID); err != nil {
+			return 0, err
+		}
 	}
 	if !handoff {
 		if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
@@ -567,7 +615,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	// session forgets the old one. A start without a turn keeps the agent's turns as they are.
 	var turn, revision int64
 	err = tx.QueryRow(ctx, `
-UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL,
+UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_id = NULL,
     session_id = CASE WHEN $3 THEN NULL ELSE session_id END, mode_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
@@ -798,7 +846,8 @@ ORDER BY role <> 'lead', id`, machineID)
 // the owner's Resume, rather than fail the write.
 func automaticResumeRefused(err error) bool {
 	for _, refusal := range []error{
-		errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
+		errChatParent, errChatMachine, errChatCapacity, errChatIsolation, errGlobalChatAction, errChoiceUnavailable,
+		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
 		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,
 	} {

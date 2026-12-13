@@ -247,7 +247,8 @@ func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
 	record, err := readGuardJournal(handoff.JournalPath)
 	if err != nil || !record.pendingWithoutLaunch() || !record.matchesDirectory(dir) ||
 		record.StartID != handoff.StartID || record.AgentID != request.GetAgentId() ||
-		record.CheckoutPath != handoff.Checkout {
+		record.CheckoutPath != handoff.Checkout || !record.matchesChatScope(request) ||
+		request.GetGlobalChat() && !validGlobalLaunch(handoff.Launch, request, handoff.StartID, handoff.Checkout) {
 		return nil, errors.New("the keeper handoff does not match its prepared journal")
 	}
 	if !privateKeeperFolder(handoff.Dir) || !validKeeperSocketDir(handoff.SocketDir) ||

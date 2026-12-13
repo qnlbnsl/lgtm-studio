@@ -2102,6 +2102,21 @@ export declare type TurnEnded = Message<"lgtm.link.v1.TurnEnded"> & {
    * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 9;
    */
   observedSelection?: ModelObservedSelection | undefined;
+
+  /**
+   * A project chat reports up to 256 screened worktree-relative paths (8,192
+   * bytes total) that changed during the turn. Concurrent edits can be included.
+   *
+   * @generated from field: repeated string project_chat_changed_paths = 10;
+   */
+  projectChatChangedPaths: string[];
+
+  /**
+   * True when observation failed or the changed path list was truncated.
+   *
+   * @generated from field: bool project_chat_changes_incomplete = 11;
+   */
+  projectChatChangesIncomplete: boolean;
 };
 
 /**

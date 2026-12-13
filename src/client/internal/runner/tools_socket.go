@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -94,10 +95,11 @@ type toolSocketRequest struct {
 
 // toolSocketReply returns the credential for a redemption, the tool set, a call reply, or an error.
 type toolSocketReply struct {
-	Secret   string          `json:"secret,omitempty"`
-	Response json.RawMessage `json:"response,omitempty"`
-	ToolSet  string          `json:"tool_set,omitempty"`
-	Error    string          `json:"error,omitempty"`
+	Secret         string          `json:"secret,omitempty"`
+	Response       json.RawMessage `json:"response,omitempty"`
+	ToolSet        string          `json:"tool_set,omitempty"`
+	RepositoryChat bool            `json:"repository_chat,omitempty"`
+	Error          string          `json:"error,omitempty"`
 }
 
 func validToolsSocket(path string) bool {
@@ -282,7 +284,8 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 		if set, err := r.toolSetOf(request.Secret); err != nil {
 			reply.Error = err.Error()
 		} else {
-			reply.ToolSet = set.String()
+			reply.ToolSet = set.toolSet.String()
+			reply.RepositoryChat = set.repositoryChat
 		}
 	} else if !read || protojson.Unmarshal(request.Call, call) != nil {
 		reply.Error = "The tool call could not be read."
@@ -315,14 +318,14 @@ func (r *Runner) liveToolLeadLocked(secret string) *lead {
 }
 
 // toolSetOf returns the set of tools that the start of a secret offers.
-func (r *Runner) toolSetOf(secret string) (linkv1.AgentToolSet, error) {
+func (r *Runner) toolSetOf(secret string) (toolScope, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := r.liveToolLeadLocked(secret)
 	if l == nil {
-		return linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, errToolsEnded
+		return toolScope{}, errToolsEnded
 	}
-	return l.toolSet, nil
+	return l.toolScope, nil
 }
 
 // relayTool sends one call of a start's tool server to the server. The start, its agent and its
@@ -331,7 +334,9 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	r.mu.Lock()
 	l := r.liveToolLeadLocked(secret)
 	var agent, start, run, folder string
+	var scope toolScope
 	if l != nil {
+		scope = l.toolScope
 		agent, start, run = l.agent, l.id, l.run
 		if l.checkout != nil {
 			folder = l.checkout.Path
@@ -340,6 +345,15 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	r.mu.Unlock()
 	if l == nil {
 		return nil, errToolsEnded
+	}
+	// Refuse unlisted calls before performing local work such as packing and
+	// sending a checkout for run_tests. The server checks the stored role too.
+	if scope.repositoryChat || scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT {
+		msg := call.ProtoReflect()
+		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
+		if field == nil || !slices.Contains(scope.names(), string(field.Name())) {
+			return nil, errToolsRefused
+		}
 	}
 	if r.opts.Tools == nil {
 		return nil, errToolsNoLink
@@ -566,10 +580,10 @@ func dialToolRelay(ctx context.Context, socket, secret string, call *linkv1.Call
 
 // dialToolSet asks the client which set of tools the start of secret offers. A connection that
 // fails is tried again until toolsSetBudget ends.
-func dialToolSet(ctx context.Context, socket, secret string) (linkv1.AgentToolSet, error) {
+func dialToolSet(ctx context.Context, socket, secret string) (toolScope, error) {
 	frame, err := json.Marshal(toolSocketRequest{Secret: secret, ToolSet: true})
 	if err != nil {
-		return 0, errToolsRefused
+		return toolScope{}, errToolsRefused
 	}
 	frame = append(frame, '\n')
 	ctx, cancel := context.WithTimeout(ctx, toolsSetBudget)
@@ -579,19 +593,19 @@ func dialToolSet(ctx context.Context, socket, secret string) (linkv1.AgentToolSe
 		reply, _, err := toolRelayOnce(ctx, socket, frame)
 		if err == nil {
 			if reply.Error != "" {
-				return 0, errors.New(reply.Error)
+				return toolScope{}, errors.New(reply.Error)
 			}
 			set, known := linkv1.AgentToolSet_value[reply.ToolSet]
 			if !known {
-				return 0, errToolsRefused
+				return toolScope{}, errToolsRefused
 			}
-			return linkv1.AgentToolSet(set), nil
+			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat}, nil
 		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return 0, errToolsUnreachable
+			return toolScope{}, errToolsUnreachable
 		case <-timer.C:
 		}
 		delay = min(2*delay, 2*time.Second)

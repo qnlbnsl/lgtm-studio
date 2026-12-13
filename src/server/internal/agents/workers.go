@@ -994,11 +994,12 @@ func workerRole(role webv1.AgentRole) (stored, label string, ok bool) {
 const roleTeamLead = "team_lead"
 
 var agentRoles = map[string]webv1.AgentRole{
-	"lead":        webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD,
-	roleTeamLead:  webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
-	"builder":     webv1.AgentRole_AGENT_ROLE_BUILDER,
-	"test_writer": webv1.AgentRole_AGENT_ROLE_TEST_WRITER,
-	"reviewer":    webv1.AgentRole_AGENT_ROLE_REVIEWER,
+	roleRepositoryChat: webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT,
+	"lead":             webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD,
+	roleTeamLead:       webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
+	"builder":          webv1.AgentRole_AGENT_ROLE_BUILDER,
+	"test_writer":      webv1.AgentRole_AGENT_ROLE_TEST_WRITER,
+	"reviewer":         webv1.AgentRole_AGENT_ROLE_REVIEWER,
 }
 
 func validPermissionLevel(level webv1.PermissionLevel) bool {
@@ -1115,7 +1116,7 @@ func (s *Service) workerChanged(ctx context.Context, tx *store.Tx, agentID strin
 	var leadID *string
 	var resumesByItself bool
 	if err := tx.QueryRow(ctx, `
-SELECT machine_id, started_by_agent_id, role = 'lead', resume_mark IS NOT NULL FROM agents WHERE id = $1`, agentID).
+SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role = 'lead', resume_mark IS NOT NULL FROM agents WHERE id = $1`, agentID).
 		Scan(&change.MachineID, &leadID, &change.ProjectLead, &resumesByItself); err != nil {
 		return err
 	}
@@ -1160,7 +1161,7 @@ SELECT w.id, w.name, w.started_by_agent_id, w.machine_id, coalesce(w.start_id, '
             WHEN l.branch IS NOT NULL THEN coalesce(l.worktree_path, '')
             ELSE coalesce(f.resolved_path, '') END
 FROM agents w
-JOIN agents l ON l.id = w.started_by_agent_id
+JOIN agents l ON l.id = w.started_by_agent_id AND w.role IN ('builder', 'test_writer', 'reviewer', 'team_lead')
 JOIN projects p ON p.id = w.project_id
 LEFT JOIN repository_folders f ON f.id = coalesce(w.checkout_folder_id, p.folder_id) AND f.machine_id = w.machine_id`
 
@@ -1179,7 +1180,7 @@ func scanWorker(row pgx.Row) (Worker, error) {
 // although the repository agent started it.
 func WorkerOf(ctx context.Context, q machines.Querier, leadID, workerID string) (Worker, error) {
 	worker, err := scanWorker(q.QueryRow(ctx, workerSelect+`
-WHERE w.id = $1 AND w.started_by_agent_id = $2 AND w.role <> 'lead'`, workerID, leadID))
+WHERE w.id = $1 AND w.started_by_agent_id = $2`, workerID, leadID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Worker{}, errWorkerUnknown
 	}
@@ -1187,10 +1188,10 @@ WHERE w.id = $1 AND w.started_by_agent_id = $2 AND w.role <> 'lead'`, workerID, 
 }
 
 // ListWorkers reads the workers that the lead started, at most 256, in the order they were started.
-// It leaves out the leads of projects that the repository agent started.
+// Chats and project leads can share a parent with workers but have independent threads.
 func ListWorkers(ctx context.Context, q machines.Querier, leadID string) ([]Worker, error) {
 	rows, err := q.Query(ctx, workerSelect+`
-WHERE w.started_by_agent_id = $1 AND w.role <> 'lead' ORDER BY w.id LIMIT $2`, leadID, maxWorkersListed)
+WHERE w.started_by_agent_id = $1 ORDER BY w.id LIMIT $2`, leadID, maxWorkersListed)
 	if err != nil {
 		return nil, err
 	}
@@ -1277,12 +1278,14 @@ func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machi
 	var roots []string
 	if err := tx.QueryRow(ctx, `
 SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), p.merge_target,
-       a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, l.branch, l.worktree_path
+       a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path
 FROM agents a
 JOIN projects p ON p.id = a.project_id
 JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
 LEFT JOIN agents l ON l.id = a.started_by_agent_id AND a.role <> 'lead'
-WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
+WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
+    (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
+     AND NOT p.archived AND NOT p.deleted AND EXISTS (SELECT FROM repositories r WHERE r.id=p.repository_id AND NOT r.removed)))`, agentID, machineID).Scan(
 		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &mergeTarget,
 		&role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
 		return resumedFolder{}, err
@@ -1293,7 +1296,7 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).Scan(
 	folder.repository = folder.repository && role == "lead"
 	group := agentID
 	if folder.worker {
-		folder.goal, group = *task, *startedBy
+		folder.goal, group = valueOrBlank(task), *startedBy
 	} else if role == roleTeamLead && task != nil {
 		folder.goal = *task
 	}

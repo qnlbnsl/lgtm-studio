@@ -38,6 +38,9 @@ message lgtm.link.v1.StartAgent
   29 launch_policy lgtm.v1.ModelLaunchPolicy
   80 owner_account_revision uint64
   81 restore_session_backup bool
+  82 chat_id string
+  83 global_chat bool
+  91 promotion_source_agent_id string
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt
@@ -178,6 +181,8 @@ message lgtm.link.v1.TurnEnded
   7 error_message string
   8 terminal_turn_id string optional
   9 observed_selection lgtm.v1.ModelObservedSelection
+  10 project_chat_changed_paths string repeated
+  11 project_chat_changes_incomplete bool
 enum lgtm.link.v1.TurnOutcome
   0 TURN_OUTCOME_UNSPECIFIED
   1 TURN_OUTCOME_FINISHED

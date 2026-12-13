@@ -145,9 +145,9 @@ type Agent struct {
 	ProjectID string
 	MachineID string
 	Name      string
-	// Role is "lead", "team_lead", "builder", "test_writer" or "reviewer".
+	// Role is the stored role of a lead, worker or chat.
 	Role string
-	// LeadID is the lead that started a worker. It is empty for a lead.
+	// LeadID names the parent of a worker or scoped chat.
 	LeadID   string
 	Harness  string
 	ModelID  string
@@ -158,6 +158,11 @@ type Agent struct {
 
 // IsLead reports whether the agent is a lead: a project lead or a team lead.
 func (a Agent) IsLead() bool { return a.Role == "lead" || a.Role == roleTeamLead }
+
+// A chat can read the project team channel but takes no assignments or posts.
+func (a Agent) isChat() bool {
+	return a.Role == "project_chat" || a.Role == "repository_chat" || a.Role == "global_chat"
+}
 
 // Ended reports whether the agent stopped or failed.
 func (a Agent) Ended() bool { return a.State == "stopped" || a.State == "failed" }
