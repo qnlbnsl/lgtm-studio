@@ -2,7 +2,7 @@
 // project and of a real one, the Chat screen and the side panel. The callers map their items into
 // rows, and the component draws the rows in one of two approved layouts. The layout `column` is the
 // lead's column, and the layout `page` is the Chat screen and the side panel.
-import { Fragment, type ComponentChildren, type VNode } from 'preact';
+import { Fragment, type ComponentChildren, type RefObject, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, taskPath, threadOf, threadRouteForRequest } from './data';
 import { HOUR, Icon, ago, clock, cx, dayLabel, go, href, live as liveMode, update, useNow, useRoute, useStore } from './lib';
@@ -115,6 +115,7 @@ type OpenToolOutput = (call: RowOf<'tool'>) => void;
 
 export interface ThreadViewProps {
   rows: ThreadRow[];
+  viewport?: RefObject<HTMLDivElement | null>;
   layout: Layout;
   /** The Chat screen centres its column. */
   center?: boolean | undefined;
@@ -146,8 +147,9 @@ interface ScrollAnchor {
 const FOLLOW = 60;
 const toEnd = (box: HTMLElement, behavior: ScrollBehavior = 'instant') => box.scrollTo({ top: box.scrollHeight, behavior });
 
-export function ThreadView({ rows, layout, center, label, empty, busy, focusId, below = 0, resetKey, real, history }: ThreadViewProps) {
-  const box = useRef<HTMLDivElement>(null); const atEnd = useRef(true); const [away, setAway] = useState(false);
+export function ThreadView({ rows, layout, center, label, empty, busy, focusId, below = 0, resetKey, real, history, viewport }: ThreadViewProps) {
+  const localBox = useRef<HTMLDivElement>(null);
+  const box = viewport ?? localBox; const atEnd = useRef(true); const [away, setAway] = useState(false);
   const olderRow = useRef<HTMLDivElement>(null);
   const anchor = useRef<ScrollAnchor | undefined>(undefined);
   const [output, setOutput] = useState<{ signal: AbortSignal; item: bigint; tool: ThreadTool }>();
@@ -157,7 +159,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   // A thread from the server places the card of each request at its item. The address names a request to reach.
   const asked = real && history ? route.query.get('req') : null;
   const wanted = focusId ?? (asked ? 'req-' + asked : null);
-  const shownRows = real && history ? withRequestRows(s, rows, thread?.items) : rows;
+  const shownRows = real && thread?.attempt ? withRequestRows(s, rows, resetKey, thread.items) : rows;
   const before = thread?.hasOlderItems ? thread.items[0]?.number : undefined;
   const olderFailed = thread?.olderFailed;
   const openOutput = history ? (call: RowOf<'tool'>) => {
@@ -234,6 +236,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
     return () => observer.disconnect();
   }, [history, before, olderFailed, column]);
 
+  const selected = output && thread?.items.find(item => item.number === output.item)?.content;
   const shown = shownRows.some((row) => row.kind !== 'working' && row.kind !== 'older');
   const drawn = draw(shownRows, layout);
   const dock = column && real && history ? <WaitingDock s={s} agentId={resetKey} /> : null;
@@ -247,7 +250,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
       {below ? tx('thread.thread_view.latest_count_requests_below', { count: below }) : tx('thread.thread_view.latest')}
     </button>}
     {history && output && output.signal === history.historySignal && !output.signal.aborted &&
-      <ToolOutput thread={history} item={output.item} tool={output.tool} agentId={resetKey} onClose={() => setOutput(undefined)} />}
+      <ToolOutput thread={history} item={output.item} tool={selected?.case === 'tool' ? selected.value : output.tool} agentId={resetKey} onClose={() => setOutput(undefined)} />}
   </div>{dock}</>;
 
   function draw(rows: ThreadRow[], layout: Layout) {
@@ -301,7 +304,7 @@ function PhaseSteps({ steps }: { steps: { phase: string; text: string } }) {
 function columnRow(row: ThreadRow, head: boolean): VNode | null {
   switch (row.kind) {
     case 'day': return <div class="day" key={row.key}>{row.label}</div>;
-    case 'mine': return <div class="mc-msg mine" key={row.key}>
+    case 'mine': return <div class="mc-msg mine" key={row.key} data-message-item={row.key} tabindex={-1}>
       {row.about && <button type="button" class="mc-ref" onClick={row.about.jump}>{row.about.label}</button>}
       <div class="mc-prose">
         {row.text && <Rich {...row.text} />}
@@ -313,7 +316,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
       </div>
       {row.ts != null && <time>{clock(row.ts)}</time>}
     </div>;
-    case 'agent': case 'peer': return <div class="mc-msg" key={row.key}>
+    case 'agent': case 'peer': return <div class="mc-msg" key={row.key} data-message-item={row.key} tabindex={-1}>
       {head && <div class="mc-who">
         <Avatar agent={row.agent} size="sm" status={false} />
         <b>{row.name}</b>
@@ -340,7 +343,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
 function pageRow(row: ThreadRow): VNode | null {
   switch (row.kind) {
     case 'day': return <div class="day" key={row.key}>{row.label}</div>;
-    case 'mine': return <div class="msg mine" key={row.key}>
+    case 'mine': return <div class="msg mine" key={row.key} data-message-item={row.key} tabindex={-1}>
       <div class="meta">{row.ts != null && <time>{clock(row.ts)}</time>}</div>
       <div class="body">
         {row.about && <button type="button" class="mc-ref" onClick={row.about.jump}>{row.about.label}</button>}
@@ -358,7 +361,7 @@ function pageRow(row: ThreadRow): VNode | null {
       <div class="body"><AgentText row={row} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
       {row.requests && <div class="req-stack">{row.requests}</div>}
     </div>;
-    case 'peer': return <div class="msg peer" key={row.key}>
+    case 'peer': return <div class="msg peer" key={row.key} data-message-item={row.key} tabindex={-1}>
       <Avatar agent={row.agent} status={false} />
       <div class="meta"><span class="who">{row.label}</span>{row.ts != null && <time>{clock(row.ts)}</time>}</div>
       <div class="body"><Rich {...row.text} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
@@ -487,7 +490,7 @@ function callBody(call: RowOf<'tool'>, openOutput?: OpenToolOutput): ComponentCh
 // An open run shows each call's kind, title or argument, and status.
 function columnCall(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
   const what = call.arg ?? call.title;
-  return <li key={call.key} class={cx(call.errored && 'failed')}>
+  return <li key={call.key} data-tool-item={call.tool?.item.toString()} tabindex={-1} class={cx(call.errored && 'failed')}>
     <b>{call.tool ? toolKindLabel(call.tool.details.kind) : call.verb}</b>
     {hasBody(call)
       ? <details class="mc-call">
@@ -502,14 +505,14 @@ function columnCall(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
 function columnSingle(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
   const kind = call.tool && toolKindLabel(call.tool.details.kind);
   if (!hasBody(call)) {
-    return <div class="mc-act mc-lead-tool" key={'one-' + call.key}>
+    return <div class="mc-act mc-lead-tool" data-tool-item={call.tool?.item.toString()} tabindex={-1} key={'one-' + call.key}>
       <Icon name="wrench" size={13} />
       {kind && <span class="muted">{kind}</span>}
       <span>{call.title}</span>
       <span class={call.errored ? 'error-text' : 'faint'}>{call.status}</span>
     </div>;
   }
-  return <details class="mc-act" key={'one-' + call.key}>
+  return <details class="mc-act" data-tool-item={call.tool?.item.toString()} tabindex={-1} key={'one-' + call.key}>
     <summary>
       <Icon name="chevron-right" size={13} class="chev" />
       {kind && <span class="muted">{kind}</span>}
@@ -530,11 +533,11 @@ function pageCall(call: RowOf<'tool'>, icon = false, openOutput?: OpenToolOutput
     <span class={cx('res', call.errored && 'del')}>{call.status}</span>
   </>;
   return hasBody(call)
-    ? <details class="tool-call" key={call.key}>
+    ? <details class="tool-call" data-tool-item={call.tool?.item.toString()} tabindex={-1} key={call.key}>
       <summary class="tool-line">{line}<Icon name="chevron-right" size={14} class="chev" /></summary>
       {callBody(call, openOutput)}
     </details>
-    : <div class="tool-line" key={call.key}>{line}</div>;
+    : <div class="tool-line" data-tool-item={call.tool?.item.toString()} tabindex={-1} key={call.key}>{line}</div>;
 }
 
 function pageSingle(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
@@ -885,19 +888,26 @@ export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; 
 }
 
 /** The request items of a thread from the server, each at its place among the rows. */
-function withRequestRows(s: State, rows: ThreadRow[], items: readonly { number: bigint; requestId?: string | undefined; kind: number }[] | undefined): ThreadRow[] {
-  if (!items) return rows;
-  const cards = items.flatMap((item) => {
+function withRequestRows(s: State, rows: ThreadRow[], agentId: string, items: readonly { number: bigint; requestId?: string | undefined; kind: number }[]): ThreadRow[] {
+  // The request feed includes open cards from outside the loaded window.
+  // Key by request so the form survives when its item loads later.
+  const cards = new Map<string, { n: bigint; row: ThreadRow }>();
+  const add = (r: Request, n: bigint) => {
+    if (r.agent !== agentId || !isServerRequest(r)) return;
+    cards.set(r.id, { n, row: { kind: 'request', key: 'request-' + r.id, body: <ServerRequestCard s={s} r={r} who={false} /> } });
+  };
+  for (const r of openRequests(s, { agent: agentId })) if (isServerRequest(r)) add(r, r.record.threadItem);
+  for (const item of items) {
     const r = item.kind === ThreadItemKind.REQUEST && item.requestId ? byId(s.requests, item.requestId) : undefined;
-    return r && isServerRequest(r) ? [{ n: item.number, row: { kind: 'request', key: 'request-' + r.id, body: <ServerRequestCard s={s} r={r} who={false} /> } as ThreadRow }] : [];
-  });
-  if (!cards.length) return rows;
+    if (r) add(r, item.number);
+  }
+  if (!cards.size) return rows;
   const numberOf = (row: ThreadRow): bigint | undefined => {
     const digits = /^d?(\d+)$/.exec(row.key)?.[1];
     return digits === undefined ? undefined : BigInt(digits);
   };
   const out = [...rows];
-  for (const card of cards) {
+  for (const card of [...cards.values()].sort((a, b) => Number(a.n - b.n))) {
     let at = out.findIndex((row) => row.kind === 'working' || ((n) => n !== undefined && n > card.n)(numberOf(row)));
     if (at === -1) at = out.length;
     out.splice(at, 0, card.row);
