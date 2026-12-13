@@ -226,8 +226,8 @@ function MachineAccountRow({ s, scope, account, now }: { s: State; scope: Sessio
       </div>
       <div class="c-use" data-label={t('service.harnesses.5_hours')}><Window limit={five} now={now} /></div>
       <div class="c-use" data-label={t('service.harnesses.this_week')}><Window limit={week} now={now} /></div>
-      <div class="c-agents"><span class="faint">{t('service.sub_row.not_reported')}</span></div>
-      <div class="c-model"><span class="faint">{t('service.sub_row.not_reported')}</span></div>
+      <div class="c-agents" data-label={t('service.harnesses.agents')}><span class="faint">{t('service.sub_row.not_reported')}</span></div>
+      <div class="c-model" data-label={t('service.harnesses.model_for_new_agents')}><span class="faint">{t('service.sub_row.not_reported')}</span></div>
       <div class="c-act">
         {clear && <Menu class="icon-btn sm" label={t('service.sub_row.actions_for_name', { name })} align="end"
           trigger={<Icon name="ellipsis" size={15} />} items={[clear]} />}

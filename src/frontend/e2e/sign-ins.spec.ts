@@ -520,6 +520,32 @@ signInTest('closing Claude Code while its start is slow keeps the late attempt a
   expect(rig.calls.cancel, 'The late reply did not cancel the attempt after the dialog closed.').toHaveLength(0);
 });
 
+signInTest('account status, usage, model and actions fit the Harnesses panel as its width changes', async ({ page, rig }, info) => {
+  await enter(page, rig, '/harnesses');
+  const accounts = claudeCard(page).locator('.svc-subs');
+  await expect(accounts).toContainText('67%');
+  const sidebar = page.getByRole('separator', { name: 'Fold or resize the sidebar' });
+  const widths = info.project.name === 'phone' ? [320, 390] : [861, 1024, 1200, 1281, 1440, 1680, 1440];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 });
+    const clipped = await accounts.evaluate(list => {
+      const bounds = list.getBoundingClientRect();
+      if (bounds.left < 0 || bounds.right > innerWidth) return ['account list'];
+      return [...list.querySelectorAll<HTMLElement>('.svc-sub-row:not(.svc-sub-head) > div, .svc-meter, button, select')]
+        .filter(el => {
+          const rect = el.getBoundingClientRect();
+          return !rect.width || rect.left < bounds.left || rect.right > bounds.right || el.scrollWidth > el.clientWidth + 1;
+        })
+        .map(el => el.className);
+    });
+    expect(clipped, `All account fields fit at ${width}px.`).toEqual([]);
+    if (width === 1680) {
+      for (let step = 0; step < 10; step++) await sidebar.press('ArrowRight');
+      await expect(sidebar).toHaveAttribute('aria-valuenow', '420');
+    }
+  }
+});
+
 signInTest('the sign-in list names every terminal attempt outcome', async ({ page, rig }) => {
   const outcomes: SignInInit[] = [
     { ...team, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', name: 'Signed in result', attempt: {
@@ -546,7 +572,7 @@ signInTest('the sign-in list names every terminal attempt outcome', async ({ pag
     expect(await accountRow.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
     const name = await accountRow.locator('.c-name').boundingBox();
     const state = await accountRow.locator('.c-state').boundingBox();
-    expect(name!.x + name!.width, 'The outcome must not overlap the account name.').toBeLessThanOrEqual(state!.x);
+    expect(name!.x + name!.width <= state!.x || name!.y + name!.height <= state!.y, 'The outcome must not overlap the account name.').toBe(true);
   }
 });
 

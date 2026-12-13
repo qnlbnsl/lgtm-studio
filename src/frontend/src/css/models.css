@@ -1,5 +1,5 @@
 /* Shared Models page. Both layouts show the same server projections and saved order. */
-.models-page { display: grid; gap: var(--space-5); min-width: 0; width: 100%; margin: 0; border: 0; padding: var(--space-3); overflow-wrap: anywhere; }
+.models-page { container: models / inline-size; display: grid; gap: var(--space-5); min-width: 0; width: 100%; margin: 0; border: 0; padding: var(--space-3); overflow-wrap: anywhere; }
 .models-page h1, .models-page h2, .models-page h3, .models-page h4, .models-page p { margin: 0; }
 .models-page h2 { font-size: var(--text-lg); }
 .model-heading, .model-section, .model-group > div { display: grid; gap: var(--space-3); min-width: 0; }
@@ -37,11 +37,13 @@
 .model-edit-rungs .field { margin-bottom: var(--space-3); }
 .model-editor .select { width: 100%; min-width: 0; }
 .models-page :focus-visible, .model-editor :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-@media (max-width: 1023px) {
+@container models (max-width: 659px) {
   .model-guide-table { display: none; }
   .model-guide-cards { display: grid; gap: var(--space-3); }
   .model-guide-cards > details { padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
   .model-guide-line { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+}
+@media (max-width: 1023px) {
   .models-page button, .models-page select, .models-page input, .models-page summary,
   .model-editor button, .model-editor select, .model-editor input, .model-editor summary { min-height: 44px; }
   .models-page .model-check input, .model-editor .model-check input { min-height: 24px; min-width: 24px; }
@@ -61,7 +63,8 @@
   .guided:has(.models-page) { grid-template-columns: 1fr; }
   .guided:has(.models-page) .gs-rail { display: block; position: static; height: auto; min-height: 0; padding: var(--space-3); border-right: 0; border-bottom: 1px solid var(--color-line); }
   .guided:has(.models-page) .gs-brand, .guided:has(.models-page) .gs-rail-foot { display: none; }
-  .guided:has(.models-page) .gs-steps { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .guided:has(.models-page) .gs-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 var(--space-2); margin: 0; }
+  .guided:has(.models-page) .gs-steps li + li::before { content: none; }
   .guided:has(.models-page) .gs-steps button { min-height: 44px; }
   .guided:has(.models-page) .gs-main { min-height: 0; }
   .guided:has(.models-page) .gs-body { padding: var(--space-3) var(--space-3) 0; }
