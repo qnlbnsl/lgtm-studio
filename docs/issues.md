@@ -3775,3 +3775,14 @@ Both the local server and the website answered on their ports right afterwards.
 Shortly after, the agent's turn errored because the checkout's required version of Node was missing on the machine.
 The call that got no answer is not known, and neither is whether the two events are one.
 State: open, not investigated.
+
+## 2221. The client does not find a pnpm that Homebrew installed
+
+Reported by the owner on 2026-12-13 on a laptop that runs the desktop app.
+The checkout pins pnpm in `package.json`, and the owner had installed pnpm with Homebrew.
+The client answered that no working installation was found.
+The search for pnpm in `src/client/internal/devenv/installed.go` covers the selected Node's folder, the client's own search path, the pnpm home folders and the Node versions of nvm.
+It does not add the Homebrew folder, which the searches for Node and Go do add.
+An app that is started from the Finder has a short search path without the Homebrew folder.
+The message also does not say where the client looked.
+State: open.
