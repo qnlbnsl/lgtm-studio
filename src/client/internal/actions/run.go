@@ -244,6 +244,11 @@ func (r *Runner) Run(request *linkv1.RunAction, emit Emit) linkv1.CommandOutcome
 		return fail(reasonOtherRun)
 	}
 	r.mu.Unlock()
+	// The native Windows client has no job sandbox. Reject the request
+	// before probing act or reading a repository on behalf of this run.
+	if runtime.GOOS == "windows" {
+		return fail(reasonIsolation)
+	}
 	main := request.GetCheckoutPath()
 	if r.opts.Check != nil {
 		ctx, cancel := context.WithTimeout(r.ctx, 30*time.Second)

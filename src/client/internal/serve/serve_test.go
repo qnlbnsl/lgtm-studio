@@ -282,6 +282,17 @@ func TestTextIsScreenedAndPicturesAreNot(t *testing.T) {
 	}
 }
 
+func TestUnsupportedPromotionSkipsCheckout(t *testing.T) {
+	server := New(Options{})
+	reply := server.change(t.Context(), &linkv1.MachineCall{
+		CallId: callID(1), Changes: true, CheckoutPath: "",
+		Kind: &linkv1.MachineCall_StageChatPromotion{StageChatPromotion: &linkv1.StageChatPromotion{}},
+	}, nil)
+	if reply.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+		t.Fatal("tried to resolve a checkout without promotion support", reply)
+	}
+}
+
 func TestPromotionStageIsAChangingRepositoryCall(t *testing.T) {
 	var called int
 	stream, worktree := startWithOptions(t, Options{StageChatPromotion: func(_ context.Context, state, workspace, path string, stage *linkv1.StageChatPromotion) (*linkv1.StageChatPromotionReply, *linkv1.CallError) {

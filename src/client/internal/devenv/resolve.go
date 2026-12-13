@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -210,6 +211,11 @@ type scan struct {
 }
 
 func newScan(ctx context.Context, checkout string, env []string) (*scan, func(), error) {
+	// The isolated worker resolves its own installations. Probing native
+	// Windows executables would expose the host and report unusable tools.
+	if runtime.GOOS == "windows" {
+		return nil, nil, errors.New("development environment: installed tool selection requires an isolated worker on Windows")
+	}
 	scratch, err := os.MkdirTemp("", "studio-tools-")
 	if err != nil {
 		return nil, nil, errors.New("cannot prepare a private tool version check")

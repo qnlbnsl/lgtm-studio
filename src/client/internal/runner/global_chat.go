@@ -4,12 +4,9 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -80,6 +77,9 @@ func globalScratchPath(state, agent, chat string) string {
 }
 
 func openGlobalScratch(state, agent, chat string) (*folders.Reserved, error) {
+	if !nativeAgentExecution {
+		return nil, errIsolationUnavailable
+	}
 	path := globalScratchPath(state, agent, chat)
 	if _, err := privateHarnessFolder(filepath.Dir(path)); err != nil {
 		return nil, err
@@ -87,28 +87,13 @@ func openGlobalScratch(state, agent, chat string) (*folders.Reserved, error) {
 	if _, err := privateHarnessFolder(path); err != nil {
 		return nil, err
 	}
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	dir, err := openRunnerCheckout(path)
 	if err != nil {
 		return nil, err
 	}
-	dir := os.NewFile(uintptr(fd), path)
 	if _, err := dir.Readdirnames(1); err != io.EOF || !acpDirectoryMatches(dir) {
 		_ = dir.Close()
 		return nil, errIsolationUnavailable
 	}
 	return &folders.Reserved{Dir: dir, Path: path}, nil
-}
-
-// Only the client removes the empty directory after proving the group gone.
-// A keeper handover continues to use the original descriptor.
-func removeGlobalScratch(state string, record guardJournal) {
-	path := globalScratchPath(state, record.AgentID, record.GlobalChatID)
-	if record.CheckoutPath != path || !isPrivateHarnessFolder(filepath.Dir(path)) {
-		return
-	}
-	var st unix.Stat_t
-	if unix.Lstat(path, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR &&
-		st.Ino == record.Inode && uint64(st.Dev) == record.Device {
-		_ = unix.Rmdir(path)
-	}
 }

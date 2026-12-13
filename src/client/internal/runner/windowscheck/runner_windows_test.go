@@ -3,6 +3,8 @@ package windowscheck
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -59,6 +61,27 @@ func TestWindowsRunnerRefusesUnisolatedWork(t *testing.T) {
 	if _, err := r.CommitRelease(event, func() (uint64, error) { return 1, nil }); err != nil {
 		t.Fatal(err)
 	}
+	event = nil
+	signInID := "0190a0b0-0000-7000-8000-0000000000aa"
+	chat := &linkv1.StartAgent{
+		AgentId: "fixture-chat", Harness: "claude", Goal: "Check the fixture.",
+		GlobalChat: true, ChatId: "0190a0b0-0000-7000-8000-0000000000cc", SignInId: &signInID,
+		PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
+	}
+	if !runner.ValidGlobalChatStart(chat) {
+		t.Fatal("invalid global chat fixture")
+	}
+	outcome, err = r.Start(ctx, "fixture-global", chat, nil)
+	if err != nil || outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED ||
+		event.GetAgentStartFailed().GetReason() != linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE {
+		t.Fatalf("native global chat returned %v, %v, %v", outcome, err, event)
+	}
+	if _, err := r.CommitRelease(event, func() (uint64, error) { return 2, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(opts.StateDir, "chat-scratch")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("native global chat created scratch state", err)
+	}
 	signIn := &linkv1.BeginSignIn{SignInId: "fixture-account", AttemptId: "fixture-attempt", Harness: "claude", Method: linkv1.SignInMethod_SIGN_IN_METHOD_EXISTING_FOLDER}
 	if r.BeginSignIn(signIn, opts.Emit) != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
 		t.Fatal("native sign-in attempted a home import")
@@ -68,5 +91,22 @@ func TestWindowsRunnerRefusesUnisolatedWork(t *testing.T) {
 	}
 	if runner.EndAgentsMain(opts.StateDir) != 0 {
 		t.Fatal("quit failed after a refused start")
+	}
+}
+
+func TestWindowsRefusesChatToolsAndPromotion(t *testing.T) {
+	dir := t.TempDir()
+	if code := runner.ToolsMain(t.Context(), filepath.Join(dir, "tools.sock"), nil, nil, func(string) string {
+		t.Fatal("native tools server read a credential")
+		return ""
+	}); code == 0 {
+		t.Fatal("native tools server started")
+	}
+	reply, refusal := runner.StageChatPromotion(t.Context(), dir, dir, dir, &linkv1.StageChatPromotion{})
+	if reply != nil || refusal.GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+		t.Fatal("native promotion was not refused", reply, refusal)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal("native tools or promotion changed the fixture", err)
 	}
 }

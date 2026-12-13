@@ -59,6 +59,11 @@ type Tool struct {
 // ScanTools looks for the test tools on the search path of env and reads their versions, each
 // with a probe that stops after 2 seconds. A tool whose probe fails is found without a version.
 func ScanTools(ctx context.Context, env []string) []Tool {
+	// Native Windows cannot execute isolated test legs. Only the worker
+	// that actually runs a leg should probe and report its own tools.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	// Probes run on the client itself. Neither a checkout nor another
 	// account may supply their executables or helper commands.
 	home := envValue(env, "HOME")
@@ -69,7 +74,7 @@ func ScanTools(ctx context.Context, env []string) []Tool {
 	found := make([]bool, len(toolProbes))
 	var wg sync.WaitGroup
 	for i, probe := range toolProbes {
-		if probe.darwin && runtime.GOOS != "darwin" || probe.name == "postgres" && runtime.GOOS == "windows" {
+		if probe.darwin && runtime.GOOS != "darwin" {
 			continue
 		}
 		path := lookPath(probe.program, env)

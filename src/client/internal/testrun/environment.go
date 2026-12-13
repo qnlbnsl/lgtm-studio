@@ -126,7 +126,7 @@ func partEnvironment(base []string, folders partFolders, suite *Suite) []string 
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		if !refusedName(name) {
+		if !refusedName(name) && !(runtime.GOOS == "windows" && strings.EqualFold(name, "PATH")) {
 			env = setVariable(env, name, suite.Env[name])
 		}
 	}
