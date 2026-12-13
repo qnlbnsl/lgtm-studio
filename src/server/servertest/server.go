@@ -1,5 +1,5 @@
 // Package servertest starts the real server application in process, for tests outside the server's internal packages.
-// Each fixture has its own disposable PostgreSQL database and its own loopback OpenBao fixture.
+// Dedicated fixtures use disposable PostgreSQL and OpenBao. Local fixtures use a private directory and an in-memory key store.
 package servertest
 
 import (
@@ -34,6 +34,8 @@ import (
 
 // Options configures a fixture.
 type Options struct {
+	// Local selects the desktop profile. Its key store outlives every restart of this fixture.
+	Local bool
 	// Password is the website password the server starts with.
 	Password string
 	// Log receives application diagnostics in JavaScript Object Notation when set.
@@ -79,6 +81,7 @@ type Server struct {
 	HTTPClient       *http.Client
 	SigningPublicKey ed25519.PublicKey
 
+	keys              *userKeys
 	env               map[string]string
 	cfg               config.Config
 	transport         *http.Transport
@@ -102,9 +105,7 @@ type Server struct {
 // 2026-11-29, and sign-ins of many paired cases side by side ran past ten seconds on a loaded host.
 const clientTimeout = 30 * time.Second
 
-// Start provisions a database and an OpenBao fixture, starts the application on a loopback port
-// and fails the test if startup is refused. Cleanup stops the application before the vault and the database go.
-func Start(t testing.TB, options Options) *Server {
+func dedicatedSettings(t testing.TB) map[string]string {
 	t.Helper()
 	database := storetest.NewDatabase(t, "public")
 	conn := database.ConnConfig
@@ -115,14 +116,7 @@ func Start(t testing.TB, options Options) *Server {
 		t.Fatal("The fixture could not write its PostgreSQL password file.")
 	}
 	vaultAddr, credentialFile := vaulttest.Start(t, fixtureSeed(t))
-	// Registered before the stop below, so the port is released after the application stops.
-	port := porttest.Hold(t)
-	listen := port.Address()
-
-	env := map[string]string{
-		"LGTM_WEB_PASSWORD":            options.Password,
-		"LGTM_LISTEN_ADDR":             listen,
-		"LGTM_PUBLIC_URL":              "http://" + listen,
+	return map[string]string{
 		"LGTM_POSTGRES_HOST":           conn.Host,
 		"LGTM_POSTGRES_PORT":           strconv.Itoa(int(conn.Port)),
 		"LGTM_POSTGRES_DATABASE":       conn.Database,
@@ -132,6 +126,30 @@ func Start(t testing.TB, options Options) *Server {
 		"LGTM_OPENBAO_ADDR":            vaultAddr,
 		"LGTM_OPENBAO_CREDENTIAL_FILE": credentialFile,
 	}
+}
+
+// Start starts the application on a loopback port and stops it before its storage goes away.
+func Start(t testing.TB, options Options) *Server {
+	t.Helper()
+	var env map[string]string
+	var keys *userKeys
+	if options.Local {
+		if options.ConfigurePostgres != nil {
+			t.Fatal("A local fixture cannot configure a PostgreSQL pool.")
+		}
+		keys = &userKeys{values: make(map[[2]string][]byte)}
+		env = map[string]string{
+			"LGTM_SERVER_PROFILE": "local",
+			"LGTM_DATA_FOLDER":    filepath.Join(t.TempDir(), "server"),
+		}
+	} else {
+		env = dedicatedSettings(t)
+	}
+	port := porttest.Hold(t)
+	listen := port.Address()
+	env["LGTM_WEB_PASSWORD"] = options.Password
+	env["LGTM_LISTEN_ADDR"] = listen
+	env["LGTM_PUBLIC_URL"] = "http://" + listen
 	if options.WorkflowsFolder != "" {
 		env["LGTM_WORKFLOWS_FOLDER"] = options.WorkflowsFolder
 	}
@@ -155,6 +173,7 @@ func Start(t testing.TB, options Options) *Server {
 		output = io.Discard
 	}
 	s := &Server{
+		keys:              keys,
 		URL:               "http://" + listen,
 		HTTPClient:        &http.Client{Transport: transport, Jar: jar, Timeout: clientTimeout},
 		env:               env,
@@ -200,7 +219,7 @@ func (s *Server) Stop(t testing.TB) {
 }
 
 // Restart stops the application if it runs and starts it again at the same address,
-// with the same database, OpenBao fixture and cookie jar.
+// with the same storage, keys and cookie jar.
 func (s *Server) Restart(t testing.TB) {
 	t.Helper()
 	s.stop()
@@ -231,6 +250,9 @@ func (s *Server) launch(t testing.TB) {
 		GitHubWeb:         s.gitHubWeb,
 		GitHubNow:         s.gitHubNow,
 		NotifySMTPRoots:   s.notifySMTPRoots,
+	}
+	if s.keys != nil {
+		seams.LocalKeys = s.keys
 	}
 	// The fixture owns the application and ends it in stop, so a restart from a subtest outlives
 	// that subtest. The context keeps the values of the caller's test and drops its end.

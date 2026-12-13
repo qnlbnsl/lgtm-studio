@@ -151,15 +151,22 @@ type signInMachine struct {
 func newSignInFixture(t *testing.T) *signInFixture {
 	t.Helper()
 	requirePostgres(t)
+	return startSignInFixture(t, false)
+}
+
+func startSignInFixture(t *testing.T, local bool) *signInFixture {
+	t.Helper()
 	f := &signInFixture{t: t, serverLog: &rawLog{next: new(diagnostics)}}
-	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword, Log: f.serverLog})
+	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword, Log: f.serverLog, Local: local})
 	f.page = f.server.Clients(t)
 	f.projects = projectService(f.server)
 	httpClient := copyProjectHTTPClient(f.server.HTTPClient)
 	f.agents = lgtmv1connect.NewAgentServiceClient(httpClient, f.server.URL)
 	f.signIns = lgtmv1connect.NewSignInServiceClient(httpClient, f.server.URL)
 	f.usage = lgtmv1connect.NewUsageServiceClient(httpClient, f.server.URL)
-	f.db = openObserver(t, f.server)
+	if !local {
+		f.db = openObserver(t, f.server)
+	}
 	f.log = startLifecycleAgentLog(t, f.agents)
 	f.tools = sprintSixTools(t, t.TempDir(), nil)
 	return f
