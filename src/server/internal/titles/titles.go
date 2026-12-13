@@ -12,7 +12,8 @@ var (
 	paragraph = regexp.MustCompile(`\r?\n[\t ]*\r?\n`)
 	leadIn    = regexp.MustCompile(`(?i)^((hi|hello|hey)[,!.] +)?` +
 		`((please|help me|help us|let['’]s|(can|could|would) (you|we)|` +
-		`(i|we)( would like|['’]d like| want| need)( you)? to)[ ,]+)*`)
+		`(the|our|my) goal is to|be able to|` +
+		`(as an? [^,.!?]{1,48}, )?(i|we)( would like|['’]d like| want| need)( you)? to)[ ,]+)*`)
 )
 
 // FromText suggests a title only when the owner has not supplied one. The
@@ -85,7 +86,7 @@ func shortPhrase(subject string) string {
 findBreak:
 	for i := end; i >= 3; i-- {
 		switch strings.ToLower(words[i]) {
-		case "and", "but", "so", "because", "before", "after", "with", "for", "into", "from", "to", "using", "without", "while", "then", "—", "-":
+		case "and", "but", "so", "because", "before", "after", "with", "for", "into", "from", "to", "using", "without", "while", "when", "then", "—", "-":
 			end = i
 			break findBreak
 		}

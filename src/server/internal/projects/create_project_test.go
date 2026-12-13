@@ -43,7 +43,7 @@ const (
 	createHarness       = "This harness cannot start a lead yet."
 	createChoice        = "The selected agent choice is not available on this machine."
 	createGoal          = "  Review\tthe\nchosen  checkout before writing anything.  "
-	createName          = "Review the chosen checkout before writing anything"
+	createName          = "Review the chosen checkout"
 )
 
 type createProjectFixture struct {
@@ -448,7 +448,7 @@ func TestCreateProjectAtomicReplay(t *testing.T) {
 		const key = "project-multibyte-fixture"
 		before := f.snapshot(t)
 		reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
-		f.requireCommit(t, before, reply, msg, key, "ab "+strings.Repeat("界", 41), folder)
+		f.requireCommit(t, before, reply, msg, key, "ab "+strings.Repeat("界", 24), folder)
 	})
 	committed := f.snapshot(t)
 	f.disconnect(t)
@@ -816,7 +816,7 @@ func testCreateProjectValidBoundaries(t *testing.T) {
 				msg.Goal = strings.Repeat("é", 16384)
 				msg.ModelId, msg.EffortId = new(strings.Repeat("m", 128)), new(strings.Repeat("e", 128))
 				path = "/" + strings.Repeat("p", 8191)
-				name = strings.Repeat("é", 64)
+				name = strings.Repeat("é", 24)
 				key = strings.Repeat("k", 256)
 				commit = new(strings.Repeat("c", 128))
 			}

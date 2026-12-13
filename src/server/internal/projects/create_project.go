@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -28,6 +27,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -469,11 +469,13 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 	if err != nil {
 		return nil, err
 	}
-	name, leadName, toolSet := nameFromProjectGoal(msg.Goal), projectLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	var name string
+	leadName, toolSet := projectLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	var branch, mergeTarget *string
 	if kind == projectKindRepository {
 		name, leadName, toolSet = projectNameText(repository.name), repositoryLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
 	} else {
+		name = nameFromProjectGoal(msg.Goal)
 		branch = new(projectBranch(name, id))
 		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
 		// The default target is the main branch from the folder's facts, which the reports check
@@ -677,53 +679,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	return proto.Marshal(&webv1.CreateProjectResponse{ProjectId: id, LeadAgentId: leadID, ModelResolution: lead.GetModelSelection().GetRequested()})
 }
 
-var projectGoalParagraphBreak = regexp.MustCompile(`\r?\n[\t ]*\r?\n`)
-
+// Only new work projects receive a suggestion. Editing the goal keeps the saved name.
 func nameFromProjectGoal(goal string) string {
-	// A blank line ends the first sentence, as a sentence mark does.
-	goal = strings.TrimSpace(goal)
-	if at := projectGoalParagraphBreak.FindStringIndex(goal); at != nil {
-		goal = goal[:at[0]]
-	}
-	name := strings.Join(strings.Fields(goal), " ")
-	for i, r := range name {
-		if strings.ContainsRune(".!?。！？", r) &&
-			(r != '.' || i+1 == len(name) || name[i+1] == ' ') {
-			name = strings.TrimSpace(name[:i])
-			break
-		}
-	}
-	if name == "" {
-		return projectNameText(strings.Join(strings.Fields(goal), " "))
-	}
-	trimmed := name
-	for {
-		start := trimmed
-		for _, filler := range []string{
-			"please", "i would like to", "i'd like to", "we would like to", "we'd like to",
-			"i want to", "we want to", "i need to", "we need to",
-			"could you", "can you", "could we", "can we", "let's",
-		} {
-			if len(trimmed) > len(filler) && strings.EqualFold(trimmed[:len(filler)], filler) {
-				rest := trimmed[len(filler):]
-				if strings.ContainsRune(" ,", rune(rest[0])) {
-					trimmed = strings.TrimLeft(rest, " ,")
-					break
-				}
-			}
-		}
-		if trimmed == start || trimmed == "" {
-			break
-		}
-	}
-	if trimmed == "" {
-		trimmed = name
-	}
-	if trimmed != name {
-		first, size := utf8.DecodeRuneInString(trimmed)
-		trimmed = string(unicode.ToUpper(first)) + trimmed[size:]
-	}
-	return projectNameText(trimmed)
+	return titles.FromText(goal)
 }
 
 // projectNameText caps a project's name at 128 bytes, at a character boundary.
