@@ -290,6 +290,10 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 }
 
 func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel) ([]byte, error) {
+	return s.startProjectFrom(ctx, tx, msg, permission, nil)
+}
+
+func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel, promotion *chatPromotion) ([]byte, error) {
 	machine, err := s.registry.Lock(ctx, tx, msg.ClientId)
 	if err != nil {
 		return nil, err
@@ -350,6 +354,15 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if err != nil {
 		return nil, err
 	}
+	if promotion != nil {
+		if folder.id != promotion.folder {
+			return nil, errProjectFolderUnusable
+		}
+		// The chat stop precedes the lead start on the same machine.
+		if promotion.replaceLive && held > 0 {
+			held--
+		}
+	}
 	if held >= facts.GetAgentLimit() {
 		return nil, errProjectAgentLimit
 	}
@@ -371,7 +384,7 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if !machine.IsolationWorks() {
 		return nil, isolationUnavailable(machine.Name)
 	}
-	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine)
+	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine, promotion)
 }
 
 func projectHarness(harness string) bool {
@@ -460,7 +473,7 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 // branch, made from the merge target's head. A repository project carries the repository's name,
 // and its lead, the repository agent, reserves the folder and works in it.
 func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest,
-	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine) ([]byte, error) {
+	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, promotion *chatPromotion) ([]byte, error) {
 	id, err := store.NewID()
 	if err != nil {
 		return nil, err
@@ -476,6 +489,9 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 		name, leadName, toolSet = projectNameText(repository.name), repositoryLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
 	} else {
 		name = nameFromProjectGoal(msg.Goal)
+		if promotion != nil && strings.TrimSpace(promotion.title) != "" {
+			name = projectNameText(promotion.title)
+		}
 		branch = new(projectBranch(name, id))
 		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
 		// The default target is the main branch from the folder's facts, which the reports check
@@ -628,6 +644,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	binding, binds := s.commands.(accountStartBinding)
 	if binds {
 		if err := binding.PrepareAgentStart(ctx, tx, msg.ClientId, start); err != nil {
+			return nil, err
+		}
+	}
+	if promotion != nil {
+		if err := s.stageChat(ctx, tx, msg, promotion, start); err != nil {
 			return nil, err
 		}
 	}

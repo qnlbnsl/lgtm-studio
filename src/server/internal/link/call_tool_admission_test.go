@@ -27,9 +27,9 @@ func admissionCall() *linkv1.CallToolRequest {
 func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	arms := admissionCall().ProtoReflect().Descriptor().Oneofs().ByName("tool").Fields()
 	// The five tools of sprint 7, the 26 tools of stage 1, the nine tools of stage 2, the tools for
-	// reading Actions runs and editing OpenPencil designs, answer_worker and the two repository
+	// reading Actions runs and editing OpenPencil designs, answer_worker and the promoted history tool and the two repository
 	// chat tools. Teams verifies the caller's chat and repository.
-	const wantTools = 45
+	const wantTools = 46
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}

@@ -54,6 +54,8 @@ type Screen func(text []byte) ([]byte, error)
 
 // Options configure a Server.
 type Options struct {
+	// StageChatPromotion copies the proven edits without releasing the source.
+	StageChatPromotion func(context.Context, string, string, string, *linkv1.StageChatPromotion) (*linkv1.StageChatPromotionReply, *linkv1.CallError)
 	// GenerationStateDir holds private, durable governed generation receipts.
 	GenerationStateDir string
 	// ReconcileGeneration proves cleanup of a generation interrupted by a client restart.

@@ -454,6 +454,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: SetReadUpRequest;
     case: "setReadUp";
+  } | {
+    /**
+     * Read the conversation that became the caller's project. Only its lead can read it.
+     *
+     * @generated from field: lgtm.link.v1.ReadPromotedChatRequest read_promoted_chat = 56;
+     */
+    value: ReadPromotedChatRequest;
+    case: "readPromotedChat";
   } | { case: undefined; value?: undefined };
 };
 
@@ -842,6 +850,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: SetReadUpResult;
     case: "setReadUp";
+  } | {
+    /**
+     * The earlier messages of the lead's repository chat.
+     *
+     * @generated from field: lgtm.link.v1.ReadPromotedChatResult read_promoted_chat = 56;
+     */
+    value: ReadPromotedChatResult;
+    case: "readPromotedChat";
   } | {
     /**
      * The server refused the call.
@@ -5646,6 +5662,94 @@ export declare type SetReadUpResult = Message<"lgtm.link.v1.SetReadUpResult"> & 
 export declare const SetReadUpResultSchema: GenMessage<SetReadUpResult>;
 
 /**
+ * The server selects the conversation from the authenticated lead's own thread.
+ *
+ * @generated from message lgtm.link.v1.ReadPromotedChatRequest
+ */
+export declare type ReadPromotedChatRequest = Message<"lgtm.link.v1.ReadPromotedChatRequest"> & {
+  /**
+   * The exclusive decimal item number from next_before. Omit it for the newest page.
+   *
+   * @generated from field: optional string before = 1;
+   */
+  before?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadPromotedChatRequest.
+ * Use `create(ReadPromotedChatRequestSchema)` to create a new message.
+ */
+export declare const ReadPromotedChatRequestSchema: GenMessage<ReadPromotedChatRequest>;
+
+/**
+ * One bounded page of the lead's imported conversation.
+ *
+ * @generated from message lgtm.link.v1.ReadPromotedChatResult
+ */
+export declare type ReadPromotedChatResult = Message<"lgtm.link.v1.ReadPromotedChatResult"> & {
+  /**
+   * Up to 16 messages in chronological order, with at most 32,768 bytes of text.
+   *
+   * @generated from field: repeated lgtm.link.v1.PromotedChatMessage messages = 1;
+   */
+  messages: PromotedChatMessage[];
+
+  /**
+   * Pass this as before to read the previous page. Absent at the beginning.
+   *
+   * @generated from field: optional string next_before = 2;
+   */
+  nextBefore?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadPromotedChatResult.
+ * Use `create(ReadPromotedChatResultSchema)` to create a new message.
+ */
+export declare const ReadPromotedChatResultSchema: GenMessage<ReadPromotedChatResult>;
+
+/**
+ * Only owner messages and agent replies appear in the handover.
+ *
+ * @generated from message lgtm.link.v1.PromotedChatMessage
+ */
+export declare type PromotedChatMessage = Message<"lgtm.link.v1.PromotedChatMessage"> & {
+  /**
+   * Decimal strings keep the thread numbers exact in the tool's JSON response.
+   *
+   * @generated from field: string number = 1;
+   */
+  number: string;
+
+  /**
+   * The original turn number.
+   *
+   * @generated from field: string turn = 2;
+   */
+  turn: string;
+
+  /**
+   * Who wrote the message.
+   *
+   * @generated from field: lgtm.link.v1.PromotedChatAuthor author = 3;
+   */
+  author: PromotedChatAuthor;
+
+  /**
+   * The original message text.
+   *
+   * @generated from field: string text = 4;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PromotedChatMessage.
+ * Use `create(PromotedChatMessageSchema)` to create a new message.
+ */
+export declare const PromotedChatMessageSchema: GenMessage<PromotedChatMessage>;
+
+/**
  * MessageWorkerDelivery is how the server sent a message to a worker.
  *
  * @generated from enum lgtm.link.v1.MessageWorkerDelivery
@@ -7106,4 +7210,35 @@ export enum LeadGrantKind {
  * Describes the enum lgtm.link.v1.LeadGrantKind.
  */
 export declare const LeadGrantKindSchema: GenEnum<LeadGrantKind>;
+
+/**
+ * The writer in the original conversation.
+ *
+ * @generated from enum lgtm.link.v1.PromotedChatAuthor
+ */
+export enum PromotedChatAuthor {
+  /**
+   * @generated from enum value: PROMOTED_CHAT_AUTHOR_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The owner sent the message.
+   *
+   * @generated from enum value: PROMOTED_CHAT_AUTHOR_OWNER = 1;
+   */
+  OWNER = 1,
+
+  /**
+   * The chat agent wrote the reply.
+   *
+   * @generated from enum value: PROMOTED_CHAT_AUTHOR_AGENT = 2;
+   */
+  AGENT = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.PromotedChatAuthor.
+ */
+export declare const PromotedChatAuthorSchema: GenEnum<PromotedChatAuthor>;
 

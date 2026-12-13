@@ -221,6 +221,7 @@ type Runner struct {
 
 type lead struct {
 	agent, id, run string
+	promotion      *promotionLedger
 	held           bool
 	record         guardJournal
 	checkout       *folders.Reserved
@@ -577,6 +578,15 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	count := 0
 	for _, current := range r.leads {
 		if current.held {
+			if request.GetPromotionSourceAgentId() != "" && current.agent == request.PromotionSourceAgentId &&
+				current.agent != l.agent && current.record.SharedClaimAgent != "" && current.record.CheckoutPath == request.ResolvedPath &&
+				request.KeepCheckout && request.WorktreeBranch != nil && request.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD &&
+				r.opts.keeperCheckout == nil {
+				// The preceding stop and this start can be admitted together.
+				// Release the source before reusing its slot or restoring any files.
+				l.fenced = append(l.fenced, current)
+				continue
+			}
 			if current.agent == l.agent && fence > current.fence && r.opts.keeperCheckout == nil {
 				// The earlier writer of the agent's conversation closes before this start opens it.
 				l.fenced = append(l.fenced, current)
@@ -626,9 +636,21 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		}
 		return r.finishStartup(ctx, l, reason)
 	}
+	if request.GetPromotionSourceAgentId() != "" && r.opts.keeperCheckout == nil {
+		if err := completeChatPromotion(setupCtx, r.opts.StateDir, l.checkout.Path, request); err != nil {
+			return r.finishStartupReport(ctx, l, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, promotionConflictMessage)
+		}
+	}
 	r.usage.bindSignIn(l.id, request.GetHarness(), request.GetAccountId(), request.GetSignInId())
 	if r.opts.Keepers {
 		return r.runKeeperStart(ctx, setupCtx, l, request)
+	}
+	if request.GetChatId() != "" && request.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
+		ledger, err := startPromotionLedger(setupCtx, r.opts.StateDir, l.agent, l.checkout)
+		if err != nil {
+			return r.finishStartup(ctx, l, reasonOther)
+		}
+		l.promotion = ledger
 	}
 	if interactiveStart(request) {
 		return r.runInteractive(ctx, setupCtx, l, request)
@@ -896,6 +918,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	attachments := r.agentAttachments(request.GetAgentId())
 	r.mu.Lock()
 	setup := acpSessionSetup{Harness: request.GetHarness(), ResumeID: request.GetResumeSessionId(), Instructions: l.instructions}
+	setup.promotion = request.GetPromotionSourceAgentId() != ""
 	setup.Context = r.startContextReporter(l)
 	setup.Attachments = attachments
 	setup.Limits = r.signInLimitSink(request.GetHarness(), request.GetAccountId(), request.GetSignInId())

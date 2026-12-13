@@ -198,6 +198,9 @@ func (s *nativeSession) transcriptTool(turn *nativeTurn, block nativeContent) {
 		title, input = nativePlanText, nil
 	}
 	details := nativeToolDetails(sender.ctx, kind, input)
+	if s.l.promotion != nil && kind == "edit" {
+		s.l.promotion.observe(sender.ctx, toolFrame{id: block.ID, kind: kind, start: true}, promotionFrame{input: input})
+	}
 	if !s.transcriptToolRevision(sender, &visibleOutput{toolKey: key, title: title, hasTitle: true,
 		status: linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS, details: details}) {
 		return
@@ -225,6 +228,13 @@ func (s *nativeSession) transcriptToolResult(turn *nativeTurn, block nativeConte
 	status := linkv1.ToolStatus_TOOL_STATUS_COMPLETED
 	if block.Failed {
 		status = linkv1.ToolStatus_TOOL_STATUS_FAILED
+	}
+	if s.l.promotion != nil {
+		result := "completed"
+		if block.Failed {
+			result = "failed"
+		}
+		s.l.promotion.observe(sender.ctx, toolFrame{id: block.CallID, status: result}, promotionFrame{})
 	}
 	s.transcriptToolRevision(sender, &visibleOutput{toolKey: key, status: status, update: true})
 }

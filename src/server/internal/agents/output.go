@@ -93,7 +93,8 @@ func (s *Service) ApplyThreadOutput(ctx context.Context, tx *store.Tx, machineID
 SELECT a.last_item_number, a.last_output_at
 FROM agents AS a
 WHERE a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND a.run_id = $4
-    AND (($5 = 0 AND a.start_mode = $6) OR EXISTS (SELECT FROM thread_items WHERE agent_id = a.id AND user_turn = $5))
+    AND (($5 = 0 AND a.start_mode = $6) OR ($5 > coalesce(a.promotion_source_last_item, 0)
+        AND EXISTS (SELECT FROM thread_items WHERE agent_id = a.id AND user_turn = $5)))
 FOR UPDATE OF a`, agentID, machineID, startID, runID, turn, modeInteractive).Scan(&lastNumber, &lastOutputAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

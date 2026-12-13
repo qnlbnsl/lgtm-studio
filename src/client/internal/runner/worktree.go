@@ -113,6 +113,11 @@ func makeWorktree(ctx context.Context, workspace, agentID, branch string, lead *
 // agent that already holds a worktree of the same repository on the same branch, left by an
 // earlier start of the agent, is used again. Any other folder at that place is refused.
 func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved) (string, error) {
+	return prepareWorktree(ctx, workspace, agentID, branch, startPoint, lead, false)
+}
+
+// Only a new branch and folder may receive edits from a repository chat.
+func prepareWorktree(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved, fresh bool) (string, error) {
 	git := worktreeGit()
 	if git == "" || lead == nil || lead.Unborn || !validWorktreeFolderName(agentID) ||
 		!filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace || !validWorktreeBranch(ctx, git, branch) {
@@ -141,7 +146,7 @@ func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, st
 	}
 	defer unlock()
 	if _, err := os.Lstat(target); err == nil {
-		if reusableWorktree(ctx, git, target, branch, commonDir) {
+		if !fresh && reusableWorktree(ctx, git, target, branch, commonDir) {
 			return target, nil
 		}
 		return "", worktreeFailure(ctx)
@@ -156,6 +161,9 @@ func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, st
 	_, err = worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--quiet", ref)
 	switch {
 	case err == nil:
+		if fresh {
+			return "", worktreeFailure(ctx)
+		}
 		_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", target, branch)
 		if err == nil {
 			base = worktreeBranchBase(ctx, git, lead.Path, branch, startPoint)

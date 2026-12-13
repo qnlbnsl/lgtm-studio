@@ -494,6 +494,14 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: GenerationOutcome;
     case: "generationOutcome";
+  } | {
+    /**
+     * Copy verified repository chat edits into the new lead's worktree.
+     *
+     * @generated from field: lgtm.link.v1.StageChatPromotion stage_chat_promotion = 45;
+     */
+    value: StageChatPromotion;
+    case: "stageChatPromotion";
   } | { case: undefined; value?: undefined };
 };
 
@@ -801,6 +809,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: GitRemoteResult;
     case: "gitRemote";
+  } | {
+    /**
+     * The source checkout is unchanged until the committed lead start arrives.
+     *
+     * @generated from field: lgtm.link.v1.StageChatPromotionReply stage_chat_promotion = 45;
+     */
+    value: StageChatPromotionReply;
+    case: "stageChatPromotion";
   } | { case: undefined; value?: undefined };
 };
 
@@ -3538,6 +3554,88 @@ export declare type GenerationOutcome = Message<"lgtm.link.v1.GenerationOutcome"
  * Use `create(GenerationOutcomeSchema)` to create a new message.
  */
 export declare const GenerationOutcomeSchema: GenMessage<GenerationOutcome>;
+
+/**
+ * Only the client holds the edit evidence and the native session files.
+ *
+ * @generated from message lgtm.link.v1.StageChatPromotion
+ */
+export declare type StageChatPromotion = Message<"lgtm.link.v1.StageChatPromotion"> & {
+  /**
+   * The agent whose private record proves edit ownership.
+   *
+   * @generated from field: string source_agent_id = 1;
+   */
+  sourceAgentId: string;
+
+  /**
+   * The new lead whose worktree receives those edits.
+   *
+   * @generated from field: string lead_agent_id = 2;
+   */
+  leadAgentId: string;
+
+  /**
+   * The attached repository identified by the call's checkout path.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget folder_target = 3;
+   */
+  folderTarget?: FolderTarget | undefined;
+
+  /**
+   * The fresh project branch.
+   *
+   * @generated from field: string branch = 4;
+   */
+  branch: string;
+
+  /**
+   * The local merge target of the project.
+   *
+   * @generated from field: string start_point = 5;
+   */
+  startPoint: string;
+
+  /**
+   * The selected harness and an optional session eligible for local continuation.
+   *
+   * @generated from field: string harness = 6;
+   */
+  harness: string;
+
+  /**
+   * An empty value requests a fresh session.
+   *
+   * @generated from field: string session_id = 7;
+   */
+  sessionId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StageChatPromotion.
+ * Use `create(StageChatPromotionSchema)` to create a new message.
+ */
+export declare const StageChatPromotionSchema: GenMessage<StageChatPromotion>;
+
+/**
+ * A successful staging preserves all changes in the source checkout.
+ *
+ * @generated from message lgtm.link.v1.StageChatPromotionReply
+ */
+export declare type StageChatPromotionReply = Message<"lgtm.link.v1.StageChatPromotionReply"> & {
+  /**
+   * True only after the named session is available in the lead's private home.
+   *
+   * @generated from field: bool session_ready = 1;
+   */
+  sessionReady: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StageChatPromotionReply.
+ * Use `create(StageChatPromotionReplySchema)` to create a new message.
+ */
+export declare const StageChatPromotionReplySchema: GenMessage<StageChatPromotionReply>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

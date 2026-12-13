@@ -249,6 +249,9 @@ func (d *acpDecoder) toolDetail(key string, depth int) (bool, error) {
 	}
 	frame.seen = true
 	text := toolText{d: d, sink: sink}
+	if sink.promotion != nil {
+		defer d.promotion.capture(d, key)()
+	}
 	d.skipRecording = true
 	switch key {
 	case "kind":

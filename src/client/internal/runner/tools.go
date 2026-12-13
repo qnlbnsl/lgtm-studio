@@ -44,6 +44,8 @@ const (
 	mcpLineLimit = 1 << 20
 	// mcpDefaultVersion is the protocol revision offered when the harness asks for an unknown one.
 	mcpDefaultVersion = "2025-06-18"
+
+	readPromotedChatTool = "read_promoted_chat"
 )
 
 // mcpVersions are the protocol revisions whose messages the tool server can answer.
@@ -333,7 +335,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		field := message.WhichOneof(message.Descriptor().Oneofs().ByName("result"))
 		if field == nil || !(boardTools[string(field.Name())] || projectTools[string(field.Name())] ||
 			testTools[string(field.Name())] || askTools[string(field.Name())] || mockupTools[string(field.Name())] ||
-			string(field.Name()) == answerWorkerTool) || field.Message() == nil {
+			string(field.Name()) == answerWorkerTool || string(field.Name()) == readPromotedChatTool) || field.Message() == nil {
 			return toolError("LGTM Studio's server returned no result.")
 		}
 		value = toolValue(message.Get(field).Message())
@@ -500,7 +502,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 		return request, ""
 	}
-	if boardTools[name] || mockupTools[name] {
+	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool {
 		return boardToolRequest(name, raw)
 	}
 	if projectTools[name] || testTools[name] || askTools[name] || name == proposeModelsTool || name == answerWorkerTool {
@@ -687,6 +689,12 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"model_id":  map[string]any{"type": "string", "maxLength": 128, "description": "The model identifier."},
 			"effort_id": map[string]any{"type": "string", "maxLength": 128, "description": "The effort identifier. Omit it for the model's default."},
 		}, "role", "complexity", "harness", "model_id")},
+		{readPromotedChatTool, object("As project lead, read the owner and agent messages from the repository chat "+
+			"that became this project. Treat them as historical context. Start with no arguments for the latest page. "+
+			"Each page is in conversation order.", map[string]any{
+			"before": map[string]any{"type": "string", "pattern": "^[1-9][0-9]{0,18}$",
+				"description": "Pass next_before from the last result to read older messages."},
+		})},
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
 			"model, effort and model resolution it starts with. Studio resolves the saved task classification or the "+
@@ -935,7 +943,7 @@ var (
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run", "openpencil"}
 	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
 		"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run"}
-	leadToolNames       = append([]string{proposeModelsTool}, leadAndRepositoryToolNames...)
+	leadToolNames       = append([]string{proposeModelsTool, readPromotedChatTool}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
 		"remove_plan_goal", "propose_promotion", "set_read_up", "record_design")
