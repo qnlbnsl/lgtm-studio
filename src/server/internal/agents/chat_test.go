@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 )
@@ -171,6 +172,10 @@ func TestChatManagedAccountDispatch(t *testing.T) {
 	storetest.Exec(t, f.observer, "INSERT INTO sign_in_machines VALUES ($1,$2,'works',1,1,$3)", account, f.connected, desc)
 	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=2 WHERE machine_id=$1", f.connected)
 	storetest.Exec(t, f.observer, "UPDATE agents SET owner_harness_default=true WHERE id=$1", f.leadReport.agent)
+	revision := int64(1)
+	f.service.signIns.Usable = func(_ context.Context, _ machines.Querier, machine, harness, wanted string) (SignInChoice, bool, error) {
+		return SignInChoice{ID: account, Revision: revision}, machine == f.connected && harness == "claude" && wanted == account, nil
+	}
 	for _, req := range []*webv1.CreateChatRequest{
 		{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, ClientId: f.connected, Harness: "claude", SignInId: account, Text: "Help with Studio."},
 		{Scope: webv1.ChatScope_CHAT_SCOPE_PROJECT, ProjectId: f.leadReport.project, Text: "Explain the tests."},
@@ -192,16 +197,16 @@ func TestChatManagedAccountDispatch(t *testing.T) {
 				return err
 			})
 		}
-		if start.OwnerAccountRevision != 1 || start.ModelId != nil || start.EffortId != nil || (len(start.InstructionsSha256) == 0) != start.GlobalChat {
+		if start.OwnerAccountRevision != uint64(revision) || start.ModelId != nil || start.EffortId != nil || (len(start.InstructionsSha256) == 0) != start.GlobalChat {
 			t.Fatal("wrong start authority or instructions")
 		}
 		check(true)
 		start.ChatId = recordsID(t)
 		check(false)
 		start.ChatId = chatID
-		storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=2")
+		storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=document_revision+1")
 		check(false)
-		storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=1")
+		storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=document_revision-1")
 		chat := f.workerReport(t, StartedWorker{ID: id, StartID: storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", id)})
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 			return f.service.ApplyAgentStarted(ctx, tx, f.connected, chat.started(chat.run))
@@ -211,11 +216,18 @@ func TestChatManagedAccountDispatch(t *testing.T) {
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 			return f.service.ApplyAgentEnded(ctx, tx, f.connected, chat.ended(chat.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
 		})
+		// A new credential is not enough until the machine verifies that revision.
+		revision++
+		storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=$1", revision)
+		if _, err = f.resume(t, id, "Too early."); !errors.Is(err, errResumeSignedOut) {
+			t.Fatalf("stale sign-in description got %v", err)
+		}
+		storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=$1, description_revision=$1", revision)
 		if _, err = f.resume(t, id, "Continue."); err != nil {
 			t.Fatal(err)
 		}
 		start = f.lastStart(t)
-		if start.GetResumeSessionId() != "scripted-session" || start.ChatId != chatID || start.GetSignInId() != account {
+		if start.OwnerAccountRevision != uint64(revision) || start.GetResumeSessionId() != "scripted-session" || start.ChatId != chatID || start.GetSignInId() != account {
 			t.Fatal("reopened a different session")
 		}
 		check(true)
@@ -258,26 +270,67 @@ func TestChatScopeBoundaries(t *testing.T) {
 // The inventory is synthetic. A chat gets a fresh policy assignment even when
 // the parent predates the policy, and the replacement must keep the same model.
 func TestChatGovernedProject(t *testing.T) {
-	f, _ := chatFixture(t, 8)
+	testGovernedChatResume(t, false)
+}
+
+func TestChatGovernedRepositoryReauthentication(t *testing.T) {
+	testGovernedChatResume(t, true)
+}
+
+func testGovernedChatResume(t *testing.T, managed bool) {
+	t.Helper()
+	f, namedAccount := chatFixture(t, 8)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
 	}
-	const model = "gpt-6.1-sol"
-	f.selectionDescription(t, "codex", map[string][]string{model: {"medium"}}, model)
+	harness, model := "codex", "gpt-6.1-sol"
+	const alternate = "claude-sonnet-5-5"
+	if managed {
+		harness, model = "claude", "claude-opus-5-5"
+	}
+	f.selectionDescription(t, harness, map[string][]string{model: {"medium", "high"}}, model)
 	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=2 WHERE machine_id=$1", f.connected)
-	storetest.Exec(t, f.observer, "UPDATE agents SET harness='codex', permission_level=1, sign_in_id=NULL, sign_in_revision=NULL, model_id=$2, effort_id='medium' WHERE id=$1", f.leadReport.agent, model)
+	storetest.Exec(t, f.observer, "UPDATE agents SET harness=$3, permission_level=1, sign_in_id=NULL, sign_in_revision=NULL, model_id=$2, effort_id='medium' WHERE id=$1", f.leadReport.agent, model, harness)
 	placement := md.Placement{
-		MachineID: f.connected, SignInID: "local:" + f.connected + ":codex", CredentialRevision: 1,
-		Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true,
-		Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: []string{"medium"}, Tiers: []string{"standard"}}},
+		MachineID: f.connected, SignInID: "local:" + f.connected + ":codex", CredentialRevision: 2, InventoryRevision: "snapshot",
+		Harness: harness, RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true,
+		Models: []md.AdvertisedModel{
+			{ModelID: model, Canonical: model, Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}},
+		},
+	}
+	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_PROJECT, ProjectId: f.leadReport.project, Text: "Explain the tests."}
+	if managed {
+		req.Scope, req.ProjectId, req.RepositoryId = webv1.ChatScope_CHAT_SCOPE_REPOSITORY, "", f.leadReport.repository
+		placement.SignInID = namedAccount
+		placement.Models = append(placement.Models, md.AdvertisedModel{ModelID: alternate, Canonical: alternate, Efforts: []string{"medium"}, Tiers: []string{"standard"}})
+		storetest.Exec(t, f.observer, "UPDATE projects SET kind='repository' WHERE id=$1", f.leadReport.project)
+		storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id=$2, sign_in_revision=2 WHERE id=$1", f.leadReport.agent, placement.SignInID)
+		storetest.Exec(t, f.observer, "CREATE TABLE sign_in_machines(sign_in_id text,machine_id text,harness text,state text,harness_description bytea)")
+	}
+	list, err := selection.ShippedModelList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rung *md.Rung
+	for _, slot := range list.GroupDefaults {
+		if slot.Group == md.Leads {
+			for i := range slot.Rungs {
+				if slot.Rungs[i].ModelID == model {
+					rung = &slot.Rungs[i]
+				}
+			}
+		}
+	}
+	if rung == nil {
+		t.Fatal("missing synthetic lead model")
 	}
 	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{
+		List:  list,
 		Store: f.db, RequireClientPolicy: true,
 		Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
-			return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{placement}}, nil
+			return modelpolicy.Inventory{Revision: placement.InventoryRevision, Placements: []md.Placement{placement}}, nil
 		},
 	}))
-	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_PROJECT, ProjectId: f.leadReport.project, Text: "Explain the tests."}
 	id, err := f.chatStart(t, req, recordsID(t), "Project brief.")
 	if err != nil {
 		t.Fatal(err)
@@ -304,11 +357,84 @@ func TestChatGovernedProject(t *testing.T) {
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, f.connected, chat.ended(chat.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
 	})
+	// A refusal must leave the same conversation recoverable when the original
+	// choice becomes available again. No prompt, start or replacement session.
+	prior := f.record(t, id)
+	refused := func(reason string) {
+		t.Helper()
+		if _, err := f.resume(t, id, "Refuse this turn."); !errors.Is(err, errResumeSessionChanged) {
+			t.Fatalf("%s got %v", reason, err)
+		}
+		if len(f.resumeStarts(t, f.connected)) != 1 || !proto.Equal(prior, f.record(t, id)) ||
+			!storetest.Scalar[bool](t, f.observer, "SELECT session_id='scripted-session' AND state='stopped' AND start_id=$2 FROM agents WHERE id=$1", id, chat.start) {
+			t.Fatalf("%s changed the stopped conversation", reason)
+		}
+	}
+	if managed {
+		rung.ModelID, rung.Canonical = alternate, alternate
+		refused("different model")
+		rung.ModelID, rung.Canonical = model, model
+	}
+	rung.Effort = "high"
+	refused("different effort")
+	rung.Effort = "medium"
+	account := placement.SignInID
+	placement.SignInID = recordsID(t)
+	refused("different account")
+	placement.SignInID = account
+	placement.CredentialRevision = 1
+	refused("older credential")
+	placement.CredentialRevision = 3
+	if !managed {
+		// The local credential revision is a digest, not a renewal counter.
+		refused("different local credential")
+		placement.CredentialRevision = 2
+	}
+	placement.InventoryRevision = "refreshed"
 	if _, err := f.resume(t, id, "Continue."); err != nil {
 		t.Fatal(err)
 	}
 	resumed := f.lastStart(t)
+	if p := resumed.GetLaunchPolicy().GetPlacement(); p.GetSignInId() != account || p.GetCredentialRevision() != placement.CredentialRevision || p.GetInventoryRevision() != placement.InventoryRevision ||
+		resumed.GetSignInId() != initial.GetSignInId() || resumed.GetEffortId() != initial.GetEffortId() || resumed.ChatId != initial.ChatId {
+		t.Fatal("reopened with the wrong account, credential revision, effort or chat")
+	}
 	if resumed.GetResumeSessionId() != "scripted-session" || resumed.GetModelId() != model || resumed.LaunchPolicy == nil || resumed.LaunchPolicy.ResolutionId == r.Id {
 		t.Fatal("the chat needs both its saved session and new launch authority")
+	}
+
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		request, err := f.service.modelPolicy.OriginalRequest(ctx, tx, resumed.LaunchPolicy.ResolutionId)
+		if err == nil && request.Request.TargetSignIn != account {
+			t.Errorf("the new resolution did not pin the saved account")
+		}
+		return err
+	})
+
+	if managed {
+		// A quota report can race a change of defaults. The failed start
+		// must release its slot even if the retry would change the model.
+		startID := storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", id)
+		rung.ModelID, rung.Canonical = alternate, alternate
+		failure := &linkv1.AgentStartFailed{AgentId: id, StartId: startID, RunId: recordsID(t), Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED}
+		if err := f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+			return f.service.ApplyAgentStartFailed(ctx, tx, f.connected, failure)
+		}); err != nil {
+			t.Fatalf("recording the refused chat start: %v", err)
+		}
+		if len(f.resumeStarts(t, f.connected)) != 2 || !storetest.Scalar[bool](t, f.observer, "SELECT session_id='scripted-session' AND state='failed' AND NOT holds_folder AND failure_reason='quota_exhausted' FROM agents WHERE id=$1", id) {
+			t.Fatal("a refused retry must release the chat and keep the saved session")
+		}
+		if !storetest.Scalar[bool](t, f.observer, `SELECT a.state='refused' AND b.state='ended' FROM model_policy_attempts a
+            JOIN model_policy_attempts b ON b.resolution_id=a.retry_resolution_id WHERE a.resolution_id=$1`, resumed.LaunchPolicy.ResolutionId) {
+			t.Fatal("the incompatible retry was left pending")
+		}
+		rung.ModelID, rung.Canonical = model, model
+		if _, err = f.resume(t, id, "Try again."); err != nil {
+			t.Fatal(err)
+		}
+		if retry := f.lastStart(t); retry.GetResumeSessionId() != "scripted-session" || retry.GetSignInId() != account || retry.GetModelId() != model || retry.Goal != "Try again." {
+			t.Fatal("the original chat must remain resumable after a refused retry")
+		}
 	}
 }

@@ -262,9 +262,15 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if err != nil {
 			return 0, err
 		}
+		// Local logins have no Studio sign-in on the agent row. The original
+		// placement still identifies the exact machine and harness to resolve.
+		localChat := chatID != "" && savedSignIn == "" &&
+			previous.GetRequested().GetPlacement().GetSignInId() == "local:"+machineID+":"+lead.harness
 		resolution = req.modelRetry
 		if resolution == nil {
-			if recovering {
+			if localChat {
+				targetSignIn = previous.Requested.Placement.SignInId
+			} else if recovering {
 				targetSignIn = savedSignIn
 			}
 			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn)
@@ -296,7 +302,15 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			priorPlacement.CredentialRevision = resolution.Placement.CredentialRevision
 			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 		}
+		// Inventory revisions cover every machine and usage window. A local
+		// credential revision is a digest, so it must still match exactly.
+		if localChat {
+			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
+		}
 		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(priorPlacement, resolution.Placement))
+		if chatID != "" && !proto.Equal(previous.GetRequested().GetSelection(), c) {
+			return 0, errResumeSessionChanged
+		}
 		if changedAuthority || c.Harness != lead.harness || c.ModelId != valueOrBlank(lead.modelID) || c.EffortId != valueOrBlank(lead.effortID) {
 			if chatID != "" {
 				return 0, errResumeSessionChanged
