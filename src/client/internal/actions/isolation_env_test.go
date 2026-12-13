@@ -8,13 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv/devtest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 func TestPinnedActUsesCommitTools(t *testing.T) {
 	program := pinnedAct(t)
 	workspace, repo, _ := fixture(t)
-	home := t.TempDir()
+	home := devtest.ToolDir(t)
 	t.Setenv("HOME", home)
 	versions := filepath.Join(home, ".nvm", "versions", "node")
 	for name, version := range map[string]string{

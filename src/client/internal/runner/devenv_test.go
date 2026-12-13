@@ -8,11 +8,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv/devtest"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 func TestAgentCheckoutTools(t *testing.T) {
+	t.Setenv("TMPDIR", devtest.ToolDir(t))
 	layout := newSandboxTestLayout(t)
 	t.Setenv("HOME", layout.home)
 	program := testSandboxProgram(t)

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv/devtest"
 )
 
 func put(t *testing.T, path, body string) {
@@ -19,7 +21,14 @@ func put(t *testing.T, path, body string) {
 }
 
 func TestCheckoutSelectionIsLocal(t *testing.T) {
-	home := t.TempDir()
+	// Even when the temporary directory is in a checkout, installed
+	// tools must be discovered from a separate, trusted location.
+	tmp := t.TempDir()
+	if err := os.Mkdir(filepath.Join(tmp, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	home := devtest.ToolDir(t)
 	t.Setenv("HOME", home)
 	nodes := filepath.Join(home, ".nvm", "versions", "node")
 	old, current := filepath.Join(nodes, "v24.14.0", "bin"), filepath.Join(nodes, "v26.13.0", "bin")
@@ -59,26 +68,34 @@ func TestCheckoutSelectionIsLocal(t *testing.T) {
 }
 
 func TestCheckoutCannotSupplyTools(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	root := t.TempDir()
-	trap := filepath.Join(root, "ran")
+	// Use otherwise trusted paths so only the checkout boundary rejects
+	// the local installation and the link to it from the user's bin.
+	home := devtest.ToolDir(t)
+	t.Setenv("HOME", home)
+	root := filepath.Join(home, "checkout")
 	put(t, filepath.Join(root, ".nvmrc"), "26")
-	put(t, filepath.Join(root, "bin", "node"), "#!/bin/sh\necho ran > "+trap+"; echo v26.13.0\n")
-	link := filepath.Join(t.TempDir(), "node")
-	if err := os.Symlink(filepath.Join(root, "bin", "node"), link); err != nil {
+	node := filepath.Join(root, "node_modules", "node", "bin", "node")
+	put(t, node, "#!/bin/sh\necho ran > \"$0.ran\"; echo v26.13.0\n")
+	link := filepath.Join(home, "bin", "node")
+	if err := os.Mkdir(filepath.Dir(link), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Resolve(t.Context(), root, []string{"PATH=" + filepath.Join(root, "bin") + ":" + filepath.Dir(link) + ":."})
+	if err := os.Symlink(node, link); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Resolve(t.Context(), root, []string{"HOME=" + home, "PATH=" + filepath.Dir(node) + ":" + filepath.Dir(link) + ":."})
 	if err == nil || !strings.Contains(err.Error(), "node") || strings.Contains(err.Error(), root) {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(trap); !os.IsNotExist(err) {
-		t.Fatal("executed a checkout tool")
+	for _, path := range []string{node, link} {
+		if _, err := os.Stat(path + ".ran"); !os.IsNotExist(err) {
+			t.Fatal("executed a checkout tool")
+		}
 	}
 }
 
 func TestSuiteMinimumSelectsNewerInstalledNode(t *testing.T) {
-	home := t.TempDir()
+	home := devtest.ToolDir(t)
 	bin := filepath.Join(home, "bin")
 	put(t, filepath.Join(bin, "node"), "#!/bin/sh\necho v24.14.0\n")
 	put(t, filepath.Join(home, ".nvm", "versions", "node", "v26.13.0", "bin", "node"), "#!/bin/sh\necho v26.13.0\n")
@@ -91,7 +108,7 @@ func TestSuiteMinimumSelectsNewerInstalledNode(t *testing.T) {
 }
 
 func TestManagerPinChoosesCompatibleNodeInstallation(t *testing.T) {
-	home := t.TempDir()
+	home := devtest.ToolDir(t)
 	versions := filepath.Join(home, ".nvm", "versions", "node")
 	for node, npm := range map[string]string{"24.14.0": "11.0.0", "26.13.0": "12.0.0"} {
 		dir := filepath.Join(versions, "v"+node, "bin")
