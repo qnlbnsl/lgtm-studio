@@ -805,6 +805,411 @@ export declare type RestorePortableSetupResponse = Message<"lgtm.v1.RestorePorta
 export declare const RestorePortableSetupResponseSchema: GenMessage<RestorePortableSetupResponse>;
 
 /**
+ * SessionReport is a private lesson or an agent outcome without conversation content.
+ *
+ * @generated from message lgtm.v1.SessionReport
+ */
+export declare type SessionReport = Message<"lgtm.v1.SessionReport"> & {
+  /**
+   * The identifier of the report.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * When the server recorded the report.
+   *
+   * @generated from field: google.protobuf.Timestamp created_at = 2;
+   */
+  createdAt?: Timestamp | undefined;
+
+  /**
+   * The agent identifier, if known.
+   *
+   * @generated from field: string agent_id = 3;
+   */
+  agentId: string;
+
+  /**
+   * The project identifier, if known.
+   *
+   * @generated from field: string project_id = 4;
+   */
+  projectId: string;
+
+  /**
+   * What happened.
+   *
+   * @generated from field: string outcome = 5;
+   */
+  outcome: string;
+
+  /**
+   * The problem, if any.
+   *
+   * @generated from field: string what_went_wrong = 6;
+   */
+  whatWentWrong: string;
+
+  /**
+   * How the problem could have been prevented.
+   *
+   * @generated from field: string prevention = 7;
+   */
+  prevention: string;
+
+  /**
+   * A proposed change to a skill or workflow.
+   *
+   * @generated from field: string improvement = 8;
+   */
+  improvement: string;
+
+  /**
+   * True for an outcome recorded from an agent state transition.
+   *
+   * @generated from field: bool automatic = 9;
+   */
+  automatic: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.SessionReport.
+ * Use `create(SessionReportSchema)` to create a new message.
+ */
+export declare const SessionReportSchema: GenMessage<SessionReport>;
+
+/**
+ * SessionSuggestion is a proposal for the owner to review.
+ *
+ * @generated from message lgtm.v1.SessionSuggestion
+ */
+export declare type SessionSuggestion = Message<"lgtm.v1.SessionSuggestion"> & {
+  /**
+   * The identifier of the proposal.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * What to consider changing.
+   *
+   * @generated from field: string suggestion = 2;
+   */
+  suggestion: string;
+
+  /**
+   * Reports that support this proposal.
+   *
+   * @generated from field: repeated string report_ids = 3;
+   */
+  reportIds: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.SessionSuggestion.
+ * Use `create(SessionSuggestionSchema)` to create a new message.
+ */
+export declare const SessionSuggestionSchema: GenMessage<SessionSuggestion>;
+
+/**
+ * ListSessionReportsRequest filters the reports, newest first.
+ *
+ * @generated from message lgtm.v1.ListSessionReportsRequest
+ */
+export declare type ListSessionReportsRequest = Message<"lgtm.v1.ListSessionReportsRequest"> & {
+  /**
+   * A literal search string of up to 256 bytes.
+   *
+   * @generated from field: string query = 1;
+   */
+  query: string;
+
+  /**
+   * A single report identifier takes precedence over the search and offset.
+   *
+   * @generated from field: string report_id = 2;
+   */
+  reportId: string;
+
+  /**
+   * How many matches to skip.
+   *
+   * @generated from field: uint32 offset = 3;
+   */
+  offset: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ListSessionReportsRequest.
+ * Use `create(ListSessionReportsRequestSchema)` to create a new message.
+ */
+export declare const ListSessionReportsRequestSchema: GenMessage<ListSessionReportsRequest>;
+
+/**
+ * ListSessionReportsResponse contains up to 100 matches and the current review.
+ *
+ * @generated from message lgtm.v1.ListSessionReportsResponse
+ */
+export declare type ListSessionReportsResponse = Message<"lgtm.v1.ListSessionReportsResponse"> & {
+  /**
+   * True when the owner opted in to recording reports.
+   *
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+
+  /**
+   * True when the owner requested daily reviews.
+   *
+   * @generated from field: bool automatic_review = 2;
+   */
+  automaticReview: boolean;
+
+  /**
+   * The time of the last completed review, if any.
+   *
+   * @generated from field: google.protobuf.Timestamp last_review_at = 3;
+   */
+  lastReviewAt?: Timestamp | undefined;
+
+  /**
+   * The matching reports.
+   *
+   * @generated from field: repeated lgtm.v1.SessionReport reports = 4;
+   */
+  reports: SessionReport[];
+
+  /**
+   * The open suggestions, independent of the search.
+   *
+   * @generated from field: repeated lgtm.v1.SessionSuggestion suggestions = 5;
+   */
+  suggestions: SessionSuggestion[];
+
+  /**
+   * True if more matches follow this page.
+   *
+   * @generated from field: bool has_more = 6;
+   */
+  hasMore: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ListSessionReportsResponse.
+ * Use `create(ListSessionReportsResponseSchema)` to create a new message.
+ */
+export declare const ListSessionReportsResponseSchema: GenMessage<ListSessionReportsResponse>;
+
+/**
+ * ConfigureSessionReportsRequest replaces both opt-in choices.
+ *
+ * @generated from message lgtm.v1.ConfigureSessionReportsRequest
+ */
+export declare type ConfigureSessionReportsRequest = Message<"lgtm.v1.ConfigureSessionReportsRequest"> & {
+  /**
+   * Whether to record future outcomes and accept new lessons.
+   *
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+
+  /**
+   * Whether to reconcile reports daily while recording is enabled.
+   *
+   * @generated from field: bool automatic_review = 2;
+   */
+  automaticReview: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ConfigureSessionReportsRequest.
+ * Use `create(ConfigureSessionReportsRequestSchema)` to create a new message.
+ */
+export declare const ConfigureSessionReportsRequestSchema: GenMessage<ConfigureSessionReportsRequest>;
+
+/**
+ * ConfigureSessionReportsResponse acknowledges the change.
+ *
+ * @generated from message lgtm.v1.ConfigureSessionReportsResponse
+ */
+export declare type ConfigureSessionReportsResponse = Message<"lgtm.v1.ConfigureSessionReportsResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.ConfigureSessionReportsResponse.
+ * Use `create(ConfigureSessionReportsResponseSchema)` to create a new message.
+ */
+export declare const ConfigureSessionReportsResponseSchema: GenMessage<ConfigureSessionReportsResponse>;
+
+/**
+ * AddSessionReportRequest supplies a private lesson. Each text field permits up to 2,000 bytes.
+ *
+ * @generated from message lgtm.v1.AddSessionReportRequest
+ */
+export declare type AddSessionReportRequest = Message<"lgtm.v1.AddSessionReportRequest"> & {
+  /**
+   * What happened. Required.
+   *
+   * @generated from field: string outcome = 1;
+   */
+  outcome: string;
+
+  /**
+   * The problem, if any.
+   *
+   * @generated from field: string what_went_wrong = 2;
+   */
+  whatWentWrong: string;
+
+  /**
+   * How it could have been prevented.
+   *
+   * @generated from field: string prevention = 3;
+   */
+  prevention: string;
+
+  /**
+   * A proposed skill or workflow change.
+   *
+   * @generated from field: string improvement = 4;
+   */
+  improvement: string;
+
+  /**
+   * The optional agent identifier.
+   *
+   * @generated from field: string agent_id = 5;
+   */
+  agentId: string;
+
+  /**
+   * The optional project identifier.
+   *
+   * @generated from field: string project_id = 6;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.AddSessionReportRequest.
+ * Use `create(AddSessionReportRequestSchema)` to create a new message.
+ */
+export declare const AddSessionReportRequestSchema: GenMessage<AddSessionReportRequest>;
+
+/**
+ * AddSessionReportResponse acknowledges the new lesson.
+ *
+ * @generated from message lgtm.v1.AddSessionReportResponse
+ */
+export declare type AddSessionReportResponse = Message<"lgtm.v1.AddSessionReportResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.AddSessionReportResponse.
+ * Use `create(AddSessionReportResponseSchema)` to create a new message.
+ */
+export declare const AddSessionReportResponseSchema: GenMessage<AddSessionReportResponse>;
+
+/**
+ * DeleteSessionReportRequest identifies a report.
+ *
+ * @generated from message lgtm.v1.DeleteSessionReportRequest
+ */
+export declare type DeleteSessionReportRequest = Message<"lgtm.v1.DeleteSessionReportRequest"> & {
+  /**
+   * The report identifier.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message lgtm.v1.DeleteSessionReportRequest.
+ * Use `create(DeleteSessionReportRequestSchema)` to create a new message.
+ */
+export declare const DeleteSessionReportRequestSchema: GenMessage<DeleteSessionReportRequest>;
+
+/**
+ * DeleteSessionReportResponse acknowledges the deletion.
+ *
+ * @generated from message lgtm.v1.DeleteSessionReportResponse
+ */
+export declare type DeleteSessionReportResponse = Message<"lgtm.v1.DeleteSessionReportResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.DeleteSessionReportResponse.
+ * Use `create(DeleteSessionReportResponseSchema)` to create a new message.
+ */
+export declare const DeleteSessionReportResponseSchema: GenMessage<DeleteSessionReportResponse>;
+
+/**
+ * ReviewSessionReportsRequest requests an immediate review.
+ *
+ * @generated from message lgtm.v1.ReviewSessionReportsRequest
+ */
+export declare type ReviewSessionReportsRequest = Message<"lgtm.v1.ReviewSessionReportsRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.ReviewSessionReportsRequest.
+ * Use `create(ReviewSessionReportsRequestSchema)` to create a new message.
+ */
+export declare const ReviewSessionReportsRequestSchema: GenMessage<ReviewSessionReportsRequest>;
+
+/**
+ * ReviewSessionReportsResponse acknowledges a completed review.
+ *
+ * @generated from message lgtm.v1.ReviewSessionReportsResponse
+ */
+export declare type ReviewSessionReportsResponse = Message<"lgtm.v1.ReviewSessionReportsResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.ReviewSessionReportsResponse.
+ * Use `create(ReviewSessionReportsResponseSchema)` to create a new message.
+ */
+export declare const ReviewSessionReportsResponseSchema: GenMessage<ReviewSessionReportsResponse>;
+
+/**
+ * DismissSessionSuggestionRequest identifies a suggestion.
+ *
+ * @generated from message lgtm.v1.DismissSessionSuggestionRequest
+ */
+export declare type DismissSessionSuggestionRequest = Message<"lgtm.v1.DismissSessionSuggestionRequest"> & {
+  /**
+   * The suggestion identifier.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message lgtm.v1.DismissSessionSuggestionRequest.
+ * Use `create(DismissSessionSuggestionRequestSchema)` to create a new message.
+ */
+export declare const DismissSessionSuggestionRequestSchema: GenMessage<DismissSessionSuggestionRequest>;
+
+/**
+ * DismissSessionSuggestionResponse acknowledges the dismissal.
+ *
+ * @generated from message lgtm.v1.DismissSessionSuggestionResponse
+ */
+export declare type DismissSessionSuggestionResponse = Message<"lgtm.v1.DismissSessionSuggestionResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.DismissSessionSuggestionResponse.
+ * Use `create(DismissSessionSuggestionResponseSchema)` to create a new message.
+ */
+export declare const DismissSessionSuggestionResponseSchema: GenMessage<DismissSessionSuggestionResponse>;
+
+/**
  * SiteApplyState reports the deployment host's progress for the requested website settings.
  *
  * @generated from enum lgtm.v1.SiteApplyState
@@ -994,6 +1399,66 @@ export declare const SettingsService: GenService<{
     methodKind: "unary";
     input: typeof RestorePortableSetupRequestSchema;
     output: typeof RestorePortableSetupResponseSchema;
+  },
+  /**
+   * ListSessionReports searches the owner's private reports, including after recording stops.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.ListSessionReports
+   */
+  listSessionReports: {
+    methodKind: "unary";
+    input: typeof ListSessionReportsRequestSchema;
+    output: typeof ListSessionReportsResponseSchema;
+  },
+  /**
+   * ConfigureSessionReports opts in to recording future sessions and optionally to daily reviews.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.ConfigureSessionReports
+   */
+  configureSessionReports: {
+    methodKind: "unary";
+    input: typeof ConfigureSessionReportsRequestSchema;
+    output: typeof ConfigureSessionReportsResponseSchema;
+  },
+  /**
+   * AddSessionReport records a lesson supplied by the owner.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.AddSessionReport
+   */
+  addSessionReport: {
+    methodKind: "unary";
+    input: typeof AddSessionReportRequestSchema;
+    output: typeof AddSessionReportResponseSchema;
+  },
+  /**
+   * DeleteSessionReport removes a report and its evidence from the review.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.DeleteSessionReport
+   */
+  deleteSessionReport: {
+    methodKind: "unary";
+    input: typeof DeleteSessionReportRequestSchema;
+    output: typeof DeleteSessionReportResponseSchema;
+  },
+  /**
+   * ReviewSessionReports reconciles the evidence without editing any skill or workflow.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.ReviewSessionReports
+   */
+  reviewSessionReports: {
+    methodKind: "unary";
+    input: typeof ReviewSessionReportsRequestSchema;
+    output: typeof ReviewSessionReportsResponseSchema;
+  },
+  /**
+   * DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.DismissSessionSuggestion
+   */
+  dismissSessionSuggestion: {
+    methodKind: "unary";
+    input: typeof DismissSessionSuggestionRequestSchema;
+    output: typeof DismissSessionSuggestionResponseSchema;
   },
   /**
    * GetServerStatus reads the status of the server. It only reads.

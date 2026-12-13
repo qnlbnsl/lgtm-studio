@@ -58,6 +58,8 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	limits        Limits
+	// RecordSessionReport receives accepted turn outcomes and failures, including those of top-level agents.
+	RecordSessionReport func(context.Context, *store.Tx, string, linkv1.TurnOutcome, string) error
 	// workerChanges hears every change of a worker, for the lead's notices.
 	workerChanges WorkerChangeFunc
 	// waitNotices composes the notice of a lead's waiting workers, which the sweep delivers.

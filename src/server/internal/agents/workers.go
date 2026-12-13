@@ -1110,6 +1110,11 @@ func (s *Service) RegisterWorkerChanges(changed WorkerChangeFunc) {
 // that is marked to resume by itself is not passed on: its lead hears of it only when the
 // automatic resume is refused.
 func (s *Service) workerChanged(ctx context.Context, tx *store.Tx, agentID string, change WorkerChange) error {
+	if s.RecordSessionReport != nil && (change.Kind == WorkerTurnEnded || change.State == "failed") {
+		if err := s.RecordSessionReport(ctx, tx, agentID, change.Outcome, change.FailureReason); err != nil {
+			return err
+		}
+	}
 	if s.workerChanges == nil {
 		return nil
 	}
