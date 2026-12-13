@@ -45,6 +45,7 @@ func newRestDStallFixture(t *testing.T) *restDStallFixture {
 // client. Starts and stand-in sessions can take these cases over 20 seconds under load.
 func TestStageTwoRestDStallSettings(t *testing.T) {
 	f := newRestDStallFixture(t)
+	configureGovernedLead(t, f.sprintSixFixture, false)
 	want := &webv1.StallWatch{
 		On: true, WorkerMinutes: 10, LeadMinutes: 20, AssignedMinutes: 5, WakeOnce: true,
 		ReplaceAfter: 3, UsageWaitMinutes: 5, UsageTries: 12, CrashRestarts: 1, TeamIdleMinutes: 60,
@@ -328,11 +329,14 @@ func (f *restDStallFixture) startTaskWorker(t *testing.T, holdLead bool) (lead, 
 	lead, leadStart, project := f.createLead(t, "Watch the worker and its assigned task")
 	f.agree(t, project, leadStart)
 	sprint := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
+	build := partThreeATask("Build the fixture", "other", []string{"fixture.go"})
+	build["work_area"] = "backend"
+	build["complexity_reason"] = "Implement and check one fixture."
 	f.writeArguments(t, leadStart, "task-arguments", map[string]any{
-		"sprint_id": sprint, "tasks": []any{partThreeATask("Build the fixture", "other", []string{"fixture.go"})},
+		"sprint_id": sprint, "tasks": []any{build},
 	})
 	task = partThreeATaskIDs(t, f.succeeded(t, leadStart, "tasks"))["1.1"]
-	f.writeArguments(t, leadStart, "worker-arguments", partThreeAStartOnTask(task))
+	f.writeArguments(t, leadStart, "worker-arguments", map[string]any{"role": "builder", "task_id": task})
 	worker = partThreeAText(f.succeeded(t, leadStart, "worker"), "worker_id")
 	workerStart, _ = f.startAgentOf(t, worker)
 	// The worker's AgentStarted report sets its start time. The stand-in's marker can come before

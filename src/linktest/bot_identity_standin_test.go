@@ -278,6 +278,11 @@ func (g *botGitHub) postManifest(w http.ResponseWriter, r *http.Request) {
 		manifest.Events == nil || len(manifest.Events) != 0 ||
 		!maps.Equal(manifest.Permissions, map[string]string{
 			"contents": "write", "pull_requests": "write", "workflows": "write", "metadata": "read",
+			"emails": "read", "git_signing_ssh_public_keys": "write",
+			"checks": "read", "statuses": "read", "actions": "write", "issues": "write",
+			"secrets": "write", "actions_variables": "write", "environments": "write",
+			"repository_creation": "write", "administration": "read", "deployments": "read",
+			"vulnerability_alerts": "read", "security_events": "read", "secret_scanning_alerts": "read",
 		}) {
 		botError(w, http.StatusUnprocessableEntity, "The manifest has unexpected fields.")
 		return
