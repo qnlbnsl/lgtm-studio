@@ -15,12 +15,13 @@ import (
 // A missing row alone cannot distinguish a legacy exemption from lost proof.
 func TestSQLiteLegacyTaskAdmission(t *testing.T) {
 	for _, tc := range []struct {
-		name, before              string
-		exemptReview, exemptBuild bool
+		name, before                            string
+		advanceTests, exemptReview, exemptBuild bool
 	}{
-		{"before admissions", "", true, true},
-		{"before indexed checks", "0006", true, false},
-		{"already enforcing reviews", "0010", false, false},
+		{"before admissions", "", false, true, true},
+		{"before indexed checks", "0006", false, true, false},
+		{"already enforcing reviews", "0010", false, false, false},
+		{"tests upgraded after completion but before board", "", true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -63,6 +64,13 @@ VALUES ('review','p','s',1,'Review','Check',3,'[]','[]','',1,'done',false,'["a.g
        ('later','p','s',3,'Review','Check',3,'[]','[]','',1,'queued',false,'["c.go"]')`)
 				return err
 			})
+			// The store keeps one version per part and no upgrade times. If
+			// testruns advanced independently, task history is ambiguous.
+			if tc.advanceTests {
+				if err := db.Migrate(ctx, parts[0], testruns.Migrations()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := db.Migrate(ctx, Migrations(), testruns.Migrations()); err != nil {
 				t.Fatal(err)
 			}
@@ -132,7 +140,7 @@ INSERT INTO test_runs VALUES ('later','check','passed','{"unit":{}}','{"Logic":[
 			hashes string
 			held   bool
 		}{
-			{`{}`, true}, {`{"dir/a.go":"old"}`, false}, {`{"dir/a.go":"new"}`, true}, {`{"dir/a.go":"deleted"}`, false},
+			{`{}`, true}, {`{"dir/a.go":"old"}`, false}, {`{"dir/a.go":"new"}`, true}, {`{"dir/a.go":"deleted"}`, true}, {`{"dir/a.go":"git-deleted"}`, false},
 		} {
 			if _, err := tx.Exec(ctx, "UPDATE test_runs SET logic_hashes=$1", tc.hashes); err != nil {
 				return err

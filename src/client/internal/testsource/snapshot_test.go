@@ -339,29 +339,37 @@ func TestBranchCommit(t *testing.T) {
 func TestSnapshotDistinguishesDeletionFromExportIgnore(t *testing.T) {
 	dir, _ := newRepository(t)
 	writeFile(t, dir, "logic.go", "package before\n")
-	writeFile(t, dir, ".gitattributes", "logic.go export-ignore\n")
+	writeFile(t, dir, ".gitattributes", "logic.go export-ignore\nCHANGELOG.md export-ignore\n")
 	gitIn(t, dir, "add", "--all")
 	gitIn(t, dir, "commit", "-qm", "fixture")
 	opts := Options{TempDir: t.TempDir()}
 	if err := RecordBase(t.Context(), dir, gitIn(t, dir, "rev-parse", "HEAD"), opts); err != nil {
 		t.Fatal(err)
 	}
-	check := func(known bool) {
+	check := func(deleted []uint32, paths ...string) {
 		t.Helper()
 		source, err := Snapshot(t.Context(), dir, "", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer source.Remove()
-		if _, ok := archiveFiles(t, source.Archive)["logic.go"]; ok {
-			t.Fatal("The excluded path was archived.")
+		files := archiveFiles(t, source.Archive)
+		for _, name := range []string{"logic.go", "CHANGELOG.md"} {
+			if _, ok := files[name]; ok {
+				t.Fatalf("The excluded path %q was archived.", name)
+			}
 		}
-		if source.ChangedPathsKnown != known || known && !slices.Equal(source.ChangedPaths, []string{"logic.go", "moved.go"}) {
-			t.Errorf("Known changes = %t, paths = %v, want known = %t", source.ChangedPathsKnown, source.ChangedPaths, known)
+		message := source.Message()
+		if !message.GetChangedPathsKnown() || !slices.Equal(message.GetChangedPaths(), paths) || !slices.Equal(message.GetDeletedPathIndices(), deleted) {
+			t.Errorf("Unexpected change evidence %v, want %v with deletions at %v", message, paths, deleted)
+		}
+		if !source.ChangedPathsKnown || !slices.Equal(source.ChangedPaths, paths) {
+			t.Errorf("Known changes = %t, paths = %v, want %v", source.ChangedPathsKnown, source.ChangedPaths, paths)
 		}
 	}
+	writeFile(t, dir, "CHANGELOG.md", "notes\n")
 	writeFile(t, dir, "logic.go", "package changed\n")
-	check(false)
+	check(nil, "CHANGELOG.md", "logic.go")
 	gitIn(t, dir, "mv", "logic.go", "moved.go")
-	check(true)
+	check([]uint32{1}, "CHANGELOG.md", "logic.go", "moved.go")
 }

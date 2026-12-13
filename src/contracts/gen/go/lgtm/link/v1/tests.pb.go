@@ -908,9 +908,12 @@ type TestSource struct {
 	// The test definition of the source. Absent when the source has none.
 	Definition *string `protobuf:"bytes,6,opt,name=definition,proto3,oneof" json:"definition,omitempty"`
 	// The markers that the source holds.
-	Markers       []string `protobuf:"bytes,7,rep,name=markers,proto3" json:"markers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Markers []string `protobuf:"bytes,7,rep,name=markers,proto3" json:"markers,omitempty"`
+	// Zero-based positions in changed_paths that Git reports as deleted, in
+	// increasing order. An absent entry gives no evidence of deletion.
+	DeletedPathIndices []uint32 `protobuf:"varint,8,rep,packed,name=deleted_path_indices,json=deletedPathIndices,proto3" json:"deleted_path_indices,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *TestSource) Reset() {
@@ -988,6 +991,13 @@ func (x *TestSource) GetDefinition() string {
 func (x *TestSource) GetMarkers() []string {
 	if x != nil {
 		return x.Markers
+	}
+	return nil
+}
+
+func (x *TestSource) GetDeletedPathIndices() []uint32 {
+	if x != nil {
+		return x.DeletedPathIndices
 	}
 	return nil
 }
@@ -1963,7 +1973,7 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\x15GetTestSourceResponse\x128\n" +
 	"\x06header\x18\x01 \x01(\v2\x1e.lgtm.link.v1.TestSourceHeaderH\x00R\x06header\x12\x14\n" +
 	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\x06\n" +
-	"\x04part\"\x93\x02\n" +
+	"\x04part\"\xc5\x02\n" +
 	"\n" +
 	"TestSource\x12\x17\n" +
 	"\atree_id\x18\x01 \x01(\tR\x06treeId\x12\x1b\n" +
@@ -1974,7 +1984,8 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\n" +
 	"definition\x18\x06 \x01(\tH\x01R\n" +
 	"definition\x88\x01\x01\x12\x18\n" +
-	"\amarkers\x18\a \x03(\tR\amarkersB\t\n" +
+	"\amarkers\x18\a \x03(\tR\amarkers\x120\n" +
+	"\x14deleted_path_indices\x18\b \x03(\rR\x12deletedPathIndicesB\t\n" +
 	"\a_commitB\r\n" +
 	"\v_definition\"\xeb\x02\n" +
 	"\tListTests\x12\x15\n" +

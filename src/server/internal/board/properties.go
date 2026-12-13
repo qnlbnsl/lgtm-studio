@@ -53,7 +53,7 @@ SELECT p.statement_number, p.source_path FROM previous p JOIN test_runs r
   ON r.selection->'Logic' ? p.source_path
 WHERE (r.id = $2 OR r.id = (SELECT run_id FROM test_task_runs WHERE task_id = $3))
   AND r.class = 'check' AND r.state = 'passed' AND r.test_files <> '{}'
-  AND r.logic_hashes->>p.source_path IS DISTINCT FROM 'deleted'
+  AND r.logic_hashes->>p.source_path IS DISTINCT FROM 'git-deleted'
   AND r.logic_hashes->>p.source_path IS DISTINCT FROM p.source_sha256
   AND NOT EXISTS (
     SELECT FROM test_property_ledger l WHERE l.parent_id = r.id AND l.source_path = p.source_path
@@ -143,7 +143,7 @@ FROM latest p CROSS JOIN LATERAL (
       AND r.selection->'Logic' ? p.source_path
     ORDER BY a.admitted_at DESC, a.run_id DESC LIMIT 1
 ) next
-WHERE next.hash IS DISTINCT FROM 'deleted' AND next.hash IS DISTINCT FROM p.source_sha256
+WHERE next.hash IS DISTINCT FROM 'git-deleted' AND next.hash IS DISTINCT FROM p.source_sha256
 ORDER BY p.statement_number,p.source_path LIMIT 1`, sprintID).Scan(&number, &path)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil

@@ -378,6 +378,14 @@ export declare type TestSource = Message<"lgtm.link.v1.TestSource"> & {
    * @generated from field: repeated string markers = 7;
    */
   markers: string[];
+
+  /**
+   * Zero-based positions in changed_paths that Git reports as deleted, in
+   * increasing order. An absent entry gives no evidence of deletion.
+   *
+   * @generated from field: repeated uint32 deleted_path_indices = 8;
+   */
+  deletedPathIndices: number[];
 };
 
 /**

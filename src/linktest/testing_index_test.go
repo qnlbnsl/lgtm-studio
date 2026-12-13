@@ -63,6 +63,8 @@ func TestTestingPoolTypeScriptProof(t *testing.T) {
 	if closeErr := output.Close(); err != nil || closeErr != nil {
 		t.Fatalf("Could not install the fixture runtime: %v %v", err, closeErr)
 	}
+	// This document changes but Git leaves it out of the packed source.
+	writeTestingPoolFile(t, f.checkout, ".gitattributes", "CHANGELOG.md export-ignore\n")
 	const check = "import assert from 'node:assert/strict'; import {higher} from './logic.mts'; assert.equal(higher(2,1),true);"
 	if err := os.WriteFile(filepath.Join(f.checkout, "check.test.mts"), []byte(check), 0600); err != nil {
 		t.Fatal(err)
@@ -74,6 +76,7 @@ func TestTestingPoolTypeScriptProof(t *testing.T) {
 	})
 	definition := f.commitSuites(t, suite)
 	_, start, _ := f.lead(t, "Prove the comparison", append(testingPropose(),
+		nineWriteFile("CHANGELOG.md", "Check the comparison.\n"),
 		nineWriteFile("logic.mts", "export const higher = (a: number, b: number) => a > b;\n"),
 		testingRun("proof", map[string]any{"scope": "changed"})))
 	f.approveFirst(t, start, definition)
