@@ -89,10 +89,13 @@ for (const stress of [false, true]) test(`The ${stress ? 'stress' : 'demo'} diag
   await page.goto(`${site.origin}/#/workflows/server/diagram`);
   const nodes = page.locator('.wfb-map-node');
   await expect(nodes).toHaveCount(workflow.phases.length);
+  await expect.poll(async () => parseInt(await page.getByLabel('Diagram zoom', { exact: true }).innerText())).toBeGreaterThanOrEqual(stress ? 70 : 85);
   for (const width of [1440, 1000]) {
     await page.setViewportSize({ width, height: 900 });
+    await page.getByRole('button', { name: 'Fit', exact: true }).click();
+    await expect.poll(async () => parseInt(await page.getByLabel('Diagram zoom', { exact: true }).innerText())).toBeGreaterThanOrEqual(stress ? 70 : width === 1440 ? 85 : 70);
     const geometry = await page.locator('.wfb-map').evaluate((map) => {
-      const rows = [...map.querySelectorAll<HTMLElement>('.wfb-map-node-wrap')].map((n) => ({ id: n.dataset.phase, x: n.offsetLeft, y: n.offsetTop }));
+      const rows = [...map.querySelectorAll<HTMLElement>('.wfb-map-node-wrap')].map((n) => ({ id: n.dataset.phase, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight }));
       const boxes = [...map.querySelectorAll<SVGRectElement>('.wfb-map-annotation > rect')].map((r) => ({ id: r.parentElement!.getAttribute('data-move'), x: r.x.baseVal.value, y: r.y.baseVal.value, w: r.width.baseVal.value, h: r.height.baseVal.value }));
       const overlaps = boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y));
       const crossings: string[] = [];
@@ -102,22 +105,32 @@ for (const stress of [false, true]) test(`The ${stress ? 'stress' : 'demo'} diag
         if (hit) { crossings.push(`${path.getAttribute('data-move')} crosses ${hit.id}`); break; }
       }
       const ports = [...map.querySelectorAll<SVGPathElement>('.wfb-map-route[data-kind="arc"]')].flatMap((path) => [path.getPointAtLength(0), path.getPointAtLength(path.getTotalLength())].map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`));
-      return { ports, rows, overlaps: overlaps.length, crossings, clipped: [...map.querySelectorAll<HTMLElement>('.wfb-map-node')].filter((n) => n.scrollHeight > n.clientHeight).map((n) => n.dataset.phase), chartBottom: map.querySelector('.wfb-map-chart')!.getBoundingClientRect().bottom, viewport: innerHeight, scrollWidth: map.querySelector('.wfb-map-scroll')!.scrollWidth, paneWidth: map.querySelector('.wfb-map-scroll')!.clientWidth, scrollHeight: map.querySelector('.wfb-map-scroll')!.scrollHeight, paneHeight: map.querySelector('.wfb-map-scroll')!.clientHeight, pageWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
+      const nodeOverlaps = boxes.filter((b) => rows.some((n) => b.x < n.x + n.w && b.x + b.w > n.x && b.y < n.y + n.h && b.y + b.h > n.y));
+      return { ports, rows, nodeOverlaps, overlaps: overlaps.length, crossings, clipped: [...map.querySelectorAll<HTMLElement>('.wfb-map-node')].filter((n) => n.scrollHeight > n.clientHeight).map((n) => n.dataset.phase), chartBottom: map.querySelector('.wfb-map-chart')!.getBoundingClientRect().bottom, viewport: innerHeight, scrollWidth: map.querySelector('.wfb-map-scroll')!.scrollWidth, paneWidth: map.querySelector('.wfb-map-scroll')!.clientWidth, scrollHeight: map.querySelector('.wfb-map-scroll')!.scrollHeight, paneHeight: map.querySelector('.wfb-map-scroll')!.clientHeight, pageWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
     });
     for (const scope of [1, 2]) {
       const row = geometry.rows.filter((n) => workflow.phases.find((p) => p.id === n.id)!.scope === scope);
-      expect(new Set(row.map((n) => n.y)).size).toBe(1);
-      expect(row.every((n, i) => !i || n.x > row[i - 1]!.x)).toBe(true);
+      expect(new Set(row.map((n) => n.x)).size).toBe(1);
+      expect(row.every((n, i) => !i || n.y > row[i - 1]!.y)).toBe(true);
     }
     expect(new Set(geometry.ports).size).toBe(geometry.ports.length);
     expect(geometry.overlaps).toBe(0);
+    expect(geometry.nodeOverlaps).toEqual([]);
     expect(geometry.crossings).toEqual([]);
     expect(geometry.clipped).toEqual([]);
     expect(geometry.pageWidth).toBe(geometry.viewportWidth);
     if (!stress) {
       expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.paneWidth + 1);
-      expect(geometry.scrollHeight).toBeLessThanOrEqual(geometry.paneHeight + 1);
-      expect(geometry.chartBottom).toBeLessThanOrEqual(geometry.viewport);
+      if (width === 1440) {
+        expect(geometry.scrollHeight).toBeLessThanOrEqual(geometry.paneHeight + 1);
+        expect(geometry.chartBottom).toBeLessThanOrEqual(geometry.viewport);
+      } else {
+        await expect(page.getByLabel('Diagram zoom', { exact: true })).toHaveText('100%');
+        const project = geometry.rows.filter((n) => workflow.phases.find((p) => p.id === n.id)!.scope === 1);
+        const sprint = geometry.rows.filter((n) => workflow.phases.find((p) => p.id === n.id)!.scope === 2);
+        expect(Math.min(...sprint.map((n) => n.y))).toBeGreaterThan(Math.max(...project.map((n) => n.y)));
+        expect(geometry.scrollHeight).toBeGreaterThan(geometry.paneHeight);
+      }
     }
   }
   await page.getByRole('checkbox', { name: 'Show transition labels', exact: true }).uncheck();
@@ -221,4 +234,30 @@ test('The phase message opens as steps and editing preserves its exact text', as
   await expect(page.locator('.wfb-state').filter({ visible: true })).toHaveText('Saved as version 2');
   const saved = site.server.callsOf('saveWorkflow').at(-1)!.body.workflow as { phases: { id: string; steps: string }[] };
   expect(saved.phases.find((p) => p.id === 'build')!.steps).toBe(original);
+});
+
+
+test('A transition between columns stays horizontal at its source height', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'Phones use the Text view.');
+  const workflow = [...workflowSample().places.values()][0]!.at(-1)!.workflow;
+  workflow.moves.push({ ...workflow.moves[0]!, fromPhaseId: 'define', toPhaseId: 'plan', gate: '', label: 'Begin sprint' });
+  site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
+  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  for (const width of [1440, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByRole('button', { name: 'Fit', exact: true }).click();
+    const connector = page.locator('.wfb-map-route[data-kind="cross"]');
+    await expect(connector).toHaveCount(1);
+    const geometry = await connector.evaluate((path: SVGPathElement) => {
+      const source = document.querySelector<HTMLElement>('.wfb-map-node-wrap[data-phase="define"]')!;
+      const start = path.getPointAtLength(0), end = path.getPointAtLength(path.getTotalLength());
+      return { startX: start.x, endX: end.x, startY: start.y, endY: end.y, sourceRight: source.offsetLeft + source.offsetWidth, sourceTop: source.offsetTop, sourceBottom: source.offsetTop + source.offsetHeight };
+    });
+    expect(geometry.startX).toBe(geometry.sourceRight);
+    expect(geometry.endX).toBeGreaterThan(geometry.startX);
+    expect(geometry.startY).toBe(geometry.endY);
+    expect(geometry.startY).toBeGreaterThan(geometry.sourceTop);
+    expect(geometry.startY).toBeLessThan(geometry.sourceBottom);
+    await expect(page.getByRole('button', { name: /1 Define → 3 Plan: Begin sprint/ })).toHaveCount(1);
+  }
 });

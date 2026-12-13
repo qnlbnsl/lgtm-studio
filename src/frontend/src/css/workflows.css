@@ -126,8 +126,8 @@
 .wfb-skeleton > div { min-height: var(--row); background: var(--color-raised); border-radius: var(--radius-sm); }
 .wfb-map { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: var(--gap-group); }
 .wfb-map-scroll { flex: 1; min-height: 0; overflow: auto; }
-.wfb-map-band { position: absolute; inset-inline: 0; pointer-events: none; }
-.wfb-map-band h2 { position: sticky; left: 0; width: max-content; padding-inline: var(--space-4); background: var(--color-bg); font-size: var(--text-xs); line-height: var(--space-6); text-transform: uppercase; color: var(--color-muted); font-weight: var(--weight-strong); }
+.wfb-map-band { position: absolute; pointer-events: none; }
+.wfb-map-band h2 { width: max-content; background: var(--color-bg); font-size: var(--text-xs); line-height: var(--space-6); text-transform: uppercase; color: var(--color-muted); font-weight: var(--weight-strong); }
 .wfb-map-lane { position: absolute; text-align: center; line-height: var(--space-6); font-size: var(--text-xs); color: var(--color-muted); }
 .wfb-map-chart { position: relative; }
 .wfb-map-svg { width: 100%; display: block; color: var(--color-text); }
@@ -352,7 +352,9 @@
 .wfb-map-focused { color: var(--color-focus); stroke-width: 3px; }
 .wfb-map-node > b { font-weight: var(--weight-strong); line-height: var(--leading-body); }
 .wfb-map-lane { position: static; text-align: left; line-height: var(--leading-body); color: var(--color-muted); }
-.wfb-map-summary { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--leading-body); font-size: var(--text-xs); }
+.wfb-map-summary { display: flex; gap: var(--space-1); white-space: nowrap; line-height: var(--leading-body); font-size: var(--text-xs); }
+.wfb-map-doer { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wfb-map-summary > span:last-child { flex: none; }
 .wfb-map-lane-key { margin-top: var(--space-2); }
 .wfb-map-lane-key i { width: var(--space-3); height: var(--space-1); }
 .wfb-step-list { list-style: none; counter-reset: step; }
@@ -361,7 +363,7 @@
 .wfb-step-list > li > span { display: block; white-space: pre-wrap; }
 .wfb-step-list .muted { margin-top: var(--space-1); }
 .wfb-step-question { display: inline-flex; align-items: center; justify-content: center; width: var(--space-4); height: var(--space-4); margin-right: var(--space-1); border: 1px solid currentColor; border-radius: var(--radius-sm); font-weight: var(--weight-strong); }
-.wfb-map-start { position: absolute; display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); }
+.wfb-map-start { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 0; font-size: var(--text-xs); }
 .wfb-map-start > span:first-child { border: 1px solid var(--color-line-strong); border-radius: var(--radius-pill); padding: var(--space-1); background: var(--color-surface); }
 .wfb-map-repeat { position: absolute; font-size: var(--text-xs); color: var(--color-muted); }
 .wfb-map-hit-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }

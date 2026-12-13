@@ -975,9 +975,12 @@ An older version opens as a draft against the latest version.
 A concurrent save preserves the draft and offers the competing version.
 Leaving an unsaved draft requires a discard decision.
 
-The diagram has two horizontal bands, Once per project and Every sprint.
-Each band begins with a Start marker.
-Phases follow their file order from left to right.
+The owner approved the top-to-bottom diagram on 2026-12-12.
+The diagram has two columns, Once per project and Every sprint.
+The project column appears on the left.
+The sprint column appears on the right.
+Each column begins with a heading and Start marker.
+Phases follow their file order from top to bottom.
 Each compact node shows its name, Board lane stripe, doer, and step count.
 The lane stripe uses the lane's semantic token colour.
 A phase without steps says No steps in the warning colour.
@@ -985,29 +988,39 @@ The legend names the Board lanes.
 The tooltip and accessible name include the lane and full summary.
 A phase with blocks names their roles in order.
 Other phases name the Lead.
+The step count stays visible when the doer text is truncated.
 
 Forward transitions use solid arrows.
 Back transitions use dashed arrows.
-Neighbour transitions use straight connectors.
-Other forward transitions arc above their band.
-Back transitions arc below their band.
-Each arc has its own track at a pitch of 20 pixels.
-Labels mask their own lines.
-Vertical legs detour around other labels.
+Neighbour transitions use short vertical connectors with labels to their right.
+Most node gaps are 40 pixels.
+Parallel neighbour transitions receive separate arrows and label lines.
+Other forward transitions arc to the right of their column.
+Back transitions arc to the left.
+Each arc has its own track at a pitch of 16 pixels.
+Shorter arcs take the inner tracks.
+The endpoints spread across the side edge of each node.
+Horizontal labels sit beside the vertical runs near their midpoints.
+Coincident labels spread by one line to stay separate.
+Masks interrupt crossing lines before they reach another label.
 Long labels end with an ellipsis.
 Accessible transition names retain their full labels and paths.
+Transitions between columns use horizontal connectors at the source height.
 A person glyph identifies a transition moved by you.
 An agent glyph identifies a transition moved by the agent.
 A lock identifies a check that must pass first.
 The legend explains these glyphs and line styles.
 A sprint return from the last phase to the first carries Next sprint.
-A sprint band without that transition says Repeats each sprint.
+The sprint column ends with Repeats each sprint.
 All transitions remain present.
-A band with more than eight back transitions dims those transitions to 40 percent.
+A column with more than eight back transitions dims those transitions to 40 percent.
 The hovered or selected phase's connected transitions retain their full strength.
 The diagram opens at Fit and follows pane resizing until a zoom control is used.
-The demo fits beside the panel at both desktop widths.
-Zoomed diagrams scroll inside the editor.
+Fit never reduces the scale below 70 percent.
+The demo fits beside the panel at 1440 × 900 pixels.
+When the columns cannot fit side by side, the sprint column stacks below the project column.
+The stacked diagram scrolls vertically at 100 percent.
+Oversized diagrams scroll inside the editor.
 
 Selecting a phase opens its fields in the side panel.
 “What the lead is told” opens as a numbered list of the phase's steps.
