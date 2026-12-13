@@ -26,8 +26,11 @@ type PruneResult struct {
 // It returns the counts of committed deletions. When a retained feed entry blocks the removal
 // of an entry older than twice the retention, it also returns a diagnostic error with those counts.
 func (s *Store) Prune(ctx context.Context) (PruneResult, error) {
+	if s.sqlite != nil {
+		return s.pruneBefore(ctx, time.Now().UTC().Add(-retention))
+	}
 	var cutoff time.Time
-	err := s.withMaintenance(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.withMaintenance(ctx, func(ctx context.Context, tx transaction) error {
 		return tx.QueryRow(ctx, "SELECT clock_timestamp() - interval '24 hours'").Scan(&cutoff)
 	})
 	if err != nil {
@@ -84,9 +87,18 @@ func (s *Store) pruneBefore(ctx context.Context, cutoff time.Time) (PruneResult,
 }
 
 // withMaintenance runs one pruning batch with the write limits but without domain-writer admission.
-func (s *Store) withMaintenance(ctx context.Context, run func(context.Context, pgx.Tx) error) error {
+func (s *Store) withMaintenance(ctx context.Context, run func(context.Context, transaction) error) error {
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
+	if s.sqlite != nil {
+		return s.sqlite.write(ctx, func(ctx context.Context, tx transaction) error {
+			if err := run(ctx, tx); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "DELETE FROM feed_guard WHERE operation='prune'")
+			return err
+		})
+	}
 	return withTransaction(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite},
 		func(ctx context.Context, tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '10s'"); err != nil {
@@ -97,11 +109,15 @@ func (s *Store) withMaintenance(ctx context.Context, run func(context.Context, p
 }
 
 // lockFeedRetention serializes feed batches on the retention singleton and permits feed updates and deletes.
-func lockFeedRetention(ctx context.Context, tx pgx.Tx) (int64, error) {
+func lockFeedRetention(ctx context.Context, tx transaction) (int64, error) {
 	var floor int64
 	err := tx.QueryRow(ctx, "SELECT pruned_through FROM feed_retention WHERE singleton FOR UPDATE").Scan(&floor)
 	if err != nil {
 		return 0, err
+	}
+	if _, ok := tx.(*sqliteTx); ok {
+		_, err = tx.Exec(ctx, "INSERT INTO feed_guard VALUES ('prune')")
+		return floor, err
 	}
 	_, err = tx.Exec(ctx, "SELECT set_config('lgtm.feed_prune', 'on', true)")
 	return floor, err
@@ -112,7 +128,7 @@ func (s *Store) stampFeed(ctx context.Context) error {
 	var after int64
 	for {
 		var count int
-		err := s.withMaintenance(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		err := s.withMaintenance(ctx, func(ctx context.Context, tx transaction) error {
 			floor, err := lockFeedRetention(ctx, tx)
 			if err != nil {
 				return err
@@ -150,7 +166,7 @@ func (s *Store) deleteFeed(ctx context.Context, cutoff time.Time) (int64, bool, 
 	for {
 		var done, blocked bool
 		var count int64
-		err := s.withMaintenance(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		err := s.withMaintenance(ctx, func(ctx context.Context, tx transaction) error {
 			floor, err := lockFeedRetention(ctx, tx)
 			if err != nil {
 				return err
@@ -223,7 +239,19 @@ UPDATE feed_retention SET pruned_through = greatest(pruned_through, $1) WHERE si
 func (s *Store) stampReceipts(ctx context.Context) error {
 	for {
 		var count int
-		err := s.withMaintenance(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		err := s.withMaintenance(ctx, func(ctx context.Context, tx transaction) error {
+			if local, ok := tx.(*sqliteTx); ok {
+				result, err := local.tx.ExecContext(ctx, `
+UPDATE receipts SET retention_started_at = lgtm_now()
+WHERE rowid IN (SELECT rowid FROM receipts WHERE NOT held AND retention_started_at IS NULL
+ORDER BY principal_hash, request_key LIMIT ?)`, pruneBatchRows)
+				if err != nil {
+					return err
+				}
+				n, err := result.RowsAffected()
+				count = int(n)
+				return err
+			}
 			rows, err := tx.Query(ctx, `
 SELECT principal_hash, request_key FROM receipts
 WHERE NOT held AND retention_started_at IS NULL
@@ -270,7 +298,7 @@ func (s *Store) deleteReceipts(ctx context.Context, cutoff time.Time) (int64, er
 	var deleted int64
 	for {
 		var count int64
-		err := s.withMaintenance(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		err := s.withMaintenance(ctx, func(ctx context.Context, tx transaction) error {
 			tag, err := tx.Exec(ctx, `
 WITH expired AS (
     SELECT principal_hash, request_key FROM receipts

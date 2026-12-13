@@ -73,7 +73,7 @@ func startFollower(ctx context.Context, s *Store, report func(error), options fe
 
 func startFollowerWithLifetime(ctx, lifetime context.Context, s *Store, report func(error), options feedReaderOptions) (*Follower, error) {
 	var head int64
-	if err := withFeedRead(ctx, s.pagePool, func(ctx context.Context, tx *ReadTx) error {
+	if err := s.withFeedRead(ctx, func(ctx context.Context, tx *ReadTx) error {
 		var err error
 		head, err = readHead(ctx, tx)
 		return err

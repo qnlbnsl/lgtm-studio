@@ -26,6 +26,7 @@ const (
 
 // Store owns the database pools and controls transaction lifetimes.
 type Store struct {
+	sqlite   *sqliteStore
 	pool     *pgxpool.Pool
 	pagePool *pgxpool.Pool
 	writers  chan struct{}
@@ -123,6 +124,9 @@ func sanitizeError(ctx context.Context, err error) error {
 	switch err {
 	case pgx.ErrNoRows, pgx.ErrTooManyRows:
 		return err
+	}
+	if dbErr := sqliteError(err); dbErr != nil {
+		return dbErr
 	}
 	var server *pgconn.PgError
 	if errors.As(err, &server) && server != nil {
@@ -313,19 +317,30 @@ func configureConnection(config *pgx.ConnConfig, policy ConnectionPolicy) {
 // caller cancels the contexts of running callbacks first; a callback that ignores its context
 // holds Close until it returns.
 func (s *Store) Close() {
+	if s.sqlite != nil {
+		s.sqlite.readers.Close()
+		s.sqlite.writer.Close()
+		return
+	}
 	s.pagePool.Close()
 	s.pool.Close()
 }
 
 // Read calls read once inside a repeatable, read-only transaction.
 func (s *Store) Read(ctx context.Context, read func(context.Context, *ReadTx) error) error {
+	if s.sqlite != nil {
+		return s.sqlite.read(ctx, read)
+	}
 	return withTransaction(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
 		func(ctx context.Context, tx pgx.Tx) error { return read(ctx, &ReadTx{tx: tx}) })
 }
 
-func (s *Store) withWrite(ctx context.Context, write func(context.Context, pgx.Tx) error) error {
+func (s *Store) withWrite(ctx context.Context, write func(context.Context, transaction) error) error {
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
+	if s.sqlite != nil {
+		return s.sqlite.write(ctx, write)
+	}
 	select {
 	case s.writers <- struct{}{}:
 		defer func() { <-s.writers }()
@@ -366,8 +381,16 @@ func withTransaction(ctx context.Context, pool *pgxpool.Pool, options pgx.TxOpti
 	return nil
 }
 
+// transaction is the query surface shared by PostgreSQL and SQLite.
+// The store owns commit, rollback and connection lifetime.
+type transaction interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 // ReadTx exposes queries within the lifetime of a Store read callback.
-type ReadTx struct{ tx pgx.Tx }
+type ReadTx struct{ tx transaction }
 
 func (tx *ReadTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	tag, err := tx.tx.Exec(ctx, sql, args...)
