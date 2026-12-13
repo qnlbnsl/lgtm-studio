@@ -121,7 +121,8 @@ type signInFixture struct {
 	log       *lifecycleAgentLog
 	tools     itemSevenRunner
 
-	mu sync.Mutex
+	modelsOnce sync.Once
+	mu         sync.Mutex
 	// accept are the digests of the tokens that every stand-in accepts from now on.
 	accept []string
 	// plan gives the turns of a start, or nil for the default answer to each prompt.
@@ -280,10 +281,18 @@ func (m *signInMachine) beforeReply(_ context.Context, frame *linkv1.OpenRespons
 	return true
 }
 
+// The scan and the actual launch must offer the same governed Claude models.
+// Keep the extra per-account choice used by the sign-in settings checks.
+func signInSession() itemSevenSession {
+	session := modelPolicySession()
+	session.models = append(session.models[:2], itemSevenOption{signInModel, "Fixture model"})
+	return session
+}
+
 // config is the configuration of a start: a session of its own in the harness folder, steering,
 // resume and load, and the turns of the fixture's plan.
 func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
-	session := itemSevenSmallSession()
+	session := signInSession()
 	config := signInStandIn{SignIns: signInStandInPart{Accept: m.f.accepted(), Report: m.marker(id, "sign-in.json"), Home: true}}
 	config.Version = session.version
 	config.Journal, config.Marks = m.marker(id, "journal"), m.marker(id, "")
@@ -293,7 +302,11 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 	if model == "" {
 		model = session.models[0].id
 	}
-	config.Options = session.config(session.modes[0].id, model, session.efforts[0].id, session.efforts)
+	effort := start.GetEffortId()
+	if effort == "" {
+		effort = "medium"
+	}
+	config.Options = session.config(session.modes[0].id, model, effort, session.efforts)
 	m.f.mu.Lock()
 	plan := m.f.plan
 	m.f.mu.Unlock()
@@ -311,11 +324,11 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 // stand-in accepts now.
 func (m *signInMachine) writeDescription(t *testing.T) {
 	t.Helper()
-	session := itemSevenSmallSession()
+	session := signInSession()
 	config := signInStandIn{SignIns: signInStandInPart{Accept: m.f.accepted()}}
 	config.Version, config.SessionID = session.version, "sign-in-describe"
 	config.Steering, config.Resume, config.Load = true, true, true
-	config.Options = session.config(session.modes[0].id, session.models[0].id, session.efforts[0].id, session.efforts)
+	config.Options = session.config(session.modes[0].id, session.models[0].id, "medium", session.efforts)
 	body, err := json.Marshal(config)
 	if err != nil || writeLifecycleFile(filepath.Join(m.scripts, "describe.json"), body) != nil {
 		t.Fatal("Could not write the description configuration.")
@@ -342,11 +355,17 @@ func (m *signInMachine) waitMarker(t *testing.T, startID, name string) {
 	waitFor(t, signInWait, "the stand-in to write "+name, func() bool {
 		m.mu.Lock()
 		failed := m.failed
+		start := m.commands[startID]
 		m.mu.Unlock()
 		if failed {
 			t.Fatal("The fixture could not write a start's configuration.")
 		}
 		_, err := os.Stat(m.marker(startID, name))
+		if err != nil && name == "sign-in.json" && start != nil {
+			if agent := m.f.log.latest(start.AgentId); agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED {
+				t.Fatalf("The agent failed before the sign-in marker was written (%s).", agent.GetFailure().GetReason())
+			}
+		}
 		return err == nil
 	})
 }
@@ -469,6 +488,7 @@ func (m *signInMachine) hasMachineUsage(t *testing.T) bool {
 // lead.
 func (m *signInMachine) createLead(t *testing.T, repositoryID, goal string, signInID *string) string {
 	t.Helper()
+	m.f.modelsOnce.Do(func() { m.f.server.KeepModelDefaults(t, newPairedID()) })
 	var lead string
 	waitFor(t, signInWait, "the machine to accept the project", func() bool {
 		reply, err := m.f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
