@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -32,7 +33,7 @@ func chatFixture(t *testing.T, limit uint32) (*workersFixture, string) {
 		if _, err := tx.Exec(ctx, `UPDATE agents SET sign_in_id=$2,sign_in_revision=1,model_id='first',effort_id='first-effort' WHERE id=$1`, f.leadReport.agent, account.ID); err != nil {
 			return err
 		}
-		return f.registry.ApplyIsolation(ctx, tx, f.connected, &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS}, time.Now())
+		return f.registry.ApplyIsolation(ctx, tx, f.connected, &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, NestedHarnesses: []string{"codex"}, State: linkv1.IsolationState_ISOLATION_STATE_WORKS}, time.Now())
 	})
 	return f, account.ID
 }
@@ -251,5 +252,63 @@ func TestChatScopeBoundaries(t *testing.T) {
 	storetest.Exec(t, f.observer, "UPDATE agents SET chat_retired=true WHERE id=$1", id)
 	if _, err := f.resume(t, id, "Continue"); !errors.Is(err, errResumeTransferred) {
 		t.Fatalf("retired chat got %v", err)
+	}
+}
+
+// The inventory is synthetic. A chat gets a fresh policy assignment even when
+// the parent predates the policy, and the replacement must keep the same model.
+func TestChatGovernedProject(t *testing.T) {
+	f, _ := chatFixture(t, 8)
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	const model = "gpt-6.1-sol"
+	f.selectionDescription(t, "codex", map[string][]string{model: {"medium"}}, model)
+	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=2 WHERE machine_id=$1", f.connected)
+	storetest.Exec(t, f.observer, "UPDATE agents SET harness='codex', permission_level=1, sign_in_id=NULL, sign_in_revision=NULL, model_id=$2, effort_id='medium' WHERE id=$1", f.leadReport.agent, model)
+	placement := md.Placement{
+		MachineID: f.connected, SignInID: "local:" + f.connected + ":codex", CredentialRevision: 1,
+		Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true,
+		Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: []string{"medium"}, Tiers: []string{"standard"}}},
+	}
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{
+		Store: f.db, RequireClientPolicy: true,
+		Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+			return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{placement}}, nil
+		},
+	}))
+	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_PROJECT, ProjectId: f.leadReport.project, Text: "Explain the tests."}
+	id, err := f.chatStart(t, req, recordsID(t), "Project brief.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := f.lastStart(t)
+	r := f.record(t, id).GetModelSelection().GetRequested()
+	if r == nil || initial.GetLaunchPolicy().GetResolutionId() != r.Id || initial.GetModelId() != model || initial.GetEffortId() != "medium" {
+		t.Fatal("missing the project's model or a fresh assignment")
+	}
+	chat := f.workerReport(t, StartedWorker{ID: id, StartID: storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", id)})
+	started := chat.started(chat.run)
+	started.ModelId, started.EffortId = initial.ModelId, initial.EffortId
+	started.ObservedSelection = &webv1.ModelObservedSelection{ResolutionId: r.Id, Selection: proto.CloneOf(r.Selection), Placement: proto.CloneOf(r.Placement)}
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, f.connected, started)
+	})
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyTurnEnded(ctx, tx, f.connected, &linkv1.TurnEnded{
+			AgentId: id, StartId: chat.start, RunId: chat.run, Turn: 1,
+			Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: started.ObservedSelection,
+		})
+	})
+	f.stopIdleChat(t, id, time.Now().Add(time.Minute))
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, f.connected, chat.ended(chat.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	if _, err := f.resume(t, id, "Continue."); err != nil {
+		t.Fatal(err)
+	}
+	resumed := f.lastStart(t)
+	if resumed.GetResumeSessionId() != "scripted-session" || resumed.GetModelId() != model || resumed.LaunchPolicy == nil || resumed.LaunchPolicy.ResolutionId == r.Id {
+		t.Fatal("the chat needs both its saved session and new launch authority")
 	}
 }
