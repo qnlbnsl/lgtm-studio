@@ -22,6 +22,7 @@ concurrency:
 env:
   VERSION: ${{ inputs.version }}
   PUBLISH: ${{ inputs.publish }}
+  GOMAXPROCS: '4'
 
 jobs:
   build:
@@ -30,6 +31,7 @@ jobs:
     timeout-minutes: 180
     outputs:
       digest: ${{ steps.bundle.outputs.digest }}
+      worker: ${{ steps.worker.outputs.digest }}
     steps:
       - name: Require a manual run outside Studio
         run: test "$GITHUB_EVENT_NAME" = workflow_dispatch && test -z "${ACT:-}"
@@ -49,6 +51,12 @@ jobs:
           node scripts/release/release.mjs check
           node --test scripts/release/*.test.mjs
           bash scripts/release/server.test.sh
+          bash scripts/release/worker.test.sh
+      - name: Require the Linux worker isolation test to run and pass
+        shell: bash
+        run: |
+          go test -count=1 -v ./src/client/internal/linuxworker | tee "$RUNNER_TEMP/worker-test.log"
+          grep -q '^--- PASS: TestWorkerJobIsolation ' "$RUNNER_TEMP/worker-test.log"
       - name: Build and start the standalone Compose download
         run: |
           mkdir "$RUNNER_TEMP/server" "$RUNNER_TEMP/payload"
@@ -69,6 +77,18 @@ jobs:
           cd "$RUNNER_TEMP/payload"
           tar -cf ../payload.tar web editor editor-provenance client-downloads "${targets[@]}"
           echo "digest=$(sha256sum ../payload.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Export the Windows worker with the Linux desktop client
+        id: worker
+        shell: bash
+        run: |
+          bash scripts/release/worker.sh "$VERSION" "$RUNNER_TEMP/payload" "$RUNNER_TEMP/worker"
+          echo "digest=$(cut -d' ' -f1 "$RUNNER_TEMP/worker/rootfs.tar.sha256")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: worker-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/worker/
+          if-no-files-found: error
+          retention-days: 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: payload-${{ github.run_attempt }}
@@ -119,6 +139,19 @@ jobs:
           npm ci --prefix src/desktop --ignore-scripts
           node src/desktop/node_modules/electron/install.js
           mkdir downloads
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: runner.os == 'Windows'
+        with:
+          name: worker-${{ github.run_attempt }}
+          path: resources/worker
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        if: runner.os == 'Windows'
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Test Windows client startup and isolation without importing a distribution
+        if: runner.os == 'Windows'
+        run: go test -count=1 ./src/client/internal/linuxworker ./src/client/internal/windowscheck ./src/client/internal/runner/windowscheck
       - name: Install the Windows installer compiler
         if: runner.os == 'Windows'
         run: choco install nsis --version=3.11 --yes --no-progress
@@ -133,6 +166,7 @@ jobs:
           WINDOWS_CERTIFICATE_BASE64: ${{ inputs.publish && runner.os == 'Windows' && secrets.WINDOWS_CERTIFICATE_BASE64 || '' }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ inputs.publish && runner.os == 'Windows' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+          WORKER_SHA256: ${{ needs.build.outputs.worker }}
         run: |
           args=()
           if [[ $PUBLISH == true ]]; then args+=(--publish); fi

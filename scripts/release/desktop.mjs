@@ -8,6 +8,7 @@ import {
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { buildMac } from '../../src/desktop/packaging/mac.mjs';
+import { measure } from './release.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const desktop = join(root, 'src/desktop');
@@ -148,12 +149,37 @@ function linux({ work, artifact, input, version }) {
   verify(join(installed, 'lgtm-studio'), join(installed, 'resources'), version);
 }
 
-function windows({ work, artifact, input, version, publish, credentials }) {
+// The job output binds the installer to the Linux builder even if both downloaded
+// files were replaced. Never activate or import a guest during a package check.
+export async function verifyWorker(resources, digest) {
+  const dir = join(resources, 'worker');
+  const checksum = join(dir, 'rootfs.tar.sha256');
+  const expected = `${digest}  rootfs.tar\n`;
+  if (!/^[0-9a-f]{64}$/.test(digest) || !lstatSync(dir).isDirectory() || readdirSync(dir).length !== 2 ||
+      !lstatSync(checksum).isFile() || lstatSync(checksum).size !== expected.length ||
+      readFileSync(checksum, 'utf8') !== expected ||
+      (await measure(dir, 'rootfs.tar')).sha256 !== digest) {
+    throw Error('Windows worker does not match the verified Linux export');
+  }
+}
+
+export async function stageWorker(input, dest, digest) {
+  await verifyWorker(input, digest);
+  mkdirSync(join(dest, 'worker'));
+  for (const name of ['rootfs.tar', 'rootfs.tar.sha256']) {
+    copyFileSync(join(input, 'worker', name), join(dest, 'worker', name), constants.COPYFILE_EXCL);
+  }
+}
+
+export async function buildWindows({ work, artifact, input, version, publish, credentials, electron,
+  stage, run, verify, workerDigest = process.env.WORKER_SHA256,
+  nsis = join(process.env['ProgramFiles(x86)'], 'NSIS/makensis.exe') }) {
   const dir = join(work, 'app');
   cpSync(electron, dir, { recursive: true });
   renameSync(join(dir, 'electron.exe'), join(dir, 'LGTM Studio.exe'));
   if (existsSync(join(dir, 'electron_wer.dll'))) renameSync(join(dir, 'electron_wer.dll'), join(dir, 'LGTM Studio_wer.dll'));
   stage(input, join(dir, 'resources'), version);
+  await stageWorker(input, join(dir, 'resources'), workerDigest);
   function sign(file) {
     run('pwsh', ['-NoProfile', '-NonInteractive', '-File', join(packaging, 'sign.ps1'), file], { env: credentials });
   }
@@ -161,25 +187,25 @@ function windows({ work, artifact, input, version, publish, credentials }) {
     sign(join(dir, 'LGTM Studio.exe'));
     for (const name of binaries) sign(join(dir, 'resources/bin', name));
   }
-  const nsis = join(process.env['ProgramFiles(x86)'], 'NSIS/makensis.exe');
   run(nsis, ['/V2', '/NOCONFIG', `/DAPP=${dir}`, `/DOUTPUT=${artifact}`, `/DVERSION=${version}`,
-    ...(publish ? ['/DSIGN'] : []), join(packaging, 'installer.nsi')], { env: credentials });
+    ...(publish ? ['/DSIGN'] : []), join(packaging, 'installer.nsi')], { env: credentials, timeout: 1_800_000 });
   if (publish) sign(artifact);
   const installed = join(work, 'installation');
   run(artifact, ['/S', '/PROBE']);
   required(join(installed, 'Uninstall.exe'));
   const app = join(installed, 'lgtm-studio-app');
   verify(join(app, 'LGTM Studio.exe'), join(app, 'resources'), version);
+  await verifyWorker(join(app, 'resources'), workerDigest);
 }
 
-function main() {
+async function main() {
   const config = options(process.argv.slice(2));
   for (const key of Object.values(signing).flat()) delete process.env[key];
   const work = mkdtempSync(join(tmpdir(), 'lgtm-package-'));
   try {
     const artifact = join(work, config.artifact);
-    const build = { darwin: buildMac, linux, win32: windows }[process.platform];
-    build({ ...config, work, artifact, electron, stage, verify, run });
+    const build = { darwin: buildMac, linux, win32: buildWindows }[process.platform];
+    await build({ ...config, work, artifact, electron, stage, verify, run });
     required(artifact);
     copyFileSync(artifact, join(config.output, config.artifact), constants.COPYFILE_EXCL);
   } finally {
@@ -187,4 +213,4 @@ function main() {
   }
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();
