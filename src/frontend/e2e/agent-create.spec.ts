@@ -41,7 +41,8 @@ const { createRepository, createProject, inspectFolder, addRepository } = Projec
 
 function choices(clientId: string, models = [model, alternate]): MessageInitShape<typeof HarnessChoiceSchema> {
   return {
-    id: clientId + '-claude', clientId, harness: 'claude',
+    // Claude Code needs a Studio sign-in even when its machine login is active (issue 2099).
+    id: clientId + '-claude', clientId, harness: 'claude', signInId: 'studio-claude',
     result: { case: 'description', value: { signedIn: true, cut: true, models, defaultModelEfforts: [defaultEffort] } },
   };
 }
@@ -401,7 +402,6 @@ async function openedOnce(page: Page) {
 
 creationTest('create sends the decoded goal boundary unchanged', async ({ page, rig }) => {
   await visit(page, rig);
-  await publishChoice(page, rig.peer, { ...choices(machine.id), signInId: 'studio-claude' });
   const prefix = '  "手" \\ tab\t\n';
   const suffix = '\n  ';
   const encoder = new TextEncoder();
@@ -1044,6 +1044,7 @@ creationTest('a silent project transport expires and replays the same project re
 });
 
 for (const [state, unavailableChoice] of [
+  ['signed in only on the machine', { ...choices(machine.id), signInId: undefined }],
   ['signed out', signedOutChoice()],
   ['without a description', { ...choices(machine.id), result: { case: 'failure', value: HarnessDescriptionFailure.ADAPTER_MISSING } }],
 ] as const) {
@@ -1054,6 +1055,7 @@ for (const [state, unavailableChoice] of [
     const subscription = dialog(page).getByRole('button', { name: /\(Subscription\)$/ });
     await expect(dialog(page).getByRole('button', { name: /\(Harness\)$/ })).toHaveText('Claude Code');
     await expect(subscription).toHaveCount(0);
+    await expect(submit(page)).toBeEnabled();
     await publishChoice(page, peer, unavailableChoice);
     await expect(subscription).toHaveCount(0);
     await expect(submit(page)).toBeDisabled();
