@@ -1,4 +1,7 @@
 /* The Usage page, on sample data and on a live server. Tokens only, no literal colours. */
+.usg { container: usage / inline-size; }
+.usg .seg { max-width: 100%; flex-wrap: wrap; }
+.usg :is(.page-head, .usg-total, .usg-h) { flex-wrap: wrap; }
 .usg > section { margin-top: var(--space-5); }
 .usg-total { display: flex; align-items: baseline; gap: 6px; color: var(--color-muted); }
 .usg-total b { color: var(--color-text); font-size: var(--text-lg); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
@@ -17,8 +20,8 @@
 .usg-share .progress { width: 120px; height: 5px; border-radius: 3px; }
 .usg-share .progress > i { background: var(--color-primary); }
 .usg-share .num { min-width: 34px; }
-.usg-limits { display: grid; gap: 5px; padding-block: 4px; min-width: 300px; white-space: nowrap; }
-.usg-limit { display: grid; grid-template-columns: 124px 96px 38px auto; align-items: center; gap: 8px; font-size: var(--text-sm); }
+.usg-limits { display: grid; gap: 5px; padding-block: 4px; min-width: 300px; }
+.usg-limit { display: grid; grid-template-columns: 124px 96px minmax(60px, auto) auto; align-items: center; gap: 8px; font-size: var(--text-sm); }
 .usg-limit .progress { height: 5px; border-radius: 3px; }
 .usg-limit .progress > i.full { background: var(--color-error); }
 .usg-limit .num { text-align: right; color: var(--color-muted); }
@@ -60,7 +63,35 @@
 .usg-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-bottom: var(--space-2); padding: 1px 2px 1px 8px; border-radius: 999px; background: var(--color-warn-soft); color: var(--color-warn); font-size: var(--text-sm); }
 .usg-more { margin-top: var(--space-2); }
 .usg-tree td.num small, .usg-acc td.num small { display: block; }
-@media (max-width: 640px) {
+/* Keep tokens, share and price aligned with their column headings. The account or group
+   and its details use the full width above those three figures. */
+@container usage (max-width: 940px) {
+  .usg :is(.usg-acc, .usg-tree), .usg :is(.usg-acc, .usg-tree) :is(thead, tbody) { display: block; }
+  .usg :is(.usg-acc, .usg-tree) tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: var(--space-1) var(--space-2); align-items: center; padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-line);
+  }
+  .usg :is(.usg-acc, .usg-tree) tbody tr:last-child { border: 0; }
+  .usg :is(.usg-acc, .usg-tree) thead tr { background: var(--color-raised); }
+  .usg .usg-acc .usg-group { background: var(--color-sunken); }
+  .usg :is(.usg-acc, .usg-tree) :is(th, td) {
+    height: auto; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere;
+  }
+  .usg :is(.usg-acc, .usg-tree) :is(th, td):nth-last-child(n + 4),
+  .usg .usg-tree td[colspan] { grid-column: 1 / -1; }
+  .usg :is(.usg-acc, .usg-tree) th:nth-last-child(n + 4) { position: absolute; clip-path: inset(50%); }
+  .usg .usg-tree td.muted:empty { display: none; }
+  .usg :is(.usg-acc, .usg-tree) :is(th, td):nth-last-child(3) { text-align: left; }
+  .usg .usg-limits { min-width: 0; }
+  .usg .usg-tree .usg-node { flex-wrap: wrap; }
+  .usg-share { max-width: 100%; }
+  .usg-share .progress { flex-shrink: 1; }
+}
+@container usage (max-width: 640px) {
+  .usg-limit { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0 8px; }
+  .usg-limit > .faint:last-child { grid-column: 1 / -1; }
+  .usg-rail .row { flex-wrap: wrap; }
   .usg-share .progress { width: 56px; }
   .usg-find-body { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding-left: 0; }
   /* A finding stacks on a phone: its title on one line, its numbers under it. */
