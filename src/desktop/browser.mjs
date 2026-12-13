@@ -5,12 +5,12 @@ import { randomUUID } from 'node:crypto';
 // Treat different loopback names for the same Studio service as one endpoint.
 function endpoint(url) {
   const host = url.hostname.replace(/\.$/, '');
-  const loopback = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\]|\[::\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/.test(host);
+  const loopback = host.endsWith('.localhost') || /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\]|\[::\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/.test(host);
   return (loopback ? 'localhost' : host) + ':' + (url.port || (url.protocol === 'https:' ? '443' : '80'));
 }
 
 export function studioDestination(settings) {
-  const blocked = new Set([settings.url, settings.serverURL, settings.clientURL].filter(Boolean).map(url => endpoint(new URL(url))));
+  const blocked = new Set([settings.url, settings.serverURL, settings.clientURL, settings.editorURL].filter(Boolean).map(url => endpoint(new URL(url))));
   return address => {
     try { return blocked.has(endpoint(new URL(address))); } catch { return true; }
   };
@@ -74,10 +74,11 @@ export function attachBrowser(win, { WebContentsView, session }, ownAddress, blo
     isolated.setPermissionCheckHandler(() => false);
     isolated.setPermissionRequestHandler((_wc, _name, answer) => answer(false));
     isolated.on('will-download', event => event.preventDefault());
+    const partition = isolated;
     isolated.webRequest.onBeforeRequest((details, answer) => {
       const url = details.url.replace(/^ws(s?):/i, 'http$1:');
       const main = details.resourceType === 'mainFrame';
-      const cancel = !guest || blocked(url) || (main && !webAddress(url, blocked));
+      const cancel = partition !== isolated || !guest || blocked(url) || (main && !webAddress(url, blocked));
       if (cancel && main && guest?.webContents?.id === details.webContentsId) refuse();
       answer({ cancel });
     });
@@ -153,7 +154,8 @@ export function attachBrowser(win, { WebContentsView, session }, ownAddress, blo
       if (!guest) {
         const ready = await cleared;
         if (token !== generation || host.isDestroyed() || !ownAddress(host.getURL())) return;
-        if (!ready) { error = 'failed'; report(); return; }
+        // Never reopen data from a partition whose cleanup failed.
+        if (!ready) { isolated = undefined; cleared = Promise.resolve(true); }
         create();
       }
       intended = url;

@@ -16,7 +16,8 @@ function trackStage(stage: HTMLElement, bridge: BrowserBridge) {
   let previous = '';
   const update = () => {
     const r = stage.getBoundingClientRect();
-    const covered = r.width < 2 || r.height < 2 || r.top < 0 || r.left < 0 || r.bottom > innerHeight + 1 || r.right > innerWidth + 1 ||
+    const covered = !!document.querySelector('.drawer-open, dialog[open], [role="dialog"]:not([hidden])[aria-modal="true"]') ||
+      r.width < 2 || r.height < 2 || r.top < 0 || r.left < 0 || r.bottom > innerHeight + 1 || r.right > innerWidth + 1 ||
       document.elementFromPoint(r.left + 1, r.top + 1) !== stage ||
       document.elementFromPoint(r.right - 1, r.bottom - 1) !== stage ||
       Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open], .menu, [role="menu"], .popover, .toasts > .toast')).some(el => {
@@ -37,7 +38,7 @@ function trackStage(stage: HTMLElement, bridge: BrowserBridge) {
   size.observe(stage);
   const overlays = new MutationObserver(schedule);
   overlays.observe(document.body, { childList: true, attributes: true, subtree: true, attributeFilter: ['hidden', 'open', 'class', 'style'] });
-  const events = ['resize', 'scroll', 'transitionend', 'animationend', 'focusin', 'focusout'];
+  const events = ['resize', 'scroll', 'transitionrun', 'transitionend', 'transitioncancel', 'animationstart', 'animationend', 'animationcancel', 'focusin', 'focusout'];
   events.forEach(event => window.addEventListener(event, schedule, true));
   update();
   return () => {

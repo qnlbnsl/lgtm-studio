@@ -91,7 +91,7 @@ function createWindow(show) {
     width: 1440, height: 900, title: 'LGTM Studio', show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(here, 'browser-preload.cjs') },
   });
-  const blocked = studioDestination(settings);
+  const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
   attachBrowser(win, { WebContentsView, session }, ownAddress, blocked);
   win.webContents.on('did-create-window', child => {
     attachBrowser(child, { WebContentsView, session }, ownAddress, blocked);
