@@ -1,13 +1,16 @@
 // The signed Windows client owns registration, image verification, isolation
 // and guest identity. Electron never invokes a shell or wsl.exe itself.
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 const prerequisites = 'Use Windows 11 with Windows Subsystem for Linux 2 and mirrored networking enabled. Studio leaves Windows features and network settings unchanged.';
 const repair = 'Studio could not verify the dedicated Linux worker. Check its registration and installed version. Studio will leave existing files and distributions in place.';
 const isolation = 'The worker could not reach the local server or isolate its work. Check Windows 11 mirrored networking, Linux user namespaces and Bubblewrap. Keep Windows drive mounts and Windows process access disabled in the worker.';
 const mismatch = 'The worker belongs to a different server. Its saved enrollment will be preserved.';
 const setupError = 'Windows could not set up the Linux worker. Check the packaged image, available disk space and Windows Subsystem for Linux 2. Studio will preserve any partially imported distribution.';
+const upgradeError = 'Studio could not update the Linux worker. Check the packaged image and the worker registration, then retry. Studio will keep the existing distribution.';
+const locationError = 'Studio needs a private Local AppData folder on a local Windows drive to import the Linux worker.';
 
 export class WorkerCancelled extends Error {
   name = 'WorkerCancelled';
@@ -17,7 +20,7 @@ async function status(run) {
   const text = await run(['status'], repair);
   let result;
   try { result = JSON.parse(text); } catch { throw new Error(repair); }
-  if (!['ready', 'setup_required', 'unavailable'].includes(result?.state) || typeof result.enrolled !== 'boolean') {
+  if (!['ready', 'setup_required', 'upgrade_required', 'unavailable'].includes(result?.state) || typeof result.enrolled !== 'boolean') {
     throw new Error(repair);
   }
   if (result.enrolled && (result.state !== 'ready' || !result.address ||
@@ -42,7 +45,7 @@ async function ask(prompt, signal, message, detail, action) {
 // starts a native Windows agent, requests an invitation or replaces the guest.
 export async function prepareWorker({ settings, prompt, run, progress, signal }) {
   const image = join(settings.resources, 'worker', 'rootfs.tar');
-  const dir = join(settings.data, 'worker');
+  const dir = settings.workerDir;
   for (;;) {
     signal.throwIfAborted();
     progress('Checking the Windows Linux worker…');
@@ -51,18 +54,29 @@ export async function prepareWorker({ settings, prompt, run, progress, signal })
       let current = await status(run);
       if (existsSync(join(settings.clientDir, 'identity.json'))) {
         problem = 'This profile already has a Windows client enrollment. Studio will preserve it. Use the original client or a separate installation for the Linux worker.';
-      } else if (current.state === 'setup_required') {
-        if (existsSync(dir)) throw new Error(repair);
-        if (!existsSync(image) || !existsSync(image + '.sha256')) throw new Error(setupError);
-        const consent = await ask(prompt, signal, 'Set up a Linux worker for agents and tests?',
+      } else if (current.state === 'setup_required' || current.state === 'upgrade_required') {
+        const upgrade = current.state === 'upgrade_required';
+        if (!upgrade && !dir) throw new Error(locationError);
+        if (!upgrade && (existsSync(dir) || existsSync(join(settings.data, 'worker')))) throw new Error(repair);
+        if (!existsSync(image) || !existsSync(image + '.sha256')) throw new Error(upgrade ? upgradeError : setupError);
+        const consent = upgrade ? await ask(prompt, signal, 'Update the Linux worker for this version of Studio?',
+          'Studio will verify the bundled image and replace only the worker client executable. It will keep the existing distribution, enrollment, repositories and Linux home.',
+          'Update Linux worker') : await ask(prompt, signal, 'Set up a Linux worker for agents and tests?',
           'Studio will verify the bundled Linux image and import a distribution named LGTM-Studio into your local app data. ' +
           'Its repositories and tools will live in a private Linux home. The worker cannot open Windows drives or launch Windows programs.\n\n' +
           prerequisites, 'Set up Linux worker');
         if (!consent) return null;
-        progress('Importing LGTM-Studio. Keep Studio open until setup finishes…');
-        await run(['setup', image, dir], setupError);
+        if (upgrade) {
+          progress('Updating the Linux worker. Keep Studio open until the update finishes…');
+          await run(['upgrade'], upgradeError);
+        } else {
+          progress('Importing LGTM-Studio. Keep Studio open until setup finishes…');
+          await mkdir(dirname(dir), { recursive: true, mode: 0o700 });
+          await run(['setup', image, dir], setupError);
+        }
         signal.throwIfAborted();
         current = await status(run);
+        if (current.state !== 'ready') throw new Error(upgrade ? upgradeError : repair);
       }
       if (!problem && current.state === 'ready') {
         if (current.enrolled && current.address !== settings.serverURL.origin) {
@@ -80,7 +94,7 @@ export async function prepareWorker({ settings, prompt, run, progress, signal })
       }
     } catch (error) {
       if (error instanceof WorkerCancelled || signal.aborted) throw error;
-      problem = [repair, setupError, isolation, mismatch].includes(error.message) ? error.message : repair;
+      problem = [repair, setupError, upgradeError, locationError, isolation, mismatch].includes(error.message) ? error.message : repair;
     }
     if (!await ask(prompt, signal, 'The Linux worker is unavailable', problem, 'Try again')) return null;
   }
