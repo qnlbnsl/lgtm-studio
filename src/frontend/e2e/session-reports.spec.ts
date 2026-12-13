@@ -1,0 +1,194 @@
+import { timestampFromMs } from '@bufbuild/protobuf/wkt';
+import type { HandlerContext } from '@connectrpc/connect';
+import { ClientService } from '@lgtm/api/clients';
+import { ProjectService } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { SettingsService, type AddSessionReportRequest } from '@lgtm/api/settings';
+import { expect } from '@playwright/test';
+import { serveAgentServer } from './support/agent-server';
+import { serveWebsite, test } from './support/repository-server';
+
+const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
+  if (signal.aborted) done();
+  else signal.addEventListener('abort', () => done(), { once: true });
+});
+
+async function reportsServer(pageOrigin: string) {
+  const keys: (string | null)[] = [];
+  const record = (context: HandlerContext) => keys.push(context.requestHeader.get('Lgtm-Request-Key'));
+  const configurations: { enabled: boolean; automaticReview: boolean }[] = [];
+  const reads: { query: string; reportId: string }[] = [];
+  const dismissed: string[] = [];
+  const deleted: string[] = [];
+  const lessons: Omit<AddSessionReportRequest, '$typeName'>[] = [];
+  const when = timestampFromMs(Date.parse('2026-12-12T12:00:00Z'));
+  const automatic = { id: 'automatic', createdAt: when, automatic: true, outcome: 'The agent stopped after a restart.' };
+  let reviews = 0;
+  const peer = await serveAgentServer({
+    pageOrigin, tls: true,
+    routes(router) {
+      router.rpc(SessionService.method.getServer, () => ({
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName],
+      }));
+      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { clients: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { repositories: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: true } }] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(SettingsService.method.listSessionReports, ({ query, reportId }) => {
+        reads.push({ query, reportId });
+        const lesson = lessons.at(-1);
+        const all = lesson ? [{ ...lesson, id: 'manual', createdAt: when }, automatic] : [automatic];
+        const reports = all.filter((row) => !deleted.includes(row.id) &&
+          (reportId ? row.id === reportId : row.outcome.toLowerCase().includes(query.toLowerCase())));
+        const suggestions = reviews && lesson && !deleted.includes('manual') && !dismissed.includes('manual')
+          ? [{ id: 'manual', suggestion: lesson.improvement, reportIds: ['manual'] }] : [];
+        return { ...configurations.at(-1), reports, suggestions, lastReviewAt: reviews ? when : undefined };
+      });
+      router.rpc(SettingsService.method.configureSessionReports, ({ enabled, automaticReview }, context) => {
+        record(context);
+        configurations.push({ enabled, automaticReview });
+        return {};
+      });
+      router.rpc(SettingsService.method.addSessionReport, ({ $typeName, ...body }, context) => {
+        record(context);
+        lessons.push(body);
+        return {};
+      });
+      router.rpc(SettingsService.method.reviewSessionReports, (_, context) => {
+        record(context);
+        reviews++;
+        return {};
+      });
+      router.rpc(SettingsService.method.dismissSessionSuggestion, ({ id }, context) => {
+        record(context);
+        dismissed.push(id);
+        return {};
+      });
+      router.rpc(SettingsService.method.deleteSessionReport, ({ id }, context) => {
+        record(context);
+        deleted.push(id);
+        return {};
+      });
+    },
+  });
+  return { ...peer, configurations, reads, lessons, deleted, dismissed, keys, automatic, reviews: () => reviews };
+}
+
+test.use({ ignoreHTTPSErrors: true });
+test('Session reports keep evidence searchable after recording stops and separate dismissal from deletion', async ({ page, website }, info) => {
+  const web = await serveWebsite(website);
+  try {
+    const server = await reportsServer(web.origin);
+    try {
+      if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 });
+      await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
+      await page.goto(web.origin + '/#/settings?section=reports');
+      const pane = page.locator('.svc-pane');
+      const fits = async () => {
+        await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      };
+      const button = (name: string) => pane.getByRole('button', { name, exact: true });
+      const record = pane.getByRole('checkbox', { name: 'Record session reports' });
+      const daily = pane.getByRole('checkbox', { name: 'Review daily' });
+      await expect(pane.getByRole('heading', { name: 'Session reports', exact: true })).toBeVisible();
+      await expect(record).not.toBeChecked();
+      await expect(daily).toBeHidden();
+      await expect(pane.getByText(server.automatic.outcome, { exact: true })).toBeVisible();
+      await fits();
+      expect(server.keys).toEqual([]);
+      await record.click();
+      await expect(record).toBeChecked();
+      await expect(daily).toBeEnabled();
+      await daily.click();
+      await expect(daily).toBeChecked();
+      await expect.poll(() => server.configurations).toEqual([
+        { enabled: true, automaticReview: false }, { enabled: true, automaticReview: true },
+      ]);
+
+      const lesson = {
+        outcome: 'The packaging check failed.',
+        whatWentWrong: 'A prerequisite was missing.',
+        prevention: 'Check the tools first.',
+        improvement: 'Improve the setup skill for ' + 'a'.repeat(128),
+      };
+      const outcome = pane.getByLabel('Outcome', { exact: true });
+      await button('Add notes to this session').click();
+      await expect(outcome).toHaveValue(server.automatic.outcome);
+      await button('Cancel').click();
+      await button('Add report').click();
+      await expect(outcome).toHaveValue('');
+      await expect(button('Save report')).toBeDisabled();
+      await outcome.fill('é'.repeat(1001));
+      await button('Save report').click();
+      await expect(pane.getByRole('alert')).toContainText('2,000 bytes');
+      expect(server.lessons).toEqual([]);
+      await outcome.fill(lesson.outcome);
+      await page.getByLabel('What went wrong', { exact: true }).fill(lesson.whatWentWrong);
+      await page.getByLabel('Prevention', { exact: true }).fill(lesson.prevention);
+      await page.getByLabel('Suggested improvement', { exact: true }).fill(lesson.improvement);
+      await fits();
+      await page.getByRole('button', { name: 'Save report' }).click();
+      await expect(pane.getByText(lesson.outcome, { exact: true })).toBeVisible();
+      expect(server.lessons).toMatchObject([lesson]);
+      expect(server.reviews()).toBe(0);
+      await button('Review now').click();
+      await expect(button('View report 1')).toBeVisible();
+      expect(server.reviews()).toBe(1);
+      await fits();
+
+      // A suggestion must open its evidence even when the current search excludes that report.
+      const search = pane.getByLabel('Search reports', { exact: true });
+      await search.fill('é'.repeat(129));
+      await button('Search').click();
+      await expect(pane.getByRole('alert')).toContainText('256 bytes');
+      expect(server.reads.at(-1)?.query).toBe('');
+      await search.fill('restart');
+      await button('Search').click();
+      await expect(pane.getByText(lesson.outcome, { exact: true })).toHaveCount(0);
+      expect(server.reads.at(-1)?.query).toBe('restart');
+      await button('View report 1').click();
+      await expect(page.getByText(lesson.outcome, { exact: true })).toBeVisible();
+      expect(server.reads.at(-1)?.reportId).toBe('manual');
+      await fits();
+      await button('Back to results').click();
+      await expect(pane.getByText(server.automatic.outcome, { exact: true })).toBeVisible();
+      await expect(search).toHaveValue('restart');
+      await button('Dismiss').click();
+      await expect(button('Dismiss')).toHaveCount(0);
+      expect(server.dismissed).toEqual(['manual']);
+      expect(server.deleted).toEqual([]);
+
+      await record.click();
+      await expect(record).not.toBeChecked();
+      await expect(daily).toBeHidden();
+      await expect.poll(() => server.configurations.at(-1)).toEqual({ enabled: false, automaticReview: false });
+      await search.fill('packaging');
+      await button('Search').click();
+      await expect.poll(() => server.reads.at(-1)).toEqual({ query: 'packaging', reportId: '' });
+      await expect(pane.getByText(lesson.outcome, { exact: true })).toBeVisible();
+      await button('Delete').click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      expect(server.deleted).toEqual([]);
+      await button('Delete').click();
+      await dialog.getByRole('button', { name: 'Delete' }).click();
+      await expect(pane.getByText(lesson.outcome, { exact: true })).toHaveCount(0);
+      expect(server.deleted).toEqual(['manual']);
+      expect(server.keys).toHaveLength(7);
+      expect(server.keys.every(Boolean)).toBe(true);
+      expect(new Set(server.keys).size).toBe(server.keys.length);
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await web.stop();
+  }
+});
