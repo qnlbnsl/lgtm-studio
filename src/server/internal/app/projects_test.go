@@ -1519,7 +1519,7 @@ func TestRepositoryAgentIsolation(t *testing.T) {
 	_, err := f.web.CreateProject(t.Context(), projectRequest(request, "missing-nested-probe"))
 	name := "Projects fixture " + machine.ID[len(machine.ID)-12:]
 	requireProjectStatus(t, err, connect.CodeFailedPrecondition, "Isolation unavailable on "+name+
-		". Studio could not verify that Codex can run at this permission level. Choose another machine.")
+		". Studio could not verify that Codex can run at this permission level. If Codex is still installing, retry after setup finishes. Otherwise, choose another machine.")
 	if storetest.Scalar[bool](t, f.obs, `
 SELECT EXISTS (SELECT FROM projects) OR EXISTS (SELECT FROM agents)
     OR EXISTS (SELECT FROM link_commands WHERE action = 'start_agent')`) {

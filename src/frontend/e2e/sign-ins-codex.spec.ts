@@ -173,7 +173,7 @@ codexTest('"Add account" for Codex starts the device sign-in on the chosen machi
   await dialog.getByRole('radio', { name: 'A separate sign-in', ...exact }).check();
   // A Codex sign-in holds a session for each machine, so the dialog asks for no token.
   await expect(dialog.getByLabel('Token', exact)).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Add account', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
 
   const add = await recorded(rig.calls.add, 0, 'AddSignIn reached the server.');
   expect(add.body).toMatchObject({ harness: 'codex', name: 'Home' });

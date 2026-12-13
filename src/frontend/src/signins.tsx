@@ -778,7 +778,7 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
     {terminal.device && terminal.error && <p role="alert" class="error-text">{terminal.error}</p>}
     </>}
     </>}
-    {verified && <p role="status">{t('setup.agents.ready')}</p>}
+    {verified && <p role="status">{t('service.sub_state.signed_in')}</p>}
     {subscription && !verified && <TerminalAttempt terminal={terminal} harness={harness} signIn={signIn} account={name.trim()}
       retry={() => void startFromDialog()} />}
     {error && <p role="alert" class="error-text">{error}</p>}

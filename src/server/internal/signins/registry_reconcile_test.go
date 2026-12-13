@@ -402,3 +402,41 @@ func TestRegistryProfileAuthenticationRefusal(t *testing.T) {
 		t.Fatal("A profile bound to this account revision reported signed out but the sign-in still appeared usable")
 	}
 }
+
+func TestRegistryReconnectResumesInterruptedProfile(t *testing.T) {
+	f := newRegistryFixture(t, "interrupted_profile")
+	f.service.prepareProfile = f.agents.PrepareRegistryProfile
+	doc := &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"acpRegistryAccount":"codex-acp","files":{"session":"b25l"}}`)}
+	id := f.loginAccount(t, "Personal", HarnessCodex, "codex-acp", doc)
+	f.accountResult(t, HarnessCodex, f.peer, f.checkID(t, f.peer, id), 1, 0)
+	first := f.checkID(t, f.peer, id)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE link_commands SET sent_stream_id='previous', dispatched=true, outcome='interrupted',
+			finished_at=clock_timestamp(), payload=NULL WHERE id=$1`, first); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE sign_in_machines SET retry_revision=1,retry_count=2,
+			retry_after=now()+interval '5 minutes' WHERE sign_in_id=$1 AND machine_id=$2`, id, f.peer)
+		return err
+	})
+	f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.AttemptsRunChanged(ctx, tx, link.RunChange{MachineID: f.peer, PreviousRunID: "previous", RunID: "next"})
+	})
+	retry := f.checkID(t, f.peer, id)
+	if retry == "" || retry == first {
+		t.Fatal("An interrupted installation waited for the failure retry deadline after a restart.")
+	}
+	f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+		cmd, err := link.PendingHarnessDescription(ctx, tx, f.peer, HarnessCodex, retry)
+		if err != nil || cmd.GetAccountRevision() != 1 || cmd.GetSignInId() != id || !cmd.GetInstall() {
+			t.Fatalf("The retry did not install the verified account revision: %v", err)
+		}
+		return nil
+	})
+	if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f.checkID(t, f.peer, id) != retry {
+		t.Fatal("The next sweep duplicated a running installation.")
+	}
+}

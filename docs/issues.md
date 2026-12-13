@@ -3716,3 +3716,24 @@ The message about a separate Studio sign-in replaced the limit on the machine's 
 The row now shows both facts in all deployment modes.
 Clearing the restriction removes only the limit.
 It leaves the Studio sign-in requirement visible.
+
+## 2215. The settings tests expected retired controls and startup choices
+
+On 2026-12-12, the integration checks used the former model settings and a service account with outdated permissions.
+The tests now check that the owner can change a model through Models.
+They also check that the old controls cannot override it.
+The worker and stall tests now start with the same account policy as the running server.
+These checks cover the settings shared by both deployment modes.
+
+## 2216. A restart delayed the installation of a signed-in harness
+
+On 2026-12-12, a local desktop restart interrupted the installation of the tools for a verified Codex account.
+The client passed its general isolation check while the Codex check still lacked a required program.
+A read-only chat failed until the next scheduled installation attempt.
+A second restart after installation kept both Claude Code and Codex working.
+
+In both deployment modes, a client can now resume an interrupted installation for the current verified account revision without waiting for the failure retry deadline.
+A running installation still owns its request.
+A rejected login still requires the owner to sign in.
+The account dialog confirms the sign-in separately from runtime readiness.
+Studio still blocks the chat until it can verify the requested isolation.
