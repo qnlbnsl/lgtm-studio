@@ -1,0 +1,404 @@
+package app
+
+import (
+	"context"
+	"crypto/ed25519"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/labels"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/signins"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/terminals"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+)
+
+func sqliteCheck(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func sqliteMigrate(t *testing.T, db *store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	parts := []store.Migrations{
+		auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(),
+		projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(),
+		connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(),
+		requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(),
+		settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(),
+		actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(),
+		labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(),
+	}
+	sqliteCheck(t, db.Migrate(ctx, parts...))
+	sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		for _, part := range parts {
+			files, err := fs.ReadDir(part.Files, ".")
+			if err != nil {
+				return err
+			}
+			var version int
+			if err := tx.QueryRow(ctx, "SELECT version FROM schema_migrations WHERE part=$1", part.Part).Scan(&version); err != nil {
+				return err
+			}
+			if version != len(files) {
+				t.Errorf("%s schema version is %d, want %d", part.Part, version, len(files))
+			}
+		}
+		return nil
+	}))
+	sqliteCheck(t, modelpolicy.New(modelpolicy.Options{Store: db}).MigrateLegacy(ctx))
+	sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := settings.LockGitHubMode(ctx, tx); err != nil {
+			return err
+		}
+		return settings.ReconcileGitHubMode(ctx, tx)
+	}))
+}
+
+// Each boot owns its listener, lock, database and feed. The test supplies a fixed synthetic
+// signing key and uses the production website and machine services over loopback HTTP/2.
+func sqliteServices(t *testing.T, path string, owner *http.Client, password string) *projectApp {
+	t.Helper()
+	ctx := t.Context()
+	db, err := store.OpenSQLite(ctx, path)
+	sqliteCheck(t, err)
+	t.Cleanup(db.Close)
+	lock, err := db.AcquireServerInstance(ctx, time.Second)
+	sqliteCheck(t, err)
+	t.Cleanup(func() { sqliteCheck(t, lock.Close(context.Background())) })
+	sqliteCheck(t, lock.Check(ctx))
+	sqliteMigrate(t, db)
+	pw, err := auth.NewPassword(password)
+	sqliteCheck(t, err)
+	sqliteCheck(t, auth.Reconcile(ctx, db, &pw))
+
+	registry, hub := machines.NewRegistry(), link.NewHub()
+	state := link.NewState(db, registry, hub)
+	sqliteCheck(t, state.ClearConnections(ctx))
+	follower, err := store.StartFollower(ctx, db, func(err error) { t.Errorf("following changes: %v", err) })
+	sqliteCheck(t, err)
+	t.Cleanup(follower.Close)
+	sessions := auth.NewSessions(db, pw)
+	repos := projects.NewService(db, sessions, registry, state, follower, ctx)
+	leads := agents.NewService(db, sessions, registry, state, repos, follower, ctx, agents.Limits{})
+	policy := modelpolicy.New(modelpolicy.Options{
+		Store: db, Sessions: sessions, Follower: follower, Shutdown: ctx,
+		Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage,
+	})
+	leads.SetModelPolicy(policy)
+	state.SetCommandPolicy(leads.CheckCommandModel)
+	repos.SetAgentLifecycle(leads)
+	library := &roles.Library{}
+	library.UseStartSetup(agentfiles.Starts{Record: link.RecordStartFiles})
+	repos.SetRoles(library)
+	leads.SetRoles(library)
+	workflows := workflow.NewService(db, workflow.New(t.TempDir(), slog.Default()))
+	work := board.New(db, registry, workflows)
+	work.SetModelPolicy(policy)
+	repos.SetProjectStages(work)
+	repos.SetProjectRuleRemovals(requests.RecordDeletedProjectRules)
+	sqliteCheck(t, registerAgentHooks(state, leads, nil))
+	sqliteCheck(t, leads.ForgetUnconnectedDialogs(ctx))
+	sqliteCheck(t, registerProjectHooks(state, repos))
+	sqliteCheck(t, registerRequestHooks(state, requests.NewService(db, sessions, registry, state, follower, ctx), leads))
+	sqliteCheck(t, state.SealSprintFiveParts())
+
+	server := httptest.NewUnstartedServer(nil)
+	t.Cleanup(server.Close)
+	url := "http://" + server.Listener.Addr().String()
+	origins, err := auth.NewOriginPolicy(url, nil)
+	sqliteCheck(t, err)
+	site := settings.NewService(db, sessions, follower, ctx, settings.Options{FallbackAddress: url, ModelDefaults: policy})
+	sqliteCheck(t, site.LoadWebsiteAccess(ctx))
+	key := ed25519.NewKeyFromSeed(fixtureSeed[:])
+	tokens := machines.NewTokens(db, registry, machines.Issuer{PublicURL: url, ServerKey: key.Public().(ed25519.PublicKey)})
+	clients := machines.NewService(db, sessions, registry, tokens).
+		WithFollower(follower).WithWatchShutdown(ctx).WithLink(state).WithCommands(state)
+	stream := link.NewStreamingService(ctx, db, tokens, registry, state, hub, key, link.Options{Commands: state})
+	var workers sync.WaitGroup
+	workers.Go(func() { stream.Run(ctx, follower) })
+	t.Cleanup(workers.Wait)
+	server.Config.Protocols = new(http.Protocols)
+	server.Config.Protocols.SetUnencryptedHTTP2(true)
+	server.Config.Handler = api.NewHandler(api.Options{
+		Sessions: sessions, Origins: origins, Session: api.NewSessionService(pw, sessions),
+		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site,
+	})
+	server.Start()
+	return &projectApp{
+		cfg: config.Config{PublicURL: url, Password: password}, http: owner,
+		web:      lgtmv1connect.NewProjectServiceClient(owner, url),
+		machines: lgtmv1connect.NewClientServiceClient(owner, url),
+		session:  lgtmv1connect.NewSessionServiceClient(owner, url),
+		link:     linkv1connect.NewLinkServiceClient(&http.Client{Transport: owner.Transport}, url),
+	}
+}
+
+// A simulated client answers the command sent after its installed harness report.
+// The command and the acknowledgement can reach the client in either order.
+func sqliteDescribeHarness(t *testing.T, peer *projectPeer) {
+	t.Helper()
+	number := peer.mark + 1
+	peer.send(t, &linkv1.OpenRequest{Kind: &linkv1.OpenRequest_Event{Event: &linkv1.Event{
+		Number: number, Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
+			Harnesses: []*linkv1.Harness{{Name: "codex", Version: proto.String("fixture-harness")}},
+		}},
+	}}})
+	var command *linkv1.Command
+	for i := 0; i < 2; i++ {
+		frame := peer.receive(t)
+		switch {
+		case frame.GetEventAck().GetThrough() == number:
+			peer.mark = number
+		case frame.GetCommand().GetDescribeHarness().GetHarness() == "codex":
+			command = frame.GetCommand()
+		default:
+			t.Fatal("Unexpected frame during harness discovery.")
+		}
+	}
+	if peer.mark != number || command.GetId() == "" {
+		t.Fatal("The client must receive the acknowledgement and a description command.")
+	}
+	const model = "gpt-6.1-sol"
+	peer.event(t, &linkv1.Event{Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: &linkv1.HarnessDescribed{
+		CommandId: command.Id, Harness: "codex",
+		Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{
+			AdapterVersion: "fixture-adapter", SignedIn: true,
+			Models: []*linkv1.HarnessModel{{
+				Id: model, Label: "Sol", CanonicalModel: proto.String(model),
+				LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD},
+				Efforts:     []*linkv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}},
+			}},
+			Modes: []*linkv1.HarnessOption{{Id: "agent", Label: "Automatic review"}},
+		}},
+	}}})
+	peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+}
+
+func TestSQLiteWorkspaceRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workspace.sqlite")
+	owner := appClient(t)
+	const goal = "Explain how the fixture sorts an empty list."
+	const answer = "It returns an empty list."
+	const followUp = "Which test covers that case?"
+	const title = "Empty list behavior"
+	var repo *webv1.Repository
+	var projectID, agentID string
+	var position uint64
+	send := func(ctx context.Context, client lgtmv1connect.AgentServiceClient) (*connect.Response[webv1.SendMessageResponse], error) {
+		return client.SendMessage(ctx, projectRequest(&webv1.SendMessageRequest{AgentId: agentID, Text: followUp}, "sqlite-prompt"))
+	}
+	// Returning from each subtest joins the workers and closes the database before the next boot.
+	if !t.Run("create", func(t *testing.T) {
+		ctx := t.Context()
+		f := sqliteServices(t, path, owner, fixturePassword)
+		requireSignedIn(t, owner, f.cfg, false)
+		signIn(t, owner, f.cfg)
+		machine := f.join(t)
+		capacity := &linkv1.Facts{Os: "Fixture", Cores: 2, AgentLimit: 2, Isolation: &linkv1.Isolation{
+			Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS,
+		}}
+		peer := f.onlineWithFacts(t, machine, capacity)
+		sqliteDescribeHarness(t, peer)
+
+		repositories := f.watch(t)
+		before := nextProjectFrame(t, repositories)
+		if before.GetAll() == nil || len(before.GetAll().GetRepositories()) != 0 {
+			t.Fatal("A new workspace must have no repositories.")
+		}
+		const folder = "/work/fixture"
+		facts := projectFacts(folder, "fixture", "https://git.example.test/team/fixture")
+		added := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "sqlite-add", nil, facts), machine.ID, folder)
+		saved := nextProjectFrame(t, repositories)
+		if !proto.Equal(saved.GetSaved(), added.GetRepository()) || saved.GetPosition().GetValue() <= before.GetPosition().GetValue() {
+			t.Fatal("The repository watch missed the new folder or failed to advance.")
+		}
+		update, err := f.web.UpdateRepository(ctx, projectRequest(&webv1.UpdateRepositoryRequest{
+			RepositoryId: added.GetRepository().GetId(), MainBranch: "stable",
+		}, "sqlite-main"))
+		sqliteCheck(t, err)
+		repo = update.Msg.GetRepository()
+		if repo.GetMainBranch() != "stable" || !proto.Equal(nextProjectFrame(t, repositories).GetSaved(), repo) {
+			t.Fatal("The repository watch did not publish the main branch change.")
+		}
+
+		create := &webv1.CreateProjectRequest{
+			ClientId: machine.ID, RepositoryId: repo.GetId(), Kind: webv1.ProjectKind_PROJECT_KIND_WORK,
+			Goal: goal, Harness: "codex",
+		}
+		if _, err := f.web.CreateProject(ctx, projectRequest(create, "sqlite-unavailable")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("A machine without Codex isolation received a start or the wrong refusal: %v", err)
+		}
+		capacity.Isolation.NestedHarnesses = []string{"codex"}
+		peer.event(t, &linkv1.Event{Report: &linkv1.Event_Facts{Facts: capacity}})
+		created, err := f.web.CreateProject(ctx, projectRequest(create, "sqlite-create"))
+		sqliteCheck(t, err)
+		projectID, agentID = created.Msg.GetProjectId(), created.Msg.GetLeadAgentId()
+		start := peer.receive(t).GetCommand()
+		resolution := created.Msg.GetModelResolution()
+		if projectID == "" || agentID == "" || start.GetStartAgent().GetAgentId() != agentID ||
+			start.GetStartAgent().GetWorktreeStartPoint() != "stable" || resolution == nil {
+			t.Fatal("The lead command does not match the project, its branch or its model selection.")
+		}
+		observed := &webv1.ModelObservedSelection{
+			ResolutionId: resolution.Id, Selection: resolution.Selection, Placement: resolution.Placement,
+		}
+		peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
+			AgentId: agentID, StartId: start.Id, RunId: machine.RunID, SessionId: "fixture-session",
+			ObservedSelection: observed, WorktreePath: proto.String("/work/fixture-lead"),
+		}}})
+		peer.result(t, start, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+		client := lgtmv1connect.NewAgentServiceClient(owner, f.cfg.PublicURL)
+		thread, err := client.WatchThread(ctx, connect.NewRequest(&webv1.WatchThreadRequest{AgentId: agentID}))
+		sqliteCheck(t, err)
+		defer thread.Close()
+		if !thread.Receive() || len(thread.Msg().GetAll().GetItems()) != 1 ||
+			thread.Msg().GetAll().GetItems()[0].GetText() != goal {
+			t.Fatalf("The opening thread lost the goal: %v", thread.Err())
+		}
+		position = thread.Msg().GetPosition().GetValue()
+		peer.event(t, &linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{
+			AgentId: agentID, StartId: start.Id, RunId: machine.RunID, Turn: 1, ItemId: projectTestID(t),
+			Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT,
+			Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: answer}},
+		}}})
+		if !thread.Receive() || thread.Msg().GetSaved().GetText() != answer || thread.Msg().GetPosition().GetValue() <= position {
+			t.Fatalf("The thread watch did not deliver the answer at a newer position: %v", thread.Err())
+		}
+		position = thread.Msg().GetPosition().GetValue()
+		finish := func(turn uint64) {
+			peer.event(t, &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
+				AgentId: agentID, StartId: start.Id, RunId: machine.RunID, Turn: turn,
+				Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: observed,
+			}}})
+		}
+		finish(1)
+		sent, err := send(ctx, client)
+		sqliteCheck(t, err)
+		command := peer.receive(t).GetCommand()
+		if sent.Msg.GetItem() != 3 || command.GetPrompt().GetTurn() != sent.Msg.GetTurn() || command.GetPrompt().GetText() != followUp {
+			t.Fatal("The stored follow-up did not dispatch as a new turn.")
+		}
+		peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+		finish(sent.Msg.GetTurn())
+		peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{
+			AgentId: agentID, StartId: start.Id, RunId: machine.RunID, WorktreeRemoved: true,
+			Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED, ObservedSelection: observed,
+		}}})
+		updated, err := f.web.UpdateProject(ctx, projectRequest(&webv1.UpdateProjectRequest{
+			ProjectId: projectID, Name: proto.String(title),
+		}, "sqlite-rename"))
+		sqliteCheck(t, err)
+		if updated.Msg.GetProject().GetName() != title {
+			t.Fatal("The rename did not take effect.")
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("reopen", func(t *testing.T) {
+		ctx := t.Context()
+		f := sqliteServices(t, path, owner, fixturePassword)
+		requireSignedIn(t, owner, f.cfg, true)
+		reopened := nextProjectFrame(t, f.watch(t))
+		if reopened.GetPosition().GetValue() <= position {
+			t.Fatal("The durable feed position was lost on restart.")
+		}
+		checkProjectSnapshot(t, reopened, reopened.GetPosition().GetValue(), []*webv1.Repository{repo})
+		projects, err := f.web.WatchProjects(ctx, connect.NewRequest(&webv1.WatchProjectsRequest{}))
+		sqliteCheck(t, err)
+		defer projects.Close()
+		if !projects.Receive() || len(projects.Msg().GetAll().GetProjects()) != 1 {
+			t.Fatalf("The project did not survive restart: %v", projects.Err())
+		}
+		p := projects.Msg().GetAll().GetProjects()[0]
+		if p.GetId() != projectID || p.GetName() != title || p.GetLeadAgentId() != agentID || p.GetGoal() != goal {
+			t.Fatal("The project and its thread lost their association on restart.")
+		}
+		client := lgtmv1connect.NewAgentServiceClient(owner, f.cfg.PublicURL)
+		replay, err := send(ctx, client)
+		sqliteCheck(t, err)
+		if replay.Msg.GetItem() != 3 {
+			t.Fatal("The repeated request did not return its original receipt.")
+		}
+		page := func() *connect.Request[webv1.ListThreadItemsRequest] {
+			return connect.NewRequest(&webv1.ListThreadItemsRequest{AgentId: agentID, Before: 100})
+		}
+		thread, err := client.ListThreadItems(ctx, page())
+		sqliteCheck(t, err)
+		var messages []string
+		for _, item := range thread.Msg.GetItems() {
+			if item.GetText() != "" {
+				messages = append(messages, item.GetText())
+			}
+		}
+		if len(messages) != 3 || messages[0] != goal || messages[1] != answer || messages[2] != followUp {
+			t.Fatalf("Unexpected conversation after replay: %q", messages)
+		}
+		_, err = f.web.ArchiveProject(ctx, projectRequest(&webv1.ArchiveProjectRequest{ProjectId: projectID}, "sqlite-archive"))
+		sqliteCheck(t, err)
+		if !projects.Receive() || !projects.Msg().GetSaved().GetArchived() {
+			t.Fatalf("The archive was not published: %v", projects.Err())
+		}
+		_, err = f.web.DeleteProject(ctx, projectRequest(&webv1.DeleteProjectRequest{ProjectId: projectID}, "sqlite-delete"))
+		sqliteCheck(t, err)
+		if !projects.Receive() || projects.Msg().GetRemovedId() != projectID {
+			t.Fatalf("The deletion was not published: %v", projects.Err())
+		}
+		if _, err = client.ListThreadItems(ctx, page()); connect.CodeOf(err) != connect.CodeNotFound {
+			t.Fatalf("Reading a deleted project's thread returned %v", err)
+		}
+	}) {
+		return
+	}
+
+	t.Run("rotate_password", func(t *testing.T) {
+		f := sqliteServices(t, path, owner, replacementPassword)
+		requireSignedIn(t, owner, f.cfg, false)
+		signIn(t, owner, f.cfg)
+		_, err := f.session.SignOut(t.Context(), connect.NewRequest(&webv1.SignOutRequest{}))
+		sqliteCheck(t, err)
+		requireSignedIn(t, owner, f.cfg, false)
+	})
+}

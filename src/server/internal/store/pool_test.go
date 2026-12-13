@@ -303,7 +303,7 @@ func TestTransactionsReleaseConnection(t *testing.T) {
 	t.Run("cancel in callback", func(t *testing.T) {
 		for i := range 12 {
 			callCtx, cancel := context.WithCancel(ctx)
-			err := s.withWrite(callCtx, func(ctx context.Context, tx pgx.Tx) error {
+			err := s.withWrite(callCtx, func(ctx context.Context, tx transaction) error {
 				if _, err := tx.Exec(ctx, "INSERT INTO items (id) VALUES ($1)", fmt.Sprint("cancel-", i)); err != nil {
 					return err
 				}
@@ -322,7 +322,7 @@ func TestTransactionsReleaseConnection(t *testing.T) {
 		for i := range 12 {
 			func() {
 				defer func() { _ = recover() }()
-				_ = s.withWrite(ctx, func(ctx context.Context, tx pgx.Tx) error {
+				_ = s.withWrite(ctx, func(ctx context.Context, tx transaction) error {
 					if _, err := tx.Exec(ctx, "INSERT INTO items (id) VALUES ($1)", fmt.Sprint("panic-", i)); err != nil {
 						return err
 					}
@@ -374,7 +374,7 @@ func TestWritersCannotStarveReaders(t *testing.T) {
 	ctx := context.Background()
 
 	gatedWrite := func(ctx context.Context) error {
-		return s.withWrite(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return s.withWrite(ctx, func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1::bigint)", gateKey)
 			return err
 		})
@@ -579,12 +579,12 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 			}
 		}
 	}
-	write := func(callback func(context.Context, pgx.Tx) error) error {
+	write := func(callback func(context.Context, transaction) error) error {
 		return s.withWrite(ctx, callback)
 	}
 
 	t.Run("check violation", func(t *testing.T) {
-		err := write(func(ctx context.Context, tx pgx.Tx) error {
+		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "INSERT INTO records (id, amount) VALUES ($1, -1)", secret+"-new")
 			return err
 		})
@@ -599,7 +599,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("unique violation", func(t *testing.T) {
-		err := write(func(ctx context.Context, tx pgx.Tx) error {
+		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "INSERT INTO records (id, amount) VALUES ($1, 1)", secret)
 			return err
 		})
@@ -611,7 +611,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("server rejects a value of the wrong type", func(t *testing.T) {
-		err := write(func(ctx context.Context, tx pgx.Tx) error {
+		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "INSERT INTO records (id, amount) VALUES ('other', $1::text::integer)", secret)
 			return err
 		})
@@ -623,7 +623,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("driver cannot encode an argument", func(t *testing.T) {
-		err := write(func(ctx context.Context, tx pgx.Tx) error {
+		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "INSERT INTO records (id, amount) VALUES ('other', $1)", struct{ Value string }{secret})
 			return err
 		})
@@ -635,7 +635,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("connection closed mid-transaction", func(t *testing.T) {
-		err := write(func(ctx context.Context, tx pgx.Tx) error {
+		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "SELECT '"+secret+"', pg_terminate_backend(pg_backend_pid())")
 			return err
 		})
@@ -651,7 +651,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("callback wraps a SQLSTATE error", func(t *testing.T) {
-		err := write(func(ctx context.Context, tx pgx.Tx) error {
+		err := write(func(ctx context.Context, tx transaction) error {
 			return fmt.Errorf("while saving %s: %w", secret, &pgconn.PgError{
 				Code:           "23505",
 				ConstraintName: "records_pkey",
@@ -689,7 +689,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 		if sentinel == nil {
 			t.Fatal("NewDomainError returned nil")
 		}
-		err := write(func(ctx context.Context, tx pgx.Tx) error { return sentinel })
+		err := write(func(ctx context.Context, tx transaction) error { return sentinel })
 		if !errors.Is(err, sentinel) {
 			t.Fatalf("got %v, want the sentinel itself", err)
 		}

@@ -95,15 +95,18 @@ func (s *Store) admitSnapshot(ctx context.Context) (func(), error) {
 func readHead(ctx context.Context, tx *ReadTx) (int64, error) {
 	var head int64
 	err := tx.QueryRow(ctx, `
-SELECT greatest(pruned_through, (SELECT max(position) FROM feed))
+SELECT greatest(pruned_through, coalesce((SELECT max(position) FROM feed), 0))
 FROM feed_retention WHERE singleton`).Scan(&head)
 	return head, err
 }
 
-func withFeedRead(ctx context.Context, pool *pgxpool.Pool, read func(context.Context, *ReadTx) error) error {
+func (s *Store) withFeedRead(ctx context.Context, read func(context.Context, *ReadTx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, feedPageTimeout)
 	defer cancel()
-	return withTransaction(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
+	if s.sqlite != nil {
+		return s.sqlite.read(ctx, read)
+	}
+	return withTransaction(ctx, s.pagePool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
 		func(ctx context.Context, tx pgx.Tx) error { return read(ctx, &ReadTx{tx: tx}) })
 }
 
@@ -116,7 +119,7 @@ func (s *Store) readFeedPageWithHook(
 	ctx context.Context, after int64, afterAcquire func(context.Context, *ReadTx, int64) error,
 ) (feedPage, error) {
 	var page feedPage
-	err := withFeedRead(ctx, s.pagePool, func(ctx context.Context, tx *ReadTx) error {
+	err := s.withFeedRead(ctx, func(ctx context.Context, tx *ReadTx) error {
 		if afterAcquire != nil {
 			if err := afterAcquire(ctx, tx, after); err != nil {
 				return err
@@ -172,7 +175,10 @@ func readFeed(ctx context.Context, s *Store, after int64, options feedReaderOpti
 		ticks = ticker.C
 	}
 	wake := make(chan struct{}, 1)
-	if !options.disableListener {
+	if s.sqlite != nil && !options.disableListener {
+		// Register before the first catch-up read so a racing commit cannot be lost.
+		defer s.sqlite.listen(wake)()
+	} else if !options.disableListener {
 		ctx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() {

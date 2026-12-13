@@ -212,6 +212,10 @@ func validReceiptKey(key string) bool {
 
 // lockReceiptKey serializes all writes for a caller and key, including the first insert.
 func lockReceiptKey(ctx context.Context, tx *Tx, principal [sha256.Size]byte, key string) error {
+	// BEGIN IMMEDIATE already serializes the lookup and first insert across handles.
+	if _, ok := tx.tx.(*sqliteTx); ok {
+		return nil
+	}
 	_, err := tx.tx.Exec(ctx, `
 SELECT pg_advisory_xact_lock($1::int4, hashtext(encode($2::bytea, 'hex') || ':' || $3))`,
 		receiptLockNamespace, principal[:], key)

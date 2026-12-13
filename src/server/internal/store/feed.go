@@ -46,7 +46,7 @@ type FeedRow struct {
 // Tx exposes queries within the lifetime of a Store write callback.
 // It buffers the recorded changes until the store flushes them before commit.
 type Tx struct {
-	tx          pgx.Tx
+	tx          transaction
 	changes     []ChangeRef
 	removals    []ChangeRef
 	afterCommit []func()
@@ -56,20 +56,27 @@ type Tx struct {
 // Savepoint keeps a refused operation's SQL and feed references out of the enclosing write.
 // A caller may then store the refusal receipt in the enclosing transaction.
 func (tx *Tx) Savepoint(ctx context.Context, write func(*Tx) error) error {
-	nested, err := tx.tx.Begin(ctx)
+	nested, err := beginSavepoint(ctx, tx.tx)
 	if err != nil {
 		return sanitizeError(ctx, err)
 	}
-	defer nested.Rollback(ctx)
-	child := &Tx{tx: nested}
+	defer func() {
+		if !nested.done {
+			if err := nested.rollback(ctx); err != nil {
+				tx.err = sanitizeError(ctx, err)
+			}
+		}
+	}()
+	child := &Tx{tx: nested.transaction}
 	err = write(child)
 	if child.err != nil {
 		err = child.err
 	}
 	if err != nil {
 		if evidence := retainedRefusal(err); evidence != nil {
-			if rollbackErr := nested.Rollback(ctx); rollbackErr != nil {
-				return sanitizeError(ctx, rollbackErr)
+			if rollbackErr := nested.rollback(ctx); rollbackErr != nil {
+				tx.err = sanitizeError(ctx, rollbackErr)
+				return tx.err
 			}
 			if retainErr := evidence.RetainRefusal(ctx, tx); retainErr != nil {
 				return retainErr
@@ -80,7 +87,7 @@ func (tx *Tx) Savepoint(ctx context.Context, write func(*Tx) error) error {
 	if len(tx.changes)+len(child.changes) > MaxWriteChanges {
 		return ErrTooManyChanges
 	}
-	if err := nested.Commit(ctx); err != nil {
+	if err := nested.commit(ctx); err != nil {
 		return sanitizeError(ctx, err)
 	}
 	tx.changes = append(tx.changes, child.changes...)
@@ -187,18 +194,23 @@ func (s *Store) writeFeed(ctx context.Context, write func(context.Context, *Tx) 
 		if tx.err != nil {
 			return tx.err
 		}
-		hooks, _ := tx.tx.Conn().Config().Tracer.(feedTestHooks)
-		if err := flushFeed(ctx, tx.tx, tx.changes, tx.removals, hooks); err != nil {
+		if local, ok := tx.tx.(*sqliteTx); ok {
+			return local.flushFeed(ctx, tx.changes, tx.removals)
+		}
+		pg := tx.tx.(pgx.Tx)
+		hooks, _ := pg.Conn().Config().Tracer.(feedTestHooks)
+		if err := flushFeed(ctx, pg, tx.changes, tx.removals, hooks); err != nil {
 			return err
 		}
 		if hooks != nil {
-			return hooks.beforeCommit(ctx, tx.tx)
+			return hooks.beforeCommit(ctx, pg)
 		}
 		return nil
 	}
 	run := func(ctx context.Context, write func(context.Context, *Tx) error) error {
 		var callbacks []func()
-		err := s.withWrite(ctx, func(ctx context.Context, ptx pgx.Tx) error {
+		var changed bool
+		err := s.withWrite(ctx, func(ctx context.Context, ptx transaction) error {
 			tx := &Tx{tx: ptx}
 			if err := write(ctx, tx); err != nil {
 				return err
@@ -206,10 +218,14 @@ func (s *Store) writeFeed(ctx context.Context, write func(context.Context, *Tx) 
 			if err := finish(ctx, tx); err != nil {
 				return err
 			}
+			changed = len(tx.changes)+len(tx.removals) > 0
 			callbacks = slices.Clone(tx.afterCommit)
 			return nil
 		})
 		if err == nil {
+			if changed && s.sqlite != nil {
+				s.sqlite.notify()
+			}
 			for _, callback := range callbacks {
 				callback()
 			}
