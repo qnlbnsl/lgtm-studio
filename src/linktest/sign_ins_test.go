@@ -237,6 +237,7 @@ func TestSignInRefusedAndRepaired(t *testing.T) {
 	// The vendor refuses the old token from now on. The first lead's resume fails as signed out.
 	f.stop(t, refusedLead)
 	f.setAccepted(t, signInTokenB)
+	studio.writeDescription(t)
 	f.resume(t, refusedLead)
 	f.log.wait(t, signInWait, "the resumed lead to fail as signed out", refusedLead, func(agent *webv1.Agent) bool {
 		return agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED &&
@@ -322,6 +323,9 @@ func TestSignInOwnerManagesSignIns(t *testing.T) {
 	second := f.addSignIn(t, "Second", signInTokenB)
 	f.update(t, &webv1.UpdateSignInRequest{SignInId: first, Enabled: new(false)})
 	f.update(t, &webv1.UpdateSignInRequest{SignInId: second, DefaultModelId: new(signInModel)})
+	if f.signIn(t, second).GetDefaultModelId() != signInModel {
+		t.Fatal("The second account did not retain the selected model.")
+	}
 	f.prefer(t, second, studio.id, true)
 	studio.waitChoiceWithSignIn(t, true, second)
 
@@ -330,9 +334,9 @@ func TestSignInOwnerManagesSignIns(t *testing.T) {
 			return nil
 		}
 		return [][]sprintSevenAction{{
-			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "off", Arguments: sprintSevenStartArguments("builder", "task while first is off", nil)}),
+			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "off", Arguments: modelPolicyWorkerArguments("builder", "task while first is off")}),
 			sevenWait("first-on"),
-			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "limited", Arguments: sprintSevenStartArguments("builder", "task while first is limited", nil)}),
+			sevenCall(sprintSevenCall{Tool: "start_worker", Result: "limited", Arguments: modelPolicyWorkerArguments("builder", "task while first is limited")}),
 			sevenText("the lead started its workers"),
 		}}
 	}
