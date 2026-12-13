@@ -3630,7 +3630,9 @@ An incompatible choice leaves the session available for recovery in either deplo
 
 On 2026-12-12, the client rejected skills from the anthropic-skills namespace during a Claude start.
 The launch report named skills outside the verified set.
-The origin of those skills needs confirmation before a client can admit them.
+Claude Code loads those skills from the signed-in account when it reads the managed user profile.
+In both deployment modes, Studio disables account skill and plugin sync for each new or resumed Claude Code session.
+The client still rejects any unexpected entry in a start report.
 
 ## 2206. A quiet tool call left the chat showing only Working
 

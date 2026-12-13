@@ -424,15 +424,12 @@ func claudeNativeSettings(hook nativeHookCommand, status string, apiKey, removeC
 		}
 		table[event] = []map[string]any{matched}
 	}
-	settings := map[string]any{
-		"hooks": table, "disableAllHooks": false, "statusLine": nativeTranscriptStatusSetting(status), "disableRemoteControl": true, "remoteControlAtStartup": false,
-		"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
-	}
+	settings := claudeSessionSettings(removeCredits)
+	settings["hooks"] = table
+	settings["disableAllHooks"] = false
+	settings["statusLine"] = nativeTranscriptStatusSetting(status)
 	if apiKey {
 		settings["apiKeyHelper"] = `printf %s "$` + nativeKeyVariable + `"`
-	}
-	if removeCredits {
-		settings["attribution"] = claudeCreditSetting()
 	}
 	return settings
 }

@@ -72,7 +72,8 @@ export const skillBytes = (text: string, files: readonly { content: Uint8Array }
 // sends, so the editor names the key at once. The names under `env` that the guard refuses stay with the server.
 const RESERVED: Record<string, readonly string[]> = {
   claude: ['model', 'effortLevel', 'permissions.defaultMode', 'apiKeyHelper', 'forceLoginMethod', 'forceLoginOrgUUID', 'enabledPlugins',
-    'extraKnownMarketplaces', 'autoMemoryEnabled', 'disableRemoteControl', 'remoteControlAtStartup', 'disableClaudeAiConnectors', 'mcpServers.lgtm'],
+    'extraKnownMarketplaces', 'autoMemoryEnabled', 'disableRemoteControl', 'remoteControlAtStartup', 'disableClaudeAiConnectors',
+    'syncClaudeAiSkills', 'syncClaudeAiPlugins', 'mcpServers.lgtm'],
   codex: ['model', 'model_reasoning_effort', 'model_provider', 'model_providers', 'profile', 'profiles', 'projects', 'approval_policy', 'sandbox_mode',
     'sandbox_workspace_write', 'notify', 'cli_auth_credentials_store', 'project_doc_max_bytes', 'project_doc_fallback_filenames',
     'developer_instructions', 'model_instructions_file', 'mcp_servers.lgtm'],

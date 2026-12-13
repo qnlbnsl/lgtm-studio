@@ -12,6 +12,8 @@ import (
 func TestReservedKeysAreRefusedByPath(t *testing.T) {
 	cases := []struct{ harness, document, path string }{
 		{HarnessClaude, `{"model":"x"}`, "model"},
+		{HarnessClaude, `{"syncClaudeAiSkills":true}`, "syncClaudeAiSkills"},
+		{HarnessClaude, `{"syncClaudeAiPlugins":true}`, "syncClaudeAiPlugins"},
 		{HarnessClaude, `{"permissions":{"allow":[],"defaultMode":"plan"}}`, "permissions.defaultMode"},
 		{HarnessClaude, `{"mcpServers":{"lgtm":{"command":"x"}}}`, "mcpServers.lgtm"},
 		{HarnessClaude, `{"env":{"FINE":"1","ANTHROPIC_API_KEY":"x"}}`, "env.ANTHROPIC_API_KEY"},

@@ -26,10 +26,9 @@ const (
 // built-in plugin and every bundled skill that the companion of the pinned asset registers, as
 // its registrations in the binary name them.
 //
-// Comparing plugins and skills by name is sound only while session/new sends
-// an empty settingSources list with strictMcpConfig set to true and the adapter's
-// hash is verified at launch. If any of those conditions is relaxed, include
-// the plugin's path in the comparison.
+// The comparison by name relies on a verified adapter, strictMcpConfig and
+// disabled account sync. The only optional settings source is the managed
+// user profile. startBuiltins adds the skills supplied for this start.
 func adapterBuiltinsForVersion(version string) acpBuiltins {
 	if version != "0.113.0" {
 		return acpBuiltins{}

@@ -394,6 +394,7 @@ def claude(arguments, scratch, masker):
                DISABLE_AUTOUPDATER="1")
     params = {"_meta": {"claudeCode": {"options": {"settingSources": [], "strictMcpConfig": True,
               "settings": {"disableRemoteControl": True, "remoteControlAtStartup": False,
+                           "syncClaudeAiSkills": False, "syncClaudeAiPlugins": False,
                            "disableClaudeAiConnectors": True, "autoMemoryEnabled": False}}}}}
     frames, status = [], {}
     exchange([str(arguments.adapter.resolve())], work, env, arguments.timeout, frames, status,
