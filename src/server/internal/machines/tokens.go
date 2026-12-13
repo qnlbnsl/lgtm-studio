@@ -77,10 +77,10 @@ func (t *Tokens) Create(ctx context.Context, o TokenOptions) (NewToken, error) {
 	if err != nil {
 		return NewToken{}, err
 	}
-	return t.issue(ctx, address, o.HostsServer)
+	return t.issue(ctx, address, o.HostsServer, nil)
 }
 
-func (t *Tokens) issue(ctx context.Context, address string, hostsServer bool) (NewToken, error) {
+func (t *Tokens) issue(ctx context.Context, address string, hostsServer bool, pin []byte) (NewToken, error) {
 	if len(t.issuer.ServerKey) != ed25519.PublicKeySize {
 		return NewToken{}, errInvalidServerKey
 	}
@@ -95,7 +95,7 @@ func (t *Tokens) issue(ctx context.Context, address string, hostsServer bool) (N
 	verifier := tokenVerifier(secret[:])
 	keyHash := sha256.Sum256(t.issuer.ServerKey)
 	text, err := EncodeToken(&linkv1.JoinToken{
-		TokenId: id, Secret: secret[:], Address: address, ServerKeySha256: keyHash[:],
+		TokenId: id, Secret: secret[:], Address: address, ServerKeySha256: keyHash[:], CertificateKeySha256: pin,
 	})
 	if err != nil {
 		return NewToken{}, err

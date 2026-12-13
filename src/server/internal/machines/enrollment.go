@@ -2,6 +2,7 @@ package machines
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/netip"
 	"net/url"
@@ -28,7 +29,12 @@ func (s *Service) GetClientEnrollment(ctx context.Context, _ *connect.Request[lg
 	info := &lgtmv1.GetClientEnrollmentResponse{InstallerSha256: s.installerDigest}
 	if s.access != nil {
 		info.Local = true
-		info.Addresses, info.ActiveAddress, info.ConfiguredAddress = s.access.snapshot()
+		addresses, active, configured, leaf := s.access.snapshot()
+		info.Addresses, info.ActiveAddress, info.ConfiguredAddress = addresses, active, configured
+		if leaf != nil {
+			info.CertificatePem = string(publicCertificate(leaf))
+			info.PublicKeyPin = base64.StdEncoding.EncodeToString(clientPin(leaf))
+		}
 	} else {
 		info.HostAddress = s.tokens.hostAddress()
 		page, _ := api.PlainPageOrigin(ctx)
@@ -85,16 +91,16 @@ func (s *Service) createInvitation(ctx context.Context, confirmed *string, sameH
 		if s.access != nil || confirmed == nil || *confirmed == "" || *confirmed != s.tokens.hostAddress() {
 			return NewToken{}, errConfirmAddress
 		}
-		return s.tokens.issue(ctx, *confirmed, false)
+		return s.tokens.issue(ctx, *confirmed, false, nil)
 	}
 	if s.access != nil {
 		s.access.mu.Lock()
 		defer s.access.mu.Unlock()
 		if confirmed == nil || *confirmed == "" || *confirmed != s.access.active ||
-			!slices.Contains(s.access.addresses(), *confirmed) {
+			s.access.leaf == nil || !strings.HasPrefix(*confirmed, "https://") || !slices.Contains(s.access.addresses(), *confirmed) {
 			return NewToken{}, errConfirmAddress
 		}
-		return s.tokens.issue(ctx, *confirmed, false)
+		return s.tokens.issue(ctx, *confirmed, false, clientPin(s.access.leaf))
 	}
 	page, _ := api.PlainPageOrigin(ctx)
 	address, err := s.tokens.joinAddress(ctx, page)
@@ -105,7 +111,7 @@ func (s *Service) createInvitation(ctx context.Context, confirmed *string, sameH
 	if confirmed != nil && (*confirmed != address || !remoteAddress(address)) {
 		return NewToken{}, errConfirmAddress
 	}
-	return s.tokens.issue(ctx, address, false)
+	return s.tokens.issue(ctx, address, false, nil)
 }
 
 var (

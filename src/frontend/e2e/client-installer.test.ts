@@ -1,12 +1,14 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { createHash, X509Certificate } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
-import { clientInstallCommand, enrollmentCommand, installCommand, shellArgument } from '../src/server/client-installer';
+import { clientInstallCommand, enrollmentCommand, installCommand, shellArgument, validClientTls } from '../src/server/client-installer';
 
 // The line that step 1 of "Add machine" shows runs under a real sh, with stand-ins for curl and
 // bash that record what they receive (review round 1 of issue 1661).
@@ -97,6 +99,86 @@ exit "\${STUB_EXIT:-0}"
     }
   });
 }
+
+function selfSigned(folder: string) {
+  const key = join(folder, 'key.pem');
+  const cert = join(folder, 'server.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1',
+    '-subj', '/CN=studio.example.test', '-addext', 'subjectAltName=IP:127.0.0.1', '-addext', 'basicConstraints=critical,CA:FALSE',
+    '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  const certificatePem = readFileSync(cert, 'utf8');
+  const spki = new X509Certificate(certificatePem).publicKey.export({ type: 'spki', format: 'der' });
+  const publicKeyPin = createHash('sha256').update(spki).digest('base64');
+  return { key: readFileSync(key), tls: { certificatePem, publicKeyPin } };
+}
+
+test('local enrollment requires one public certificate, a canonical SHA-256 pin and HTTPS', () => {
+  const box = scratch();
+  try {
+    const { tls } = selfSigned(box.folder);
+    expect(validClientTls(tls)).toBe(true);
+    expect(enrollmentCommand('http://studio.example.test', 'a'.repeat(64), undefined, tls)).toBe('');
+    for (const invalid of [
+      ...['', '-----BEGIN CERTIFICATE-----\nMIIAAA==\n-----END CERTIFICATE-----', tls.certificatePem.repeat(2),
+        tls.certificatePem.replace('CERTIFICATE', 'PRIVATE KEY'),
+        tls.certificatePem.replace(/\n.{4}/, '\n'), tls.certificatePem + '$(touch pwned)'].map(certificatePem => ({ ...tls, certificatePem })),
+      ...['', 'a'.repeat(43), 'a'.repeat(43) + '=', tls.publicKeyPin + ';bad'].map(publicKeyPin => ({ ...tls, publicKeyPin })),
+    ]) {
+      expect(validClientTls(invalid)).toBe(false);
+      expect(enrollmentCommand('https://studio.example.test', 'a'.repeat(64), undefined, invalid)).toBe('');
+    }
+  } finally {
+    box.done();
+  }
+});
+
+test('the bootstrap verifies the HTTPS certificate, public key and digest before passing trust to the installer', async () => {
+  const box = scratch();
+  try {
+    const { key, tls } = selfSigned(box.folder);
+    const other = selfSigned(box.folder).tls;
+    const script = '#!/bin/bash\nexit 0\n';
+    const digest = createHash('sha256').update(script).digest('hex');
+    const requests: string[] = [];
+    const server = createTlsServer({ key, cert: tls.certificatePem }, (req, res) => {
+      requests.push(req.url!);
+      if (req.url!.startsWith('/redirect/')) res.writeHead(302, { Location: '/elsewhere' }).end();
+      else res.end(script);
+    });
+    await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+    try {
+      const address = `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const bin = join(box.folder, 'bin');
+      rmSync(join(bin, 'curl'));
+      for (const tool of ['curl', 'sha256sum']) {
+        symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${tool}`]).toString().trim(), join(bin, tool));
+      }
+      const run = (trust: typeof tls, path = '', sum = digest) => {
+        const command = enrollmentCommand(address + path, sum, 'linux-amd64', trust);
+        expect(command).not.toContain('\n');
+        expect(command).toContain('--pinnedpubkey');
+        return promisify(execFile)('/bin/sh', ['-c', command + ' </dev/null'], {
+          cwd: box.folder, env: { PATH: bin, TMPDIR: box.folder, LOG: box.folder },
+        });
+      };
+      await expect(run({ ...tls, certificatePem: other.certificatePem })).rejects.toThrow();
+      await expect(run({ ...tls, publicKeyPin: other.publicKeyPin })).rejects.toThrow();
+      expect(requests).toEqual([]);
+      await expect(run(tls, '/redirect')).rejects.toThrow();
+      expect(requests).toEqual([`/redirect/install/${digest}/lgtm-client.sh`]);
+      await expect(run(tls, '', '0'.repeat(64))).rejects.toThrow();
+      expect(box.lines('bash')).toEqual([]);
+      await run(tls);
+      expect(box.lines('bash').slice(1)).toEqual(['--server', address, '--enroll', '--platform', 'linux-amd64',
+        '--cacert', expect.stringContaining('lgtm.'), '--pinnedpubkey', 'sha256//' + tls.publicKeyPin]);
+      expect(readdirSync(box.folder).filter(name => name.startsWith('lgtm.'))).toEqual([]);
+    } finally {
+      await new Promise<void>(done => server.close(() => done()));
+    }
+  } finally {
+    box.done();
+  }
+});
 
 test('the line pipes the installer into bash and passes the address as data', () => {
   const box = scratch();

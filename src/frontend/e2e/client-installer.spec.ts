@@ -10,8 +10,25 @@ import { passWelcome } from './support/welcome';
 const exact = { exact: true };
 const digest = 'a'.repeat(64);
 const proxy = 'https://studio.example.test/proxy';
-const local = 'http://192.168.1.10:8787';
-const other = 'http://192.168.3.4:8787';
+const local = 'https://192.168.1.10:8787';
+const other = 'https://192.168.3.4:8787';
+// A synthetic self-signed certificate for the two fixture addresses, with its public key pin.
+const tls = {
+  certificatePem: `-----BEGIN CERTIFICATE-----
+MIIBtDCCAVqgAwIBAgIUcrV1R3o7fu8GcpUtry23QOUU91owCgYIKoZIzj0EAwIw
+JDEiMCAGA1UEAwwZU3R1ZGlvIGVucm9sbG1lbnQgZml4dHVyZTAeFw0yNjEyMTMw
+MDQ5NThaFw0yNzEyMTMwMDQ5NThaMCQxIjAgBgNVBAMMGVN0dWRpbyBlbnJvbGxt
+ZW50IGZpeHR1cmUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAREZqtJrp7YyWWM
+z9dT4W0TsGhVfkV8QRs8xObzzBTaa4HPlgMrYCwD5po0D0DJWnb7bATh/xuWvMVX
+DGTZtTRxo2owaDAdBgNVHQ4EFgQU5MhJxy9ISGvIA2VwxxmKEHYdXhwwHwYDVR0j
+BBgwFoAU5MhJxy9ISGvIA2VwxxmKEHYdXhwwDwYDVR0TAQH/BAUwAwEB/zAVBgNV
+HREEDjAMhwTAqAEKhwTAqAMEMAoGCCqGSM49BAMCA0gAMEUCIQDjEp+6aoNg0s1L
+GnsSWcQHO1smTVcO8+iTUS9EC6O9uwIgdAY48VoLIM2Q6BJPggeGtAL5Mzpsfq96
+oJeuxGls0Ts=
+-----END CERTIFICATE-----
+`,
+  publicKeyPin: 'NnFktsOkuCpz4ravKXdpMaYfTh+5Z5ypr9jfha4SVvE=',
+};
 const fake = 'fixture-private-invitation';
 const guide = 'https://github.com/qnlbnsl/lgtm-studio/releases/latest/download/server-setup.md';
 const standard = { installerSha256: digest, addresses: [proxy] };
@@ -91,18 +108,21 @@ test('a dedicated server confirms the proxy prefix and keeps the invitation out 
 });
 
 test('a local invitation enables only the selected interface, persists on cancel and disconnects on confirmation', async ({ page, website }) => {
-  const { add, button, dialog, requests, stop } = await open(page, website, { ...standard, local: true, addresses: [local, other] });
+  const { add, button, dialog, requests, stop, server } = await open(page, website, { ...standard, ...tls, local: true, addresses: [local, other] });
   try {
     await button('This computer').click();
     await expect(dialog.getByRole('link')).toHaveAttribute('href', guide);
     await button('Keep SQLite').click();
     await expect(dialog).toContainText('The website stays local.');
-    await expect(dialog).toContainText('Plain HTTP does not encrypt traffic.');
+    await expect(dialog).toContainText('use HTTPS');
     await dialog.getByLabel('Server address for the new client').selectOption(other);
     await dialog.getByLabel('Client platform').selectOption('linux-arm64');
     expect(requests()).toEqual([]);
     await button('Enable client access').click();
-    await expect(dialog.locator('code')).toHaveText(enrollmentCommand(other, digest, 'linux-arm64'));
+    await expect(dialog.locator('code')).toHaveText(enrollmentCommand(other, digest, 'linux-arm64', tls));
+    await expect(dialog.locator('code')).toContainText('--pinnedpubkey sha256//' + tls.publicKeyPin);
+    await expect(dialog.locator('code')).toContainText('--cacert');
+    expect(server.calls().slice(-4).map((c) => c.method)).toEqual(['enrollment', 'access', 'enrollment', 'create']);
     expect(requests()).toEqual(['access', 'create']);
     await button('Cancel').click();
     await expect.poll(requests).toEqual(['access', 'create', 'revoke']);
@@ -116,7 +136,7 @@ test('a local invitation enables only the selected interface, persists on cancel
     await expect(address).toBeDisabled();
     await expect(address).toHaveValue(other);
     await button('Confirm address').click();
-    await expect(dialog.locator('code')).toHaveText(enrollmentCommand(other, digest, 'linux-amd64'));
+    await expect(dialog.locator('code')).toHaveText(enrollmentCommand(other, digest, 'linux-amd64', tls));
     await button('Cancel').click();
     await expect.poll(requests).toEqual(['access', 'create', 'revoke', 'create', 'revoke']);
     await page.clock.runFor(64);
@@ -269,5 +289,91 @@ test('using loopback requires opting in to the server computer and confirming it
     await button('Confirm address').click();
     await expect(dialog.locator('code')).toHaveText(enrollmentCommand(hostAddress, digest, 'linux-amd64'));
     expect(requests()).toEqual(['create']);
+  } finally { await stop(); }
+});
+
+test('a changed local address between enabling access and reading the certificate stops enrollment', async ({ page, website }) => {
+  const { button, dialog, requests, stop, server } = await open(page, website, { ...standard, ...tls, local: true, addresses: [local, other] });
+  try {
+    await button('This computer').click();
+    await button('Keep SQLite').click();
+    const refresh = server.hold('enrollment');
+    await button('Enable client access').click();
+    await refresh.arrived;
+    server.changeClientAccess(other);
+    refresh.release();
+    await expect(dialog.getByRole('alert')).toContainText('could not confirm the selected address');
+    await expect(dialog.locator('code')).toHaveCount(0);
+    await expect(button('Copy private invitation')).toHaveCount(0);
+    expect(requests()).toEqual(['access']);
+    await button('Check addresses again').click();
+    await expect(dialog).toContainText(other);
+    await expect(button('Disable client access')).toBeVisible();
+  } finally { await stop(); }
+});
+
+for (const [label, metadata] of [
+  ['a missing certificate', { certificatePem: '' }],
+  ['an invalid pin', { publicKeyPin: 'broken' }],
+] as const) {
+  test('a local listener with ' + label + ' never falls back to unpinned downloads', async ({ page, website }) => {
+    const { button, dialog, requests, stop } = await open(page, website, { ...standard, ...tls, ...metadata, local: true, addresses: [local] });
+    try {
+      await button('This computer').click();
+      await button('Keep SQLite').click();
+      await button('Enable client access').click();
+      await expect(dialog.getByRole('alert')).toContainText('valid server certificate');
+      await expect(button('Confirm address')).toHaveCount(0);
+      await expect(button('Disable client access')).toBeVisible();
+      await expect(dialog.locator('code')).toHaveCount(0);
+      expect(requests()).toEqual(['access']);
+    } finally { await stop(); }
+  });
+}
+
+test('local manual enrollment requires HTTPS even without installer downloads', async ({ page, website }) => {
+  const { button, dialog, requests, stop } = await open(page, website, {
+    ...tls, local: true, addresses: [local.replace('https:', 'http:'), local],
+  });
+  try {
+    await button('This computer').click();
+    await button('Keep SQLite').click();
+    await expect(dialog.getByRole('alert')).toContainText('HTTPS');
+    await expect(button('Enable client access')).toHaveCount(0);
+    expect(requests()).toEqual([]);
+    await dialog.getByLabel('Server address for the new client').selectOption(local);
+    await button('Enable client access').click();
+    await expect(dialog.locator('code')).toContainText('go build');
+    await expect(dialog.locator('code')).toContainText(local);
+    expect(requests()).toEqual(['access', 'create']);
+  } finally { await stop(); }
+});
+
+test('a dedicated plain HTTP address still offers enrollment with the trusted network warning', async ({ page, website }) => {
+  const address = 'http://studio.example.test:8787';
+  const { button, dialog, requests, stop } = await open(page, website, { ...standard, addresses: [address] });
+  try {
+    await expect(dialog).toContainText('Plain HTTP does not encrypt traffic.');
+    await button('Confirm address').click();
+    await expect(dialog.locator('code')).toHaveText(enrollmentCommand(address, digest, 'linux-amd64'));
+    expect(requests()).toEqual(['create']);
+  } finally { await stop(); }
+});
+
+test('losing the local installer during setup requires a new confirmation before a manual build', async ({ page, website }) => {
+  const enrollment = { ...standard, ...tls, local: true, addresses: [local] };
+  const { button, dialog, requests, stop } = await open(page, website, enrollment);
+  try {
+    await button('This computer').click();
+    await button('Keep SQLite').click();
+    await expect(dialog.getByLabel('Client platform')).toBeVisible();
+    enrollment.installerSha256 = '';
+    await button('Enable client access').click();
+    await expect(dialog.getByRole('alert')).toContainText('installation method changed');
+    await expect(dialog).toContainText('no installer');
+    expect(requests()).toEqual(['access']);
+    await button('Confirm address').click();
+    await expect(dialog.locator('code')).toContainText('go build');
+    expect(requests()).toEqual(['access', 'create']);
   } finally { await stop(); }
 });

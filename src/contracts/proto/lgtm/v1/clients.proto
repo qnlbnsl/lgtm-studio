@@ -251,6 +251,10 @@ message GetClientEnrollmentResponse {
   string configured_address = 5;
   // The dedicated server's loopback endpoint, only for installation on the server computer.
   string host_address = 6;
+  // Public TLS certificate for the active local listener, for verified installer downloads.
+  string certificate_pem = 7;
+  // Standard base64 SHA-256 digest of the same public key pinned in local invitations.
+  string public_key_pin = 8;
 }
 
 // SetClientAccessRequest records the owner's choice for this local installation.

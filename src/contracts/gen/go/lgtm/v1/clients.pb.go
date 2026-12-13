@@ -1074,7 +1074,11 @@ type GetClientEnrollmentResponse struct {
 	// The last confirmed local address, including when its interface or port is unavailable.
 	ConfiguredAddress string `protobuf:"bytes,5,opt,name=configured_address,json=configuredAddress,proto3" json:"configured_address,omitempty"`
 	// The dedicated server's loopback endpoint, only for installation on the server computer.
-	HostAddress   string `protobuf:"bytes,6,opt,name=host_address,json=hostAddress,proto3" json:"host_address,omitempty"`
+	HostAddress string `protobuf:"bytes,6,opt,name=host_address,json=hostAddress,proto3" json:"host_address,omitempty"`
+	// Public TLS certificate for the active local listener, for verified installer downloads.
+	CertificatePem string `protobuf:"bytes,7,opt,name=certificate_pem,json=certificatePem,proto3" json:"certificate_pem,omitempty"`
+	// Standard base64 SHA-256 digest of the same public key pinned in local invitations.
+	PublicKeyPin  string `protobuf:"bytes,8,opt,name=public_key_pin,json=publicKeyPin,proto3" json:"public_key_pin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1147,6 +1151,20 @@ func (x *GetClientEnrollmentResponse) GetConfiguredAddress() string {
 func (x *GetClientEnrollmentResponse) GetHostAddress() string {
 	if x != nil {
 		return x.HostAddress
+	}
+	return ""
+}
+
+func (x *GetClientEnrollmentResponse) GetCertificatePem() string {
+	if x != nil {
+		return x.CertificatePem
+	}
+	return ""
+}
+
+func (x *GetClientEnrollmentResponse) GetPublicKeyPin() string {
+	if x != nil {
+		return x.PublicKeyPin
 	}
 	return ""
 }
@@ -2175,14 +2193,16 @@ const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\n" +
 	"ClientList\x12)\n" +
 	"\aclients\x18\x01 \x03(\v2\x0f.lgtm.v1.ClientR\aclients\"\x1c\n" +
-	"\x1aGetClientEnrollmentRequest\"\xf5\x01\n" +
+	"\x1aGetClientEnrollmentRequest\"\xc4\x02\n" +
 	"\x1bGetClientEnrollmentResponse\x12\x14\n" +
 	"\x05local\x18\x01 \x01(\bR\x05local\x12\x1c\n" +
 	"\taddresses\x18\x02 \x03(\tR\taddresses\x12%\n" +
 	"\x0eactive_address\x18\x03 \x01(\tR\ractiveAddress\x12)\n" +
 	"\x10installer_sha256\x18\x04 \x01(\tR\x0finstallerSha256\x12-\n" +
 	"\x12configured_address\x18\x05 \x01(\tR\x11configuredAddress\x12!\n" +
-	"\fhost_address\x18\x06 \x01(\tR\vhostAddress\"C\n" +
+	"\fhost_address\x18\x06 \x01(\tR\vhostAddress\x12'\n" +
+	"\x0fcertificate_pem\x18\a \x01(\tR\x0ecertificatePem\x12$\n" +
+	"\x0epublic_key_pin\x18\b \x01(\tR\fpublicKeyPin\"C\n" +
 	"\x16SetClientAccessRequest\x12\x1d\n" +
 	"\aaddress\x18\x01 \x01(\tH\x00R\aaddress\x88\x01\x01B\n" +
 	"\n" +

@@ -3,10 +3,17 @@ package machines_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -47,12 +54,48 @@ func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
 	if endpoint.Load() == nil {
 		t.Fatal("no remote listener")
 	}
+	choices, err = f.clients.GetClientEnrollment(ctx, recordRequest(f, &webv1.GetClientEnrollmentRequest{}, ""))
+	if err != nil || choices.Msg.ActiveAddress != address || !strings.HasPrefix(address, "https://") ||
+		strings.Contains(choices.Msg.CertificatePem, "PRIVATE") {
+		t.Fatal("missing or unsafe bootstrap material")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM([]byte(choices.Msg.CertificatePem)) {
+		t.Fatal("no bootstrap certificate")
+	}
+	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, network, endpoint.Load().(string))
+	}
+	tlsClient := &http.Client{Transport: &http.Transport{DialContext: dial, ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{RootCAs: roots}}, Timeout: 10 * time.Second}
+	t.Cleanup(tlsClient.CloseIdleConnections)
+	wrongHost := "https://other.example.test:18879"
+	if _, err := tlsClient.Get(wrongHost); err == nil {
+		t.Fatal("certificate trusted for a different address")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "other.example.test"
+	wrongAuthority, err := tlsClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongAuthority.Body.Close()
+	if wrongAuthority.StatusCode != http.StatusMisdirectedRequest {
+		t.Fatal("accepted a different Host header")
+	}
+	var pin [sha256.Size]byte
 	for _, path := range []string{"/", "/healthz", "/internal/website-access", lgtmv1connect.SessionServiceSignInProcedure, lgtmv1connect.ClientServiceCreateClientTokenProcedure, lgtmv1connect.ClientServiceSetClientAccessProcedure} {
-		response, err := f.http.Post(endpoint.Load().(string)+path, "application/json", nil)
+		response, err := tlsClient.Post(address+path, "application/json", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		response.Body.Close()
+		if response.ProtoMajor != 2 || response.TLS == nil {
+			t.Fatal("client connection did not negotiate encrypted HTTP/2")
+		}
+		pin = sha256.Sum256(response.TLS.PeerCertificates[0].RawSubjectPublicKeyInfo)
 		if response.StatusCode != http.StatusNotFound {
 			t.Errorf("website reachable at %s: %d", path, response.StatusCode)
 		}
@@ -71,7 +114,10 @@ func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
 	if err != nil || token.Address != address || reply.Msg.Address != address {
 		t.Fatal("the invitation did not bind the selected address")
 	}
-	remote := linkv1connect.NewLinkServiceClient(f.http, endpoint.Load().(string))
+	if !bytes.Equal(token.GetCertificateKeySha256(), pin[:]) || choices.Msg.PublicKeyPin != base64.StdEncoding.EncodeToString(pin[:]) {
+		t.Fatal("the invitation and installer did not pin the listener key")
+	}
+	remote := linkv1connect.NewLinkServiceClient(tlsClient, address)
 	join := func(key byte) (*connect.Response[linkv1.JoinResponse], error) {
 		return remote.Join(ctx, connect.NewRequest(&linkv1.JoinRequest{TokenId: token.TokenId, TokenSecret: token.Secret, MachinePublicKey: bytes.Repeat([]byte{key}, 32), HostName: "builder.example.test"}))
 	}
@@ -107,7 +153,7 @@ func TestDedicatedEnrollmentRejectsStaleConfirmation(t *testing.T) {
 	ctx := t.Context()
 	choices := func() []string {
 		reply, err := f.clients.GetClientEnrollment(ctx, recordRequest(f, &webv1.GetClientEnrollmentRequest{}, ""))
-		if err != nil || reply.Msg.Local {
+		if err != nil || reply.Msg.Local || reply.Msg.CertificatePem != "" || reply.Msg.PublicKeyPin != "" {
 			t.Fatalf("dedicated enrollment failed: %v", err)
 		}
 		return reply.Msg.Addresses
@@ -136,6 +182,9 @@ func TestDedicatedEnrollmentRejectsStaleConfirmation(t *testing.T) {
 	reply, err := issue()
 	if err != nil || reply.Msg.Address != proxy {
 		t.Fatalf("configured address not preserved: %v", err)
+	}
+	if token, err := machines.DecodeToken(reply.Msg.Token); err != nil || len(token.CertificateKeySha256) != 0 {
+		t.Fatal("a dedicated proxy must keep system trust")
 	}
 }
 

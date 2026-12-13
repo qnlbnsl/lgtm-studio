@@ -1,6 +1,8 @@
 package machines
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"log"
@@ -26,9 +28,10 @@ type ClientAccess struct {
 	listen             func(string, string) (net.Listener, error)
 	handler            http.Handler
 	server             *http.Server
+	leaf               *x509.Certificate
 	listener           net.Listener
 	active, configured string
-	closed             bool
+	upgrade, closed    bool
 }
 
 func NewClientAccess(folder string) *ClientAccess {
@@ -51,7 +54,7 @@ func clientAddresses(addrs []net.Addr) []string {
 		}
 		ip, ok := netip.AddrFromSlice(network.IP)
 		if ok && ip.Unmap().IsPrivate() {
-			addresses = append(addresses, "http://"+net.JoinHostPort(ip.Unmap().String(), clientPort))
+			addresses = append(addresses, "https://"+net.JoinHostPort(ip.Unmap().String(), clientPort))
 		}
 	}
 	slices.Sort(addresses)
@@ -82,8 +85,14 @@ func (a *ClientAccess) Start(clientsOnly http.Handler) error {
 	if !remoteAddress(address) {
 		return errAccessState
 	}
+	// Upgrade the saved address from the initial preview without ever
+	// opening a cleartext socket. Existing cleartext clients must re-enroll.
+	a.upgrade = strings.HasPrefix(address, "http://")
+	if a.upgrade {
+		address = "https://" + strings.TrimPrefix(address, "http://")
+	}
 	a.configured = address
-	return a.open(address, false)
+	return a.open(address)
 }
 
 var (
@@ -92,14 +101,14 @@ var (
 	errAccessBusy    = errors.New("Studio could not listen at this address. Check the interface and port, then try again.")
 )
 
-func (a *ClientAccess) snapshot() (addresses []string, active, configured string) {
+func (a *ClientAccess) snapshot() (addresses []string, active, configured string, leaf *x509.Certificate) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	addresses = a.addresses()
 	if slices.Contains(addresses, a.active) {
-		active = a.active
+		active, leaf = a.active, a.leaf
 	}
-	return addresses, active, a.configured
+	return addresses, active, a.configured, leaf
 }
 
 func (a *ClientAccess) set(address string) error {
@@ -112,45 +121,66 @@ func (a *ClientAccess) set(address string) error {
 		if err := os.Remove(a.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return errAccessState
 		}
-		a.configured = ""
+		a.configured, a.upgrade = "", false
 		a.stop()
 		return nil
 	}
 	if a.configured != "" && a.configured != address {
 		return errors.New("Turn off the existing client address before selecting another one.")
 	}
-	return a.open(address, true)
+	return a.open(address)
 }
 
-func (a *ClientAccess) open(address string, save bool) error {
-	if !slices.Contains(a.addresses(), address) {
+func (a *ClientAccess) open(address string) error {
+	if !strings.HasPrefix(address, "https://") || !slices.Contains(a.addresses(), address) {
 		return errAccessAddress
 	}
 	if a.active == address {
 		return nil
 	}
-	listener, err := a.listen("tcp", strings.TrimPrefix(address, "http://"))
+	authority := strings.TrimPrefix(address, "https://")
+	host, _, err := net.SplitHostPort(authority)
+	if err != nil {
+		return errAccessAddress
+	}
+	listener, err := a.listen("tcp", authority)
 	if err != nil {
 		return errAccessBusy
 	}
+	// A retry on a configured installation must never replace a missing key.
+	save := a.configured == "" || a.upgrade
+	cert, err := clientCertificate(a.path+".pem", host, save)
+	if err != nil {
+		_ = listener.Close()
+		return err
+	}
 	if save {
-		if err := a.save(address); err != nil {
+		if err := saveAccessFile(a.path, []byte(address+"\n")); err != nil {
 			_ = listener.Close()
 			return errAccessState
 		}
-		a.configured = address
+		a.configured, a.upgrade = address, false
 	}
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
-	protocols.SetUnencryptedHTTP2(true)
+	protocols.SetHTTP2(true)
 	server := &http.Server{
-		Handler: a.handler, Protocols: protocols,
-		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
-		ErrorLog: log.New(io.Discard, "", 0),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.TLS == nil || r.Host != authority || (r.TLS.ServerName != "" && r.TLS.ServerName != host) {
+				w.WriteHeader(http.StatusMisdirectedRequest)
+				return
+			}
+			a.handler.ServeHTTP(w, r)
+		}),
+		Protocols:         protocols,
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}},
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          log.New(io.Discard, "", 0),
 	}
-	a.active, a.server, a.listener = address, server, listener
+	a.active, a.server, a.listener, a.leaf = address, server, listener, cert.Leaf
 	go func() {
-		_ = server.Serve(listener)
+		_ = server.ServeTLS(listener, "", "")
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if a.server == server {
@@ -160,13 +190,13 @@ func (a *ClientAccess) open(address string, save bool) error {
 	return nil
 }
 
-func (a *ClientAccess) save(address string) error {
-	file, err := os.CreateTemp(filepath.Dir(a.path), ".client-access-*")
+func saveAccessFile(path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".client-access-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
-	_, err = file.WriteString(address + "\n")
+	_, err = file.Write(data)
 	if err == nil {
 		err = file.Sync()
 	}
@@ -177,7 +207,7 @@ func (a *ClientAccess) save(address string) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(file.Name(), a.path)
+	return os.Rename(file.Name(), path)
 }
 
 func (a *ClientAccess) stop() {
@@ -185,7 +215,7 @@ func (a *ClientAccess) stop() {
 		_ = a.server.Close()
 		// Serve may not have registered the socket yet when the owner disables access.
 		_ = a.listener.Close()
-		a.server, a.listener, a.active = nil, nil, ""
+		a.server, a.listener, a.active, a.leaf = nil, nil, "", nil
 	}
 }
 

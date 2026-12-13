@@ -473,6 +473,7 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
   let tokenCount = 0;
   let activeAddress = enrollment.activeAddress ?? '';
   let configuredAddress = enrollment.configuredAddress ?? activeAddress;
+  function changeClientAccess(address: string) { configuredAddress = activeAddress = address; }
   const refusals = new Map<SessionMethod, Code>();
   const settingsWatchers = new Set<(frame: MessageInitShape<typeof WatchServiceSettingsResponseSchema>) => void>();
 
@@ -536,14 +537,16 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
         },
         async getClientEnrollment(_request, context) {
           await record('enrollment', context.requestHeader, context.signal);
-          return { ...enrollment, activeAddress, configuredAddress };
+          const { certificatePem, publicKeyPin, ...info } = enrollment;
+          return { ...info, activeAddress, configuredAddress,
+            ...(info.local && activeAddress && { certificatePem, publicKeyPin }) };
         },
         async setClientAccess({ address }, context) {
           await record('access', context.requestHeader, context.signal);
           if (!enrollment.local || address === undefined || (address && !enrollment.addresses?.includes(address))) {
             throw new ConnectError('Choose a local address.', Code.InvalidArgument);
           }
-          configuredAddress = activeAddress = address;
+          changeClientAccess(address);
           return {};
         },
         async createClientToken({ confirmedAddress, sameHost }, context) {
@@ -648,6 +651,7 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
     origin: withHostname(await listen(server), hostname),
     listener,
     calls: () => registry.calls.filter((call) => call.listener === listener),
+    changeClientAccess,
     watchAborts,
     refuse(method: SessionMethod, code: Code) { refusals.set(method, code); },
     hold(method: SessionMethod) {

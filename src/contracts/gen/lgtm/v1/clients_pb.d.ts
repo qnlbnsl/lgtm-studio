@@ -525,6 +525,20 @@ export declare type GetClientEnrollmentResponse = Message<"lgtm.v1.GetClientEnro
    * @generated from field: string host_address = 6;
    */
   hostAddress: string;
+
+  /**
+   * Public TLS certificate for the active local listener, for verified installer downloads.
+   *
+   * @generated from field: string certificate_pem = 7;
+   */
+  certificatePem: string;
+
+  /**
+   * Standard base64 SHA-256 digest of the same public key pinned in local invitations.
+   *
+   * @generated from field: string public_key_pin = 8;
+   */
+  publicKeyPin: string;
 };
 
 /**

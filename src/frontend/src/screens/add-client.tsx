@@ -3,7 +3,7 @@ import * as act from '../actions';
 import { Icon, MIN, href, store, update, useNow } from '../lib';
 import { copyText } from '../secure-context';
 import { isLoopbackHost } from '../server/address';
-import { type ClientPlatform, enrollmentCommand, shellArgument, validClientAddress } from '../server/client-installer';
+import { type ClientPlatform, enrollmentCommand, shellArgument, validClientAddress, validClientTls } from '../server/client-installer';
 import * as server from '../server/sync';
 import { t } from '../texts';
 import type { DialogState, JoiningClient, State } from '../types';
@@ -27,6 +27,16 @@ function manualCommand(address: string) {
   const join = 'set -e; saved=$(stty -g); trap \'stty "$saved"\' EXIT; stty -echo; printf "Paste invitation and press Enter: "; ~/.local/bin/lgtm-client join "$1" -';
   return 'mkdir -p ~/.local/bin && go build -o ~/.local/bin/lgtm-client ./src/client/cmd/lgtm-client' +
     ' && bash -c ' + shellArgument(join) + ' join ' + shellArgument(address) + ' && ~/.local/bin/lgtm-client run';
+}
+
+// A local listener can supply its certificate only once it is running. The manual
+// client authenticates the same public key through the private invitation.
+function clientCommand(info: Enrollment, address: string, platform: ClientPlatform) {
+  if (info.local && (info.activeAddress !== address || !info.addresses.includes(address)
+    || !address.startsWith('https://') || !validClientTls(info))) return '';
+  if (!info.installerSha256) return manualCommand(address);
+  const tls = info.local ? { certificatePem: info.certificatePem, publicKeyPin: info.publicKeyPin } : undefined;
+  return enrollmentCommand(address, info.installerSha256, platform, tls);
 }
 
 function SetupGuide({ here }: { here: boolean }) {
@@ -81,17 +91,36 @@ function ChooseServer({ s, d, scope }: SessionProps) {
   const addresses = sameHost && info?.hostAddress ? [info.hostAddress] : info?.addresses ?? [];
   const address = sameHost ? info?.hostAddress ?? '' : chosenAddress;
   const selectable = !!address && addresses.includes(address);
-  const valid = validClientAddress(address) && isLoopbackHost(new URL(address).hostname) === sameHost;
+  const valid = selectable && validClientAddress(address) && isLoopbackHost(new URL(address).hostname) === sameHost
+    && (!info?.local || address.startsWith('https://'));
   const manual = !info?.installerSha256;
-  const command = !info || !selectable || !valid ? ''
-    : manual ? manualCommand(address) : enrollmentCommand(address, info.installerSha256, platform);
   const enable = info?.local && !info.activeAddress;
+  const command = info && valid && !enable ? clientCommand(info, address, platform) : '';
+  const ready = enable ? valid && (manual || /^[a-f0-9]{64}$/.test(info.installerSha256)) : !!command;
   const confirm = async () => {
-    if (!current() || !info || busy || !command) return;
+    if (!current() || !info || busy || !ready) return;
     setBusy(true); setFailed('');
     try {
-      if (enable) await server.setClientAccess(scope, address);
-      if (current()) setInvite({ address, command, manual, local: info.local, sameHost });
+      let line = command;
+      if (enable) {
+        await server.setClientAccess(scope, address);
+        if (!current()) return;
+        // Never reuse a pre-enable offer or switch interfaces if another window changed access.
+        const active = await server.getClientEnrollment(scope).catch(() => null);
+        if (!current()) return;
+        if (!active?.local || active.activeAddress !== address || !active.addresses.includes(address)) {
+          setInfo(undefined);
+          setFailed(t('service.add_client.check_access'));
+          return;
+        }
+        setInfo(active);
+        if (!!info.installerSha256 !== !!active.installerSha256) {
+          setFailed(t('service.add_client.installer_changed'));
+          return;
+        }
+        line = clientCommand(active, address, platform);
+      }
+      if (current() && line) setInvite({ address, command: line, manual, local: info.local, sameHost });
     } catch (e) {
       if (current()) setFailed(server.reason(e));
     } finally {
@@ -110,7 +139,7 @@ function ChooseServer({ s, d, scope }: SessionProps) {
   };
   const other = <button type="button" class="btn" onClick={() => setStep('other')} disabled={busy}>{info?.local ? t('service.add_client.other') : t('service.add_client.different_server')}</button>;
   const hasBack = info && step !== (info.local ? 'host' : 'address');
-  const canConfirm = info && addressing && command;
+  const canConfirm = info && addressing && ready;
   return <Dialog title={t('service.pair_machine.add_a_machine')} onClose={act.closeDialog} closeOnNavigation foot={<>
     {hasBack &&
       <button type="button" class="btn ghost" disabled={busy} onClick={() => {
@@ -156,7 +185,7 @@ function ChooseServer({ s, d, scope }: SessionProps) {
             {addresses.map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
           <p class="muted">{sameHost ? t('service.add_client.host_only') : t('service.add_client.reachable')}</p>
-          {!sameHost && address.startsWith('http:') && <p class="warn-text">{t('service.add_client.http')}</p>}
+          {!info.local && !sameHost && address.startsWith('http:') && <p class="warn-text">{t('service.add_client.http')}</p>}
         </div>
         {!manual && <div class="field">
           <label for="client-platform">{t('service.add_client.platform')}</label>
@@ -168,7 +197,7 @@ function ChooseServer({ s, d, scope }: SessionProps) {
           </select>
         </div>}
         {manual && <p class="muted">{t('service.add_client.manual')}</p>}
-        {!command && <p role="alert">{t('service.add_client.invalid')}</p>}
+        {!ready && <p role="alert">{info.local ? t('service.add_client.invalid_local') : t('service.add_client.invalid')}</p>}
       </> : info.local ? <p class="warn-text">{t('service.add_client.no_local')}</p>
         : <a class="link" href={href('/settings?section=remote')}>{t('service.add_client.no_remote')}</a>}
       {!info.local && !sameHost && info.hostAddress && <button type="button" class="btn" disabled={busy} onClick={() => setStep('sameHost')}>
@@ -182,7 +211,7 @@ function ChooseServer({ s, d, scope }: SessionProps) {
         : <button type="button" class="btn danger" disabled={busy} onClick={() => setStep('disable')}>{t('service.add_client.disable')}</button>}
     </div>}
     {failed && <p role="alert" class="error">{failed}</p>}
-    {(failed || (step === 'address' && !command)) && <button type="button" class="btn" disabled={busy} onClick={load}>{t('service.add_client.refresh')}</button>}
+    {(failed || (addressing && !ready)) && <button type="button" class="btn" disabled={busy} onClick={load}>{t('service.add_client.refresh')}</button>}
   </Dialog>;
 }
 

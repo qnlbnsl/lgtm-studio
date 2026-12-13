@@ -40,21 +40,52 @@ export function validClientAddress(address: string): boolean {
   }
 }
 
+type ClientTls = { certificatePem: string; publicKeyPin: string };
+
+// Check the encoding before putting public material from Machines into a shell command.
+// curl verifies the certificate, the server name and the public key at every connection.
+export function validClientTls(tls: ClientTls): boolean {
+  if (typeof tls?.certificatePem !== 'string' || typeof tls.publicKeyPin !== 'string') return false;
+  if (!/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(tls.publicKeyPin)) return false;
+  if (tls.certificatePem.length > 16384) return false;
+  const pem = /^-----BEGIN CERTIFICATE-----\r?\n([A-Za-z0-9+/=\r\n]+)\r?\n-----END CERTIFICATE-----(?:\r?\n)?$/.exec(tls.certificatePem);
+  if (!pem) return false;
+  const base64 = pem[1].replace(/\r?\n/g, '');
+  try {
+    const der = atob(base64);
+    // A certificate is one sequence starting with the signed certificate data.
+    // Check the lengths here. Leave X.509 validation to curl.
+    if (btoa(der) !== base64 || der.charCodeAt(0) !== 0x30) return false;
+    const length = der.charCodeAt(1);
+    if (length === 0x82) return der.charCodeAt(2) > 0 && der.charCodeAt(4) === 0x30
+      && der.length === 4 + der.charCodeAt(2) * 256 + der.charCodeAt(3);
+    return length === 0x81 && der.charCodeAt(2) >= 128 && der.charCodeAt(3) === 0x30 && der.length === 3 + der.charCodeAt(2);
+  } catch {
+    return false;
+  }
+}
+
 /** The invitation is entered at the terminal only after every download has been checked. */
-export function enrollmentCommand(address: string, digest: string, platform?: ClientPlatform): string {
+export function enrollmentCommand(address: string, digest: string, platform?: ClientPlatform, tls?: ClientTls): string {
   if (!validClientAddress(address) || !/^[a-f0-9]{64}$/.test(digest)) return '';
   if (platform !== undefined && !['linux-amd64', 'linux-arm64', 'darwin-arm64'].includes(platform)) return '';
+  if (tls !== undefined && (!address.startsWith('https://') || !validClientTls(tls))) return '';
   const server = address.replace(/\/$/, '');
+  const trust = tls ? ` --cacert "$ca" --pinnedpubkey sha256//${tls.publicKeyPin}` : '';
   // Run the checks in a separate shell so a failure cannot close the user's interactive shell.
   // curl ignores local configuration and never follows a redirect. The hash comes from Machines.
   const check = [
     'f=$(mktemp "${TMPDIR:-/tmp}/lgtm.XXXXXXXX")',
-    'cleanup() { rm -f -- "$f"; }',
+    tls ? 'ca=; cleanup() { rm -f -- "$f" ${ca:+"$ca"}; }' : 'cleanup() { rm -f -- "$f"; }',
     'trap cleanup EXIT',
-    `curl -qfsS --globoff --max-time 60 -o "$f" "$1/install/${digest}/lgtm-client.sh"`,
+    ...(tls ? [
+      'ca=$(mktemp "$f.XXXXXXXX")',
+      `printf "%b" "${tls.certificatePem.replace(/\r?\n/g, '\\n')}" >"$ca"`,
+    ] : []),
+    `curl -qfsS --globoff${tls ? ' --proto =https' + trust : ''} --max-time 60 -o "$f" "$1/install/${digest}/lgtm-client.sh"`,
     'if command -v sha256sum >/dev/null; then h=$(sha256sum <"$f"); else h=$(shasum -a 256 <"$f"); fi',
     `[ "\${h%% *}" = "${digest}" ] || { echo "Installer checksum mismatch." >&2; exit 1; }`,
-    `bash "$f" --server "$1" --enroll${platform ? ' --platform ' + platform : ''}`,
+    `bash "$f" --server "$1" --enroll${platform ? ' --platform ' + platform : ''}${trust}`,
   ];
   return `sh -ec ${shellArgument(check.join('; '))} sh ${shellArgument(server)}`;
 }

@@ -135,7 +135,7 @@ download() {
         if [[ ${pair%%=*} == "$name" ]]; then want=${pair#*=}; fi
     done
     [[ $want =~ ^[0-9a-f]{64}$ ]] || fail "This installer carries no checksum for $name."
-    curl --disable --silent --show-error --fail --globoff --proto '=https,http' --max-time 300 \
+    curl --disable --silent --show-error --fail --globoff "${download_options[@]}" --max-time 300 \
         --output "$output" "$server/install/$name" || fail "$name could not be downloaded from $server."
     sum=$(sha256_of "$output") || fail "$name could not be checked."
     [[ $sum == "$want" ]] || fail "$name from $server did not match the checksum that this installer carries."
@@ -210,7 +210,7 @@ install_act() {
 }
 
 usage() {
-    printf '%s\n' 'Usage: deploy/install-client.sh [--remove | [--server ADDRESS [--enroll [--platform PLATFORM]]] [--repositories-folder PATH] [--agent-env NAME]... [--agent-limit N]]' >&2
+    printf '%s\n' 'Usage: deploy/install-client.sh [--remove | [--server ADDRESS [--enroll [--platform PLATFORM] [--cacert FILE --pinnedpubkey sha256//PIN]]] [--repositories-folder PATH] [--agent-env NAME]... [--agent-limit N]]' >&2
     exit 2
 }
 
@@ -487,6 +487,8 @@ wait_for_launch_agent() {
 
 main() {
     local repositories_folder='' agent_limit='' remove=0 name server='' enroll=0 requested_platform=''
+    local ca_file='' public_key_pin=''
+    local -a download_options=(--proto '=https,http')
     local -a agent_env_names=()
     while (( $# > 0 )); do
         case $1 in
@@ -501,6 +503,14 @@ main() {
             --platform)
                 (( $# >= 2 )) && [[ -z $requested_platform && -n $2 ]] || usage
                 requested_platform=$2
+                shift 2 ;;
+            --cacert)
+                (( $# >= 2 )) && [[ -z $ca_file && -n $2 ]] || usage
+                ca_file=$2
+                shift 2 ;;
+            --pinnedpubkey)
+                (( $# >= 2 )) && [[ -z $public_key_pin && -n $2 ]] || usage
+                public_key_pin=$2
                 shift 2 ;;
             --remove)
                 (( remove == 0 )) || usage
@@ -527,6 +537,14 @@ main() {
         [[ -n $server ]] || usage
     elif [[ -n $requested_platform ]]; then
         usage
+    fi
+    if [[ -n $ca_file || -n $public_key_pin ]]; then
+        # Use both checks on every artifact, including the service template. Never downgrade
+        # a command with incomplete trust information to the dedicated server defaults.
+        (( enroll )) && [[ $server == https://?* && -f $ca_file && -r $ca_file && -s $ca_file &&
+            $public_key_pin =~ ^sha256//[a-zA-Z0-9+/]{42}[AEIMQUYcgkosw048]=$ ]] ||
+            fail 'Use the HTTPS address, certificate and public key pin from Machines together.'
+        download_options=(--proto '=https' --cacert "$ca_file" --pinnedpubkey "$public_key_pin")
     fi
     if (( remove )) && [[ -n $server || -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
         usage

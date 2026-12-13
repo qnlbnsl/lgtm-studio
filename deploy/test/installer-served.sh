@@ -99,19 +99,34 @@ serve_installer() {
         >"$served/install/lgtm-client.sh"
 }
 
+# Keep the temporary private key outside the folder served by the fixture.
+cert=$WORK/leaf.crt
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+    -subj '/CN=studio.example.test' -addext 'subjectAltName=IP:127.0.0.1' \
+    -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
+    -out "$cert" -keyout "$WORK/leaf.key" >/dev/null 2>&1 || exit 1
+pin=sha256//$(openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER |
+    openssl dgst -sha256 -binary | openssl base64 -A) || exit 1
 "$real_python" -I -c '
-import functools, http.server, sys
+import functools, http.server, ssl, sys, threading
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
 handler.func.log_message = lambda *args: None
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+secure = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(sys.argv[3], sys.argv[4])
+secure.socket = ctx.wrap_socket(secure.socket, server_side=True)
+threading.Thread(target=secure.serve_forever, daemon=True).start()
 with open(sys.argv[2], "w") as port:
-    port.write(str(server.server_address[1]))
+    print(server.server_address[1], secure.server_address[1], file=port)
 server.serve_forever()
-' "$served" "$WORK/port" &
+' "$served" "$WORK/port" "$cert" "$WORK/leaf.key" &
 server_pid=$!
 for _ in $(seq 50); do [[ -s $WORK/port ]] && break; sleep 0.1; done
 [[ -s $WORK/port ]] || { printf 'FAIL the local server did not start\n'; exit 1; }
-ADDRESS=http://127.0.0.1:$(<"$WORK/port")
+read -r http_port https_port <"$WORK/port"
+ADDRESS=http://127.0.0.1:$http_port
+SECURE=https://127.0.0.1:$https_port
 
 # The stand-ins of the service managers and the processor name.
 shims=$WORK/shims
@@ -151,7 +166,7 @@ printf '%s\n' "\$*" >>"\$CALLS_LOG.curl"
 for argument in "\$@"; do
     case \$argument in
         *://*)
-            if [[ \$argument != "$ADDRESS"/* && \$argument != "$LAN"/* ]]; then
+            if [[ \$argument != "$ADDRESS"/* && \$argument != "$LAN"/* && \$argument != "$SECURE"/* ]]; then
                 printf 'curl %s\n' "\$argument" >>"\$CALLS_LOG.other-origins"
                 exit 7
             fi ;;
@@ -231,6 +246,15 @@ check 'every download names that address' \
 run --
 check 'the served installer without an address is refused' test "$RC" -eq 2
 
+run -- --server "$LAN" --enroll --cacert "$cert" --pinnedpubkey "$pin"
+check 'a pinned install refuses plain HTTP' grep -q 'HTTPS address' "$OUT"
+run -- --server "$SECURE" --enroll --cacert "$cert"
+check 'an absent public key pin cannot downgrade an install' grep -q 'HTTPS address' "$OUT"
+run -- --server "$SECURE" --enroll --pinnedpubkey "$pin"
+check 'an absent certificate cannot downgrade an install' grep -q 'HTTPS address' "$OUT"
+run -- --server "$SECURE" --enroll --cacert "$cert" --pinnedpubkey 'sha256//bad'
+check 'a malformed public key pin is refused before downloading' grep -q 'HTTPS address' "$OUT"
+
 T=$(mktemp -d "$WORK/t.XXXXXX") && H=$T/home && mkdir -p "$H" && RC=0
 env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" \
     "$real_bash" "$root/deploy/install-client.sh" --server "$ADDRESS" >"$T/out" 2>&1 || RC=$?
@@ -246,7 +270,7 @@ enroll() {
     env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" invitation=unused \
         SHIM_LINGER=no SHIM_OS="$1" SHIM_MACHINE="$2" FAIL_JOIN="${4:-}" \
         "$real_python" -I - "$real_bash" -x "$served/install/lgtm-client.sh" \
-        --server "$LAN" --enroll --platform "$3" >"$OUT" 2>&1 <<'PY' || RC=$?
+        --server "${5:-$LAN}" --enroll --platform "$3" "${@:6}" >"$OUT" 2>&1 <<'PY' || RC=$?
 import errno, os, pty, signal, sys
 signal.alarm(15)
 pid, tty = pty.fork()
@@ -302,6 +326,17 @@ for platform in linux-amd64 linux-arm64 darwin-arm64; do
         test -z "$(grep -rlF "$synthetic" "$T" "$served")"
     check "$platform avoids privilege changes" test -z "$(grep -E '^(sudo |loginctl enable-linger )' "$T/calls.log")"
 done
+
+fresh_home
+enroll Linux x86_64 linux-amd64 '' "$SECURE" --cacert "$cert" --pinnedpubkey "$pin"
+check 'a pinned self-signed HTTPS server installs and joins' test "$RC" -eq 0
+check 'all three downloads require the certificate and pin' \
+    test "$(grep -Fc -- "--proto =https --cacert $cert --pinnedpubkey $pin " "$T/calls.log.curl")" -eq 3
+check 'the installed client joins the HTTPS address' grep -Fq " join $SECURE - " "$T/calls.log.join"
+fresh_home
+enroll Linux x86_64 linux-amd64 '' "$SECURE" --cacert "$cert" --pinnedpubkey "sha256//$(printf 'A%.0s' {1..43})="
+check 'a trusted certificate with a wrong public key pin fails the download' grep -q 'could not be downloaded' "$OUT"
+check 'a wrong pin leaves no installed program' test ! -e "$H/.local/bin/lgtm-client"
 
 fresh_home
 enroll Linux x86_64 linux-arm64

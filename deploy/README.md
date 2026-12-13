@@ -10,9 +10,27 @@ A desktop running SQLite can also coordinate other computers.
 In **Machines**, select **Add client**, **This computer**, and **Keep SQLite**.
 Select a private address on a trusted network.
 Confirm **Enable client access** to open port 18879 on that address.
-The new listener serves client connections and installer files.
+The listener uses Transport Layer Security (TLS) for every remote client connection and installer download.
 The website stays on the local computer.
-Plain network traffic is unencrypted.
+The desktop and its own client can still connect over loopback.
+These settings leave dedicated servers and their proxies unchanged.
+
+The installation creates a certificate for the selected address.
+The command from **Machines** supplies the public certificate and a fingerprint of its key to curl.
+Every download must match the certificate, the host, the key fingerprint and the expected checksum.
+Copy the command directly from the local website.
+Do not bypass a failed check or add the certificate to the system trust store.
+The invitation pins the same public key for enrollment, account synchronization and subsequent connections.
+A client from the earlier unencrypted preview needs a new enrollment.
+
+Keep the private file `client-access.pem` in the server data folder with the rest of the installation.
+Never share it with the client.
+The certificate survives a restart.
+Studio renews it with the same key when it starts within 30 days of expiry or when you select a different address.
+A client still needs a new invitation to change its saved address.
+If the file is damaged, remote access stops.
+Restore the original file from a private backup before retrying.
+
 Check the firewall and network route from the client computer before sharing the invitation.
 The server remembers the address across restarts.
 It never selects a replacement if that address disappears.
