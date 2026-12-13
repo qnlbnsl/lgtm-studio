@@ -179,7 +179,7 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var machine machines.Machine
 	var savedMode webv1.RunMode
 	var writerRevision int64
-	var savedSignIn, role, chatID, chatOpening, name string
+	var savedSignIn, savedStart, role, chatID, chatOpening, name string
 	var retired bool
 	var ownerDefault bool
 	if err := tx.QueryRow(ctx, `
@@ -188,11 +188,13 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
        coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
-       run_mode, writer_fence, coalesce(sign_in_id, ''),owner_harness_default,role,coalesce(chat_id,''),coalesce(chat_opening,''),chat_retired,name
+       run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, role,
+       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, '')
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &role, &chatID, &chatOpening, &retired, &name); err != nil {
+		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &role,
+		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
 		return 0, err
 	}
 	handoff := req.handoffMode != nil
@@ -258,7 +260,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	var resolution *webv1.ModelResolution
 	if s.modelPolicy != nil && !ownerDefault {
 		var err error
-		previous, err := s.modelPolicy.Selection(ctx, tx, agentID, "")
+		previous, err := s.resumeSelection(ctx, tx, agentID, savedStart, chatID != "")
 		if err != nil {
 			return 0, err
 		}
@@ -273,7 +275,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			} else if recovering {
 				targetSignIn = savedSignIn
 			}
-			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn)
+			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn, previous)
 		}
 		if err != nil {
 			return 0, err

@@ -236,7 +236,13 @@ func (s *Service) chatModel(ctx context.Context, tx *store.Tx, a *webv1.Agent, c
 	var r *webv1.ModelResolution
 	var err error
 	if c.parent != nil {
-		r, err = s.resolveResumeModels(ctx, tx, a.ClientId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId())
+		// A legacy parent can predate model policy. Its new chat still needs
+		// a fresh resolution and its own assignment before the first start.
+		parent, e := s.modelPolicy.Selection(ctx, tx, *c.parent, "")
+		if e != nil {
+			return e
+		}
+		r, err = s.resolveResumeModels(ctx, tx, a.ClientId, *c.parent, a.ProjectId, a.RunMode, a.GetSignInId(), parent)
 	} else {
 		if err = modelpolicy.CheckClient(ctx, tx, a.ClientId, false); err != nil {
 			return errChoiceUnavailable
