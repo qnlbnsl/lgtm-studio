@@ -274,3 +274,57 @@ func TestAskOwnerFollowsResumedConversation(t *testing.T) {
 		})
 	}
 }
+
+func TestAskOwnerSurvivesModeChangeAfterRestart(t *testing.T) {
+	f := newFixture(t)
+	lead := f.agent(t, "", levelAsk)
+	service := agents.NewService(f.db, nil, f.registry, f.commands, nil, nil, t.Context())
+	f.service.SetAgentMessages(service.SendOwnerAnswer)
+	ask := func(question string) string {
+		t.Helper()
+		id, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{Question: question, Recommendation: proto.String("Proceed.")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	end := func(reason string) {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.StartEnded(ctx, tx, lead.id, lead.start, reason)
+		})
+	}
+
+	earlier := ask("Continue?")
+	end("machine_restarted")
+	f.requireOpen(t, earlier)
+	lead.start, lead.run = newID(t), newID(t)
+	storetest.Exec(t, f.observer, "UPDATE agents SET start_id=$2, run_id=$3 WHERE id=$1", lead.id, lead.start, lead.run)
+	current := ask("Run the checks?")
+	native := f.ask(t, lead, 1, &linkv1.RequestAsked_Question{Question: &linkv1.QuestionAsked{
+		Questions: []*linkv1.Question{{Text: "Which folder?"}},
+	}})
+	var permission string
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		permission, err = f.service.AskPersonalFile(ctx, tx, f.machine, lead.id, "notes/private.md")
+		return err
+	})
+	end(agents.StartEndedForModeChange)
+	f.requireOpen(t, earlier)
+	f.requireOpen(t, current)
+	f.requireClosed(t, native, webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED)
+	f.requireClosed(t, permission, webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED)
+
+	lead.start = newID(t)
+	storetest.Exec(t, f.observer, "UPDATE agents SET start_id=$2, state='idle', active_turn=NULL WHERE id=$1", lead.id, lead.start)
+	accept := &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}}
+	f.answer(t, "after-change", earlier, accept)
+	f.answer(t, "after-change", earlier, accept)
+	if f.commands.count() != 1 || f.commands.commands[0].GetPrompt().GetStartId() != lead.start {
+		t.Fatal("The earlier answer did not reach the replacement start exactly once.")
+	}
+	end("")
+	f.requireClosed(t, current, webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED)
+	f.requireRefused(t, current, accept, errNotWaiting)
+}

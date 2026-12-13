@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -136,5 +137,49 @@ func TestWaitingAnswerRequiresSameConversation(t *testing.T) {
 	}
 	if storetest.Scalar[string](t, f.observer, "SELECT delivery FROM thread_items WHERE answered_request_id=$1", id) != "not_delivered" {
 		t.Fatal("The answer did not record failed delivery after a session replacement.")
+	}
+}
+
+func TestRunModeChangeRoutesOwnerAnswerToReadyWriter(t *testing.T) {
+	f, client, old := newInteractiveAgent(t)
+	requestID := recordsID(t)
+	f.apply(t, old.machine, func(ctx context.Context, tx *store.Tx) error {
+		_, err := AppendRequestItem(ctx, tx, old.agent, 1, requestID)
+		return err
+	})
+	var releases []string
+	f.service.RegisterRequestHooks(RequestHooks{StartEnded: func(_ context.Context, _ *store.Tx, agent, start, reason string) error {
+		if agent != old.agent || start != old.start {
+			t.Error("The mode change released another writer's requests.")
+		}
+		releases = append(releases, reason)
+		return nil
+	}})
+	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
+		&webv1.ChangeAgentRunModeRequest{AgentId: old.agent, RunMode: modeInteractive}, actionKey(t)); err != nil {
+		t.Fatal(err)
+	}
+	f.apply(t, old.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, old.machine, old.ended(old.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	if len(releases) != 1 || releases[0] != StartEndedForModeChange {
+		t.Fatalf("The mode change reported the wrong request lifecycle: %v.", releases)
+	}
+	next, start := interactiveStart(t, f, old, 1)
+	f.apply(t, next.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.SendOwnerAnswer(ctx, tx, next.machine, next.agent, requestID, "Proceed.")
+	})
+	f.apply(t, next.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, next.machine, next.started(next.run))
+	})
+	if len(f.agentCommands(t, next, link.CommandPrompt)) != 0 {
+		t.Fatal("The answer was dispatched before the replacement was ready.")
+	}
+	reportTerminal(t, f, next, start.GetTerminalId(), start.GetWriterFence(), linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)
+	prompts := f.agentCommands(t, next, link.CommandPrompt)
+	if len(prompts) != 1 || prompts[0].GetPrompt().GetStartId() != next.start || !storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND start_id = $2 AND number = $3 AND answered_request_id = $4)`,
+		next.agent, next.start, prompts[0].GetPrompt().GetTurn(), requestID) {
+		t.Fatal("The replacement did not receive one prompt linked to the original question.")
 	}
 }
