@@ -87,7 +87,11 @@ async function peer(pageOrigin: string) {
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const signIns = controlledWatch<MessageInitShape<typeof WatchSignInsResponseSchema>>();
   const output = controlledWatch<{ offset: bigint; data: Uint8Array; authorizationUrl?: string; authMethods?: string[] }>();
-  const replies = { update: Promise.resolve(), start: Promise.resolve(), studioSignIn: false, registry: false };
+  const replies = {
+    update: Promise.resolve(), start: Promise.resolve(), studioSignIn: false, registry: false,
+    backups: Promise.resolve(),
+    checkpoint: { agentId: 'source', backupId: 'checkpoint', disconnectedStartId: 'offline-start', projectName: 'Earlier work', machineName: 'Travel laptop', savedAt: ts(NOW) },
+  };
   const calls = {
     add: [] as Recorded<AddSignInRequest>[], update: [] as Recorded<unknown>[], remove: [] as Recorded<unknown>[],
     preferred: [] as Recorded<unknown>[], start: [] as Recorded<StartMachineSignInRequest>[], input: [] as Recorded<SendSignInInputRequest>[],
@@ -145,10 +149,11 @@ async function peer(pageOrigin: string) {
         calls.cancel.push({ body, key: key(context.requestHeader) });
         return {};
       });
-      router.rpc(ProjectService.method.listSessionBackups, (body) => ({
-        backups: body.repositoryId === repository.id && body.signInId === MAX && body.harness === 'claude' && body.includeDisconnected
-          ? [{ agentId: 'source', backupId: 'checkpoint', disconnectedStartId: 'offline-start', projectName: 'Earlier work', machineName: 'Travel laptop', savedAt: ts(NOW) }] : [],
-      }));
+      router.rpc(ProjectService.method.listSessionBackups, async (body) => {
+        await replies.backups;
+        return { backups: body.repositoryId === repository.id && body.signInId === MAX && body.harness === 'claude' && body.includeDisconnected
+          ? [replies.checkpoint] : [] };
+      });
       router.rpc(ProjectService.method.createProject, (body, context) => {
         calls.project.push({ body, key: key(context.requestHeader) });
         throw new ConnectError('The fixture keeps no project.', Code.FailedPrecondition);
@@ -651,3 +656,51 @@ signInTest('New project pins the offline checkpoint and clears it when the accou
   const request = await recorded(rig.calls.project, 0, 'The selected checkpoint reached the project service.');
   expect(request.body).toMatchObject({ signInId: MAX, recoverAgentId: 'source', recoverBackupId: 'checkpoint', recoverDisconnectedStartId: 'offline-start' });
 });
+
+for (const [scenario, change] of [
+  ['keeps a checkpoint when the machine is renamed', { machineName: 'Renamed laptop' }],
+  ['rejects a newer checkpoint', { backupId: 'later' }],
+  ['rejects a different source', { agentId: 'another' }],
+  ['rejects a different offline start', { disconnectedStartId: 'different' }],
+  ['rejects a change from offline to released', { disconnectedStartId: '' }],
+] as const) {
+  signInTest(`New project ${scenario} after account verification returns`, async ({ page, rig }) => {
+    rig.replies.studioSignIn = true;
+    const checking = { ...max, machines: [{ clientId: desk.id, state: SignInMachineState.NOT_CHECKED, preferred: true }] };
+    await enter(page, rig, '/harnesses', [lead], [max]);
+    await page.evaluate((opener) => (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog(opener),
+      { type: 'new-project', machine: desk.id, repo: repository.id });
+    const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
+    const conversation = dialog.getByRole('combobox', { name: 'Conversation', ...exact });
+    const create = dialog.getByRole('button', { name: 'Create project', ...exact });
+    await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Keep this checkpoint.');
+    await conversation.selectOption('source');
+    await expect(create).toBeEnabled();
+
+    const watch = rig.signIns.attempts.at(-1)!;
+    watch.send({ change: { case: 'saved', value: checking } });
+    await expect(dialog.getByText(/Verify the same account/)).toBeVisible();
+    await expect(create).toBeDisabled();
+    Object.assign(rig.replies.checkpoint, change);
+    let release!: () => void;
+    rig.replies.backups = new Promise<void>((done) => { release = done; });
+    try {
+      watch.send({ change: { case: 'saved', value: max } });
+      await expect(dialog.getByText(/Checking for saved conversations/)).toBeVisible();
+      await expect(create).toBeDisabled();
+    } finally {
+      release();
+    }
+    if (!('machineName' in change)) {
+      await expect(dialog.getByRole('alert')).toContainText('no longer available');
+      await expect(create).toBeDisabled();
+      expect(rig.calls.project).toHaveLength(0);
+      return;
+    }
+    await expect(dialog.getByRole('alert')).toContainText('Renamed laptop is offline');
+    await expect(conversation).toHaveValue('source');
+    await create.click();
+    const request = await recorded(rig.calls.project, 0, 'The original checkpoint was submitted.');
+    expect(request.body).toMatchObject({ signInId: MAX, recoverAgentId: 'source', recoverBackupId: 'checkpoint', recoverDisconnectedStartId: 'offline-start' });
+  });
+}
