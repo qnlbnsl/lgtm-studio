@@ -553,7 +553,7 @@ func TestPinnedHarnessesReadTheAgentFiles(t *testing.T) {
 	// The inline settings of `_meta.claudeCode.options.settings` are the tier below a managed policy,
 	// so LGTM Studio's fixed keys stay inline.
 	params, _ := json.Marshal(acpNewSessionParams("/work", false))
-	for _, key := range []string{"disableRemoteControl", "remoteControlAtStartup", "disableClaudeAiConnectors", "autoMemoryEnabled", "strictMcpConfig"} {
+	for _, key := range []string{"disableRemoteControl", "remoteControlAtStartup", "disableClaudeAiConnectors", "syncClaudeAiSkills", "syncClaudeAiPlugins", "autoMemoryEnabled", "strictMcpConfig"} {
 		if !strings.Contains(string(params), `"`+key+`"`) {
 			t.Errorf("session/new lost the fixed key %s", key)
 		}

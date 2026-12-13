@@ -3631,7 +3631,7 @@ An incompatible choice leaves the session available for recovery in either deplo
 On 2026-12-12, the client rejected skills from the anthropic-skills namespace during a Claude start.
 The launch report named skills outside the verified set.
 Claude Code loads those skills from the signed-in account when it reads the managed user profile.
-In both deployment modes, Studio disables account skill and plugin sync for each new or resumed Claude Code session.
+In both deployment modes, Studio requests that Claude Code leave account skills and plugins out of each new or resumed session.
 The client still rejects any unexpected entry in a start report.
 
 ## 2206. A quiet tool call left the chat showing only Working
@@ -3708,3 +3708,11 @@ The candidate build now uses ad hoc signatures for Electron without hardened lib
 Published builds still require Developer ID signing, the hardened runtime and notarization.
 The installed candidate reopened the same local database and client identity after an interruption.
 The signing change also applies to the desktop in client and viewer modes.
+
+## 2214. A machine sign-in hid a recorded usage limit
+
+On 2026-12-12, the browser check for clearing a usage restriction reproduced a missing limit on the Harnesses page.
+The message about a separate Studio sign-in replaced the limit on the machine's account row.
+The row now shows both facts in all deployment modes.
+Clearing the restriction removes only the limit.
+It leaves the Studio sign-in requirement visible.
