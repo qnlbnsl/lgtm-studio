@@ -10,7 +10,8 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -219,7 +220,7 @@ func (f folderFiles) list(_ context.Context, folder string) ([]string, error) {
 		return nil, folderError()
 	}
 	defer root.Close()
-	dir, err := root.OpenFile(folder, os.O_RDONLY|syscall.O_DIRECTORY, 0)
+	dir, err := root.OpenFile(folder, os.O_RDONLY|platform.Directory, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

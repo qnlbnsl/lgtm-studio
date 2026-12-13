@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 )
 
@@ -61,8 +62,7 @@ func ValidCloneParent(parent, name string) bool {
 			return false
 		}
 	}
-	child := path.Join(parent, name)
-	return path.Dir(child) == parent && len(child) <= resolvedPathLimit
+	return validRepositoryChild(parent, name)
 }
 
 // ValidCreationRoot checks the root and its immediate child before queuing the command.
@@ -74,6 +74,13 @@ func ValidCreationRoot(root, name string, workspace bool) bool {
 		if !workspace || root != "~" && !strings.HasPrefix(root, "~/") {
 			return false
 		}
+	}
+	return validRepositoryChild(root, name)
+}
+
+func validRepositoryChild(root, name string) bool {
+	if clientpath.Windows(root) {
+		return clientpath.WindowsName(name) && len(strings.TrimSuffix(root, "\\"))+1+len(name) <= resolvedPathLimit
 	}
 	child := path.Join(root, name)
 	return path.Dir(child) == root && len(child) <= resolvedPathLimit

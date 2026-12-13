@@ -43,7 +43,7 @@ func jobSandbox(ctx context.Context, opts Options, folders partFolders, db *data
 		if err != nil {
 			return process{}, err
 		}
-		p.argv, p.env, p.dir = cmd.Args, env, "/"
+		p.argv, p.env, p.dir = cmd.Args, env, filepath.VolumeName(state)+string(filepath.Separator)
 		return p, nil
 	}, nil
 }

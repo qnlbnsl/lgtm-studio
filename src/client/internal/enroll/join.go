@@ -13,7 +13,9 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+
 	"time"
 	"unicode/utf8"
 
@@ -91,7 +93,7 @@ type enrollmentFile struct {
 
 // LoadServer reads and validates the saved enrollment.
 func LoadServer(f *state.Folder) (Server, error) {
-	file, err := os.OpenFile(f.Paths().Identity, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := platform.Open(f.Paths().Identity, os.O_RDONLY, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return Server{}, ErrEnrollmentMissing
 	}
@@ -101,8 +103,7 @@ func LoadServer(f *state.Folder) (Server, error) {
 	defer file.Close()
 
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 ||
-		info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+	if err != nil || !info.Mode().IsRegular() || !platform.Private(file, info) {
 		return Server{}, ErrEnrollmentInvalid
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxEnrollmentBytes+1))

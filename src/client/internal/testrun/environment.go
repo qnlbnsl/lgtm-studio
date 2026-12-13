@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -113,6 +114,9 @@ func partEnvironment(base []string, folders partFolders, suite *Suite) []string 
 		}
 	}
 	env = append(env, "HOME="+folders.home, "TMPDIR="+folders.tmp, "TMP="+folders.tmp, "TEMP="+folders.tmp)
+	if runtime.GOOS == "windows" {
+		env = append(env, "USERPROFILE="+folders.home, "LOCALAPPDATA="+folders.home, "APPDATA="+folders.home)
+	}
 	for _, cache := range cacheVariables {
 		env = append(env, cache[0]+"="+filepath.Join(folders.root, "caches", cache[1]))
 	}
@@ -130,6 +134,13 @@ func partEnvironment(base []string, folders partFolders, suite *Suite) []string 
 }
 
 func refusedName(name string) bool {
+	if runtime.GOOS == "windows" {
+		name = strings.ToUpper(name)
+		switch name {
+		case "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "HOME", "TMPDIR", "TMP", "TEMP":
+			return true
+		}
+	}
 	for _, prefix := range refusedPrefixes {
 		if strings.HasPrefix(name, prefix) {
 			return true

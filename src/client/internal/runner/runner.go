@@ -24,7 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -347,12 +347,10 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		}
 	}
 	dir := filepath.Join(opts.StateDir, "runner")
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := platform.Mkdir(dir); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, errGuardJournal
 	}
-	var stat unix.Stat_t
-	if unix.Lstat(dir, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR ||
-		stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
+	if !isPrivateHarnessFolder(dir) {
 		return nil, errGuardJournal
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -366,7 +364,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		// The client's runner sees every numbered report, also those that its keepers send.
 		r.opts.Emit = r.observeUsage(opts.Emit)
 	}
-	if opts.keeperCheckout == nil && opts.SignIns != nil && opts.SignInStore != nil {
+	if nativeAgentExecution && opts.keeperCheckout == nil && opts.SignIns != nil && opts.SignInStore != nil {
 		// The client's runner sends each Codex session that a harness renewed (signin_codex.go).
 		r.workers.Go(r.watchCodexSessions)
 		r.workers.Go(r.watchCursorSessions)
@@ -863,15 +861,15 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 		}
 		return reason
 	}
-	var stat unix.Stat_t
-	if unix.Fstat(int(checkout.Dir.Fd()), &stat) != nil {
+	device, inode, ok := runnerDirectoryID(checkout.Dir)
+	if !ok {
 		_ = checkout.Dir.Close()
 		return reasonChanged
 	}
 	for _, other := range r.leads {
 		if other != l && other.held && other.record.CheckoutPath != "" &&
 			(other.record.CheckoutPath == checkout.Path ||
-				other.record.Device == uint64(stat.Dev) && other.record.Inode == stat.Ino) &&
+				other.record.Device == device && other.record.Inode == inode) &&
 			!r.claims.shares(other.id, l.agent, request.GetSharedClaimAgentId()) {
 			_ = checkout.Dir.Close()
 			return reasonChanged
@@ -884,7 +882,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	l.checkout = checkout
 	l.roots = startedRoots(request, checkout)
 	l.record.CheckoutPath = checkout.Path
-	l.record.Device, l.record.Inode = uint64(stat.Dev), stat.Ino
+	l.record.Device, l.record.Inode = device, inode
 	l.record.Unborn = checkout.Unborn
 	l.record.GitIdentity = checkout.GitIdentity()
 	l.record.Phase = guardPendingLaunch

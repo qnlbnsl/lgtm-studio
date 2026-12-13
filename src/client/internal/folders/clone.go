@@ -18,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"golang.org/x/sys/unix"
 )
 
 // CloneLimit is how long one clone may run before it is stopped and refused.
@@ -122,11 +121,11 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 		return nil, pathRefuse, nil
 	}
 	rootFD := int(root.Fd())
-	var entry unix.Stat_t
-	switch err := unix.Fstatat(rootFD, name, &entry, unix.AT_SYMLINK_NOFOLLOW); {
+	var entry folderStat
+	switch err := statAt(rootFD, name, &entry, noFollow); {
 	case err == nil:
 		return nil, nameExists, nil
-	case !errors.Is(err, unix.ENOENT):
+	case !errors.Is(err, fs.ErrNotExist):
 		return nil, readRefuse, nil
 	}
 	git := opts.Git
@@ -150,9 +149,9 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 			_ = os.Remove(note)
 		}
 	}
-	if err := unix.Mkdirat(rootFD, stageName, 0o700); err != nil {
+	if err := createCloneStage(rootFD, stageName); err != nil {
 		_ = os.Remove(note)
-		if command.ParentFolder != nil && (errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EROFS)) {
+		if command.ParentFolder != nil && (errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EROFS)) {
 			return nil, notWritable, nil
 		}
 		return nil, readRefuse, nil
@@ -199,7 +198,7 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 	}
 	if err := publishRepository(rootFD, stageName, name); err != nil {
 		retire()
-		if errors.Is(err, unix.EEXIST) || errors.Is(err, unix.ENOTEMPTY) {
+		if errors.Is(err, fs.ErrExist) || errors.Is(err, syscall.ENOTEMPTY) {
 			return nil, nameExists, nil
 		}
 		return nil, failed, nil
@@ -226,7 +225,7 @@ func CloneRepository(ctx context.Context, configured string, command *linkv1.Clo
 		if writeCloneNote(note, stage) != nil {
 			return nil, none, ErrCloneUnknown
 		}
-		if unix.Renameat(rootFD, name, rootFD, stageName) != nil {
+		if restoreCloneStage(rootFD, name, stageName) != nil {
 			_ = os.Remove(note)
 			return nil, none, ErrCloneUnknown
 		}
@@ -300,26 +299,6 @@ func cloneStagePath(path string) bool {
 		strings.HasPrefix(filepath.Base(path), cloneStagePrefix) && len(filepath.Base(path)) > len(cloneStagePrefix)
 }
 
-// removeCloneStage removes the temporary folder of a clone and reports whether it is gone. A path
-// that is no folder of this user, such as a link put in its place, is left alone.
-func removeCloneStage(stage string) bool {
-	info, err := os.Lstat(stage)
-	if errors.Is(err, fs.ErrNotExist) {
-		return true
-	}
-	if err != nil || !info.IsDir() {
-		return false
-	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Uid != uint32(os.Geteuid()) {
-		return false
-	}
-	if os.RemoveAll(stage) != nil {
-		return false
-	}
-	_, err = os.Lstat(stage)
-	return errors.Is(err, fs.ErrNotExist)
-}
-
 // validCloneNoteName accepts an operation identifier as a plain file name.
 func validCloneNoteName(name string) bool {
 	if len(name) == 0 || len(name) > 64 {
@@ -352,13 +331,13 @@ func writeCloneNote(note, stage string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(dir.Sync(), dir.Close())
+	return errors.Join(syncRepositoryDirectory(dir), dir.Close())
 }
 
 // validCloneLink accepts an HTTPS or SSH link to a repository, with an optional user name and
 // without a password: https://host/path, ssh://[user@]host[:port]/path, or [user@]host:path.
 func validCloneLink(link string) bool {
-	if link == "" || len(link) > maxCloneLinkBytes || !utf8.ValidString(link) || strings.HasPrefix(link, "-") ||
+	if filepath.VolumeName(link) != "" || link == "" || len(link) > maxCloneLinkBytes || !utf8.ValidString(link) || strings.HasPrefix(link, "-") ||
 		strings.ContainsFunc(link, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||
 		strings.Contains(link, "::") {
 		return false
@@ -399,24 +378,6 @@ func validCloneLink(link string) bool {
 	return validOriginHost(host) && strings.Trim(path, "/") != ""
 }
 
-// FindGit returns the resolved absolute path of the Git program on the client's search path, or
-// an empty string.
-func FindGit() string {
-	path, err := exec.LookPath("git")
-	if err != nil || !filepath.IsAbs(path) {
-		return ""
-	}
-	path, err = filepath.EvalSymlinks(path)
-	if err != nil {
-		return ""
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return ""
-	}
-	return path
-}
-
 const maxRepositoryGitOutput = 1 << 20
 
 var errRepositoryGitOutput = errors.New("Git wrote more output than the client reads.")
@@ -438,7 +399,7 @@ func runRepositoryGit(ctx context.Context, git, dir string, own bool, stdin []by
 // runRepositoryGitWith is runRepositoryGit with lend, which may give the command a credential
 // through gitenv.LendToken before it starts. Nil lends nothing.
 func runRepositoryGitWith(ctx context.Context, git, dir string, own bool, stdin []byte, lend lender, args ...string) (string, int, error) {
-	prefix := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}
+	prefix := []string{"-c", "core.hooksPath=" + gitNull, "-c", "core.fsmonitor=false"}
 	cmd := exec.CommandContext(ctx, git, append(prefix, args...)...)
 	cmd.Dir = dir
 	cmd.Env = repositoryGitEnvironment(own)
@@ -454,16 +415,8 @@ func runRepositoryGitWith(ctx context.Context, git, dir string, own bool, stdin 
 	}
 	var stdout limitedGitOutput
 	cmd.Stdout = &stdout
-	// A new session has no terminal, so neither Git nor SSH can ask a question there.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error {
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-			return os.ErrProcessDone
-		}
-		return nil
-	}
-	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	// Start without a terminal and stop the whole process tree on cancellation.
+	err := runGitCommand(cmd, true)
 	if ctx.Err() != nil {
 		return "", -1, ctx.Err()
 	}
@@ -485,13 +438,14 @@ func runRepositoryGitWith(ctx context.Context, git, dir string, own bool, stdin 
 func repositoryGitEnvironment(own bool) []string {
 	fixed := []string{"LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_MERGE_AUTOEDIT=no", "SSH_ASKPASS_REQUIRE=never"}
 	if !own {
-		return append(fixed, "PATH="+os.Getenv("PATH"), "HOME="+os.DevNull, "XDG_CONFIG_HOME="+os.DevNull,
-			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM="+os.DevNull, "GIT_CONFIG_GLOBAL="+os.DevNull,
+		return append(fixed, "PATH="+os.Getenv("PATH"), "HOME="+gitNull, "XDG_CONFIG_HOME="+gitNull,
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM="+gitNull, "GIT_CONFIG_GLOBAL="+gitNull,
 			"GIT_ATTR_NOSYSTEM=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
 	}
 	env := make([]string, 0, 32)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
+		name = environmentKey(name)
 		switch {
 		case strings.HasPrefix(name, "GIT_"), name == "SSH_ASKPASS", name == "SSH_ASKPASS_REQUIRE",
 			name == "LC_ALL", name == "DISPLAY", name == "WAYLAND_DISPLAY":
@@ -521,7 +475,7 @@ func validGitBranch(ctx context.Context, git, branch string) bool {
 	if branch == "" || len(branch) > 255 || !utf8.ValidString(branch) || strings.HasPrefix(branch, "-") || branch == "HEAD" {
 		return false
 	}
-	_, code, err := runRepositoryGit(ctx, git, "/", false, nil, "check-ref-format", "refs/heads/"+branch)
+	_, code, err := runRepositoryGit(ctx, git, gitRoot(git), false, nil, "check-ref-format", "refs/heads/"+branch)
 	return err == nil && code == 0
 }
 

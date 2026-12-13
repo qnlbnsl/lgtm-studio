@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -335,6 +334,9 @@ func (r *Runner) findProgram() (string, string) {
 	if program == "" {
 		if executable, err := os.Executable(); err == nil {
 			sibling := filepath.Join(filepath.Dir(executable), "lgtm-act")
+			if runtime.GOOS == "windows" {
+				sibling += ".exe"
+			}
 			if info, err := os.Stat(sibling); err == nil && info.Mode().IsRegular() {
 				program = sibling
 			}
@@ -353,6 +355,9 @@ func (r *Runner) findProgram() (string, string) {
 	// Version discovery needs no checkout, workflow, agent variables or owner configuration.
 	cmd.Dir = r.runsRoot()
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + r.runsRoot(), "ACT_DISABLE_VERSION_CHECK=1"}
+	if runtime.GOOS == "windows" {
+		cmd.Env = []string{"HOME=" + cmd.Dir, "USERPROFILE=" + cmd.Dir, "LOCALAPPDATA=" + cmd.Dir, "APPDATA=" + cmd.Dir, "ACT_DISABLE_VERSION_CHECK=1"}
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		return "", reasonNoProgram
@@ -457,16 +462,20 @@ func (r *Runner) git() string {
 	return found
 }
 
+func gitVariable(entry string) bool {
+	return strings.HasPrefix(entry, "GIT_") || runtime.GOOS == "windows" && len(entry) >= 4 && strings.EqualFold(entry[:4], "GIT_")
+}
+
 // gitIn runs Git in a folder without the repository's hooks, and returns its combined output.
 func (r *Runner) gitIn(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	full := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}, args...)
+	full := append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}, args...)
 	cmd := exec.CommandContext(ctx, r.git(), full...)
 	cmd.Dir = dir
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "GIT_") {
+		if !gitVariable(entry) {
 			env = append(env, entry)
 		}
 	}
@@ -508,6 +517,7 @@ type run struct {
 	cancelled bool
 	pid       int
 	cmdCancel context.CancelFunc
+	tree      actionTree
 
 	// The plan and what the runner reported, which only the reader changes.
 	jobs    []*jobState
@@ -729,11 +739,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if err != nil {
 		return errored(reasonIsolation)
 	}
-	// The runner and its own children are a process group, which a cancellation signals. Each step
-	// runs in a session of its own, which the client finds by the run's variable LGTM_RUN_ID.
-	cmd.Cancel = func() error { return signalGroup(cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = r.opts.StopGrace + time.Second
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return errored(reasonNoStart)
@@ -747,7 +753,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 		c.skipAll()
 		return ended(linkv1.RunState_RUN_STATE_CANCELLED, reasonCancelled)
 	}
-	err = cmd.Start()
+	err = c.startRunner(cmd)
 	if err == nil {
 		c.pid = cmd.Process.Pid
 		c.cmdCancel = cancel
@@ -760,9 +766,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	}
 	watched := make(chan struct{})
 	go c.watch(watched)
-	c.read(reader)
-	_ = reader.Close()
-	waitErr := cmd.Wait()
+	waitErr := c.waitRunner(cmd, reader)
 	close(watched)
 	// Background processes of the run that outlived their step end with the run.
 	r.reap(c.id, 0, false)
@@ -774,6 +778,13 @@ func (c *run) environment() []string {
 	env := make([]string, 0, len(c.runner.opts.Env)+10)
 	for _, entry := range c.runner.opts.Env {
 		name, _, _ := strings.Cut(entry, "=")
+		if runtime.GOOS == "windows" {
+			name = strings.ToUpper(name)
+			switch name {
+			case "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA":
+				continue
+			}
+		}
 		if strings.HasPrefix(name, "LGTM_") || strings.HasPrefix(name, "ACT_") || strings.HasPrefix(name, "DOCKER_") ||
 			strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "GIT_") {
 			continue
@@ -783,6 +794,10 @@ func (c *run) environment() []string {
 			continue
 		}
 		env = append(env, entry)
+	}
+	if runtime.GOOS == "windows" {
+		home := filepath.Join(c.scratch, "home")
+		env = append(env, "USERPROFILE="+home, "APPDATA="+home, "LOCALAPPDATA="+home)
 	}
 	return append(env,
 		"HOME="+filepath.Join(c.scratch, "home"),
@@ -1304,133 +1319,6 @@ func ValidCommit(name string) bool {
 		}
 	}
 	return true
-}
-
-// reap ends the processes of a run: every process whose environment holds the run's LGTM_RUN_ID,
-// with its process group, except the runner itself unless withRunner is set. Each receives a
-// termination signal at once, and a kill after the grace.
-func (r *Runner) reap(runID string, runnerPID int, withRunner bool) {
-	targets := runProcesses(runID)
-	if withRunner && runnerPID > 0 {
-		targets = append(targets, runnerPID)
-	}
-	own := os.Getpid()
-	ownGroup := syscall.Getpgrp()
-	var pids, groups []int
-	seen := make(map[int]bool)
-	for _, pid := range targets {
-		if pid <= 1 || pid == own || (!withRunner && pid == runnerPID) || seen[pid] {
-			continue
-		}
-		seen[pid] = true
-		pids = append(pids, pid)
-		group, err := syscall.Getpgid(pid)
-		if err != nil || group <= 1 || group == ownGroup || seen[-group] {
-			continue
-		}
-		if !withRunner && group == runnerPID {
-			continue
-		}
-		seen[-group] = true
-		groups = append(groups, group)
-	}
-	if len(pids) == 0 && len(groups) == 0 {
-		return
-	}
-	signalAll := func(sig syscall.Signal) {
-		for _, group := range groups {
-			_ = syscall.Kill(-group, sig)
-		}
-		for _, pid := range pids {
-			_ = syscall.Kill(pid, sig)
-		}
-	}
-	signalAll(syscall.SIGTERM)
-	r.wait.Add(1)
-	go func() {
-		defer r.wait.Done()
-		timer := time.NewTimer(r.opts.StopGrace)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-		case <-r.ctx.Done():
-		}
-		signalAll(syscall.SIGKILL)
-	}()
-}
-
-// signalGroup signals a process group.
-func signalGroup(pid int, sig syscall.Signal) error {
-	if pid <= 1 {
-		return nil
-	}
-	return syscall.Kill(-pid, sig)
-}
-
-// runProcesses lists the processes whose environment holds LGTM_RUN_ID of the run. Linux reads
-// /proc, and macOS asks ps for the environments of the user's processes.
-func runProcesses(runID string) []int {
-	if !validRunID(runID) {
-		return nil
-	}
-	marker := "LGTM_RUN_ID=" + runID
-	if runtime.GOOS != "linux" {
-		return psProcesses(marker)
-	}
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
-	}
-	var out []int
-	for _, entry := range entries {
-		pid, err := strconv.Atoi(entry.Name())
-		if err != nil || pid <= 1 {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "environ"))
-		if err != nil {
-			continue
-		}
-		for field := range bytes.SplitSeq(data, []byte{0}) {
-			if string(field) == marker {
-				out = append(out, pid)
-				break
-			}
-		}
-	}
-	return out
-}
-
-// psProcesses lists the processes whose environment, as ps shows it after the command, holds the
-// marker.
-func psProcesses(marker string) []int {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "ps", "-A", "-E", "-ww", "-o", "pid=", "-o", "command=").Output()
-	if err != nil {
-		return nil
-	}
-	var pids []int
-	for line := range strings.SplitSeq(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		found := false
-		for _, field := range fields[1:] {
-			if field == marker {
-				found = true
-				break
-			}
-		}
-		if !found {
-			continue
-		}
-		if pid, err := strconv.Atoi(fields[0]); err == nil {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
 }
 
 // queue holds the reports of a run in their order until the link numbers them. It never blocks the

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -21,14 +20,7 @@ var ErrUnlock = errors.New("Git could not obtain a signature")
 // The caller supplies a context with a deadline for operations that may sign.
 func Command(ctx context.Context, git string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, git, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
-	}
+	detach(cmd)
 	cmd.WaitDelay = time.Second
 	return cmd
 }
@@ -53,7 +45,7 @@ func run(ctx context.Context, limit time.Duration, original *exec.Cmd) ([]byte, 
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err := runDetached(cmd)
 	switch {
 	case ctx.Err() != nil:
 		err = ctx.Err()

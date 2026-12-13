@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 // Prefix starts the path of every file that the server hands out.
@@ -139,7 +141,7 @@ func Load(folder string, log *slog.Logger) (*Installer, error) {
 // openSnapshot opens a regular file without following a link and computes its SHA-256 from the
 // open file.
 func openSnapshot(path string) (served, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := platform.Open(path, os.O_RDONLY, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return served{}, errLink
 	}

@@ -1,10 +1,10 @@
 package link
 
 import (
-	"path"
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 )
 
@@ -30,8 +30,7 @@ func labelsCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 	labels := action.FileLabels
 	checkout := labels.GetCheckoutPath()
 	if !validRequiredReportText(labels.GetFolderId(), labelsFolderBytes) || labels.GetRevision() == 0 ||
-		len(labels.GetPaths()) > labelsPathLimit || !validRequiredReportText(checkout, resolvedPathLimit) ||
-		!path.IsAbs(checkout) || path.Clean(checkout) != checkout {
+		len(labels.GetPaths()) > labelsPathLimit || !validResolvedPath(checkout) {
 		return "", nil, false
 	}
 	clean := &linkv1.FileLabels{FolderId: labels.GetFolderId(), Revision: labels.GetRevision(), CheckoutPath: checkout,
@@ -42,7 +41,7 @@ func labelsCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		default:
 			return "", nil, false
 		}
-		if !validLabelledPath(labelled.GetPath()) {
+		if !validLabelledPath(labelled.GetPath()) || clientpath.Windows(checkout) && !validWindowsRepositoryFile(labelled.GetPath()) {
 			return "", nil, false
 		}
 		clean.Paths = append(clean.Paths, &linkv1.LabeledPath{Path: labelled.GetPath(), Label: labelled.GetLabel()})
@@ -58,6 +57,17 @@ func validLabelledPath(path string) bool {
 	}
 	for element := range strings.SplitSeq(path, "/") {
 		if element == "" || element == "." || element == ".." || element == ".git" {
+			return false
+		}
+	}
+	return true
+}
+
+// Repository-relative file names use Git's forward slashes on every client.
+// On Windows a backslash is a separator and .git has case-insensitive aliases.
+func validWindowsRepositoryFile(value string) bool {
+	for part := range strings.SplitSeq(value, "/") {
+		if !clientpath.WindowsName(part) || strings.EqualFold(part, ".git") || strings.EqualFold(part, "git~1") {
 			return false
 		}
 	}

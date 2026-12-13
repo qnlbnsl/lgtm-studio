@@ -80,6 +80,6 @@ func (c *run) isolatedCommand(ctx context.Context, program string, args []string
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, command.Path, command.Args[1:]...)
-	cmd.Env, cmd.Dir, cmd.ExtraFiles = env, "/", command.ExtraFiles
+	cmd.Env, cmd.Dir, cmd.ExtraFiles = env, filepath.VolumeName(opts.StateDir)+string(filepath.Separator), command.ExtraFiles
 	return cmd, nil
 }

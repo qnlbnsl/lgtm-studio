@@ -6,13 +6,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -407,7 +405,7 @@ func (r *Runner) writeStartRequest(start string, encoded []byte) error {
 }
 
 func (r *Runner) readStartRequest(start string) (*linkv1.StartAgent, error) {
-	file, err := openGuardPrivateFile(r.startPath(start), unix.O_RDONLY)
+	file, err := openGuardPrivateFile(r.startPath(start), os.O_RDONLY)
 	if err != nil {
 		return nil, errGuardJournal
 	}
@@ -522,173 +520,20 @@ func openKeeperLog(path string) *os.File {
 	}
 	keeperLogRotation.Lock()
 	defer keeperLogRotation.Unlock()
-	var stat unix.Stat_t
-	if unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFREG && stat.Size > keeperLogLimit {
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() > keeperLogLimit {
 		_ = os.Rename(path, path+".1")
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|unix.O_NOFOLLOW, 0o600)
+	file, err := platform.Open(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil
 	}
-	if unix.Fstat(int(file.Fd()), &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG {
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
 		_ = file.Close()
 		return nil
 	}
 	return file
 }
 
-// spawnKeeper starts the keeper of a prepared start and attaches to it.
-func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.StartAgent, launch adapterLaunch) (_ *keeperLink, failure error) {
-	defer func() {
-		if failure != nil && r.opts.Logger != nil {
-			r.opts.Logger.Warn("Keeper launch refused", "start_id", l.id, "cause", failure)
-		}
-	}()
-	helper := r.opts.HelperExecutable
-	if helper == "" {
-		var err error
-		helper, err = os.Executable()
-		if err != nil {
-			return nil, fmt.Errorf("%w: find the client executable: %v", errKeeperStart, err)
-		}
-	}
-	if !filepath.IsAbs(helper) {
-		return nil, fmt.Errorf("%w: the helper path must be absolute", errKeeperStart)
-	}
-	encoded, err := proto.Marshal(request)
-	if err != nil {
-		return nil, fmt.Errorf("%w: encode the start request: %v", errRunnerCommand, err)
-	}
-	dir := r.keeperDir(l.id)
-	if err := os.RemoveAll(dir); err != nil {
-		return nil, fmt.Errorf("%w: clear the keeper state folder: %v", errGuardJournal, err)
-	}
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("%w: create the keeper state folder: %v", errGuardJournal, err)
-	}
-	socketDir, err := os.MkdirTemp(keeperSocketBase(), keeperSocketPrefix)
-	if err != nil {
-		return nil, fmt.Errorf("%w: create the private socket folder: %v", errKeeperStart, err)
-	}
-	started := false
-	defer func() {
-		if !started {
-			removeKeeperSockets(socketDir)
-		}
-	}()
-	if !validKeeperSocketDir(socketDir) {
-		return nil, fmt.Errorf("%w: the socket paths exceed the platform limit", errKeeperStart)
-	}
-	path := r.journalPath(l.id)
-	lease, err := openGuardLease(path, false)
-	if err != nil {
-		return nil, fmt.Errorf("%w: open the keeper lease: %v", errGuardJournal, err)
-	}
-	defer lease.Close()
-	if err := lockGuardLease(ctx, lease); err != nil {
-		return nil, guardStartupError(ctx, fmt.Errorf("%w: lock the keeper lease: %v", errGuardJournal, err))
-	}
-	r.mu.Lock()
-	checkout, roots := l.checkout, l.roots
-	r.mu.Unlock()
-	handoff := keeperHandoff{
-		MachineID: r.opts.MachineID,
-		ParentPID: os.Getpid(), JournalPath: path, Dir: dir, Request: encoded, StartID: l.id,
-		Launch: launch, Env: r.opts.Env, RunID: l.run, Workspace: r.opts.Workspace,
-		Checkout: checkout.Path, Branch: checkout.Branch, Unborn: checkout.Unborn, Roots: roots,
-		StartupLimit: r.opts.GuardStartupLimit, ClientWait: r.opts.KeeperClientWait, SocketDir: socketDir,
-		Checkpoints: r.opts.Checkpoint != nil, Attachments: r.attachmentsRoot(),
-		TerminalRecords: r.nativeTerminalRecords(),
-	}
-	if request.GetGlobalChat() {
-		handoff.Env, handoff.Workspace, handoff.Attachments, handoff.TerminalRecords = nil, "", "", ""
-	}
-	if r.opts.Secrets != nil {
-		// The keeper starts with the filter's secrets (issue 1876).
-		handoff.Secrets = r.filterSecrets()
-	}
-	data, err := json.Marshal(handoff)
-	if err == nil && len(data) > keeperHandoffLimit {
-		// The secrets that do not fit travel in the Attach and in frames after it.
-		handoff.Secrets = nil
-		data, err = json.Marshal(handoff)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%w: encode the keeper handoff: %v", errKeeperStart, err)
-	}
-	if len(data) > keeperHandoffLimit {
-		return nil, fmt.Errorf("%w: the handoff exceeds the size limit", errKeeperStart)
-	}
-	// A later client reads the start's command when it moves the agent onto its own build.
-	if err := r.writeStartRequest(l.id, encoded); err != nil {
-		return nil, fmt.Errorf("%w: save the start request: %v", errGuardJournal, err)
-	}
-	var handoffPipe, status guardPipe
-	if err := openGuardPipes(&handoffPipe, &status); err != nil {
-		return nil, fmt.Errorf("%w: open the keeper pipes: %v", errKeeperStart, err)
-	}
-	defer closeGuardFiles(handoffPipe.read, handoffPipe.write, status.read, status.write)
-	cmd := exec.Command(helper, KeeperRole)
-	cmd.Env = []string{}
-	if r.opts.Env == nil && !request.GetGlobalChat() {
-		// A runner without its own environment gives the agent the client's, as a guard does.
-		cmd.Env = os.Environ()
-	}
-	cmd.ExtraFiles = []*os.File{handoffPipe.read, lease, checkout.Dir, status.write}
-	if log := openKeeperLog(r.opts.KeeperLog); log != nil {
-		// The keeper writes its log to a file of the client's state folder (issue 1819), which no
-		// parent of the client waits on.
-		defer log.Close()
-		cmd.Stderr = log
-	}
-	// The keeper leads a session of its own. Neither a hangup of the client's terminal nor a signal
-	// to the client's process group reaches it.
-	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, guardStartupError(ctx, fmt.Errorf("%w: execute the helper: %v", errKeeperStart, err))
-	}
-	closeGuardFiles(handoffPipe.read, status.write, lease)
-	go func() { _ = cmd.Wait() }()
-	fail := func(err error) (*keeperLink, error) {
-		// A keeper that started but could not be attached ends with its agent: the supervisor of
-		// its guard sees its control pipe close.
-		_ = cmd.Process.Kill()
-		return nil, guardStartupError(ctx, err)
-	}
-	_, err = handoffPipe.write.Write(data)
-	closeGuardFiles(handoffPipe.write)
-	if err != nil {
-		return fail(fmt.Errorf("%w: write the handoff: %v", errKeeperStart, err))
-	}
-	cancelRead := context.AfterFunc(ctx, func() { _ = status.read.Close() })
-	defer cancelRead()
-	ready := readGuardByte(status.read)
-	if ready == keeperRefused {
-		cause, _ := io.ReadAll(io.LimitReader(status.read, keeperRefusalLimit))
-		return fail(fmt.Errorf("%w: %s", errKeeperStart, cause))
-	}
-	if ready != keeperReady {
-		return fail(fmt.Errorf("%w: the helper exited before it was ready", errKeeperStart))
-	}
-	record, err := readGuardJournal(path)
-	if err != nil || !record.kept() || record.Phase != guardKept || record.KeeperPID != cmd.Process.Pid {
-		return fail(fmt.Errorf("%w: the keeper did not record its launch", errGuardJournal))
-	}
-	r.mu.Lock()
-	l.record = record
-	r.mu.Unlock()
-	link, err := r.attachKeeperAfter(ctx, record, handoff.Secrets, true)
-	if err != nil {
-		return fail(fmt.Errorf("attach to the new keeper: %w", err))
-	}
-	started = true
-	return link, nil
-}
-
-// attachKeeper connects to the keeper of a record and reads its Attached.
 func (r *Runner) attachKeeper(ctx context.Context, record guardJournal) (*keeperLink, error) {
 	return r.attachKeeperAfter(ctx, record, nil, false)
 }
@@ -1494,7 +1339,7 @@ func agentOf(cmd *linkv1.Command) string {
 // and holds the agent's reports and its end, with the reason, or the session of a handover. The
 // client attaches it as well, so those arrive once and the start ends with its real reason.
 func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead, linkv1.AgentReportReason) {
-	if !record.kept() || record.Phase != guardKept || record.GroupGone || len(record.ReleaseReason) != 0 {
+	if !nativeAgentExecution || !record.kept() || record.Phase != guardKept || record.GroupGone || len(record.ReleaseReason) != 0 {
 		return nil, 0
 	}
 	held, err := keeperLeaseHeld(r.journalPath(record.StartID))
@@ -1538,11 +1383,10 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead
 // reopenCheckout opens the folder of a record again, when it is still the recorded folder. Its
 // release requires the Git identity that the start saw (issue 1783).
 func reopenCheckout(record guardJournal) *folders.Reserved {
-	fd, err := unix.Open(record.CheckoutPath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
+	dir, err := openRunnerCheckout(record.CheckoutPath)
 	if err != nil {
 		return nil
 	}
-	dir := os.NewFile(uintptr(fd), record.CheckoutPath)
 	if !record.matchesCheckout(dir) {
 		_ = dir.Close()
 		return nil
@@ -1558,26 +1402,16 @@ func keeperLeaseHeld(path string) (bool, error) {
 		return false, err
 	}
 	defer lease.Close()
-	err = unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+	err = platform.Lock(lease)
 	switch {
 	case err == nil:
-		_ = unix.Flock(int(lease.Fd()), unix.LOCK_UN)
+		_ = platform.Unlock(lease)
 		return false, nil
-	case errors.Is(err, unix.EWOULDBLOCK):
+	case errors.Is(err, platform.ErrLocked):
 		return true, nil
 	default:
 		return false, errGuardJournal
 	}
-}
-
-// endKeeperProcess sends SIGTERM to the keeper of a record when the process is still that keeper.
-// The keeper then ends its agent as a stop does.
-func endKeeperProcess(record guardJournal) bool {
-	identity, err := nativeGuardIdentity(record.KeeperPID)
-	if err != nil || identity.StartTime != record.KeeperStartTime || identity.BootIdentity != record.KeeperBoot {
-		return false
-	}
-	return unix.Kill(record.KeeperPID, unix.SIGTERM) == nil
 }
 
 // keeperProcessGone reports whether the keeper of a record has exited.
@@ -1646,6 +1480,11 @@ func EndAgentsMain(stateDir string) int {
 		path := filepath.Join(dir, entry.Name())
 		record, err := readGuardJournal(path)
 		if err != nil || !record.kept() || record.Phase != guardKept || record.GroupGone {
+			continue
+		}
+		if !nativeAgentExecution {
+			// The Windows client cannot stop or certify a Unix keeper.
+			status = 1
 			continue
 		}
 		// A keeper that let go of the lease proved its agent's group gone, and it holds the end for

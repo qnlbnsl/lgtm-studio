@@ -11,7 +11,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+
 	"unicode"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -297,18 +299,14 @@ const maxPasswordFileBytes = 4096
 
 func readPostgresPassword(path string, privateStack bool) (string, error) {
 	invalidFile := errors.New("LGTM_POSTGRES_PASSWORD_FILE must point to a protected regular password file")
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
 		return "", invalidFile
 	}
 	defer f.Close()
 
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o027 != 0 {
-		return "", invalidFile
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || (stat.Uid != uint32(os.Geteuid()) && stat.Gid != uint32(os.Getegid())) {
+	if err != nil || !info.Mode().IsRegular() || !protectedPassword(f, info) {
 		return "", invalidFile
 	}
 	// A password line is short, so a longer file is refused without reading it whole.

@@ -2,6 +2,7 @@ package gitenv
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
 	"net/http/cgi"
@@ -87,7 +88,7 @@ func userHome(t *testing.T) (home, mark string) {
 	t.Helper()
 	home = t.TempDir()
 	mark = filepath.Join(home, "asked")
-	config := "[credential]\n\thelper = \"!f() { echo asked >> '" + mark + "'; echo username=u; echo password=wrong; }; f\"\n"
+	config := "[credential]\n\thelper = \"!f() { echo asked >> '" + filepath.ToSlash(mark) + "'; echo username=u; echo password=wrong; }; f\"\n"
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -190,6 +191,20 @@ func TestLendTokenRefusesUnusableInput(t *testing.T) {
 		}
 		if len(cmd.ExtraFiles) != 0 || cmd.Env != nil {
 			t.Fatalf("%s: a refused token changed the command.", name)
+		}
+	}
+}
+
+func TestCredentialQuestionBindsOneProtocolAndHost(t *testing.T) {
+	expected := sha256.Sum256([]byte("https\x00example.invalid:443"))
+	for _, question := range []string{"protocol=https\nhost=example.invalid:443\n", "host=example.invalid:443\r\nprotocol=https\r\npath=org/repo\r\n\r\n"} {
+		if got, ok := credentialQuestion(strings.NewReader(question)); !ok || got != expected {
+			t.Fatal("valid credential question rejected")
+		}
+	}
+	for _, question := range []string{"protocol=https\n", "host=example.invalid:443\n", "protocol=https\nhost=example.invalid:443\nhost=other.invalid\n", "protocol=http\nprotocol=https\nhost=example.invalid:443\n", "protocol=https\nhost=example.invalid:443\x00\n", "protocol=https\nhost=example.invalid:443\npath=" + strings.Repeat("x", 1<<16)} {
+		if _, ok := credentialQuestion(strings.NewReader(question)); ok {
+			t.Fatal("ambiguous or oversized credential question accepted")
 		}
 	}
 }

@@ -42,7 +42,7 @@ func claudeSignInReader(getenv func(string) string) func() []string {
 func claudeRunnerSignInReader(_ func(string) string, path string, allowMissing bool) func() ([]string, error) {
 	var seenFile atomic.Bool
 	return func() ([]string, error) {
-		file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		file, err := openScreeningFile(path)
 		if err != nil {
 			if allowMissing && !seenFile.Load() && errors.Is(err, os.ErrNotExist) {
 				return nil, nil
@@ -79,7 +79,7 @@ func claudeRunnerSignInReader(_ func(string) string, path string, allowMissing b
 func codexRunnerSignInReader(path string) func() ([]string, error) {
 	var seenFile atomic.Bool
 	return func() ([]string, error) {
-		file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		file, err := openScreeningFile(path)
 		if err != nil {
 			if !seenFile.Load() && errors.Is(err, os.ErrNotExist) {
 				return nil, nil

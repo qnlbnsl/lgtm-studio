@@ -10,8 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 )
 
@@ -460,20 +458,11 @@ func waitForEditor(deadline time.Time, check func() bool) bool {
 // resizeAgent sets the size of the program's terminal. It waits for a prompt that the keeper is
 // typing, whose form the program decides by the rows that it had when the typing began.
 func (k *keeper) resizeAgent(cols, rows uint16) error {
-	fd, err := k.master.SyscallConn()
-	if err != nil {
-		return ErrDetached
-	}
 	k.agent.inputMu.Lock()
 	defer k.agent.inputMu.Unlock()
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	var resizeErr error
-	if err := fd.Control(func(raw uintptr) {
-		resizeErr = unix.IoctlSetWinsize(int(raw), unix.TIOCSWINSZ, &unix.Winsize{Col: cols, Row: rows})
-	}); err != nil {
-		return err
-	}
+	resizeErr := resizeAgentMaster(k.master, cols, rows)
 	if resizeErr == nil && k.agent.screen.Resize(int(cols), int(rows)) {
 		k.agent.drawn = screen.Observation{}
 		k.agent.screen.EditorInput().EmptySince = time.Time{}

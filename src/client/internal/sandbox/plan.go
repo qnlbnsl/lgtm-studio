@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 )
@@ -151,6 +149,9 @@ var tempVariables = []string{"TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp"}
 // descriptors of the agent's folder and of the read-only folders. The caller closes the plan after
 // the sandbox started.
 func NewPlan(spec Spec) (*Plan, error) {
+	if platformKind == KindNone {
+		return nil, ErrMissing
+	}
 	for _, path := range []string{spec.StateFolder, spec.Home, spec.AgentFolder} {
 		if !cleanAbsolute(path) {
 			return nil, errors.New("sandbox: not a clean absolute path: " + path)
@@ -653,15 +654,6 @@ func firstLine(path string) (string, error) {
 		return strings.TrimSpace(scanner.Text()), nil
 	}
 	return "", scanner.Err()
-}
-
-// openFolder opens a folder for a mount from its descriptor. The last component must not be a link.
-func openFolder(path string) (*os.File, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, &os.PathError{Op: "open", Path: path, Err: err}
-	}
-	return os.NewFile(uintptr(fd), path), nil
 }
 
 func cleanAbsolute(path string) bool {

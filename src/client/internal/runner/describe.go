@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
@@ -473,8 +472,7 @@ func PinnedInCache(cacheRoot, harness string) (string, bool) {
 			return "", false
 		}
 		for _, member := range members {
-			var stat unix.Stat_t
-			if unix.Lstat(filepath.Join(entry, member.storedName()), &stat) != nil || !publishedAdapterMember(stat, member.size) {
+			if !publishedAdapterPath(filepath.Join(entry, member.storedName()), member.size) {
 				return "", false
 			}
 		}

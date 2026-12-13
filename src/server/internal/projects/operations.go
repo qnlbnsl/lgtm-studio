@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/http"
-	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -139,7 +139,7 @@ func (s *Service) runFolderOperation(ctx context.Context, header http.Header, re
 
 func validTypedFolderPath(value string) bool {
 	return len(value) <= maxTypedPathBytes && utf8.ValidString(value) && strings.IndexByte(value, 0) < 0 &&
-		(path.IsAbs(value) || value == "~" || strings.HasPrefix(value, "~/"))
+		(clientpath.Absolute(value) || value == "~" || strings.HasPrefix(value, "~/"))
 }
 
 func (r folderRequest) receipt(key string) store.Request {

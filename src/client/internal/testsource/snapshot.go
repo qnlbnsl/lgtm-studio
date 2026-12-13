@@ -17,10 +17,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -366,7 +366,7 @@ func pack(ctx context.Context, git, folder string, opts Options, source *Source)
 	defer cancel()
 	cmd := gitCommand(ctx, git, folder, nil, "archive", "--format=tar.gz", source.TreeID)
 	cmd.Stdout = out
-	err = cmd.Run()
+	err = executeGit(cmd)
 	switch {
 	case out.over:
 		return ErrTooLarge
@@ -433,7 +433,7 @@ func resolve(ctx context.Context, git, folder string, env []string, name string)
 	cmd := gitCommand(ctx, git, folder, env, "rev-parse", "--verify", "--quiet", "--end-of-options", name)
 	var out bytes.Buffer
 	cmd.Stdout = &limitedWriter{writer: &out, limit: gitOutputLimit}
-	err := cmd.Run()
+	err := executeGit(cmd)
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
@@ -458,7 +458,7 @@ func runGit(ctx context.Context, git, folder string, env []string, stdin io.Read
 	var out bytes.Buffer
 	limited := &limitedWriter{writer: &out, limit: gitOutputLimit}
 	cmd.Stdout = limited
-	err := cmd.Run()
+	err := executeGit(cmd)
 	switch {
 	case ctx.Err() != nil:
 		return "", ctx.Err()
@@ -479,15 +479,17 @@ func gitCommand(ctx context.Context, git, folder string, env []string, args ...s
 	cmd := exec.CommandContext(ctx, git, append(prefix, args...)...)
 	cmd.Dir = folder
 	cmd.Env = gitEnvironment(env)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error {
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-			return os.ErrProcessDone
-		}
-		return nil
-	}
 	cmd.WaitDelay = time.Second
 	return cmd
+}
+
+func executeGit(cmd *exec.Cmd) error {
+	release, err := startGit(cmd)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return cmd.Wait()
 }
 
 // gitEnvironment returns the client's environment without any variable of Git or of an askpass
@@ -496,6 +498,9 @@ func gitEnvironment(extra []string) []string {
 	env := make([]string, 0, 40)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
+		if runtime.GOOS == "windows" {
+			name = strings.ToUpper(name)
+		}
 		switch {
 		case strings.HasPrefix(name, "GIT_"), name == "SSH_ASKPASS", name == "SSH_ASKPASS_REQUIRE",
 			name == "LC_ALL", name == "DISPLAY", name == "WAYLAND_DISPLAY":

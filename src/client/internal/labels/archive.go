@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
@@ -214,10 +213,10 @@ func moveOut(root *os.Root, name, target string, info fs.FileInfo) error {
 	defer destination.Close()
 	base := path.Base(name)
 	err = renameNoReplace(int(parent.Fd()), base, int(destination.Fd()), filepath.Base(target))
-	if errors.Is(err, unix.EEXIST) {
+	if errors.Is(err, fs.ErrExist) {
 		return fs.ErrExist
 	}
-	if !errors.Is(err, unix.EXDEV) {
+	if !errors.Is(err, otherVolume) {
 		return err
 	}
 	// The archive lies on another file system: copy, keep the time, and remove the original.
@@ -225,11 +224,10 @@ func moveOut(root *os.Root, name, target string, info fs.FileInfo) error {
 	if err != nil {
 		return err
 	}
-	defer source.Close()
-	if err := copyInto(target, source, info); err != nil {
+	if err := errors.Join(copyInto(target, source, info), source.Close()); err != nil {
 		return err
 	}
-	return unix.Unlinkat(int(parent.Fd()), base, 0)
+	return unlinkAt(int(parent.Fd()), base)
 }
 
 // copyInto writes source into target through a temporary file of target's folder, with the mode and
@@ -271,7 +269,7 @@ func publishNoReplace(name, target string) error {
 	}
 	defer dir.Close()
 	err = renameNoReplace(int(dir.Fd()), filepath.Base(name), int(dir.Fd()), filepath.Base(target))
-	if errors.Is(err, unix.EEXIST) {
+	if errors.Is(err, fs.ErrExist) {
 		return fs.ErrExist
 	}
 	return err
@@ -429,8 +427,8 @@ func (s *Store) RestoreArchived(ctx context.Context, checkout, name string, targ
 		return err
 	}
 	defer from.Close()
-	err = unix.Renameat(int(from.Fd()), filepath.Base(source), int(parent.Fd()), path.Base(name))
-	if errors.Is(err, unix.EXDEV) {
+	err = restoreAt(int(from.Fd()), filepath.Base(source), int(parent.Fd()), path.Base(name))
+	if errors.Is(err, otherVolume) {
 		err = restoreCopy(root, name, source, info)
 	}
 	if err != nil {

@@ -33,10 +33,12 @@ func readMarkers(ctx context.Context, git, folder, tree string) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	release, err := startGit(cmd)
+	if err != nil {
 		out.Close()
 		return nil, ErrUnreadable
 	}
+	defer release()
 	entries := bufio.NewScanner(out)
 	entries.Split(splitTreeEntry)
 	markers := []string{}

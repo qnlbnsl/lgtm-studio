@@ -19,6 +19,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -232,7 +233,7 @@ func validWorkspace(folder string) bool {
 		}
 	}
 	return len(folder) <= maxWorkspaceBytes && utf8.ValidString(folder) && !strings.ContainsFunc(folder, unicode.IsControl) &&
-		(strings.HasPrefix(folder, "/") || folder == "~" || strings.HasPrefix(folder, "~/"))
+		(clientpath.Absolute(folder) || folder == "~" || strings.HasPrefix(folder, "~/"))
 }
 
 // validWord is a nonempty printable value without spaces.

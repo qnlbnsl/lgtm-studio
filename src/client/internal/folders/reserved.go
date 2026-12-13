@@ -10,7 +10,6 @@ import (
 	"syscall"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"golang.org/x/sys/unix"
 )
 
 // Reserved holds the checkout at its saved path. The caller owns Dir and keeps it open through cleanup.
@@ -195,33 +194,19 @@ func (r *Reserved) sameStart(association checkoutAssociation) bool {
 
 // identity returns the association in the form that a record keeps, or nil when it is incomplete.
 func (m checkoutAssociation) identity() *GitIdentity {
-	git, gitOK := folderStat(m.gitInfo)
-	common, commonOK := folderStat(m.commonInfo)
-	if !gitOK || !commonOK {
+	if m.gitInfo.Mode != directoryMode || m.commonInfo.Mode != directoryMode {
 		return nil
 	}
-	marker := FileIdentity{Device: uint64(m.marker.Dev), Inode: m.marker.Ino, Mode: uint32(m.marker.Mode) & unix.S_IFMT}
-	if marker.Mode != unix.S_IFDIR {
+	marker := FileIdentity{Device: uint64(m.marker.Dev), Inode: m.marker.Ino, Mode: uint32(m.marker.Mode) & modeMask}
+	if marker.Mode != directoryMode {
 		marker.Mode = uint32(m.marker.Mode)
 		marker.Size = m.marker.Size
-		marker.Modified, marker.Changed = unix.TimespecToNsec(m.marker.Mtim), unix.TimespecToNsec(m.marker.Ctim)
+		marker.Modified, marker.Changed = statNanos(m.marker.Mtim), statNanos(m.marker.Ctim)
 	}
 	return &GitIdentity{
 		Root: m.root, GitDir: m.gitDir, CommonDir: m.commonDir, IndexPath: m.indexPath,
-		Marker: marker, Git: git, Common: common,
+		Marker: marker, Git: m.gitInfo, Common: m.commonInfo,
 	}
-}
-
-// folderStat returns the identity of a folder that Stat described.
-func folderStat(info fs.FileInfo) (FileIdentity, bool) {
-	if info == nil || !info.IsDir() {
-		return FileIdentity{}, false
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return FileIdentity{}, false
-	}
-	return FileIdentity{Device: uint64(stat.Dev), Inode: stat.Ino, Mode: unix.S_IFDIR}, true
 }
 
 // matches says whether an association at the release is the saved one. Without devices, the
@@ -247,8 +232,8 @@ func OpenRepositoryRoot(ctx context.Context, configured string) (*os.File, strin
 	dir, canonical, err := openFolderDirectory(ctx, configured)
 	if err != nil {
 		switch {
-		case errors.Is(err, fs.ErrNotExist), errors.Is(err, unix.ENOTDIR),
-			errors.Is(err, unix.ELOOP), errors.Is(err, unix.ENAMETOOLONG):
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR),
+			errors.Is(err, syscall.ELOOP), errors.Is(err, syscall.ENAMETOOLONG):
 			return nil, "", errFolderUnusable
 		default:
 			return nil, "", errFolderUnreadable
@@ -266,13 +251,14 @@ func repositoryRootFor(configured, expected string, workspace bool) (string, str
 	if !workspace {
 		return configured, expected
 	}
+	expected = filepath.FromSlash(expected)
 	if filepath.Clean(expected) != expected {
 		return "", ""
 	}
 	if filepath.IsAbs(expected) {
 		return expected, expected
 	}
-	relative, underHome := strings.CutPrefix(expected, "~/")
+	relative, underHome := strings.CutPrefix(filepath.ToSlash(expected), "~/")
 	if expected != "~" && !underHome {
 		return "", ""
 	}
@@ -298,7 +284,7 @@ type reservedCheckoutBeforeVerifyKey struct{}
 // that the checkout no longer uses are refused. It also returns that association, and the root
 // commits that all local references and HEAD reach.
 func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*linkv1.FolderFacts, bool, checkoutAssociation, []string) {
-	if err := unix.Faccessat(int(dir.Fd()), ".", unix.R_OK|unix.X_OK, unix.AT_EACCESS); err != nil {
+	if err := accessDirectory(dir, false); err != nil {
 		return nil, false, checkoutAssociation{}, nil
 	}
 	association, refusal := reservedCheckoutAssociation(ctx, dir, path)
@@ -346,7 +332,7 @@ func reservedCheckoutFacts(ctx context.Context, dir *os.File, path string) (*lin
 // reservedCheckoutAssociation resolves the Git association from the held directory and leaves it open.
 func reservedCheckoutAssociation(ctx context.Context, dir *os.File, path string) (checkoutAssociation, linkv1.FolderRefusal) {
 	// Discovery consumes its descriptor. Duplicate the held directory to keep it open.
-	fd, err := unix.FcntlInt(dir.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+	fd, err := duplicateHandle(dir.Fd())
 	if err != nil {
 		return checkoutAssociation{}, folderNotReadable
 	}
@@ -366,4 +352,12 @@ func reservedPathMatches(ctx context.Context, held *os.File, path string) bool {
 	defer named.Close()
 	namedInfo, err := named.Stat()
 	return err == nil && os.SameFile(heldInfo, namedInfo) && ctx.Err() == nil
+}
+
+func directoryIdentity(dir *os.File) (FileIdentity, error) {
+	var stat folderStat
+	if statHandle(int(dir.Fd()), &stat) != nil || stat.Mode&modeMask != directoryMode {
+		return FileIdentity{}, errFolderUnreadable
+	}
+	return FileIdentity{Device: uint64(stat.Dev), Inode: stat.Ino, Mode: directoryMode}, nil
 }

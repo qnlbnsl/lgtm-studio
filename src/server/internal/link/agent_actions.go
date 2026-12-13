@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"math"
-	"path"
 	"regexp"
 	"strings"
 
@@ -14,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -479,7 +479,7 @@ func validCommandTurn(turn uint64) bool {
 }
 
 func validResolvedPath(value string) bool {
-	return validReportText(value, resolvedPathLimit) && path.IsAbs(value) && path.Clean(value) == value
+	return validReportText(value, resolvedPathLimit) && clientpath.CleanAbsolute(value)
 }
 
 func validRepositoryName(name string) bool {

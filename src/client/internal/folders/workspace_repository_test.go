@@ -15,6 +15,7 @@ func TestMakeRepositoryUsesSavedWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	workspace := filepath.Join(home, "selected")
 	if err := os.Mkdir(workspace, 0o700); err != nil {
 		t.Fatal(err)

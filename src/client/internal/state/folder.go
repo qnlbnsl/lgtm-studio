@@ -8,7 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 // Names inside the state folder.
@@ -84,15 +85,11 @@ func Open(dir string) (*Folder, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%w: %s", ErrNotAFolder, dir)
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("%w: %s", ErrFolderExposed, dir)
+	if err := checkState(dir, info, uid); err != nil {
+		return nil, err
 	}
-	if info.Sys().(*syscall.Stat_t).Uid != uid {
-		return nil, fmt.Errorf("%w: %s", ErrFolderNotOwned, dir)
-	}
-
 	paths := PathsIn(dir)
-	lock, err := os.OpenFile(paths.Lock, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	lock, err := platform.Open(paths.Lock, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -111,8 +108,8 @@ func lockFolder(lock *os.File, dir string) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("state: %s must be a regular file", lock.Name())
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+	if err := platform.Lock(lock); err != nil {
+		if errors.Is(err, platform.ErrLocked) {
 			return fmt.Errorf("%w: %s", ErrFolderLocked, dir)
 		}
 		return fmt.Errorf("state: lock %s: %w", lock.Name(), err)
@@ -137,7 +134,7 @@ func lockFolder(lock *os.File, dir string) error {
 // prepareParent checks the resolved ancestors before creating missing folders.
 func prepareParent(path string, uid uint32) (string, error) {
 	_, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) && filepath.Dir(path) != path {
 		parent, err := prepareParent(filepath.Dir(path), uid)
 		if err != nil {
 			return "", err
@@ -166,7 +163,7 @@ func CheckParents(path string) error {
 }
 
 func checkChain(path string, uid uint32) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := resolveParents(path)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrParentUnsafe, err)
 	}
@@ -182,23 +179,12 @@ func checkChain(path string, uid uint32) (string, error) {
 	return resolved, nil
 }
 
-func checkParent(path string, info os.FileInfo, uid uint32) error {
-	owner := info.Sys().(*syscall.Stat_t).Uid
-	trustedOwner := owner == uid || owner == 0
-	safeMode := info.Mode().Perm()&0o022 == 0 ||
-		(owner == 0 && info.Mode()&os.ModeSticky != 0)
-	if !info.IsDir() || !trustedOwner || !safeMode {
-		return fmt.Errorf("%w: %s", ErrParentUnsafe, path)
-	}
-	return nil
-}
-
 func ensureDirectory(path string) (os.FileInfo, error) {
 	info, err := os.Lstat(path)
 	if !errors.Is(err, os.ErrNotExist) {
 		return info, err
 	}
-	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := platform.Mkdir(path); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
 	return os.Lstat(path)

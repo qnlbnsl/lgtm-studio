@@ -65,6 +65,9 @@ func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText)
 		request.GetPrompt() == "" || len(request.GetPrompt()) > generatePromptLimit || !utf8.ValidString(request.GetPrompt()) {
 		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, generateInvalid)
 	}
+	if !nativeAgentExecution {
+		return nil, generateError(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, generateUnavailable)
+	}
 	r.mu.Lock()
 	if r.closing {
 		r.mu.Unlock()

@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+
 	bolt "go.etcd.io/bbolt"
 	boltErrors "go.etcd.io/bbolt/errors"
 
@@ -131,7 +133,7 @@ func openStore(f *state.Folder, opts StoreOptions, create bool) (_ *Store, err e
 	if err != nil {
 		return nil, storeOpenError(err)
 	}
-	if err := checkStoreFile(info); err != nil {
+	if err := checkStoreFile(paths.Store, info); err != nil {
 		return nil, storeOpenError(err)
 	}
 
@@ -244,9 +246,8 @@ func creationStep(step string) {
 	}
 }
 
-func checkStoreFile(info os.FileInfo) error {
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 ||
-		info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+func checkStoreFile(path string, info os.FileInfo) error {
+	if !info.Mode().IsRegular() || !platform.PrivatePath(path, info) {
 		return ErrStoreUnsafe
 	}
 	if info.Size() == 0 {
@@ -290,13 +291,17 @@ func openExistingBolt(path string, info os.FileInfo, readOnly bool) (db *bolt.DB
 }
 
 func openExistingStoreFile(path string, expected os.FileInfo, flags int, mode os.FileMode) (*os.File, int64, error) {
-	file, err := os.OpenFile(path, flags&^os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, mode)
+	file, err := platform.Open(path, flags&^os.O_CREATE, mode)
 	if err != nil {
 		return nil, 0, err
 	}
 	info, err := file.Stat()
 	if err == nil {
-		err = checkStoreFile(info)
+		if !platform.Private(file, info) {
+			err = ErrStoreUnsafe
+		} else {
+			err = checkStoreFile(path, info)
+		}
 	}
 	if err == nil && !os.SameFile(expected, info) {
 		err = ErrStoreUnsafe

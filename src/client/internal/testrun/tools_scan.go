@@ -69,7 +69,7 @@ func ScanTools(ctx context.Context, env []string) []Tool {
 	found := make([]bool, len(toolProbes))
 	var wg sync.WaitGroup
 	for i, probe := range toolProbes {
-		if probe.darwin && runtime.GOOS != "darwin" {
+		if probe.darwin && runtime.GOOS != "darwin" || probe.name == "postgres" && runtime.GOOS == "windows" {
 			continue
 		}
 		path := lookPath(probe.program, env)
@@ -138,13 +138,17 @@ func toolsFoundReport(tools []Tool, memoryCap bool) *linkv1.TestToolsFound {
 
 // lookPath finds a program on the search path of env, or returns "".
 func lookPath(name string, env []string) string {
+	// Only native executables can be invoked directly without a shell.
+	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(name), ".exe") {
+		name += ".exe"
+	}
 	for _, dir := range filepath.SplitList(envValue(env, "PATH")) {
 		if dir == "" || !filepath.IsAbs(dir) {
 			continue
 		}
 		path := filepath.Join(dir, name)
 		info, err := os.Stat(path)
-		if err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0 {
+		if err == nil && info.Mode().IsRegular() && (runtime.GOOS == "windows" || info.Mode()&0o111 != 0) {
 			return path
 		}
 	}
@@ -154,7 +158,7 @@ func lookPath(name string, env []string) string {
 // envValue returns the value of a variable of env, or "".
 func envValue(env []string, name string) string {
 	for i := len(env) - 1; i >= 0; i-- {
-		if value, ok := strings.CutPrefix(env[i], name+"="); ok {
+		if key, value, ok := strings.Cut(env[i], "="); ok && (key == name || runtime.GOOS == "windows" && strings.EqualFold(key, name)) {
 			return value
 		}
 	}
