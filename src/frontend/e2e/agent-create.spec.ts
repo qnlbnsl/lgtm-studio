@@ -401,6 +401,7 @@ async function openedOnce(page: Page) {
 
 creationTest('create sends the decoded goal boundary unchanged', async ({ page, rig }) => {
   await visit(page, rig);
+  await publishChoice(page, rig.peer, { ...choices(machine.id), signInId: 'studio-claude' });
   const prefix = '  "手" \\ tab\t\n';
   const suffix = '\n  ';
   const encoder = new TextEncoder();
@@ -413,8 +414,14 @@ creationTest('create sends the decoded goal boundary unchanged', async ({ page, 
   const accepted = await callAt(rig.peer.makeProject.calls, 0, 'CreateProject at the legal goal limit');
   projectBody(accepted, { goal: legal });
   expect(accepted.reply(projectReply)).toBe(true);
-  await publishRecords(page, rig.peer, records(existing));
+  const saved = records(existing);
+  saved.project.goal = legal;
+  saved.project.name = '手順の確認';
+  await publishRecords(page, rig.peer, saved);
   await openedOnce(page);
+  const joined = await page.evaluate((id) => window.lgtm.store.state.projects.find((project) => project.id === id), saved.project.id);
+  expect(joined?.name).toBe(saved.project.name);
+  expect(joined?.goal === legal, 'The saved title and complete goal stay separate.').toBe(true);
 
   await openProject(page, { text: legal + 'x' });
   await clickCreate(page);

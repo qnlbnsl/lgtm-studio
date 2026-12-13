@@ -335,6 +335,26 @@ settingsTest('a machine’s agent limit is set and cleared on Machines', async (
   expect(site.server.callsOf('setClientAgentLimit').map((c) => c.body)).toEqual([{ id: machine.id, limit: 126 }, { id: machine.id, limit: 1 }, { id: machine.id, limit: 0 }]);
 });
 
+settingsTest('composing a project name keeps the draft until the owner confirms the rename', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#/p/st-project/settings`);
+  const name = page.getByRole('textbox', { name: 'Name', ...exact });
+  await name.fill('設定');
+  for (const key of ['Enter', 'Escape']) {
+    await name.dispatchEvent('keydown', { key, isComposing: true, bubbles: true });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('設定');
+  }
+  expect(site.server.callsOf('updateProject')).toHaveLength(0);
+
+  await name.fill('設定の同期');
+  await name.press('Enter');
+  await expect(toast(page)).toContainText('Renamed to 設定の同期');
+  expect(site.server.callsOf('updateProject').map((c) => c.body)).toEqual([
+    { projectId: 'st-project', name: '設定の同期', goal: undefined, mergeTarget: '' },
+  ]);
+  await expect(page.getByRole('textbox', { name: 'Goal', ...exact })).toHaveValue('Make the settings real.');
+});
+
 settingsTest('a project is renamed, its goal changed, its account chosen, and an archived project restored and deleted', async ({ page, site }) => {
   await page.goto(`${site.origin}/#/p/st-project/settings`);
   await expect(page.getByRole('navigation', { name: 'Settings pages', ...exact }).getByRole('link')).toHaveText(['General', 'Agents', 'Models', 'Workflow']);

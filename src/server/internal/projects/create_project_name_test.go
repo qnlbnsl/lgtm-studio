@@ -13,8 +13,10 @@ func TestNameFromProjectGoal(t *testing.T) {
 		{"  Audit   active projects\n for stale branches  ", "Audit active projects for stale branches"},
 		{"Add a dark theme\r\n \r\nThe website should follow the system setting. Keep the light theme.", "Add a dark theme"},
 		{"Please.", "Please"},
+		{"Please run tests only for changed files so that reviews finish faster.", "Run tests only for changed files"},
+		{"Review the chosen checkout before writing anything.", "Review the chosen checkout"},
 		{"", ""},
-		{strings.Repeat("界", 60) + ". Second sentence.", strings.Repeat("界", 42)},
+		{strings.Repeat("界", 60) + ". Second sentence.", strings.Repeat("界", 24)},
 	} {
 		if got := nameFromProjectGoal(tt.goal); got != tt.want {
 			t.Errorf("nameFromProjectGoal(%q) = %q, want %q", tt.goal, got, tt.want)

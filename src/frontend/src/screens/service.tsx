@@ -4310,7 +4310,11 @@ export function ServerProjectGeneral({ s, project: p, code }: { s: State; projec
       <div class="svc-rows">
         <Row label={tx('service.project_settings.name')} id="ps-name" hint={tx('service.project_settings.the_branch_and_the_worktree_folder')}>
           <input id="ps-name" class="input" maxLength={NAME_CHARACTERS * 2} value={name} disabled={busy === 'name'} onInput={(e) => setName(e.currentTarget.value)} onBlur={() => void rename()}
-            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape' && name !== p.name) { e.stopPropagation(); setName(p.name); } }} />
+            onKeyDown={(e) => {
+              if (e.isComposing) return;
+              if (e.key === 'Enter') e.currentTarget.blur();
+              else if (e.key === 'Escape' && name !== p.name) { e.stopPropagation(); setName(p.name); }
+            }} />
         </Row>
         <Row label={tx('service.project_settings.goal')} id="ps-goal" hint={tx('service.project_settings.the_project_lead_reads_this_at')} top>
           <textarea id="ps-goal" class="textarea" rows={3} value={goal} onInput={(e) => setGoal(e.currentTarget.value)} />

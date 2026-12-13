@@ -124,14 +124,14 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text N
 	}); err != nil {
 		t.Fatalf("The repository agent's project did not start: %v", err)
 	}
-	if started.Name != "Import the customer data into the new tables" || started.Branch != wantProjectBranch(started.Name, started.ProjectID) {
+	if started.Name != "Import the customer data" || started.Branch != wantProjectBranch(started.Name, started.ProjectID) {
 		t.Errorf("The started project is named %q on %q, want its name from the goal and the server's branch.", started.Name, started.Branch)
 	}
 	if !observeCreateProject[bool](t, f, `
-SELECT p.started_by_agent_id = $2 AND p.plan_goal_id = $3 AND p.kind = 'work' AND a.started_by_agent_id = $2
+SELECT p.started_by_agent_id = $2 AND p.plan_goal_id = $3 AND p.kind = 'work' AND a.started_by_agent_id = $2 AND p.goal = $5
 FROM projects p JOIN agents a ON a.id = p.lead_agent_id WHERE p.id = $1 AND a.id = $4`,
-		started.ProjectID, agent.GetLeadAgentId(), line, started.LeadID) {
-		t.Error("The project and its lead must name the repository agent that started them, and the project its line.")
+		started.ProjectID, agent.GetLeadAgentId(), line, started.LeadID, start.Goal) {
+		t.Error("The project must keep the full goal, its plan line and the agent that started it and its lead.")
 	}
 	if lead := f.savedLead(t, started.LeadID); lead.GetPermissionLevel() != webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING {
 		t.Errorf("The lead starts with the level %v, want the level of the call.", lead.GetPermissionLevel())
