@@ -62,8 +62,7 @@ func restBCheckError(t *testing.T, err error, code connect.Code, sentence string
 }
 
 func restBStartWorker(name string) sprintNineAction {
-	return nineCall(sprintSevenCall{Tool: "start_worker", Result: name, Arguments: sprintSevenStartArguments(
-		"builder", name, map[string]any{"model_id": partThreeAModel, "effort_id": partThreeAEffort})})
+	return nineCall(sprintSevenCall{Tool: "start_worker", Result: name, Arguments: modelPolicyWorkerArguments("builder", name)})
 }
 
 func restBWorkerID(t *testing.T, f *sprintNineFixture, leadStart, result string) string {
