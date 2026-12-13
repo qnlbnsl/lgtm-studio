@@ -86,7 +86,8 @@ func shortPhrase(subject string) string {
 findBreak:
 	for i := end; i >= 3; i-- {
 		switch strings.ToLower(words[i]) {
-		case "and", "but", "so", "because", "before", "after", "with", "for", "into", "from", "to", "using", "without", "while", "when", "then", "—", "-":
+		case "and", "but", "so", "because", "before", "after", "with", "for", "into", "from", "to",
+			"using", "without", "through", "while", "when", "then", "—", "-":
 			end = i
 			break findBreak
 		}
