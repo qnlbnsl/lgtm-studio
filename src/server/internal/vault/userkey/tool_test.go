@@ -5,6 +5,7 @@ package userkey
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,5 +78,34 @@ func TestToolRejectsMalformedKeys(t *testing.T) {
 		if got, err := tool.lookup(t.Context(), testID); got != nil || err == nil {
 			t.Fatal("accepted a malformed key")
 		}
+	}
+}
+
+func TestLookupDistinguishesMissingKeyFromUnavailableProvider(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		keychain bool
+		command  string
+		missing  bool
+	}{
+		{"no Secret Service match", false, "exit 1", true},
+		{"no Keychain match", true, "echo missing >&2; exit 44", true},
+		{"locked Secret Service", false, "echo locked >&2; exit 1", false},
+		{"locked Keychain", true, "exit 1", false},
+		{"failed lookup with output", false, "echo malformed; exit 1", false},
+		{"failed lookup with oversized output", false, "echo " + strings.Repeat("0", 128) + "; exit 1", false},
+		{"unrecognized failure", false, "exit 2", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tool := fixtureTool(t, test.keychain, test.command)
+			key, err := tool.lookup(t.Context(), testID)
+			if err == nil || key != nil || errors.Is(err, os.ErrNotExist) != test.missing {
+				t.Fatalf("Incorrect lookup result: %v", err)
+			}
+		})
+	}
+	missingTool := keyTool{path: filepath.Join(t.TempDir(), "absent")}
+	if _, err := missingTool.lookup(t.Context(), testID); err == nil || errors.Is(err, os.ErrNotExist) {
+		t.Fatal("A missing executable must not count as a missing key.")
 	}
 }

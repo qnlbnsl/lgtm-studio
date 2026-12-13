@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -68,8 +67,11 @@ func (tool keyTool) lookup(ctx context.Context, id string) ([]byte, error) {
 type keyOutput []byte
 
 func (out *keyOutput) Write(p []byte) (int, error) {
-	if len(p) > cap(*out)-len(*out) {
-		return 0, errInvalid
+	if remaining := cap(*out) - len(*out); len(p) > remaining {
+		// A nonzero exit can hide the write error. Keep the bounded
+		// prefix so oversized output can never count as a silent miss.
+		*out = append(*out, p[:remaining]...)
+		return remaining, errInvalid
 	}
 	*out = append(*out, p...)
 	return len(p), nil
@@ -92,7 +94,15 @@ func (tool keyTool) store(ctx context.Context, id string, key []byte) error {
 	return tool.run(ctx, args, input, nil)
 }
 
-func (tool keyTool) run(ctx context.Context, args []string, input []byte, output io.Writer) error {
+// Record whether the helper complained without retaining its diagnostics.
+type diagnosticSeen bool
+
+func (seen *diagnosticSeen) Write(p []byte) (int, error) {
+	*seen = true
+	return len(p), nil
+}
+
+func (tool keyTool) run(ctx context.Context, args []string, input []byte, output *keyOutput) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, tool.path, args...)
@@ -106,11 +116,25 @@ func (tool keyTool) run(ctx context.Context, args []string, input []byte, output
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
-	cmd.Stdout = output
+	var diagnostic diagnosticSeen
+	if output != nil {
+		cmd.Stdout = output
+		cmd.Stderr = &diagnostic
+	}
 	// Never relay either helper's diagnostics to logs or the caller.
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		// Only a completed lookup can report absence. Keychain returns
+		// errSecItemNotFound (-25300) as exit status 44. secret-tool
+		// reports no match with a silent exit 1. Never expose an OS
+		// error such as a missing executable as an absent key.
+		var exit *exec.ExitError
+		if output != nil && len(*output) == 0 && errors.As(err, &exit) {
+			if tool.keychain && exit.ExitCode() == 44 || !tool.keychain && exit.ExitCode() == 1 && !bool(diagnostic) {
+				return os.ErrNotExist
+			}
 		}
 		return tool.unavailable()
 	}
