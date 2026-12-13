@@ -297,6 +297,8 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"archived": true}
 	case *linkv1.CallToolResponse_RemovePlanGoal:
 		value = map[string]any{"removed": true}
+	case *linkv1.CallToolResponse_SetReadUp:
+		value = map[string]any{"saved": true}
 	case *linkv1.CallToolResponse_ProposeModels:
 		value = map[string]any{"proposed": true}
 	case *linkv1.CallToolResponse_RunAction:
@@ -936,7 +938,7 @@ var (
 	leadToolNames       = append([]string{proposeModelsTool}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
-		"remove_plan_goal", "record_design")
+		"remove_plan_goal", "propose_promotion", "set_read_up", "record_design")
 )
 
 // boardTools are the twelve tools of the board of sprint A, the two tools of sprint B and the two
@@ -949,12 +951,13 @@ var boardTools = map[string]bool{
 	"start_review_round": true, "close_review_round": true,
 }
 
-// projectTools are the ten tools of the agent of a repository (item s1-repo-C3). Their requests
+// projectTools are the tools for a repository's projects, plan and chats. Their requests
 // and results are written field by field like those of the board, and an empty optional text is
 // absent, as for start_worker.
 var projectTools = map[string]bool{
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
 	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
+	"propose_promotion": true, "set_read_up": true,
 }
 
 // testTools are the two tools of test runs (stage 2, part 11), which a lead, a worker and the agent
@@ -1410,7 +1413,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 	}
 }
 
-// projectToolDefinitions returns the schemas of the ten tools of the agent of a repository. str
+// projectToolDefinitions returns the schemas of the tools of the agent of a repository. str
 // and object are the helpers of toolDefinitions. The names of the arguments are the names of the
 // contract's fields, because boardToolRequest fills the request by them.
 func projectToolDefinitions(str func(string) map[string]any,
@@ -1470,6 +1473,14 @@ func projectToolDefinitions(str func(string) map[string]any,
 		{"remove_plan_goal", object("Remove a line of your repository's plan.", map[string]any{
 			"goal_id": str("The identifier of the line."),
 		}, "goal_id")},
+		{"propose_promotion", object("Only in a repository chat, ask the owner to turn this conversation into a project. "+
+			"The owner can edit the goal, accept it or decline it. The project starts only after approval.", map[string]any{
+			"goal": text(32768, "The complete proposed goal from this conversation, in at most 32,768 bytes."),
+		}, "goal")},
+		{"set_read_up", object("Only in a repository chat, replace the summary that future chats of this repository receive. "+
+			"Keep the existing facts that still apply.", map[string]any{
+			"text": text(16384, "The complete summary of the repository, its setup and lasting decisions, in at most 16,384 bytes."),
+		}, "text")},
 	}
 }
 
