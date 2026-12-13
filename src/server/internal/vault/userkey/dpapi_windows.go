@@ -16,15 +16,20 @@ func save(_ context.Context, dir, id string, key []byte) error {
 	if err != nil {
 		return err
 	}
-	return writeBlob(dir, sealed)
+	return writeBlob(dir, id, sealed)
 }
 
 func load(_ context.Context, dir, id string) ([]byte, error) {
-	sealed, err := readBlob(dir)
+	sealed, err := readBlob(dir, id)
 	if err != nil {
 		return nil, err
 	}
-	return dpapi(id, sealed, false)
+	key, err := dpapi(id, sealed, false)
+	if err != nil || len(key) != keySize {
+		clear(key)
+		return nil, ErrBlob
+	}
+	return key, nil
 }
 
 func dpapi(id string, data []byte, protect bool) ([]byte, error) {

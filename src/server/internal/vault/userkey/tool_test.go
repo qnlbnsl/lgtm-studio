@@ -88,7 +88,7 @@ func TestLookupDistinguishesMissingKeyFromUnavailableProvider(t *testing.T) {
 		command  string
 		missing  bool
 	}{
-		{"no Secret Service match", false, "exit 1", true},
+		{"ambiguous Secret Service result", false, "exit 1", false},
 		{"no Keychain match", true, "echo missing >&2; exit 44", true},
 		{"locked Secret Service", false, "echo locked >&2; exit 1", false},
 		{"locked Keychain", true, "exit 1", false},
@@ -107,5 +107,34 @@ func TestLookupDistinguishesMissingKeyFromUnavailableProvider(t *testing.T) {
 	missingTool := keyTool{path: filepath.Join(t.TempDir(), "absent")}
 	if _, err := missingTool.lookup(t.Context(), testID); err == nil || errors.Is(err, os.ErrNotExist) {
 		t.Fatal("A missing executable must not count as a missing key.")
+	}
+}
+
+func TestLookupRequiresConfirmedAbsenceAfterSilentFailure(t *testing.T) {
+	t.Setenv("LGTM_WEB_PASSWORD", "synthetic password")
+	for _, test := range []struct {
+		name, reply string
+		missing     bool
+	}{
+		{"absent", "echo 'aoao 0 0'", true},
+		{"dismissed unlock", "echo 'aoao 0 1 \"/locked\"'", false},
+		{"unlocked item", "echo 'aoao 1 \"/item\" 0'", false},
+		{"truncated", "echo 'aoao 0'", false},
+		{"extra output", "echo 'aoao 0 0'; echo private", false},
+		{"diagnostic", "echo private >&2; echo 'aoao 0 0'", false},
+		{"failed query", "echo 'aoao 0 0'; exit 1", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tool := fixtureTool(t, false, "exit 1")
+			tool.busctl = fixtureTool(t, false, `
+test -z "${LGTM_WEB_PASSWORD-}"
+test "$(cat; printf .)" = .
+test "$*" = '--user --no-pager call org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.Secret.Service SearchItems a{ss} 2 service `+service+` installation `+testID+`'
+`+test.reply).path
+			key, err := tool.lookup(t.Context(), testID)
+			if err == nil || key != nil || (err == os.ErrNotExist) != test.missing || strings.Contains(err.Error(), "private") {
+				t.Fatalf("Unexpected lookup result: %v", err)
+			}
+		})
 	}
 }
