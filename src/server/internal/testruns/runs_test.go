@@ -358,7 +358,7 @@ VALUES ($1, $2, 'full', 2, $3, false, 6, $4, $5, $6, false, 'queued', clock_time
 			fullID, f.repository, tree, sum[:], definition, sum[:]); err != nil {
 			return err
 		}
-		_, err := f.part.makeLegs(ctx, tx, fullID, f.repository, []Suite{{Key: "unit", Kind: "go", OS: []string{"linux"}}})
+		_, err := f.part.makeLegs(ctx, tx, fullID, f.repository, []Suite{{Key: "unit", Kind: "go", OS: []string{"linux"}}}, nil)
 		return err
 	})
 	check, err := f.runTests(t, &linkv1.TestSource{TreeId: tree})

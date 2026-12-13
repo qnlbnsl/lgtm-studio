@@ -92,6 +92,10 @@ func (p *Part) RunTests(ctx context.Context, tx *store.Tx, machineID, agentID, s
 	if !link.ValidTestSource(source) || (req.Commit != nil && source.GetCommit() != req.GetCommit()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errSourceNotHeld)
 	}
+	deleted, ok := deletedPaths(source)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("Invalid deletion positions in the test source."))
+	}
 	var size int64
 	var digest []byte
 	err := tx.QueryRow(ctx, `
@@ -180,7 +184,7 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 	if err != nil {
 		return nil, err
 	}
-	legs, err := p.makeLegs(ctx, tx, runID, repositoryID, suites)
+	legs, err := p.makeLegs(ctx, tx, runID, repositoryID, suites, deleted)
 	if err != nil {
 		return nil, err
 	}
@@ -192,6 +196,27 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 	}
 	p.kick()
 	return &linkv1.RunTestsResult{RunId: runID, Legs: legs}, nil
+}
+
+// Resolve positions against the original list before any selection or sorting.
+// An older client makes no deletion claims.
+func deletedPaths(source *linkv1.TestSource) (map[string]bool, bool) {
+	indices := source.GetDeletedPathIndices()
+	if len(indices) == 0 {
+		return nil, true
+	}
+	paths := source.GetChangedPaths()
+	if !source.GetChangedPathsKnown() || len(indices) > len(paths) || len(dedupe(paths)) != len(paths) {
+		return nil, false
+	}
+	deleted := make(map[string]bool, len(indices))
+	for i, index := range indices {
+		if index >= uint32(len(paths)) || (i > 0 && index <= indices[i-1]) {
+			return nil, false
+		}
+		deleted[paths[index]] = true
+	}
+	return deleted, true
 }
 
 func changedPathsForRun(source *linkv1.TestSource) []string {
@@ -217,8 +242,8 @@ func nonNil(values []string) []string {
 // makeLegs stores one leg for each suite and operating system. A leg that no approved runner fits
 // ends at once as "No machine fits" with its unmet needs (rule 38); every other leg waits for its
 // list job.
-func (p *Part) makeLegs(ctx context.Context, tx *store.Tx, runID, repositoryID string, suites []Suite) ([]*linkv1.TestLegStatus, error) {
-	selection, scoped, problem, err := selectRun(ctx, tx, runID)
+func (p *Part) makeLegs(ctx context.Context, tx *store.Tx, runID, repositoryID string, suites []Suite, deleted map[string]bool) ([]*linkv1.TestLegStatus, error) {
+	selection, scoped, problem, err := selectRun(ctx, tx, runID, deleted)
 	if err != nil {
 		return nil, err
 	}

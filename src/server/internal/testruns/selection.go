@@ -111,7 +111,7 @@ func readArchive(data []byte, nonRegular map[string]bool) (map[string][]byte, er
 
 // selectRun snapshots the entire approved index, even for an agent request
 // naming just one suite. The gate can then detect a missing suite or platform.
-func selectRun(ctx context.Context, tx *store.Tx, runID string) (testdefinition.Selection, bool, string, error) {
+func selectRun(ctx context.Context, tx *store.Tx, runID string, deleted map[string]bool) (testdefinition.Selection, bool, string, error) {
 	var known, scoped bool
 	var tree, definition, class string
 	var changed []string
@@ -152,10 +152,10 @@ FROM test_runs WHERE id = $1`, runID).Scan(&known, &scoped, &changed, &tree, &de
 			if content, ok := files[name]; ok {
 				sum := sha256.Sum256(content)
 				logicHashes[name] = hex.EncodeToString(sum[:])
-			} else if known && files != nil && !nonRegular[name] {
-				// Only a successful archive read may attest absence. A missing
-				// key in an old or incomplete run must still hold the gate.
-				logicHashes[name] = "deleted"
+			} else if known && deleted[name] && files != nil && !nonRegular[name] {
+				// A missing archive entry alone can be export-ignore. Distinguish
+				// explicit Git deletions from the old inferred "deleted" value.
+				logicHashes[name] = "git-deleted"
 			}
 		}
 		for _, suite := range d.Suites {

@@ -118,7 +118,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, runID, id, m.path, hash[:], m.edit.off
 		if err != nil {
 			return err
 		}
-		if _, err := p.makeLegs(ctx, tx, id, repository, m.suites); err != nil {
+		if _, err := p.makeLegs(ctx, tx, id, repository, m.suites, nil); err != nil {
 			return err
 		}
 		children = append(children, id)

@@ -943,6 +943,7 @@ message lgtm.link.v1.TestSource
   5 changed_paths string repeated
   6 definition string optional
   7 markers string repeated
+  8 deleted_path_indices uint32 repeated
 message lgtm.link.v1.ListTests
   1 run_id string
   2 job_id string

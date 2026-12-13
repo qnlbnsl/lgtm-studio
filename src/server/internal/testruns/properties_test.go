@@ -145,6 +145,11 @@ SELECT $1,project_id,sprint_id,3,title,brief,kind,files,depends_on,done_when,
 		t.Fatal(err)
 	}
 	source.TreeId = tree
+	// Legacy clients cannot distinguish an export-ignored change from a deletion.
+	startPoolLeg(t, f, source, runner, []string{m.item, "fixture TestOther"})
+	finishPoolPart(t, f, runner, next().GetRunTestPart(), 1)
+	requireTestHold(t, finish(), "logic.go")
+	source.DeletedPathIndices = []uint32{0}
 	later := startPoolLeg(t, f, source, runner, []string{m.item, "fixture TestOther"})
 	finishPoolPart(t, f, runner, next().GetRunTestPart(), 1)
 	// A missing fingerprint is different from a confirmed deletion. A
@@ -160,10 +165,12 @@ SELECT $1,project_id,sprint_id,3,title,brief,kind,files,depends_on,done_when,
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		return tx.QueryRow(ctx, "SELECT logic_hashes FROM test_runs WHERE id=$1", later).Scan(&deletedHashes)
 	})
-	for _, hashes := range []map[string]string{{}, {m.path: strings.Repeat("1", 64)}} {
+	for _, hashes := range []map[string]string{{}, {m.path: "deleted"}} {
 		changeHashes(hashes)
-		requireTestHold(t, finish(), "property for statement 1 is stale")
+		requireTestHold(t, finish(), "export-ignore")
 	}
+	changeHashes(map[string]string{m.path: strings.Repeat("1", 64)})
+	requireTestHold(t, finish(), "property for statement 1 is stale")
 	changeHashes(deletedHashes)
 	if err := finish(); err != nil {
 		t.Fatalf("A deletion still needed a mutation on the absent file: %v", err)
@@ -192,6 +199,8 @@ SELECT $1,project_id,sprint_id,3,title,brief,kind,files,depends_on,done_when,
 		})
 	}
 	changeHashes(map[string]string{})
+	move(true)
+	changeHashes(map[string]string{m.path: "deleted"})
 	move(true)
 	changeHashes(map[string]string{m.path: strings.Repeat("1", 64)})
 	move(true)

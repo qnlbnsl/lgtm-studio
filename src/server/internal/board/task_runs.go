@@ -56,28 +56,32 @@ func taskRun(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.Finish
 		return found, err
 	}
 	var newestID, newestState, proof, problem string
-	var findings, uncovered []string
+	var findings []string
+	var selection testdefinition.Selection
+	var hashes map[string]string
 	var unknownBase, indexed bool
 	err = tx.QueryRow(ctx, `
 SELECT r.id, r.state, r.mutation_state, r.mutation_findings, r.selection_error,
-       coalesce(r.selection->'Uncovered','[]'), NOT r.changed_paths_known, r.test_files <> '{}'
+       coalesce(r.selection,'{}'), r.logic_hashes, NOT r.changed_paths_known, r.test_files <> '{}'
 FROM test_runs r JOIN projects p USING (repository_id)
 WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
-		task.ProjectID, req.GetTreeId()).Scan(&newestID, &newestState, &proof, &findings, &problem, &uncovered, &unknownBase, &indexed)
+		task.ProjectID, req.GetTreeId()).Scan(&newestID, &newestState, &proof, &findings, &problem, &selection, &hashes, &unknownBase, &indexed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, refuse(refusal, "No test run exists for the tree of this commit in this repository.")
 	}
 	if err != nil {
 		return nil, err
 	}
-	uncoveredPath := uncoveredTaskFile(uncovered, indexed, task.Files, req.GetFilesChanged())
+	missing := missingLogic(selection, hashes)
 	switch {
 	case problem != "":
 		return nil, refuse(refusal, problem)
 	case indexed && unknownBase:
 		return nil, refuse(refusal, "The indexed run has no known change list. Run the checks from a worktree with a recorded base and a bounded diff.")
-	case uncoveredPath != "":
-		return nil, refuse(refusal, fmt.Sprintf("No approved test covers %q. Propose an index entry or request an exact file waiver.", uncoveredPath))
+	case len(selection.Uncovered) > 0:
+		return nil, refuse(refusal, fmt.Sprintf("No approved test covers %q. Propose an index entry or request an exact file waiver.", selection.Uncovered[0]))
+	case indexed && missing != "":
+		return nil, refuse(refusal, fmt.Sprintf("The held source lacks changed logic at %q. Check export-ignore or rerun with a client that reports Git deletions.", missing))
 	case proof == "pending" || proof == "inconclusive" || proof == "failed":
 		return nil, refuse(refusal, "Mutation proof is "+proof+". "+strings.Join(findings, " "))
 	}
@@ -99,7 +103,7 @@ func matchingTaskRun(ctx context.Context, tx querier, task taskRow, req *linkv1.
 	}
 	rows, err := tx.Query(ctx, `
 SELECT r.id, r.definition, r.scope = 1 AND r.changed_paths_known, r.changed_paths,
-       coalesce(r.selection,'{}'), r.test_files, r.mutation_state, r.changed_paths_known,
+       coalesce(r.selection,'{}'), r.test_files, r.logic_hashes, r.mutation_state, r.changed_paths_known,
        jsonb_object_agg(l.suite_key || '/' || l.os,
            CASE WHEN r.test_files ? l.suite_key THEN
               (SELECT jsonb_object_agg(i.item, i.outcome) FROM test_results i
@@ -133,7 +137,7 @@ GROUP BY r.id ORDER BY r.finished_at DESC, r.id DESC`,
 		found := taskTestEvidence{Failed: testsFirst}
 		var definition string
 		var run runCoverage
-		if err := rows.Scan(&found.RunID, &definition, &run.known, &run.changed, &run.selected, &run.testFiles, &found.Proof, &run.diff, &run.items, &found.WallMS, &found.TestMS, &run.passed, &run.failed); err != nil {
+		if err := rows.Scan(&found.RunID, &definition, &run.known, &run.changed, &run.selected, &run.testFiles, &run.hashes, &found.Proof, &run.diff, &run.items, &found.WallMS, &found.TestMS, &run.passed, &run.failed); err != nil {
 			return nil, err
 		}
 		if testsFirst != (len(run.failed) > 0) {
@@ -153,18 +157,17 @@ GROUP BY r.id ORDER BY r.finished_at DESC, r.id DESC`,
 type runCoverage struct {
 	known, diff             bool
 	selected                testdefinition.Selection
+	hashes                  map[string]string
 	testFiles               map[string]map[string][]string
 	items                   map[string]map[string]int32
 	changed, passed, failed []string
 }
 
-// An indexed definition covers the entire held diff. An older suite-only
-// definition can also see files left by previous tasks on this branch. Keep
-// every reported or assigned change in scope. Without a task boundary there
-// is no basis for treating an uncovered path as unrelated.
-func uncoveredTaskFile(uncovered []string, indexed bool, assigned, reported []string) string {
-	for _, path := range uncovered {
-		if indexed || len(assigned)+len(reported) == 0 || slices.Contains(reported, path) || slices.Contains(assigned, path) {
+// Earlier runs inferred "deleted" from archive absence. They cannot prove
+// that export-ignore did not hide a logic change, even on the same tree.
+func missingLogic(selection testdefinition.Selection, hashes map[string]string) string {
+	for _, path := range selection.Logic {
+		if hash := hashes[path]; hash != "git-deleted" && len(hash) != 64 {
 			return path
 		}
 	}
@@ -188,7 +191,7 @@ func (run runCoverage) covers(definition testdefinition.Definition, assigned, re
 	}
 	if selection.Suites == nil || (!run.diff && !run.known) {
 		paths := run.changed
-		if !run.known {
+		if !run.known && !run.diff {
 			paths = files
 		}
 		var err error
@@ -197,13 +200,15 @@ func (run runCoverage) covers(definition testdefinition.Definition, assigned, re
 			return false
 		}
 	}
-	if uncoveredTaskFile(selection.Uncovered, indexed, assigned, reported) != "" {
+	// The client diff is authoritative. A task report can establish relevance
+	// but cannot exclude an uncovered file, even for a suite-only definition.
+	if len(selection.Uncovered) > 0 || indexed && missingLogic(selection, run.hashes) != "" {
 		return false
 	}
 	// A nonempty, known change consisting solely of exempt paths still
 	// needs a held snapshot. An empty diff cannot stand in for a task.
 	if run.known && len(selection.Suites) == 0 {
-		return len(selection.Uncovered) == 0 && len(run.changed) > 0 && len(run.passed) == 0 && len(run.failed) == 0
+		return len(run.changed) > 0 && len(run.passed) == 0 && len(run.failed) == 0
 	}
 	var required []string
 	var relevant bool

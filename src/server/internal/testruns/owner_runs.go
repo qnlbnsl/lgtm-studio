@@ -228,7 +228,7 @@ UPDATE test_runs SET packing_machine_id = NULL, commit = $2, definition_differs 
 WHERE id = $1`, runID, source.GetCommit(), differs, effective.Text, effective.SHA256); err != nil {
 		return err
 	}
-	if _, err := p.makeLegs(ctx, tx, runID, repositoryID, suites); err != nil {
+	if _, err := p.makeLegs(ctx, tx, runID, repositoryID, suites, nil); err != nil {
 		return err
 	}
 	p.kick()

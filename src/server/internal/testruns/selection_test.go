@@ -267,6 +267,7 @@ func TestIndexedRenameRequiresDestinationProof(t *testing.T) {
 	source.TreeId = strings.Repeat("d", 40)
 	source.ChangedPathsKnown = true
 	source.ChangedPaths = []string{m.path, "new.go"}
+	source.DeletedPathIndices = []uint32{0}
 	req.FilesChanged, req.TreeId = source.ChangedPaths, &source.TreeId
 	archive := m.archive(t)
 	if _, err := f.upload(t, f.header(source.TreeId, archive), archive); err != nil {
@@ -285,7 +286,7 @@ func TestIndexedRenameRequiresDestinationProof(t *testing.T) {
 		if err := tx.QueryRow(ctx, `SELECT logic_hashes, ARRAY(SELECT source_path FROM test_mutations WHERE parent_id=$1) FROM test_runs WHERE id=$1`, id).Scan(&hashes, &paths); err != nil {
 			return err
 		}
-		if hashes[m.path] != "deleted" || len(hashes["new.go"]) != 64 || !slices.Equal(paths, []string{"new.go"}) {
+		if hashes[m.path] != "git-deleted" || len(hashes["new.go"]) != 64 || !slices.Equal(paths, []string{"new.go"}) {
 			t.Fatalf("Wrong rename evidence %v, mutation paths %v", hashes, paths)
 		}
 		return nil
@@ -310,7 +311,92 @@ func TestLegacyGateKeepsTaskCoverage(t *testing.T) {
 	req.FilesChanged = source.ChangedPaths
 	requireTestHold(t, finish(), "prior/Makefile")
 	req.FilesChanged = source.ChangedPaths[:1]
+	requireTestHold(t, finish(), "prior/Makefile")
+	req.FilesChanged = nil
+	requireTestHold(t, finish(), "prior/Makefile")
+}
+
+func TestExemptTaskNamesUncoveredPath(t *testing.T) {
+	f, source, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_BUILD)
+	const text = `{"non_logic":["docs"],"suites":[{"key":"unit","kind":"command","paths":["api"],"command":{"whole":"check"}}]}`
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE test_definitions SET definition=$1,sha256=sha256(convert_to($1,'UTF8'))`, text)
+		return err
+	})
+	source.ChangedPathsKnown = true
+	source.ChangedPaths = []string{"docs/intro", "prior/Makefile"}
+	req.FilesChanged = source.ChangedPaths[:1]
+	if _, err := f.runTests(t, source); err != nil {
+		t.Fatal(err)
+	}
+	requireTestHold(t, finish(), "prior/Makefile")
+}
+
+func TestExportIgnoredNonLogicDoesNotHideChanges(t *testing.T) {
+	f, source, _, finish := indexedGate(t, []string{"src/a", "docs/intro.md"})
+	runner := f.addMachine(t, "runner", "linux", "amd64", true)
+	id := startPoolLeg(t, f, source, runner, []string{"alpha", "beta"})
+	if err := f.part.pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	part := f.commands.take(runner)[0].GetRunTestPart()
+	if !slices.Equal(part.GetItems(), []string{"alpha"}) {
+		t.Fatal(part)
+	}
+	finishPoolPart(t, f, runner, part, 1)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var hashes map[string]string
+		if err := tx.QueryRow(ctx, "SELECT logic_hashes FROM test_runs WHERE id=$1", id).Scan(&hashes); err != nil {
+			return err
+		}
+		if _, deleted := hashes["docs/intro.md"]; deleted {
+			t.Errorf("An omitted document was marked deleted: %v", hashes)
+		}
+		return nil
+	})
 	if err := finish(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestDeletedPathsRequireKnownPositions(t *testing.T) {
+	source := &linkv1.TestSource{ChangedPaths: []string{"a", "b", "c"}}
+	source.DeletedPathIndices = []uint32{0}
+	if _, ok := deletedPaths(source); ok {
+		t.Fatal("An unknown diff claimed a deletion.")
+	}
+	source.ChangedPathsKnown = true
+	for _, indices := range [][]uint32{{3}, {2, 1}, {1, 1}, {0, 1, 2, 3}, {^uint32(0)}} {
+		source.DeletedPathIndices = indices
+		if _, ok := deletedPaths(source); ok {
+			t.Errorf("Accepted invalid deletion positions %v", indices)
+		}
+	}
+	source.DeletedPathIndices = []uint32{0, 2}
+	if got, ok := deletedPaths(source); !ok || len(got) != 2 || !got["a"] || !got["c"] {
+		t.Fatalf("Wrong deletion set %v", got)
+	}
+	source.ChangedPaths = []string{"a", "a", "c"}
+	if _, ok := deletedPaths(source); ok {
+		t.Fatal("A path was both deleted and present.")
+	}
+}
+
+func TestDeletionCannotOverrideHeldContent(t *testing.T) {
+	f, source, _, _ := indexedGate(t, []string{"src/a"})
+	source.DeletedPathIndices = []uint32{0}
+	run, err := f.runTests(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var hashes map[string]string
+		if err := tx.QueryRow(ctx, "SELECT logic_hashes FROM test_runs WHERE id=$1", run.GetRunId()).Scan(&hashes); err != nil {
+			return err
+		}
+		if len(hashes["src/a"]) != 64 {
+			t.Fatalf("A deletion claim hid the held file: %v", hashes)
+		}
+		return nil
+	})
 }
