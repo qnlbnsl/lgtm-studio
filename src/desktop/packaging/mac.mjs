@@ -76,9 +76,11 @@ export function buildMac({ work, artifact, input, version, publish, credentials,
   const keychain = join(work, 'release.keychain-db');
   try {
     const identity = publish ? developerIdentity(run, work, keychain, credentials) : '-';
+    // Ad hoc signatures have no Team ID. Hardened library validation then
+    // rejects Electron's own framework. Published apps use Developer ID.
     const sign = (path, jit = false) => {
       run('codesign', ['--force', '--sign', identity, ...(publish ? ['--keychain', keychain, '--timestamp'] : []),
-        ...(path === artifact ? [] : ['--options', 'runtime']), ...(jit ? ['--entitlements', entitlements] : []), path]);
+        ...(publish && path !== artifact ? ['--options', 'runtime'] : []), ...(jit ? ['--entitlements', entitlements] : []), path]);
     };
     signFrameworks(frameworks, sign, run);
     for (const file of ['bin/lgtm-client', 'bin/lgtm-server', 'bin/lgtm-act',

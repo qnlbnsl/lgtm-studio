@@ -3697,3 +3697,12 @@ The server now records a separate digest of the link text.
 It does not follow the link or count it as a deletion.
 A link cannot stand in for previous test evidence about the contents of a regular file.
 The same checks apply when the client that runs tests is on another machine.
+
+## 2213. A locally signed macOS desktop image refused to launch
+
+On 2026-12-12, the mounted installer passed signature verification on an Apple silicon Mac.
+The loader then rejected Electron's own framework because the local signatures had no team identifier.
+The candidate build now uses ad hoc signatures for Electron without hardened library validation.
+Published builds still require Developer ID signing, the hardened runtime and notarization.
+The installed candidate reopened the same local database and client identity after an interruption.
+The signing change also applies to the desktop in client and viewer modes.

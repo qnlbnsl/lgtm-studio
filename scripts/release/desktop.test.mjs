@@ -216,12 +216,13 @@ test('macOS publication requires Apple acceptance and signs the native downloads
   skip: process.platform === 'win32',
 }, async t => {
   const { buildMac } = await import('../../src/desktop/packaging/mac.mjs');
-  for (const status of ['Invalid', 'Accepted']) {
+  for (const status of ['Invalid', 'Accepted', 'Candidate']) {
+    const publish = status !== 'Candidate';
     const { work } = fixture(t);
     const calls = [];
     for (const file of ['LICENSE', 'LICENSES.chromium.html']) writeFileSync(join(work, file), 'fixture');
     const build = () => buildMac({
-      work, artifact: join(work, 'test.dmg'), version: '1.2.3', publish: true, electron: work,
+      work, artifact: join(work, 'test.dmg'), version: '1.2.3', publish, electron: work,
       credentials: { APPLE_TEAM_ID: 'TEAM', MAC_CERTIFICATE_BASE64: 'dGVzdA==' },
       stage() {},
       verify() { calls.push(['verified']); },
@@ -237,7 +238,11 @@ test('macOS publication requires Apple acceptance and signs the native downloads
         if (args[0] === 'notarytool') return { stdout: JSON.stringify({ status, id: 'fixture' }) };
       },
     });
-    if (status === 'Accepted') {
+    if (!publish) {
+      build();
+      assert.ok(!calls.some(call => call[0] === 'security' || call[1] === 'notarytool'));
+      assert.equal(calls.at(-2)[0], 'verified');
+    } else if (status === 'Accepted') {
       build();
       assert.equal(calls.filter(call => call[1] === 'notarytool').length, 2);
       assert.equal(calls.filter(call => call[0] === 'spctl').length, 2);
@@ -248,7 +253,12 @@ test('macOS publication requires Apple acceptance and signs the native downloads
       assert.equal(calls.at(-1)[1], 'delete-keychain');
       assert.ok(!calls.some(call => call[0] === 'hdiutil'));
     }
-    const signed = calls.filter(call => call[0] === 'codesign' && call[1] === '--force').map(call => call.at(-1));
+    const signatures = calls.filter(call => call[0] === 'codesign' && call[1] === '--force');
+    for (const call of signatures) {
+      assert.equal(call[3] === '-', !publish);
+      assert.equal(call.includes('runtime'), publish && !call.at(-1).endsWith('.dmg'));
+    }
+    const signed = signatures.map(call => call.at(-1));
     assert.equal(signed.filter(file => file.includes('client-downloads')).length, 2);
     assert.ok(signed.some(file => file.endsWith('lgtm-client-darwin-arm64')));
     assert.ok(signed.some(file => file.endsWith('lgtm-act-darwin-arm64')));
