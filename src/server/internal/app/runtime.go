@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -52,7 +53,7 @@ func openLocalStore(ctx context.Context, dir string, initialize bool) (*store.St
 		if err != nil || len(entries) != 0 {
 			return nil, errLocalDatabase
 		}
-	} else if err != nil || !file.Mode().IsRegular() {
+	} else if err != nil || !file.Mode().IsRegular() || !privateWorkspace(path, file) {
 		return nil, errLocalDatabase
 	}
 	s, err := store.OpenSQLite(ctx, path)
@@ -65,6 +66,9 @@ func openLocalStore(ctx context.Context, dir string, initialize bool) (*store.St
 func localIdentity(ctx context.Context, s *store.Store, dir string, keys vault.UserKeys, initialize bool) (*vault.Local, vault.LinkIdentity, error) {
 	if keys == nil {
 		keys = systemKeys{}
+	} else if !testing.Testing() {
+		// Synthetic keys are available only in binaries built by go test.
+		return nil, vault.LinkIdentity{}, vault.ErrLocalLocked
 	}
 	return vault.OpenLocalIdentity(ctx, s, filepath.Join(dir, "secrets"), keys, initialize)
 }

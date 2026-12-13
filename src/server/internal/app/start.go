@@ -322,10 +322,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	cancelMigration()
 	if err != nil {
-		line := st.interrupted(migration, lineMigrate)
+		failure := lineMigrate
+		if st.local {
+			failure = "The server could not migrate its SQLite database."
+		}
+		line := st.interrupted(migration, failure)
 		// The failed file's name comes from the embedded manifest, so it can be shown.
 		var failed *store.MigrationError
-		if line == st.interrupted(nil, lineMigrate) && errors.As(err, &failed) {
+		if line == failure && errors.As(err, &failed) {
 			return nil, st.unreconciled(line, failed.Error())
 		}
 		return nil, st.unreconciled(line)
@@ -383,6 +387,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return nil, []string{st.interrupted(prerequisites, vaultLine(err))}
 		}
 	}
+	// NewStreamingService retains its own copy. Discard this one on every exit.
+	defer clear(identity.SigningKey)
 	client := st.vault
 
 	registry := machines.NewRegistry()
@@ -1233,7 +1239,14 @@ func (st *startup) interrupted(phase context.Context, fallback string) string {
 		return lineDeadline
 	}
 	if st.local {
-		return strings.Replace(fallback, "PostgreSQL", "SQLite", 1)
+		switch fallback {
+		case lineInstanceAcquire:
+			return "The server could not acquire its local database lock."
+		case lineInstanceLost:
+			return errLocalLockLost.Error()
+		case lineFeed:
+			return "The server could not follow its SQLite change feed."
+		}
 	}
 	return fallback
 }
