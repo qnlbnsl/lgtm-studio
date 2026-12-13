@@ -124,6 +124,25 @@ func TestRepositoryCommandBounds(t *testing.T) {
 	}
 }
 
+func TestTestedMergeKeepsTheGuardInTheOutbox(t *testing.T) {
+	cmd := repositoryActionCases()[1].action
+	m := cmd.GetMergeBranch()
+	m.ExpectedHead = strings.Repeat("c", 40)
+	m.TestedBranch = m.Branch
+	if _, _, err := commandAction(cmd); err == nil {
+		t.Fatal("a guarded command may not be executable as an ordinary merge")
+	}
+	m.Branch = ""
+	cleaned := cleanMergeBranch(m)
+	if !proto.Equal(cleaned, m) {
+		t.Fatalf("the outbox dropped the tested branch or its commit: %v", cleaned)
+	}
+	m.ExpectedHead = ""
+	if _, _, err := commandAction(cmd); err == nil {
+		t.Fatal("the guarded branch needs a commit")
+	}
+}
+
 func repositoryClonedReport() *linkv1.Event {
 	return &linkv1.Event{Report: &linkv1.Event_RepositoryCloned{RepositoryCloned: &linkv1.RepositoryCloned{
 		OperationId: repoOperation, CommandId: repoCommand,

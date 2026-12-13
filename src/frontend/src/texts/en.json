@@ -4098,6 +4098,7 @@
   "tests.roles.roles": "Roles",
   "tests.roles.tests": "Tests",
   "tests.runs.all": "All",
+  "tests.runs.before_merge": "Full run before merging {project}",
   "tests.runs.changed": "Changed",
   "tests.runs.check_of": "Check of {agent}",
   "tests.runs.done_of": "{done} of {items} tests",
@@ -4105,6 +4106,9 @@
   "tests.runs.failed_count": "{count} failed",
   "tests.runs.failed_tests": "Failed tests",
   "tests.runs.full_run": "Full run",
+  "tests.runs.gap_merges": "Base merges since the last passing full run include {commits}.",
+  "tests.runs.gaps_incomplete": "The list of tests, commits or files is incomplete.",
+  "tests.runs.index_gaps": "Failing tests missed by scoped runs",
   "tests.runs.items": {
     "one": "{count} test",
     "other": "{count} tests"
@@ -4150,6 +4154,7 @@
   "tests.view.add_exception": "Add exception",
   "tests.view.approve": "Approve",
   "tests.view.approved": "Proposal approved",
+  "tests.view.before_merge": "Full tests before each base merge",
   "tests.view.budget_accepted": "Budget accepted",
   "tests.view.budget_of_a_test": "Budget of a test",
   "tests.view.budget_of_the_suite": "Budget of the suite",
@@ -4158,6 +4163,10 @@
   "tests.view.definition": "Test definition",
   "tests.view.exceptions": "Exceptions",
   "tests.view.from_the_file": "From the file",
+  "tests.view.merges_since_pass": {
+    "one": "{count} merge since the last passing full run",
+    "other": "{count} merges since the last passing full run"
+  },
   "tests.view.new_exception_item": "Test of a new exception",
   "tests.view.new_exception_seconds": "Budget of the new exception",
   "tests.view.no_definition": "No test definition",
@@ -4172,8 +4181,14 @@
   "tests.view.reject": "Reject",
   "tests.view.rejected": "Proposal rejected",
   "tests.view.remove_exception": "Remove {item}",
+  "tests.view.request_only": "Full tests on request",
+  "tests.view.rerun_branch": "Retest {branch}",
   "tests.view.run_all_tests": "Run all tests",
   "tests.view.save_budgets": "Save budgets",
+  "tests.view.scheduled": {
+    "one": "Full tests every hour",
+    "other": "Full tests every {count} hours"
+  },
   "tests.view.seconds": "s",
   "tests.view.shipped_settings": "Shipped settings",
   "tests.view.shipped_settings_go": "Shipped settings for Go",

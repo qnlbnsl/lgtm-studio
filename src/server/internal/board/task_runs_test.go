@@ -41,3 +41,22 @@ func TestRunCoverageBelongsToTask(t *testing.T) {
 		})
 	}
 }
+
+func TestTestsFirstRequiresTheRelatedItem(t *testing.T) {
+	d, err := testdefinition.Parse(`{"suites":[{"key":"unit","kind":"go","index":[
+		{"paths":["a.go"],"items":["pkg TestA"]},
+		{"paths":["b.go"],"items":["pkg TestB"]}]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"a.go", "b.go"}
+	selected, err := d.Select(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := runCoverage{known: true, diff: true, selected: selected, changed: paths, failed: []string{"unit/linux"},
+		items: map[string]map[string]int32{"unit/linux": {"pkg TestA": 1, "pkg TestB": 2}}}
+	if run.covers(d, paths[:1], paths[:1]) || !run.covers(d, paths[1:], paths[1:]) {
+		t.Fatal("The gate credited the wrong failure in the same suite.")
+	}
+}

@@ -1230,7 +1230,12 @@ type MergeBranch struct {
 	GithubSync *GitHubMergeSync `protobuf:"bytes,9,opt,name=github_sync,json=githubSync,proto3" json:"github_sync,omitempty"`
 	// The attached folder at resolved_path. The client checks it before the merge and before a
 	// GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
-	FolderTarget  *FolderTarget `protobuf:"bytes,10,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	FolderTarget *FolderTarget `protobuf:"bytes,10,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	// When set, refuse a local merge if the project branch no longer points to this tested commit.
+	ExpectedHead string `protobuf:"bytes,11,opt,name=expected_head,json=expectedHead,proto3" json:"expected_head,omitempty"`
+	// A guarded command carries the project branch only here. The ordinary branch
+	// field stays empty so a client that cannot check expected_head refuses it.
+	TestedBranch  string `protobuf:"bytes,12,opt,name=tested_branch,json=testedBranch,proto3" json:"tested_branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1333,6 +1338,20 @@ func (x *MergeBranch) GetFolderTarget() *FolderTarget {
 		return x.FolderTarget
 	}
 	return nil
+}
+
+func (x *MergeBranch) GetExpectedHead() string {
+	if x != nil {
+		return x.ExpectedHead
+	}
+	return ""
+}
+
+func (x *MergeBranch) GetTestedBranch() string {
+	if x != nil {
+		return x.TestedBranch
+	}
+	return ""
 }
 
 // GitHubMergeSync names the exact remote commit that the local target may fast-forward to.
@@ -1542,8 +1561,12 @@ type MergeDone struct {
 	BranchHead string `protobuf:"bytes,2,opt,name=branch_head,json=branchHead,proto3" json:"branch_head,omitempty"`
 	// True when the branch's head was already in the target and nothing was merged.
 	AlreadyMerged bool `protobuf:"varint,3,opt,name=already_merged,json=alreadyMerged,proto3" json:"already_merged,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// File names from the difference against the first parent. A report can omit names.
+	ChangedPaths []string `protobuf:"bytes,4,rep,name=changed_paths,json=changedPaths,proto3" json:"changed_paths,omitempty"`
+	// True only when changed_paths contains every name.
+	ChangedPathsKnown bool `protobuf:"varint,5,opt,name=changed_paths_known,json=changedPathsKnown,proto3" json:"changed_paths_known,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *MergeDone) Reset() {
@@ -1593,6 +1616,20 @@ func (x *MergeDone) GetBranchHead() string {
 func (x *MergeDone) GetAlreadyMerged() bool {
 	if x != nil {
 		return x.AlreadyMerged
+	}
+	return false
+}
+
+func (x *MergeDone) GetChangedPaths() []string {
+	if x != nil {
+		return x.ChangedPaths
+	}
+	return nil
+}
+
+func (x *MergeDone) GetChangedPathsKnown() bool {
+	if x != nil {
+		return x.ChangedPathsKnown
 	}
 	return false
 }
@@ -2884,7 +2921,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\x121\n" +
 	"\x05facts\x18\x03 \x01(\v2\x19.lgtm.link.v1.FolderFactsH\x00R\x05facts\x126\n" +
 	"\arefusal\x18\x04 \x01(\x0e2\x1a.lgtm.link.v1.CloneRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"\xc9\x03\n" +
+	"\x06result\"\x93\x04\n" +
 	"\vMergeBranch\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12&\n" +
@@ -2897,7 +2934,9 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\vgithub_sync\x18\t \x01(\v2\x1d.lgtm.link.v1.GitHubMergeSyncR\n" +
 	"githubSync\x12?\n" +
 	"\rfolder_target\x18\n" +
-	" \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTargetB\x0f\n" +
+	" \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12#\n" +
+	"\rexpected_head\x18\v \x01(\tR\fexpectedHead\x12#\n" +
+	"\rtested_branch\x18\f \x01(\tR\ftestedBranchB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_identity\"f\n" +
 	"\x0fGitHubMergeSync\x12\x1b\n" +
@@ -2915,12 +2954,14 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x10conflicted_paths\x18\x05 \x03(\tR\x0fconflictedPaths\x120\n" +
 	"\x14conflicted_paths_cut\x18\x06 \x01(\bR\x12conflictedPathsCut\x120\n" +
 	"\x14signing_needs_unlock\x18\a \x01(\bR\x12signingNeedsUnlockB\b\n" +
-	"\x06result\"v\n" +
+	"\x06result\"\xcb\x01\n" +
 	"\tMergeDone\x12!\n" +
 	"\fmerge_commit\x18\x01 \x01(\tR\vmergeCommit\x12\x1f\n" +
 	"\vbranch_head\x18\x02 \x01(\tR\n" +
 	"branchHead\x12%\n" +
-	"\x0ealready_merged\x18\x03 \x01(\bR\ralreadyMerged\"\xda\x01\n" +
+	"\x0ealready_merged\x18\x03 \x01(\bR\ralreadyMerged\x12#\n" +
+	"\rchanged_paths\x18\x04 \x03(\tR\fchangedPaths\x12.\n" +
+	"\x13changed_paths_known\x18\x05 \x01(\bR\x11changedPathsKnown\"\xda\x01\n" +
 	"\rReadBranchLog\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12\x16\n" +

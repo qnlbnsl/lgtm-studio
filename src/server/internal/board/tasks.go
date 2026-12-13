@@ -1182,8 +1182,14 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	var tested *taskTestEvidence
 	if state == stateDone {
 		// Tool refusals commit. Check the run before giving the assignment completion credit.
+		if err := checkReviewEvidence(ctx, tx, task, worker.ID, req); err != nil {
+			return nil, err
+		}
 		tested, err = taskRun(ctx, tx, task, req)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkPropertyAdmission(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}
 		if b.modelPolicy != nil {
@@ -1195,7 +1201,7 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err != nil {
 			return nil, err
 		}
-		if review {
+		if review || (task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && tested != nil && len(tested.ChangedTests) > 0) {
 			state = stateReview
 		}
 	}
@@ -1237,7 +1243,7 @@ WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(
 		if _, err := tx.Exec(ctx, `
 INSERT INTO test_task_runs (task_id, run_id, test_ms, wall_ms) VALUES ($1, $2, $3, $4)
 ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
-    test_ms = EXCLUDED.test_ms, wall_ms = EXCLUDED.wall_ms`,
+    test_ms = EXCLUDED.test_ms, wall_ms = EXCLUDED.wall_ms, admitted_at = clock_timestamp()`,
 			task.ID, tested.RunID, tested.TestMS, tested.WallMS); err != nil {
 			return nil, err
 		}
@@ -1256,6 +1262,11 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 	}
 	if task.SubjectID != nil && verdict != nil {
 		if err := b.settleSubject(ctx, tx, task, worker, req); err != nil {
+			return nil, err
+		}
+	}
+	if req.GetOutcome() == linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE {
+		if err := recordTaskProperties(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}
 	}

@@ -334,9 +334,9 @@ export const BUDGET_LIMITS = { test: 3600, suite: 86_400, exceptions: 200 } as c
  * Starts a run of every suite on the head of the repository's base branch (rule 60). The server refuses it with
  * `failed_precondition` while the machine of the main checkout is offline.
  */
-export async function startTestRun(scope: SessionScope, repositoryId: string): Promise<TestRun | undefined> {
-  const reply = await keyed(scope, JSON.stringify(['start', repositoryId]), (options) =>
-    scope.clients.tests.startTestRun({ repositoryId, suites: [] }, options));
+export async function startTestRun(scope: SessionScope, repositoryId: string, projectId?: string): Promise<TestRun | undefined> {
+  const reply = await keyed(scope, JSON.stringify(['start', repositoryId, projectId]), (options) =>
+    scope.clients.tests.startTestRun({ repositoryId, suites: [], projectId }, options));
   return reply.run;
 }
 /** The last 30 finished full runs of one suite, oldest first. */

@@ -27,6 +27,8 @@ message lgtm.link.v1.MergeBranch
   8 identity lgtm.link.v1.GitIdentity optional
   9 github_sync lgtm.link.v1.GitHubMergeSync
   10 folder_target lgtm.link.v1.FolderTarget
+  11 expected_head string
+  12 tested_branch string
 message lgtm.link.v1.GitHubMergeSync
   1 folder_id string
   2 commit string
@@ -43,6 +45,8 @@ message lgtm.link.v1.MergeDone
   1 merge_commit string
   2 branch_head string
   3 already_merged bool
+  4 changed_paths string repeated
+  5 changed_paths_known bool
 message lgtm.link.v1.ReadBranchLog
   1 operation_id string
   2 resolved_path string

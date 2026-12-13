@@ -87,7 +87,21 @@ RETURNING (SELECT count(*) FROM test_list_pages WHERE job_id = $1), (SELECT coun
 	if pages < int64(listed.GetPages()) {
 		return nil
 	}
-	if items > link.TestLegItemLimit || items != int64(listed.GetItemCount()) {
+	var names []string
+	var problem string
+	if items <= link.TestLegItemLimit && items == int64(listed.GetItemCount()) {
+		names, err = collectStrings(ctx, tx, `SELECT item FROM test_listed_items WHERE job_id = $1 ORDER BY item`, job.ID)
+		if err != nil {
+			return err
+		}
+		names, problem, err = filterListed(ctx, tx, job, names)
+		if err != nil {
+			return err
+		}
+	} else {
+		problem = "The item count does not match the catalog."
+	}
+	if problem != "" {
 		fault := linkv1.TestJobFault_TEST_JOB_FAULT_OTHER.String()
 		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'errored', fault = $2, ended_at = clock_timestamp()
 WHERE id = $1`, job.ID, fault); err != nil {
@@ -99,15 +113,11 @@ WHERE id = $1`, job.ID, fault); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE test_legs SET items = $4 WHERE run_id = $1 AND suite_key = $2 AND os = $3`,
-		job.RunID, job.SuiteKey, job.OS, int32(items)); err != nil {
+		job.RunID, job.SuiteKey, job.OS, int32(len(names))); err != nil {
 		return err
 	}
-	if items == 0 {
+	if len(names) == 0 {
 		return p.endLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, legNotAffected, nil)
-	}
-	names, err := collectStrings(ctx, tx, `SELECT item FROM test_listed_items WHERE job_id = $1 ORDER BY item`, job.ID)
-	if err != nil {
-		return err
 	}
 	if err := p.planLeg(ctx, tx, job, names); err != nil {
 		return err

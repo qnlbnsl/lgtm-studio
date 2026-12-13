@@ -158,6 +158,14 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 		} else {
 			fmt.Fprintf(&head, "Test run %s passed. ", tested.RunID)
 		}
+		if tested.Proof == "passed" {
+			head.WriteString("The tests caught every planted change. ")
+		} else if tested.Proof != "" {
+			fmt.Fprintf(&head, "Mutation proof is %s. ", tested.Proof)
+		}
+		if len(tested.ChangedTests) > 0 {
+			fmt.Fprintf(&head, "The builder changed an accepted test in %q. Review the replacement before accepting it. ", tested.ChangedTests[0])
+		}
 		fmt.Fprintf(&head, "Test time was %s. Wall time was %s.\n",
 			time.Duration(tested.TestMS)*time.Millisecond, time.Duration(tested.WallMS)*time.Millisecond)
 	}
@@ -217,6 +225,9 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 		grade = ", with the grade " + strconv.Itoa(int(req.GetGrade()))
 	}
 	if req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_PASS {
+		if err := freezeAcceptedTests(ctx, tx, subject.ID, review.ID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'done', holder_agent_id = NULL WHERE id = $1", subject.ID); err != nil {
 			return err
 		}

@@ -43,6 +43,7 @@ type Service struct {
 	roles *roles.Library
 	// mergeNotices tells the repository agent of each change of a merge. Without it there is none.
 	mergeNotices      MergeNotices
+	mergeTests        MergeTests
 	mergeGitHub       mergeGitHub
 	mergeHead         func(context.Context, string) (string, error)
 	mergeDeliveryBell func(context.Context, *store.Tx, string) error

@@ -58,7 +58,7 @@ func runnerPreparations(ctx context.Context, tx *store.Tx, job sentJob, machineI
 	rows, err := tx.Query(ctx, `
 SELECT DISTINCT ON (j.machine_id) j.machine_id, j.prepare_ms
 FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
-WHERE r.repository_id = $1 AND j.suite_key = $2 AND j.os = $3 AND j.machine_id = ANY($4)
+WHERE r.repository_id = $1 AND r.class <> 'mutation' AND j.suite_key = $2 AND j.os = $3 AND j.machine_id = ANY($4)
   AND j.prepare_ms IS NOT NULL AND j.state = 'finished' AND j.list_job_id IS NULL
 ORDER BY j.machine_id, j.ended_at DESC, j.id DESC`, job.RepositoryID, job.SuiteKey, job.OS, machineIDs)
 	if err != nil {

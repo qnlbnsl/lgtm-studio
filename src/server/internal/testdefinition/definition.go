@@ -31,7 +31,11 @@ const (
 
 // Definition is a valid test definition: the file `.lgtm/tests.json` of a repository.
 type Definition struct {
-	Suites []Suite
+	Suites        []Suite
+	Waivers       []string
+	NonLogic      []string
+	FullRun       string
+	IntervalHours int
 }
 
 // Suite is one entry of a definition.
@@ -44,8 +48,12 @@ type Suite struct {
 	Postgres string
 	Prepare  []string
 	Paths    []string
+	Index    []Entry
+	Plugin   string
 	Env      map[string]string
 	Network  string
+	// Drafts must respect the package patterns used by the Go runner.
+	goPackages []string
 }
 
 // Needs is what a runner must have to run a leg of a suite (rule 37).
@@ -71,7 +79,11 @@ func (t ToolNeed) Text() string {
 }
 
 type rawDefinition struct {
-	Suites []json.RawMessage `json:"suites"`
+	Suites        []json.RawMessage `json:"suites"`
+	Waivers       []string          `json:"waivers"`
+	NonLogic      []string          `json:"non_logic"`
+	FullRun       string            `json:"full_run"`
+	IntervalHours int               `json:"interval_hours"`
 }
 
 type rawSuite struct {
@@ -82,6 +94,8 @@ type rawSuite struct {
 	Services *rawServices      `json:"services"`
 	Prepare  []string          `json:"prepare"`
 	Paths    []string          `json:"paths"`
+	Index    []Entry           `json:"index"`
+	Plugin   string            `json:"plugin"`
 	Env      map[string]string `json:"env"`
 	Network  string            `json:"network"`
 	Go       *rawGo            `json:"go"`
@@ -141,21 +155,31 @@ func Parse(text string) (Definition, error) {
 	}
 	for key := range top {
 		switch key {
-		case "suites":
+		case "suites", "waivers", "non_logic", "full_run", "interval_hours":
 		case "budget":
 			return Definition{}, errors.New("A budget is set by the owner on the server, not in the file.")
 		default:
 			return Definition{}, fmt.Errorf("The key %q is not a key of a test definition.", key)
 		}
 	}
-	var raw rawDefinition
+	if err := checkObjectKeys(json.NewDecoder(strings.NewReader(text))); err != nil {
+		return Definition{}, err
+	}
+	raw := rawDefinition{FullRun: "request"}
 	if err := StrictDecode([]byte(text), &raw); err != nil {
 		return Definition{}, errors.New("The file does not follow the shape of a test definition.")
 	}
 	if len(raw.Suites) == 0 || len(raw.Suites) > SuiteLimit {
 		return Definition{}, errors.New("The file must list 1 to 16 suites.")
 	}
-	definition := Definition{Suites: make([]Suite, 0, len(raw.Suites))}
+	definition := Definition{
+		Suites:  make([]Suite, 0, len(raw.Suites)),
+		Waivers: raw.Waivers, NonLogic: raw.NonLogic,
+		FullRun: raw.FullRun, IntervalHours: raw.IntervalHours,
+	}
+	if err := definition.checkPolicy(top); err != nil {
+		return Definition{}, err
+	}
 	seen := map[string]bool{}
 	for i, message := range raw.Suites {
 		suite, err := parseSuite(message)
@@ -175,6 +199,7 @@ func Parse(text string) (Definition, error) {
 var suiteKeys = map[string]bool{
 	"key": true, "kind": true, "os": true, "needs": true, "services": true, "prepare": true, "paths": true,
 	"env": true, "network": true, "go": true, "command": true,
+	"index": true, "plugin": true,
 }
 
 func parseSuite(message json.RawMessage) (Suite, error) {
@@ -205,6 +230,9 @@ func parseSuite(message json.RawMessage) (Suite, error) {
 		}
 		if err := checkGo(raw.Go); err != nil {
 			return Suite{}, err
+		}
+		if raw.Go != nil {
+			suite.goPackages = raw.Go.Packages
 		}
 	case "command":
 		if raw.Go != nil {
@@ -271,6 +299,9 @@ func parseSuite(message json.RawMessage) (Suite, error) {
 		}
 	}
 	suite.Paths = raw.Paths
+	if err := suite.parseIndex(raw, keys); err != nil {
+		return Suite{}, err
+	}
 	if len(raw.Env) > envLimit {
 		return Suite{}, errors.New("env holds at most 32 variables.")
 	}

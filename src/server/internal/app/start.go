@@ -676,6 +676,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
 	})
 	tools.SetTests(testService)
+	projectService.SetMergeTests(testService)
 	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines,
 	// and the codebase map is built by a message to the project's lead. Each shows in a frame on a
 	// display port of its own.

@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // TestFinishTreeOnlyForTheHead is issue 1173: the client names the tree of a finish's commit only
@@ -41,13 +44,52 @@ func TestFinishTreeOnlyForTheHead(t *testing.T) {
 	}
 	git("init", "--quiet", "--template=", "--initial-branch=main")
 	tested := commit("tested.txt")
+	if err := testsource.RecordBase(t.Context(), root, tested, testsource.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	checkOmitted := func(file string) {
+		t.Helper()
+		req := &linkv1.FinishTaskRequest{Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE}
+		if err := observeFinish(t.Context(), root, req); err != nil || strings.Join(req.FilesChanged, ",") != file || req.TreeId != nil {
+			t.Fatalf("Observed %v, wanted %q, err=%v", req, file, err)
+		}
+	}
+	checkOmitted("")
+	if err := os.WriteFile(filepath.Join(root, "later.txt"), []byte("untracked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkOmitted("later.txt")
 	head := commit("later.txt")
+	checkOmitted("later.txt")
+	git("rm", "--quiet", "later.txt")
+	checkOmitted("later.txt")
+	git("restore", "--source=HEAD", "--staged", "--worktree", "--", "later.txt")
 
 	if tree := finishTree(t.Context(), root, head); tree == nil || *tree != git("rev-parse", head+"^{tree}") {
 		t.Fatalf("the head's finish named the tree %v, want the head's tree", tree)
 	}
 	if tree := finishTree(t.Context(), root, tested); tree != nil {
 		t.Fatalf("a commit below the head named the tree %s; only the head of the checkout names one", *tree)
+	}
+	for _, name := range []string{"later.txt", "new.go"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("untested"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if finishTree(t.Context(), root, head) != nil {
+			t.Fatalf("An untested edit to %q reused the previous result.", name)
+		}
+		git("add", "--", name)
+		if finishTree(t.Context(), root, head) != nil {
+			t.Fatalf("A staged edit to %q reused the previous result.", name)
+		}
+		git("restore", "--staged", "--", name)
+		if name == "new.go" {
+			if err := os.Remove(filepath.Join(root, name)); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			git("restore", "--", name)
+		}
 	}
 	git("checkout", "--quiet", "--detach", tested)
 	if tree := finishTree(t.Context(), root, tested); tree == nil {

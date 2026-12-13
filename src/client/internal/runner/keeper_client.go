@@ -1132,14 +1132,16 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 		}
 		// A keeper runs with the agent's environment only, which names no Git, so the client adds
 		// the tree of a finish's commit that the keeper could not name (rule 57 of the testing client).
-		if finish := request.GetFinishTask(); finish != nil && finish.TreeId == nil && finish.GetCommit() != "" {
+		if finish := request.GetFinishTask(); finish != nil && finish.TreeId == nil {
 			r.mu.Lock()
 			folder := ""
 			if l.checkout != nil {
 				folder = l.checkout.Path
 			}
 			r.mu.Unlock()
-			finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
+			if err = observeFinish(ctx, folder, finish); err != nil {
+				response, err = toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
+			}
 		}
 		if response == nil && err == nil {
 			response, err = r.opts.Tools.CallTool(ctx, request)

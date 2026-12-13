@@ -135,6 +135,11 @@ On 2026-12-12, revision 4 gained `codex_external_sandbox` in `Isolation` and `Cl
 In every deployment mode, a working Seatbelt probe may report that it can isolate Codex at the requested permission level.
 When the field is absent or false, Codex still needs a nested sandbox below full access.
 
+On 2026-12-12, revision 4 gained the optional merge check in all deployment modes.
+A guarded local merge carries the tested branch and the expected commit.
+The ordinary branch field stays empty so older clients refuse the command.
+A successful merge can report the files changed since its first parent for test index proposals.
+
 ## What a server must do beyond the messages
 
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.

@@ -142,6 +142,9 @@ func MergeBranch(ctx context.Context, command *linkv1.MergeBranch, opts MergeOpt
 		// undone.
 		m.removeTemporary()
 	}
+	if result.Done.GetMergeCommit() != "" {
+		IncludeMergePaths(mergeCtx, git, m.main, result.Done, opts.SafeKey)
+	}
 	return result, nil
 }
 
@@ -167,6 +170,12 @@ func (m *merge) git1(ctx context.Context, dir string, args ...string) (string, i
 
 func (m *merge) run(ctx context.Context) (MergeResult, error) {
 	target, branch := m.command.GetTarget(), m.command.GetBranch()
+	if m.command.GetExpectedHead() != "" || m.command.GetTestedBranch() != "" {
+		if branch != "" || m.command.GetExpectedHead() == "" {
+			return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FAILED), nil
+		}
+		branch = m.command.GetTestedBranch()
+	}
 	if m.git == "" {
 		return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FAILED), nil
 	}
@@ -190,6 +199,9 @@ func (m *merge) run(ctx context.Context) (MergeResult, error) {
 	if branchHead == "" {
 		return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_BRANCH_MISSING), nil
 	}
+	if tested := m.command.GetExpectedHead(); tested != "" && branchHead != tested {
+		return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FAILED), nil
+	}
 	m.targetHead = targetHead
 
 	// A branch whose head is already in the target needs no merge.
@@ -200,6 +212,12 @@ func (m *merge) run(ctx context.Context) (MergeResult, error) {
 		return MergeResult{Done: &linkv1.MergeDone{BranchHead: branchHead, AlreadyMerged: true}}, nil
 	case code != 1:
 		return MergeResult{}, errFolderUnreadable
+	}
+	if m.command.GetExpectedHead() != "" {
+		// Only merge a tested tree. A divergent base needs an update and a new test.
+		if _, code, err := m.git1(ctx, m.main, "merge-base", "--is-ancestor", targetHead, branchHead); err != nil || code != 0 {
+			return mergeRefused(linkv1.MergeRefusal_MERGE_REFUSAL_FAILED), err
+		}
 	}
 
 	holder, err := m.targetHolder(ctx, target)
@@ -294,6 +312,32 @@ func (m *merge) run(ctx context.Context) (MergeResult, error) {
 		return MergeResult{}, errFolderUnreadable
 	}
 	return MergeResult{Done: &linkv1.MergeDone{MergeCommit: merged, BranchHead: branchHead}}, nil
+}
+
+// IncludeMergePaths records the difference from the first parent for test index proposals.
+// A missing or oversized difference cannot turn a completed merge into a failure.
+func IncludeMergePaths(ctx context.Context, git, dir string, done *linkv1.MergeDone, safe func(string) bool) {
+	if safe == nil {
+		return
+	}
+	list, code, err := runRepositoryGit(ctx, git, dir, true, nil, "diff", "--no-ext-diff", "--no-renames",
+		"--name-only", "-z", done.MergeCommit+"^1", done.MergeCommit, "--")
+	if err != nil || code != 0 {
+		return
+	}
+	done.ChangedPathsKnown = true
+	size := 0
+	for path := range strings.SplitSeq(strings.TrimSuffix(list, "\x00"), "\x00") {
+		if path == "" {
+			continue
+		}
+		if len(done.ChangedPaths) >= 512 || size+len(path) > 32<<10 || len(path) > 4096 || !utf8.ValidString(path) || !safe(path) {
+			done.ChangedPathsKnown = false
+			continue
+		}
+		size += len(path)
+		done.ChangedPaths = append(done.ChangedPaths, path)
+	}
 }
 
 // refuseMerge lists the conflicted paths of a merge that Git did not finish, and undoes it.
