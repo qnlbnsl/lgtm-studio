@@ -20,7 +20,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
@@ -182,7 +181,7 @@ func readRegular(root *os.Root, relative string) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > maxFileBytes {
 		return nil, errors.New("actions: not a regular file of an allowed size")
 	}
-	file, err := root.OpenFile(relative, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := root.OpenFile(relative, workflowReadFlags, 0)
 	if err != nil {
 		return nil, err
 	}
