@@ -8,7 +8,8 @@ import (
 	"io"
 	"os"
 	"strings"
-	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 type requirements struct {
@@ -60,13 +61,13 @@ func readManifest(root *os.Root, name string) ([]byte, error) {
 	}
 	// A checkout can change between inspection and open. Avoid waiting on
 	// a substituted pipe, and check the opened identity before reading.
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := root.OpenFile(name, os.O_RDONLY|platform.Nonblock, 0)
 	if err != nil {
 		return nil, fmt.Errorf("cannot open %s", name)
 	}
 	defer f.Close()
 	got, err := f.Stat()
-	if err != nil || !os.SameFile(info, got) {
+	if err != nil || !got.Mode().IsRegular() || !os.SameFile(info, got) {
 		return nil, fmt.Errorf("%s changed while reading tool requirements", name)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxManifestBytes+1))

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
@@ -137,4 +138,18 @@ func signInProgramDigest(path string) ([32]byte, bool) {
 		return [32]byte{}, false
 	}
 	return [32]byte(hash.Sum(nil)), true
+}
+
+// Only the client removes the empty directory after proving the group gone.
+// A keeper handover continues to use the original descriptor.
+func removeGlobalScratch(state string, record guardJournal) {
+	path := globalScratchPath(state, record.AgentID, record.GlobalChatID)
+	if record.CheckoutPath != path || !isPrivateHarnessFolder(filepath.Dir(path)) {
+		return
+	}
+	var st unix.Stat_t
+	if unix.Lstat(path, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR &&
+		st.Ino == record.Inode && uint64(st.Dev) == record.Device {
+		_ = unix.Rmdir(path)
+	}
 }

@@ -185,7 +185,9 @@ func (r *Runner) current(id string) bool {
 // clearLeftovers removes what an interrupted job left: its database and its part folder.
 func (r *Runner) clearLeftovers(id string) {
 	ctx := context.WithoutCancel(r.ctx)
-	removeJobContainers(ctx, r.opts.SystemEnv, id)
+	if runtime.GOOS != "windows" {
+		removeJobContainers(ctx, r.opts.SystemEnv, id)
+	}
 	if dir := leftMemoryFolder(memoryFolderOf + id); dir != "" {
 		stopPrograms(ctx, r.opts.SystemEnv, filepath.Join(dir, "data"))
 		releaseLeftMemoryFolder(ctx, r.opts.SystemEnv, dir)
@@ -245,6 +247,11 @@ func (r *Runner) knownTools(ctx context.Context) (map[string]string, bool) {
 // job, and FAILED when the runner holds another job or cannot record it. A part that the server
 // sends in several pages starts when its last page arrives.
 func (r *Runner) Begin(cmd *linkv1.Command, slots uint32) linkv1.CommandOutcome {
+	// Refuse before fetching source or starting a database on a platform
+	// without a native job sandbox.
+	if runtime.GOOS == "windows" {
+		return linkv1.CommandOutcome_COMMAND_OUTCOME_UNSUPPORTED
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ctx.Err() != nil || r.emit == nil {

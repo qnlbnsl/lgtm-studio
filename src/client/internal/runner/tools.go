@@ -54,6 +54,9 @@ var mcpVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 // ToolsMain runs the tool server of one start until the harness closes its input or ctx ends.
 // socket is the absolute path of the runner's socket. It returns the process's exit code.
 func ToolsMain(ctx context.Context, socket string, input io.Reader, output io.Writer, getenv func(string) string) int {
+	if !nativeAgentExecution {
+		return 2
+	}
 	ticket := getenv(toolsTicketVariable)
 	if !validToolsSocket(socket) || !validToolsSecret(ticket) {
 		return 2

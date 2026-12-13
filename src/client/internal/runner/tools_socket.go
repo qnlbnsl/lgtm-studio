@@ -103,7 +103,7 @@ type toolSocketReply struct {
 }
 
 func validToolsSocket(path string) bool {
-	return filepath.IsAbs(path) && filepath.Clean(path) == path && len(path) <= 1024
+	return nativeAgentExecution && filepath.IsAbs(path) && filepath.Clean(path) == path && len(path) <= 1024
 }
 
 func validToolsSecret(secret string) bool {
@@ -192,6 +192,9 @@ func (r *Runner) redeemToolTicket(ticket string) (string, error) {
 
 // openToolSocket listens on the runner's socket once and serves it until the runner stops.
 func (r *Runner) openToolSocket() (string, error) {
+	if !nativeAgentExecution {
+		return "", errIsolationUnavailable
+	}
 	r.tools.mu.Lock()
 	defer r.tools.mu.Unlock()
 	if r.tools.listener != nil {

@@ -263,9 +263,8 @@ func Run(ctx context.Context, opts Options) (status int) {
 	remoteLocator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: paths.Dir,
 		Busy: generator.CheckoutBusy}
 	linkOptions.GitRemoteLocator = &remoteLocator
-	services := serve.New(serve.Options{
+	serviceOptions := serve.Options{
 		Locator:             remoteLocator,
-		StageChatPromotion:  runner.StageChatPromotion,
 		RemoteCredentials:   linkOptions.Calls.GetRemotePushToken,
 		Screen:              filter.ScreenServeText,
 		Generate:            generator.GenerateText,
@@ -275,7 +274,12 @@ func Run(ctx context.Context, opts Options) (status int) {
 		ActionLogs:          actions.LogsRoot(paths.Dir),
 		Terminals:           terminals,
 		Archive:             fileLabels,
-	})
+	}
+	// Only a worker that owns the chat ledger can stage a promotion.
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		serviceOptions.StageChatPromotion = runner.StageChatPromotion
+	}
+	services := serve.New(serviceOptions)
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
 	tests, err := newTestRunner(opts, paths.Dir, linkOptions.Calls, linkOptions.Isolation, logger)

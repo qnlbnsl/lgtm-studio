@@ -340,6 +340,11 @@ func (s *Server) open(ctx context.Context, machineCall *linkv1.MachineCall) (*ch
 // change runs a changing call and returns its reply.
 func (s *Server) change(ctx context.Context, machineCall *linkv1.MachineCall, text []byte) *linkv1.CallReply {
 	id := machineCall.GetCallId()
+	if _, staging := machineCall.GetKind().(*linkv1.MachineCall_StageChatPromotion); staging && (s.opts.StageChatPromotion == nil || !machineCall.Changes) {
+		// Refuse unsupported promotion before resolving any checkout path.
+		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{
+			Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, Detail: detailUnsupported}}}
+	}
 	failed := func(err error) *linkv1.CallReply {
 		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: checkout.AsCallError(err)}}
 	}
@@ -352,7 +357,7 @@ func (s *Server) change(ctx context.Context, machineCall *linkv1.MachineCall, te
 	entryDone := &linkv1.EntryDone{}
 	switch kind := machineCall.GetKind().(type) {
 	case *linkv1.MachineCall_StageChatPromotion:
-		if s.opts.StageChatPromotion == nil || !machineCall.Changes || !opened.ReadOnly {
+		if !opened.ReadOnly {
 			return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{
 				Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, Detail: detailUnsupported}}}
 		}

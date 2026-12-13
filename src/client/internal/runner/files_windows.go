@@ -175,3 +175,7 @@ func validGuardLease(path string, lease *os.File) bool {
 	_, err = lease.WriteAt([]byte{0}, 0)
 	return err == nil
 }
+
+// Windows cannot create an isolated chat or prove ownership of scratch
+// recorded by a Unix worker. Leave any such directory untouched.
+func removeGlobalScratch(string, guardJournal) {}
