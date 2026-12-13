@@ -268,6 +268,15 @@ func (item *savedOutput) applyTool(ctx context.Context, tool *linkv1.OutputTool)
 		}
 		return false
 	}
+	// A later revision can correct a completion to a failure. A stale
+	// in-progress update cannot reopen the call or erase a failure.
+	if item.toolStatus != nil {
+		previous, next := linkv1.ToolStatus(*item.toolStatus), tool.GetStatus()
+		if previous == linkv1.ToolStatus_TOOL_STATUS_FAILED && next != previous ||
+			previous == linkv1.ToolStatus_TOOL_STATUS_COMPLETED && next != previous && next != linkv1.ToolStatus_TOOL_STATUS_FAILED {
+			return false
+		}
+	}
 	item.toolRevision, item.toolTitle, item.toolStatus = &revision, &title, &status
 	// The public byte count comes from the accepted pieces.
 	item.toolKind, item.toolPreview, item.toolCut = kind, preview, cut
@@ -336,12 +345,15 @@ func (item *savedOutput) applyNote(ctx context.Context, note *linkv1.OutputNote)
 
 func saveThreadOutput(ctx context.Context, tx *store.Tx, agentID string, turn, lastNumber int64, lastOutputAt *time.Time, kind string, item savedOutput) error {
 	var revision int64
-	var savedAt time.Time
+	// A late result still belongs in history. Only the active turn can advance
+	// its silence clock. While idle, record the time of any stored output.
+	var progressAt *time.Time
 	err := tx.QueryRow(ctx, `
 UPDATE agents
-SET last_item_number = $2, thread_revision = thread_revision + 1, last_output_at = clock_timestamp()
+SET last_item_number = $2, thread_revision = thread_revision + 1,
+    last_output_at = CASE WHEN active_turn IS NULL OR active_turn = $3 THEN clock_timestamp() ELSE last_output_at END
 WHERE id = $1
-RETURNING thread_revision, last_output_at`, agentID, lastNumber).Scan(&revision, &savedAt)
+RETURNING thread_revision, last_output_at`, agentID, lastNumber, turn).Scan(&revision, &progressAt)
 	if err != nil {
 		return err
 	}
@@ -350,14 +362,14 @@ RETURNING thread_revision, last_output_at`, agentID, lastNumber).Scan(&revision,
 INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind,
     text, tool_title, tool_status, tool_revision, note_kind, note_subject,
     tool_kind, tool_preview, tool_output_bytes, tool_output_cut)
-VALUES ($1, $2, $3, coalesce($4, $5::timestamptz), $6, $7, $8, $9, $10, $11, $12, $13,
-    $14, $15, $16, $17)
+VALUES ($1, $2, $3, coalesce($4, clock_timestamp()), $5, $6, $7, $8, $9, $10, $11, $12,
+    $13, $14, $15, $16)
 ON CONFLICT (agent_id, number) DO UPDATE SET
     revision = EXCLUDED.revision, text = EXCLUDED.text, tool_title = EXCLUDED.tool_title,
     tool_status = EXCLUDED.tool_status, tool_revision = EXCLUDED.tool_revision,
     tool_kind = EXCLUDED.tool_kind, tool_preview = EXCLUDED.tool_preview,
     tool_output_bytes = EXCLUDED.tool_output_bytes, tool_output_cut = EXCLUDED.tool_output_cut`,
-		agentID, item.number, turn, item.beganAt, savedAt, revision, kind, item.text, item.toolTitle,
+		agentID, item.number, turn, item.beganAt, revision, kind, item.text, item.toolTitle,
 		item.toolStatus, item.toolRevision, item.noteKind, item.noteSubject,
 		item.toolKind, item.toolPreview, item.toolBytes, item.toolCut)
 	if err != nil {
@@ -374,7 +386,7 @@ ON CONFLICT (agent_id, number) DO UPDATE SET
 	if err := tx.RecordOnce(threadChange); err != nil {
 		return err
 	}
-	if lastOutputAt == nil || !savedAt.Equal(*lastOutputAt) {
+	if progressAt != nil && (lastOutputAt == nil || !progressAt.Equal(*lastOutputAt)) {
 		return tx.RecordOnce(agentChange)
 	}
 	return nil
@@ -402,7 +414,7 @@ WHERE a.id = held.id AND a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND
     AND NOT EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.terminal_turn_id = $6)
     AND (a.active_turn IS NULL OR NOT EXISTS (
         SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.active_turn
-            AND (i.terminal_turn_id IS NOT NULL OR i.kind IN ('agent', 'tools'))))
+            AND (i.terminal_turn_id IS NOT NULL OR i.kind IN ('agent', 'tools') OR i.delivery = 'began_turn')))
 RETURNING a.last_turn, a.thread_revision, held.active_turn`, report.GetAgentId(), machineID, report.GetStartId(), report.GetRunId(),
 		modeInteractive, report.GetTerminalTurnId()).Scan(&turn, &revision, &displaced)
 	if errors.Is(err, pgx.ErrNoRows) {

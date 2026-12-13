@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -18,7 +20,7 @@ import (
 const detailedThreadItemColumns = threadItemColumns + `,
     tool_kind, tool_preview, tool_output_bytes, tool_output_cut,
     coalesce(origin, 'owner'), coalesce(delivery, 'sent'), origin_agent_id, request_id, answered_request_id,
-    message_references, post_id, steps_phase, steps`
+    message_references, post_id, steps_phase, steps, turn_opened_at`
 
 // detailedThreadItemRow extends the common thread scan with tool and message details.
 type detailedThreadItemRow struct {
@@ -39,12 +41,13 @@ type detailedThreadItemRow struct {
 	postID *string
 	// stepsPhase and steps hold the steps of a phase that an opening item carries (issue 1967).
 	stepsPhase, steps *string
+	turnOpenedAt      *time.Time
 }
 
 func (r *detailedThreadItemRow) Scan(dest ...any) error {
 	return r.row.Scan(append(dest, &r.kind, &r.preview, &r.outputBytes, &r.outputCut,
 		&r.origin, &r.delivery, &r.originAgentID, &r.requestID, &r.answeredRequestID, &r.references, &r.postID,
-		&r.stepsPhase, &r.steps)...)
+		&r.stepsPhase, &r.steps, &r.turnOpenedAt)...)
 }
 
 func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
@@ -64,6 +67,9 @@ func scanDetailedThreadItem(row pgx.Row) (*webv1.ThreadItem, error) {
 		item.Delivery = threadMessageDeliveries[details.delivery]
 		item.OriginAgentId = details.originAgentID
 		item.AnsweredRequestId = details.answeredRequestID
+		if details.turnOpenedAt != nil {
+			item.TurnOpenedAt = timestamppb.New(*details.turnOpenedAt)
+		}
 		item.References = threadMessageReferences(details.references)
 		item.Attachments = threadMessageAttachments(details.references)
 		item.PostId = details.postID

@@ -81,8 +81,13 @@ func resolvedSignIn(r *v1.ModelResolution) *SignInChoice {
 	return &SignInChoice{ID: r.Placement.SignInId, Revision: int64(r.Placement.CredentialRevision)}
 }
 
-func (s *Service) retireGovernedWaiting(ctx context.Context, tx *store.Tx, agent string) error {
-	rows, err := tx.Query(ctx, "SELECT item,start_id FROM agent_waiting_messages WHERE agent_id=$1", agent)
+func (s *Service) retireGovernedWaiting(ctx context.Context, tx *store.Tx, agent string, keepAnswers bool) error {
+	// An owner's answer has no assignment binding. It can follow its original
+	// conversation when that session resumes under a new assignment.
+	rows, err := tx.Query(ctx, `
+SELECT w.item, w.start_id FROM agent_waiting_messages w
+JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
+WHERE w.agent_id = $1 AND (NOT $2 OR t.answered_request_id IS NULL)`, agent, keepAnswers)
 	if err != nil {
 		return err
 	}

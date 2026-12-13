@@ -364,11 +364,14 @@ func (s *Service) keepWithheldPrompt(ctx context.Context, tx *store.Tx, lead *le
 	}
 	if lead.activeTurn != nil && *lead.activeTurn == item {
 		// A prompt that opened the turn of an idle agent went out with no waiting row
-		// (promptIdleAgent). The row begins here, with that send counted.
+		// (promptIdleAgent). Only an unresolved server prompt may acquire a row.
+		// A late withholding must never retry an acknowledged or terminal prompt.
 		if _, err := tx.Exec(ctx, `
 INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
 SELECT a.id, $2, a.start_id, true, 1 FROM agents a
+JOIN thread_items t ON t.agent_id = a.id AND t.number = $2 AND t.start_id = a.start_id
 WHERE a.id = $1 AND a.start_id = $3 AND a.start_mode = $4
+    AND t.kind = 'user' AND t.turn = t.number AND t.terminal_turn_id IS NULL AND coalesce(t.delivery, 'sent') = 'sent'
 ON CONFLICT (agent_id, item) DO NOTHING`, agentID, item, startID, modeInteractive); err != nil {
 			return false, err
 		}
@@ -569,21 +572,16 @@ func (s *Service) beginMessageTurn(ctx context.Context, tx *store.Tx, agentID, s
 	err := tx.QueryRow(ctx, `
 WITH next AS (
     UPDATE agents SET thread_revision = thread_revision + 1
-    WHERE id = $1 AND EXISTS (
-        SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND kind = 'user' AND turn <> number
-    )
+    WHERE id = $1
     RETURNING thread_revision
 )
-UPDATE thread_items SET turn = number, revision = next.thread_revision
-FROM next WHERE agent_id = $1 AND number = $2
+UPDATE thread_items SET turn = number, revision = next.thread_revision, turn_opened_at = clock_timestamp()
+FROM next WHERE agent_id = $1 AND number = $2 AND kind = 'user'
 RETURNING revision`, agentID, item).Scan(&revision)
-	switch {
-	case err == nil:
-		if err := recordThreadItemChange(ctx, tx, agentID, item, revision); err != nil {
-			return err
-		}
-	case !errors.Is(err, pgx.ErrNoRows):
-		// No row means the item already began its own turn.
+	if err != nil {
+		return err
+	}
+	if err := recordThreadItemChange(ctx, tx, agentID, item, revision); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `

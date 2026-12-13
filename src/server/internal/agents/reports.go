@@ -569,6 +569,18 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held, keepWaiting bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
+	if marked {
+		// A direct prompt to an idle agent has no waiting row. Keep an
+		// interrupted owner answer only while its receipt is still missing.
+		if _, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
+SELECT a.id, t.number, a.start_id, true, 1 FROM agents a
+JOIN thread_items t ON t.agent_id = a.id AND t.number = a.active_turn AND t.start_id = a.start_id
+WHERE a.id = $1 AND t.answered_request_id IS NOT NULL AND t.delivery = 'sent'
+ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
+			return err
+		}
+	}
 	if state == "failed" || state == "stopped" {
 		var terminalID *string
 		if err := tx.QueryRow(ctx, "SELECT terminal_id FROM agents WHERE id = $1", agentID).Scan(&terminalID); err != nil {

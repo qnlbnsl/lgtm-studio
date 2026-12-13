@@ -718,6 +718,14 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
    * @generated from field: optional string answered_request_id = 20;
    */
   answeredRequestId?: string | undefined;
+
+  /**
+   * When a queued message most recently opened its own turn. Its original
+   * began_at still records when it joined the thread. This is not a receipt.
+   *
+   * @generated from field: google.protobuf.Timestamp turn_opened_at = 21;
+   */
+  turnOpenedAt?: Timestamp | undefined;
 };
 
 /**
