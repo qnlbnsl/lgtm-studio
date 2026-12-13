@@ -253,3 +253,64 @@ func TestIndexedTaskNeedsKnownBase(t *testing.T) {
 	finishPoolPart(t, f, runner, part, 1)
 	requireTestHold(t, finish(), "recorded base")
 }
+
+func TestIndexedRenameRequiresDestinationProof(t *testing.T) {
+	f, source, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_BUILD)
+	m := mutationFixtures()[0]
+	m.files["new.go"] = m.files[m.path]
+	delete(m.files, m.path)
+	definition := strings.Replace(m.definition, `["logic.go"]`, `["logic.go","new.go"]`, 1)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE test_definitions SET definition=$1,sha256=sha256(convert_to($1,'UTF8'))`, definition)
+		return err
+	})
+	source.TreeId = strings.Repeat("d", 40)
+	source.ChangedPathsKnown = true
+	source.ChangedPaths = []string{m.path, "new.go"}
+	req.FilesChanged, req.TreeId = source.ChangedPaths, &source.TreeId
+	archive := m.archive(t)
+	if _, err := f.upload(t, f.header(source.TreeId, archive), archive); err != nil {
+		t.Fatal(err)
+	}
+	runner := f.addMachine(t, "runner", "linux", "amd64", true)
+	id := startPoolLeg(t, f, source, runner, []string{m.item, "fixture TestOther"})
+	if err := f.part.pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	finishPoolPart(t, f, runner, f.commands.take(runner)[0].GetRunTestPart(), 1)
+	requireTestHold(t, finish(), "pending")
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var hashes map[string]string
+		var paths []string
+		if err := tx.QueryRow(ctx, `SELECT logic_hashes, ARRAY(SELECT source_path FROM test_mutations WHERE parent_id=$1) FROM test_runs WHERE id=$1`, id).Scan(&hashes, &paths); err != nil {
+			return err
+		}
+		if hashes[m.path] != "deleted" || len(hashes["new.go"]) != 64 || !slices.Equal(paths, []string{"new.go"}) {
+			t.Fatalf("Wrong rename evidence %v, mutation paths %v", hashes, paths)
+		}
+		return nil
+	})
+}
+
+func TestLegacyGateKeepsTaskCoverage(t *testing.T) {
+	f, source, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_BUILD)
+	const text = `{"suites":[{"key":"unit","kind":"command","paths":["api"],"command":{"whole":"check"}}]}`
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE test_definitions SET definition=$1,sha256=sha256(convert_to($1,'UTF8'))`, text)
+		return err
+	})
+	source.ChangedPathsKnown = true
+	source.ChangedPaths = []string{"api/entry", "prior/Makefile"}
+	runner := f.addMachine(t, "runner", "linux", "amd64", true)
+	startPoolLeg(t, f, source, runner, []string{"unit"})
+	if err := f.part.pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	finishPoolPart(t, f, runner, f.commands.take(runner)[0].GetRunTestPart(), 1)
+	req.FilesChanged = source.ChangedPaths
+	requireTestHold(t, finish(), "prior/Makefile")
+	req.FilesChanged = source.ChangedPaths[:1]
+	if err := finish(); err != nil {
+		t.Fatal(err)
+	}
+}

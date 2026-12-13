@@ -127,6 +127,9 @@ FROM test_statement_properties`, subject, runID, child.GetRunId(), digest("logic
 	// fixture runner, but no new mutation can be planted in the absent file.
 	req.TaskId = newID(t)
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET last_task_number=3 WHERE id=$1", sprint); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
 INSERT INTO tasks (id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,
                    complexity,state,holder_agent_id,added_by_owner)
@@ -144,25 +147,56 @@ SELECT $1,project_id,sprint_id,3,title,brief,kind,files,depends_on,done_when,
 	source.TreeId = tree
 	later := startPoolLeg(t, f, source, runner, []string{m.item, "fixture TestOther"})
 	finishPoolPart(t, f, runner, next().GetRunTestPart(), 1)
-	requireTestHold(t, finish(), "property for statement 1 is stale")
-	checkSnapshot()
-
-	// Simulate an older admission that bypassed the current finish check.
-	// The forward gate must still find it and preserve the original evidence.
+	// A missing fingerprint is different from a confirmed deletion. A
+	// changed file cannot borrow proof from a different file in the run.
+	changeHashes := func(hashes map[string]string) {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE test_runs SET logic_hashes=$1 WHERE id=$2", hashes, later)
+			return err
+		})
+	}
+	var deletedHashes map[string]string
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE tasks SET state='done', holder_agent_id=NULL WHERE id=$1", req.TaskId); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "INSERT INTO test_task_runs (task_id,run_id,test_ms,wall_ms) VALUES ($1,$2,1,1)", req.TaskId, later); err != nil {
-			return err
-		}
-		_, err := b.MoveSprint(ctx, tx, f.agent, &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify"})
-		var refused *board.Refusal
-		if !errors.As(err, &refused) || !strings.Contains(refused.Sentence, "property for statement 1 is stale") {
-			t.Fatalf("Stale admission allowed forward move or returned %v", err)
-		}
-		return nil
+		return tx.QueryRow(ctx, "SELECT logic_hashes FROM test_runs WHERE id=$1", later).Scan(&deletedHashes)
 	})
+	for _, hashes := range []map[string]string{{}, {m.path: strings.Repeat("1", 64)}} {
+		changeHashes(hashes)
+		requireTestHold(t, finish(), "property for statement 1 is stale")
+	}
+	changeHashes(deletedHashes)
+	if err := finish(); err != nil {
+		t.Fatalf("A deletion still needed a mutation on the absent file: %v", err)
+	}
+	checkSnapshot()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var review string
+		if err := tx.QueryRow(ctx, "UPDATE tasks SET state='claimed',holder_agent_id=$1 WHERE subject_task_id=$2 RETURNING id", reviewer, req.TaskId).Scan(&review); err != nil {
+			return err
+		}
+		_, err := b.FinishTask(ctx, tx, reviewer, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Checked deletion.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS})
+		return err
+	})
+	move := func(held bool) {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := b.MoveSprint(ctx, tx, f.agent, &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify"})
+			if !held {
+				return err
+			}
+			var refused *board.Refusal
+			if !errors.As(err, &refused) || !strings.Contains(refused.Sentence, "property for statement 1 is stale") {
+				t.Fatalf("Stale admission allowed forward move or returned %v", err)
+			}
+			return nil
+		})
+	}
+	changeHashes(map[string]string{})
+	move(true)
+	changeHashes(map[string]string{m.path: strings.Repeat("1", 64)})
+	move(true)
+	changeHashes(deletedHashes)
+	move(false)
 	checkSnapshot()
 	// The accepted evidence survives the usual expiry of its run details.
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {

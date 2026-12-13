@@ -60,3 +60,31 @@ func TestTestsFirstRequiresTheRelatedItem(t *testing.T) {
 		t.Fatal("The gate credited the wrong failure in the same suite.")
 	}
 }
+
+func TestLegacyTaskCoverage(t *testing.T) {
+	d, err := testdefinition.Parse(`{"suites":[{"key":"api","kind":"command","paths":["api"],"command":{"whole":"check"}}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"api/entry", "prior/Makefile"}
+	selected, err := d.Select(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := runCoverage{known: true, diff: true, changed: paths, selected: selected, passed: []string{"api/linux"}}
+	if !run.covers(d, paths[:1], paths[:1]) {
+		t.Error("A previous task's change blocked this covered task.")
+	}
+	if run.covers(d, nil, paths) || run.covers(d, paths, paths[:1]) || run.covers(d, nil, nil) {
+		t.Error("The task evaded required coverage.")
+	}
+	run.passed = nil
+	if run.covers(d, paths[:1], paths[:1]) {
+		t.Error("A required suite did not run.")
+	}
+	run.changed = paths[1:]
+	run.selected, _ = d.Select(run.changed, nil)
+	if run.covers(d, nil, paths[1:]) {
+		t.Error("An uncovered change counted as exempt.")
+	}
+}

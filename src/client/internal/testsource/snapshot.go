@@ -9,7 +9,9 @@
 package testsource
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -137,10 +139,11 @@ func Snapshot(ctx context.Context, folder, commit string, opts Options) (*Source
 	if source.Markers, err = readMarkers(ctx, git, folder, source.TreeID); err != nil {
 		return nil, err
 	}
-	if source.ChangedPaths, source.ChangedPathsKnown, err = changedSinceBase(ctx, git, folder, source.TreeID); err != nil {
+	if err := pack(ctx, git, folder, opts, source); err != nil {
 		return nil, err
 	}
-	if err := pack(ctx, git, folder, opts, source); err != nil {
+	if source.ChangedPaths, source.ChangedPathsKnown, err = changedSinceBase(ctx, git, folder, source.TreeID, source.Archive); err != nil {
+		source.Remove()
 		return nil, err
 	}
 	return source, nil
@@ -255,7 +258,7 @@ func gitDir(ctx context.Context, git, folder string) (string, error) {
 // changedSinceBase returns the paths that differ between the recorded base of folder and tree,
 // sorted, and whether they are known. A folder without a base, a base that the folder no longer
 // holds, and a change of more than 500 paths or 24 KiB of paths are unknown, not an error.
-func changedSinceBase(ctx context.Context, git, folder, tree string) ([]string, bool, error) {
+func changedSinceBase(ctx context.Context, git, folder, tree, archive string) ([]string, bool, error) {
 	dir, err := gitDir(ctx, git, folder)
 	if err != nil {
 		return nil, false, nil
@@ -268,15 +271,25 @@ func changedSinceBase(ctx context.Context, git, folder, tree string) ([]string, 
 	if held, err := resolve(ctx, git, folder, nil, base+"^{commit}"); err != nil || held == "" {
 		return nil, false, ctx.Err()
 	}
-	out, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-only", base, tree)
+	out, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, tree)
 	if err != nil {
 		return nil, false, ctx.Err()
 	}
 	var paths []string
+	present := make(map[string]bool)
 	total := 0
-	for path := range strings.SplitSeq(out, "\x00") {
-		if path == "" {
-			continue
+	for out != "" {
+		status, rest, ok := strings.Cut(out, "\x00")
+		if !ok {
+			return nil, false, nil
+		}
+		path, rest, ok := strings.Cut(rest, "\x00")
+		if !ok || path == "" {
+			return nil, false, nil
+		}
+		out = rest
+		if status != "D" {
+			present[path] = true
 		}
 		total += len(path)
 		if len(paths) == ChangedPathsMax || total > ChangedPathsBytes || !validPath(path) {
@@ -284,8 +297,42 @@ func changedSinceBase(ctx context.Context, git, folder, tree string) ([]string, 
 		}
 		paths = append(paths, path)
 	}
+	if len(present) > 0 && !archiveContainsChanges(ctx, archive, present) {
+		return nil, false, ctx.Err()
+	}
 	slices.Sort(paths)
 	return paths, true, nil
+}
+
+// Git can omit a path with export-ignore even though its logic changed.
+// Only a Git deletion may be absent from a known diff's archive. Otherwise
+// fall back to an unknown diff, which cannot satisfy an indexed task.
+func archiveContainsChanges(ctx context.Context, archive string, remaining map[string]bool) bool {
+	file, err := os.Open(archive)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	z, err := gzip.NewReader(file)
+	if err != nil {
+		return false
+	}
+	defer z.Close()
+	// Match the server's expanded index limit. Stop at the last needed path.
+	reader := tar.NewReader(io.LimitReader(z, 128<<20))
+	for len(remaining) > 0 {
+		if ctx.Err() != nil {
+			return false
+		}
+		h, err := reader.Next()
+		if err != nil {
+			return false
+		}
+		if h.Typeflag == tar.TypeReg || h.Typeflag == tar.TypeSymlink || h.Typeflag == tar.TypeDir {
+			delete(remaining, strings.TrimSuffix(h.Name, "/"))
+		}
+	}
+	return true
 }
 
 // validPath says whether a changed path can travel as text: valid UTF-8 of at most 4 KiB without

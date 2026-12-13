@@ -57,26 +57,27 @@ func taskRun(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.Finish
 	}
 	var newestID, newestState, proof, problem string
 	var findings, uncovered []string
-	var unknownBase bool
+	var unknownBase, indexed bool
 	err = tx.QueryRow(ctx, `
 SELECT r.id, r.state, r.mutation_state, r.mutation_findings, r.selection_error,
-       coalesce(r.selection->'Uncovered','[]'), NOT r.changed_paths_known AND r.test_files <> '{}'
+       coalesce(r.selection->'Uncovered','[]'), NOT r.changed_paths_known, r.test_files <> '{}'
 FROM test_runs r JOIN projects p USING (repository_id)
 WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
-		task.ProjectID, req.GetTreeId()).Scan(&newestID, &newestState, &proof, &findings, &problem, &uncovered, &unknownBase)
+		task.ProjectID, req.GetTreeId()).Scan(&newestID, &newestState, &proof, &findings, &problem, &uncovered, &unknownBase, &indexed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, refuse(refusal, "No test run exists for the tree of this commit in this repository.")
 	}
 	if err != nil {
 		return nil, err
 	}
+	uncoveredPath := uncoveredTaskFile(uncovered, indexed, task.Files, req.GetFilesChanged())
 	switch {
 	case problem != "":
 		return nil, refuse(refusal, problem)
-	case unknownBase:
+	case indexed && unknownBase:
 		return nil, refuse(refusal, "The indexed run has no known change list. Run the checks from a worktree with a recorded base and a bounded diff.")
-	case len(uncovered) > 0:
-		return nil, refuse(refusal, fmt.Sprintf("No approved test covers %q. Propose an index entry or request an exact file waiver.", uncovered[0]))
+	case uncoveredPath != "":
+		return nil, refuse(refusal, fmt.Sprintf("No approved test covers %q. Propose an index entry or request an exact file waiver.", uncoveredPath))
 	case proof == "pending" || proof == "inconclusive" || proof == "failed":
 		return nil, refuse(refusal, "Mutation proof is "+proof+". "+strings.Join(findings, " "))
 	}
@@ -157,6 +158,19 @@ type runCoverage struct {
 	changed, passed, failed []string
 }
 
+// An indexed definition covers the entire held diff. An older suite-only
+// definition can also see files left by previous tasks on this branch. Keep
+// every reported or assigned change in scope. Without a task boundary there
+// is no basis for treating an uncovered path as unrelated.
+func uncoveredTaskFile(uncovered []string, indexed bool, assigned, reported []string) string {
+	for _, path := range uncovered {
+		if indexed || len(assigned)+len(reported) == 0 || slices.Contains(reported, path) || slices.Contains(assigned, path) {
+			return path
+		}
+	}
+	return ""
+}
+
 // With no client diff the scheduler runs every suite. Otherwise use its path
 // matcher. Unaffected legs cannot stand in for a required suite or platform.
 // For tests written first, the failed item must belong to a suite of this task.
@@ -183,13 +197,13 @@ func (run runCoverage) covers(definition testdefinition.Definition, assigned, re
 			return false
 		}
 	}
-	if len(selection.Uncovered) > 0 {
+	if uncoveredTaskFile(selection.Uncovered, indexed, assigned, reported) != "" {
 		return false
 	}
 	// A nonempty, known change consisting solely of exempt paths still
 	// needs a held snapshot. An empty diff cannot stand in for a task.
 	if run.known && len(selection.Suites) == 0 {
-		return len(run.changed) > 0 && len(run.passed) == 0 && len(run.failed) == 0
+		return len(selection.Uncovered) == 0 && len(run.changed) > 0 && len(run.passed) == 0 && len(run.failed) == 0
 	}
 	var required []string
 	var relevant bool

@@ -23,6 +23,8 @@ func propertySubject(task taskRow, req *linkv1.FinishTaskRequest) string {
 // A project may have accepted proof for this path in an earlier sprint.
 // A changed hash needs a new caught edit for this exact file. A passing
 // mutation on another file in the same run cannot refresh the property.
+// Only the explicit deletion marker leaves no logic to mutate. Keep the old
+// snapshot so that reintroducing a different file still needs new proof.
 func checkPropertyAdmission(ctx context.Context, tx *store.Tx, task taskRow, tested *taskTestEvidence, req *linkv1.FinishTaskRequest) error {
 	subject := propertySubject(task, req)
 	if tested == nil && subject == "" {
@@ -51,6 +53,7 @@ SELECT p.statement_number, p.source_path FROM previous p JOIN test_runs r
   ON r.selection->'Logic' ? p.source_path
 WHERE (r.id = $2 OR r.id = (SELECT run_id FROM test_task_runs WHERE task_id = $3))
   AND r.class = 'check' AND r.state = 'passed' AND r.test_files <> '{}'
+  AND r.logic_hashes->>p.source_path IS DISTINCT FROM 'deleted'
   AND r.logic_hashes->>p.source_path IS DISTINCT FROM p.source_sha256
   AND NOT EXISTS (
     SELECT FROM test_property_ledger l WHERE l.parent_id = r.id AND l.source_path = p.source_path
@@ -140,7 +143,7 @@ FROM latest p CROSS JOIN LATERAL (
       AND r.selection->'Logic' ? p.source_path
     ORDER BY a.admitted_at DESC, a.run_id DESC LIMIT 1
 ) next
-WHERE next.hash IS DISTINCT FROM p.source_sha256
+WHERE next.hash IS DISTINCT FROM 'deleted' AND next.hash IS DISTINCT FROM p.source_sha256
 ORDER BY p.statement_number,p.source_path LIMIT 1`, sprintID).Scan(&number, &path)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
