@@ -313,11 +313,12 @@ func configureConnection(config *pgx.ConnConfig, policy ConnectionPolicy) {
 	}
 }
 
-// Close closes both pools. It waits until every callback has returned its connection, so the
+// Close closes the database pools. It waits until every callback has returned its connection, so the
 // caller cancels the contexts of running callbacks first; a callback that ignores its context
 // holds Close until it returns.
 func (s *Store) Close() {
 	if s.sqlite != nil {
+		s.sqlite.pages.Close()
 		s.sqlite.readers.Close()
 		s.sqlite.writer.Close()
 		return
@@ -329,7 +330,7 @@ func (s *Store) Close() {
 // Read calls read once inside a repeatable, read-only transaction.
 func (s *Store) Read(ctx context.Context, read func(context.Context, *ReadTx) error) error {
 	if s.sqlite != nil {
-		return s.sqlite.read(ctx, read)
+		return readSQLite(ctx, s.sqlite.readers, read)
 	}
 	return withTransaction(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
 		func(ctx context.Context, tx pgx.Tx) error { return read(ctx, &ReadTx{tx: tx}) })

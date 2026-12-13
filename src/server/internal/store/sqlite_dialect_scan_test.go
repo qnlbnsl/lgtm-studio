@@ -31,8 +31,7 @@ func TestSQLiteServerQueries(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		// The store's own PostgreSQL maintenance queries never reach SQLite.
-		if entry.IsDir() && (entry.Name() == "store" || strings.HasSuffix(entry.Name(), "test")) {
+		if entry.IsDir() && strings.HasSuffix(entry.Name(), "test") {
 			return filepath.SkipDir
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -54,6 +53,17 @@ func TestSQLiteServerQueries(t *testing.T) {
 			}
 		}
 		ast.Inspect(file, func(node ast.Node) bool {
+			if d, ok := node.(*ast.FuncDecl); ok && file.Name.Name == "store" {
+				// These store methods share queries across both engines.
+				// Pool setup, listeners and receipt stamping also contain
+				// PostgreSQL-only commands that bypass translation.
+				switch d.Name.Name {
+				case "readHead", "readFeedPageWithHook", "stampFeed", "deleteFeed",
+					"deleteReceipts", "writeOnceKeyed", "RetireReceipt":
+				default:
+					return false
+				}
+			}
 			call, ok := node.(*ast.CallExpr)
 			if !ok || len(call.Args) < 2 {
 				return true
