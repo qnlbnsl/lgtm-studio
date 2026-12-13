@@ -1,0 +1,81 @@
+//go:build darwin || linux
+
+package userkey
+
+import (
+	"bytes"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func fixtureTool(t *testing.T, keychain bool, script string) keyTool {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "fixture")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nset -eu\n"+script+"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return keyTool{path: path, keychain: keychain}
+}
+
+func TestPlatformCommandsUsePrivatePipes(t *testing.T) {
+	t.Setenv("LGTM_WEB_PASSWORD", "synthetic password")
+	key := bytes.Repeat([]byte{0, '\n', '\'', 255}, 8)
+	encoded := hex.EncodeToString(key)
+	for _, test := range []struct {
+		name, store, lookup, stdin, stdout string
+		keychain                           bool
+	}{
+		{
+			"Keychain", "-i", "find-generic-password -s " + service + " -a " + testID + " -w",
+			"add-generic-password -s " + service + " -a " + testID + " -w " + encoded + "\n", encoded + "\n", true,
+		},
+		{
+			"SecretService", "store --label=LGTM Studio local server service " + service + " installation " + testID,
+			"lookup service " + service + " installation " + testID, encoded, encoded, false,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Preserve any final newline while checking the helper's entire input.
+			tool := fixtureTool(t, test.keychain, `
+test -z "${LGTM_WEB_PASSWORD-}"
+case "$*" in
+	'`+test.store+`') test "$(cat; printf .)" = '`+test.stdin+`.' ;;
+	'`+test.lookup+`') test "$(cat; printf .)" = .; printf '%s' '`+test.stdout+`' ;;
+	*) exit 1 ;;
+esac`)
+			if err := tool.store(t.Context(), testID, key); err != nil {
+				t.Fatal(err)
+			}
+			got, err := tool.lookup(t.Context(), testID)
+			if err != nil || !bytes.Equal(got, key) {
+				t.Fatalf("failed to decode the synthetic key: %v", err)
+			}
+		})
+	}
+}
+
+func TestToolFailureIsPrivate(t *testing.T) {
+	for _, keychain := range []bool{true, false} {
+		tool := fixtureTool(t, keychain, "cat >&2; echo private >&2; echo private; exit 1")
+		key := bytes.Repeat([]byte{0xfd}, keySize)
+		err := tool.store(t.Context(), testID, key)
+		if err == nil || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), hex.EncodeToString(key)) {
+			t.Fatal("helper failure was ignored or its diagnostics escaped")
+		}
+		if got, err := tool.lookup(t.Context(), testID); got != nil || err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatal("failed lookup returned data or diagnostics")
+		}
+	}
+}
+
+func TestToolRejectsMalformedKeys(t *testing.T) {
+	for _, output := range []string{"", strings.Repeat("0", 63), strings.Repeat("g", 64), strings.Repeat("0", 65), strings.Repeat("0", 8192)} {
+		tool := fixtureTool(t, false, "printf '%s' '"+output+"'")
+		if got, err := tool.lookup(t.Context(), testID); got != nil || err == nil {
+			t.Fatal("accepted a malformed key")
+		}
+	}
+}
