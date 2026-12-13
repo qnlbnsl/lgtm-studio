@@ -10,6 +10,6 @@ export function Workflows({ s, route }: { s: State; route: Route }) {
   const repo = route.parts[1] === 'repo';
   const place: wf.WorkflowPlace = { scope: repo ? wf.WorkflowScope.REPOSITORY : route.parts[1] === 'server' ? wf.WorkflowScope.SERVICE : wf.WorkflowScope.SHIPPED, ...(repo ? { repositoryId: route.parts[2] ?? '' } : {}) };
   const wanted = route.parts[repo ? 3 : 2];
-  const tab: Tab = wanted === 'map' || wanted === 'settings' || wanted === 'history' ? wanted : 'phases';
+  const tab: Tab = wanted === 'text' || wanted === 'phases' ? 'text' : 'diagram';
   return <WorkflowEditor key={placePath(place)} s={s} route={route} place={place} tab={tab} />;
 }

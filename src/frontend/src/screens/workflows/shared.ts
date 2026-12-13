@@ -3,7 +3,7 @@ import { t } from '../../texts';
 import { ago } from '../../lib';
 import type { State } from '../../types';
 import * as wf from '../../server/workflows';
-export type Tab = 'phases' | 'map' | 'settings' | 'history';
+export type Tab = 'diagram' | 'text';
 export type Edit = (change: (draft: wf.Workflow) => void) => void;
 export type Select = (phase: string, block?: string) => void;
 export const placeOf = (entry: wf.WorkflowEntry, folder?: string): wf.WorkflowPlace => ({ scope: entry.scope, ...(entry.repositoryId ? { repositoryId: entry.repositoryId } : {}), ...(entry.scope === wf.WorkflowScope.SERVICE && folder !== undefined ? { folder } : {}) });
@@ -11,6 +11,7 @@ export const placePath = (place: wf.WorkflowPlace): string => '/workflows/' + (p
 export const placeName = (place: wf.WorkflowPlace, s: State): string => place.scope === wf.WorkflowScope.SHIPPED ? t('workflows.place.shipped') : place.scope === wf.WorkflowScope.SERVICE ? t('workflows.place.server') : s.repos.find((r) => r.id === place.repositoryId)?.name ?? place.repositoryId ?? '';
 export const laneName = (lane: wf.SprintLane): string => ({ [wf.SprintLane.PLANNED]: t('workflows.lane.planned'), [wf.SprintLane.IN_PROGRESS]: t('workflows.lane.progress'), [wf.SprintLane.REVIEW]: t('workflows.lane.review'), [wf.SprintLane.DONE]: t('workflows.lane.done') } as Record<number, string>)[lane] ?? '';
 export const lanes = [wf.SprintLane.PLANNED, wf.SprintLane.IN_PROGRESS, wf.SprintLane.REVIEW, wf.SprintLane.DONE];
+export const laneColor = (lane: wf.SprintLane): string => ({ [wf.SprintLane.PLANNED]: 'var(--color-muted)', [wf.SprintLane.IN_PROGRESS]: 'var(--color-info)', [wf.SprintLane.REVIEW]: 'var(--color-warn)', [wf.SprintLane.DONE]: 'var(--color-success)' } as Record<number, string>)[lane] ?? 'var(--color-muted)';
 export const roleName = (role: wf.AgentRole): string => ({ [wf.AgentRole.PROJECT_LEAD]: t('workflows.role.project'), [wf.AgentRole.TEAM_LEAD]: t('workflows.role.team'), [wf.AgentRole.BUILDER]: t('workflows.role.builder'), [wf.AgentRole.TEST_WRITER]: t('workflows.role.tests'), [wf.AgentRole.REVIEWER]: t('workflows.role.reviewer') } as Record<number, string>)[role] ?? '';
 export const roleIcon = (role: wf.AgentRole): string => ({ [wf.AgentRole.PROJECT_LEAD]: 'crown', [wf.AgentRole.TEAM_LEAD]: 'flag', [wf.AgentRole.BUILDER]: 'hammer', [wf.AgentRole.TEST_WRITER]: 'list-checks', [wf.AgentRole.REVIEWER]: 'eye' } as Record<number, string>)[role] ?? 'flag';
 export const gateName = (gate: string): string => ({ end_result_agreed: t('workflows.gate.agreed'), tasks_done: t('workflows.gate.tasks'), review_closed: t('workflows.gate.review'), fix_users_cannot_see: t('workflows.gate.fix') })[gate] ?? gate;

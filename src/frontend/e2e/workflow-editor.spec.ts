@@ -85,12 +85,14 @@ workflowTest('Settings → Workflow shows the order and sets the defaults of the
 
 workflowTest('A repository workflow is copied, edited, validated, saved, restored, conflicted and deleted', async ({ page, site }, info) => {
   const phone = info.project.name === 'phone';
-  const visibleSave = () => page.getByRole('button', { name: /Save as version \d+|^Save$/, exact: false }).filter({ visible: true });
-  const nav = page.getByRole('navigation', { name: 'Workflow phases', exact: true, includeHidden: true });
-  const choose = async (name: string) => {
-    await expect(nav).toBeAttached();
-    if (phone && !await nav.isVisible()) await page.getByRole('button', { name: 'Phases', exact: true }).click();
-    await nav.getByRole('button', { name: new RegExp('^' + name + ' ') }).click();
+  const visibleSave = () => page.getByRole('button', { name: /Save as version \d+/, exact: false }).filter({ visible: true });
+  const choose = async (name: string, id: string) => {
+    if (phone) {
+      const nav = page.getByRole('navigation', { name: 'Workflow phases', exact: true, includeHidden: true });
+      await expect(nav).toBeAttached();
+      if (!await nav.isVisible()) await page.getByRole('button', { name: 'Close details', exact: true }).click();
+      await nav.locator(`[data-select="${id}"]`).first().click();
+    } else await page.locator(`.wfb-map-node[data-phase="${id}"]`).click();
     await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue(name);
   };
   await page.goto(`${site.origin}/#/workflows`);
@@ -101,25 +103,35 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   await dialog.getByRole('button', { name: 'A repository', exact: true }).click();
   await dialog.getByRole('combobox', { name: 'A repository', exact: true }).selectOption(repository.id);
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page).toHaveURL(/workflows\/repo\/wf-repo\/phases/);
+  await expect(page).toHaveURL(/workflows\/repo\/wf-repo\/diagram/);
   expect(saves(site.server)[0]!.body).toMatchObject({ scope: WorkflowScope.REPOSITORY, repositoryId: repository.id, baseVersion: 0 });
   expect(saves(site.server)[0]!.key).toMatch(/^[0-9a-f]{32}$/);
-  await choose('Build');
-  if (phone) await page.getByRole('button', { name: 'Phases', exact: true }).click();
-  await nav.getByRole('button', { name: 'Add phase', exact: true }).last().click();
-  await page.getByRole('textbox', { name: 'Phase name', exact: true }).fill('Check');
-  await page.getByRole('button', { name: 'New block', exact: true }).click();
+  await choose('Build', 'build');
+  await page.getByRole('textbox', { name: 'Contents of steps.md', exact: true }).fill('Build the agreed plan.');
+  await page.getByRole('toolbar').getByRole('button', { name: 'Add phase', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Add phase', exact: true }).getByRole('button', { name: 'Every sprint', exact: true }).click();
+  const phaseName = page.getByRole('textbox', { name: 'Phase name', exact: true });
+  await expect(phaseName).toBeFocused();
+  await phaseName.fill('Check');
+  await page.getByRole('button', { name: 'Add block', exact: true }).click();
   await page.getByRole('textbox', { name: 'Block name', exact: true }).fill('Read the change');
   await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption({ label: 'Reviewer' });
   await page.getByRole('textbox', { name: 'Contents of steps.md', exact: true }).fill('Read every changed file.');
-  await choose('Build');
-  const add = page.getByRole('group', { name: 'Add move', exact: true });
-  await add.getByRole('combobox', { name: 'To', exact: true }).selectOption({ label: 'Check › Read the change' });
-  await add.getByRole('textbox', { name: 'Label', exact: true }).fill('Built');
-  await add.getByRole('combobox', { name: 'Gate', exact: true }).selectOption('tasks_done');
-  await add.getByRole('combobox', { name: 'Made by', exact: true }).selectOption('2');
-  await add.getByRole('button', { name: 'Add move', exact: true }).click();
-  await page.getByRole('link', { name: 'Loop settings', exact: true }).click();
+  await choose('Build', 'build');
+  await page.getByRole('button', { name: 'Add transition', exact: true }).click();
+  const transition = page.getByRole('dialog', { name: 'Add transition', exact: true });
+  await transition.getByRole('combobox', { name: 'To phase', exact: true }).selectOption({ label: 'Check › Read the change' });
+  await transition.getByRole('button', { name: 'Add transition', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Transition label', exact: true }).fill('Built');
+  await page.getByRole('button', { name: 'Add rule', exact: true }).click();
+  const rule = page.getByRole('dialog', { name: 'Add rule', exact: true });
+  await rule.getByRole('button', { name: /Must pass first/ }).click();
+  await rule.getByRole('combobox', { name: 'Must pass first', exact: true }).selectOption('tasks_done');
+  await rule.getByRole('button', { name: 'Apply rule', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit who moves it', exact: true }).click();
+  await rule.getByRole('combobox', { name: 'Who moves it', exact: true }).selectOption('2');
+  await rule.getByRole('button', { name: 'Apply rule', exact: true }).click();
+  await page.getByRole('button', { name: 'Workflow details', exact: true }).click();
   await page.getByRole('switch', { name: 'Agent review', exact: true }).click();
   await page.getByRole('switch', { name: 'Owner approves mockups before planning', exact: true }).click();
   await expect(visibleSave()).toBeEnabled();
@@ -128,26 +140,24 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   const second = saves(site.server)[1]!;
   expect(second.body).toMatchObject({ baseVersion: 1 });
   const saved = second.body.workflow as Workflow;
-  expect(saved.phases.map((p) => p.name)).toEqual(['Define', 'Plan', 'Build', 'Check', 'Done']);
-  const check = saved.phases[3]!;
+  expect(saved.phases.map((p) => p.name)).toEqual(['Define', 'Plan', 'Build', 'Done', 'Check']);
+  const check = saved.phases[4]!;
   expect(check.scope).toBe(PhaseScope.SPRINT);
   expect(check.blocks[0]).toMatchObject({ name: 'Read the change', role: AgentRole.REVIEWER, steps: 'Read every changed file.' });
+  expect(saved.phases.find((p) => p.id === 'build')!.steps).toBe('Build the agreed plan.');
   expect(saved.moves.at(-1)).toMatchObject({ fromPhaseId: 'build', fromBlockId: '', toPhaseId: check.id, toBlockId: check.blocks[0]!.id, label: 'Built', gate: 'tasks_done', by: MoveActor.OWNER });
   expect(saved.settings).toMatchObject({ agentReview: false, mockupApprovalBeforePlanning: false });
 
-  // A refused save preserves the draft and offers the competing version.
   site.server.saveElsewhere(repository.id, (w) => { w.name = 'Changed elsewhere'; });
   await page.getByRole('textbox', { name: 'Workflow name', exact: true }).fill('Repository loop, again');
   await expect(visibleSave()).toBeEnabled(); await visibleSave().click();
   await expect(page.getByRole('alert')).toContainText('Someone saved version 3 while you were editing.');
   await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Workflow name', exact: true })).toHaveValue('Repository loop, again');
-  await page.getByRole('button', { name: 'Discard', exact: true }).filter({ visible: true }).click();
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).filter({ visible: true }).click();
   await expect(page.getByRole('textbox', { name: 'Workflow name', exact: true })).toHaveValue('Repository loop');
   await page.reload();
   await expect(page.getByRole('textbox', { name: 'Workflow name', exact: true })).toHaveValue('Changed elsewhere');
-
-  await page.getByRole('link', { name: /^History/ }).click();
   await page.getByRole('row').filter({ hasText: 'Version 1' }).getByRole('button', { name: 'Open in editor', exact: true }).click();
   await expect(status(page)).toHaveText('Version 1 is in the editor');
   await expect(visibleSave()).toBeEnabled(); await visibleSave().click();

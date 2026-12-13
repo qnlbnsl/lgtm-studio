@@ -958,71 +958,93 @@ can show a usage breakdown and the available model and cost figures.
 
 ## Workflows and agent files
 
-The owner approved the workflow builder redesign on 2026-12-11.
+The owner approved the diagram editor on 2026-12-12.
 “Workflows” opens a table inside Settings.
 The table lists repository overrides, the server override, and the shipped workflow in precedence order.
-Each row shows its usage, saved version, saved time, and validation state.
-The server workflow folder is changed below the table.
-
-Opening a row leaves the Settings navigation and uses the full content width.
+Opening a row uses the full content width beside the application sidebar.
 The top bar retains Settings and Workflows as breadcrumb links.
-The editor has Phases, Map, Loop settings, and History tabs.
-A single draft holds the changes across those tabs.
+
+The editor header shows the workflow name and version.
+A changed draft offers Discard changes and Save as version N.
+The toolbar offers Diagram, Text, Add phase, Add transition, and Add rule.
+Transition labels are visible initially.
+Fit and zoom controls change the diagram's viewing scale.
+A single draft holds every change across both views and the selection panel.
 One save creates the next version.
-An older version opens as a draft on the latest version.
+An older version opens as a draft against the latest version.
 A concurrent save preserves the draft and offers the competing version.
 Leaving an unsaved draft requires a discard decision.
 
-Phases uses a grouped navigator beside a scrolling detail pane.
-The navigator shows Project and Each sprint as separate groups.
-Blocks disclose under their phase.
-The selected phase draws its outgoing moves in the navigator gutter.
-Instructions use the shared code editor.
-Moves are edited beside the phase or block they leave.
-Editing replaces that move’s row while the other rows remain visible.
-The add form is hidden until the edit is applied or cancelled.
-A gate-scope problem is derived from the move and phase identifiers.
-Its actionable message marks the offending move row.
-The problems list opens in a closable panel below the tabs.
-The instructions meter names its total when it includes block instructions.
-An empty phase editor says when its blocks have their own instructions.
-Loop settings uses the shared setting rows and switches.
-Map is read only.
-The Map layout was revised on 2026-12-11.
-Project and Each sprint each have one horizontal phase row in file order.
-The Board lane appears as a muted caption below each node.
-Neighbouring forward moves have straight arrows.
-Every forward move has a visible label.
-Labels longer than about 16 characters end with an ellipsis.
-The accessible name retains the full label.
-Neighbour spacing allows a short label to fit.
-Other forward moves arc above the row.
-Back moves arc below the row with dashed lines.
-Each arc has its own track, with 20 pixels between tracks.
-Shorter arcs take the inner tracks.
-Each label masks its own line and stays clear of other routes.
-A band with more than 12 moves shows the selected or focused phase’s moves and neighbour arrows.
-The legend names the phase whose moves are shown.
-Gate and owner glyphs precede the label.
-A move between scopes has one vertical connector between the bands at its source column.
-The legend is one line above the Map.
-Both demo bands fit at 1440 × 900.
-Wider rows scroll sideways inside the Map with sticky band labels.
-The scroll sentence appears only when the Map overflows.
-The selected node has a two-pixel border.
-Every node is a button in file order.
-Enter opens its phase on Phases.
-The shipped workflow is read only throughout the editor.
+The diagram has two horizontal bands, Once per project and Every sprint.
+Each band begins with a Start marker.
+Phases follow their file order from left to right.
+Each node shows its name, Board lane stripe and caption, doer, and instruction excerpt.
+The lane stripe uses the lane's semantic token colour.
+An empty instruction excerpt says No instructions in the warning colour.
+A phase with blocks names their roles in order.
+Other phases name the Lead.
 
-Below 860 pixels, the navigator and its detail use separate panes.
-A phase detail has a Phases back control.
-Map is hidden from the tab row at that width.
+Forward transitions use solid arrows.
+Back transitions use dashed arrows.
+Neighbour transitions use straight connectors.
+Other forward transitions arc above their band.
+Back transitions arc below their band.
+Each arc has its own track at a pitch of 20 pixels.
+Labels mask their own lines.
+Vertical legs detour around other labels.
+Long labels end with an ellipsis.
+Accessible transition names retain their full labels and paths.
+A person glyph identifies a transition moved by you.
+An agent glyph identifies a transition moved by the agent.
+A lock identifies a check that must pass first.
+The legend explains these glyphs and line styles.
+A sprint return from the last phase to the first carries Next sprint.
+A sprint band without that transition says Repeats each sprint.
+A band with more than 12 transitions shows the active phase's transitions and neighbour arrows.
+Its legend names that phase.
+The canvas scrolls inside the editor.
+
+Selecting a phase opens its fields in the side panel.
+“What the lead is told” edits the phase's steps.
+Its help explains that the server sends this message with the transitions and loop settings when work enters the phase.
+The shared code editor grows with its text from a minimum of six lines.
+Blocks and Transitions out follow the instructions.
+Each outgoing row selects its transition.
+Delete phase sits at the bottom.
+Selecting a transition opens its label, From phase, To phase, and Rules.
+Rule rows name Who moves it and Must pass first.
+Each check has its plain meaning beneath it.
+Add rule opens a dialog with those two types followed by the chosen form.
+Edits change the draft immediately.
+Problems mark their phase or transition in the warning colour.
+The selected panel shows the actionable message.
+The problems list remains a closable panel beneath the toolbar.
+
+Without a selection, the side panel shows Workflow details.
+It contains the name, repositories using the workflow, Loop settings, and History.
+Loop settings and History have no separate tabs.
+The shipped workflow remains read only.
+Its copy action creates an editable override.
+
+Add phase chooses a band in a popover.
+It appends the phase to that band and focuses its name.
+Add transition chooses From phase and To phase in a popover.
+Dragging a phase's connection handle to another phase is a shortcut for the same operation.
+Each diagram phase and its outgoing transitions are keyboard buttons in file order.
+Enter or Space selects and focuses the panel's first field.
+Escape returns focus to the originating button.
+
+Text retains the grouped phase navigator and detail pane.
+It includes the same phase fields and transition panel.
+Below 860 pixels, Text is the only view.
+Selecting a phase opens the detail sheet.
+Close details returns to the navigator.
 A changed draft has a bottom save bar above the phone's safe area.
 The instructions editor uses the phone input font size.
 Long navigator names wrap.
 
-The sample and a connected server use the same workflow screens and contract.
-The four deployment modes use the same workflow routes and scope precedence.
+The sample and a connected server use the same screens and contract.
+The four deployment modes use the same routes and scope precedence.
 Workflow editing has no machine selector.
 Project “Workflow” settings retain their per-project controls.
 
