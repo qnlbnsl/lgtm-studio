@@ -55,8 +55,13 @@ const service = http.createServer(async (req,res) => {
   if (!sessions.has(cookie)) return res.writeHead(401).end();
   if (req.url.endsWith('/SignOut')) {
     if (fs.existsSync('refuse-logout')) return res.writeHead(503).end();
+    if (fs.existsSync('hold-logout')) {
+      auth('holding ' + cookie.split('-')[1]);
+      while (fs.existsSync('hold-logout')) await new Promise(resolve => setTimeout(resolve, 5));
+    }
     sessions.delete(cookie);
     auth('revoke ' + cookie.split('-')[1]);
+    if (fs.existsSync('lose-reply') && cookie.endsWith('-2')) return res.destroy();
     res.setHeader('Set-Cookie', 'lgtm_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict');
     return res.end('{}');
   }
@@ -73,7 +78,9 @@ const service = http.createServer(async (req,res) => {
   }
   res.end(JSON.stringify({signedIn:true}));
 });
-service.listen(+env.LGTM_LISTEN_ADDR.split(':')[1], '127.0.0.1', () => console.log(JSON.stringify({msg:'link_signing_key_loaded'})));
+service.listen(+env.LGTM_LISTEN_ADDR.split(':')[1], '127.0.0.1', () => {
+  if (!fs.existsSync('hold-ready')) console.log(JSON.stringify({msg:'link_signing_key_loaded'}));
+});
 process.stdin.resume().on('end', () => { record('server stopped'); process.exit(0); });
 `;
 
@@ -595,4 +602,102 @@ test('Windows never imports a guest into a legacy workspace when Local AppData i
   assert.match(f.prompts[0].detail, /Local AppData/);
   await launched.stop();
   assert.ok(!(await f.log()).includes('setup'));
+});
+
+test('an unwritable logout marker prevents revocation and allows a safe retry', async t => {
+  const f = await fixture(t, 'server');
+  const launched = await f.start();
+  const marker = join(f.settings.data, 'website.signed-out');
+  // A directory blocks exclusive creation even in privileged test environments.
+  await mkdir(marker);
+  const blocked = await browser(f, 'SignOut');
+  assert.equal(blocked.status, 503);
+  assert.equal(blocked.headers.get('set-cookie'), null);
+  assert.deepEqual(await f.auth(), ['issue 1', 'issue 2']);
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, true);
+  await rm(marker, { recursive: true });
+  const reply = await browser(f, 'SignOut');
+  assert.equal(reply.status, 200);
+  assert.match(reply.headers.get('set-cookie'), /Max-Age=0/);
+  assert.deepEqual(await f.auth(), ['issue 1', 'issue 2', 'revoke 2']);
+  await launched.stop();
+  await (await f.start()).stop();
+  assert.equal(f.cookies.length, 1);
+});
+
+test('Quit lets a pending explicit logout commit before revoking management', { timeout: 10000 }, async t => {
+  const f = await fixture(t, 'server');
+  const launched = await f.start();
+  const hold = join(f.settings.data, 'hold-logout');
+  const marker = join(f.settings.data, 'website.signed-out');
+  await writeFile(hold, '');
+  const logout = browser(f, 'SignOut');
+  try {
+    for (let i = 0; i < 100 && !(await f.auth()).includes('holding 2'); i++) await sleep(10);
+    assert.deepEqual(await f.auth(), ['issue 1', 'issue 2', 'holding 2']);
+    assert.equal(await readFile(marker, 'utf8'), '');
+    assert.equal((await browser(f, 'SignOut')).status, 503);
+    await assert.rejects(launched.signIn(), /unavailable/);
+    assert.equal((await (await launched.fetch(sessionPath + 'GetServer', post)).json()).signedIn, true);
+    const quit = launched.stop();
+    await sleep(50);
+    assert.deepEqual(await f.auth(), ['issue 1', 'issue 2', 'holding 2']);
+    await rm(hold);
+    const reply = await logout;
+    assert.equal(reply.status, 200);
+    assert.match(reply.headers.get('set-cookie'), /Max-Age=0/);
+    await quit;
+  } finally {
+    await rm(hold, { force: true });
+  }
+  assert.deepEqual(await f.auth(), ['issue 1', 'issue 2', 'holding 2', 'revoke 2', 'revoke 1']);
+  await (await f.start()).stop();
+  assert.equal(f.cookies.length, 1);
+});
+
+test('a lost reply after revocation cannot silently restore a window on restart', async t => {
+  const f = await fixture(t, 'server');
+  const launched = await f.start();
+  await writeFile(join(f.settings.data, 'lose-reply'), '');
+  assert.equal((await browser(f, 'SignOut')).status, 502);
+  assert.deepEqual(f.removed, [[f.settings.url.origin, 'lgtm_session']]);
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, false);
+  await launched.stop();
+  assert.deepEqual(await f.auth(), ['issue 1', 'issue 2', 'revoke 2', 'revoke 1']);
+  await (await f.start()).stop();
+  assert.equal(f.cookies.length, 1);
+});
+
+test('Quit during native startup keeps the website unavailable and releases the port without signing in', { timeout: 5000 }, async t => {
+  const f = await fixture(t, 'server');
+  await mkdir(f.settings.data);
+  await writeFile(join(f.settings.data, 'hold-ready'), '');
+  const startup = Promise.withResolvers();
+  const quit = new AbortController();
+  const stopped = assert.rejects(f.start({ signal: quit.signal, progress: message => {
+    if (message.includes('Starting the local server')) startup.resolve();
+  } }), { name: 'AbortError' });
+  await startup.promise;
+  try {
+    const reply = await fetch(new URL('/healthz', f.settings.url));
+    assert.equal(reply.status, 503);
+    assert.equal(f.cookies.length, 0);
+  } finally {
+    quit.abort();
+    await stopped;
+  }
+  assert.deepEqual(await f.log(), ['server', 'server stopped']);
+  await assert.rejects(fetch(f.settings.url));
+});
+
+test('a foreign origin cannot reserve the desktop sign-out marker', async t => {
+  const f = await fixture(t, 'server');
+  const launched = await f.start();
+  const response = await fetch(new URL(sessionPath + 'SignOut', f.settings.url), {
+    ...post, headers: { ...post.headers, origin: 'https://other.test', cookie: 'lgtm_session=' + f.cookies[0].value },
+  });
+  assert.equal(response.status, 403);
+  await assert.rejects(readFile(join(f.settings.data, 'website.signed-out')), { code: 'ENOENT' });
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, true);
+  await launched.stop();
 });

@@ -116,6 +116,7 @@ function launch(kind, program, onExit) {
   }));
   return {
     started: started.promise,
+    get ready() { return ready && !exited && !stopping; },
     // The Go server drains this pipe until EOF. Check it after each TCP
     // connection, before giving the HTTP client a socket to write to.
     verify() {
@@ -232,7 +233,7 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
       startup.throwIfAborted();
       const localAuth = localSessions({ url, data, password, cookies });
       host = await startHosting({ resources, serverURL, webPort: Number(url.port),
-        verify: () => serverProcess.verify(), authorize: localAuth.authorize });
+        ready: () => serverProcess?.ready, verify: () => serverProcess.verify(), authorize: localAuth.authorize });
       sessions = localAuth;
       const folder = join(data, 'server');
       server = program('server', { LGTM_SERVER_PROFILE: 'local', LGTM_DATA_FOLDER: folder,

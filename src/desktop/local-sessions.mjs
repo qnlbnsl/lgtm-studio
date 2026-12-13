@@ -11,7 +11,7 @@ export function localSessions({ url, data, password, cookies }) {
   const loggedOut = join(data, 'website.signed-out');
   const lifetime = new AbortController();
   const unavailable = new Error('The local Studio server is unavailable.');
-  let management, windowSession, signingIn, checking, closing = false;
+  let management, windowSession, signingIn, signingOut, checking, closing = false;
 
   function send(target, token, options) {
     lifetime.signal.throwIfAborted();
@@ -93,23 +93,45 @@ export function localSessions({ url, data, password, cookies }) {
   }
 
   function signIn(signal = AbortSignal.timeout(15000)) {
-    if (closing || lifetime.signal.aborted) return Promise.reject(unavailable);
+    if (closing || signingOut || lifetime.signal.aborted) return Promise.reject(unavailable);
     return signingIn ??= openWindow(signal).finally(() => { signingIn = undefined; });
   }
 
-  function authorize(path, headers) {
+  async function signOut(current, forward) {
+    // Reserve the durable logout before Go can revoke the session. On a storage
+    // failure the website can report an unconfirmed logout and retry safely.
+    try { await writeFile(loggedOut, '', { flag: 'wx', mode: 0o600, flush: true }); }
+    catch { return; }
+    let reply;
+    try {
+      reply = await forward(AbortSignal.timeout(3000));
+    } catch (error) {
+      // A lost reply may follow a committed revocation. Keep the marker.
+      windowSession = undefined;
+      await Promise.allSettled([removeCookie(), revoke(current.token)]);
+      throw error;
+    }
+    if (reply.statusCode === 200) windowSession = undefined;
+    else await unlink(loggedOut);
+    return reply;
+  }
+
+  function authorize({ path, headers, method }, forward) {
     const current = windowSession;
-    if (!current || !headers.cookie || lifetime.signal.aborted) return;
+    if (!current || !headers.cookie || lifetime.signal.aborted) return forward();
     const pairs = headers.cookie.split(';');
     const index = pairs.findIndex(pair => pair.trimStart() === name + '=' + current.handle);
-    if (index < 0) return;
+    if (index < 0) return forward();
+    if (closing) return;
+    const logout = path === service + 'SignOut';
+    // Only a same-origin window action can change the saved login choice.
+    if (logout && (method !== 'POST' || headers.origin !== url.origin)) return forward();
     pairs[index] = name + '=' + current.token;
     headers.cookie = pairs.join(';');
-    if (path === service + 'SignOut') return async () => {
-      if (windowSession !== current) return;
-      windowSession = undefined;
-      await writeFile(loggedOut, '', { flag: 'wx', mode: 0o600 });
-    };
+    if (!logout) return forward();
+    if (signingIn || signingOut) return;
+    signingOut = signOut(current, forward).finally(() => { signingOut = undefined; });
+    return signingOut;
   }
 
   async function removeCookie() {
@@ -134,7 +156,7 @@ export function localSessions({ url, data, password, cookies }) {
     },
     async stop() {
       closing = true;
-      await Promise.allSettled([checking, signingIn]);
+      await Promise.allSettled([checking, signingIn, signingOut]);
       const results = await Promise.allSettled([removeCookie(), revoke(windowSession?.token), revoke(management)]);
       lifetime.abort(unavailable);
       windowSession = management = undefined;
