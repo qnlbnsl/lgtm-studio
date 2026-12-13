@@ -93,7 +93,7 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
       if (!await nav.isVisible()) await page.getByRole('button', { name: 'Close details', exact: true }).click();
       await nav.locator(`[data-select="${id}"]`).first().click();
     } else await page.locator(`.wfb-map-node[data-phase="${id}"]`).click();
-    await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue(name);
+    await expect(page.getByRole('textbox', { name: 'Phase', exact: true })).toHaveValue(name);
   };
   await page.goto(`${site.origin}/#/workflows`);
   await page.getByRole('table', { name: 'Workflows', exact: true }).getByRole('link', { name: 'Build loop', exact: true }).click();
@@ -107,15 +107,17 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   expect(saves(site.server)[0]!.body).toMatchObject({ scope: WorkflowScope.REPOSITORY, repositoryId: repository.id, baseVersion: 0 });
   expect(saves(site.server)[0]!.key).toMatch(/^[0-9a-f]{32}$/);
   await choose('Build', 'build');
+  await page.getByRole('button', { name: 'Edit text', exact: true }).click();
   await page.getByRole('textbox', { name: 'Contents of steps.md', exact: true }).fill('Build the agreed plan.');
   await page.getByRole('toolbar').getByRole('button', { name: 'Add phase', exact: true }).click();
   await page.getByRole('dialog', { name: 'Add phase', exact: true }).getByRole('button', { name: 'Every sprint', exact: true }).click();
-  const phaseName = page.getByRole('textbox', { name: 'Phase name', exact: true });
+  const phaseName = page.getByRole('textbox', { name: 'Phase', exact: true });
   await expect(phaseName).toBeFocused();
   await phaseName.fill('Check');
   await page.getByRole('button', { name: 'Add block', exact: true }).click();
   await page.getByRole('textbox', { name: 'Block name', exact: true }).fill('Read the change');
   await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption({ label: 'Reviewer' });
+  await page.getByRole('button', { name: 'Edit text', exact: true }).click();
   await page.getByRole('textbox', { name: 'Contents of steps.md', exact: true }).fill('Read every changed file.');
   await choose('Build', 'build');
   await page.getByRole('button', { name: 'Add transition', exact: true }).click();

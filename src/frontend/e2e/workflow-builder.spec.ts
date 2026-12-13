@@ -13,7 +13,7 @@ test('The list explains precedence and opens the shipped workflow as read only',
   await expect(page).toHaveURL(/workflows\/default\/diagram/);
   await expect(page.getByText("LGTM Studio's workflow is read only")).toBeVisible();
   await expect(page.getByRole('button', { name: 'Make a copy for this server', exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Phase', exact: true })).toHaveCount(0);
   if (info.project.name === 'phone') await page.getByRole('button', { name: 'Workflow details', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Workflow details', exact: true })).toBeVisible();
 });
@@ -51,8 +51,9 @@ test('The editor explains the workflow and edits its phases, transitions and rul
     await expect(page.locator('.wfb-map-band')).toHaveText(['Once per project', 'Every sprint']);
     await page.locator('.wfb-map-node[data-phase="build"]').click();
   }
-  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toHaveValue('Build');
+  await expect(page.getByRole('textbox', { name: 'Phase', exact: true })).toHaveValue('Build');
   await expect(page.getByText("The lead gets this as a message when work enters this phase, with the phase's transitions and the loop settings added.", { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit text', exact: true }).click();
   await page.getByRole('textbox', { name: 'Contents of steps.md', exact: true }).fill('Build the agreed plan.');
   await page.getByRole('button', { name: 'Add transition', exact: true }).click();
   const popover = page.getByRole('dialog', { name: 'Add transition', exact: true });
@@ -100,18 +101,24 @@ for (const stress of [false, true]) test(`The ${stress ? 'stress' : 'demo'} diag
         const hit = boxes.find((b) => b.id !== path.getAttribute('data-move') && p.x > b.x + .5 && p.x < b.x + b.w - .5 && p.y > b.y + .5 && p.y < b.y + b.h - .5);
         if (hit) { crossings.push(`${path.getAttribute('data-move')} crosses ${hit.id}`); break; }
       }
-      return { rows, overlaps: overlaps.length, crossings, clipped: [...map.querySelectorAll<HTMLElement>('.wfb-map-node')].filter((n) => n.scrollHeight > n.clientHeight).map((n) => n.dataset.phase), chartBottom: map.querySelector('.wfb-map-chart')!.getBoundingClientRect().bottom, viewport: innerHeight, pageWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
+      const ports = [...map.querySelectorAll<SVGPathElement>('.wfb-map-route[data-kind="arc"]')].flatMap((path) => [path.getPointAtLength(0), path.getPointAtLength(path.getTotalLength())].map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`));
+      return { ports, rows, overlaps: overlaps.length, crossings, clipped: [...map.querySelectorAll<HTMLElement>('.wfb-map-node')].filter((n) => n.scrollHeight > n.clientHeight).map((n) => n.dataset.phase), chartBottom: map.querySelector('.wfb-map-chart')!.getBoundingClientRect().bottom, viewport: innerHeight, scrollWidth: map.querySelector('.wfb-map-scroll')!.scrollWidth, paneWidth: map.querySelector('.wfb-map-scroll')!.clientWidth, scrollHeight: map.querySelector('.wfb-map-scroll')!.scrollHeight, paneHeight: map.querySelector('.wfb-map-scroll')!.clientHeight, pageWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
     });
     for (const scope of [1, 2]) {
       const row = geometry.rows.filter((n) => workflow.phases.find((p) => p.id === n.id)!.scope === scope);
       expect(new Set(row.map((n) => n.y)).size).toBe(1);
       expect(row.every((n, i) => !i || n.x > row[i - 1]!.x)).toBe(true);
     }
+    expect(new Set(geometry.ports).size).toBe(geometry.ports.length);
     expect(geometry.overlaps).toBe(0);
     expect(geometry.crossings).toEqual([]);
     expect(geometry.clipped).toEqual([]);
     expect(geometry.pageWidth).toBe(geometry.viewportWidth);
-    if (!stress && width === 1440) expect(geometry.chartBottom).toBeLessThanOrEqual(geometry.viewport);
+    if (!stress) {
+      expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.paneWidth + 1);
+      expect(geometry.scrollHeight).toBeLessThanOrEqual(geometry.paneHeight + 1);
+      expect(geometry.chartBottom).toBeLessThanOrEqual(geometry.viewport);
+    }
   }
   await page.getByRole('checkbox', { name: 'Show transition labels', exact: true }).uncheck();
   await expect(page.locator('.wfb-map-annotation text')).toHaveCount(0);
@@ -132,7 +139,7 @@ for (const stress of [false, true]) test(`The ${stress ? 'stress' : 'demo'} diag
   const sourceNode = page.locator(`.wfb-map-node[data-phase="${source.id}"]`);
   await sourceNode.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('textbox', { name: 'Phase name', exact: true })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Phase', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(sourceNode).toBeFocused();
   await page.keyboard.press('Tab');
@@ -185,4 +192,33 @@ test('Dragging a connection handle creates the same transition as the popover', 
   await expect(page.getByRole('textbox', { name: 'Transition label', exact: true })).toHaveValue('Continue');
   await expect(page.getByRole('combobox', { name: 'From phase', exact: true })).toHaveValue('build|');
   await expect(page.getByRole('combobox', { name: 'To phase', exact: true })).toHaveValue('done|');
+});
+
+
+test('The phase message opens as steps and editing preserves its exact text', async ({ page, site }, info) => {
+  const workflow = [...workflowSample().places.values()][0]!.at(-1)!.workflow;
+  const original = 'Plans agreed -> Tests on?\r\nTests on? -> All teams merged: no: build without tests\r\nKeep the exact text.';
+  workflow.phases.find((p) => p.id === 'build')!.steps = original;
+  site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
+  await page.goto(`${site.origin}/#/workflows/server/${info.project.name === 'phone' ? 'text' : 'diagram'}?phase=build`);
+  const rows = page.locator('.wfb-step-list > li');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('Plans agreed → Tests on?');
+  await expect(rows.nth(0).getByLabel('Question', { exact: true })).toBeVisible();
+  await expect(rows.nth(1)).toContainText('Tests on? → All teams merged');
+  await expect(rows.nth(1).locator('.muted')).toHaveText('no: build without tests');
+  await expect(rows.nth(2)).toHaveText('Keep the exact text.');
+  await expect(page.locator('.cm-editor')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit text', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Contents of steps.md', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('.cm-editor')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save as version 2', exact: true, includeHidden: true }).first()).toBeDisabled();
+  expect(site.server.callsOf('saveWorkflow')).toHaveLength(0);
+  await page.getByRole('textbox', { name: 'Phase', exact: true }).fill('Build carefully');
+  await page.getByRole('button', { name: 'Save as version 2', exact: true }).filter({ visible: true }).click();
+  await expect(page.locator('.wfb-state').filter({ visible: true })).toHaveText('Saved as version 2');
+  const saved = site.server.callsOf('saveWorkflow').at(-1)!.body.workflow as { phases: { id: string; steps: string }[] };
+  expect(saved.phases.find((p) => p.id === 'build')!.steps).toBe(original);
 });

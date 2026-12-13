@@ -3,32 +3,11 @@ import { Icon } from '../../lib';
 import { Empty } from '../../ui';
 import { t } from '../../texts';
 import * as wf from '../../server/workflows';
-import { back, gateName, laneName, laneColor, roleName, sideName, type Problem, type Select } from './shared';
+import { back, gateName, laneName, laneColor, lanes, roleName, sideName, type Problem, type Select } from './shared';
 
 type Point = { x: number; y: number };
 type Band = { scope: wf.PhaseScope; top: number; bottom: number; nodeH: number; column: number };
 type Route = { m: wf.WorkflowMove; kind: 'direct' | 'arc' | 'cross'; track: number; points: Point[]; label: string; x: number; y: number; width: number };
-
-// Measure the excerpt again when fonts or text spacing change. The full message
-// stays in the phase panel, while the node always contains one readable line.
-function InstructionLine({ text }: { text: string }) {
-  const host = useRef<HTMLElement>(null), [excerpt, setExcerpt] = useState('');
-  useLayoutEffect(() => {
-    const el = host.current!;
-    const measure = () => {
-      const css = getComputedStyle(el), canvas = document.createElement('canvas').getContext('2d')!;
-      canvas.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
-      const tracking = parseFloat(css.letterSpacing) || 0, spacing = parseFloat(css.wordSpacing) || 0;
-      const width = (s: string) => canvas.measureText(s).width + s.length * tracking + (s.match(/\s/g)?.length ?? 0) * spacing;
-      let line = text.trim().split('\n')[0] ?? '';
-      if (width(line) > el.clientWidth) { let lo = 0, hi = line.length; while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (width(line.slice(0, mid) + '…') <= el.clientWidth) lo = mid; else hi = mid - 1; } line = line.slice(0, lo).trimEnd() + '…'; }
-      setExcerpt(line);
-    };
-    measure(); const observer = new ResizeObserver(measure); observer.observe(el);
-    return () => observer.disconnect();
-  }, [text]);
-  return <small ref={host} class={text.trim() ? 'wfb-map-instructions muted' : 'wfb-map-instructions wfb-warn'} title={text.trim().split('\n')[0]}>{text.trim() ? excerpt : t('workflows.phase.no_instructions')}</small>;
-}
 
 export function WorkflowMap({ draft, selected, selectedTransition, select, selectTransition, problems, labels, zoom, setZoom, fitKey, connect, readOnly }: { draft: wf.Workflow; selected: string; selectedTransition: number | null; select: Select; selectTransition: (index: number) => void; problems: Problem[]; labels: boolean; zoom: number; setZoom: (zoom: number) => void; fitKey: number; connect: (from: string, to: string) => void; readOnly: boolean }) {
   const [focusedTransition, setFocusedTransition] = useState<number | null>(null);
@@ -37,7 +16,22 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ from: string; x: number; y: number } | null>(null);
-  useLayoutEffect(() => { if (!fitKey) return; const pane = host.current, content = chart.current; if (!pane || !content) return; const w = content.offsetWidth, h = content.offsetHeight; setZoom(Math.max(.5, Math.min(1, (pane.clientWidth - 16) / w, (pane.clientHeight - 16) / h))); pane.scrollTo(0, 0); }, [fitKey]);
+  const fitting = useRef(true), fittedZoom = useRef(zoom);
+  // Toolbar zoom leaves Fit; Fit and opening the diagram resume automatic sizing.
+  useLayoutEffect(() => { if (zoom !== fittedZoom.current) fitting.current = false; }, [zoom]);
+  useLayoutEffect(() => {
+    fitting.current = true;
+    const pane = host.current, content = chart.current;
+    if (!pane || !content) return;
+    const fit = () => {
+      if (!fitting.current) return;
+      const next = Math.max(draft.phases.length > 9 ? .5 : .1, Math.min(1, (pane.clientWidth - 8) / content.offsetWidth, (pane.clientHeight - 8) / content.offsetHeight));
+      fittedZoom.current = next; setZoom(next); pane.scrollTo(0, 0);
+    };
+    fit(); const observer = new ResizeObserver(fit);
+    observer.observe(pane); observer.observe(content);
+    return () => observer.disconnect();
+  }, [fitKey, draft.phases.length]);
   const [overflow, setOverflow] = useState(false);
   const [, setFontVersion] = useState(0);
   useLayoutEffect(() => {
@@ -56,7 +50,7 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
   const css = getComputedStyle(document.documentElement);
   const size = (token: string) => parseFloat(css.getPropertyValue(token));
   const unit = size('--space-1'), pitch = size('--space-5'), pad = size('--space-4');
-  const nodeW = size('--space-11') * 4, startW = size('--space-8') * 2, gap = size('--space-10') * 2;
+  const nodeW = size('--space-10') * 4 - unit * 2, startW = size('--space-12'), gap = unit * 2;
   const captionH = size('--space-6'), labelH = size('--space-4'), icon = size('--space-3');
   const canvas = document.createElement('canvas').getContext('2d')!;
   canvas.font = `${size('--text-xs')}px ${css.getPropertyValue('--font-body')}`;
@@ -76,16 +70,15 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
     const row = peers(phases.get(m.fromPhaseId)!.scope);
     return Math.abs(row.findIndex((p) => p.id === m.fromPhaseId) - row.findIndex((p) => p.id === m.toPhaseId));
   };
-  const dense = scopes.filter((scope) => allMoves.filter((m) => phases.get(m.fromPhaseId)!.scope === scope).length > 12);
-  const active = focused ?? (selectedTransition !== null ? draft.moves[selectedTransition]?.fromPhaseId : selected);
-  const activeIn = (scope: wf.PhaseScope) => peers(scope).find((p) => p.id === active) ?? peers(scope)[0];
-  const moves = allMoves.filter((m) => !dense.includes(phases.get(m.fromPhaseId)!.scope) || direct(m) || m.fromPhaseId === activeIn(phases.get(m.fromPhaseId)!.scope)?.id);
+  const dense = scopes.filter((scope) => allMoves.filter((m) => !cross(m) && back(draft, m) && phases.get(m.fromPhaseId)!.scope === scope).length > 8);
+  const active = hovered ?? focused ?? (selectedTransition !== null ? draft.moves[selectedTransition]?.fromPhaseId : selected);
+  const moves = allMoves;
   const shortLabel = (label: string) => [...label].length > 16 ? [...label].slice(0, 15).join('').trimEnd() + '…' : label;
-  const shownLabel = (m: wf.WorkflowMove) => { if (!labels) return ''; const row = peers(wf.PhaseScope.SPRINT); const repeat = m.fromPhaseId === row.at(-1)?.id && m.toPhaseId === row[0]?.id; return (repeat ? t('workflows.map.next_sprint') + ' · ' : '') + shortLabel(m.label); };
+  const shownLabel = (m: wf.WorkflowMove) => { if (!labels) return ''; const row = peers(wf.PhaseScope.SPRINT); const repeat = m.fromPhaseId === row.at(-1)?.id && m.toPhaseId === row[0]?.id; return shortLabel(repeat ? t('workflows.map.next_sprint') + ' · ' + m.label : m.label); };
   const visibleWidth = (m: wf.WorkflowMove) => labelWidth(m, shownLabel(m));
   // A full single-line arc label must fit even on the shortest return arc.
   // Longer stress labels widen the row, rather than increasing the 20-pixel track pitch.
-  const columns = new Map(scopes.map((scope) => [scope, Math.max(nodeW + gap, ...moves.filter((m) => direct(m) && phases.get(m.fromPhaseId)!.scope === scope).map((m) => nodeW + visibleWidth(m) + pad * 2), ...moves.filter((m) => !direct(m) && !cross(m) && phases.get(m.fromPhaseId)!.scope === scope).map((m) => (visibleWidth(m) + pad * 2) / Math.max(1, span(m))))]));
+  const columns = new Map(scopes.map((scope) => [scope, Math.max(nodeW + gap, ...moves.filter((m) => direct(m) && phases.get(m.fromPhaseId)!.scope === scope).map((m) => nodeW + visibleWidth(m) + unit * 2), ...moves.filter((m) => !direct(m) && !cross(m) && phases.get(m.fromPhaseId)!.scope === scope).map((m) => (visibleWidth(m) + pad * 2) / Math.max(1, span(m))))]));
   const width = Math.max(...scopes.map((scope) => pad * 2 + startW + nodeW + (peers(scope).length - 1) * columns.get(scope)!));
   const points = new Map<string, Point>();
   const tracks = new Map<wf.WorkflowMove, number>();
@@ -101,7 +94,7 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
     canvas.font = `${size('--text-sm')}px ${css.getPropertyValue('--font-body')}`;
     const lines = (name: string) => {
       let count = 1, current = '';
-      const limit = nodeW - unit * 5;
+      const limit = nodeW - unit * 6;
       for (const word of name.split(/\s+/)) {
         const next = current ? current + ' ' + word : word;
         if (current && canvas.measureText(next).width > limit) { count++; current = word; } else current = next;
@@ -115,7 +108,7 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
       return count;
     };
     const parallel = Math.max(1, ...moves.filter(direct).filter((m) => phases.get(m.fromPhaseId)!.scope === scope).map((m) => moves.filter((n) => direct(n) && n.fromPhaseId === m.fromPhaseId && n.toPhaseId === m.toPhaseId).length));
-    const nodeH = Math.max(size('--space-12') * 3, (parallel + 1) * (pitch + unit), ...row.map((p) => (lines(p.name) + 4) * size('--text-sm') * size('--leading-body') + pad + unit * 8));
+    const nodeH = Math.max(size('--space-7') * 2, size('--space-6') / zoom, parallel * pitch + unit * 4, ...row.map((p) => (lines(p.name) + 1) * size('--text-sm') * size('--leading-body') + unit * 4));
     canvas.font = `${size('--text-xs')}px ${css.getPropertyValue('--font-body')}`;
     const top = cursor, rowY = top + captionH + (above.length + 1) * pitch;
     row.forEach((p, i) => points.set(p.id, { x: pad + startW + i * column, y: rowY }));
@@ -140,25 +133,22 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
       const pair = moves.filter((n) => direct(n) && n.fromPhaseId === m.fromPhaseId && n.toPhaseId === m.toPhaseId);
       const y = a.y + band.nodeH * (pair.indexOf(m) + 1) / (pair.length + 1);
       const label = shownLabel(m), w = labelWidth(m, label);
-      return { m, kind: 'direct', track: y, points: [{ x: a.x + nodeW, y }, { x: b.x, y }], label, x: (a.x + nodeW + b.x - w) / 2, y: y - icon, width: w };
+      return { m, kind: 'direct', track: y, points: [{ x: a.x + nodeW, y }, { x: b.x, y }], label, x: (a.x + nodeW + b.x - w) / 2, y, width: w };
     }
     const backward = back(draft, m), track = tracks.get(m)!;
-    const ax = a.x + nodeW / 2, bx = b.x + nodeW / 2;
-    // Give parallel endpoints separate attachment points along the node edge.
-    const slot = (id: string) => {
-      const attached = moves.filter((n) => !direct(n) && !cross(n) && back(draft, n) === backward && (n.fromPhaseId === id || n.toPhaseId === id));
-      return (attached.indexOf(m) - (attached.length - 1) / 2) * Math.min(unit * 2, nodeW / (attached.length + 1));
+    // Each endpoint occupies its own port across the top or bottom edge.
+    // Short routes take inner tracks; the port order keeps shared ends apart.
+    const port = (id: string, source: boolean) => {
+      const attached = moves.flatMap((n) => {
+        if (direct(n) || cross(n) || back(draft, n) !== backward) return [];
+        return [...(n.fromPhaseId === id ? [{ move: n, source: true }] : []), ...(n.toPhaseId === id ? [{ move: n, source: false }] : [])];
+      }).sort((c, d) => Number(c.source) - Number(d.source) || (span(c.move) - span(d.move)) * (backward === c.source ? 1 : -1) || draft.moves.indexOf(c.move) - draft.moves.indexOf(d.move));
+      const slot = attached.findIndex((n) => n.move === m && n.source === source);
+      return points.get(id)!.x + unit * 4 + (slot + 1) / (attached.length + 1) * (nodeW - unit * 8);
     };
-    const edge = (id: string) => {
-      const attached = moves.filter((n) => !direct(n) && !cross(n) && back(draft, n) === backward && (n.fromPhaseId === id || n.toPhaseId === id));
-      return unit * 2 + (attached.indexOf(m) + 1) / (attached.length + 1) * unit * 3;
-    };
-    // Return legs hug the node corners so the lane caption stays clear.
-    const sourceX = backward ? a.x + nodeW - edge(m.fromPhaseId) : ax + slot(m.fromPhaseId);
-    const targetX = backward ? b.x + edge(m.toPhaseId) : bx + slot(m.toPhaseId);
+    const sourceX = port(m.fromPhaseId, true), targetX = port(m.toPhaseId, false);
     const y = a.y + (backward ? band.nodeH : 0);
-    const self = m.fromPhaseId === m.toPhaseId;
-    const leftX = self ? a.x + unit * 2 : sourceX, rightX = self ? a.x + nodeW - unit * 2 : targetX;
+    const leftX = sourceX, rightX = targetX;
     return { m, kind: 'arc', track, points: [{ x: leftX, y }, { x: leftX, y: track }, { x: rightX, y: track }, { x: rightX, y }], label: shownLabel(m), x: (leftX + rightX - visibleWidth(m)) / 2, y: track, width: visibleWidth(m) };
   });
   const annotations = routes.filter((r) => r.width > 0);
@@ -182,7 +172,7 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
     return path;
   };
   const nameOf = (m: wf.WorkflowMove) => `${sideName(draft, m.fromPhaseId, m.fromBlockId)} → ${sideName(draft, m.toPhaseId, m.toBlockId)}: ${m.label} · ${m.by === wf.MoveActor.OWNER ? t('workflows.moves.owner') : t('workflows.moves.lead')}${m.gate ? ' · ' + gateName(m.gate) : ''}`;
-  const opacity = (m: wf.WorkflowMove) => hovered && m.fromPhaseId !== hovered && m.toPhaseId !== hovered ? .3 : 1;
+  const opacity = (m: wf.WorkflowMove) => dense.includes(phases.get(m.fromPhaseId)!.scope) && back(draft, m) && m.fromPhaseId !== active && m.toPhaseId !== active ? .4 : 1;
   const chartWidth = Math.max(width, ...annotations.map((r) => r.x + r.width + pad));
   const issue = (m: wf.WorkflowMove) => problems.some((p) => p.move === draft.moves.indexOf(m));
   const phaseIssue = (id: string) => problems.some((p) => p.phase === id && p.move === undefined);
@@ -191,7 +181,7 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
   const repeat = (scope: wf.PhaseScope) => { const row = peers(scope); return allMoves.find((m) => m.fromPhaseId === row.at(-1)?.id && m.toPhaseId === row[0]?.id); };
 
   return <div class="wfb-map">
-    <div class="wfb-map-key"><div class="wfb-map-legend"><span><Icon name="user" size={icon} />{t('workflows.moves.owner')}</span><span><Icon name="bot" size={icon} />{t('workflows.moves.lead')}</span><span><Icon name="lock" size={icon} />{t('workflows.moves.gate')}</span><span>→ {t('workflows.map.forward')}</span><span>⇠ {t('workflows.map.back')}</span></div>{dense.map((scope) => <p key={scope}>{t('workflows.map.showing', { name: activeIn(scope)?.name ?? '' })}</p>)}{overflow && <p class="muted">{t('workflows.map.scroll')}</p>}</div>
+    <div class="wfb-map-key"><div class="wfb-map-legend"><span><Icon name="user" size={icon} />{t('workflows.moves.owner')}</span><span><Icon name="bot" size={icon} />{t('workflows.moves.lead')}</span><span><Icon name="lock" size={icon} />{t('workflows.moves.gate')}</span><span>→ {t('workflows.map.forward')}</span><span>⇠ {t('workflows.map.back')}</span></div><div class="wfb-map-legend wfb-map-lane-key" aria-label={t('workflows.map.lanes')}>{lanes.map((lane) => <span key={lane}><i style={{ background: laneColor(lane) }} />{laneName(lane)}</span>)}</div>{dense.length > 0 && <p>{t('workflows.map.dense')}</p>}{overflow && <p class="muted">{t('workflows.map.scroll')}</p>}</div>
     <div class="wfb-map-scroll" ref={host} role="region" aria-label={t('workflows.map.description')} tabindex={0}>
       <div class="wfb-map-size" style={{ width: chartWidth * zoom + 'px', height: cursor * zoom + 'px' }}>
       <div ref={chart} class="wfb-map-chart" style={{ width: chartWidth + 'px', height: cursor + 'px', transform: `scale(${zoom})`, transformOrigin: 'top left' }} onPointerMove={(e) => { if (drag) { const r = e.currentTarget.getBoundingClientRect(); setDrag({ ...drag, x: (e.clientX - r.left) / zoom, y: (e.clientY - r.top) / zoom }); } }} onPointerUp={(e) => { if (!drag) return; const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-phase]')?.dataset.phase; setDrag(null); if (target && target !== drag.from) connect(drag.from + '|', target + '|'); }} onPointerCancel={() => setDrag(null)} onKeyDown={(e) => { if (e.key === 'Escape') setDrag(null); }}>
@@ -210,14 +200,19 @@ export function WorkflowMap({ draft, selected, selectedTransition, select, selec
         {bands.map((band) => <div key={band.scope} class="wfb-map-band" style={{ top: band.top + 'px' }}><h2>{band.scope === wf.PhaseScope.PROJECT ? t('workflows.phase.project') : t('workflows.phase.sprint')}</h2></div>)}
         {bands.map((band) => { const first = peers(band.scope)[0], point = first && points.get(first.id); return point && <div key={band.scope} class="wfb-map-start" style={{ left: pad + 'px', top: point.y + band.nodeH / 2 - icon + 'px', width: startW + 'px' }}><span>{t('workflows.map.start')}</span><span aria-hidden="true">→</span></div>; })}
         {bands.filter((band) => band.scope === wf.PhaseScope.SPRINT).map((band) => <span key={band.scope} class="wfb-map-repeat" style={{ top: band.bottom - pitch + 'px', left: pad + startW + 'px' }}>{repeat(band.scope) ? '↶ ' + t('workflows.map.next_sprint') : t('workflows.map.repeats')}</span>)}
-        {draft.phases.map((p) => { const point = points.get(p.id)!, band = bands.find((b) => b.scope === p.scope)!; return <div key={p.id} onFocusCapture={() => setFocused(p.id)} onBlurCapture={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(null); }}>
+        {draft.phases.map((p) => { const point = points.get(p.id)!, band = bands.find((b) => b.scope === p.scope)!;
+          const doer = p.blocks.length ? p.blocks.map((b) => roleName(b.role)).join(' → ') : t('workflows.phase.doer');
+          const count = [p.steps, ...p.blocks.map((b) => b.steps)].reduce((total, text) => total + text.split(/\r?\n/).filter((line) => line.trim()).length, 0);
+          const summary = doer + ' · ' + t(count ? 'workflows.phase.step_count' : 'workflows.phase.no_steps', { count });
+          const accessibleName = `${p.name} ${summary} · ${laneName(p.lane)}`;
+          return <div key={p.id} onFocusCapture={() => setFocused(p.id)} onBlurCapture={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(null); }}>
           <div class="wfb-map-node-wrap" data-phase={p.id} style={{ left: point.x + 'px', top: point.y + 'px', width: nodeW + 'px', height: band.nodeH + 'px' }}>
-          <button type="button" class={'wfb-map-node' + (phaseIssue(p.id) ? ' wfb-map-problem' : '')} data-phase={p.id} aria-current={p.id === selected ? 'true' : undefined} style={{ '--wfb-lane': laneColor(p.lane) }} onMouseEnter={() => hover(p.id)} onMouseLeave={() => hover(null)} onFocus={() => hover(p.id)} onBlur={() => hover(null)} onClick={() => select(p.id)}>
-            <b>{phaseIssue(p.id) && <Icon name="triangle-alert" size={12} />}{p.name}</b><small class="wfb-map-lane">{t('workflows.phase.lane')}: {laneName(p.lane)}</small><small class="wfb-map-doer" title={p.blocks.map((b) => roleName(b.role)).join(' → ')}>{p.blocks.length ? p.blocks.map((b) => roleName(b.role)).join(' → ') : t('workflows.phase.doer')}</small><InstructionLine text={p.steps} />
+          <button type="button" class={'wfb-map-node' + (phaseIssue(p.id) ? ' wfb-map-problem' : '')} data-phase={p.id} aria-label={accessibleName} title={accessibleName} aria-current={p.id === selected ? 'true' : undefined} style={{ '--wfb-lane': laneColor(p.lane) }} onMouseEnter={() => hover(p.id)} onMouseLeave={() => hover(null)} onFocus={() => hover(p.id)} onBlur={() => hover(null)} onClick={() => select(p.id)}>
+            <b>{phaseIssue(p.id) && <Icon name="triangle-alert" size={12} />}{p.name}</b>{' '}<small class={count ? 'wfb-map-summary muted' : 'wfb-map-summary wfb-warn'} title={summary}>{summary}</small>
           </button>
           {!readOnly && <span role="presentation" class="wfb-connect-handle" title={t('workflows.map.connect', { name: p.name })} onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const r = chart.current!.getBoundingClientRect(); setDrag({ from: p.id, x: (e.clientX - r.left) / zoom, y: (e.clientY - r.top) / zoom }); }}><Icon name="plus" size={12} /></span>}
           </div>
-          {routes.filter((r) => r.m.fromPhaseId === p.id).map((r) => { const i = draft.moves.indexOf(r.m); return <svg key={i} class="wfb-map-hit-layer" viewBox={`0 0 ${chartWidth} ${cursor}`}><path class="wfb-map-hit-path" d={pathOf(r)} fill="none" aria-hidden="true" onClick={() => selectTransition(i)} /><g role="button" tabindex={0} aria-label={nameOf(r.m)} aria-pressed={selectedTransition === i} data-transition={i} class={'wfb-map-hit' + (issue(r.m) ? ' wfb-map-problem' : '')} onFocus={() => setFocusedTransition(i)} onBlur={() => setFocusedTransition(null)} onClick={() => selectTransition(i)} onKeyDown={(e) => pick(e, () => selectTransition(i))}><title>{nameOf(r.m)}</title><rect x={r.x} y={r.y - labelH} width={r.width} height={labelH * 2} class="wfb-map-label-hit" /></g></svg>; })}
+          {routes.filter((r) => r.m.fromPhaseId === p.id).map((r) => { const i = draft.moves.indexOf(r.m); return <svg key={i} class="wfb-map-hit-layer" viewBox={`0 0 ${chartWidth} ${cursor}`}><path class="wfb-map-hit-path" d={pathOf(r)} fill="none" aria-hidden="true" onClick={() => selectTransition(i)} /><g role="button" tabindex={0} aria-label={nameOf(r.m)} aria-pressed={selectedTransition === i} data-transition={i} class={'wfb-map-hit' + (issue(r.m) ? ' wfb-map-problem' : '')} onFocus={(e) => { setFocusedTransition(i); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }} onBlur={() => setFocusedTransition(null)} onClick={() => selectTransition(i)} onKeyDown={(e) => pick(e, () => selectTransition(i))}><title>{nameOf(r.m)}</title><rect x={r.x} y={r.y - labelH} width={r.width} height={labelH * 2} class="wfb-map-label-hit" /></g></svg>; })}
         </div>; })}
       </div>
       </div>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../../lib';
 import { confirm } from '../../actions';
 import { Empty, Menu } from '../../ui';
@@ -9,7 +9,20 @@ import * as wf from '../../server/workflows';
 import { bytesOf, gateName, gatesFor, laneName, lanes, type Problem, problemTarget, problemText, roleIcon, roleName, type Edit, type Select } from './shared';
 import { Moves } from './moves';
 
+// Interpret the message only for display. Editing always uses the original document.
+function StepList({ text }: { text: string }) {
+  return <ol class="wfb-step-list" aria-label={t('workflows.phase.instructions')}>{text.split(/\r?\n/).filter((line) => line.trim()).map((line, i) => {
+    const step = /^\s*(.+?)\s*->\s*([^:]+?)(?:\s*:\s*(.*))?\s*$/.exec(line);
+    if (!step) return <li key={i}><span>{line}</span></li>;
+    const [, when, next, action] = step;
+    const question = when!.trim().endsWith('?') || next!.trim().endsWith('?');
+    return <li key={i}><span class="wfb-step-path">{question && <span class="wfb-step-question" role="img" aria-label={t('workflows.phase.question')}>?</span>}{when!.trim()} → {next!.trim()}</span>{action && <span class="muted">{action}</span>}</li>;
+  })}</ol>;
+}
+
 export function PhaseDetail({ draft, phase, block, edit, select, selectTransition, problems, readOnly, save, reorder, backToList, focusName }: { draft: wf.Workflow; phase: wf.WorkflowPhase | undefined; block?: wf.WorkflowBlock | undefined; edit: Edit; select: Select; selectTransition: (index: number) => void; problems: Problem[]; readOnly: boolean; save: () => void; reorder: (id: string, delta: number) => void; backToList: () => void; focusName: string }) {
+  const [editing, setEditing] = useState(false);
+  useEffect(() => setEditing(false), [phase?.id, block?.id]);
   const name = useRef<HTMLTextAreaElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (pane.current) pane.current.scrollTop = 0; }, [phase?.id, block?.id]);
@@ -50,15 +63,15 @@ export function PhaseDetail({ draft, phase, block, edit, select, selectTransitio
       <span>{t('workflows.phase.first')}</span>{readOnly ? <span>{phase.first ? t('workflows.common.yes') : t('workflows.common.no')}</span> : <Switch label={t('workflows.phase.first')} on={phase.first} onChange={(on) => edit((d) => { inPhase(d).first = on; if (on) d.phases.filter((p) => p.scope === phase.scope && p.id !== phase.id).forEach((p) => { p.first = false; }); })} />}
     </div>}
     {problems.filter((p) => { const target = problemTarget(draft, p); return target?.phase === phase.id && target.move === undefined && (!block || target.block === block.id); }).map((p) => <p class="wfb-detail-problem wfb-error" key={p.reason}><Icon name="triangle-alert" size={14} />{problemText(draft, p)}</p>)}
-    <section class="wfb-section"><div class="wfb-section-head"><h3>{t('workflows.phase.instructions')}</h3><button class="link" type="button" onClick={() => pane.current?.querySelector<HTMLElement>('.wfb-moves-section h3')?.focus()}>{t('workflows.phase.jump_moves')}</button><span class={bytes > 24576 ? 'wfb-meter wfb-error' : bytes >= 22118 ? 'wfb-meter wfb-warn' : 'wfb-meter muted'}>{t(phase.blocks.length ? 'workflows.phase.total_bytes' : 'workflows.phase.bytes', { size: (bytes / 1024).toFixed(1) })}{bytes > 24576 && ' · ' + t('workflows.phase.too_long')}</span></div>
+    <section class="wfb-section"><div class="wfb-section-head"><h3>{t('workflows.phase.instructions')}</h3><button class="link" type="button" onClick={() => pane.current?.querySelector<HTMLElement>('.wfb-moves-section h3')?.focus()}>{t('workflows.phase.jump_moves')}</button><button class="btn" type="button" aria-pressed={editing} onClick={() => setEditing(!editing)}>{t(editing ? 'workflows.phase.done_editing' : 'workflows.phase.edit_text')}</button>{editing && <span class={bytes > 24576 ? 'wfb-meter wfb-error' : bytes >= 22118 ? 'wfb-meter wfb-warn' : 'wfb-meter muted'}>{t(phase.blocks.length ? 'workflows.phase.total_bytes' : 'workflows.phase.bytes', { size: (bytes / 1024).toFixed(1) })}{bytes > 24576 && ' · ' + t('workflows.phase.too_long')}</span>}</div>
       <p class="wfb-instructions-help">{t('workflows.phase.instructions_hint')}</p>
       {bytes > 24576 && <p class="wfb-limit-help wfb-error">{t('workflows.phase.remove_bytes', { count: bytes - 24576 })}</p>}
       {!(block?.steps ?? phase.steps).trim() && <p class="wfb-empty-instructions muted">{!block && phase.blocks.length ? t('workflows.phase.empty_with_blocks', { count: phase.blocks.length }) : t('workflows.phase.empty_instructions')}</p>}
-      <div class="wfb-steps" role="group" aria-label={t('workflows.phase.instructions')}><CodeEditor key={block?.id ?? phase.id} doc={block?.steps ?? phase.steps} path="steps.md" scrollLabel={t('workflows.phase.instructions')} wrap readOnly={readOnly} onSave={save} onChange={(text) => edit((d) => { if (block) inBlock(d).steps = text; else inPhase(d).steps = text; })} /></div>
-      {!readOnly && <p class="wfb-placeholder muted">{t('workflows.phase.syntax')}</p>}
+      {editing ? <><div class="wfb-steps" role="group" aria-label={t('workflows.phase.instructions')}><CodeEditor key={block?.id ?? phase.id} doc={block?.steps ?? phase.steps} path="steps.md" scrollLabel={t('workflows.phase.instructions')} wrap readOnly={readOnly} onSave={save} onChange={(text) => edit((d) => { if (block) inBlock(d).steps = text; else inPhase(d).steps = text; })} /></div>
+      {!readOnly && <p class="wfb-placeholder muted">{t('workflows.phase.syntax')}</p>}</> : <StepList text={block?.steps ?? phase.steps} />}
     </section>
     {!block && <section class="wfb-section"><div class="wfb-section-head"><h3>{t('workflows.phase.blocks')}</h3>{!readOnly && <button class="btn" type="button" disabled={phase.blocks.length >= 32} onClick={() => { const b = wf.newBlock(draft, t('workflows.phase.new_block')); edit((d) => { inPhase(d).blocks.push(b); }); select(phase.id, b.id); }}><Icon name="plus" size={14} />{t('workflows.phase.add_block')}</button>}</div>
-      {phase.blocks.length ? <ul>{phase.blocks.map((b) => <li key={b.id}><button class="wfb-block-item" aria-label={b.name} type="button" onClick={() => select(phase.id, b.id)}><Icon name={roleIcon(b.role)} size={14} /><span class="wfb-block-name">{b.name}</span><span class="muted">{roleName(b.role)}</span><span class="muted num">{t('workflows.phase.block_bytes', { size: (new TextEncoder().encode(b.steps).length / 1024).toFixed(1) })}</span><Icon name="chevron-right" size={14} /></button></li>)}</ul> : <p class="muted">{t('workflows.phase.implicit', { role: roleName(wf.leadOf(phase)).toLowerCase() })}</p>}
+      {phase.blocks.length ? <ul>{phase.blocks.map((b) => <li key={b.id}><button class="wfb-block-item" type="button" onClick={() => select(phase.id, b.id)}><Icon name={roleIcon(b.role)} size={14} /><span class="wfb-block-name">{b.name}</span><span class="muted">{roleName(b.role)}</span><span class="muted num">{t('workflows.phase.block_bytes', { size: (new TextEncoder().encode(b.steps).length / 1024).toFixed(1) })}</span><Icon name="chevron-right" size={14} /></button></li>)}</ul> : <p class="muted">{t('workflows.phase.implicit', { role: roleName(wf.leadOf(phase)).toLowerCase() })}</p>}
     </section>}
     <Moves problems={problems} key={phase.id + ':' + (block?.id ?? '')} draft={draft} phase={phase} block={block} edit={edit} select={select} selectTransition={selectTransition} readOnly={readOnly} />
     {!readOnly && <button type="button" class="btn danger wfb-delete" onClick={block ? removeBlock : remove}>{t(block ? 'workflows.phase.delete_block' : 'workflows.phase.delete')}</button>}

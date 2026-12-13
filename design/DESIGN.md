@@ -978,9 +978,11 @@ Leaving an unsaved draft requires a discard decision.
 The diagram has two horizontal bands, Once per project and Every sprint.
 Each band begins with a Start marker.
 Phases follow their file order from left to right.
-Each node shows its name, Board lane stripe and caption, doer, and instruction excerpt.
+Each compact node shows its name, Board lane stripe, doer, and step count.
 The lane stripe uses the lane's semantic token colour.
-An empty instruction excerpt says No instructions in the warning colour.
+A phase without steps says No steps in the warning colour.
+The legend names the Board lanes.
+The tooltip and accessible name include the lane and full summary.
 A phase with blocks names their roles in order.
 Other phases name the Lead.
 
@@ -1000,12 +1002,21 @@ A lock identifies a check that must pass first.
 The legend explains these glyphs and line styles.
 A sprint return from the last phase to the first carries Next sprint.
 A sprint band without that transition says Repeats each sprint.
-A band with more than 12 transitions shows the active phase's transitions and neighbour arrows.
-Its legend names that phase.
-The canvas scrolls inside the editor.
+All transitions remain present.
+A band with more than eight back transitions dims those transitions to 40 percent.
+The hovered or selected phase's connected transitions retain their full strength.
+The diagram opens at Fit and follows pane resizing until a zoom control is used.
+The demo fits beside the panel at both desktop widths.
+Zoomed diagrams scroll inside the editor.
 
 Selecting a phase opens its fields in the side panel.
-“What the lead is told” edits the phase's steps.
+“What the lead is told” opens as a numbered list of the phase's steps.
+A parsed row shows its path and optional action on separate lines.
+A question glyph identifies a question step.
+Other lines remain plain text rows.
+Edit text opens the existing raw editor with its help and size meter.
+Done returns to the list.
+Viewing the parsed list never changes the stored text.
 Its help explains that the server sends this message with the transitions and loop settings when work enters the phase.
 The shared code editor grows with its text from a minimum of six lines.
 Blocks and Transitions out follow the instructions.
