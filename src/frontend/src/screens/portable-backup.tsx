@@ -35,7 +35,7 @@ export function PortableBackup() {
   const [review, setReview] = useState<Review>();
   const [operation, setOperation] = useState<'download' | 'preview' | 'confirm'>();
   const busy = operation !== undefined;
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string; revision?: bigint }>();
   const [notice, setNotice] = useState('');
   const scope = captureSession();
   if (!scope || scope.url === SAMPLE || !settingsOffered()) return <p>{t('backup.unavailable')}</p>;
@@ -44,25 +44,27 @@ export function PortableBackup() {
   const localRepos = currentRepositorySnapshot()?.repos;
   const pending = review?.scope === scope ? review : undefined;
   const stale = pending && pending.revision !== current?.revision;
-  // The watch can publish our own write before its reply. Keep the revision
-  // guard active, but let the reply (or its loss) determine the feedback.
-  const feedback = error || (stale && operation !== 'confirm' ? t('backup.changed') : '');
+  // The watch may publish our write before the reply. Preserve a lost reply's
+  // warning for that revision, but require a fresh review on the next change.
+  const failedAtCurrentRevision = error?.revision !== undefined && error.revision === current?.revision;
+  const feedback = stale && operation !== 'confirm' && !failedAtCurrentRevision
+    ? t('backup.changed') : error?.message;
 
   const reset = () => {
-    setError('');
+    setError(undefined);
     setNotice('');
     setReview(undefined);
   };
   const download = async () => {
     setOperation('download');
-    setError('');
+    setError(undefined);
     setNotice('');
     try {
       const { setup } = await scope.clients.settings.getPortableSetup({}, { signal: scope.signal });
       if (!setup) throw new Error();
       if (scope.isCurrent()) downloadSetup(setup);
     } catch (e) {
-      if (!expireSession(scope, e)) setError(t('backup.download_failed'));
+      if (!expireSession(scope, e)) setError({ message: t('backup.download_failed') });
     } finally { setOperation(undefined); }
   };
   const preview = async (file?: File) => {
@@ -74,13 +76,13 @@ export function PortableBackup() {
       if (scope.isCurrent()) setReview({ scope, setup, key: requestKey(), revision: current.revision,
         interval: current.siteCheckIntervalSeconds ?? 15, replace: !!checklist });
     } catch {
-      setError(t('backup.invalid'));
+      setError({ message: t('backup.invalid') });
     } finally { setOperation(undefined); }
   };
   const confirm = async () => {
     if (!pending || busy || stale || !scope.isCurrent()) return;
     setOperation('confirm');
-    setError('');
+    setError(undefined);
     try {
       await scope.clients.settings.restorePortableSetup({
         baseRevision: pending.revision, setup: pending.setup,
@@ -91,7 +93,12 @@ export function PortableBackup() {
         setNotice(t(pending.setup ? 'backup.restored' : 'backup.cleared'));
       }
     } catch (e) {
-      if (!expireSession(scope, e)) setError(t(e instanceof ConnectError && e.code === Code.Aborted ? 'backup.changed' : 'backup.failed'));
+      if (!expireSession(scope, e) && scope.isCurrent()) {
+        setError({
+          message: t(e instanceof ConnectError && e.code === Code.Aborted ? 'backup.changed' : 'backup.failed'),
+          revision: serviceSettings()?.settings?.revision,
+        });
+      }
     } finally { setOperation(undefined); }
   };
 
