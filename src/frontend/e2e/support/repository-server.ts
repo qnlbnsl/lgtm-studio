@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, cors, type ConnectRouter, type ConnectRouterOptions } from '@connectrpc/connect';
-import { ClientService, ClientState, type Client, type WatchClientsResponse, type WatchClientsResponseSchema } from '@lgtm/api/clients';
+import { ClientService, ClientState, type Client, type GetClientEnrollmentResponseSchema, type WatchClientsResponse, type WatchClientsResponseSchema } from '@lgtm/api/clients';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { SessionService, SignInResult, type GetServerResponse } from '@lgtm/api/session';
 import { SettingsService, SiteApplyState, type ServiceSettings, type WatchServiceSettingsResponseSchema } from '@lgtm/api/settings';
@@ -431,6 +431,8 @@ export const sessionProcedure = {
   signIn: procedure.signIn,
   signOut: procedure.signOut,
   watch: procedure.machines,
+  enrollment: `/${ClientService.typeName}/${ClientService.method.getClientEnrollment.name}`,
+  access: `/${ClientService.typeName}/${ClientService.method.setClientAccess.name}`,
   create: `/${ClientService.typeName}/${ClientService.method.createClientToken.name}`,
   revoke: `/${ClientService.typeName}/${ClientService.method.revokeClientToken.name}`,
   approve: `/${ClientService.typeName}/${ClientService.method.approveClient.name}`,
@@ -447,11 +449,12 @@ export function sessionRegistry() {
 }
 
 // Each listener can hold one request per procedure. Call records contain only cookie classifications.
-export async function serveRepositorySession({ pageOrigin, hostname, listener, registry, clients = [], sample = false, controlled, websiteSettings, tokenAddress = '10.2.3.4' }: {
+export async function serveRepositorySession({ pageOrigin, hostname, listener, registry, clients = [], sample = false, controlled, websiteSettings, tokenAddress, enrollment = { addresses: ['https://studio.example.test'] } }: {
   pageOrigin: string; hostname: string; listener: string; registry: ReturnType<typeof sessionRegistry>;
   clients?: Client[]; sample?: boolean; websiteSettings?: ServiceSettings;
   /** The address that an issued join token names. */
   tokenAddress?: string;
+  enrollment?: MessageInitShape<typeof GetClientEnrollmentResponseSchema>;
   controlled?: {
     services: string[];
     machines: (signal: AbortSignal) => AsyncIterable<MessageInitShape<typeof WatchClientsResponseSchema>>;
@@ -468,6 +471,8 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
   const watchAborts: number[] = [];
   let watchCount = 0;
   let tokenCount = 0;
+  let activeAddress = enrollment.activeAddress ?? '';
+  let configuredAddress = enrollment.configuredAddress ?? activeAddress;
   const refusals = new Map<SessionMethod, Code>();
   const settingsWatchers = new Set<(frame: MessageInitShape<typeof WatchServiceSettingsResponseSchema>) => void>();
 
@@ -529,11 +534,28 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
             if (step) yield { change: step };
           }
         },
-        async createClientToken(_request, context) {
+        async getClientEnrollment(_request, context) {
+          await record('enrollment', context.requestHeader, context.signal);
+          return { ...enrollment, activeAddress, configuredAddress };
+        },
+        async setClientAccess({ address }, context) {
+          await record('access', context.requestHeader, context.signal);
+          if (!enrollment.local || address === undefined || (address && !enrollment.addresses?.includes(address))) {
+            throw new ConnectError('Choose a local address.', Code.InvalidArgument);
+          }
+          configuredAddress = activeAddress = address;
+          return {};
+        },
+        async createClientToken({ confirmedAddress, sameHost }, context) {
           const tokenId = 'pair-' + ++tokenCount;
           await record('create', context.requestHeader, context.signal);
-          // The identifier is enough to match an arriving machine. The fixture sends no secret.
-          return { tokenId, expiresAt: { seconds: 1795784400n }, address: tokenAddress };
+          const available = sameHost
+            ? !enrollment.local && confirmedAddress === enrollment.hostAddress
+            : confirmedAddress && enrollment.addresses?.includes(confirmedAddress) && (!enrollment.local || confirmedAddress === activeAddress);
+          if (!sample && !available) {
+            throw new ConnectError('Confirm an available address.', Code.FailedPrecondition);
+          }
+          return { tokenId, token: 'fixture-private-invitation', expiresAt: { seconds: 1795780920n }, address: tokenAddress ?? confirmedAddress ?? '' };
         },
         async revokeClientToken(_request, context) {
           await record('revoke', context.requestHeader, context.signal);

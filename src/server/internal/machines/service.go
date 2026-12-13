@@ -15,14 +15,16 @@ import (
 // Service handles the Machines page's calls.
 type Service struct {
 	lgtmv1connect.UnimplementedClientServiceHandler
-	store         *store.Store
-	sessions      *auth.Sessions
-	registry      *Registry
-	tokens        *Tokens
-	follower      *store.Follower
-	link          Link
-	commands      CommandQueue
-	watchShutdown context.Context
+	store           *store.Store
+	sessions        *auth.Sessions
+	registry        *Registry
+	tokens          *Tokens
+	follower        *store.Follower
+	link            Link
+	commands        CommandQueue
+	watchShutdown   context.Context
+	access          *ClientAccess
+	installerDigest string
 }
 
 // NewService creates a Machines service for one server.

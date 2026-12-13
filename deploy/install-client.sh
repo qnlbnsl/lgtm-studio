@@ -210,7 +210,7 @@ install_act() {
 }
 
 usage() {
-    printf '%s\n' 'Usage: deploy/install-client.sh [--remove | [--server ADDRESS] [--repositories-folder PATH] [--agent-env NAME]... [--agent-limit N]]' >&2
+    printf '%s\n' 'Usage: deploy/install-client.sh [--remove | [--server ADDRESS [--enroll [--platform PLATFORM]]] [--repositories-folder PATH] [--agent-env NAME]... [--agent-limit N]]' >&2
     exit 2
 }
 
@@ -386,6 +386,25 @@ join_stack() {
     unset token
 }
 
+# The installed service waits for join to publish its identity. The client locks
+# its state and checks again before saving, even if another join races this one.
+join_invitation() {
+    local invitation
+    export -n invitation
+    IFS= read -r -s -p 'Paste the invitation from Machines and press Enter (input hidden): ' invitation </dev/tty ||
+        fail 'Could not read an invitation from the terminal.'
+    printf '\n' >&2
+    [[ $invitation == lgtm1_?* && $invitation != *[!a-zA-Z0-9_-]* && ${#invitation} -le 4096 ]] ||
+        fail 'The invitation is invalid. Copy it from Machines and try again.'
+    # Keep the invitation in a pipe. A here-string can use a temporary file on older Bash versions.
+    if ! builtin printf '%s\n' "$invitation" |
+        LGTM_CLIENT_STATE_DIR="$state_dir" "$bin" join "$server" - >/dev/null 2>&1; then
+        fail 'The client could not join. Check the server address and invitation on Machines before retrying.'
+    fi
+    unset invitation
+    printf '%s\n' 'Approve this client on the Machines page.'
+}
+
 install_systemd_unit() {
     mkdir -p -- "${unit_file%/*}" 2>/dev/null ||
         fail 'The systemd user service folder could not be created.'
@@ -433,10 +452,14 @@ enable_linger() {
     if [[ $(loginctl show-user "$user" --property=Linger --value 2>/dev/null) == yes ]]; then
         return 0
     fi
+    if [[ -n $served_sha256 ]]; then
+        printf 'To keep user services running after logout, you can run loginctl enable-linger %q.\n' "$user" >&2
+        return 0
+    fi
     if loginctl enable-linger "$user" >/dev/null 2>&1; then
         return 0
     fi
-    # The served installer can be piped into Bash while sudo still has a terminal for its prompt.
+    # Only the existing checkout installer offers this interactive prompt.
     if command -v sudo >/dev/null 2>&1 && ( : </dev/tty ) 2>/dev/null && sudo loginctl enable-linger "$user"; then
         return 0
     fi
@@ -463,13 +486,21 @@ wait_for_launch_agent() {
 }
 
 main() {
-    local repositories_folder='' agent_limit='' remove=0 name server=''
+    local repositories_folder='' agent_limit='' remove=0 name server='' enroll=0 requested_platform=''
     local -a agent_env_names=()
     while (( $# > 0 )); do
         case $1 in
             --server)
                 (( $# >= 2 )) && [[ -z $server ]] || usage
                 server=${2%/}
+                shift 2 ;;
+            --enroll)
+                (( enroll == 0 )) || usage
+                enroll=1
+                shift ;;
+            --platform)
+                (( $# >= 2 )) && [[ -z $requested_platform && -n $2 ]] || usage
+                requested_platform=$2
                 shift 2 ;;
             --remove)
                 (( remove == 0 )) || usage
@@ -492,6 +523,11 @@ main() {
             *) usage ;;
         esac
     done
+    if (( enroll )); then
+        [[ -n $server ]] || usage
+    elif [[ -n $requested_platform ]]; then
+        usage
+    fi
     if (( remove )) && [[ -n $server || -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
         usage
     fi
@@ -538,6 +574,8 @@ main() {
     esac
     if [[ -n $server ]]; then
         platform=$(client_platform) || fail "$server hands out no lgtm-client for this system and processor."
+        [[ -z $requested_platform || $requested_platform == "$platform" ]] ||
+            fail "This machine requires the $platform installer. Select it on Machines."
     fi
     safe_absolute_path "${HOME:-}" ||
         fail 'The home folder path holds a character that a service file cannot carry.'
@@ -605,6 +643,12 @@ main() {
             fail 'LGTM_CLIENT_STATE_DIR must be an absolute path of letters, digits and the characters . _ / + @ -.'
     fi
     check_install_folder "$state_dir"
+    if (( enroll )); then
+        [[ ! -e $state_dir/identity.json && ! -L $state_dir/identity.json ]] ||
+            fail 'This client already has an enrollment. Its identity and installation were left unchanged.'
+        ( test -t 0 </dev/tty ) 2>/dev/null ||
+            fail 'Run this command in a terminal to enter the invitation privately.'
+    fi
 
     local tool tools=(go docker curl jq)
     if [[ -n $server ]]; then tools=(curl); fi
@@ -689,7 +733,9 @@ main() {
     # lgtm-client join has joined the machine.
     if [[ $os == Darwin ]]; then
         install_launch_agent
-        if (( ! joined )) && [[ -n $server ]]; then
+        if (( enroll )); then
+            join_invitation
+        elif (( ! joined )) && [[ -n $server ]]; then
             printf '%s\n' 'lgtm-client is installed as the launch agent dev.lgtmstudio.client and waits for lgtm-client join.'
             exit 0
         fi
@@ -700,7 +746,9 @@ main() {
 
     install_systemd_unit
     enable_linger
-    if (( ! joined )) && [[ -n $server ]]; then
+    if (( enroll )); then
+        join_invitation
+    elif (( ! joined )) && [[ -n $server ]]; then
         printf '%s\n' 'lgtm-client is installed as the user service lgtm-client.service and waits for lgtm-client join.'
         exit 0
     fi

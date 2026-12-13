@@ -483,10 +483,11 @@ async function approveInBothOrders(
             repositories.send(allRepositories([]));
             released = true;
           }
-          return browser.getByRole('button', { name: 'Add machine', exact: true }).isVisible();
+          return browser.getByRole('button', { name: 'Add client', exact: true }).isVisible();
         }, tries).toBe(true);
-        await browser.getByRole('button', { name: 'Add machine', exact: true }).click();
-        const dialog = browser.getByRole('dialog', { name: 'Add a machine', exact: true });
+        await browser.getByRole('button', { name: 'Add client', exact: true }).click();
+        await browser.getByRole('button', { name: 'Confirm address', exact: true }).click();
+        const dialog = browser.getByRole('dialog', { name: 'Add a client', exact: true });
         const name = dialog.getByLabel('Name', { exact: true });
         await expect.poll(async () => {
           await browser.clock.runFor(16);

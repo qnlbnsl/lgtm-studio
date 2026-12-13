@@ -1,41 +1,39 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
 import { ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
-import { installCommand, probeLimit } from '../src/server/client-installer';
+import { enrollmentCommand } from '../src/server/client-installer';
 import { controlledWatch, observeWebsite, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
 import { passWelcome } from './support/welcome';
 
-// Step 1 of "Add machine" shows the installer that the server hands out, and a build from a
-// checkout when the server carries no client (issue 1661).
 const exact = { exact: true };
-const build = 'go build -o ~/.local/bin/lgtm-client ./src/client/cmd/lgtm-client';
-const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-client-linux-amd64=" + 'a'.repeat(64) + "'\nmain \"$@\"\n";
-// The token names the server's public address, which differs from the page's own address.
-const tokenAddress = 'http://studio.example.test:8787';
+const digest = 'a'.repeat(64);
+const proxy = 'https://studio.example.test/proxy';
+const local = 'http://192.168.1.10:8787';
+const other = 'http://192.168.3.4:8787';
+const fake = 'fixture-private-invitation';
+const guide = 'https://github.com/qnlbnsl/lgtm-studio/releases/latest/download/server-setup.md';
+const standard = { installerSha256: digest, addresses: [proxy] };
 
 test.use({ timezoneId: 'UTC' });
 
-type Answer = { status: number; body: string; headers?: Record<string, string> } | 'never';
-
-async function openAddMachine(page: Page, website: string, installer: Answer) {
+async function open(page: Page, website: string, enrollment: Parameters<typeof serveRepositorySession>[0]['enrollment'] = standard,
+  tokenAddress?: string) {
   const web = await serveWebsite(website);
   const machines = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
   const repositories = controlledWatch<MessageInitShape<typeof WatchRepositoriesResponseSchema>>();
   const server = await serveRepositorySession({
-    pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'client-installer', registry: sessionRegistry(), tokenAddress,
+    pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'client-installer', registry: sessionRegistry(), tokenAddress, enrollment,
     controlled: { services: [ProjectService.typeName], machines: machines.read, repositories: repositories.read },
   });
   const stop = async () => { await server.stop(); await web.stop(); };
   try {
     const trace = await observeWebsite(page, [web.origin, server.origin]);
-    const fetched: string[] = [];
-    await page.route(`${server.origin}/install/**`, (route) => {
-      fetched.push(new URL(route.request().url()).pathname);
-      // A server that never answers keeps the request open until the page closes.
-      if (installer === 'never') return new Promise<void>(() => {});
-      return route.fulfill({ status: installer.status, body: installer.body, contentType: 'text/plain; charset=utf-8',
-        headers: { 'Access-Control-Allow-Origin': '*', ...installer.headers } });
+    const copied: string[] = [];
+    await page.exposeFunction('fixtureClipboard', (text: string) => copied.push(text));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: Reflect.get(window, 'fixtureClipboard') } });
     });
     await page.goto(web.origin + '/#/home');
     await passWelcome(page);
@@ -51,67 +49,225 @@ async function openAddMachine(page: Page, website: string, installer: Answer) {
     repositories.attempts[0]!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
     await expect(page.getByRole('button', { name: 'Connection: Live', ...exact })).toBeVisible();
     await page.evaluate(() => { location.hash = '/machines'; });
-    await page.getByRole('button', { name: 'Add machine', ...exact }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add a machine', ...exact });
+    const add = page.getByRole('button', { name: 'Add client', ...exact });
+    await add.click();
+    const dialog = page.getByRole('dialog', { name: 'Add a client', ...exact });
     await expect(dialog).toBeVisible();
-    // The page's clock is paused; the dialog's calls settle while it runs.
-    await expect.poll(async () => {
-      await page.clock.runFor(16);
-      return dialog.locator('.svc-steps > li').nth(1).locator('code').textContent();
-    }).toMatch(/ join \S+/);
-    return { dialog, server: server.origin, fetched, trace, stop };
+    const button = (name: string) => dialog.getByRole('button', { name, ...exact });
+    const requests = () => server.calls().map(({ method }) => method).filter((method) => ['access', 'create', 'revoke', 'approve'].includes(method));
+    return { add, button, dialog, requests, copied, trace, stop, watch: machines.attempts[0]!, server };
   } catch (error) {
     await stop();
     throw error;
   }
 }
 
-test('step 1 shows the command that installs the client from the server', async ({ page, website }) => {
-  const opened = await openAddMachine(page, website, { status: 200, body: filled });
+test('a dedicated server confirms the proxy prefix and keeps the invitation out of the command and page', async ({ page, website }) => {
+  const { button, dialog, requests, copied, trace, stop, watch } = await open(page, website);
   try {
-    const steps = opened.dialog.locator('.svc-steps > li');
-    // The page asks its own address for the installer, and both lines name the token's address.
-    await expect(steps.nth(0).locator('code')).toHaveText(installCommand(tokenAddress));
-    await expect(opened.dialog.getByText(build, exact)).toHaveCount(0);
-    expect(opened.fetched).toContain('/install/lgtm-client.sh');
-    // Step 2 names the client where the installer from the server writes it.
-    await expect(steps.nth(1).locator('code')).toHaveText(`~/.local/bin/lgtm-client join '${tokenAddress}' ''`);
-    expect(opened.trace.errors).toEqual([]);
-  } finally {
-    await opened.stop();
-  }
+    await expect(dialog.getByLabel('Server address for the new client')).toHaveValue(proxy);
+    await dialog.getByLabel('Client platform').selectOption('darwin-arm64');
+    expect(requests()).toEqual([]);
+    await button('Confirm address').click();
+    const command = enrollmentCommand(proxy, digest, 'darwin-arm64');
+    await expect(dialog.locator('code')).toHaveText(command);
+    expect(requests()).toEqual(['create']);
+    await button('Copy the command').click();
+    await button('Copy private invitation').click();
+    await expect.poll(() => copied).toEqual([command, fake]);
+    expect(await page.content()).not.toContain(fake);
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(fake);
+    watch.send({ change: { case: 'saved', value: {
+      id: 'new-client', name: 'client.example', state: ClientState.WAITING_FOR_APPROVAL, tokenId: 'pair-1',
+    } }, position: { value: 2n } });
+    await expect(button('Confirm Client')).toBeEnabled();
+    await expect(button('Copy private invitation')).toHaveCount(0);
+    await expect(dialog.locator('code')).toHaveCount(0);
+    await button('Confirm Client').click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(requests).toEqual(['create', 'approve', 'revoke']);
+    expect(trace.errors).toEqual([]);
+  } finally { await stop(); }
 });
 
-test('step 1 shows a build from a checkout when the server hands out no client', async ({ page, website }) => {
-  const opened = await openAddMachine(page, website, { status: 404, body: '' });
+test('a local invitation enables only the selected interface, persists on cancel and disconnects on confirmation', async ({ page, website }) => {
+  const { add, button, dialog, requests, stop } = await open(page, website, { ...standard, local: true, addresses: [local, other] });
   try {
-    const steps = opened.dialog.locator('.svc-steps > li');
-    await expect(steps.nth(0).locator('code')).toHaveText(build);
-    await expect(opened.dialog.getByText('/install/lgtm-client.sh')).toHaveCount(0);
-    await expect(steps.nth(1).locator('code')).toHaveText(/^lgtm-client join '[^']+' '[^']*'$/);
-    expect(opened.trace.errors).toEqual([]);
-  } finally {
-    await opened.stop();
-  }
+    await button('This computer').click();
+    await expect(dialog.getByRole('link')).toHaveAttribute('href', guide);
+    await button('Keep SQLite').click();
+    await expect(dialog).toContainText('The website stays local.');
+    await expect(dialog).toContainText('Plain HTTP does not encrypt traffic.');
+    await dialog.getByLabel('Server address for the new client').selectOption(other);
+    await dialog.getByLabel('Client platform').selectOption('linux-arm64');
+    expect(requests()).toEqual([]);
+    await button('Enable client access').click();
+    await expect(dialog.locator('code')).toHaveText(enrollmentCommand(other, digest, 'linux-arm64'));
+    expect(requests()).toEqual(['access', 'create']);
+    await button('Cancel').click();
+    await expect.poll(requests).toEqual(['access', 'create', 'revoke']);
+    // Let the dialog release the page before clicking it again on the paused clock.
+    await page.clock.runFor(64);
+    await add.click();
+    await expect(dialog).toContainText(other);
+    await button('This computer').click();
+    await button('Keep SQLite').click();
+    const address = dialog.getByLabel('Server address for the new client');
+    await expect(address).toBeDisabled();
+    await expect(address).toHaveValue(other);
+    await button('Confirm address').click();
+    await expect(dialog.locator('code')).toHaveText(enrollmentCommand(other, digest, 'linux-amd64'));
+    await button('Cancel').click();
+    await expect.poll(requests).toEqual(['access', 'create', 'revoke', 'create', 'revoke']);
+    await page.clock.runFor(64);
+    await add.click();
+    await button('Disable client access').click();
+    await expect(dialog).toContainText('may interrupt');
+    expect(requests().filter((m) => m === 'access')).toHaveLength(1);
+    await button('Disconnect clients').click();
+    await expect(dialog).toHaveCount(0);
+    await page.clock.runFor(3700); // Dismiss the toast over the button.
+    await add.click();
+    await button('This computer').click();
+    await button('Keep SQLite').click();
+    await expect(address).toBeEnabled();
+    expect(requests().filter((m) => m === 'access')).toHaveLength(2);
+  } finally { await stop(); }
 });
 
-test('step 1 counts only a filled-in installer, not a page at the same path', async ({ page, website }) => {
-  const opened = await openAddMachine(page, website, { status: 200, body: '<!doctype html><title>LGTM Studio</title>' });
+test('a missing interface never switches to another one, and the saved address can be disabled', async ({ page, website }) => {
+  const { button, dialog, requests, stop } = await open(page, website, { local: true, configuredAddress: local, addresses: [other] });
   try {
-    await expect(opened.dialog.locator('.svc-steps > li').nth(0).locator('code')).toHaveText(build);
-  } finally {
-    await opened.stop();
-  }
+    await button('This computer').click();
+    await button('Keep SQLite').click();
+    await expect(dialog).toContainText(local);
+    await expect(button('Enable client access')).toHaveCount(0);
+    await button('Disable client access').click();
+    expect(requests()).toEqual([]);
+    await button('Disconnect clients').click();
+    await expect(dialog).toHaveCount(0);
+    expect(requests()).toEqual(['access']);
+  } finally { await stop(); }
 });
 
-test('step 1 shows a build from a checkout when the installer does not answer in time', async ({ page, website }) => {
-  const opened = await openAddMachine(page, website, 'never');
+test('choosing a separate server uses the connection page and leaves enrollment untouched', async ({ page, website }) => {
+  const { button, dialog, requests, stop } = await open(page, website, { local: true });
   try {
-    const first = opened.dialog.locator('.svc-steps > li').nth(0).locator('code');
-    await expect(first).toHaveCount(0);
-    await page.clock.runFor(probeLimit);
-    await expect(first).toHaveText(build);
-  } finally {
-    await opened.stop();
-  }
+    await button('Another computer').click();
+    await expect(dialog.getByRole('link')).toHaveAttribute('href', guide);
+    await expect(dialog).toContainText('separate workspace');
+    await button('Choose another server').click();
+    await expect(page.getByLabel('Server address', exact)).toBeVisible();
+    expect(requests()).toEqual([]);
+  } finally { await stop(); }
+});
+
+test('without a dedicated address the owner can open Remote access', async ({ page, website }) => {
+  const { dialog, requests, stop } = await open(page, website, {});
+  try {
+    await dialog.getByRole('link', { name: /Remote access/ }).click();
+    await expect(page).toHaveURL(/settings\?section=remote/);
+    await expect(dialog).toHaveCount(0);
+    expect(requests()).toEqual([]);
+  } finally { await stop(); }
+});
+
+test('a mismatched invitation is revoked immediately without revealing either value', async ({ page, website }) => {
+  const { button, dialog, requests, stop } = await open(page, website, standard, other);
+  try {
+    await button('Confirm address').click();
+    await expect(dialog.getByRole('alert')).toContainText('did not match');
+    await expect.poll(requests).toEqual(['create', 'revoke']);
+    await expect(dialog.locator('code')).toHaveCount(0);
+    await expect(button('Copy private invitation')).toHaveCount(0);
+    expect(await page.content()).not.toContain(fake);
+  } finally { await stop(); }
+});
+
+test('a server without downloads offers a build and hidden stdin join, and an expired invitation disappears', async ({ page, website }) => {
+  const { button, dialog, requests, stop } = await open(page, website, { addresses: [proxy] });
+  try {
+    await expect(dialog).toContainText('no installer');
+    await button('Confirm address').click();
+    const command = dialog.locator('code');
+    await expect(command).toContainText('go build');
+    await expect(command).toContainText('stty -echo');
+    await expect(command).toContainText('lgtm-client join "$1" -');
+    await expect(command).toContainText(proxy);
+    await expect(command).not.toContainText(fake);
+    await expect(button('Copy private invitation')).toBeVisible();
+    await page.clock.runFor(62_000);
+    await expect(dialog.getByRole('alert')).toContainText('no longer available');
+    await expect(button('Copy private invitation')).toHaveCount(0);
+    await button('Check addresses again').click();
+    await expect(button('Confirm address')).toBeVisible();
+    await expect.poll(requests).toEqual(['create', 'revoke']);
+  } finally { await stop(); }
+});
+
+test('retrying an inactive address requires confirmation and a failed bind never issues an invitation', async ({ page, website }) => {
+  const { server, button, dialog, requests, stop } = await open(page, website, {
+    ...standard, local: true, addresses: [other, local], configuredAddress: local,
+  });
+  try {
+    server.refuse('access', Code.FailedPrecondition);
+    await button('This computer').click();
+    await button('Keep SQLite').click();
+    await expect(dialog.getByLabel('Server address for the new client')).toHaveValue(local);
+    expect(requests()).toEqual([]);
+    await button('Enable client access').click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    expect(requests()).toEqual(['access']);
+    await expect(button('Copy private invitation')).toHaveCount(0);
+  } finally { await stop(); }
+});
+
+test('a canceled request revokes the invitation when the server replies late', async ({ page, website }) => {
+  const { server, button, dialog, requests, stop } = await open(page, website);
+  try {
+    const pending = server.hold('create');
+    await button('Confirm address').click();
+    await pending.arrived;
+    await button('Cancel').click();
+    await expect(dialog).toHaveCount(0);
+    pending.release();
+    await expect.poll(requests).toEqual(['create', 'revoke']);
+    expect(await page.content()).not.toContain(fake);
+  } finally { await stop(); }
+});
+
+test('the sample client still arrives for approval without a real address or installation command', async ({ page, website }) => {
+  const web = await serveWebsite(website);
+  try {
+    const trace = await observeWebsite(page, [web.origin]);
+    await page.goto(web.origin + '/#/machines');
+    await passWelcome(page);
+    await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
+    await page.getByRole('button', { name: 'Add client', ...exact }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a client', ...exact });
+    await expect(dialog).toContainText('sample client');
+    await expect(dialog.locator('code')).toHaveCount(0);
+    await page.clock.runFor(3500);
+    await expect(dialog.getByText('Code matched', exact)).toBeVisible();
+    expect(trace.errors).toEqual([]);
+  } finally { await web.stop(); }
+});
+
+test('using loopback requires opting in to the server computer and confirming its address', async ({ page, website }) => {
+  const hostAddress = 'http://127.0.0.1:8787';
+  const { button, dialog, requests, stop } = await open(page, website, { hostAddress, installerSha256: digest });
+  try {
+    await expect(button('Install on the server computer')).toBeVisible();
+    await expect(button('Confirm address')).toHaveCount(0);
+    await expect(dialog.getByRole('link', { name: /Remote access/ })).toBeVisible();
+    await button('Install on the server computer').click();
+    const address = dialog.getByLabel('Server address for the new client');
+    await expect(address).toHaveValue(hostAddress);
+    await expect(address).toBeDisabled();
+    await expect(dialog).toContainText('only on the computer running the server');
+    expect(requests()).toEqual([]);
+    await button('Confirm address').click();
+    await expect(dialog.locator('code')).toHaveText(enrollmentCommand(hostAddress, digest, 'linux-amd64'));
+    expect(requests()).toEqual(['create']);
+  } finally { await stop(); }
 });

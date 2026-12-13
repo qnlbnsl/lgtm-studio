@@ -655,10 +655,15 @@ async function machineCall<T>(scope: SessionScope, call: (clients: Api['clients'
   }
 }
 
+export const getClientEnrollment = (scope: SessionScope) =>
+  machineCall(scope, (clients) => clients.getClientEnrollment({}, { signal: scope.signal }));
+export const setClientAccess = (scope: SessionScope, address: string) =>
+  machineCall(scope, (clients) => clients.setClientAccess({ address }, { signal: scope.signal }));
+
 // `address` is the address inside the token, which the machine dials. A sample server leaves it empty.
 export interface ClientToken { id: string; secret: string; expiresAt: number; address: string }
-export async function createClientToken(scope: SessionScope): Promise<ClientToken> {
-  const t = await machineCall(scope, (clients) => clients.createClientToken({}, { signal: scope.signal }));
+export async function createClientToken(scope: SessionScope, confirmedAddress: string, sameHost = false): Promise<ClientToken> {
+  const t = await machineCall(scope, (clients) => clients.createClientToken({ confirmedAddress, sameHost }, { signal: scope.signal }));
   return { id: t.tokenId, secret: t.token, expiresAt: t.expiresAt ? timestampMs(t.expiresAt) : Date.now(), address: t.address };
 }
 export const revokeClientToken = (scope: SessionScope, tokenId: string) =>

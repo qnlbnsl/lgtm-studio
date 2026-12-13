@@ -214,6 +214,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.SessionServiceSignOutProcedure:   true,
 
 	lgtmv1connect.ClientServiceWatchClientsProcedure:        true,
+	lgtmv1connect.ClientServiceGetClientEnrollmentProcedure: true,
+	lgtmv1connect.ClientServiceSetClientAccessProcedure:     true,
 	lgtmv1connect.ClientServiceCreateClientTokenProcedure:   true,
 	lgtmv1connect.ClientServiceRevokeClientTokenProcedure:   true,
 	lgtmv1connect.ClientServiceApproveClientProcedure:       true,
@@ -580,6 +582,8 @@ func NewHandler(options Options) http.Handler {
 			protocol, guard, readLimit, redactMalformedJSON(messageMalformed))
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.ClientServiceWatchClientsProcedure,
+			lgtmv1connect.ClientServiceGetClientEnrollmentProcedure,
+			lgtmv1connect.ClientServiceSetClientAccessProcedure,
 			lgtmv1connect.ClientServiceCreateClientTokenProcedure,
 			lgtmv1connect.ClientServiceRevokeClientTokenProcedure,
 			lgtmv1connect.ClientServiceApproveClientProcedure,
@@ -1431,4 +1435,16 @@ func (s redactingRequestService) WatchRules(ctx context.Context, req *connect.Re
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
 	}
 	return s.RequestServiceHandler.WatchRules(ctx, req, stream)
+}
+
+// LinkOnly limits the local installation's second listener to registered client
+// procedures. The website, sign-in, settings, callbacks and health check stay local.
+func LinkOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.RawPath != "" || !linkProcedures[req.URL.Path] {
+			http.NotFound(w, req)
+			return
+		}
+		next.ServeHTTP(w, req)
+	})
 }

@@ -1,11 +1,12 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { clientInstallCommand, installCommand, joinCommand, shellArgument } from '../src/server/client-installer';
+import { clientInstallCommand, enrollmentCommand, installCommand, shellArgument } from '../src/server/client-installer';
 
 // The line that step 1 of "Add machine" shows runs under a real sh, with stand-ins for curl and
 // bash that record what they receive (review round 1 of issue 1661).
@@ -54,6 +55,48 @@ test('a value reaches the shell as one argument', () => {
     box.done();
   }
 });
+
+test('the enrollment command refuses unsafe addresses and missing or malformed installer versions', () => {
+  for (const digest of ['', 'A'.repeat(64), 'a'.repeat(63), 'a'.repeat(64) + "'"]) {
+    expect(enrollmentCommand('https://studio.example.test', digest)).toBe('');
+  }
+  for (const address of [hostile, 'file:///tmp', 'https://a:b@example.test', 'https://example.test/?secret', 'https://example.test/#secret',
+    'http://[::]', 'http://example.test:0', 'http://example.test:65536', 'https://example.test/a/../b', 'http://bad\nname.test']) {
+    expect(enrollmentCommand(address, 'a'.repeat(64))).toBe('');
+  }
+});
+
+for (const platform of ['linux-amd64', 'linux-arm64', 'darwin-arm64'] as const) {
+  test(`the ${platform} command checks the exact installer before running bash`, () => {
+    const box = scratch();
+    try {
+      const hash = platform === 'darwin-arm64' ? 'shasum' : 'sha256sum';
+      symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${hash}`]).toString().trim(), join(box.folder, 'bin', hash));
+      const body = '#!/bin/bash\nexit 0\n';
+      const digest = createHash('sha256').update(body).digest('hex');
+      const address = 'http://[2001:db8::1]:8080/proxy';
+      const command = enrollmentCommand(address + '/', digest, platform);
+      writeFileSync(join(box.folder, 'bin/curl'), `#!/bin/sh
+printf '%s\\n' "$@" >>"$LOG/curl"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -o ]; then printf %s "$BODY" >"$2"; break; fi
+  shift
+done
+exit "\${STUB_EXIT:-0}"
+`);
+      expect(box.run(command, { BODY: body + 'unexpected bytes' }).status).not.toBe(0);
+      expect(box.run(command, { BODY: body, STUB_EXIT: '22' }).status).not.toBe(0);
+      expect(box.lines('bash')).toEqual([]);
+      const result = box.run(command, { BODY: body });
+      expect(result.status, result.stderr).toBe(0);
+      expect(box.lines('curl')).toContain(`${address}/install/${digest}/lgtm-client.sh`);
+      expect(box.lines('bash').slice(1)).toEqual(['--server', address, '--enroll', '--platform', platform]);
+      expect(readdirSync(box.folder).filter(name => name.startsWith('lgtm.'))).toEqual([]);
+    } finally {
+      box.done();
+    }
+  });
+}
 
 test('the line pipes the installer into bash and passes the address as data', () => {
   const box = scratch();
@@ -146,23 +189,10 @@ test('a redirect on the same origin to a filled-in installer gets the served lin
   }
 });
 
-test('step 2 gives the address and the token as one argument each, and keeps the tilde of the program', () => {
-  const box = scratch();
-  try {
-    const sh = execFileSync('/bin/sh', ['-c', 'command -v sh']).toString().trim();
-    execFileSync('mkdir', ['-p', join(box.folder, 'home/.local/bin')]);
-    const program = join(box.folder, 'home/.local/bin/lgtm-client');
-    writeFileSync(program, `#!${sh}\nfor a in "$@"; do printf '%s\\n' "$a"; done\n`);
-    chmodSync(program, 0o755);
-    const line = joinCommand('~/.local/bin/lgtm-client', 'http://[::1]:8787', "lgtm1_a'b*c");
-    const zsh = spawnSync('/bin/sh', ['-c', 'command -v zsh'], { encoding: 'utf8' }).stdout.trim();
-    for (const shell of [sh, ...(zsh ? [zsh] : [])]) {
-      const result = spawnSync(shell, ['-c', line], { cwd: box.folder, env: { HOME: join(box.folder, 'home'), PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
-      expect(result.status, `${shell}: ${result.stderr}`).toBe(0);
-      expect(result.stdout, shell).toBe("join\nhttp://[::1]:8787\nlgtm1_a'b*c\n");
-    }
-    expect(joinCommand('lgtm-client', 'https://studio.example.net', 'lgtm1_x')).toBe("lgtm-client join 'https://studio.example.net' 'lgtm1_x'");
-  } finally {
-    box.done();
-  }
+test('the command uses the hidden terminal prompt and never accepts an invitation argument', () => {
+  const command = enrollmentCommand('https://studio.example.test', 'b'.repeat(64), 'linux-amd64');
+  expect(command).toContain('--enroll --platform linux-amd64');
+  expect(command).not.toContain('lgtm1_');
+  expect(command).not.toContain(' join ');
+  expect(command).not.toContain('| bash');
 });

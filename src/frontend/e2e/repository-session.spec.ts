@@ -239,6 +239,7 @@ sessionTest.describe('session boundaries discard late replies', () => {
         else {
           first.refuse('create', Code.Unauthenticated);
           await page.evaluate(() => window.lgtm.act.openDialog({ type: 'pair-machine' }));
+          await page.getByRole('button', { name: 'Confirm address', exact: true }).click();
           await expect.poll(async () => {
             await page.clock.runFor(16);
             return first.calls().some(({ method }) => method === 'create');
@@ -451,10 +452,11 @@ sessionTest.describe('stale machine actions cannot replace a watch', () => {
       const trace = await enter(page, rig);
       await firstSession(page, first);
       const pairing = await holdBrowserReply(page, first, 'create');
-      await page.getByRole('button', { name: 'Add machine', exact: true }).click();
+      await page.getByRole('button', { name: 'Add client', exact: true }).click();
+      await page.getByRole('button', { name: 'Confirm address', exact: true }).click();
       await pairing.ready();
       await pairing.release();
-      const pair = page.getByRole('dialog', { name: 'Add a machine', exact: true });
+      const pair = page.getByRole('dialog', { name: 'Add a client', exact: true });
       await pair.getByLabel('Name', { exact: true }).fill('Newly approved');
       const approval = await holdBrowserReply(page, first, 'approve');
       await pair.getByRole('button', { name: 'Confirm Newly approved', exact: true }).click();
@@ -494,9 +496,10 @@ sessionTest.describe('stale machine actions cannot replace a watch', () => {
     await removeFirstWorker(page);
     await removal.ready();
     const token = await holdBrowserReply(page, first, 'create');
-    await page.getByRole('button', { name: 'Add machine', exact: true }).click();
+    await page.getByRole('button', { name: 'Add client', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm address', exact: true }).click();
     await token.ready();
-    const pairing = page.getByRole('dialog', { name: 'Add a machine' });
+    const pairing = page.getByRole('dialog', { name: 'Add a client' });
     await pairing.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(pairing).toHaveCount(0);
     await choose(page, next.origin);

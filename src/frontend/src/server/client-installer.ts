@@ -19,14 +19,44 @@ export function shellArgument(value: string): string {
  * The one line that installs the client: curl fetches the installer and pipes it into Bash, which
  * gets the server's address as its argument. Each address is one quoted argument of the shell, and
  * curl reads brackets and braces of an address as they are, not as a pattern of addresses.
+ * @deprecated Use enrollmentCommand to verify the installer before execution.
  */
 export function installCommand(url: string): string {
   return `curl -fsSL --globoff ${shellArgument(url + scriptPath)} | bash -s -- --server ${shellArgument(url)}`;
 }
 
-/** Step 2's line: the program, then the address and the token, each as one shell argument. */
-export function joinCommand(program: string, address: string, token: string): string {
-  return `${program} join ${shellArgument(address)} ${shellArgument(token)}`;
+export type ClientPlatform = 'linux-amd64' | 'linux-arm64' | 'darwin-arm64';
+
+// The client accepts an HTTP(S) origin with an optional proxy prefix. Do not copy credentials,
+// a query, a fragment or control characters into a command, even from an unexpected response.
+export function validClientAddress(address: string): boolean {
+  if (!/^https?:\/\/(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(?::\d+)?(?:\/[a-zA-Z0-9._~-]+)*\/?$/.test(address)) return false;
+  if (address.split('/').some(part => part === '.' || part === '..')) return false;
+  try {
+    const url = new URL(address);
+    return !['', '0.0.0.0', '[::]'].includes(url.hostname) && url.port !== '0';
+  } catch {
+    return false;
+  }
+}
+
+/** The invitation is entered at the terminal only after every download has been checked. */
+export function enrollmentCommand(address: string, digest: string, platform?: ClientPlatform): string {
+  if (!validClientAddress(address) || !/^[a-f0-9]{64}$/.test(digest)) return '';
+  if (platform !== undefined && !['linux-amd64', 'linux-arm64', 'darwin-arm64'].includes(platform)) return '';
+  const server = address.replace(/\/$/, '');
+  // Run the checks in a separate shell so a failure cannot close the user's interactive shell.
+  // curl ignores local configuration and never follows a redirect. The hash comes from Machines.
+  const check = [
+    'f=$(mktemp "${TMPDIR:-/tmp}/lgtm.XXXXXXXX")',
+    'cleanup() { rm -f -- "$f"; }',
+    'trap cleanup EXIT',
+    `curl -qfsS --globoff --max-time 60 -o "$f" "$1/install/${digest}/lgtm-client.sh"`,
+    'if command -v sha256sum >/dev/null; then h=$(sha256sum <"$f"); else h=$(shasum -a 256 <"$f"); fi',
+    `[ "\${h%% *}" = "${digest}" ] || { echo "Installer checksum mismatch." >&2; exit 1; }`,
+    `bash "$f" --server "$1" --enroll${platform ? ' --platform ' + platform : ''}`,
+  ];
+  return `sh -ec ${shellArgument(check.join('; '))} sh ${shellArgument(server)}`;
 }
 
 /**

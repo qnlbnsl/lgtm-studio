@@ -4,6 +4,7 @@
 !go.mod
 !go.sum
 !src/server/**
+!src/internal/platform/**
 !src/contracts/gen/go/**
 !src/contracts/registryhome/**
 !src/contracts/sessionbackup/**
