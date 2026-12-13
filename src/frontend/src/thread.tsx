@@ -231,10 +231,12 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
     const root = box.current;
     const marker = olderRow.current;
     if (!history || !root || !marker || before === undefined || olderFailed) return;
+    // A replacement snapshot cancels the previous page read. Observe the marker
+    // again even when its cursor and visibility have not changed.
     const observer = new IntersectionObserver(([entry]) => { if (entry?.isIntersecting) loadOlder(); }, { root });
     observer.observe(marker);
     return () => observer.disconnect();
-  }, [history, before, olderFailed, column]);
+  }, [history, thread?.attempt, before, olderFailed, column]);
 
   const selected = output && thread?.items.find(item => item.number === output.item)?.content;
   const shown = shownRows.some((row) => row.kind !== 'working' && row.kind !== 'older');

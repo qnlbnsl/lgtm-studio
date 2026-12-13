@@ -11,7 +11,8 @@ import { AgentRole, AgentService, AgentState, MessageDelivery, MessageOrigin, Th
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import {
-  RequestAction, RequestAnswerer, RequestDecision, RequestOutcome, RequestService, RequestState, type RequestSchema, type WatchRequestsResponseSchema,
+  RequestAction, RequestAnswerer, RequestDecision, RequestOutcome, RequestService, RequestState,
+  type Request as RequestRecord, type RequestSchema, type WatchRequestsResponseSchema,
 } from '@lgtm/api/requests';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { SessionService } from '@lgtm/api/session';
@@ -20,7 +21,8 @@ import { expect, type Page } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
-type RequestInit = MessageInitShape<typeof RequestSchema>;
+// The fixture builds plain initializers, including when it adds an answer to an open request.
+type RequestInit = Exclude<MessageInitShape<typeof RequestSchema>, RequestRecord>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 
 const exact = { exact: true };
@@ -112,9 +114,17 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 async function peer(pageOrigin: string) {
   const fixture = { olderQuestion: false, tests: false, requests: [] as RequestInit[] };
-  const history = controlledAgentUnary(AgentService.method.listThreadItems);
+  const repoWindow = [text(3n, ThreadItemKind.AGENT, 'Waiting for your choice.')];
+  const history: { agentId: string; before: bigint; signal: AbortSignal }[] = [];
+  let releaseHistory!: (items: Item[]) => void;
+  const olderPage = new Promise<Item[]>(resolve => { releaseHistory = resolve; });
   const runs = controlledAgentWatch(TestService.method.watchTestRuns);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
+  const repoWatch = () => thread.attempts[thread.calls.findLastIndex(({ body }) => body.agentId === repoAgent.id)]!;
+  const saveRepoItem = (value: Item) => {
+    repoWindow.push(value);
+    repoWatch().send({ change: { case: 'saved', value } });
+  };
   const requests = controlledWatch<MessageInitShape<typeof WatchRequestsResponseSchema>>();
   const saveRequest = (value: RequestInit) => {
     fixture.requests = fixture.requests.map(r => r.id === value.id ? value : r);
@@ -143,7 +153,8 @@ async function peer(pageOrigin: string) {
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { agents: [lead, builder, quietLead, fixture.tests
-          ? { ...repoAgent, state: AgentState.IDLE, activeTurn: undefined } : repoAgent] } } };
+          ? { ...repoAgent, state: AgentState.IDLE, activeTurn: undefined }
+          : fixture.olderQuestion ? { ...repoAgent, threadRevision: repoWindow.at(-1)!.threadRevision } : repoAgent] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
@@ -163,7 +174,17 @@ async function peer(pageOrigin: string) {
         ] } } };
         await untilAborted(signal);
       });
-      for (const endpoint of [thread, answer, history, runs]) endpoint.register(router);
+      // The older page stays available to replacement watches once released.
+      router.rpc(AgentService.method.listThreadItems, async ({ agentId, before }, { signal }) => {
+        history.push({ agentId, before, signal });
+        if (!fixture.olderQuestion || agentId !== repoAgent.id || before !== 3n) {
+          throw new ConnectError('Unexpected thread history cursor.', Code.InvalidArgument);
+        }
+        const items = await Promise.race([olderPage, untilAborted(signal)]);
+        if (!items) throw new ConnectError('The history read ended.', Code.Canceled);
+        return { items };
+      });
+      for (const endpoint of [thread, answer, runs]) endpoint.register(router);
     },
   });
   // Each thread watch gets its items as soon as it opens: the lead's thread holds the card of its request.
@@ -173,7 +194,7 @@ async function peer(pageOrigin: string) {
       const agentId = thread.calls[fed]!.body.agentId;
       if (fixture.olderQuestion && agentId === repoAgent.id) {
         thread.attempts[fed]!.send({ change: { case: 'all', value: {
-          threadRevision: 3n, items: [text(3n, ThreadItemKind.AGENT, 'Waiting for your choice.')], hasOlderItems: true,
+          threadRevision: repoWindow.at(-1)!.threadRevision, items: [...repoWindow], hasOlderItems: true,
         } } });
         continue;
       }
@@ -182,7 +203,7 @@ async function peer(pageOrigin: string) {
     }
   }, 50);
   const close = async () => { clearInterval(feeder); await server.stop(); };
-  return { origin: server.origin, close, thread, requests, saveRequest, answer, fixture, history, runs };
+  return { origin: server.origin, close, thread, requests, saveRequest, answer, fixture, history, releaseHistory, repoWatch, saveRepoItem, runs };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { web: string };
@@ -480,9 +501,16 @@ cardTest('a repository question outside the loaded thread stays answerable and f
   const card = page.locator('[data-thread-layout] #req-' + question.id);
   await expect(card).toBeFocused();
   await card.getByLabel('Parser').check();
-  await expect.poll(() => rig.history.calls.length).toBe(1);
-  expect(rig.history.calls[0]!.body).toMatchObject({ agentId: repoAgent.id, before: 3n });
-  rig.history.calls[0]!.reply({ items: [repoItems[0]!, { ...repoItems[1]!, requestId: question.id }] });
+  const activePages = () => rig.history.filter(call => !call.signal.aborted);
+  const cursor = { agentId: repoAgent.id, before: 3n };
+  await expect.poll(activePages).toMatchObject([cursor]);
+  const first = activePages()[0]!;
+  // Replace the watch while its page is still pending. The marker stays
+  // visible at the same cursor, but only the replacement can supply history.
+  rig.repoWatch().send('end');
+  await expect.poll(() => first.signal.aborted).toBe(true);
+  await expect.poll(activePages).toMatchObject([cursor]);
+  rig.releaseHistory([repoItems[0]!, { ...repoItems[1]!, requestId: question.id }]);
   await expect(page.getByText('Keep the base branch current.', exact)).toBeVisible();
   await expect(card).toHaveCount(1);
   await expect(card.getByLabel('Parser')).toBeChecked();
@@ -500,12 +528,18 @@ cardTest('a repository question outside the loaded thread stays answerable and f
   rig.requests.attempts.at(-1)!.send('end');
   rig.saveRequest(closed);
   await expect.poll(() => rig.requests.attempts.length).toBeGreaterThan(watches);
-  const thread = rig.thread.attempts[rig.thread.calls.findLastIndex(({ body }) => body.agentId === repoAgent.id)]!;
-  thread.send({ change: { case: 'saved', value: {
+  rig.saveRepoItem({
     ...text(4n, ThreadItemKind.USER, 'Parser'), turn: 4n, origin: MessageOrigin.OWNER,
     answeredRequestId: question.id, delivery: MessageDelivery.BEGAN_TURN,
-  } } });
-  await expect(page.locator('[data-thread-layout] .mine').getByText('Your answer started a new turn.', exact)).toBeVisible();
+  });
+  const receipt = page.locator('[data-thread-layout] .mine').getByText('Your answer started a new turn.', exact);
+  await expect(receipt).toBeVisible();
+  // Reopening the thread must restore both the receipt and the older page.
+  const reads = rig.history.length;
+  rig.repoWatch().send('end');
+  await expect.poll(() => rig.history.length).toBeGreaterThan(reads);
+  await expect(page.getByText('Keep the base branch current.', exact)).toBeVisible();
+  await expect(receipt).toBeVisible();
   await expect(page.getByRole('button', { name: 'Go to question', exact: true })).toHaveCount(0);
   expect(rig.answer.calls).toHaveLength(1);
 });
