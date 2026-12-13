@@ -1,0 +1,139 @@
+// Independent conversations. The thread, composer and terminal belong to the chat's agent.
+syntax = "proto3";
+
+package lgtm.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// Each call requires a website session. Writes require Lgtm-Request-Key.
+// Use AgentService.SendMessage on an open chat and ResumeAgent with text on a closed chat.
+service ChatService {
+  // ListChats includes open and earlier chats, most recent activity first.
+  rpc ListChats(ListChatsRequest) returns (ListChatsResponse);
+  // CreateChat starts a distinct session with its first owner message.
+  rpc CreateChat(CreateChatRequest) returns (CreateChatResponse);
+  // RenameChat changes only the display title.
+  rpc RenameChat(RenameChatRequest) returns (RenameChatResponse);
+  // GetReadUp returns the summary that a new repository chat will receive.
+  rpc GetReadUp(GetReadUpRequest) returns (GetReadUpResponse);
+  // SetReadUp replaces the summary for future chats.
+  rpc SetReadUp(SetReadUpRequest) returns (SetReadUpResponse);
+  // ProposePromotion opens a request on one repository chat.
+  rpc ProposePromotion(ProposePromotionRequest) returns (ProposePromotionResponse);
+  // AnswerPromotion denies the request or accepts it with the owner's complete goal.
+  rpc AnswerPromotion(AnswerPromotionRequest) returns (AnswerPromotionResponse);
+}
+
+enum ChatScope {
+  CHAT_SCOPE_UNSPECIFIED = 0;
+  CHAT_SCOPE_GLOBAL = 1;
+  CHAT_SCOPE_REPOSITORY = 2;
+  CHAT_SCOPE_PROJECT = 3;
+}
+
+enum ChatState {
+  CHAT_STATE_UNSPECIFIED = 0;
+  CHAT_STATE_OPEN = 1;
+  CHAT_STATE_CLOSED = 2;
+  CHAT_STATE_PROMOTING = 3;
+}
+
+// A global chat has no parent. Every other chat has exactly its scope's parent.
+message Chat {
+  string id = 1;
+  ChatScope scope = 2;
+  string repository_id = 3;
+  string project_id = 4;
+  string agent_id = 5;
+  string title = 6;
+  ChatState state = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+  string sign_in_id = 10;
+  string client_id = 11;
+  // Present while the owner has a promotion request to answer.
+  ChatPromotion promotion = 12;
+}
+
+message ChatPromotion {
+  string id = 1;
+  string goal = 2;
+}
+
+message ListChatsRequest {
+  ChatScope scope = 1;
+  string repository_id = 2;
+  string project_id = 3;
+}
+
+message ListChatsResponse {
+  repeated Chat chats = 1;
+}
+
+message CreateChatRequest {
+  ChatScope scope = 1;
+  string repository_id = 2;
+  string project_id = 3;
+  // The complete first message. A missing title is derived from this text.
+  string text = 4;
+  string title = 5;
+  // The following choices are for global chats. Scoped chats inherit from their parent.
+  string client_id = 6;
+  string harness = 7;
+  string sign_in_id = 8;
+  string model_id = 9;
+  string effort_id = 10;
+}
+
+message CreateChatResponse {
+  Chat chat = 1;
+}
+
+message RenameChatRequest {
+  string chat_id = 1;
+  string title = 2;
+}
+
+message RenameChatResponse {
+  Chat chat = 1;
+}
+
+message GetReadUpRequest {
+  string repository_id = 1;
+}
+
+message GetReadUpResponse {
+  string text = 1;
+}
+
+message SetReadUpRequest {
+  string repository_id = 1;
+  string text = 2;
+}
+
+message SetReadUpResponse {}
+
+message ProposePromotionRequest {
+  string chat_id = 1;
+  string goal = 2;
+}
+
+message ProposePromotionResponse {
+  ChatPromotion promotion = 1;
+}
+
+message AnswerPromotionRequest {
+  string chat_id = 1;
+  string promotion_id = 2;
+  bool accept = 3;
+  // An empty goal keeps the proposal's goal.
+  string goal = 4;
+}
+
+message AnswerPromotionResponse {
+  // Both identifiers are empty on denial.
+  string project_id = 1;
+  string agent_id = 2;
+}

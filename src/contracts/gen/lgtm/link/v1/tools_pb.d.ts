@@ -438,6 +438,22 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: AnswerWorkerRequest;
     case: "answerWorker";
+  } | {
+    /**
+     * Only the running repository chat can act on its own conversation.
+     *
+     * @generated from field: lgtm.link.v1.ProposePromotionRequest propose_promotion = 54;
+     */
+    value: ProposePromotionRequest;
+    case: "proposePromotion";
+  } | {
+    /**
+     * Replace this repository's read-up.
+     *
+     * @generated from field: lgtm.link.v1.SetReadUpRequest set_read_up = 55;
+     */
+    value: SetReadUpRequest;
+    case: "setReadUp";
   } | { case: undefined; value?: undefined };
 };
 
@@ -810,6 +826,22 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: AnswerWorkerResult;
     case: "answerWorker";
+  } | {
+    /**
+     * Only the running repository chat can act on its own conversation.
+     *
+     * @generated from field: lgtm.link.v1.ProposePromotionResult propose_promotion = 54;
+     */
+    value: ProposePromotionResult;
+    case: "proposePromotion";
+  } | {
+    /**
+     * The read-up was saved.
+     *
+     * @generated from field: lgtm.link.v1.SetReadUpResult set_read_up = 55;
+     */
+    value: SetReadUpResult;
+    case: "setReadUp";
   } | {
     /**
      * The server refused the call.
@@ -5538,6 +5570,80 @@ export declare type AskOwnerResult = Message<"lgtm.link.v1.AskOwnerResult"> & {
  * Use `create(AskOwnerResultSchema)` to create a new message.
  */
 export declare const AskOwnerResultSchema: GenMessage<AskOwnerResult>;
+
+/**
+ * The server derives both the chat and the repository from the authenticated agent.
+ *
+ * @generated from message lgtm.link.v1.ProposePromotionRequest
+ */
+export declare type ProposePromotionRequest = Message<"lgtm.link.v1.ProposePromotionRequest"> & {
+  /**
+   * The complete goal for the owner to approve, up to 32,768 bytes.
+   *
+   * @generated from field: string goal = 1;
+   */
+  goal: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposePromotionRequest.
+ * Use `create(ProposePromotionRequestSchema)` to create a new message.
+ */
+export declare const ProposePromotionRequestSchema: GenMessage<ProposePromotionRequest>;
+
+/**
+ * The owner can now answer the proposal from the conversation.
+ *
+ * @generated from message lgtm.link.v1.ProposePromotionResult
+ */
+export declare type ProposePromotionResult = Message<"lgtm.link.v1.ProposePromotionResult"> & {
+  /**
+   * The saved request identifier.
+   *
+   * @generated from field: string promotion_id = 1;
+   */
+  promotionId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposePromotionResult.
+ * Use `create(ProposePromotionResultSchema)` to create a new message.
+ */
+export declare const ProposePromotionResultSchema: GenMessage<ProposePromotionResult>;
+
+/**
+ * A repository chat can maintain the summary that opens later sessions.
+ *
+ * @generated from message lgtm.link.v1.SetReadUpRequest
+ */
+export declare type SetReadUpRequest = Message<"lgtm.link.v1.SetReadUpRequest"> & {
+  /**
+   * The complete replacement text, up to 16,384 bytes.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SetReadUpRequest.
+ * Use `create(SetReadUpRequestSchema)` to create a new message.
+ */
+export declare const SetReadUpRequestSchema: GenMessage<SetReadUpRequest>;
+
+/**
+ * The summary was saved.
+ *
+ * @generated from message lgtm.link.v1.SetReadUpResult
+ */
+export declare type SetReadUpResult = Message<"lgtm.link.v1.SetReadUpResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.SetReadUpResult.
+ * Use `create(SetReadUpResultSchema)` to create a new message.
+ */
+export declare const SetReadUpResultSchema: GenMessage<SetReadUpResult>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.
