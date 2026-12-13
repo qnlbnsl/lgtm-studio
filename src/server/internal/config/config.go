@@ -26,6 +26,7 @@ var (
 
 // Config is the server's settings.
 type Config struct {
+	Profile               string
 	ListenAddr            string
 	PublicURL             string
 	AllowedOrigins        []string
@@ -87,6 +88,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg := Config{
+		Profile:               value("LGTM_SERVER_PROFILE"),
 		ListenAddr:            withDefault("LGTM_LISTEN_ADDR", "127.0.0.1:8080"),
 		PublicURL:             value("LGTM_PUBLIC_URL"),
 		WebsiteAdminDigest:    value("LGTM_WEBSITE_ADMIN_DIGEST"),
