@@ -6032,7 +6032,7 @@
   "workflows.editor.view": "Workflow view",
   "workflows.moves.transition": "Transition",
   "workflows.next.title": "What comes next",
-  "workflows.next.search": "Search steps",
+  "workflows.next.search": "Search phases and workers",
   "workflows.next.suggested": "Suggested next",
   "workflows.next.workers": "Add a worker to this phase",
   "workflows.next.existing": "Go to an existing phase",

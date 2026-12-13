@@ -8,13 +8,14 @@ export type NextStepRequest = {
   insert?: number; toolbar?: boolean; ghost?: { x: number; y: number }; rules?: number;
 };
 export type NextStepChoice = { id: string; name: string; description: string; group: 'suggested' | 'workers' | 'existing' | 'blank'; phase?: wf.WorkflowPhase; role?: wf.AgentRole; existing?: string };
-const words = (name: string) => name.replace(/^\d+\s+/, '').trim().toLocaleLowerCase();
+const phaseWords = (name: string) => name.replace(/^\d+\s+/, '');
+const words = (name: string) => phaseWords(name).trim().toLocaleLowerCase();
 const aliases: Record<string, string> = { 'design and teams': 'design', 'keep running': 'running' };
 export const phaseKind = (phase: wf.WorkflowPhase) => aliases[words(phase.name)] ?? words(phase.name);
 const phaseKeys = { define: 'define', design: 'design', running: 'running', plan: 'plan', build: 'build', verify: 'verify', review: 'review', 'hand over': 'handover', done: 'done' } as const;
 export const templateName = (phase: wf.WorkflowPhase) => {
   const kind = phaseKind(phase) as keyof typeof phaseKeys;
-  return kind in phaseKeys ? t(`workflows.next.phase_${phaseKeys[kind]}`) : phase.name.replace(/^\d+\s+/, '');
+  return kind in phaseKeys ? t(`workflows.next.phase_${phaseKeys[kind]}`) : phaseWords(phase.name);
 };
 export const phaseDescription = (phase: wf.WorkflowPhase) => {
   const kind = phaseKind(phase) as keyof typeof phaseKeys;
@@ -50,7 +51,7 @@ export function applyNextStep(draft: wf.Workflow, templates: wf.Workflow | null,
   const next = wf.copyWorkflow(draft), source = next.phases.find((p) => p.id === request.source);
   if (choice.role !== undefined && source) {
     const block = wf.newBlock(next, choice.name); block.role = choice.role; source.blocks.push(block);
-    return { next, phase: source.id, block: block.id, message: t('workflows.next.added_worker', { name: choice.name, source: source.name }) };
+    return { next, phase: source.id, block: block.id, message: t('workflows.next.added_worker', { name: choice.name, source: phaseWords(source.name) }) };
   }
   let phase = next.phases.find((p) => p.id === choice.existing);
   const existing = !!phase;
@@ -65,7 +66,7 @@ export function applyNextStep(draft: wf.Workflow, templates: wf.Workflow | null,
     }
     next.phases.splice(source ? next.phases.indexOf(source) + 1 : next.phases.length, 0, phase);
   }
-  const defaultMove = (from: wf.WorkflowPhase, to: wf.WorkflowPhase) => wf.newMove({ phase: from.id, block: '' }, { phase: to.id, block: '' }, t('workflows.next.done_label', { name: from.name }), wf.MoveActor.LEAD, '');
+  const defaultMove = (from: wf.WorkflowPhase, to: wf.WorkflowPhase) => wf.newMove({ phase: from.id, block: '' }, { phase: to.id, block: '' }, t('workflows.next.done_label', { name: phaseWords(from.name) }), wf.MoveActor.LEAD, '');
   let move: wf.WorkflowMove | undefined;
   if (request.insert !== undefined) {
     const old = next.moves[request.insert]!;
@@ -82,6 +83,6 @@ export function applyNextStep(draft: wf.Workflow, templates: wf.Workflow | null,
     if (templateMove && choice.group === 'suggested') { move.label = templateMove.label; move.by = templateMove.by; move.gate = templateMove.gate; }
     next.moves.push(move);
   }
-  const message = source && move ? t(existing ? 'workflows.next.connected' : 'workflows.next.added', { name: phase.name, source: source.name, actor: move.by === wf.MoveActor.OWNER ? t('workflows.moves.owner').toLocaleLowerCase() : t('workflows.moves.lead').toLocaleLowerCase(), label: move.label }) : t('workflows.next.added_first', { name: phase.name });
+  const message = source && move ? t(existing ? 'workflows.next.connected' : 'workflows.next.added', { name: phaseWords(phase.name), source: phaseWords(source.name), actor: move.by === wf.MoveActor.OWNER ? t('workflows.moves.owner').toLocaleLowerCase() : t('workflows.moves.lead').toLocaleLowerCase(), label: move.label }) : t('workflows.next.added_first', { name: phaseWords(phase.name) });
   return { next, phase: phase.id, ...(existing && move ? { transition: next.moves.indexOf(move) } : {}), message, blank: !choice.phase && !existing };
 }

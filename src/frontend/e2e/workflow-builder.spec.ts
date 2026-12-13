@@ -293,7 +293,7 @@ test('The next-step picker adds a template and its move, and Undo restores the d
     await page.keyboard.press('Enter');
   }
   const picker = page.getByRole('dialog', { name: 'What comes next', exact: true });
-  await expect(picker.getByRole('combobox', { name: 'Search steps', exact: true })).toBeFocused();
+  await expect(picker.getByRole('combobox', { name: 'Search phases and workers', exact: true })).toBeFocused();
   if (!phone) {
     // Chromium can include the scrolling list itself in sequential focus.
     for (let i = 0; i < 3 && await picker.count(); i++) await page.keyboard.press('Tab');
@@ -323,7 +323,7 @@ test('The picker adds a worker and focuses its empty steps', async ({ page, site
   await page.goto(`${site.origin}/#/workflows/server/diagram`);
   if (info.project.name === 'phone') await page.locator('.wfb-after-phase[data-after="build"]').click();
   else await page.locator('.wfb-connect-handle[data-after="build"]').click({ force: true });
-  await page.getByRole('combobox', { name: 'Search steps', exact: true }).fill('writes tests');
+  await page.getByRole('combobox', { name: 'Search phases and workers', exact: true }).fill('writes tests');
   await page.getByRole('option', { name: /Test writer/ }).click();
   await expect(page.getByRole('combobox', { name: 'Role', exact: true })).toHaveValue('3');
   await expect(page.getByRole('textbox', { name: 'Contents of steps.md', exact: true })).toBeFocused();
@@ -343,7 +343,7 @@ test('Empty-canvas drops stay provisional, and target drops open the move rules'
   await page.mouse.down();
   await page.mouse.move(a.x + a.width / 2 + 5, a.y + a.height / 2);
   await page.mouse.up();
-  await expect(page.getByRole('combobox', { name: 'Search steps', exact: true })).toBeFocused();
+  await expect(page.getByRole('combobox', { name: 'Search phases and workers', exact: true })).toBeFocused();
   await expect(page.locator('.wfb-ghost-node')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
@@ -353,7 +353,7 @@ test('Empty-canvas drops stay provisional, and target drops open the move rules'
   await expect(page.locator('.wfb-map-drag')).toBeVisible();
   await page.mouse.up();
   await expect(page.locator('.wfb-ghost-node')).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Search steps', exact: true })).toBeFocused();
+  await expect(page.getByRole('combobox', { name: 'Search phases and workers', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.locator('.wfb-ghost-node')).toHaveCount(0);
   await expect(handle).toBeFocused();
@@ -391,4 +391,110 @@ test('A connector plus inserts one phase and rewires only that transition', asyn
   await page.getByRole('button', { name: 'Undo addition', exact: true }).click();
   await expect(page.locator('.wfb-map-node')).toHaveCount(4);
   await expect(page.locator('.wfb-map-route')).toHaveCount(3);
+});
+
+test('Adding a phase preserves the side-by-side demo and keeps insertion buttons clear', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'Phones use the Text view.');
+  const workflow = [...workflowSample().places.values()][0]!.at(-1)!.workflow;
+  site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
+  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await expect(page.locator('.wfb-map-chart')).toHaveAttribute('data-stacked', 'false');
+  const checkButtons = async () => {
+    const collisions = await page.locator('.wfb-map').evaluate((map) => {
+      const labels = [...map.querySelectorAll('.wfb-map-annotation > rect')].map((el) => el.getBoundingClientRect());
+      const buttons = [...map.querySelectorAll('.wfb-insert-handle')].map((el) => el.getBoundingClientRect());
+      const nodeButtons = [...map.querySelectorAll('.wfb-connect-handle')].map((el) => el.getBoundingClientRect());
+      const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      const collisions = buttons.flatMap((a, i) => [...labels, ...nodeButtons, ...buttons.slice(i + 1)].filter((b) => overlaps(a, b)).map(() => i));
+      const chart = map.querySelector('.wfb-map-chart')!.getBoundingClientRect();
+      buttons.forEach((b, i) => { if (b.left < chart.left || b.right > chart.right) collisions.push(i); });
+      for (const path of map.querySelectorAll<SVGPathElement>('.wfb-map-route')) {
+        const matrix = path.getScreenCTM()!;
+        for (let d = 0; d <= path.getTotalLength(); d += 2) {
+          const p = path.getPointAtLength(d).matrixTransform(matrix);
+          buttons.forEach((b, i) => { if (p.x >= b.left && p.x <= b.right && p.y >= b.top && p.y <= b.bottom) collisions.push(i); });
+        }
+      }
+      return collisions;
+    });
+    expect(collisions).toEqual([]);
+  };
+  await checkButtons();
+  const zoom = await page.getByLabel('Diagram zoom', { exact: true }).textContent();
+  await page.locator('.wfb-connect-handle[data-after="build"]').focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('option', { name: /^Blank phase/ }).click();
+  await expect(page.locator('.wfb-map-chart')).toHaveAttribute('data-stacked', 'false');
+  await expect(page.getByLabel('Diagram zoom', { exact: true })).toHaveText(zoom!);
+  await checkButtons();
+  await expect(page.locator('.wfb-added')).toContainText('Added New phase after Build');
+  await expect(page.locator('.wfb-added')).toContainText('when Build done');
+  const changed = site.server.callsOf('validateWorkflow').at(-1)!.body.workflow as import('@lgtm/api/work').Workflow;
+  expect(changed.moves.at(-1)!.label).toBe('Build done');
+  expect(changed.phases.find((p) => p.id === 'build')!.name).toBe('4 Build');
+  await page.getByRole('button', { name: 'Fit', exact: true }).click();
+  await expect(page.locator('.wfb-map-chart')).toHaveAttribute('data-stacked', 'false');
+  expect(parseInt((await page.getByLabel('Diagram zoom', { exact: true }).textContent())!)).toBeGreaterThanOrEqual(70);
+  await checkButtons();
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.getByRole('button', { name: 'Fit', exact: true }).click();
+  await expect(page.locator('.wfb-map-chart')).toHaveAttribute('data-stacked', 'true');
+  await checkButtons();
+});
+
+test('Node, transition and ghost pickers fit inside the canvas beside their anchor', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'Phones use the sheet.');
+  const workflow = [...workflowSample().places.values()][0]!.at(-1)!.workflow;
+  site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
+  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  for (const width of [1440, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const selector of ['.wfb-connect-handle[data-after="build"]', '.wfb-insert-handle']) {
+      const button = page.locator(selector).first();
+      await button.focus(); await page.keyboard.press('Enter');
+      const picker = page.locator('.wfb-next-popover');
+      await expect(picker).toBeVisible();
+      await expect(picker.getByRole('combobox')).toHaveAttribute('placeholder', 'Search phases and workers');
+      await expect.poll(async () => {
+        const box = (await picker.boundingBox())!, canvas = (await page.locator('.wfb-map-scroll').boundingBox())!;
+        const anchor = (await button.boundingBox())!;
+        const room = Math.max(anchor.x - canvas.x, canvas.x + canvas.width - anchor.x - anchor.width);
+        const gap = Math.min(Math.abs(box.x - anchor.x - anchor.width), Math.abs(box.x + box.width - anchor.x));
+        return {
+          inside: box.x >= canvas.x && box.y >= canvas.y && box.x + box.width <= canvas.x + canvas.width && box.y + box.height <= canvas.y + canvas.height,
+          size: box.width <= 320 && box.height <= 360,
+          beside: room < box.width + 8 || gap <= 9,
+        };
+      }).toEqual({ inside: true, size: true, beside: true });
+      await page.keyboard.press('Escape');
+    }
+    const button = page.locator('.wfb-connect-handle[data-after="build"]');
+    await button.focus();
+    const anchor = (await button.boundingBox())!, canvas = (await page.locator('.wfb-map-scroll').boundingBox())!;
+    await page.mouse.move(anchor.x + anchor.width / 2, anchor.y + anchor.height / 2); await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width - 35, canvas.y + canvas.height - 60, { steps: 8 }); await page.mouse.up();
+    await expect(page.locator('.wfb-ghost-node')).toBeVisible();
+    const box = (await page.locator('.wfb-next-popover').boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(canvas.x);
+    expect(box.y).toBeGreaterThanOrEqual(canvas.y);
+    expect(box.x + box.width).toBeLessThanOrEqual(canvas.x + canvas.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('An added worst-case phase is revealed after the narrow header resizes', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'Phones use the Text view.');
+  const workflow = [...workflowSample(true).places.values()][0]!.at(-1)!.workflow;
+  workflow.phases.find((p) => p.id === 'review')!.name = ''; // Keep a problem badge visible, as in the worst-case sample.
+  site.server.state.overrides.set('service', [{ workflow, version: 1, savedAt: Date.now() }]);
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.locator('.wfb-connect-handle[data-after="build"]').focus(); await page.keyboard.press('Enter');
+  await page.getByRole('option', { name: /^Blank phase/ }).click();
+  await expect.poll(async () => {
+    const node = (await page.locator('.wfb-map-node[aria-current="true"]').boundingBox())!;
+    const pane = (await page.locator('.wfb-map-scroll').boundingBox())!;
+    return node.y >= pane.y && node.y + node.height <= pane.y + pane.height;
+  }).toBe(true);
 });

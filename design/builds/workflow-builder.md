@@ -73,8 +73,12 @@ Search includes names and descriptions in all four groups.
 The combobox keeps focus while arrow keys move the active option.
 Enter chooses that option.
 Escape dismisses and returns focus to the originating plus.
-The list scrolls within a height of 360 pixels.
-The popover shifts and flips within the canvas.
+The popover is at most 320 pixels wide and 360 pixels tall.
+Its grouped list scrolls below the search field.
+The search field visibly says Search phases and workers.
+Muted section headings have a gap above each group.
+The popover opens beside its originating plus or ghost, toward the side with more free canvas.
+It shifts within the canvas when that side cannot contain it.
 The node's plus follows the node in keyboard order.
 The visible plus remains small inside a larger pointer target.
 
@@ -133,7 +137,7 @@ Captures of the removed tabs are deleted.
 parts: Buttons, menus, Dialog, the resize primitive, and empty states use the existing interface module.
 The toolbar and next-step picker share the local Popover.
 The picker uses the existing menu-item and grouped listbox structure.
-Dialog accepts an initial focus selector so the phone sheet opens on Search steps.
+Dialog accepts an initial focus selector so the phone sheet opens on Search phases and workers.
 What the lead is told opens as a numbered step list.
 Each parsed row shows its path and its optional action on separate lines.
 Question steps have a labelled question glyph.
@@ -238,3 +242,37 @@ The 52 final captures were inspected in contact sheets.
 Representative desktop, phone, and worst-case captures were also inspected at full size.
 The final access results are recorded above.
 The privacy and whitespace checks pass.
+
+## The next-step corrections, approved on 2026-12-13
+
+Each insertion plus sits beside its own forward arrow, at the vertical midpoint and opposite the label.
+The collision pass reserves the full pointer target before positioning any label.
+The pass checks both columns, other plus targets, route segments, arrowheads, and nodes.
+Labels use the same occupied boxes.
+
+Fit stacks the columns only when their combined width would require a scale below 70 percent.
+Adding a phase preserves the current layout and zoom.
+Fit or a pane resize can choose a different layout.
+The new phase scrolls into view only as far as necessary.
+The selected phase remains visible when the header or overflow caption resizes the canvas.
+At narrow desktop widths, save controls wrap before they squeeze the workflow title.
+The generated transition label and addition sentence omit a leading phase number.
+Stored phase names and existing transition labels retain their exact text.
+These rules apply to the sample and all four deployment modes.
+The phone retains its Text view and modal picker sheet.
+
+Confirmed live on 2026-12-13:
+The demo remains side by side after an addition at 1440 pixels.
+Its current zoom is preserved.
+The browser checks reject insertion targets that overlap labels, other plus targets, or route segments.
+They check picker bounds and size, generated text, unchanged stored names, and the new phase's visibility after the narrow header resizes.
+All 52 next-step captures were regenerated.
+All six desktop states were inspected with both datasets, widths, and themes.
+The four phone sheets were also inspected.
+The final workflow browser matrix passed 29 cases and skipped nine Diagram-only phone cases.
+Both Stall watch cases failed to load their fixture fields in that run.
+Both passed in an isolated rerun on the final source.
+All ten picker access plans passed with no findings and no unrun checks.
+Sixteen independent geometry probes passed across both desktop widths, datasets, and themes before and after additions.
+The frontend typecheck, production build, repository typecheck, privacy check, and whitespace check passed.
+The production build retains its existing large-chunk warning.

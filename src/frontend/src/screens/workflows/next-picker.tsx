@@ -24,7 +24,7 @@ export function NextPicker({ draft, templates, loading, failed, request, phone, 
       <label class="field"><span>{t('workflows.moves.gate')}</span><select class="input" value={move.gate} onChange={(e) => { const gate = e.currentTarget.value; edit((d) => { d.moves[request.rules!]!.gate = gate; }); }}><option value="">{t('workflows.moves.no_gate')}</option>{gatesFor(request.scope).map((gate) => <option value={gate} key={gate}>{gateName(gate)}</option>)}</select>{move.gate && <small>{gateHint(move.gate)}</small>}</label>
       <button type="button" class="btn primary" onClick={() => close()}>{t('workflows.phase.done_editing')}</button>
     </> : <>
-      <input id={id + '-search'} class="input" type="search" role="combobox" list={undefined} aria-label={t('workflows.next.search')} aria-autocomplete="list" aria-expanded="true" aria-controls={id} aria-activedescendant={choices[active] ? id + '-' + choices[active]!.id : undefined} value={query} onInput={(e) => { setQuery(e.currentTarget.value); setActive(-1); }} onKeyDown={(e) => {
+      <input id={id + '-search'} class="input" type="search" role="combobox" list={undefined} aria-label={t('workflows.next.search')} placeholder={t('workflows.next.search')} aria-autocomplete="list" aria-expanded="true" aria-controls={id} aria-activedescendant={choices[active] ? id + '-' + choices[active]!.id : undefined} value={query} onInput={(e) => { setQuery(e.currentTarget.value); setActive(-1); }} onKeyDown={(e) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => choices.length ? (i + (e.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + choices.length) % choices.length : -1); }
         else if (e.key === 'Enter' && choices[active]) { e.preventDefault(); pick(choices[active]!); }
       }} />
@@ -41,5 +41,5 @@ export function NextPicker({ draft, templates, loading, failed, request, phone, 
       </div>
     </>}
   </>;
-  return phone ? <Dialog title={title} size="wfb-next-sheet" initialFocus="[role=combobox]" onClose={close}>{content}</Dialog> : <Popover title={title} anchor={request.anchor} trigger={request.trigger} close={close}>{content}</Popover>;
+  return phone ? <Dialog title={title} size="wfb-next-sheet" initialFocus="[role=combobox]" onClose={close}>{content}</Dialog> : <Popover title={title} anchor={request.anchor} trigger={request.trigger} ghost={!!request.ghost} close={close}>{content}</Popover>;
 }
