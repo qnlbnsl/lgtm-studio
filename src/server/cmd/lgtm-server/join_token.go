@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/app"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -24,6 +25,14 @@ func joinTokenCommand(ctx context.Context, args []string, lookup func(string) (s
 		fmt.Fprintln(stderr, "Could not load the server settings.")
 		return exitFailed
 	}
+	if cfg.Profile == config.Local {
+		text, err := app.CreateLocalJoinToken(ctx, cfg, nil, hostsServer)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitFailed
+		}
+		return printJoinToken(text, stdout, stderr)
+	}
 	s, err := store.Open(ctx, cfg.Postgres, store.ConnectionPolicy{AllowPrivateStackPostgres: cfg.AllowPrivateStack})
 	if err != nil {
 		fmt.Fprintln(stderr, "Could not open the PostgreSQL store.")
@@ -36,6 +45,7 @@ func joinTokenCommand(ctx context.Context, args []string, lookup func(string) (s
 		fmt.Fprintln(stderr, "Could not open the OpenBao vault.")
 		return exitFailed
 	}
+	defer client.Close()
 	identity, err := vault.LoadLinkIdentity(ctx, s, client, false)
 	if err != nil {
 		fmt.Fprintln(stderr, "Could not load the server identity from the vault.")
@@ -52,7 +62,11 @@ func joinTokenCommand(ctx context.Context, args []string, lookup func(string) (s
 		return exitFailed
 	}
 
-	line := token.Text + "\n"
+	return printJoinToken(token.Text, stdout, stderr)
+}
+
+func printJoinToken(text string, stdout, stderr io.Writer) int {
+	line := text + "\n"
 	if n, err := io.WriteString(stdout, line); err != nil || n != len(line) {
 		fmt.Fprintln(stderr, "Could not write the join token to standard output.")
 		return exitFailed
