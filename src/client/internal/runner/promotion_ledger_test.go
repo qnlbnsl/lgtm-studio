@@ -48,7 +48,8 @@ func (f *ledgerFixture) write(name, text string) {
 
 func (f *ledgerFixture) start(agent string) *promotionLedger {
 	f.t.Helper()
-	l, err := startPromotionLedger(f.t.Context(), f.state, agent, f.repo)
+	opts := Options{StateDir: f.state}
+	l, err := opts.startPromotionLedger(f.t.Context(), agent, f.repo)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -149,6 +150,10 @@ func TestPromotionLedgerInterruptedAndMissingEvidence(t *testing.T) {
 	f.write("created", "new")
 	if _, err := f.read("agent"); err == nil {
 		t.Fatal("unconfirmed write accepted")
+	}
+	reopened, err := openPromotionLedger(f.state, "agent", f.repo)
+	if err != nil || reopened.recoverInterrupted(t.Context()) || !reopened.unknown {
+		t.Fatalf("recovered evidence on a dirty checkout: %v", err)
 	}
 	if err := os.WriteFile(l.path, []byte("{}"), 0600); err != nil {
 		t.Fatal(err)

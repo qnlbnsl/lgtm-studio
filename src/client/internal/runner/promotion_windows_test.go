@@ -16,7 +16,8 @@ func TestNativeWindowsRefusesPromotionWithoutState(t *testing.T) {
 	if err := completeChatPromotion(t.Context(), dir, dir, nil); !errors.Is(err, errPromotionUnsupported) {
 		t.Fatal("completion did not refuse unsupported promotion")
 	}
-	if ledger, err := startPromotionLedger(t.Context(), dir, "fixture", nil); ledger != nil || !errors.Is(err, errPromotionUnsupported) {
+	opts := Options{StateDir: dir}
+	if ledger, err := opts.startPromotionLedger(t.Context(), "fixture", nil); ledger != nil || !errors.Is(err, errPromotionUnsupported) {
 		t.Fatal("the native client opened a promotion ledger")
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {

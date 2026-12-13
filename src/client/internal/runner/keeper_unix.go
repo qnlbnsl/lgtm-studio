@@ -128,6 +128,13 @@ func (r *Runner) spawnKeeper(ctx context.Context, l *lead, request *linkv1.Start
 	if request.GetGlobalChat() {
 		handoff.Env, handoff.Workspace, handoff.Attachments, handoff.TerminalRecords = nil, "", "", ""
 	}
+	if startToolScope(request).repositoryChat {
+		handoff.PromotionGit = worktreeGit()
+		ledger, err := openPromotionLedger(r.opts.StateDir, l.agent, checkout)
+		if err != nil || ledger.recoverInterrupted(ctx) && ledger.save() != nil {
+			return nil, errPromotionEvidence
+		}
+	}
 	if r.opts.Secrets != nil {
 		// The keeper starts with the filter's secrets (issue 1876).
 		handoff.Secrets = r.filterSecrets()

@@ -66,11 +66,10 @@ func validPromotionEdits(edits []promotionEdit) bool {
 // Match the bytes against both Git representations, without running a clean
 // filter, refreshing the index or touching unrelated paths. A skipped, assumed
 // unchanged, staged or unmerged entry fails the exact index comparison.
-func promotionBaseMatches(ctx context.Context, dir string, edits []promotionEdit) bool {
+func promotionBaseMatches(ctx context.Context, git, dir string, edits []promotionEdit) bool {
 	if len(edits) == 0 {
 		return ctx.Err() == nil
 	}
-	git := worktreeGit()
 	treeArgs := []string{"--literal-pathspecs", "ls-tree", "-z", "HEAD", "--"}
 	indexArgs := []string{"--literal-pathspecs", "ls-files", "-v", "--stage", "-z", "--"}
 	ignoreArgs := []string{"check-ignore", "--"}
@@ -157,7 +156,7 @@ func checkPromotionSource(ctx context.Context, source string, edits []promotionE
 		return err
 	}
 	defer root.Close()
-	if !validPromotionEdits(edits) || !promotionBaseMatches(ctx, source, edits) {
+	if !validPromotionEdits(edits) || !promotionBaseMatches(ctx, worktreeGit(), source, edits) {
 		return errPromotionConflict
 	}
 	for _, edit := range edits {
@@ -230,7 +229,7 @@ func transferPromotion(ctx context.Context, source, target string, edits []promo
 	// Only the side being changed may be partway through a replay. Check
 	// every path before touching any, then recheck at publication and on exit.
 	verify := func(done bool) bool {
-		if !promotionBaseMatches(ctx, source, edits) || !promotionBaseMatches(ctx, target, edits) ||
+		if !promotionBaseMatches(ctx, git, source, edits) || !promotionBaseMatches(ctx, git, target, edits) ||
 			!acpDirectoryMatches(fixed) || !acpDirectoryMatches(changing) {
 			return false
 		}
