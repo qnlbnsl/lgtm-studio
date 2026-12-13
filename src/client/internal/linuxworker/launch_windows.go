@@ -20,8 +20,8 @@ func Launch(ctx context.Context, version string, args []string, stdin io.Reader,
 	if len(args) == 1 && args[0] == "status" {
 		return json.NewEncoder(stdout).Encode(status(ctx, system, version))
 	}
-	if len(args) == 1 && args[0] == "upgrade" {
-		return upgrade(ctx, system, version)
+	if len(args) > 0 && args[0] == "upgrade" {
+		return upgrade(ctx, system, version, args[1:], stdout)
 	}
 	if len(args) == 3 && args[0] == "setup" {
 		return setup(ctx, system, args[1], args[2])

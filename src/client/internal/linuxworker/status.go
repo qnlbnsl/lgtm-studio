@@ -15,6 +15,7 @@ type Status struct {
 	State     string `json:"state"`
 	Enrolled  bool   `json:"enrolled"`
 	Message   string `json:"message"`
+	UpgradeID string `json:"upgradeId,omitempty"`
 }
 
 const (

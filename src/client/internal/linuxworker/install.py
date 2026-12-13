@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import pwd
+import signal
 import stat
 import subprocess
 import sys
@@ -22,7 +23,28 @@ def trusted(path, kind):
     return info
 
 
-def install(directory, old, new, size, digest, invoke):
+def busy(current):
+    # A keeper can outlive the client that held the enrollment lock.
+    for pid in os.listdir("/proc"):
+        if pid.isdecimal():
+            try:
+                if os.readlink("/proc/" + pid + "/exe") == current:
+                    return True
+            except (FileNotFoundError, ProcessLookupError):
+                pass
+    return False
+
+
+def interrupt(signum, frame):
+    raise InterruptedError("worker update interrupted")
+
+
+def protect_cleanup():
+    # This one-shot installer runs no more children after this point.
+    signal.pthread_sigmask(signal.SIG_BLOCK, (signal.SIGTERM, signal.SIGHUP))
+
+
+def install(directory, old, new, size, digest, invoke, end_agents=False):
     # Keep the lock on the directory across the rename. Never run either
     # client as root, including its version, status or isolation checks.
     current = os.path.join(directory, "lgtm-client")
@@ -32,13 +54,8 @@ def install(directory, old, new, size, digest, invoke):
         original = trusted(current, stat.S_ISREG)
         require(invoke(current, "version").strip() == old)
         before = identity(invoke(current, "linux-worker-guest", old, "status"))
-        # A keeper can outlive the client that held the enrollment lock.
-        for pid in os.listdir("/proc"):
-            if pid.isdecimal():
-                try:
-                    require(os.readlink("/proc/" + pid + "/exe") != current)
-                except (FileNotFoundError, ProcessLookupError):
-                    pass
+        signal.signal(signal.SIGTERM, interrupt)
+        signal.signal(signal.SIGHUP, interrupt)
         fd, staged = tempfile.mkstemp(dir=directory, prefix=".lgtm-stage-")
         backup = staged + ".previous"
         try:
@@ -56,17 +73,33 @@ def install(directory, old, new, size, digest, invoke):
                 os.fsync(fd)
             require(invoke(staged, "version").strip() == new)
             require(os.path.samestat(original, trusted(current, stat.S_ISREG)))
-            os.link(current, backup, follow_symlinks=False)
-            os.fsync(parent)
+            if busy(current):
+                if end_agents:
+                    invoke(current, "linux-worker-guest", old, "end-agents")
+                if not end_agents or busy(current):
+                    print("worker-busy")
+                    sys.exit(75)
+            require(not os.path.lexists(backup))
             try:
+                os.link(current, backup, follow_symlinks=False)
+                os.fsync(parent)
                 os.replace(staged, current)
                 os.fsync(parent)
                 after = identity(invoke(current, "linux-worker-guest", new, "status"))
                 require(after == before)
                 invoke(current, "linux-worker-guest", new, "check")
+                protect_cleanup()
             except BaseException:
-                os.replace(backup, current)
-                os.fsync(parent)
+                # A signal can arrive on either side of the rename. Renaming
+                # two links to the same inode would leave the backup behind.
+                protect_cleanup()
+                if os.path.lexists(backup):
+                    require(os.path.samestat(original, trusted(backup, stat.S_ISREG)))
+                    if os.path.samestat(original, trusted(current, stat.S_ISREG)):
+                        os.unlink(backup)
+                    else:
+                        os.replace(backup, current)
+                    os.fsync(parent)
                 raise
             os.unlink(backup)
             os.fsync(parent)
@@ -102,8 +135,9 @@ def main():
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               check=True, timeout=90, text=True).stdout
 
-    old, new, size, digest = sys.argv[1:]
-    install("/usr/local/bin", old, new, int(size), digest, invoke)
+    old, new, size, digest, *options = sys.argv[1:]
+    require(options in ([], ["--end-agents"]))
+    install("/usr/local/bin", old, new, int(size), digest, invoke, bool(options))
 
 
 if __name__ == "__main__":
