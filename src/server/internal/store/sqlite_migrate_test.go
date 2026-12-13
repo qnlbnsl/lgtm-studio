@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -316,9 +317,9 @@ func TestSQLiteTestRunUpgrade(t *testing.T) {
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_foreign_key_check")
 }
 
-// Simulate the first integrated schema, which already recorded version 9.
-// Missing evidence must not silently produce a plausible replacement edit.
-func TestSQLiteRepairPropertySnapshots(t *testing.T) {
+// The application could never insert into the incomplete development
+// schema. Simulate external damage, including a row with a matching edit.
+func TestSQLiteRejectsDamagedPropertySnapshots(t *testing.T) {
 	ctx := t.Context()
 	db := openLocalDB(t, filepath.Join(t.TempDir(), "properties.db"))
 	parts := []Migrations{sqliteSchemaVersion(t, "projects", 24), sqliteSchemaVersion(t, "testruns", 9)}
@@ -338,12 +339,6 @@ INSERT INTO test_statement_properties(project_id,sprint_id,task_id,admitted_at,
  test_hashes,definition_sha256,selection,mutation_run_id,caught_by)
 VALUES ('p','s','t',lgtm_now(),1,1,'Result','run','tree','logic.go',hex(zeroblob(32)),
  '{}',zeroblob(32),'{}','edit','["TestHigher"]');`)
-	var failure *MigrationError
-	if err := db.Migrate(ctx, parts...); !errors.As(err, &failure) || failure.File != "0009_properties.sql" {
-		t.Fatalf("unrecoverable snapshot: %v", err)
-	}
-	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('test_statement_properties') WHERE name='byte_offset'")
-	sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM test_statement_properties")
 	sqliteSchemaExec(t, db, `
 INSERT INTO test_runs(id,repository_id,class,scope,tree_id,with_changes,source_bytes,source_sha256,
  definition,definition_sha256,definition_differs,state)
@@ -351,13 +346,50 @@ VALUES ('run','r','check',1,'tree',false,0,zeroblob(32),'{}',zeroblob(32),false,
        ('edit','r','mutation',1,'other',false,0,zeroblob(32),'{}',zeroblob(32),false,'queued');
 INSERT INTO test_mutations(parent_id,run_id,source_path,source_sha256,byte_offset,line_number,original,replacement,state,caught_by)
 VALUES ('run','edit','logic.go',zeroblob(32),23,2,'>','<=','caught','["TestHigher"]');`)
-	for range 2 {
-		if err := db.Migrate(ctx, parts...); err != nil {
-			t.Fatal(err)
+	// A failed start must roll back other pending migrations and leave
+	// the same evidence and ledger for a subsequent recovery attempt.
+	parts = append(parts, sqliteSchemaVersion(t, "actions", 3))
+	for _, expired := range []bool{false, true} {
+		if expired {
+			sqliteSchemaExec(t, db, "DELETE FROM test_mutations WHERE run_id='edit'")
 		}
+		err := db.Migrate(ctx, parts...)
+		var failure *MigrationError
+		var cause *Error
+		if !errors.As(err, &failure) || failure.Part != "testruns" || failure.File != "0009_properties.sql" ||
+			!errors.As(err, &cause) || cause.Outcome() != OutcomeRolledBack {
+			t.Fatalf("unexpected migration error: %v", err)
+		}
+		if !strings.Contains(err.Error(), "test evidence") || !strings.Contains(err.Error(), "backup") ||
+			strings.Contains(err.Error(), "TestHigher") || strings.Contains(err.Error(), "logic.go") {
+			t.Fatalf("unsafe or unactionable migration error: %v", err)
+		}
+		sqliteSchemaCheck(t, db, "0", `SELECT count(*) FROM pragma_table_info('test_statement_properties')
+ WHERE name IN ('byte_offset','line_number','original','replacement')`)
+		sqliteSchemaCheck(t, db, "1", `SELECT count(*) FROM test_statement_properties
+ WHERE statement_text='Result' AND mutation_run_id='edit' AND caught_by='["TestHigher"]'`)
+		sqliteSchemaCheck(t, db, "9", "SELECT version FROM schema_migrations WHERE part='testruns'")
+		sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM schema_migrations WHERE part='actions'")
+		sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM sqlite_schema WHERE name='action_runs'")
 	}
-	sqliteSchemaCheck(t, db, "1", `SELECT count(*) FROM test_statement_properties
- WHERE byte_offset=23 AND line_number=2 AND original='>' AND replacement='<='`)
-	sqliteSchemaCheck(t, db, "4", `SELECT count(*) FROM pragma_table_info('test_statement_properties')
- WHERE name IN ('byte_offset','line_number','original','replacement') AND "notnull"`)
+}
+
+func TestSQLiteRejectsNullablePropertyField(t *testing.T) {
+	ctx := t.Context()
+	db := openLocalDB(t, filepath.Join(t.TempDir(), "nullable.db"))
+	parts := []Migrations{sqliteSchemaVersion(t, "projects", 24), sqliteSchemaVersion(t, "testruns", 9)}
+	if err := db.Migrate(ctx, parts...); err != nil {
+		t.Fatal(err)
+	}
+	sqliteSchemaExec(t, db, "ALTER TABLE test_statement_properties ALTER COLUMN original DROP NOT NULL")
+	var failed *MigrationError
+	if err := db.Migrate(ctx, parts...); !errors.As(err, &failed) || failed.File != "0009_properties.sql" {
+		t.Fatalf("nullable evidence field: %v", err)
+	}
+	// Verify enforcement by the bundled driver, then reopen a valid schema.
+	sqliteSchemaExec(t, db, "ALTER TABLE test_statement_properties ALTER COLUMN original SET NOT NULL")
+	sqliteSchemaCheck(t, db, "1", `SELECT "notnull" FROM pragma_table_info('test_statement_properties') WHERE name='original'`)
+	if err := db.Migrate(ctx, parts...); err != nil {
+		t.Fatal(err)
+	}
 }

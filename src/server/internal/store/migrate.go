@@ -32,10 +32,15 @@ var (
 type MigrationError struct {
 	Part, File string
 	cause      *Error
+	recovery   string // Fixed guidance only. Never include driver text or database contents.
 }
 
 func (e *MigrationError) Error() string {
-	return "The migration " + e.File + " of the part " + e.Part + " failed."
+	message := "The migration " + e.File + " of the part " + e.Part + " failed."
+	if e.recovery != "" {
+		message += " " + e.recovery
+	}
+	return message
 }
 
 func (e *MigrationError) Unwrap() error { return e.cause }
@@ -169,11 +174,6 @@ func applyMigrations(ctx context.Context, tx transaction, manifest map[string][]
 			start, err = prepareSQLiteMigrations(part, files, start)
 			if err != nil {
 				return err
-			}
-			if part == "testruns" && versions[part] == 9 {
-				if err := local.repairPropertySnapshots(ctx); err != nil {
-					return &migrationFailure{part: part, file: files[8].name, err: err}
-				}
 			}
 		}
 		for i := start; i < len(files); i++ {
