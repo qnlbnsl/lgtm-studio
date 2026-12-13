@@ -23,6 +23,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv/devtest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -593,7 +594,7 @@ func TestUnpackStaysInside(t *testing.T) {
 
 // The tools scan reports what it finds on the search path, with a version read by a bounded probe.
 func TestScanToolsReadsVersions(t *testing.T) {
-	bin := t.TempDir()
+	bin := devtest.ToolDir(t)
 	write := func(name, script string) {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 			t.Fatal(err)

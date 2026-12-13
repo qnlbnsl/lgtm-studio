@@ -11,13 +11,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv/devtest"
 )
 
 // checkoutTools provides two local Node installations. Only the older one
 // starts on PATH. Each package manager checks which Node it would run with.
 func checkoutTools(t *testing.T) []string {
 	t.Helper()
-	home := t.TempDir()
+	home := devtest.ToolDir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("NVM_DIR", filepath.Join(home, ".nvm"))
 	write := func(path, text string) {
@@ -156,16 +158,16 @@ func TestCheckoutBlocksIncompatibleJobsBeforePrepare(t *testing.T) {
 }
 
 func TestScanRefusesCheckoutVersionProbes(t *testing.T) {
-	root := t.TempDir()
+	root := devtest.ToolDir(t)
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	marker := filepath.Join(root, "ran")
-	if err := os.WriteFile(filepath.Join(root, "yarn"), []byte("#!/bin/sh\ntouch '"+marker+"'\necho 1.2.3\n"), 0o700); err != nil {
+	yarn := filepath.Join(root, "yarn")
+	if err := os.WriteFile(yarn, []byte("#!/bin/sh\necho ran > \"$0.ran\"\necho 1.2.3\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	ScanTools(t.Context(), []string{"HOME=" + t.TempDir(), "PATH=" + root + ":/usr/bin:/bin"})
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+	if _, err := os.Stat(yarn + ".ran"); !os.IsNotExist(err) {
 		t.Fatal("version probe ran checkout code")
 	}
 }
