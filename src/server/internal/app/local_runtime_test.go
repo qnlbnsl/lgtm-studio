@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 )
 
@@ -171,5 +173,53 @@ func TestLocalIdentityMismatch(t *testing.T) {
 	}
 	if resumed := startLocal(t, cfg, original); !bytes.Equal(resumed.SigningPublicKey(), key) {
 		t.Fatal("Startup changed the original public pin.")
+	}
+}
+
+func TestLocalAccountSecretsSurviveRestart(t *testing.T) {
+	cfg, keys := localConfig(t), new(testUserKeys)
+	server := startLocal(t, cfg, keys)
+	client := appClient(t)
+	signIn(t, client, cfg)
+	accounts := lgtmv1connect.NewSignInServiceClient(client, cfg.PublicURL)
+	expected := make(map[string]string)
+	for _, name := range []string{"first", "second"} {
+		secret := rand.Text()
+		req := connect.NewRequest(&webv1.AddSignInRequest{
+			Harness: "codex", Name: name, Secret: &webv1.AddSignInRequest_ApiKey{ApiKey: secret},
+		})
+		req.Header().Set(store.RequestKeyHeader, "add-"+name)
+		res, err := accounts.AddSignIn(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := res.Msg.GetSignIn().GetId()
+		if id == "" || expected[id] != "" {
+			t.Fatal("Expected distinct sign-in identifiers.")
+		}
+		expected[id] = secret
+	}
+	closeApp(t, server)
+	client.CloseIdleConnections()
+	server = startLocal(t, cfg, keys)
+	requireSignedIn(t, client, cfg, true)
+	closeApp(t, server)
+	db, err := os.ReadFile(filepath.Join(cfg.DataFolder, "studio.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := vault.OpenLocal(t.Context(), filepath.Join(cfg.DataFolder, "secrets"), keys, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	for id, secret := range expected {
+		if bytes.Contains(db, []byte(secret)) || bytes.Contains(db, keys.key) {
+			t.Fatal("The database contains plaintext secret material.")
+		}
+		got, found, err := local.ReadSecret(t.Context(), "sign-ins/"+id)
+		if err != nil || !found || string(got) != secret {
+			t.Fatal("The protected credential no longer belongs to its original sign-in.")
+		}
 	}
 }
