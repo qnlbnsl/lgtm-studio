@@ -351,6 +351,10 @@ func TestBoardToolRequests(t *testing.T) {
 				States: []linkv1.TaskState{linkv1.TaskState_TASK_STATE_QUEUED, linkv1.TaskState_TASK_STATE_CLAIMED}}}}},
 		{"list_tasks", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{}}}},
 		{"read_task", `{"task_id":"t-1"}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1"}}}},
+		{"read_task", `{"task_id":"t-1","scope_after":0}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1", ScopeAfter: proto.Uint32(0)}}}},
+		{"read_task", `{"task_id":"t-1","scope_after":4}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1", ScopeAfter: proto.Uint32(4)}}}},
 		{"claim_task", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ClaimTask{ClaimTask: &linkv1.ClaimTaskRequest{}}}},
 		{"claim_task", `{"task_id":"t-1"}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ClaimTask{ClaimTask: &linkv1.ClaimTaskRequest{TaskId: optional("t-1")}}}},
 		{"finish_task", `{"task_id":"t-1","outcome":"handoff","summary":"Half done.","commit":"0123456789abcdef0123456789abcdef01234567","files_changed":["lex.go"]}`,
@@ -387,6 +391,7 @@ func TestBoardToolRequests(t *testing.T) {
 		{"read_posts", `{"limit":-1}`},
 		{"read_posts", `{"limit":1.5}`},
 		{"read_posts", `{"limit":"8"}`},
+		{"read_task", `{"task_id":"t-1","scope_after":-1}`},
 		{"post", `{"text":"a\u0000b","kind":"note"}`},
 		{"post", `{"to_lead":"yes","kind":"note","text":"x"}`},
 		{"list_tasks", `[]`},
@@ -494,6 +499,12 @@ func TestBoardToolResults(t *testing.T) {
 			`{"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
 				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"classification_revision":0,"complexity":"medium","complexity_reason":"","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
 				`"label":"1.1","paired_assignment_id":"","read_only_boundary":false,"required_capabilities":[],"reviewed_subject_id":"","state":"claimed","task_id":"t-1","title":"Lexer","whole_flow_review":false,"work_area":"unspecified"}}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{
+			Scope: proto.String("E4 excluded by the owner."), NextScopeAfter: proto.Uint32(4)}}},
+			`{"next_scope_after":4,"scope":"E4 excluded by the owner."}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{
+			Scope: proto.String("")}}},
+			`{"scope":""}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MoveSprint{MoveSprint: &linkv1.MoveSprintResult{
 			PhaseId: "build", Lane: linkv1.SprintLane_SPRINT_LANE_IN_PROGRESS}}},
 			`{"lane":"in_progress","phase_id":"build"}`},

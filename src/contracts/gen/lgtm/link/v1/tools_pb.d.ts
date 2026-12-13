@@ -2682,6 +2682,13 @@ export declare type ReadTaskRequest = Message<"lgtm.link.v1.ReadTaskRequest"> & 
    * @generated from field: string task_id = 1;
    */
   taskId: string;
+
+  /**
+   * If present, return only the scope page following this statement. Begin at zero.
+   *
+   * @generated from field: optional uint32 scope_after = 2;
+   */
+  scopeAfter?: number | undefined;
 };
 
 /**
@@ -2772,6 +2779,20 @@ export declare type ReadTaskResult = Message<"lgtm.link.v1.ReadTaskResult"> & {
    * @generated from field: string handoff_note = 11;
    */
   handoffNote: string;
+
+  /**
+   * A page of numbered statements and their current decisions for this task's project.
+   *
+   * @generated from field: optional string scope = 12;
+   */
+  scope?: string | undefined;
+
+  /**
+   * Pass this as scope_after to continue. Absent on the last page.
+   *
+   * @generated from field: optional uint32 next_scope_after = 13;
+   */
+  nextScopeAfter?: number | undefined;
 };
 
 /**
@@ -3215,7 +3236,8 @@ export declare type PostView = Message<"lgtm.link.v1.PostView"> & {
 export declare const PostViewSchema: GenMessage<PostView>;
 
 /**
- * WriteEndResultRequest edits a draft end result or records the screen decision of an agreed one.
+ * WriteEndResultRequest edits a draft or records the screen decision of an agreed end result.
+ * After agreement, a write may also submit new proposals alone for the owner to decide.
  * A new statement gets the next number, and a statement keeps its number when its text changes.
  *
  * @generated from message lgtm.link.v1.WriteEndResultRequest
@@ -3282,6 +3304,34 @@ export declare type StatementSpec = Message<"lgtm.link.v1.StatementSpec"> & {
    * @generated from field: bool exclusion = 3;
    */
   exclusion: boolean;
+
+  /**
+   * True for an agent addition. False names an owner request.
+   *
+   * @generated from field: bool proposed = 4;
+   */
+  proposed: boolean;
+
+  /**
+   * The failure this prevents, at most 512 bytes. Required for an addition.
+   *
+   * @generated from field: string failure_prevented = 5;
+   */
+  failurePrevented: string;
+
+  /**
+   * The work this creates for the owner, at most 512 bytes. Required for an addition.
+   *
+   * @generated from field: string owner_work = 6;
+   */
+  ownerWork: string;
+
+  /**
+   * Whether the change could wait. Required for an addition.
+   *
+   * @generated from field: optional bool can_defer = 7;
+   */
+  canDefer?: boolean | undefined;
 };
 
 /**
@@ -3393,8 +3443,8 @@ export declare type StartReviewRoundRequest = Message<"lgtm.link.v1.StartReviewR
   kind: ReviewSeriesKind;
 
   /**
-   * The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
-   * the changed part, and the round is a full review. Absent without one.
+   * A scope note of at most 1,024 bytes. It cannot restart a plan review.
+   * In a product review it opens a full round and restarts the stuck count.
    *
    * @generated from field: optional string scope_change = 3;
    */
@@ -3437,11 +3487,25 @@ export declare type StartReviewRoundResult = Message<"lgtm.link.v1.StartReviewRo
   round: number;
 
   /**
-   * Whether the round is a full review or looks only for blockers and majors.
+   * Which findings this round reviews.
    *
    * @generated from field: lgtm.link.v1.ReviewRoundMode mode = 3;
    */
   mode: ReviewRoundMode;
+
+  /**
+   * The inline plan size when the round opened. Absent for file plans and products.
+   *
+   * @generated from field: optional uint32 plan_bytes = 4;
+   */
+  planBytes?: number | undefined;
+
+  /**
+   * The plan more than doubled from the first positive inline measurement.
+   *
+   * @generated from field: optional bool plan_growth_warning = 5;
+   */
+  planGrowthWarning?: boolean | undefined;
 };
 
 /**
@@ -3486,6 +3550,7 @@ export declare const CloseReviewRoundRequestSchema: GenMessage<CloseReviewRoundR
 
 /**
  * FindingGroup is a group of findings of which the first is kept and the others repeat it.
+ * In a plan review, name the same nonempty statement and keep the strongest finding first.
  *
  * @generated from message lgtm.link.v1.FindingGroup
  */
@@ -6824,6 +6889,13 @@ export enum ReviewRoundMode {
    * @generated from enum value: REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS = 2;
    */
   BLOCKERS_AND_MAJORS = 2,
+
+  /**
+   * Only unresolved blockers from the preceding plan round.
+   *
+   * @generated from enum value: REVIEW_ROUND_MODE_BLOCKERS_ONLY = 3;
+   */
+  BLOCKERS_ONLY = 3,
 }
 
 /**

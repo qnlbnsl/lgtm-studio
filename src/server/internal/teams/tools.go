@@ -753,6 +753,15 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 			return nil, connect.NewError(connect.CodeUnimplemented, errReviewsMissing)
 		}
 		result, err := rounds.StartRound(ctx, tx, callerID, tool.StartReviewRound)
+		// Waiting for approval is a recorded decision. Return its refusal
+		// inside the savepoint so the owner can see and answer the request.
+		var waiting *board.Refusal
+		if errors.As(err, &waiting) && waiting.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL {
+			reply.Result = &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
+				Kind: waiting.Kind, Sentence: waiting.Sentence,
+			}}
+			return reply, nil
+		}
 		if err != nil {
 			return nil, err
 		}

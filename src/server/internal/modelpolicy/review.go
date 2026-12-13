@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
@@ -15,6 +16,9 @@ import (
 func (s *Service) ReviewContext(ctx context.Context, q Querier, req *md.Request, reviewTask string) error {
 	if req.Key.Kind != md.Reviewer || req.ProjectID == "" || req.ReviewedSubjectID == "" {
 		return ErrAssignment
+	}
+	if strings.HasPrefix(req.ReviewedSubjectID, "round:") {
+		return s.roundReviewContext(ctx, q, req, reviewTask)
 	}
 	// An ad hoc subject is identified by its immutable assignment, never by free text.
 	var adHocAgent, adHocStart, adHocState string
@@ -48,6 +52,53 @@ func (s *Service) ReviewContext(ctx context.Context, q Querier, req *md.Request,
 	if err != nil {
 		return err
 	}
+	req.AuthorVendors = nil
+	return s.collectReviewEvidence(ctx, q, req, rows)
+}
+
+// A round is a review of the sprint, not a verdict on a single task.
+// Recheck the opening lead and the sprint's contributors on each dispatch
+// and continuation. Never trust a subject or vendor supplied by a worker.
+func (s *Service) roundReviewContext(ctx context.Context, q Querier, req *md.Request, reviewTask string) error {
+	var sprint, lead, start string
+	err := q.QueryRow(ctx, `
+SELECT t.sprint_id, a.agent_id, a.start_id
+FROM tasks t JOIN review_series s ON s.id=t.series_id AND s.sprint_id=t.sprint_id AND s.project_id=t.project_id
+JOIN review_rounds r ON r.series_id=s.id AND r.number=t.round
+JOIN model_policy_assignments a ON a.id=r.author_assignment_id
+JOIN agents author ON author.id=a.agent_id AND author.project_id=t.project_id
+WHERE t.id=$1 AND t.project_id=$2 AND t.kind=3 AND t.subject_task_id IS NULL
+  AND 'round:' || s.id || ':' || r.number = $3 AND r.closed_at IS NULL
+  AND a.state IN ('active','completed')`, reviewTask, req.ProjectID, req.ReviewedSubjectID).Scan(&sprint, &lead, &start)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrAssignment
+	}
+	if err != nil {
+		return err
+	}
+	vendor, err := s.observedVendor(ctx, q, lead, start)
+	if err != nil {
+		return err
+	}
+	rows, err := q.Query(ctx, `
+SELECT a.agent_id, a.start_id, a.state, t.kind <> 3
+FROM model_policy_assignments a JOIN tasks t ON t.id=a.task_id
+WHERE t.project_id=$1 AND (t.sprint_id=$2 OR $3) AND t.id<>$4 AND (
+  (t.kind<>3 AND (a.state IN ('active','completed') OR
+    (a.state='blocked' AND NOT EXISTS(SELECT 1 FROM model_policy_assignments newer
+       WHERE newer.task_id=a.task_id AND newer.state IN ('active','completed')
+         AND (newer.created_at,newer.id)>(a.created_at,a.id))))) OR
+  (t.kind=3 AND t.series_id=(SELECT series_id FROM tasks WHERE id=$4)
+    AND t.round=(SELECT round FROM tasks WHERE id=$4) AND a.state IN ('active','completed'))
+) ORDER BY a.agent_id,a.start_id LIMIT 257`, req.ProjectID, sprint, req.WholeFlow, reviewTask)
+	if err != nil {
+		return err
+	}
+	req.AuthorVendors = []string{vendor}
+	return s.collectReviewEvidence(ctx, q, req, rows)
+}
+
+func (s *Service) collectReviewEvidence(ctx context.Context, q Querier, req *md.Request, rows pgx.Rows) error {
 	type evidence struct {
 		agent, start, state string
 		author              bool
@@ -63,7 +114,6 @@ func (s *Service) ReviewContext(ctx context.Context, q Querier, req *md.Request,
 	if len(all) > 256 {
 		return ErrAssignment
 	}
-	req.AuthorVendors = nil
 	req.AdditionalReviewerVendors = nil
 	for _, e := range all {
 		if e.state == "blocked" {

@@ -1035,6 +1035,18 @@ message Statement {
   bool removed = 4;
   // The earlier wordings, at most 16, newest first.
   repeated EarlierWording earlier = 5;
+  // True for an agent addition. False names an owner request.
+  bool proposed = 6;
+  // The failure this prevents, at most 512 bytes. Required for an addition.
+  string failure_prevented = 7;
+  // The work this creates for the owner, at most 512 bytes. Required for an addition.
+  string owner_work = 8;
+  // Whether the change could wait. Required for an addition.
+  optional bool can_defer = 9;
+  // The addition is outside the agreed scope until the owner decides it.
+  bool pending = 10;
+  // The owner excluded this statement. A lead cannot change or remove it.
+  bool dropped_by_owner = 11;
 }
 
 // EarlierWording is an earlier text of a statement.
@@ -1047,12 +1059,16 @@ message EarlierWording {
   google.protobuf.Timestamp until = 3;
 }
 
-// AgreeEndResultRequest agrees one revision of an end result.
+// AgreeEndResultRequest agrees a draft or decides additions to an agreed revision.
 message AgreeEndResultRequest {
   // The identifier of the project.
   string project_id = 1;
   // The revision that the owner read. It must be the newest.
   uint32 revision = 2;
+  // The owner must accept or drop each pending proposal exactly once.
+  repeated uint32 accept_numbers = 3;
+  // These proposals become lasting exclusions.
+  repeated uint32 drop_numbers = 4;
 }
 
 // AgreeEndResultResponse returns the project's stage as it is now.
@@ -1136,7 +1152,7 @@ message ReviewSeries {
 message ReviewRound {
   // The number of the round, from 1.
   uint32 number = 1;
-  // Whether the round is a full review or looks only for blockers and majors.
+  // Which findings this round reviews.
   ReviewRoundMode mode = 2;
   // True when the owner approved the round.
   bool approved_by_owner = 3;
@@ -1150,6 +1166,10 @@ message ReviewRound {
   google.protobuf.Timestamp opened_at = 7;
   // The server time at which the round closed. Absent while it is open.
   optional google.protobuf.Timestamp closed_at = 8;
+  // The inline plan size when the round opened. Absent for file plans and products.
+  optional uint32 plan_bytes = 9;
+  // The plan more than doubled from the first positive inline measurement.
+  bool plan_growth_warning = 10;
 }
 
 // FindingRecord is one stored finding.
@@ -1397,6 +1417,8 @@ enum ReviewRoundMode {
   REVIEW_ROUND_MODE_FULL = 1;
   // Only the open blockers and majors.
   REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS = 2;
+  // Only unresolved blockers from the preceding plan round.
+  REVIEW_ROUND_MODE_BLOCKERS_ONLY = 3;
 }
 
 // ReviewSeriesState is the state of a review series.

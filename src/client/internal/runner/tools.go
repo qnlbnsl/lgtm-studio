@@ -307,6 +307,21 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"run_id": result.RunAction.GetRunId(), "state": "queued"}
 	case *linkv1.CallToolResponse_ReadActionRun:
 		value = toolValue(result.ReadActionRun.ProtoReflect())
+	case *linkv1.CallToolResponse_ReadTask:
+		read := result.ReadTask
+		if read == nil {
+			return toolError("LGTM Studio's server returned no result.")
+		}
+		if read.Scope == nil {
+			value = toolValue(read.ProtoReflect())
+			break
+		}
+		// A scope page has no task details, even when the page is empty.
+		fields := map[string]any{"scope": read.GetScope()}
+		if read.NextScopeAfter != nil {
+			fields["next_scope_after"] = read.GetNextScopeAfter()
+		}
+		value = fields
 	case *linkv1.CallToolResponse_Openpencil:
 		answer := result.Openpencil
 		fields := map[string]any{"result": json.RawMessage(answer.GetResultJson())}
@@ -499,6 +514,19 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 		if read.Step != nil && read.Job == nil || read.Offset != nil && read.Step == nil {
 			return nil, "A step requires a job, and an offset requires a step."
+		}
+		return request, ""
+	}
+	if name == "write_end_result" {
+		request, refusal := boardToolRequest(name, raw)
+		if refusal != "" {
+			return nil, refusal
+		}
+		for i, statement := range request.GetWriteEndResult().GetStatements() {
+			if statement.GetProposed() && (strings.TrimSpace(statement.GetFailurePrevented()) == "" ||
+				strings.TrimSpace(statement.GetOwnerWork()) == "" || statement.CanDefer == nil) {
+				return nil, fmt.Sprintf("The proposal in statements[%d] requires failure_prevented, owner_work and can_defer.", i+1)
+			}
 		}
 		return request, ""
 	}
@@ -1365,8 +1393,11 @@ func boardToolDefinitions(str func(string) map[string]any,
 				"The states of the tasks to list. Absent for every state."),
 		})},
 		{"read_task", object("Read a whole task with its brief, files, dependencies, checks, its last outcome and summary, "+
-			"its commit, the note of its last handoff, and its holder.", map[string]any{
+			"its commit, the note of its last handoff, and its holder. Supply scope_after to read only the project's "+
+			"current scope, including pending proposals and owner decisions.", map[string]any{
 			"task_id": task,
+			"scope_after": map[string]any{"type": "integer", "minimum": 0, "description": "Use 0 for the first scope page. " +
+				"Pass next_scope_after for the next page until it is absent. Omit scope_after for task details."},
 		}, "task_id")},
 		{"claim_task", object("Take a task. Without task_id, you take the oldest ready task of your lead's sprints whose kind "+
 			"matches your role. You hold at most one task. Returns the whole task.", map[string]any{
@@ -1407,15 +1438,20 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"include_read": flag("True to include posts that you already read."),
 			"limit":        whole(1, 32, "How many posts to read. Absent for 32."),
 		})},
-		{"write_end_result", object("Write your project's end result while it is a draft: numbered statements of what is "+
-			"true when the project is done, exclusions, and next steps. A new statement gets the next number, and a statement "+
-			"keeps its number when its text changes. After the owner agrees, answer Screens change? by sending screens_change alone. Returns the "+
-			"revision and every statement's number.", map[string]any{
+		{"write_end_result", object("As project lead, write the draft end result, exclusions and next steps. "+
+			"Never edit or remove the owner's exclusions. After agreement, send screens_change alone or only new "+
+			"proposals without numbers. Proposals wait for explicit owner approval. Returns the revision and every "+
+			"statement's number.", map[string]any{
 			"statements": list(128, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
 				"properties": map[string]any{
 					"number":    map[string]any{"type": "integer", "minimum": 1, "description": "The statement to change. Absent adds a statement."},
 					"text":      text(2048, "The statement's text."),
-					"exclusion": flag("True when the statement says what the project does not do."),
+					"exclusion": flag("True when the statement says what the project does not do. Only the owner may exclude a proposal."),
+					"proposed": flag("Set true for every agent addition. False or absent means the owner requested it. " +
+						"Proposals require failure_prevented, owner_work and can_defer. Include them for requests when known."),
+					"failure_prevented": text(512, "The concrete failure this would prevent, in at most 512 bytes."),
+					"owner_work":        text(512, "The ongoing work this would create for the owner, or none, in at most 512 bytes."),
+					"can_defer":         flag("True if the change could be added later, false if it is needed now."),
 				}}, "The statements to add or change."),
 			"remove_numbers": list(128, statementNumber, "The numbers of the statements to remove."),
 			"next_steps":     text(4096, "The next steps. Absent leaves them unchanged."),
@@ -1427,16 +1463,17 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"output":      text(4096, "What the project's work in the phase it leaves produced. May be empty."),
 			"output_url":  text(2048, "An https link to that output."),
 		}, "to_phase_id")},
-		{"start_review_round", object("Open the next round of a sprint's plan review, in the plan phase, or of its "+
-			"product review, in the review phase. Its reviewers are the review tasks of the round, which you start with "+
-			"start_worker; name each reviewer's lens in its brief. It is refused while a stuck statement waits for the "+
-			"owner, after round 3 while no blocker or major is open, and from round 5 until the owner approved the round. "+
-			"Returns the series, the round's number, and whether the round is a full review or looks only for blockers "+
-			"and majors.", map[string]any{
+		{"start_review_round", object("Open the round before add_tasks. Omit reviewed_subject_id on round review tasks. Start reviewers with start_worker. In the plan "+
+			"phase, run one full review, then check only unresolved blockers. Round 3 and later require owner approval, "+
+			"and the workflow can require it earlier. "+
+			"In the product review phase, the workflow sets the full rounds and approval rules. Later product rounds "+
+			"check blockers and majors. A stuck statement waits for the owner. Returns the series, round and mode. "+
+			"For measured plans, plan_bytes gives the size and plan_growth_warning flags growth beyond twice the first nonzero "+
+			"measured size.", map[string]any{
 			"sprint_id": sprint,
 			"kind":      words("Whether the round reviews the sprint's plan or its finished product.", "plan", "product"),
-			"scope_change": text(1024, "The reason of the owner's change of the plan's scope. The count starts again for "+
-				"the changed part, and the round is a full review. Absent without one."),
+			"scope_change": text(1024, "Give the reason only when the owner changed scope. This restarts a full "+
+				"product review. Plan reviews stay limited to unresolved blockers after round 1."),
 			"over_usage_guardrail": flag("True when you decided to open a round above the usage guardrail of the " +
 				"repository, after the round was refused for it. It approves nothing that waits for the owner."),
 		}, "sprint_id", "kind")},
@@ -1446,7 +1483,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"stops the series until the owner keeps, changes or drops it.", map[string]any{
 			"series_id": str("The identifier of the review series."),
 			"round":     map[string]any{"type": "integer", "minimum": 1, "description": "The number of the round to close."},
-			"repeats": map[string]any{"type": "array", "description": "The groups of findings that repeat each other.",
+			"repeats": map[string]any{"type": "array", "description": "Group only duplicate findings about the same statement. Put the strongest first.",
 				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"finding_ids"},
 					"properties": map[string]any{
 						"finding_ids": map[string]any{"type": "array", "items": path, "minItems": 2,

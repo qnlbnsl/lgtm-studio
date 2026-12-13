@@ -537,13 +537,13 @@ func testAccountUsageLedger(t *testing.T) {
 	check("After a reconnect")
 }
 
-// U5. Three closed rounds of one plan review make one usage finding, which opens its measured
+// U5. Three closed rounds of one product review make one usage finding, which opens its measured
 // breakdown. A dismissed finding is listed as handled and can be reopened. Applied for its
-// repository, the finding's guardrail makes round 3 of another project's plan review on that
+// repository, the finding's guardrail makes round 3 of another project's product review on that
 // repository wait for the owner. Applied for all repositories, it makes a project on a second
 // repository wait as well.
 //
-// The case runs on the fixture of sprint C of part 3, whose plan review closes rounds without a
+// The case runs on the fixture of sprint C of part 3, whose product review closes rounds without a
 // reviewer. It starts a server, a client and three leads, so it takes longer than 20 seconds on a
 // loaded host; it waits for no limit of the product.
 func TestAccountUsageFindings(t *testing.T) {
@@ -552,7 +552,7 @@ func TestAccountUsageFindings(t *testing.T) {
 	call := func(tool, result string) sprintSevenAction {
 		return sevenCall(sprintSevenCall{Tool: tool, Result: result, ArgumentsFile: result + "-args"})
 	}
-	// Each lead plans one sprint and runs its plan review. The first lead closes three rounds. The
+	// Each lead plans one sprint and runs its product review. The first lead closes three rounds. The
 	// two later leads close two rounds and then try round 3.
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
@@ -564,6 +564,9 @@ func TestAccountUsageFindings(t *testing.T) {
 			partThreeANoScreenChanges(),
 			sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 				"name": "Parser", "goal": "Parse the language."}})}
+		for _, phase := range []string{"build", "verify", "review"} {
+			turn = append(turn, call("move_sprint", phase))
+		}
 		for round := 1; round <= closes; round++ {
 			turn = append(turn, call("start_review_round", fmt.Sprintf("p%d", round)),
 				call("close_review_round", fmt.Sprintf("p%d-closed", round)))
@@ -571,17 +574,21 @@ func TestAccountUsageFindings(t *testing.T) {
 		if n > 0 {
 			turn = append(turn, call("start_review_round", "p3"))
 		}
-		config.Turns = [][]sprintSevenAction{append(turn, sevenText("the lead ran its plan review"))}
+		config.Turns = [][]sprintSevenAction{append(turn, sevenText("the lead ran its product review"))}
 		return config
 	}
-	// review agrees the project's end result and closes the plan review's rounds, each clean.
+	// review agrees the project's end result and closes the product review's rounds, each clean.
 	review := func(project, leadStart string, closes int) (sprintID, seriesID string) {
 		t.Helper()
 		f.agree(t, project, leadStart)
 		sprintID = partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
+		for _, phase := range []string{"build", "verify", "review"} {
+			f.writeArguments(t, leadStart, phase+"-args", map[string]any{"sprint_id": sprintID, "to_phase_id": phase})
+			f.succeeded(t, leadStart, phase)
+		}
 		for round := 1; round <= closes; round++ {
 			name := fmt.Sprintf("p%d", round)
-			f.writeArguments(t, leadStart, name+"-args", map[string]any{"sprint_id": sprintID, "kind": "plan"})
+			f.writeArguments(t, leadStart, name+"-args", map[string]any{"sprint_id": sprintID, "kind": "product"})
 			seriesID = partThreeAText(f.succeeded(t, leadStart, name), "series_id")
 			f.writeArguments(t, leadStart, name+"-closed-args", map[string]any{"series_id": seriesID, "round": round})
 			if state := partThreeAText(f.succeeded(t, leadStart, name+"-closed"), "state"); state != "clean" {
@@ -590,11 +597,11 @@ func TestAccountUsageFindings(t *testing.T) {
 		}
 		return sprintID, seriesID
 	}
-	// waits checks that round 3 of a plan review waits, with the guardrail's reason, and that
+	// waits checks that round 3 of a product review waits, with the guardrail's reason, and that
 	// WatchReviews shows no round 3.
 	waits := func(lead, leadStart, project, sprintID, seriesID, what string) {
 		t.Helper()
-		f.writeArguments(t, leadStart, "p3-args", map[string]any{"sprint_id": sprintID, "kind": "plan"})
+		f.writeArguments(t, leadStart, "p3-args", map[string]any{"sprint_id": sprintID, "kind": "product"})
 		sentence := f.refusedWith(t, leadStart, lead, "p3", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL,
 			func(request *linkv1.CallToolRequest) bool {
 				return request.GetStartReviewRound().GetSprintId() == sprintID
@@ -631,7 +638,7 @@ func TestAccountUsageFindings(t *testing.T) {
 		return scalar[string](t, f.db, "SELECT project_id FROM agents WHERE id = $1", lead)
 	}
 
-	// Three closed rounds of the first project's plan review make one open finding, with its
+	// Three closed rounds of the first project's product review make one open finding, with its
 	// rounds, its project, its repository and the proposed guardrail. Its breakdown answers.
 	_, firstStart, firstProject := f.createLead(t, "account usage findings first goal")
 	review(firstProject, firstStart, 3)
@@ -642,8 +649,8 @@ func TestAccountUsageFindings(t *testing.T) {
 	finding := open[0]
 	if finding.GetCompletedReviewRounds() != 3 || finding.GetProjectId() != firstProject ||
 		finding.GetRepositoryId() != f.repositoryID || finding.GetState() != webv1.UsageFindingState_USAGE_FINDING_STATE_OPEN ||
-		finding.GetGuardrail().GetWorkflowStepKey() != "plan_review" || finding.GetGuardrail().GetMaxAutomatedReviewRounds() != 2 {
-		t.Fatalf("The finding is %v, want 3 rounds of the plan review of the first project, open, with a guardrail of 2 rounds.", finding)
+		finding.GetGuardrail().GetWorkflowStepKey() != "product_review" || finding.GetGuardrail().GetMaxAutomatedReviewRounds() != 2 {
+		t.Fatalf("The finding is %v, want 3 rounds of the product review of the first project, open, with a guardrail of 2 rounds.", finding)
 	}
 	if _, err := usage.GetUsage(t.Context(), connect.NewRequest(&webv1.GetUsageRequest{
 		From: finding.GetFrom(), Until: finding.GetUntil(), FindingId: &finding.Id})); err != nil {
@@ -671,7 +678,7 @@ func TestAccountUsageFindings(t *testing.T) {
 	}
 	secondLead, secondStart, secondProject := f.createLead(t, "account usage findings second goal")
 	sprintID, seriesID := review(secondProject, secondStart, 2)
-	waits(secondLead, secondStart, secondProject, sprintID, seriesID, "the second project's plan review")
+	waits(secondLead, secondStart, secondProject, sprintID, seriesID, "the second project's product review")
 
 	// Applied for all repositories, it makes a project on a second repository wait as well.
 	act(finding.GetId(), webv1.UsageFindingAction_USAGE_FINDING_ACTION_APPLY, webv1.UsageGuardrailScope_USAGE_GUARDRAIL_SCOPE_ALL_REPOSITORIES)
@@ -681,7 +688,7 @@ func TestAccountUsageFindings(t *testing.T) {
 	thirdStart, _ := f.startAgentOf(t, thirdLead)
 	thirdProject := projectOf(thirdLead)
 	sprintID, seriesID = review(thirdProject, thirdStart, 2)
-	waits(thirdLead, thirdStart, thirdProject, sprintID, seriesID, "the plan review on the second repository")
+	waits(thirdLead, thirdStart, thirdProject, sprintID, seriesID, "the product review on the second repository")
 	if open := list(false); len(open) != 0 {
 		t.Fatalf("ListUsageFindings showed %d open findings, want none: no other review closed three rounds.", len(open))
 	}

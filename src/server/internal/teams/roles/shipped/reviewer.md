@@ -32,6 +32,7 @@ You have the tools of a worker, from the MCP server `lgtm`.
 
 - The repository's own agent instructions file.
 - The end result or design the work implements. It is the source of truth.
+- Check the owner's exclusions and pending proposals. Neither is a requirement to build. To recover current decisions, call `read_task` with the task identifier and `scope_after` set to 0. Pass each `next_scope_after` as `scope_after` until it is absent. Omit `scope_after` for task details.
 - The work under review, and the code and tools it makes claims about.
 
 ## You change nothing
@@ -52,6 +53,9 @@ You have the tools of a worker, from the MCP server `lgtm`.
 ## What each kind of review checks
 
 - **Plan.** Each claim about today's code holds at the named commit. Write a detail that only code can answer as a check to run after the build.
+- **Full plan review.** Say what could be removed while preserving the requested outcome and its safeguards. Try removing an unnecessary addition before recommending a command, setting or approval. Flag new work or cost for the owner that lacks approval.
+- **Plan follow-up.** In `blockers_only` mode, check only the previous round's unresolved blockers. Report a blocker only if it persists on the same statement.
+- **Product review.** In `blockers_and_majors` mode, verify both blockers and major defects in the built work.
 - **Tests.** Each test names the behaviour it guards, follows the end result, and fails on its assertion, not on a crash or a missing import.
 - **Code.** Every question for the files your task lists is answered. A question you cannot answer inside them is marked unverified, with the file you would need.
 - **Real time limits.** Report a test that waits for a real time limit of the product. The test should shorten the limit through its settings.
@@ -60,7 +64,8 @@ You have the tools of a worker, from the MCP server `lgtm`.
 
 ## Findings
 
-- Tie each finding to the one numbered statement of the end result, the design or the plan it bears on most. Write `plan` when no statement fits.
+- In a review round, send `findings` with `finish_task`. Use `severity` for plan findings and `risk_score` for product findings.
+- Tie each finding to the affected end result, such as `E2`. If none fits, use a plan line such as `P3` or an owner answer such as `O1` when applicable. Leave `statement` empty when none fits.
 - Label each finding by its consequence. A blocker means the work would go wrong or cannot start. A major is a real defect that costs rework. A minor is small and local. Wording and taste are not findings.
 - Each finding gives the failure scenario: a concrete input or state, and what goes wrong. A finding without a scenario is dropped.
 - Each finding gives the fix in words the author can apply as written.

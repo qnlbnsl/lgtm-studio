@@ -514,10 +514,18 @@
   "board.composer.statement": "Statement {number}",
   "board.composer.statement_text": "{number}. {text}",
   "board.composer.statements": "Statements",
+  "board.end_result.accept": "Accept",
+  "board.end_result.accepted": "Accepted by you",
+  "board.end_result.after_agreement": "Your agreement still stands. Accept or drop each new proposal to update the scope.",
   "board.end_result.agree": "Agree",
   "board.end_result.agree_and_enter": "Agree and enter {phase}",
   "board.end_result.ask_the_lead": "Write to the lead",
+  "board.end_result.choose": "Accept or drop each proposal before agreeing to the end result.",
+  "board.end_result.decision": "Proposal {number}",
+  "board.end_result.defer": "Can it wait?",
   "board.end_result.draft": "Draft {revision}",
+  "board.end_result.drop": "Drop",
+  "board.end_result.dropped": "Dropped by you",
   "board.end_result.earlier_wording": {
     "one": "Earlier wording",
     "other": "{count} earlier wordings"
@@ -526,11 +534,29 @@
     "one": "Evidence",
     "other": "Evidence, {count} outputs"
   },
+  "board.end_result.failure": "Failure prevented",
+  "board.end_result.no": "No",
   "board.end_result.open_link": "Open",
   "board.end_result.output_of": "Sprint {label}, {phase}:",
+  "board.end_result.owner_work": "Ongoing work for you",
+  "board.end_result.pending": {
+    "one": "1 proposal needs your decision",
+    "other": "{count} proposals need your decision"
+  },
+  "board.end_result.proposal_revision": "Proposals in revision {revision}",
+  "board.end_result.proposed": "Proposed by an agent",
+  "board.end_result.remaining": {
+    "one": "1 decision left",
+    "other": "{count} decisions left"
+  },
   "board.end_result.reopen": "Reopen",
+  "board.end_result.requested": "Requested by you",
   "board.end_result.revision": "Draft {revision}:",
+  "board.end_result.save": "Save decisions",
   "board.end_result.sprint_phase": "Sprint {label} {name} · {phase}",
+  "board.end_result.summary": "Accept {accept} · Drop {drop}",
+  "board.end_result.unspecified": "Not specified",
+  "board.end_result.yes": "Yes",
   "board.event.added": "added this task",
   "board.event.an_agent": "An agent",
   "board.event.assigned": "was given this task",
@@ -589,6 +615,7 @@
     "one": "{count} stuck review",
     "other": "{count} stuck reviews"
   },
+  "board.reviews.by_result": "Plan findings by end result",
   "board.reviews.col.finding": "Finding",
   "board.reviews.col.flags": "Flags",
   "board.reviews.col.grade": "Grade",
@@ -599,6 +626,7 @@
   "board.reviews.col.statement": "Statement",
   "board.reviews.col.task": "Task",
   "board.reviews.col.verdict": "Verdict",
+  "board.reviews.doubled": "More than doubled",
   "board.reviews.ended_agent": "An ended agent",
   "board.reviews.findings_of_round": "Findings of round {n}",
   "board.reviews.flag.instruction_breach": "Instruction breach",
@@ -613,6 +641,7 @@
   "board.reviews.kind_lower.plan": "plan review",
   "board.reviews.kind_lower.product": "product review",
   "board.reviews.mode.blockers": "Blockers and majors",
+  "board.reviews.mode.blockers_only": "Blockers only",
   "board.reviews.mode.full": "Full review",
   "board.reviews.nav.reviews": "Reviews",
   "board.reviews.nav.stuck": "Stuck",
@@ -621,7 +650,16 @@
   "board.reviews.no_rounds": "No rounds yet",
   "board.reviews.outcome.counted": "Counted",
   "board.reviews.outcome.repeats": "Repeats another finding",
+  "board.reviews.plan_bytes": {
+    "one": "Plan · 1 byte",
+    "other": "Plan · {count} bytes"
+  },
+  "board.reviews.plan_growth": "The plan in round {round} is more than twice the size of the first nonempty inline plan.",
   "board.reviews.points_title": "Points of each statement",
+  "board.reviews.reports": {
+    "one": "{statement} · 1 finding",
+    "other": "{statement} · {count} findings"
+  },
   "board.reviews.reviewers_of_round": "Reviewers of round {n}",
   "board.reviews.risk": "Risk {score}",
   "board.reviews.round_of": "Round {round} · {mode}",
@@ -649,6 +687,7 @@
   "board.reviews.stuck.title": "Stuck in the {kind} of {sprint}",
   "board.reviews.stuck_mark": "Stuck",
   "board.reviews.task_reviews": "Task reviews",
+  "board.reviews.unmeasured": "Plan size unknown",
   "board.reviews.verdict.changes": "Changes",
   "board.reviews.verdict.pass": "Pass",
   "board.sprint.move_from_phase": "{phase}, move to another phase",

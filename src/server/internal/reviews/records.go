@@ -50,19 +50,24 @@ AND EXISTS (SELECT FROM projects p WHERE p.id = r.project_id AND NOT p.deleted)`
 		Kind: webv1.ReviewSeriesKind(s.Kind), State: webv1.ReviewSeriesState(s.State),
 	}
 	rows, err := q.Query(ctx, `
-SELECT number, mode, approved_by_owner, scope_change, opened_at, closed_at FROM review_rounds
+SELECT number, mode, approved_by_owner, scope_change, opened_at, closed_at, plan_bytes FROM review_rounds
 WHERE series_id = $1 ORDER BY number`, s.ID)
 	if err != nil {
 		return nil, false, err
 	}
 	byNumber := map[uint32]*webv1.ReviewRound{}
+	var firstPlanSize uint32
 	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 		var round webv1.ReviewRound
 		var number, mode int32
 		var opened time.Time
 		var closed *time.Time
-		if err := row.Scan(&number, &mode, &round.ApprovedByOwner, &round.ScopeChange, &opened, &closed); err != nil {
+		if err := row.Scan(&number, &mode, &round.ApprovedByOwner, &round.ScopeChange, &opened, &closed, &round.PlanBytes); err != nil {
 			return struct{}{}, err
+		}
+		round.PlanGrowthWarning = planGrew(round.PlanBytes, firstPlanSize)
+		if firstPlanSize == 0 {
+			firstPlanSize = round.GetPlanBytes()
 		}
 		round.Number, round.Mode, round.OpenedAt = uint32(number), webv1.ReviewRoundMode(mode), timestamppb.New(opened)
 		if closed != nil {

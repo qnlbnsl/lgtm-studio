@@ -33,12 +33,15 @@ type statementRow struct {
 	Exclusion bool
 	Removed   bool
 	Revision  int
+	Proposed  bool
+	Pending   bool
+	Dropped   bool
 }
 
 // readStatements returns the statements of a project's end result, by their numbers.
 func readStatements(ctx context.Context, q querier, projectID string) (map[int]statementRow, error) {
 	rows, err := q.Query(ctx, `
-SELECT number, text, exclusion, removed, revision FROM end_result_statements WHERE project_id = $1`, projectID)
+SELECT number, text, exclusion, removed, revision, proposed, pending, dropped_by_owner FROM end_result_statements WHERE project_id = $1`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -80,9 +83,9 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 	if req.ScreensChange != nil {
 		return b.recordScreensChange(ctx, tx, p, stage, req.GetScreensChange())
 	}
-	if stage.Agreed {
+	if stage.Agreed && !additionsOnly(req) {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_END_RESULT_AGREED,
-			"The owner agreed the end result, and only the owner can reopen it.")
+			"The owner agreed the end result. Submit only new proposals or ask the owner to reopen it.")
 	}
 	statements, err := readStatements(ctx, tx, p.ID)
 	if err != nil {
@@ -100,6 +103,9 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 			return nil, invalid("Statement " + strconv.Itoa(int(number)) + " is not a statement of the end result.")
 		}
 	}
+	if err := checkScopeEdits(ctx, tx, p.ID, statements, req); err != nil {
+		return nil, err
+	}
 	var revision int
 	if err := tx.QueryRow(ctx, `
 UPDATE project_stages SET end_result_revision = end_result_revision + 1, next_steps = coalesce($2, next_steps)
@@ -112,7 +118,7 @@ WHERE project_id = $1 RETURNING end_result_revision`, p.ID, req.NextSteps).Scan(
 		next = max(next, number+1)
 	}
 	for _, number := range req.GetRemoveNumbers() {
-		if _, err := tx.Exec(ctx, "UPDATE end_result_statements SET removed = true WHERE project_id = $1 AND number = $2",
+		if _, err := tx.Exec(ctx, "UPDATE end_result_statements SET removed = true, pending = false WHERE project_id = $1 AND number = $2",
 			p.ID, int(number)); err != nil {
 			return nil, err
 		}
@@ -122,11 +128,17 @@ WHERE project_id = $1 RETURNING end_result_revision`, p.ID, req.NextSteps).Scan(
 			if err := changeStatement(ctx, tx, p.ID, statements[int(spec.GetNumber())], spec.GetText(), spec.GetExclusion(), revision); err != nil {
 				return nil, err
 			}
+			if _, err := tx.Exec(ctx, `
+UPDATE end_result_statements SET proposed = $3, pending = $3, failure_prevented = $4, owner_work = $5, can_defer = $6
+WHERE project_id = $1 AND number = $2`, p.ID, int(spec.GetNumber()), spec.Proposed, spec.FailurePrevented, spec.OwnerWork, spec.CanDefer); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if _, err := tx.Exec(ctx, `
-INSERT INTO end_result_statements (project_id, number, text, exclusion, revision) VALUES ($1, $2, $3, $4, $5)`,
-			p.ID, next, spec.GetText(), spec.GetExclusion(), revision); err != nil {
+INSERT INTO end_result_statements (project_id, number, text, exclusion, revision, proposed, pending, failure_prevented, owner_work, can_defer)
+VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9)`,
+			p.ID, next, spec.GetText(), spec.GetExclusion(), revision, spec.Proposed, spec.FailurePrevented, spec.OwnerWork, spec.CanDefer); err != nil {
 			return nil, err
 		}
 		next++
@@ -214,6 +226,9 @@ func checkEndResultWrite(req *linkv1.WriteEndResultRequest) error {
 		if !validText(spec.GetText(), maxStatementBytes) || blank(spec.GetText()) {
 			return invalid("A statement must be nonblank text of at most 2,048 bytes.")
 		}
+		if err := checkRationale(spec); err != nil {
+			return err
+		}
 		if spec.Number == nil {
 			continue
 		}
@@ -297,6 +312,11 @@ UPDATE project_stages SET end_result_revision = end_result_revision + 1,
 WHERE project_id = $1 RETURNING end_result_revision`, projectID).Scan(&revision); err != nil {
 		return err
 	}
+	if drop {
+		if _, err := tx.Exec(ctx, "UPDATE end_result_statements SET dropped_by_owner = true, exclusion = true, pending = false WHERE project_id = $1 AND number = $2", projectID, number); err != nil {
+			return err
+		}
+	}
 	if err := changeStatement(ctx, tx, projectID, old, text, drop || old.Exclusion, revision); err != nil {
 		return err
 	}
@@ -309,30 +329,42 @@ WHERE project_id = $1 RETURNING end_result_revision`, projectID).Scan(&revision)
 // and teams. The lead hears of the agreement. WorkService calls it in its keyed write, and a
 // refusal is an owner's error with its code.
 func (b *Board) AgreeEndResult(ctx context.Context, tx *store.Tx, projectID string, revision uint32) error {
-	p, stage, err := b.ownerStage(ctx, tx, projectID)
+	return b.agreeEndResult(ctx, tx, &webv1.AgreeEndResultRequest{ProjectId: projectID, Revision: revision})
+}
+
+func (b *Board) agreeEndResult(ctx context.Context, tx *store.Tx, req *webv1.AgreeEndResultRequest) error {
+	p, stage, err := b.ownerStage(ctx, tx, req.ProjectId)
 	if err != nil {
 		return err
-	}
-	if stage.Agreed {
-		return ownerError{code: codeFailedPrecondition, sentence: "The end result is agreed already."}
 	}
 	var current int
 	if err := tx.QueryRow(ctx, "SELECT end_result_revision FROM project_stages WHERE project_id = $1", p.ID).Scan(&current); err != nil {
 		return err
 	}
-	if int64(revision) != int64(current) {
+	if int64(req.Revision) != int64(current) {
 		return ownerError{code: codeFailedPrecondition,
 			sentence: "The end result changed: its newest revision is " + strconv.Itoa(current) + "."}
 	}
+	if err := decideAdditions(ctx, tx, req, stage.Agreed); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `
-UPDATE project_stages SET end_result_agreed = true, agreed_revision = $2, agreed_at = transaction_timestamp()
-WHERE project_id = $1`, p.ID, current); err != nil {
+UPDATE project_stages SET end_result_agreed = true, agreed_revision = $2, agreed_at = transaction_timestamp(),
+    screens_change = CASE WHEN $3 THEN NULL ELSE screens_change END,
+    screen_change_after_mockup_revision = CASE WHEN $3 THEN NULL ELSE screen_change_after_mockup_revision END
+WHERE project_id = $1`, p.ID, current, len(req.AcceptNumbers) > 0); err != nil {
 		return err
 	}
 	if err := recordStage(tx, p.ID); err != nil {
 		return err
 	}
-	agreed := "The owner agreed revision " + strconv.Itoa(current) + " of the end result"
+	agreed := "The owner agreed revision " + strconv.Itoa(current) + " of the end result" + decisionWords(req)
+	if stage.Agreed {
+		if len(req.AcceptNumbers) > 0 {
+			agreed += ". Record the screen decision again before planning"
+		}
+		return b.tellProjectLead(ctx, tx, p, agreed+".")
+	}
 	w, err := workflow.Kept(ctx, tx, stage.Workflow)
 	if err != nil {
 		return err
@@ -458,7 +490,11 @@ func checkSprintStatements(ctx context.Context, q querier, projectID string, num
 			return invalid("A sprint names statement " + strconv.Itoa(int(number)) + " twice.")
 		}
 		seen[number] = true
-		if s, ok := statements[int(number)]; !ok || s.Removed {
+		s, ok := statements[int(number)]
+		if s.Pending || s.Dropped {
+			return invalid("A sprint cannot deliver a pending proposal or an owner's exclusion.")
+		}
+		if !ok || s.Removed {
 			return invalid("Statement " + strconv.Itoa(int(number)) + " is not a statement of the end result.")
 		}
 	}
@@ -497,7 +533,8 @@ FROM project_stages s WHERE s.project_id = $1`, projectID).
 		result.AgreedAt = timestamppb.New(*agreedAt)
 	}
 	rows, err := q.Query(ctx, `
-SELECT number, text, exclusion, removed FROM end_result_statements WHERE project_id = $1 ORDER BY number`, projectID)
+SELECT number, text, exclusion, removed, proposed, failure_prevented, owner_work, can_defer, pending, dropped_by_owner
+FROM end_result_statements WHERE project_id = $1 ORDER BY number`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -505,7 +542,7 @@ SELECT number, text, exclusion, removed FROM end_result_statements WHERE project
 	result.Statements, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Statement, error) {
 		var s webv1.Statement
 		var number int32
-		err := row.Scan(&number, &s.Text, &s.Exclusion, &s.Removed)
+		err := row.Scan(&number, &s.Text, &s.Exclusion, &s.Removed, &s.Proposed, &s.FailurePrevented, &s.OwnerWork, &s.CanDefer, &s.Pending, &s.DroppedByOwner)
 		s.Number, byNumber[number] = uint32(number), &s
 		return &s, err
 	})
@@ -542,7 +579,7 @@ func (s *Service) AgreeEndResult(ctx context.Context, req *connect.Request[webv1
 	}
 	id, err := s.ownerWrite(ctx, req.Header(), lgtmv1connect.WorkServiceAgreeEndResultProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) (string, error) {
-			return req.Msg.GetProjectId(), s.board.AgreeEndResult(ctx, tx, req.Msg.GetProjectId(), req.Msg.GetRevision())
+			return req.Msg.GetProjectId(), s.board.agreeEndResult(ctx, tx, req.Msg)
 		})
 	if err != nil {
 		return nil, err

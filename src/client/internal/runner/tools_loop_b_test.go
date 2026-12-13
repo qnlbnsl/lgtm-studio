@@ -30,6 +30,11 @@ func TestSprintBToolRequests(t *testing.T) {
 		{"write_end_result", `{"screens_change":false}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WriteEndResult{WriteEndResult: &linkv1.WriteEndResultRequest{
 				ScreensChange: proto.Bool(false)}}}},
+		{"write_end_result", `{"statements":[{"text":"The owner approves each sign-in.","proposed":true,` +
+			`"failure_prevented":"A stranger signs in.","owner_work":"Check each request.","can_defer":false}]}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_WriteEndResult{WriteEndResult: &linkv1.WriteEndResultRequest{
+				Statements: []*linkv1.StatementSpec{{Text: "The owner approves each sign-in.", Proposed: true,
+					FailurePrevented: "A stranger signs in.", OwnerWork: "Check each request.", CanDefer: proto.Bool(false)}}}}}},
 		{"move_project", `{"to_phase_id":"design","output":"The end result is agreed.","output_url":"https://example.com/end"}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_MoveProject{MoveProject: &linkv1.MoveProjectRequest{
 				ToPhaseId: "design", Output: "The end result is agreed.", OutputUrl: proto.String("https://example.com/end")}}}},
@@ -84,6 +89,12 @@ func TestSprintBToolRequests(t *testing.T) {
 		{"finish_task", `{"task_id":"t-1","outcome":"complete","summary":"x","findings":[{"text":"x","grade":3}]}`}, // Not a field of a finding.
 		{"write_end_result", `{"statements":[{"text":"x","owner":"me"}]}`},
 		{"write_end_result", `{"statements":[{"number":1.5,"text":"x"}]}`},
+		{"write_end_result", `{"statements":[{"text":"x","can_defer":"false"}]}`},
+		{"write_end_result", `{"statements":[{"text":"x","proposed":1}]}`},
+		{"write_end_result", `{"statements":[{"text":"x","owner_approved":true}]}`},
+		{"write_end_result", `{"statements":[{"text":"x","proposed":true,"owner_work":"None.","can_defer":true}]}`},
+		{"write_end_result", `{"statements":[{"text":"x","proposed":true,"failure_prevented":"Lost data.","owner_work":" ","can_defer":false}]}`},
+		{"write_end_result", `{"statements":[{"text":"x","proposed":true,"failure_prevented":"Lost data.","owner_work":"None."}]}`},
 		{"plan_sprint", `{"name":"x","goal":"y","statements":["E1"]}`},
 		{"move_project", `{"to_phase_id":"design","users_cannot_see":true}`},
 	}
@@ -118,6 +129,21 @@ func TestSprintBToolSchemas(t *testing.T) {
 			if properties[key] == nil {
 				t.Fatalf("the schema of %s does not offer %s", tool, key)
 			}
+		}
+	}
+	statement := schemas["write_end_result"]["properties"].(map[string]any)["statements"].(map[string]any)["items"].(map[string]any)
+	if required, _ := statement["required"].([]string); !slices.Equal(required, []string{"text"}) || statement["additionalProperties"] != false {
+		t.Fatalf("A requested statement must still accept just its text in a closed object, got %v", statement)
+	}
+	fields := statement["properties"].(map[string]any)
+	for _, key := range []string{"proposed", "can_defer"} {
+		if field, _ := fields[key].(map[string]any); field["type"] != "boolean" {
+			t.Errorf("A statement must offer %s as a boolean, got %v", key, field)
+		}
+	}
+	for _, key := range []string{"failure_prevented", "owner_work"} {
+		if field, _ := fields[key].(map[string]any); field["type"] != "string" || field["maxLength"] != 512 {
+			t.Errorf("A statement must offer %s as text of at most 512 bytes, got %v", key, field)
 		}
 	}
 	spec, _ := schemas["add_tasks"]["properties"].(map[string]any)["tasks"].(map[string]any)["items"].(map[string]any)
@@ -168,7 +194,11 @@ func TestSprintBToolSets(t *testing.T) {
 
 	lead := startFixtureTool(t, grant("start-lead", linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD))
 	names, failure, text := listAndCall(t, lead, "write_end_result", map[string]any{
-		"statements": []any{map[string]any{"text": "A user signs in."}}})
+		"statements": []any{
+			map[string]any{"text": "A user signs in."},
+			map[string]any{"text": "The owner approves each sign-in.", "proposed": true,
+				"failure_prevented": "A stranger signs in.", "owner_work": "Check each request.", "can_defer": true},
+		}})
 	if failure != "" {
 		t.Fatalf("the lead's tool server did not list its tools: %s", failure)
 	}
@@ -184,9 +214,14 @@ func TestSprintBToolSets(t *testing.T) {
 		t.Fatalf("move_project reached the agent as %s", text)
 	}
 	recorded := caller.recorded()
-	if len(recorded) != 2 || recorded[0].GetWriteEndResult().GetStatements()[0].GetText() != "A user signs in." ||
+	if len(recorded) != 2 || len(recorded[0].GetWriteEndResult().GetStatements()) != 2 ||
 		recorded[1].GetMoveProject().GetToPhaseId() != "design" || recorded[1].GetAgentId() != "agent-start-lead" {
 		t.Fatalf("the link received %v", recorded)
+	}
+	statements := recorded[0].GetWriteEndResult().GetStatements()
+	if statements[0].Text != "A user signs in." || statements[0].Proposed || statements[0].CanDefer != nil ||
+		!statements[1].Proposed || !statements[1].GetCanDefer() || statements[1].OwnerWork != "Check each request." {
+		t.Fatalf("the link lost the distinction between the request and the proposal: %v", statements)
 	}
 
 	names, _ = listToolNames(t, grant("start-repository", linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY))

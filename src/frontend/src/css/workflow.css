@@ -89,6 +89,13 @@ button.wf-round:hover { border-color: var(--color-line-strong); }
 .wf-col i.by2, .sw.by2 { background: var(--color-series-3); }
 .wf-round b { font-size: var(--text-sm); font-weight: var(--weight-strong); white-space: nowrap; }
 .wf-round > span { font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.wf-round > .wf-plan-size { white-space: normal; overflow-wrap: anywhere; }
+.wf-plan-size b { display: block; white-space: normal; }
+.wf-plan-findings { display: grid; gap: var(--space-2); }
+.wf-plan-findings h2 { font-size: var(--text-md); font-weight: var(--weight-strong); }
+.wf-plan-findings summary { cursor: pointer; }
+.wf-plan-findings ul { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-4); }
+.wf-plan-findings li { line-height: 1.5; overflow-wrap: anywhere; }
 .wf-round.empty b { color: var(--color-faint); font-weight: var(--weight-medium); }
 .wf-round.empty > span { color: var(--color-faint); }
 .wf-legend { display: flex; align-items: center; justify-content: center; gap: 4px 14px; flex-wrap: wrap; font-size: var(--text-sm); color: var(--color-muted); margin-top: -6px; }

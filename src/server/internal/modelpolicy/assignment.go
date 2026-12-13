@@ -92,6 +92,18 @@ func (s *Service) TaskRequest(ctx context.Context, q Querier, task string) (Reso
 			return ResolveRequest{}, err
 		}
 		req.WholeFlow = wholeFlow
+		if subject == "" {
+			// Only the server can join a task to a round. Pin each review
+			// exception and continuation to that exact round.
+			if err = q.QueryRow(ctx, `SELECT 'round:' || series_id || ':' || round FROM tasks
+WHERE id=$1 AND series_id IS NOT NULL AND round IS NOT NULL`, task).Scan(&subject); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return ResolveRequest{}, ErrAssignment
+				}
+				return ResolveRequest{}, err
+			}
+			req.ReviewedSubjectID = subject
+		}
 		if err = s.ReviewContext(ctx, q, &req, task); err != nil {
 			return ResolveRequest{}, err
 		}

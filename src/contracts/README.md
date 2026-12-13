@@ -174,3 +174,9 @@ Legacy model-row writes must translate into the new scope store after migration.
 They must not continue writing an independent preference.
 A matching request-key replay returns its original result after current disclosure-access checks.
 Atomic grant consumption, attention history, continuation validation and discrepancy recovery require later storage and enforcement work.
+
+On 2026-12-12, revision 4 gained proposal details on `write_end_result` and paged statement decisions on `read_task`.
+The website sends each pending decision with the revision the owner read.
+An older website can still agree a draft without pending proposals.
+Plan reviews gained a blockers-only mode and optional inline plan measurements.
+These additions apply in every deployment mode.

@@ -198,6 +198,26 @@ func TestSprintCToolSets(t *testing.T) {
 	}
 }
 
+func TestPlanReviewToolResult(t *testing.T) {
+	round := &linkv1.StartReviewRoundResult{
+		SeriesId: "r-2", Round: 2, Mode: linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_ONLY,
+		PlanBytes: proto.Uint32(2049), PlanGrowthWarning: proto.Bool(true),
+	}
+	reply := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartReviewRound{StartReviewRound: round}}
+	check := func(want string) {
+		t.Helper()
+		result := toolResult(reply)
+		content, _ := result["content"].([]map[string]string)
+		if result["isError"] != false || len(content) != 1 || content[0]["text"] != want {
+			t.Errorf("start_review_round reached the agent as %v, want %s", result, want)
+		}
+	}
+	check(`{"mode":"blockers_only","plan_bytes":2049,"plan_growth_warning":true,"round":2,"series_id":"r-2"}`)
+	// A path alone gives no measurement.
+	round.PlanBytes, round.PlanGrowthWarning = nil, nil
+	check(`{"mode":"blockers_only","round":2,"series_id":"r-2"}`)
+}
+
 // TestCodexApprovesSprintCTools checks that a Codex lead's call of a new tool is approved.
 func TestCodexApprovesSprintCTools(t *testing.T) {
 	for _, tool := range wantSprintCLeadTools {

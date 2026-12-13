@@ -12,7 +12,7 @@ import (
 
 // The paired checks of sprint C of stage 1, part 3: review rounds and stuck statements. They run on
 // the fixture of sprint A: the real server and the real client against a real PostgreSQL, with the
-// stand-in for the harness and a real Git. The machine runs Claude Code only.
+// stand-in for the harness and a real Git. The fixture supplies synthetic accounts for a lead and an independent reviewer.
 //
 // The stand-in needs nothing new for sprint C. It calls any tool by its name, so it calls
 // start_review_round, close_review_round and finish_task with findings as it calls the tools of
@@ -24,7 +24,7 @@ import (
 //     statement, severity (minor, major or blocker), risk_score and text.
 //   - A reviewer of a round is a worker of the role reviewer on a review task that the lead added
 //     with add_tasks after start_review_round opened the round, as the result of s1-loop-C-S1
-//     describes. Such a task has no subject, so the lead names the reviewer's harness.
+//     describes. The round is its saved subject.
 //   - The lead learns the identifiers of the findings that repeat each other from the owner's
 //     WatchReviews. The design gives the lead no tool that lists them, so the check writes them
 //     into the lead's close_review_round, as a lead reads them from its reviewers' summaries.
@@ -39,7 +39,9 @@ type partThreeCFixture struct {
 
 func newPartThreeCFixture(t *testing.T) *partThreeCFixture {
 	t.Helper()
-	return &partThreeCFixture{partThreeBFixture: newPartThreeBFixture(t)}
+	f := &partThreeCFixture{partThreeBFixture: newPartThreeBFixture(t)}
+	configureGovernedLead(t, f.sprintSixFixture, true)
+	return f
 }
 
 // agreeRevision has the owner agree a revision of the project's end result, which moves the project
@@ -133,16 +135,16 @@ func partThreeCFindingOf(round *webv1.ReviewRound, reviewTaskID, statement strin
 // lens and the statements that it may name.
 func partThreeCReviewTask(lens string) map[string]any {
 	return map[string]any{"title": "Review: " + lens, "kind": "review", "complexity": "medium",
+		"work_area": "backend", "complexity_reason": "Verify the parser through one review lens.",
 		"brief": "Review the sprint through the lens " + lens + ". Name the statement of each finding: E1 to E3 of the " +
 			"end result, or P and the line of the plan.",
 		"done_when": "Finish with your findings, your grade and your flags."}
 }
 
 // partThreeCStartReviewer are the arguments of start_worker for a reviewer of a round's review
-// task. The task has no subject, so the lead names the harness.
+// task. The model policy selects the reviewer using the saved subject.
 func partThreeCStartReviewer(taskID string) map[string]any {
-	return map[string]any{"role": "reviewer", "harness": "claude", "task_id": taskID,
-		"model_id": partThreeAModel, "effort_id": partThreeAEffort}
+	return map[string]any{"role": "reviewer", "task_id": taskID}
 }
 
 // partThreeCPlanFinding is a finding of a plan review.
