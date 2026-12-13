@@ -18,6 +18,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 // Limits of a path and a checkout, from the rules of "A checkout and its paths".
@@ -84,12 +85,12 @@ func gitFailed() *Error {
 // `.` or `..` element, no zero byte, and no element `.git`. The empty path is the root, which only
 // a listing accepts.
 func ValidPath(path string) error {
-	if path == "" || len(path) > maxPathBytes || strings.IndexByte(path, 0) >= 0 || strings.HasPrefix(path, "/") ||
-		strings.IndexByte(path, '\\') >= 0 && filepath.Separator == '\\' {
+	if path == "" || len(path) > maxPathBytes || strings.IndexByte(path, 0) >= 0 || strings.HasPrefix(path, "/") {
 		return outside()
 	}
 	for element := range strings.SplitSeq(path, "/") {
-		if element == "" || element == "." || element == ".." || isGitName(element) {
+		if element == "" || element == "." || element == ".." || isGitName(element) ||
+			filepath.Separator == '\\' && !platform.WindowsName(element) {
 			return outside()
 		}
 	}
@@ -98,7 +99,12 @@ func ValidPath(path string) error {
 
 // isGitName says whether an element names Git's folder. A file system that ignores case reads
 // `.GIT` as `.git`, so every spelling counts.
-func isGitName(name string) bool { return strings.EqualFold(name, ".git") }
+func isGitName(name string) bool {
+	if filepath.Separator == '\\' {
+		return platform.WindowsGitName(name)
+	}
+	return strings.EqualFold(name, ".git")
+}
 
 // Locator finds saved repositories, checkouts in the workspace, and main checkouts that hold
 // an agent's worktree.

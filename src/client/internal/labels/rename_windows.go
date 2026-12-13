@@ -4,11 +4,14 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/winfile"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 const otherVolume = windows.ERROR_NOT_SAME_DEVICE
 
-func validComponent(name string) bool { return winfile.ValidName(name) }
+func validComponent(name string) bool {
+	return winfile.ValidName(name) && !platform.WindowsGitName(name)
+}
 
 // Keep both directories open and rename the non-reparse source by handle.
 // Never overwrite a file that appeared between the check and the move.

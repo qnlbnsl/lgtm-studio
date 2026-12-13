@@ -5,19 +5,16 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 	"unsafe"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"golang.org/x/sys/windows"
 )
 
 // ValidName permits one unambiguous name, with no device, stream, or parent syntax.
 func ValidName(name string) bool {
 	base, _, _ := strings.Cut(name, ".")
-	return utf8.ValidString(name) && !strings.ContainsFunc(name, func(r rune) bool { return r < 32 }) &&
-		!strings.ContainsAny(name, "/\\:*?\"<>|") &&
-		!strings.HasSuffix(name, ".") && !strings.HasSuffix(name, " ") &&
-		filepath.IsLocal(name) && (base == "" || filepath.IsLocal(strings.TrimRight(base, " ")))
+	return platform.WindowsName(name) && filepath.IsLocal(name) && (base == "" || filepath.IsLocal(strings.TrimRight(base, " ")))
 }
 
 // OpenAt opens an existing entry without following any kind of reparse point.

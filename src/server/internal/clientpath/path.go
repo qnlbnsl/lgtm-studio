@@ -6,7 +6,8 @@ package clientpath
 import (
 	"path"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 // Windows identifies a drive-qualified path in the spelling reported by a client.
@@ -15,40 +16,8 @@ func Windows(value string) bool {
 		('A' <= value[0] && value[0] <= 'Z' || 'a' <= value[0] && value[0] <= 'z')
 }
 
-// WindowsName excludes ambiguous trailing characters, device names (including
-// their extensions), streams, separators, and parent components.
-func WindowsName(name string) bool {
-	if name == "" || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") ||
-		strings.ContainsAny(name, "/\\:*?\"<>|") || !utf8.ValidString(name) {
-		return false
-	}
-	units := 0
-	for _, r := range name {
-		if r < 32 {
-			return false
-		}
-		units++
-		if r > 0xffff {
-			units++
-		}
-	}
-	if units > 255 {
-		return false
-	}
-	base, _, _ := strings.Cut(name, ".")
-	base = strings.ToUpper(strings.TrimRight(base, " "))
-	switch base {
-	case "CON", "NUL", "PRN", "AUX", "CONIN$", "CONOUT$":
-		return false
-	}
-	if strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT") {
-		suffix := base[3:]
-		if utf8.RuneCountInString(suffix) == 1 && strings.Contains("123456789¹²³", suffix) {
-			return false
-		}
-	}
-	return true
-}
+// WindowsName checks one path component using the Windows client's rules.
+func WindowsName(name string) bool { return platform.WindowsName(name) }
 
 // Absolute preserves typed Unix paths for resolution by the client. Windows
 // drive paths must be unambiguous, even before the client resolves them.
