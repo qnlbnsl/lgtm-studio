@@ -91,6 +91,7 @@ function fixture() {
     calls.push({ method, key: context.requestHeader.get('Lgtm-Request-Key'), body });
   };
   const state = {
+    templates: undefined as Workflow | undefined,
     settings: { revision: 7n, removeAgentCredits: false, publicAddress: '', githubAs: GithubAs.UNSPECIFIED, stall: { ...stall } } as Record<string, unknown> & { revision: bigint },
     // The overrides by their place: 'service', or the identifier of a repository.
     overrides: new Map<string, Kept[]>(),
@@ -162,7 +163,7 @@ function fixture() {
       },
       getWorkflowDefinition: (request) => {
         const place = placeOf(request.scope, request.repositoryId);
-        if (!place) return { workflow: shipped, version: 0, versions: [] };
+        if (!place) return { workflow: state.templates ?? shipped, version: 0, versions: [] };
         const kept = state.overrides.get(place);
         if (!kept?.length) throw new ConnectError('The workflow was not found.', Code.NotFound);
         const one = request.version === undefined ? kept.at(-1)! : kept.find((k) => k.version === request.version);

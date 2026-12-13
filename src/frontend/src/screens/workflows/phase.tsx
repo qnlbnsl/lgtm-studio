@@ -20,13 +20,15 @@ function StepList({ text }: { text: string }) {
   })}</ol>;
 }
 
-export function PhaseDetail({ draft, phase, block, edit, select, selectTransition, problems, readOnly, save, reorder, backToList, focusName }: { draft: wf.Workflow; phase: wf.WorkflowPhase | undefined; block?: wf.WorkflowBlock | undefined; edit: Edit; select: Select; selectTransition: (index: number) => void; problems: Problem[]; readOnly: boolean; save: () => void; reorder: (id: string, delta: number) => void; backToList: () => void; focusName: string }) {
+export function PhaseDetail({ draft, phase, block, edit, select, selectTransition, problems, readOnly, save, reorder, backToList, focusName, focusSteps }: { draft: wf.Workflow; phase: wf.WorkflowPhase | undefined; block?: wf.WorkflowBlock | undefined; edit: Edit; select: Select; selectTransition: (index: number) => void; problems: Problem[]; readOnly: boolean; save: () => void; reorder: (id: string, delta: number) => void; backToList: () => void; focusName: string; focusSteps: string }) {
   const [editing, setEditing] = useState(false);
   useEffect(() => setEditing(false), [phase?.id, block?.id]);
   const name = useRef<HTMLTextAreaElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (pane.current) pane.current.scrollTop = 0; }, [phase?.id, block?.id]);
   useEffect(() => { if (focusName && focusName === (block?.id ?? phase?.id)) { name.current?.focus(); name.current?.select(); } }, [focusName, phase?.id, block?.id]);
+  useEffect(() => { if (focusSteps && focusSteps === block?.id) setEditing(true); }, [focusSteps, block?.id]);
+  useLayoutEffect(() => { if (editing && focusSteps === block?.id) { const frame = requestAnimationFrame(() => pane.current?.querySelector<HTMLElement>('.cm-content')?.focus()); return () => cancelAnimationFrame(frame); } }, [editing, focusSteps, block?.id]);
   if (!phase) return <div class="wfb-detail"><Empty title={t('workflows.phase.none')} /></div>;
   const index = draft.phases.indexOf(phase), bytes = bytesOf(phase);
   const inPhase = (d: wf.Workflow) => d.phases.find((p) => p.id === phase.id)!;

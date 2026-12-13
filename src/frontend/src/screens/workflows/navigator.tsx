@@ -2,9 +2,10 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../../lib';
 import { t } from '../../texts';
 import * as wf from '../../server/workflows';
+import type { NextStepRequest } from './next-step';
 import { back, laneName, type Problem, problemTarget, roleIcon, type Select } from './shared';
 
-export function Navigator({ draft, selected, block, select, problems, readOnly, add, reorder }: { draft: wf.Workflow; selected: string; block: string; select: Select; problems: Problem[]; readOnly: boolean; add: (scope: wf.PhaseScope) => void; reorder: (id: string, delta: number) => void }) {
+export function Navigator({ draft, selected, block, select, problems, readOnly, add, reorder }: { draft: wf.Workflow; selected: string; block: string; select: Select; problems: Problem[]; readOnly: boolean; add: (request: NextStepRequest) => void; reorder: (id: string, delta: number) => void }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(block ? [selected] : []));
   const host = useRef<HTMLElement>(null);
   const [arcs, setArcs] = useState<{ from: number; to: number; target: string; gate: boolean; owner: boolean; back: boolean }[]>([]);
@@ -54,8 +55,9 @@ export function Navigator({ draft, selected, block, select, problems, readOnly, 
         <button type="button" class="wfb-nav-row" data-select={p.id} aria-label={p.name + (p.first ? ' ' + t('workflows.phase.first_tag') : '') + ' ' + laneName(p.lane) + (problem(p.id) ? ' · ' + t('workflows.phase.has_problem') : '')} aria-current={selected === p.id && !block ? 'true' : undefined} onClick={() => select(p.id)} onKeyDown={(e) => keyboard(e, p.id)}>{problem(p.id) ? <Icon name="triangle-alert" size={14} class="wfb-error" /> : <span class="wfb-dot" />}<span class="wfb-nav-name">{p.name}{p.first && <> <small class="wfb-first">{t('workflows.phase.first_tag')}</small></>}</span>{' '}<span class="wfb-lane" title={t('workflows.phase.lane')}>{laneName(p.lane)}</span></button>
       </div>
         {expanded.has(p.id) && p.blocks.map((b) => <button class="wfb-nav-row wfb-block-row" type="button" key={b.id} data-select={p.id} data-block={b.id} aria-current={selected === p.id && block === b.id ? 'true' : undefined} aria-label={b.name + (problem(p.id, b.id) ? ' · ' + t('workflows.phase.has_problem') : '')} onClick={() => select(p.id, b.id)} onKeyDown={(e) => keyboard(e, p.id, b.id)}><Icon name={roleIcon(b.role)} size={14} /><span class="wfb-nav-name">{b.name}</span>{problem(p.id, b.id) && <Icon name="triangle-alert" size={14} class="wfb-error" />}</button>)}
+      {!readOnly && <button class="wfb-after-phase" data-after={p.id} type="button" aria-label={t('workflows.next.after') + ': ' + p.name} onClick={(e) => add({ source: p.id, scope: p.scope, anchor: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget })}><Icon name="plus" size={14} />{t('workflows.next.after')}</button>}
       </div>)}
-      {!readOnly && <button class="wfb-add-phase" type="button" onClick={() => add(scope)}><Icon name="plus" size={14} />{t('workflows.phase.add')}</button>}
+      {!readOnly && <button class="wfb-add-phase" type="button" onClick={(e) => add({ source: draft.phases.filter((p) => p.scope === scope).at(-1)?.id ?? '', scope, toolbar: true, anchor: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget })}><Icon name="plus" size={14} />{t('workflows.phase.add')}</button>}
     </div>)}
     {!draft.phases.length && <p class="wfb-empty muted">{t('workflows.phase.none')}</p>}
     <div class="wfb-nav-legend"><span>→ {t('workflows.map.forward')}</span><span>↶ {t('workflows.map.back')}</span><span><Icon name="lock" size={12} />{t('workflows.moves.gate')}</span><span><Icon name="user" size={12} />{t('workflows.moves.owner')}</span></div>

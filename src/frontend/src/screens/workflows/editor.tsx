@@ -12,6 +12,8 @@ import { History } from './history';
 import { LoopSettings } from './loop-settings';
 import { WorkflowMap } from './map';
 import { EditorToolbar } from './toolbar';
+import { NextPicker } from './next-picker';
+import { applyNextStep, type NextStepChoice, type NextStepRequest } from './next-step';
 import { RuleDialog, TransitionDetail, type Rule } from './transition';
 import { Navigator } from './navigator';
 import { PhaseDetail } from './phase';
@@ -26,6 +28,10 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
   const [pending, setPending] = useState(false), [status, setStatus] = useState(''), [restored, setRestored] = useState<number | null>(null);
   const [conflict, setConflict] = useState<number | null>(null), [copying, setCopying] = useState(false), [readCount, setReadCount] = useState(0);
   const [showProblems, setShowProblems] = useState(false);
+  const [templates, setTemplates] = useState<wf.Workflow | null>(null), [templateLoading, setTemplateLoading] = useState(true), [templateFailed, setTemplateFailed] = useState(false);
+  const [picker, setPicker] = useState<NextStepRequest | null>(null), [focusSteps, setFocusSteps] = useState('');
+  const [added, setAdded] = useState<{ message: string; before: wf.Workflow; query: string } | null>(null);
+  useEffect(() => { let active = true; wf.readWorkflow({ scope: wf.WorkflowScope.SHIPPED }).then((r) => { if (active && current()) setTemplates(r.workflow ?? null); }).catch(() => { if (active && current()) setTemplateFailed(true); }).finally(() => { if (active && current()) setTemplateLoading(false); }); return () => { active = false; }; }, []);
   const [phone, setPhone] = useState(() => matchMedia('(max-width: 860px)').matches);
   useEffect(() => { const media = matchMedia('(max-width: 860px)'); const change = () => setPhone(media.matches); media.addEventListener('change', change); return () => media.removeEventListener('change', change); }, []);
   const view = phone ? 'text' : tab;
@@ -47,7 +53,7 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
   const phase = draft?.phases.find((p) => p.id === phaseId) ?? (view === 'text' && !detailView && transitionIndex === null ? draft?.phases[0] : undefined);
   const block = phase?.blocks.find((b) => b.id === blockId);
   const savedPlace = (): wf.WorkflowPlace => place.scope === wf.WorkflowScope.SERVICE ? { ...place, folder: opened?.folder ?? folder } : place;
-  const accept = (r: wf.GetWorkflowDefinitionResponse) => { setOpened(r); setDraft(wf.copyWorkflow(r.workflow!)); setProblems([]); setError(''); setStatus(''); setRestored(null); setConflict(null); setEditorKey((n) => n + 1); };
+  const accept = (r: wf.GetWorkflowDefinitionResponse) => { setAdded(null); setPicker(null); setOpened(r); setDraft(wf.copyWorkflow(r.workflow!)); setProblems([]); setError(''); setStatus(''); setRestored(null); setConflict(null); setEditorKey((n) => n + 1); };
   useEffect(() => {
     let active = true; setPending(true); setError('');
     Promise.all([wf.readWorkflow(place), wf.listWorkflowSettings()]).then(([read, list]) => { if (active && current()) { accept(read); setEntries(list.entries); setFolder(list.folder); } }).catch((e) => { if (active && current()) setError(wf.failure(e)); }).finally(() => { if (active && current()) setPending(false); });
@@ -73,7 +79,7 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
     const before = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } };
     addEventListener('beforeunload', before); return () => { remove(); removeEventListener('beforeunload', before); };
   }, [dirty, route.path, route.query.toString()]);
-  const edit = (change: (draft: wf.Workflow) => void) => { if (!draft || readOnly || pending) return; const copy = wf.copyWorkflow(draft); change(copy); setDraft(copy); setChecking(true); setStatus(''); setRestored(null); };
+  const edit = (change: (draft: wf.Workflow) => void) => { if (!draft || readOnly || pending) return; const copy = wf.copyWorkflow(draft); change(copy); setAdded(null); setDraft(copy); setChecking(true); setStatus(''); setRestored(null); };
   const select = (id: string, b = '') => { const query = new URLSearchParams({ phase: id }); if (b) query.set('block', b); go(base + '/' + view + '?' + query); };
   const selectTransition = (index: number) => go(base + '/' + view + '?transition=' + index);
   const details = () => go(base + '/' + view + '?details=1');
@@ -102,11 +108,25 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
     setPending(true); setError(''); wf.readWorkflow(savedPlace(), version).then((r) => { if (current()) { setDraft(wf.copyWorkflow(r.workflow!)); setRestored(version); setStatus(''); setChecking(true); setEditorKey((n) => n + 1); go(base + '/diagram'); } }).catch((e) => current() && setError(wf.failure(e))).finally(() => current() && setPending(false));
   });
   const reorder = (id: string, delta: number) => edit((d) => { const index = d.phases.findIndex((p) => p.id === id); if (index + delta < 0 || index + delta >= d.phases.length) return; const [p] = d.phases.splice(index, 1); d.phases.splice(index + delta, 0, p!); });
-  const add = (scope: wf.PhaseScope) => {
-    if (!draft) return; const after = draft.phases.filter((p) => p.scope === scope).at(-1);
-    const p = wf.newPhase(draft, after, t('workflows.phase.new'), t('workflows.phase.new_block')); p.scope = scope; p.first = !draft.phases.some((p) => p.scope === scope); p.blocks = [];
-    edit((d) => { d.phases.splice(after ? d.phases.findIndex((p) => p.id === after.id) + 1 : d.phases.length, 0, p); }); setFocusName(p.id); focusSelection(); select(p.id);
+  const openPicker = (request: NextStepRequest) => { if (!readOnly && !pending) setPicker(request); };
+  const closePicker = (restoreFocus = true) => { const trigger = picker?.trigger; setPicker(null); if (restoreFocus) requestAnimationFrame(() => { if (trigger?.isConnected) trigger.focus(); }); };
+  const pickNext = (choice: NextStepChoice, request = picker, rules = false) => {
+    if (!draft || !request || readOnly || pending || (choice.role !== undefined && draft.phases.find((p) => p.id === request.source)!.blocks.length >= 32)) return;
+    const result = applyNextStep(draft, templates, request, choice);
+    setDraft(result.next); setChecking(true); setStatus(''); setRestored(null);
+    setAdded({ message: result.message, before: wf.copyWorkflow(draft), query: route.query.toString() });
+    setPicker(rules && result.transition !== undefined ? { ...request, rules: result.transition } : null);
+    returnTarget.current = request.trigger;
+    if (result.transition !== undefined) selectTransition(result.transition);
+    else { setFocusName(result.blank ? result.phase : ''); setFocusSteps(result.block ?? ''); select(result.phase, result.block); }
+    if (!rules) { focusPanel.current = true; requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>(result.block ? '.cm-content' : '.wfb-detail textarea, .wfb-detail input')?.focus()); }
   };
+  const dropOnPhase = (request: NextStepRequest, target: string) => {
+    const p = draft?.phases.find((p) => p.id === target); if (!p) return;
+    pickNext({ id: 'existing-' + target, group: 'existing', name: p.name, description: '', existing: target }, request, true);
+  };
+  const undoAddition = () => { if (!added) return; setDraft(wf.copyWorkflow(added.before)); setChecking(true); setAdded(null); setPicker(null); setFocusSteps(''); setFocusName(''); go(base + '/' + view + (added.query ? '?' + added.query : '')); };
+
   const state = checking ? t('workflows.editor.checking') : status || (restored !== null ? t('workflows.editor.restored', { version: restored }) : dirty ? t('workflows.editor.unsaved') : '');
   const blocked = pending || checking || problems.length > 0 || !dirty;
   const saveReason = problems.length ? t('workflows.editor.fix_problems', { count: problems.length }) : checking ? t('workflows.editor.checking') : pending ? t('workflows.editor.saving') : !dirty ? t('workflows.editor.no_changes') : undefined;
@@ -119,7 +139,7 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
         {readOnly ? <><span class="wfb-read-only muted"><Icon name="lock" size={14} />{t('workflows.editor.read_only')}</span><button class="btn primary" type="button" onClick={() => setCopying(true)}>{entries.some((e) => e.scope === wf.WorkflowScope.SERVICE) ? t('workflows.editor.copy_repository') : t('workflows.editor.copy_server')}</button></> : <><div class="wfb-desktop-save">{saveControls()}</div>{!dirty && status && <span class="wfb-state wfb-phone-status muted" role="status">{status}</span>}<Menu class="btn icon" label={t('workflows.common.actions')} align="end" trigger={<Icon name="ellipsis" size={15} />} items={[{ label: t('workflows.list.copy'), onSelect: () => leave(() => setCopying(true)) }, { sep: true }, { label: t('workflows.list.delete'), danger: true, onSelect: () => currentEntry && removeWorkflow(currentEntry, entries, opened.folder || folder, s, () => { permitLeave.current = true; go('/workflows'); }) }]} /></>}
       </div>}
     </header>
-    {draft && <EditorToolbar draft={draft} tab={view} view={(tab) => go(base + "/" + tab + (route.query.toString() ? "?" + route.query : ""))} selected={phase?.id ?? ""} transition={transitionIndex !== null} add={add} connect={connect} rule={() => setRule({})} readOnly={readOnly} labels={labels} setLabels={setLabels} zoom={zoom} setZoom={setZoom} fit={() => setFitKey((n) => n + 1)} details={details} />}
+    {draft && <EditorToolbar draft={draft} tab={view} view={(tab) => go(base + "/" + tab + (route.query.toString() ? "?" + route.query : ""))} selected={phase?.id ?? ""} transition={transitionIndex !== null} add={openPicker} connect={connect} rule={() => setRule({})} readOnly={readOnly} labels={labels} setLabels={setLabels} zoom={zoom} setZoom={setZoom} fit={() => setFitKey((n) => n + 1)} details={details} />}
     {showProblems && problems.length > 0 && draft && <div ref={problemPanel} id="wfb-problems" class="wfb-problems-panel" role="region" aria-label={t('workflows.common.problem_list')} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeProblems(); } }}>
       <div class="wfb-section-head"><h2>{t('workflows.common.problems', { count: problems.length })}</h2><button class="btn" type="button" onClick={closeProblems}>{t('workflows.common.close_problems')}</button></div>
       <ul>{problems.map((p, i) => <li key={i}>{problemTarget(draft, p) ? <button type="button" class="link wfb-problem-text" onClick={() => { const target = problemTarget(draft, p)!; setShowProblems(false); focusSelection(); if (target.move !== undefined) selectTransition(target.move); else select(target.phase, target.block); }}>{problemText(draft, p)}</button> : <span>{problemText(draft, p)}</span>}</li>)}</ul>
@@ -128,16 +148,18 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
     {error && <div class="wfb-error-banner" role="alert">{error}{!draft && <button class="btn" type="button" onClick={() => setReadCount((n) => n + 1)}>{t('workflows.common.retry')}</button>}</div>}
     {!draft && pending && <div class="wfb-loading"><div class="wfb-skeleton">{[0, 1, 2, 3, 4, 5].map((n) => <div key={n} />)}</div><div class="wfb-skeleton">{[0, 1, 2].map((n) => <div key={n} />)}</div></div>}
     {draft && opened && <div class={'wfb-editor-body wfb-view-' + view + ((phaseId || transitionIndex !== null || detailView) ? ' wfb-show-detail' : '')} style={{ '--wfb-nav': navWidth + 'px' }}>
-      {view === 'diagram' ? <WorkflowMap draft={draft} selected={phase?.id ?? ''} selectedTransition={transitionIndex} select={(id) => { focusSelection(); select(id); }} selectTransition={(i) => { focusSelection(); selectTransition(i); }} problems={problems} labels={labels} zoom={zoom} setZoom={setZoom} fitKey={fitKey} connect={connect} readOnly={readOnly} /> : <div class="wfb-nav-pane"><Navigator draft={draft} selected={phase?.id ?? ''} block={blockId} select={select} problems={problems} readOnly={readOnly} add={add} reorder={reorder} /><Resizer side="right" class="wfb-resizer" label={t('workflows.phase.resize')} min={240} max={400} value={navWidth} reset={280} onChange={setNavWidth} /></div>}
+      {view === 'diagram' ? <WorkflowMap draft={draft} selected={phase?.id ?? ''} selectedTransition={transitionIndex} select={(id) => { focusSelection(); select(id); }} selectTransition={(i) => { focusSelection(); selectTransition(i); }} problems={problems} labels={labels} zoom={zoom} setZoom={setZoom} fitKey={fitKey} add={openPicker} dropOnPhase={dropOnPhase} ghost={picker?.ghost ? picker : null} readOnly={readOnly} /> : <div class="wfb-nav-pane"><Navigator draft={draft} selected={phase?.id ?? ''} block={blockId} select={select} problems={problems} readOnly={readOnly} add={openPicker} reorder={reorder} /><Resizer side="right" class="wfb-resizer" label={t('workflows.phase.resize')} min={240} max={400} value={navWidth} reset={280} onChange={setNavWidth} /></div>}
       <aside class="wfb-panel" ref={panel} onFocusCapture={(e) => { if (e.target instanceof HTMLElement && e.target.matches('button, input, textarea, select')) { const target = e.target; const reveal = () => { if (document.activeElement === target) target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }; reveal(); requestAnimationFrame(reveal); } }} aria-label={transitionIndex !== null ? t('workflows.moves.label') : phase && !detailView ? t('workflows.phase.name') : t('workflows.editor.details')} onKeyDown={(e) => { if (e.key === 'Escape' && returnTarget.current?.isConnected) { e.preventDefault(); e.stopPropagation(); returnTarget.current.focus(); } }}>
         <div class="wfb-panel-head"><h2>{transitionIndex !== null ? t('workflows.moves.transition') : phase && !detailView ? (block ? t('workflows.phase.block_name') : t('workflows.phase.name')) : t('workflows.editor.details')}</h2><button type="button" class="btn icon" aria-label={t('workflows.details.close')} title={t('workflows.details.close')} onClick={() => { if (view === 'text') go(base + '/text'); else go(base + '/diagram'); }}><Icon name="x" size={14} /></button></div>
-        {transitionIndex !== null ? <TransitionDetail draft={draft} index={transitionIndex} edit={edit} readOnly={readOnly} problems={problems} rule={(type) => setRule({ type })} remove={() => { edit((d) => { d.moves.splice(transitionIndex, 1); }); select(draft.moves[transitionIndex]!.fromPhaseId); }} /> : phase && !detailView ? <PhaseDetail key={editorKey} draft={draft} phase={phase} block={block} edit={edit} select={select} selectTransition={selectTransition} problems={problems} readOnly={readOnly} save={save} reorder={reorder} backToList={() => go(base + '/' + view)} focusName={focusName} /> : <div class="wfb-workflow-details">
+        {added && <div class="wfb-added" role="status"><span>{added.message}</span><button class="btn" type="button" onClick={undoAddition}>{t('workflows.next.undo')}</button></div>}
+        {transitionIndex !== null ? <TransitionDetail draft={draft} index={transitionIndex} edit={edit} readOnly={readOnly} problems={problems} rule={(type) => setRule({ type })} remove={() => { edit((d) => { d.moves.splice(transitionIndex, 1); }); select(draft.moves[transitionIndex]!.fromPhaseId); }} /> : phase && !detailView ? <PhaseDetail key={editorKey} draft={draft} phase={phase} block={block} edit={edit} select={select} selectTransition={selectTransition} problems={problems} readOnly={readOnly} save={save} reorder={reorder} backToList={() => go(base + '/' + view)} focusName={focusName} focusSteps={focusSteps} /> : <div class="wfb-workflow-details">
           <section class="wfb-used"><h3>{t('workflows.details.repositories')}</h3>{(() => { const own = new Set(entries.filter((e) => e.scope === wf.WorkflowScope.REPOSITORY && e.name).map((e) => e.repositoryId)); const hasServer = entries.some((e) => e.scope === wf.WorkflowScope.SERVICE); const repos = s.repos.filter((r) => place.scope === wf.WorkflowScope.REPOSITORY ? r.id === place.repositoryId : !own.has(r.id) && (place.scope === wf.WorkflowScope.SERVICE || !hasServer)); return repos.length ? <ul>{repos.map((r) => <li key={r.id}>{r.name}</li>)}</ul> : <p class="muted">{t('workflows.details.none')}</p>; })()}</section>
           <h3 class="wfb-details-heading">{t('workflows.editor.settings')}</h3><LoopSettings draft={draft} readOnly={readOnly} edit={edit} />
           <h3 class="wfb-details-heading">{t('workflows.editor.history')}</h3><History opened={opened} readOnly={readOnly} restore={restore} pending={pending} />
         </div>}
       </aside>
     </div>}
+    {picker && draft && <NextPicker key={picker.trigger.dataset.after ?? String(picker.insert ?? "toolbar")} draft={draft} templates={templates} loading={templateLoading} failed={templateFailed} request={picker} phone={phone} close={closePicker} changeRequest={setPicker} pick={pickNext} edit={edit} />}
     {rule && transitionIndex !== null && draft && <RuleDialog key={transitionIndex} draft={draft} index={transitionIndex} initial={rule.type} edit={edit} close={() => setRule(null)} />}
     {dirty && !readOnly && <div class="wfb-phone-save">{saveControls()}</div>}
     {copying && <CopyDialog s={s} entries={entries} folder={folder} source={savedPlace()} close={() => setCopying(false)} />}

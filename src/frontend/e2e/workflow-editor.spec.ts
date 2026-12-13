@@ -110,7 +110,8 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   await page.getByRole('button', { name: 'Edit text', exact: true }).click();
   await page.getByRole('textbox', { name: 'Contents of steps.md', exact: true }).fill('Build the agreed plan.');
   await page.getByRole('toolbar').getByRole('button', { name: 'Add phase', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Add phase', exact: true }).getByRole('button', { name: 'Every sprint', exact: true }).click();
+  await page.getByRole('dialog', { name: 'What comes next', exact: true }).getByRole('combobox', { name: 'Column', exact: true }).selectOption('2');
+  await page.getByRole('dialog', { name: 'What comes next', exact: true }).getByRole('option', { name: /^Blank phase/ }).click();
   const phaseName = page.getByRole('textbox', { name: 'Phase', exact: true });
   await expect(phaseName).toBeFocused();
   await phaseName.fill('Check');
@@ -175,4 +176,23 @@ workflowTest('A repository workflow is copied, edited, validated, saved, restore
   expect(site.server.callsOf('deleteWorkflow')[0]!.body).toMatchObject({ scope: WorkflowScope.REPOSITORY, repositoryId: repository.id });
   expect(site.server.callsOf('deleteWorkflow')[0]!.key).toMatch(/^[0-9a-f]{32}$/);
   await expect(page.getByRole('table', { name: 'Workflows', exact: true }).getByRole('link', { name: 'Build loop', exact: true })).toBeVisible();
+});
+
+
+workflowTest('The toolbar phase picker keeps its addition undoable until the next edit', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#/workflows`);
+  await page.getByRole('button', { name: 'New workflow', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('toolbar').getByRole('button', { name: 'Add phase', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'What comes next', exact: true });
+  await picker.getByRole('combobox', { name: 'Column', exact: true }).selectOption('1');
+  await picker.getByRole('option', { name: /^Blank phase/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Phase', exact: true })).toBeFocused();
+  await expect(page.locator('.wfb-added')).toContainText('Added New phase after Define');
+  await page.getByRole('button', { name: 'Undo addition', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save as version 2', exact: true, includeHidden: true }).first()).toBeDisabled();
+  await page.getByRole('toolbar').getByRole('button', { name: 'Add phase', exact: true }).click();
+  await picker.getByRole('option', { name: /^Blank phase/ }).click();
+  await page.getByRole('textbox', { name: 'Phase', exact: true }).fill('A named phase');
+  await expect(page.locator('.wfb-added')).toHaveCount(0);
 });

@@ -1050,12 +1050,49 @@ Loop settings and History have no separate tabs.
 The shipped workflow remains read only.
 Its copy action creates an editable override.
 
-Add phase chooses a band in a popover.
-It appends the phase to that band and focuses its name.
-Add transition chooses From phase and To phase in a popover.
-Dragging a phase's connection handle to another phase is a shortcut for the same operation.
-Each diagram phase and its outgoing transitions are keyboard buttons in file order.
-Enter or Space selects and focuses the panel's first field.
+The owner approved the next-step picker on 2026-12-13.
+Each phase has a plus button on its bottom edge.
+The selected phase always shows its plus button.
+Other phases show it on hover or keyboard focus.
+Each forward neighbour transition has an insertion plus beside its label.
+Clicking a plus opens a searchable picker in the canvas.
+The picker shifts or flips to remain inside the canvas.
+Suggested next lists up to three phases from the shipped workflow.
+Each phase choice names its lane, doer, step count, and purpose.
+Existing names are skipped unless the template points back to that phase.
+A node's picker also offers Builder, Test writer, Reviewer, and Team lead blocks.
+Existing phases and a blank phase follow the suggestions.
+Search reaches every existing phase.
+The empty search shows at most five existing phases.
+The list scrolls within 360 pixels.
+Arrow keys move through the choices.
+Enter picks a choice.
+Escape closes the picker and returns focus to its plus.
+
+Dragging from a node's plus draws a live line.
+The phase beneath the pointer is highlighted.
+A drop on a phase creates and selects the transition.
+It opens Why it moves on with the transition's label, actor, and check.
+A drop on empty canvas leaves a provisional Select step node and the same picker.
+Escape or a click outside removes that provisional node without changing the draft.
+A drag shorter than six pixels opens the click picker.
+A template choice adds its steps and blocks after the source in the same column.
+The connecting transition inherits the shipped move's label, actor, and check when available.
+Other new transitions use the source name followed by done.
+An insertion preserves the old transition's rules on the first replacement transition.
+The second replacement leads from the inserted phase to the old destination.
+A worker choice selects the block and focuses its empty steps.
+A blank phase choice focuses its name.
+The panel describes the addition with an Undo button until the next edit.
+Undo restores the draft before that single addition.
+Nothing is saved until Save.
+
+Add phase opens the same picker from the toolbar.
+Its column selector sets the source to the last phase of that column.
+Add transition retains its From phase and To phase popover.
+Each diagram phase, its plus, and its outgoing transitions are keyboard buttons in file order.
+Each outgoing insertion plus follows those transitions.
+Enter or Space selects a phase or transition and focuses its panel.
 Escape returns focus to the originating button.
 
 Text retains the grouped phase navigator and detail pane.
@@ -1066,6 +1103,8 @@ Close details returns to the navigator.
 A changed draft has a bottom save bar above the phone's safe area.
 The instructions editor uses the phone input font size.
 Long navigator names wrap.
+Each navigator phase offers Add phase after this.
+Its picker opens as a sheet with the same choices and keyboard behavior.
 
 The sample and a connected server use the same screens and contract.
 The four deployment modes use the same routes and scope precedence.

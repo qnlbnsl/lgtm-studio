@@ -143,10 +143,14 @@ for (const stress of [false, true]) test(`The ${stress ? 'stress' : 'demo'} diag
     await expect(node).toBeFocused();
     const outgoing = await node.locator('xpath=../..').locator('[data-transition]').count();
     await page.keyboard.press('Tab');
+    await expect(page.locator(`.wfb-connect-handle[data-after="${phase.id}"]`)).toBeFocused();
+    await page.keyboard.press('Tab');
     for (let i = 0; i < outgoing; i++) {
       expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-transition'))).toBe(true);
       await page.keyboard.press('Tab');
     }
+    const inserts = await node.locator('xpath=../..').locator('.wfb-insert-handle').count();
+    for (let i = 0; i < inserts; i++) await page.keyboard.press('Tab');
   }
   const source = workflow.phases.find((p) => workflow.moves.some((m) => m.fromPhaseId === p.id))!;
   const sourceNode = page.locator(`.wfb-map-node[data-phase="${source.id}"]`);
@@ -155,6 +159,7 @@ for (const stress of [false, true]) test(`The ${stress ? 'stress' : 'demo'} diag
   await expect(page.getByRole('textbox', { name: 'Phase', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(sourceNode).toBeFocused();
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   const arrow = page.locator('[data-transition]:focus');
   const index = await arrow.getAttribute('data-transition');
@@ -202,7 +207,9 @@ test('Dragging a connection handle creates the same transition as the popover', 
   await page.mouse.down();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
   await page.mouse.up();
-  await expect(page.getByRole('textbox', { name: 'Transition label', exact: true })).toHaveValue('Continue');
+  await expect(page.getByRole('dialog', { name: 'Why it moves on', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close picker', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Transition label', exact: true })).toHaveValue('Build done');
   await expect(page.getByRole('combobox', { name: 'From phase', exact: true })).toHaveValue('build|');
   await expect(page.getByRole('combobox', { name: 'To phase', exact: true })).toHaveValue('done|');
 });
@@ -260,4 +267,128 @@ test('A transition between columns stays horizontal at its source height', async
     expect(geometry.startY).toBeLessThan(geometry.sourceBottom);
     await expect(page.getByRole('button', { name: /1 Define → 3 Plan: Begin sprint/ })).toHaveCount(1);
   }
+});
+
+
+function nextDraft(server: import('./support/workflow-server').Fixture) {
+  const workflow = workflowSample().shipped;
+  workflow.phases = workflow.phases.filter((p) => ['define', 'plan', 'build', 'done'].includes(p.id));
+  workflow.phases.forEach((p) => { p.name = p.name.replace(/^\d+\s+/, ''); });
+  const ids = new Set(workflow.phases.map((p) => p.id));
+  workflow.moves = workflow.moves.filter((m) => ids.has(m.fromPhaseId) && ids.has(m.toPhaseId));
+  workflow.moves.push({ ...workflow.moves[0]!, fromPhaseId: 'build', toPhaseId: 'done', label: 'All teams merged', gate: 'tasks_done' });
+  server.state.templates = workflowSample().shipped;
+  server.state.overrides.set('service', [{ version: 1, workflow, savedAt: Date.now() }]);
+}
+
+test('The next-step picker adds a template and its move, and Undo restores the draft', async ({ page, site }, info) => {
+  nextDraft(site.server);
+  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  const phone = info.project.name === 'phone';
+  if (phone) await page.locator('.wfb-after-phase[data-after="build"]').click();
+  else {
+    await page.locator('.wfb-map-node[data-phase="build"]').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.wfb-connect-handle[data-after="build"]')).toBeFocused();
+    await page.keyboard.press('Enter');
+  }
+  const picker = page.getByRole('dialog', { name: 'What comes next', exact: true });
+  await expect(picker.getByRole('combobox', { name: 'Search steps', exact: true })).toBeFocused();
+  if (!phone) {
+    // Chromium can include the scrolling list itself in sequential focus.
+    for (let i = 0; i < 3 && await picker.count(); i++) await page.keyboard.press('Tab');
+    await expect(picker).toHaveCount(0);
+    await expect(page.locator('.wfb-connect-handle[data-after="build"]')).not.toBeFocused();
+    await page.locator('.wfb-connect-handle[data-after="build"]').focus();
+    await page.keyboard.press('Enter');
+  }
+  await expect(picker.getByRole('group', { name: 'Suggested next', exact: true }).getByRole('option').first()).toContainText('Verify');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Phase', exact: true })).toHaveValue('Verify');
+  await expect(page.locator('.wfb-added')).toContainText('Added Verify after Build');
+  expect(site.server.callsOf('saveWorkflow')).toHaveLength(0);
+  const changed = site.server.callsOf('validateWorkflow').at(-1)!.body.workflow as import('@lgtm/api/work').Workflow;
+  const verify = changed.phases.find((p) => p.name === 'Verify')!;
+  expect(verify.steps.length).toBeGreaterThan(100);
+  expect(changed.phases.map((p) => p.name)).toEqual(['Define', 'Plan', 'Build', 'Verify', 'Done']);
+  expect(changed.moves.at(-1)).toMatchObject({ fromPhaseId: 'build', toPhaseId: verify.id, label: 'All teams merged', by: 1, gate: 'tasks_done' });
+  await page.getByRole('button', { name: 'Undo addition', exact: true }).click();
+  await expect(page.locator('.wfb-added')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save as version 2', exact: true, includeHidden: true }).first()).toBeDisabled();
+});
+
+test('The picker adds a worker and focuses its empty steps', async ({ page, site }, info) => {
+  nextDraft(site.server);
+  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  if (info.project.name === 'phone') await page.locator('.wfb-after-phase[data-after="build"]').click();
+  else await page.locator('.wfb-connect-handle[data-after="build"]').click({ force: true });
+  await page.getByRole('combobox', { name: 'Search steps', exact: true }).fill('writes tests');
+  await page.getByRole('option', { name: /Test writer/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Role', exact: true })).toHaveValue('3');
+  await expect(page.getByRole('textbox', { name: 'Contents of steps.md', exact: true })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Contents of steps.md', exact: true })).toHaveText('');
+  await expect(page.locator('.wfb-added')).toContainText('Test writer');
+});
+
+test('Empty-canvas drops stay provisional, and target drops open the move rules', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'The sheet is the phone path.');
+  nextDraft(site.server);
+  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  const handle = page.locator('.wfb-connect-handle[data-after="build"]');
+  await handle.focus();
+  let a = (await handle.boundingBox())!;
+  const pane = (await page.locator('.wfb-map-scroll').boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 5, a.y + a.height / 2);
+  await page.mouse.up();
+  await expect(page.getByRole('combobox', { name: 'Search steps', exact: true })).toBeFocused();
+  await expect(page.locator('.wfb-ghost-node')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(pane.x + pane.width - 30, pane.y + pane.height - 60, { steps: 8 });
+  await expect(page.locator('.wfb-map-drag')).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator('.wfb-ghost-node')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Search steps', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.wfb-ghost-node')).toHaveCount(0);
+  await expect(handle).toBeFocused();
+  await expect(page.locator('.wfb-map-node')).toHaveCount(4);
+  await expect(page.locator('.wfb-map-route')).toHaveCount(3);
+  a = (await handle.boundingBox())!;
+  const b = (await page.locator('.wfb-map-node[data-phase="done"]').boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+  await expect(page.locator('.wfb-map-drop-target')).toHaveAttribute('data-phase', 'done');
+  await page.mouse.up();
+  await expect(page.getByRole('dialog', { name: 'Why it moves on', exact: true })).toBeVisible();
+  await expect(page.locator('.wfb-transition-detail').getByRole('textbox', { name: 'Transition label', exact: true })).toHaveValue('Build done');
+  await expect(page.locator('.wfb-map-route')).toHaveCount(4);
+});
+
+test('A connector plus inserts one phase and rewires only that transition', async ({ page, site }, info) => {
+  test.skip(info.project.name === 'phone', 'Phones use the Text view.');
+  nextDraft(site.server);
+  await page.goto(`${site.origin}/#/workflows/server/diagram`);
+  await page.locator('.wfb-insert-handle[data-insert="2"]').click();
+  const picker = page.getByRole('dialog', { name: 'What comes next', exact: true });
+  await expect(picker.getByRole('group', { name: 'Add a worker to this phase', exact: true })).toHaveCount(0);
+  await picker.getByRole('option', { name: /^Verify/ }).click();
+  await expect(page.locator('.wfb-map-node')).toHaveCount(5);
+  await expect(page.locator('.wfb-map-route')).toHaveCount(4);
+  const changed = site.server.callsOf('validateWorkflow').at(-1)!.body.workflow as import('@lgtm/api/work').Workflow;
+  const id = changed.phases.find((p) => p.name === 'Verify')!.id;
+  expect(changed.moves.some((m) => m.fromPhaseId === 'build' && m.toPhaseId === 'done')).toBe(false);
+  expect(changed.moves.slice(-2)).toMatchObject([
+    { fromPhaseId: 'build', toPhaseId: id, label: 'All teams merged', by: 1, gate: 'tasks_done' },
+    { fromPhaseId: id, toPhaseId: 'done', label: 'Verify done', by: 1, gate: '' },
+  ]);
+  await page.getByRole('button', { name: 'Undo addition', exact: true }).click();
+  await expect(page.locator('.wfb-map-node')).toHaveCount(4);
+  await expect(page.locator('.wfb-map-route')).toHaveCount(3);
 });

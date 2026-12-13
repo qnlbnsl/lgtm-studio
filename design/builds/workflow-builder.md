@@ -22,10 +22,11 @@ Diagram and Text edit one draft.
 | Toolbar | Switch views and add phases, transitions, and rules. | Shared buttons and local popovers. | Diagram, Text, add actions, label toggle, Fit, and zoom. | Add rule explains its disabled state until a transition is selected. |
 | Legend | Explain who moves work and what holds it. | Icons and text. | You, the agent, checks, and forward or back line styles. | Always present on Diagram. |
 | Canvas | Explain phase order and transitions. | The existing Scalable Vector Graphics (SVG) routing code. | Once per project and Every sprint columns. | No phases. |
-| Phase node | Show what happens in the phase. | A button with a lane stripe. | Name, lane stripe, ordered doers, and the total step count. | No steps in the warning colour. |
-| Transition | Explain why and how work moves. | A labelled arrow and a keyboard button. | Label, actor glyph, and optional lock. | The phase panel explains missing outgoing transitions. |
+| Phase node | Show what happens in the phase and offer the next step. | A button with a lane stripe and a bottom plus. | Name, lane stripe, ordered doers, and the total step count. | No steps in the warning colour. |
+| Transition | Explain why and how work moves, and insert a phase. | A labelled arrow, a keyboard button, and a neighbour insertion plus. | Label, actor glyph, and optional lock. | The phase panel explains missing outgoing transitions. |
 | Phase panel | Edit the phase's message and execution structure. | Shared fields, a parsed step list, and the existing code editor. | Properties, What the lead is told, blocks, and Transitions out. | The implicit lead block is described. |
 | Transition panel | Edit the path and rules immediately. | Shared fields and two rule rows. | Label, From phase, To phase, actor, and check meaning. | Must pass first can be None. |
+| Next-step picker | Suggest phases, add workers, or connect existing phases. | The editor popover and the shared menu listbox structure. | Search, grouped descriptions, lane stripes, and a bounded scrolling list. | A blank phase remains available. |
 | Rule dialog | Choose a rule type, then its value. | The shared Dialog. | Who moves it or Must pass first. | The server's fixed checks are filtered by source scope. |
 | Workflow details | Edit the name and loop settings, and restore versions. | Existing settings and History parts. | Repositories using the workflow, settings, and kept versions. | Shipped workflows explain their lack of local versions. |
 | Text | Provide the navigator and detail sheet on phones. | Existing Navigator and shared selection panel. | File order, blocks, fields, and transitions. | No phases with an add action. |
@@ -60,6 +61,47 @@ The step count remains visible when the doer text is truncated.
 Oversized diagrams scroll within their own pane.
 The diagram stores no extra workflow fields.
 
+## The next-step picker, approved on 2026-12-13
+
+A node's bottom plus opens Suggested next, Add a worker to this phase, Go to an existing phase, and Blank phase.
+The template phases and their move rules are read through the shipped workflow contract.
+Names are matched without the shipped numbering prefix.
+Suggested rows use plain names and descriptions.
+The worker descriptions follow the contract's role meanings.
+The first five existing phases appear before searching.
+Search includes names and descriptions in all four groups.
+The combobox keeps focus while arrow keys move the active option.
+Enter chooses that option.
+Escape dismisses and returns focus to the originating plus.
+The list scrolls within a height of 360 pixels.
+The popover shifts and flips within the canvas.
+The node's plus follows the node in keyboard order.
+The visible plus remains small inside a larger pointer target.
+
+Dragging shows a live line from the bottom of the source.
+A target phase receives a focus-colour outline.
+Dropping there creates and selects the transition and opens Why it moves on.
+Dropping on empty canvas opens the same picker with a provisional Select step node.
+Dismissal adds nothing.
+Pointer movement shorter than six pixels follows the click path.
+A connector plus offers the same groups except workers.
+Insertion replaces the chosen transition with two transitions in one draft operation.
+The first transition retains its old label, actor, and check.
+Other transitions remain unchanged.
+A template carries its name, lane, steps, and blocks into the draft.
+A worker opens its block with the empty steps focused.
+A blank phase opens with its name focused.
+The selected panel describes the operation and offers Undo until the next edit.
+Save and validation retain their existing behavior.
+
+The toolbar's Add phase uses the same picker.
+Its column selector chooses the last phase of that column as the source.
+At 390 pixels, Text is the only view.
+Each navigator phase offers Add phase after this.
+That action opens the same picker as a modal sheet.
+The sample and all four deployment modes use the same frontend and contract.
+There is no machine selector for this operation.
+
 ## The captures
 
 captured: The editor matrix contains 88 captures in [workflow-builder](workflow-builder/).
@@ -89,6 +131,9 @@ Captures of the removed tabs are deleted.
 ## The shared parts and deployment modes
 
 parts: Buttons, menus, Dialog, the resize primitive, and empty states use the existing interface module.
+The toolbar and next-step picker share the local Popover.
+The picker uses the existing menu-item and grouped listbox structure.
+Dialog accepts an initial focus selector so the phone sheet opens on Search steps.
 What the lead is told opens as a numbered step list.
 Each parsed row shows its path and its optional action on separate lines.
 Question steps have a labelled question glyph.
@@ -100,7 +145,7 @@ The editor grows with its document from a six-line minimum.
 Loop settings retains the existing setting rows, switches, and stepper.
 History retains the existing version contract.
 The new transition panel edits the existing move fields through the shared draft callback.
-The popover and connection handle call the same transition creation function.
+The phase picker and drag shortcut apply the same draft operation.
 No dependency was added.
 
 The sample and a connected server use the same screens.
@@ -129,20 +174,19 @@ The page has no horizontal overflow at the inspected widths.
 
 ## The verification record
 
-gate: The supplied access runner has plans for five editor states with both data sets at all three widths.
-Two additional plans cover the phone navigator.
-The first complete layout run passed 37 of the 38 plans.
-All 32 original plans passed.
-Five of the six Edit text plans passed.
-The remaining plan retained an Add block focus finding at 1000 pixels.
-Its evidence crop shows the editor edge instead of the button.
-A separate keyboard check confirms a visible two-pixel focus ring.
-The button stays inside the viewport through the 500-millisecond observation.
-The finding has a written reason and a separate button capture in the external task gate bundle.
-All 38 plans ran every automated check in that complete run.
-A later rerun after the resize callback adjustment was interrupted by the mock server exiting.
-The complete matrix must be repeated against the committed source before final acceptance.
-The plans and raw outputs are retained in the external task gate bundle.
+gate: The supplied access runner has 48 plans for the editor and picker.
+The matrix includes demo and worst-case data at 1440, 1000, and 390 pixels.
+Ten plans cover a node picker, a transition picker, or the phone sheet.
+All ten picker plans pass.
+The final results contain 47 passing plans and one focus finding.
+Two plans interrupted by a development reload passed when repeated against stable files.
+Every final plan ran all automated checks.
+The remaining finding concerns Add block at 390 pixels in Edit text.
+The gate's evidence crop misses the focused button after the panel scrolls.
+A separate keyboard-only capture shows its two-pixel focus ring.
+The button remains inside the viewport after 500 milliseconds.
+The written reason and button capture are retained as ui9-access-dispositions.md and ui9-add-block-390.png in the external task gate bundle.
+The gate exits one because that finding is retained.
 
 fingerprint: The editor uses shared density, spacing, colour, typography, and focus tokens.
 The Jira references supplied the interaction structure.
@@ -156,7 +200,7 @@ The 88 editor captures were regenerated in a complete run.
 Six complete scrolling canvases were captured separately.
 The 12 unchanged list captures were retained.
 A later capture rerun was interrupted by the mock server exiting.
-The final matrix and its visual inspection remain a handoff check.
+The next-step matrix was regenerated and inspected in this assignment.
 Representative diagram, phase, and focus captures were also inspected directly.
 The step list is readable in the phase panel.
 The vertical demo layout retains readable names, labels, and step counts.
@@ -165,10 +209,32 @@ The stacked layout is 100 percent at 1000 pixels.
 The browser geometry checks reject label overlaps, crossings through labels, labels over nodes, clipped nodes, and page overflow.
 They verify vertical file order and the stacked scrolling fallback.
 
-not checked: The final access and capture reruns remain open after the mock server exited.
-Actual screen-reader announcements remain untested.
+not checked: Actual screen-reader announcements remain untested.
 Frontend typechecking and the production build pass.
 The repository typecheck passes.
-Both workflow browser specifications pass 20 cases.
+The final workflow browser run passed 26 cases.
+Two existing Stall watch cases could not connect to their fixture server in that run.
+Both passed in an isolated rerun.
+The preceding full matrix passed all 28 cases.
 They verify initial Fit, vertical order, horizontal cross-column connectors, distinct arc endpoints, and the exact preservation of the original message through viewing, editing mode, and an unrelated save.
-Four phone cases are skipped because those features use the Text path there.
+Six phone cases are skipped because those features use the Text path there.
+
+## Verification of the next-step picker
+
+Confirmed live on 2026-12-13:
+The workflow checks passed across the final matrix and the two isolated fixture reruns.
+Six phone cases were skipped because their actions belong to Diagram.
+The new checks cover template contents and move rules, worker roles and steps focus, provisional drops, target highlighting, insertion, Undo, toolbar columns, and keyboard selection.
+The frontend typecheck and production build passed.
+The whole-repository typecheck passed.
+The build retains its existing large-chunk warning.
+The capture matrix adds 52 next-step images.
+Its prefixes are next-node-picker, next-empty-drag, next-ghost-picker, next-target-drag, next-insert-picker, next-added, and next-sheet.
+Each desktop state has demo and worst-case data at 1440 and 1000 pixels in both themes.
+The phone sheet has demo and worst-case data at 390 pixels in both themes.
+The first access run found that the plus pointer targets needed more space.
+The targets were expanded while retaining the small visible glyph.
+The 52 final captures were inspected in contact sheets.
+Representative desktop, phone, and worst-case captures were also inspected at full size.
+The final access results are recorded above.
+The privacy and whitespace checks pass.
