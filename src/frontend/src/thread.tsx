@@ -877,7 +877,7 @@ export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; 
     {!open && isQ && questionFeedback(r).feedback}
     {(open && !isQ || openThread) && <div class="req-actions qc-actions">
       {open && !isQ && <PermissionAnswers r={r} rule={rule} busy={busy} describedBy={about} onAnswer={(o) => run(act.answerRequest(r.id, o))} />}
-      {openThread && <a class="btn ghost qc-thread" href={href(openThread)} aria-describedby={about}>
+      {openThread && <a class="btn ghost qc-thread" href={href(openThread)} aria-label={tx('ui.brief_card.open_thread')} aria-describedby={about}>
         <Icon name="message-square" size={14} /><span class="qc-thread-word">{tx('ui.brief_card.open_thread')}</span>
       </a>}
     </div>}

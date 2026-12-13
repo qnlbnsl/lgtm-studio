@@ -1,3 +1,7 @@
+import { ChatScope, ChatState } from '@lgtm/api/chats';
+import { chatsOffered, promotionAwaitingJoin, useChats } from './server/chats';
+import { ChatsPage, chatStatus } from './screens/scoped-chat';
+import { GlobalChat } from './screens/global-chat';
 import { ModelsPage } from './screens/model-defaults';
 import { setDraftNotice } from './drafts';
 import { connectionWord } from './live/startup';
@@ -109,11 +113,25 @@ function workerTreeState(s: State, worker: ReturnType<typeof projectWorkers>[num
     : { state: waitingWord(worker) ?? workerStateWord(worker), tone: worker.state === 'failed' ? 'error' : null };
 }
 // The repository agent stands first under its repository. On a server it shows its state, as a worker does.
-function RepositoryAgentRow({ s, agent, repoId }: { s: State; agent: Agent; repoId: string }) {
+function RepositoryAgentRow({ s, agent, repoId, current }: { s: State; agent: Agent; repoId: string; current: boolean }) {
   const real = !!s.server.agentMode;
-  return <TreeRow kind="agent" depth={1} to={'/r/' + repoId} current={false} icon={<Avatar agent={agent} s={s} size="sm" status={!real} />}
+  return <TreeRow kind="agent" depth={1} to={'/r/' + repoId + (real && chatsOffered() ? '/chats' : '')} current={current} icon={<Avatar agent={agent} s={s} size="sm" status={!real} />}
     label={tx('app.project_tree.repository_agent')} title={real ? tx('app.project_tree.repository_agent') + ' · ' + agentRunsLine(s, agent) : undefined}
     state={real ? waitingWord(agent) ?? workerStateWord(agent) : null} tone={real && agent.state === 'failed' ? 'error' : null} />;
+}
+function RepositoryChatRows({ s, repoId, path }: { s: State; repoId: string; path: string }) {
+  const { chats } = useChats({ scope: ChatScope.REPOSITORY, repositoryId: repoId });
+  const base = '/r/' + repoId + '/chats/';
+  return <div class="tree-children" style="--guide:27px">
+    <TreeRow kind="agent" depth={2} to={base + 'new'} current={path === base + 'new'}
+      icon={<Icon name="plus" size={14} />} label={tx('chats.new')} />
+    {chats.filter((chat) => chat.state !== ChatState.CLOSED).map((chat) => {
+      const to = base + encodeURIComponent(chat.id);
+      return <TreeRow key={chat.id} kind="agent" depth={2} to={to} current={path === to}
+        icon={<Icon name="message-square" size={14} />} label={chat.title}
+        state={chatStatus(s, chat)} tone={chat.promotion ? 'warn' : null} />;
+    })}
+  </div>;
 }
 // An agent of a project on a server below its lead: a worker or a team lead.
 function ServerWorkerRow({ s, worker, depth, current }: { s: State; worker: ReturnType<typeof projectWorkers>[number]; depth: number; current: boolean }) {
@@ -167,14 +185,16 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
   </button>;
   return <>{shown.map(({ r, projects }) => {
     const rk = 'repo:' + r.id; const ropen = s.expanded[rk] ?? false;
-    const rn = answerableRequests(s).filter((q) => projectOf(s, q.project).repo === r.id).length;
+    const inChats = ropen && path.startsWith(`/r/${r.id}/chats`) && chatsOffered();
+    const rn = answerableRequests(s).filter((q) => projectOf(s, q.project)?.repo === r.id).length;
     const hasFolders = repositoryMode ? !!r.folderRecords?.length : Object.keys(r.folders).length > 0;
     return <div key={r.id}>
-      <TreeRow kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`)} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!hasFolders && !repositoryMode ? <span class="faint">{tx('app.project_tree.not_set_up')}</span> : !ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
+      <TreeRow kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={!inChats && (path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`))} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!hasFolders && !repositoryMode ? <span class="faint">{tx('app.project_tree.not_set_up')}</span> : !ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
           <Icon name="plus" size={13} />
         </button>} />
       {ropen && <div class="tree-children" style="--guide:13px">
-        {!live.on && r.agent && byId(s.agents, r.agent) && <RepositoryAgentRow s={s} agent={byId(s.agents, r.agent)!} repoId={r.id} />}
+        {!live.on && r.agent && byId(s.agents, r.agent) && <RepositoryAgentRow s={s} agent={byId(s.agents, r.agent)!} repoId={r.id} current={inChats && !route.parts[3]} />}
+        {s.server.agentMode && chatsOffered() && r.agent && <RepositoryChatRows s={s} repoId={r.id} path={path} />}
         {projects.length === 0 && <div class="tree-row" style="padding-left:38px"><span class="faint">{tx('app.project_tree.no_projects')}</span></div>}
         {projects.map((p) => {
           const pk = 'project:' + p.id; const popen = s.expanded[pk] ?? false;
@@ -633,6 +653,7 @@ const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   board: { name: '', subs: [[], ['table'], ['roadmap']] },
   sprint: { name: '', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
   task: { name: tx('app.command_center_navigation.task'), subs: [[ANY]] }, team: { name: '', subs: [[], [ANY]] }, agents: { name: tx('app.command_center_navigation.agents'), subs: [[]] },
+  chats: { name: tx('chats.tab'), subs: [[], [ANY]] },
   conversation: { name: tx('app.command_center_navigation.conversation'), subs: [[], [ANY]] },
   'message-board': { name: '', subs: [[], [ANY], ['post', ANY]] },
   terminal: { name: tx('app.command_center_navigation.the_terminal'), subs: [[]] },
@@ -736,7 +757,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const tab = route.parts[2] || home; const lead = leadOf(s, project);
   // A project of the real workspace keeps every address it is given. Its views show only what the server sends.
   const real = !!s.server.agentMode;
-  const realPage = real ? realView(tab, route.parts.slice(3)) : null;
+  const realPage = real && (tab !== 'chats' || chatsOffered()) ? realView(tab, route.parts.slice(3)) : null;
   // The phase of a project on a server. Past 1 Define, the End result is a view of Status and the Command center is the first view.
   useStage(s, real ? project.id : null);
   // The project's test runs stay open while it is shown, so its idle agents can show "Waiting for tests".
@@ -751,7 +772,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const renamed = ({ workflow: 'status', project: 'end-result', messages: 'message-board', mocks: 'design' } as Record<string, string>)[tab];
   const p3 = route.parts[3]; const q = route.query.toString();
   const finishedPage = tab === 'status' && p3 === 'result' && isFinishedPhase(realStage?.phaseId);
-  const chatAgent = tab === 'conversation' ? agentOf(s, p3 || lead.id) : null;
+  const chatAgent = tab === 'conversation' ? byId(s.agents, p3 || lead.id) : null;
   const chatName = chatAgent?.project === project.id ? chatAgent.name : undefined;
   const canonicalChat = legacyChatPath(route);
   // An address without a view moves to the project's first view once the project's stage names it.
@@ -772,6 +793,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     if (tab === 'sprint') return (route.parts[5] && byId(s.tasks, route.parts[5])?.label) || byId(s.sprints, p3)?.label || tx('app.project_page_titles.sprint');
     if (tab === 'task') return byId(s.tasks, p3)?.label || tx('app.project_page_titles.task');
     if (tab === 'team') { const tm = teamOf(s, p3!); return tm ? teamName(tm) : tx('app.project_page_titles.team'); }
+    if (tab === 'chats') return tx('chats.tab');
     if (tab === 'conversation') return chatName || tx('app.project_view.project_lead');
     if (tab === 'agents') return tx('app.project_page_titles.agents');
     if (tab === 'status') return finishedPage ? tx('workflow.finished.title') : p3 === 'review' ? tx('app.project_page_titles.reviews') : tx('app.project_page_titles.status');
@@ -793,6 +815,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // A defined project's end result opens from Status.
     // The command center is the first view of a project that is past Define.
     !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
+    real && chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: tx('app.project_navigation.board') },
     !live.on && homeTab(s, project) === 'end-result' && { id: 'end-result', label: tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
@@ -841,13 +864,15 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const wantPanel = docked && s.prefs.panelOpen && !(narrow && s.ui?.panelAuto !== true);
   const showPanel = docked && (narrow ? s.ui?.panelDrawer : s.prefs.panelOpen || !!side);
   const togglePanel = () => (narrow ? update((st) => { st.ui = { ...(st.ui || {}), panelDrawer: !st.ui?.panelDrawer }; }) : act.setPref('panelOpen', !s.prefs.panelOpen));
-  if (realPage && tab === 'conversation' && !serverAgentDetails) return <div class="workspace">
+  if (realPage && (tab === 'chats' || tab === 'conversation' && !serverAgentDetails)) return <div class="workspace">
     <div class="view">
       <nav class="tabrow" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
-        <Tabs tabs={tabs} current={null} base={`/p/${project.id}/`} />
+        <Tabs tabs={tabs} current={tab === 'chats' ? tab : null} base={`/p/${project.id}/`} />
       </nav>
       <div class="view-body" style="overflow:hidden;display:flex;flex-direction:column">
-        {withServerTerm(<ChatTab s={s} project={project} agentId={p3 || lead.id} route={route} />, true)}
+        {withServerTerm(tab === 'chats'
+          ? <ChatsPage key={project.id} s={s} lead={lead} parent={{ scope: ChatScope.PROJECT, projectId: project.id }} project={project} route={route} />
+          : <ChatTab s={s} project={project} agentId={p3 || lead.id} route={route} />, true)}
       </div>
     </div>
   </div>;
@@ -1098,7 +1123,7 @@ function App() {
   // The repository's own project of a server has the repository's page.
   else if (top === 'p' && project && isMain(project) && !route.parts[1]!.startsWith(MAIN)) { queueMicrotask(() => swap('/r/' + project.repo)); content = null; }
   else if (top === 'p' && project) content = <ProjectView s={s} route={route} project={project} />;
-  else if (top === 'p' && projectAwaitingJoin(route.parts[1]!)) content = <div class="view-body">
+  else if (top === 'p' && (projectAwaitingJoin(route.parts[1]!) || promotionAwaitingJoin(route.parts[1]!))) content = <div class="view-body">
     <div class="page" role="status" aria-busy="true"><Empty title={tx('app.app.loading')} /></div>
   </div>;
   else if (top === 'p') content = <div class="view-body">
@@ -1145,6 +1170,7 @@ function App() {
     <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} terminalOpen={s.server.repositoryMode && !terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
     {drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
     <div class="main"><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</div>
+    {repositoryReady && s.server.agentMode && chatsOffered() && <GlobalChat s={s} />}
     <DialogHost s={s} />
     <Toasts s={s} />
   </div>;

@@ -1,0 +1,61 @@
+.scoped-chats {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(214px, min(28%, 290px)) minmax(0, 1fr);
+  min-height: 0;
+}
+.chat-list {
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3) var(--space-2);
+  border-right: 1px solid var(--color-line);
+  background: var(--color-sidebar);
+}
+.chat-list > a, .chat-list > details > :is(summary, a) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.chat-list > details > summary::after { content: '›'; margin-left: auto; }
+.chat-list > details[open] > summary::after { transform: rotate(90deg); }
+.chat-list > details > a { padding-left: var(--space-5); }
+.chat-list :is(a, summary):hover { background: var(--color-raised); }
+.chat-list a[aria-current="page"] { color: var(--color-primary); background: var(--color-primary-soft); }
+.chat-list .start-chat { color: var(--color-primary); font-weight: var(--weight-medium); }
+.chat-list small { margin-left: auto; font-size: var(--text-xs); color: var(--color-muted); text-align: right; }
+.chat-list > details, .chat-list > section { margin-top: var(--space-2); }
+.chat-list > p { padding: var(--space-2); overflow-wrap: anywhere; }
+.chat-list .icon { flex: none; }
+.chat-pane:not([hidden]), .chat-conversation {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.chat-pane .mc-box > * { margin-inline: auto; }
+.chat-pane .panel-head .who, .chat-conversation .panel-head .who { max-width: 40%; }
+.chat-pane .mc-col { margin-inline: auto; }
+.chat-start {
+  width: min(100%, 650px);
+  margin: auto;
+  padding: var(--space-4);
+  overflow: auto;
+}
+.chat-start h2 { font-size: var(--text-lg); font-weight: var(--weight-strong); }
+.chat-start p { margin: var(--space-2) 0 var(--space-4); line-height: 1.55; }
+.chat-opening { padding: 0; }
+.chat-opening [role="alert"] { color: var(--color-error); }
+@media (max-width: 760px) {
+  .scoped-chats { display: flex; flex-direction: column; }
+  .chat-switch { align-self: flex-start; margin: 6px var(--space-2); }
+  .chat-list { flex: 1; border: 0; }
+  .chat-list > a, .chat-list > details > :is(summary, a) { min-height: 44px; }
+  .chat-pane .mc-box { padding-inline: var(--space-2); }
+}

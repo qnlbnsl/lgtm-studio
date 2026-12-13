@@ -1,0 +1,177 @@
+import { Code, ConnectError } from '@connectrpc/connect';
+import { AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
+import { ChatScope, ChatService, ChatState } from '@lgtm/api/chats';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ProjectService } from '@lgtm/api/projects';
+import { RequestService, RequestState } from '@lgtm/api/requests';
+import { SessionService } from '@lgtm/api/session';
+import { SignInMachineState, SignInService } from '@lgtm/api/signins';
+import { expect } from '@playwright/test';
+import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
+import { serveWebsite, test } from './support/repository-server';
+
+const scope = ChatScope.GLOBAL;
+const clientId = 'laptop';
+const older = { id: 'earlier', title: 'Machine setup', scope, agentId: 'previous', state: ChatState.CLOSED, clientId };
+const current = { id: 'created', title: 'Available models', scope, agentId: 'current', state: ChatState.OPEN, clientId };
+const accounts = [
+  { id: 'spare', harness: 'codex', name: 'Spare', enabled: true },
+  { id: 'work', harness: 'codex', name: 'Work', enabled: true },
+  { id: 'off', harness: 'codex', name: 'Disabled', enabled: false },
+  { id: 'other', harness: 'cursor', name: 'Other', enabled: true },
+].map((account) => ({ ...account, machines: [{ clientId, state: SignInMachineState.WORKS, preferred: account.id === 'work' }] }));
+const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
+
+test.use({ ignoreHTTPSErrors: true });
+test('Studio chat preserves an opening draft and switches between independent threads over a repository page.', async ({ page, website }) => {
+  const site = await serveWebsite(website);
+  const create = controlledAgentUnary(ChatService.method.createChat);
+  const lists: { scope: ChatScope; repositoryId: string; projectId: string }[] = [];
+  let created = false;
+  const peer = await serveAgentServer({
+    pageOrigin: site.origin, tls: true,
+    routes(router) {
+      router.rpc(SessionService.method.getServer, () => ({
+        product: 'lgtm-studio', contract: 1, signedIn: true,
+        services: [ProjectService, AgentService, ChatService, SignInService, RequestService].map((service) => service.typeName),
+      }));
+      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { clients: [
+          { id: 'desk', name: 'Desk', state: ClientState.ONLINE },
+          { id: clientId, name: 'Laptop', state: ClientState.ONLINE },
+          { id: 'offline', name: 'Offline', state: ClientState.OFFLINE },
+        ] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { repositories: [{ id: 'repo', name: 'Fixture repository',
+          folders: [{ id: 'folder', clientId: 'desk', resolvedPath: '/fixture/repo' }] }] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { projects: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { agents: [older, current].map((chat) => ({
+          id: chat.agentId, chatId: chat.id, clientId, harness: 'codex', name: 'Studio', threadRevision: 1n, signInId: 'spare',
+          state: chat === older ? AgentState.STOPPED : AgentState.IDLE,
+        })) } } };
+        await untilAborted(signal);
+      });
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { choices: ['codex', 'cursor'].map((harness) => ({
+          id: harness, clientId, harness, signInId: harness === 'codex' ? 'work' : 'other',
+          result: { case: 'description' as const, value: { signedIn: true,
+            models: [{ id: 'sample', label: 'Sample', efforts: [{ id: 'deep', label: 'Deep' }] }] } },
+        })) } } };
+        await untilAborted(signal);
+      });
+      router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: accounts } } };
+        await untilAborted(signal);
+      });
+      router.rpc(RequestService.method.watchRequests, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { requests: [{
+          id: 'prompt', agentId: current.agentId, clientId, threadItem: 2n, state: RequestState.OPEN,
+          body: { case: 'question', value: { message: 'Which account should I check?' } },
+        }] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(RequestService.method.watchPermissionSettings, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { settings: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(AgentService.method.watchThread, async function* ({ agentId }, { signal }) {
+        yield { change: { case: 'all', value: { threadRevision: 1n, items: [
+          { number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.AGENT,
+            content: { case: 'text', value: agentId === older.agentId ? '**Earlier answer**' : '**Current answer**' } },
+          ...(agentId === current.agentId ? [{ number: 2n, threadRevision: 1n, kind: ThreadItemKind.REQUEST, requestId: 'prompt' }] : []),
+        ] } }, position: { value: 1n } };
+        await untilAborted(signal);
+      });
+      router.rpc(ChatService.method.listChats, (request) => {
+        if (request.scope !== scope) return {};
+        lists.push(request);
+        return { chats: created ? [current, older] : [older] };
+      });
+      create.register(router);
+    },
+  });
+  try {
+    const allowed = new Set([site.origin, peer.origin]);
+    await page.route((url) => !allowed.has(url.origin), (route) => route.abort());
+    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+    await page.goto(site.origin + '/#/r/repo');
+    const launch = page.getByRole('button', { name: 'Open Studio chat' });
+    const panel = page.getByRole('dialog', { name: 'Studio chat' });
+    const history = panel.getByRole('button', { name: 'Chat history' });
+    const message = panel.getByRole('textbox', { name: 'Message' });
+    const choice = (name: string) => panel.getByRole('combobox', { name, exact: true });
+    await expect(launch).toBeVisible({ timeout: 20_000 });
+    await launch.press('Enter');
+    await expect(panel).toBeFocused();
+    await expect(choice('Account')).toHaveValue('work');
+    await expect(choice('Machine')).toHaveValue(clientId);
+    await expect(choice('Account').locator('option')).toHaveCount(2);
+    await expect(choice('Harness').locator('option')).toHaveCount(1);
+    await expect(choice('Machine').locator('[value="offline"]')).toHaveAttribute('disabled', '');
+    await message.fill('Which models can I use?');
+    await choice('Machine').selectOption('desk');
+    const send = panel.getByRole('button', { name: 'Send', exact: true });
+    await expect(send).toBeDisabled();
+    await choice('Machine').selectOption(clientId);
+    await choice('Account').selectOption('spare');
+    await choice('Model').selectOption('sample');
+    await choice('Effort').selectOption('deep');
+    await expect(choice('Account')).toHaveValue('spare');
+    await history.click();
+    await expect(panel.getByText('Machine setup')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(message).toHaveValue('Which models can I use?');
+    await page.keyboard.press('Escape');
+    await expect(launch).toBeFocused();
+    await launch.click();
+    await expect(choice('Effort')).toHaveValue('deep');
+    await expect(choice('Account')).toHaveValue('spare');
+    await expect(send).toBeEnabled();
+    await message.press('Enter');
+    await expect.poll(() => create.calls.length).toBe(1);
+    await expect(history).toBeDisabled();
+    await expect(choice('Account')).toBeDisabled();
+    expect(create.calls[0]!.body).toMatchObject({ scope, repositoryId: '', projectId: '', clientId, harness: 'codex',
+      signInId: 'spare', modelId: 'sample', effortId: 'deep', text: 'Which models can I use?' });
+    create.calls[0]!.refuse(new ConnectError('At capacity.', Code.FailedPrecondition));
+    await expect(panel.getByRole('alert')).toBeVisible();
+    await expect(message).toHaveValue('Which models can I use?');
+    await send.click();
+    await expect.poll(() => create.calls.length).toBe(2);
+    created = true;
+    create.calls[1]!.commitReply({ chat: current });
+    await expect(panel.locator('b').filter({ hasText: 'Current answer' })).toBeVisible();
+    await history.click();
+    await panel.getByText('Machine setup').click();
+    await expect(panel.locator('b').filter({ hasText: 'Earlier answer' })).toBeVisible();
+    await expect(panel.getByText('Current answer')).toHaveCount(0);
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await panel.getByRole('button', { name: 'New chat' }).click();
+    await expect(message).toHaveValue('');
+    expect(lists.length).toBeGreaterThan(0);
+    for (const request of lists) expect(request).toMatchObject({ scope, repositoryId: '', projectId: '' });
+    await expect(page).toHaveURL(site.origin + '/#/r/repo');
+    await panel.getByRole('button', { name: 'Close Studio chat' }).click();
+    await page.goto(site.origin + '/#/r/repo?tab=one&studioChat=created&req=prompt');
+    await expect(panel.getByText('Current answer')).toBeVisible();
+    await expect(page).toHaveURL(site.origin + '/#/r/repo?tab=one');
+    await expect(panel.locator('#req-prompt')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(launch).toBeFocused();
+    await page.goto('about:blank');
+    await page.goto(site.origin + '/#/r/repo?studioChat=earlier');
+    await expect(panel.getByText('Earlier answer')).toBeVisible();
+    await expect(page).toHaveURL(site.origin + '/#/r/repo');
+  } finally {
+    await peer.stop();
+    await site.stop();
+  }
+});
