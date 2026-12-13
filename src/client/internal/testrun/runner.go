@@ -332,6 +332,12 @@ func (r *Runner) release(j *job) {
 	if r.job == j {
 		r.job = nil
 	}
+	if kept != nil && j.stopped.Load() {
+		// Revocation raced the last page of a list. Its prepared database
+		// and checkout must not be handed to a later part.
+		r.keeps.Go(kept.release)
+		kept = nil
+	}
 	if kept != nil {
 		r.kept = kept
 		r.keeps.Go(func() { r.expire(kept) })
@@ -439,36 +445,49 @@ func (r *Runner) expire(kept *prepared) {
 // Stop stops a job. A job that the runner does not hold is already gone, and nothing happens.
 func (r *Runner) Stop(jobID string) {
 	r.mu.Lock()
-	j := r.job
+	defer r.mu.Unlock()
 	if r.next != nil && r.next.id == jobID {
-		j = r.next
+		r.stopLocked(r.next)
+	} else if r.job != nil && r.job.id == jobID {
+		r.stopLocked(r.job)
 	}
-	if j == nil || j.id != jobID {
-		r.mu.Unlock()
-		return
+}
+
+// StopAll withdraws test work without shutting down the runner. Cancel the
+// waiting part under the same lock as its list so it cannot start in between.
+func (r *Runner) StopAll() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.next != nil {
+		r.stopLocked(r.next)
 	}
-	if !j.started {
-		// A part that waits for its pages, or for the end of its list, ends without running.
-		j.started = true
-		if r.next == j {
-			r.next = nil
-		}
-		r.mu.Unlock()
-		r.jobs.Go(func() {
-			reported := j.end(linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED, "", time.Now())
-			r.mu.Lock()
-			if r.job == j {
-				r.job = nil
-			}
-			r.mu.Unlock()
-			if reported {
-				_ = os.Remove(r.folder("jobs", j.id))
-			}
-		})
-		return
+	if r.job != nil {
+		r.stopLocked(r.job)
 	}
-	r.mu.Unlock()
+	if kept := r.kept; kept != nil {
+		r.kept = nil
+		close(kept.taken)
+		r.keeps.Go(kept.release)
+	}
+}
+
+func (r *Runner) stopLocked(j *job) {
 	j.stop()
+	if j.started {
+		return
+	}
+	// A part waiting for pages or for the end of its list has no goroutine
+	// to report its end. Detach it before accepting another command.
+	if r.next == j {
+		r.next = nil
+	} else {
+		r.job = nil
+	}
+	r.jobs.Go(func() {
+		if j.end(faultStopped, "", time.Now()) {
+			_ = os.Remove(r.folder("jobs", j.id))
+		}
+	})
 }
 
 // Shutdown ends every job without a report and waits for their processes and databases. Their

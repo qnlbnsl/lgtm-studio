@@ -505,7 +505,8 @@ func (p *Part) sendStops(ctx context.Context) error {
 	var stops []stop
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT id, machine_id FROM test_jobs WHERE stop_requested AND NOT stop_sent AND machine_id IS NOT NULL LIMIT 100`)
+SELECT j.id, j.machine_id FROM test_jobs j JOIN machines m ON m.id = j.machine_id
+WHERE j.stop_requested AND NOT j.stop_sent AND m.approval = 'approved' LIMIT 100`)
 		if err != nil {
 			return err
 		}
@@ -517,21 +518,26 @@ SELECT id, machine_id FROM test_jobs WHERE stop_requested AND NOT stop_sent AND 
 	}
 	for _, s := range stops {
 		err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			// Revoking Tests must not prevent cleanup. Keep approval and the
+			// machine lock as prerequisites, including when retrying a stop.
+			machine, err := p.registry.Lock(ctx, tx, s.MachineID)
+			if errors.Is(err, machines.ErrNoMachine) || (err == nil && machine.Approval != machines.ApprovalApproved) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
 			var pending bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND stop_requested AND NOT stop_sent)`,
 				s.JobID).Scan(&pending); err != nil || !pending {
 				return err
 			}
-			if machine, err := p.registry.Lock(ctx, tx, s.MachineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+			if _, err := p.commands.EnqueueCommand(ctx, tx, s.MachineID, &linkv1.Command{Action: &linkv1.Command_StopTestJob{
+				StopTestJob: &linkv1.StopTestJob{JobId: s.JobID},
+			}}, commandLifetime); err != nil {
 				return err
-			} else if err == nil && machine.RunsTests && machine.Approval == machines.ApprovalApproved {
-				if _, err := p.commands.EnqueueCommand(ctx, tx, s.MachineID, &linkv1.Command{Action: &linkv1.Command_StopTestJob{
-					StopTestJob: &linkv1.StopTestJob{JobId: s.JobID},
-				}}, commandLifetime); err != nil {
-					return err
-				}
 			}
-			_, err := tx.Exec(ctx, `UPDATE test_jobs SET stop_sent = true WHERE id = $1`, s.JobID)
+			_, err = tx.Exec(ctx, `UPDATE test_jobs SET stop_sent = true WHERE id = $1`, s.JobID)
 			return err
 		})
 		if err != nil {

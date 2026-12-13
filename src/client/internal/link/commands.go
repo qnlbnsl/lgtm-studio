@@ -193,6 +193,11 @@ func (h *commandHandler) applyState(state *linkv1.MachineState) {
 	case state.GetRevision() > h.state.GetRevision():
 		h.state = proto.CloneOf(state)
 		h.storeRoles()
+		if h.tests != nil && (!state.GetRunsTests() || state.GetApproval() != linkv1.Approval_APPROVAL_APPROVED) {
+			// A new standing can arrive before the server's stop command,
+			// including in the welcome after reconnecting.
+			h.tests.StopAll()
+		}
 		if h.runner.agentLimit != nil {
 			h.runner.agentLimit(h.state.AgentLimit)
 		}
@@ -788,17 +793,19 @@ func (h *commandHandler) testKeysUnsafe(msg *linkv1.Command) bool {
 	return false
 }
 
-// runTestCommand hands a test command to the runner. A machine without the role Tests, or without
-// a runner, answers it as unsupported (rule 6). A job is done when the runner recorded it, and
-// failed when the runner holds another job.
+// A stop can still arrive after the machine lost Tests. Only listing or
+// starting a part requires the role. The caller already checked approval.
 func (h *commandHandler) runTestCommand(msg *linkv1.Command) linkv1.CommandOutcome {
-	_, tests, slots := h.machineRoles()
-	if !tests || h.tests == nil {
+	if h.tests == nil {
 		return outcomeUnsupported
 	}
 	if stop := msg.GetStopTestJob(); stop != nil {
 		h.tests.Stop(stop.GetJobId())
 		return outcomeDone
+	}
+	_, tests, slots := h.machineRoles()
+	if !tests {
+		return outcomeUnsupported
 	}
 	return h.tests.Begin(msg, slots)
 }

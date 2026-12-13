@@ -47,7 +47,11 @@ func TestDeliveryChecksRolesAfterClaim(t *testing.T) {
 		}}}, true, true, false},
 		{"machine scan", scanAction(), false, true, true},
 		{"stop test", &linkv1.Command{Action: &linkv1.Command_StopTestJob{StopTestJob: &linkv1.StopTestJob{JobId: revisionFourItem}}}, false, true, true},
-		{"test role revoked", &linkv1.Command{Action: &linkv1.Command_StopTestJob{StopTestJob: &linkv1.StopTestJob{JobId: revisionFourItem}}}, true, false, false},
+		{"stop after test role revoked", &linkv1.Command{Action: &linkv1.Command_StopTestJob{StopTestJob: &linkv1.StopTestJob{JobId: revisionFourItem}}}, true, false, true},
+		{"list after test role revoked", &linkv1.Command{Action: &linkv1.Command_ListTests{ListTests: &linkv1.ListTests{
+			JobId: revisionFourItem, RunId: actionRun, SuiteKey: "unit", Os: "linux", TreeId: strings.Repeat("a", 40),
+			SourceBytes: 1, SourceSha256: make([]byte, 32), Definition: "{}", Scope: linkv1.TestScope_TEST_SCOPE_ALL,
+		}}}, true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setMachineRoles(t, f, m.ID, true, true)

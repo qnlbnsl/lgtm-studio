@@ -376,6 +376,29 @@ func TestBusyRunnerAndStop(t *testing.T) {
 	}
 }
 
+func TestStopAllCancelsListAndWaitingPart(t *testing.T) {
+	rec := newRecorder()
+	r := testRunner(t, t.TempDir(), nil, rec, nil)
+	// Hold the list after its last report, before release can start the part.
+	list := newJob(r, jobSpec{id: newID(), list: true}, 1)
+	list.started = true
+	list.listed.Store(true)
+	list.handover = newPrepared(r, list.spec)
+	r.job = list
+	part, id := partCommand(&testSource{}, "{}", "unit", list.id, "item")
+	if r.Begin(part, 1) != outcomeDone {
+		t.Fatal("The part did not queue behind the list.")
+	}
+	r.StopAll()
+	r.release(list)
+	if !list.stopped.Load() || list.ctx.Err() == nil || r.Busy() || r.kept != nil {
+		t.Fatal("The runner retained work after losing the Tests role.")
+	}
+	if got := rec.ended(t, id, 5*time.Second); got.GetFault() != faultStopped {
+		t.Fatalf("The waiting part ended with %v.", got)
+	}
+}
+
 // A client that restarts during a part reports it as interrupted (rule 47).
 func TestInterruptedJobAfterRestart(t *testing.T) {
 	state := t.TempDir()
