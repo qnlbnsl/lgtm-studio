@@ -3795,3 +3795,28 @@ The time was not measured, and the step that takes it is not known.
 The candidates are the check of the checkout's tools before each start, the start of the harness in its isolation, and the page learning late that the start finished.
 The screen shows no step while it waits.
 State: open, to be measured.
+
+## 2223. The paired check of read-only folders in the isolation times out on the base branch
+
+Found on 2026-12-13 during the host checks of the tool installer.
+`TestIsolationReadOnlyFolders` in `src/linktest` stops at `isolation_test.go:462` with a timeout while it waits for a usable description of the scripted harness.
+It fails the same way on the base branch without the tool installer, so an earlier merge broke it.
+No check that runs before a merge requires this paired test.
+State: open, not investigated.
+
+## 2224. The server ends a start after eight minutes while the client still installs tools
+
+Found on 2026-12-13 by the builder of the tool installer, by reading.
+The client gives each tool ten minutes to install before a start.
+A sweep of the server marks a start as timed out once it is eight minutes old and queues a stop, which the client obeys.
+A fresh machine that needs several large tools can therefore lose its first start.
+Installing when a repository is added removes most of the cases; the server's sweep must also know that a start waits for an install.
+State: open, for the second part of the toolsets work.
+
+## 2225. A test machine without a required tool is never offered the job that would install it
+
+Found on 2026-12-13 by the review of the tool installer, by reading.
+The server chooses a test machine by the tool versions that the machine has reported, in `src/server/internal/testruns/legs.go`.
+The client installs a missing tool only after a job has reached it.
+A machine without Go is therefore never offered a suite that requires Go.
+State: open, for the second part of the toolsets work.
