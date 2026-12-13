@@ -59,6 +59,7 @@ type Options struct {
 	Clients     lgtmv1connect.ClientServiceHandler
 	Projects    lgtmv1connect.ProjectServiceHandler
 	Agents      lgtmv1connect.AgentServiceHandler
+	Chats       lgtmv1connect.ChatServiceHandler
 	Link        linkv1connect.LinkServiceHandler
 	// Work is the board of each project: sprints, tasks, posts and the workflow. GetServer lists it
 	// when it is mounted.
@@ -265,6 +266,14 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.NotificationServiceWatchNotificationsProcedure:        true,
 	lgtmv1connect.NotificationServiceRetryNotificationProcedure:         true,
 	lgtmv1connect.NotificationServiceMarkNotificationsReadProcedure:     true,
+
+	lgtmv1connect.ChatServiceListChatsProcedure:        true,
+	lgtmv1connect.ChatServiceCreateChatProcedure:       true,
+	lgtmv1connect.ChatServiceRenameChatProcedure:       true,
+	lgtmv1connect.ChatServiceGetReadUpProcedure:        true,
+	lgtmv1connect.ChatServiceSetReadUpProcedure:        true,
+	lgtmv1connect.ChatServiceProposePromotionProcedure: true,
+	lgtmv1connect.ChatServiceAnswerPromotionProcedure:  true,
 
 	lgtmv1connect.AgentServiceCreateModelProjectIntentProcedure: true,
 	lgtmv1connect.AgentServiceGrantModelOverrideProcedure:       true,
@@ -632,6 +641,17 @@ func NewHandler(options Options) http.Handler {
 			// The guided first run of 2026-12-07: the folder scan and the folder tree.
 			lgtmv1connect.ProjectServiceScanFoldersProcedure,
 			lgtmv1connect.ProjectServiceListFoldersProcedure)
+	}
+	if options.Chats != nil {
+		_, handler := lgtmv1connect.NewChatServiceHandler(options.Chats, protocol, guard, readLimit, webDecoding)
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.ChatServiceListChatsProcedure,
+			lgtmv1connect.ChatServiceCreateChatProcedure,
+			lgtmv1connect.ChatServiceRenameChatProcedure,
+			lgtmv1connect.ChatServiceGetReadUpProcedure,
+			lgtmv1connect.ChatServiceSetReadUpProcedure,
+			lgtmv1connect.ChatServiceProposePromotionProcedure,
+			lgtmv1connect.ChatServiceAnswerPromotionProcedure)
 	}
 	if options.Agents != nil {
 		_, handler := lgtmv1connect.NewAgentServiceHandler(redactingAgentService{options.Agents},
@@ -1144,6 +1164,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.ProjectServiceWatchRepositoriesProcedure] != nil {
 			services = append(services, lgtmv1connect.ProjectServiceName)
 		}
+		if r.web[lgtmv1connect.ChatServiceListChatsProcedure] != nil {
+			services = append(services, lgtmv1connect.ChatServiceName)
+		}
 		if r.web[lgtmv1connect.AgentServiceWatchAgentsProcedure] != nil {
 			services = append(services, lgtmv1connect.AgentServiceName)
 		}
@@ -1237,7 +1260,11 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 // A task, a post, a project and a message carry long text, so the calls that write them read more.
 func webReadMaxBytes(procedure string) int {
 	switch procedure {
-	case lgtmv1connect.ProjectServiceCreateProjectProcedure,
+	case lgtmv1connect.ChatServiceCreateChatProcedure,
+		lgtmv1connect.ChatServiceSetReadUpProcedure,
+		lgtmv1connect.ChatServiceProposePromotionProcedure,
+		lgtmv1connect.ChatServiceAnswerPromotionProcedure,
+		lgtmv1connect.ProjectServiceCreateProjectProcedure,
 		lgtmv1connect.AgentServiceCreateModelProjectIntentProcedure,
 		lgtmv1connect.AgentServiceSendMessageProcedure,
 		lgtmv1connect.AgentServiceResumeAgentProcedure,
