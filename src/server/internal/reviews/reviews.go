@@ -26,6 +26,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -297,6 +298,35 @@ func checkSeriesPhase(ctx context.Context, q board.Querier, sprintID string, kin
 		"A product review runs in the phase whose move needs the review closed, and the sprint is in "+name+".")
 }
 
+// The owner's harness default starts the project lead without a model
+// assignment. That lead may open a round, but a null author cannot authorize
+// a reviewer. A missing or blocked governed assignment still stops the call.
+func (r *Reviews) roundAuthorID(ctx context.Context, tx *store.Tx, caller board.Agent) (string, error) {
+	author, err := r.work.AssignmentBinding(ctx, tx, caller.ID)
+	if err == nil {
+		if author != nil && author.GetAssignmentId() == "" {
+			return "", modelpolicy.ErrAssignment
+		}
+		return author.GetAssignmentId(), nil
+	}
+	if !errors.Is(err, modelpolicy.ErrAssignment) || caller.Role != "lead" {
+		return "", err
+	}
+	var manual bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT 1 FROM agents a JOIN projects p ON p.id = a.project_id AND p.lead_agent_id = a.id
+    WHERE a.id = $1 AND a.owner_harness_default
+      AND NOT EXISTS (SELECT 1 FROM model_policy_assignments WHERE agent_id = a.id)
+)`, caller.ID).Scan(&manual); err != nil {
+		return "", err
+	}
+	if manual {
+		return "", nil
+	}
+	return "", err
+}
+
 // StartRound opens one full plan review, then checks only outstanding
 // blockers. Product reviews keep the workflow's full rounds and scope resets.
 func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.StartReviewRoundRequest) (*linkv1.StartReviewRoundResult, error) {
@@ -466,14 +496,14 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			result.PlanBytes, result.PlanGrowthWarning = size, &grew
 		}
 	}
-	author, err := r.work.AssignmentBinding(ctx, tx, callerID)
+	authorID, err := r.roundAuthorID(ctx, tx, caller)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO review_rounds (series_id, number, mode, approved_by_owner, scope_change, plan_bytes, author_assignment_id)
 VALUES ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
-		s.ID, round, mode, ownerApproved, req.ScopeChange, result.PlanBytes, author.GetAssignmentId()); err != nil {
+		s.ID, round, mode, ownerApproved, req.ScopeChange, result.PlanBytes, authorID); err != nil {
 		return nil, err
 	}
 	if err := setState(ctx, tx, &s, stateOpen); err != nil {
