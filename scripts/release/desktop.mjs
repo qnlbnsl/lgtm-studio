@@ -1,0 +1,190 @@
+// Run on the target operating system after installing the pinned Electron distribution.
+// Only the verified installer leaves the temporary build directory.
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync, constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync,
+  mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
+import { buildMac } from '../../src/desktop/packaging/mac.mjs';
+
+const root = resolve(import.meta.dirname, '../..');
+const desktop = join(root, 'src/desktop');
+const packaging = join(desktop, 'packaging');
+const electron = join(desktop, 'node_modules/electron/dist');
+const metadata = JSON.parse(readFileSync(join(desktop, 'package.json')));
+const targets = {
+  'darwin-arm64': 'macos-arm64.dmg',
+  'win32-x64': 'windows-amd64.exe',
+  'linux-x64': 'linux-amd64.deb',
+};
+const signing = {
+  darwin: ['MAC_CERTIFICATE_BASE64', 'MAC_CERTIFICATE_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID'],
+  win32: ['WINDOWS_CERTIFICATE_BASE64', 'WINDOWS_CERTIFICATE_PASSWORD', 'WINDOWS_TIMESTAMP_URL'],
+};
+
+export function options(args, platform = process.platform, arch = process.arch, env = process.env) {
+  const [tag, input, output, mode] = args;
+  if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(tag) ||
+      ![3, 4].includes(args.length) || (args.length === 4 && mode !== '--publish') ||
+      !isAbsolute(input) || !isAbsolute(output)) {
+    throw Error('Usage: desktop.mjs vX.Y.Z ABSOLUTE_RESOURCES_DIR ABSOLUTE_EMPTY_OUTPUT_DIR [--publish]');
+  }
+  const target = targets[`${platform}-${arch}`];
+  if (!target) throw Error('Unsupported desktop build host or architecture');
+  const credentials = {};
+  if (mode) {
+    for (const key of signing[platform] ?? []) {
+      if (!env[key]?.trim()) throw Error(`Publication requires ${key}`);
+      credentials[key] = env[key];
+    }
+  }
+  if (!lstatSync(input).isDirectory() || !lstatSync(output).isDirectory() || readdirSync(output).length) {
+    throw Error('Expected a resources directory and a separate empty output directory');
+  }
+  return { version: tag.slice(1), input, output, artifact: `LGTM-Studio-${target}`, publish: !!mode, credentials };
+}
+
+// Never echo command arguments. The macOS tools accept credentials on the command line.
+// Do not pass signing credentials to a packaged executable or its subprocesses.
+function run(command, args, { status = 0, env = {}, timeout = 600_000 } = {}) {
+  const result = spawnSync(command, args, {
+    encoding: 'utf8', timeout, windowsHide: true, env: { ...process.env, ...env },
+  });
+  if (result.error || result.status !== status) {
+    throw Error(`${command} failed (${result.error?.code || result.signal || result.status}). ${result.stderr || result.stdout || ''}`);
+  }
+  return result;
+}
+
+function required(path) {
+  const entry = lstatSync(path);
+  if (!entry.isFile() || !entry.size) throw Error(`Missing regular, nonempty file at ${path}`);
+}
+
+const suffix = process.platform === 'win32' ? '.exe' : '';
+const binaries = ['lgtm-client', 'lgtm-server', ...(suffix ? [] : ['lgtm-act'])].map(name => name + suffix);
+const modules = readdirSync(desktop).filter(file => file.endsWith('.mjs') && !file.endsWith('.test.mjs'));
+
+function checkPayload(dir) {
+  for (const name of binaries) required(join(dir, 'bin', name));
+  for (const file of ['web/index.html', 'editor/index.html', 'editor/THIRD-PARTY-NOTICES.md',
+    'editor-provenance/OpenPencil-LICENSE', 'client-downloads/install-client.sh',
+    'client-downloads/lgtm-client.service', 'client-downloads/dev.lgtmstudio.client.plist']) {
+    required(join(dir, file));
+  }
+  for (const target of ['linux-amd64', 'linux-arm64', 'darwin-arm64']) {
+    for (const program of ['client', 'act']) required(join(dir, 'client-downloads', `lgtm-${program}-${target}`));
+  }
+}
+
+export function stage(input, dest, version) {
+  checkPayload(input);
+  for (const folder of ['bin', 'web', 'editor', 'editor-provenance', 'client-downloads']) {
+    cpSync(join(input, folder), join(dest, folder), {
+      recursive: true, force: false, errorOnExist: true,
+      filter(path) {
+        const entry = lstatSync(path);
+        if (!entry.isDirectory() && !entry.isFile()) throw Error(`Unsupported desktop resource ${path}`);
+        return true;
+      },
+    });
+  }
+  for (const name of binaries) chmodSync(join(dest, 'bin', name), 0o755);
+  const app = join(dest, 'app');
+  mkdirSync(app);
+  for (const file of modules) {
+    required(join(desktop, file));
+    copyFileSync(join(desktop, file), join(app, file));
+  }
+  for (const file of ['LICENSE', 'NOTICE']) copyFileSync(join(root, file), join(app, file));
+  writeFileSync(join(app, 'package.json'), JSON.stringify({
+    name: 'lgtm-studio', productName: 'LGTM Studio', version,
+    type: metadata.type, main: metadata.main, license: metadata.license,
+  }));
+  rmSync(join(dest, 'default_app.asar'), { force: true });
+}
+
+function verify(executable, resources, version) {
+  checkPayload(resources);
+  for (const name of modules) required(join(resources, 'app', name));
+  const app = JSON.parse(readFileSync(join(resources, 'app/package.json')));
+  required(join(resources, 'app', app.main));
+  if (app.version !== version || existsSync(join(resources, 'default_app.asar'))) throw Error('Incorrect Electron payload');
+  // Probe the actual runtime without opening the GUI or touching a user's profile.
+  const runtime = run(executable, ['-p', 'process.arch + "/" + process.versions.electron'], {
+    env: { ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000,
+  });
+  if (runtime.stdout.trim() !== `${process.arch}/${metadata.devDependencies.electron}`) throw Error('Wrong Electron runtime');
+  const client = run(join(resources, 'bin/lgtm-client' + suffix), ['version'], { timeout: 30_000 });
+  if (client.stdout.trim() !== version) throw Error('Wrong installed client version');
+  const server = run(join(resources, 'bin/lgtm-server' + suffix), ['--help'], { status: 2, timeout: 30_000 });
+  if (!server.stderr.includes('Usage: lgtm-server')) throw Error('Installed server failed its command-line check');
+  if (!suffix) run(join(resources, 'bin/lgtm-act'), ['--version'], {
+    timeout: 30_000, env: { ACT_DISABLE_VERSION_CHECK: '1' },
+  });
+}
+
+function linux({ work, artifact, input, version }) {
+  const tree = join(work, 'deb');
+  const dir = join(tree, 'opt/lgtm-studio');
+  cpSync(electron, dir, { recursive: true });
+  renameSync(join(dir, 'electron'), join(dir, 'lgtm-studio'));
+  // dpkg installs the Chromium sandbox as root with its required set-user-ID bit.
+  chmodSync(join(dir, 'chrome-sandbox'), 0o4755);
+  stage(input, join(dir, 'resources'), version);
+  mkdirSync(join(tree, 'usr/bin'), { recursive: true });
+  symlinkSync('/opt/lgtm-studio/lgtm-studio', join(tree, 'usr/bin/lgtm-studio'));
+  mkdirSync(join(tree, 'usr/share/applications'), { recursive: true });
+  copyFileSync(join(packaging, 'lgtm-studio.desktop'), join(tree, 'usr/share/applications/lgtm-studio.desktop'));
+  mkdirSync(join(tree, 'DEBIAN'));
+  const control = readFileSync(join(packaging, 'control'), 'utf8').replace('@VERSION@', version);
+  writeFileSync(join(tree, 'DEBIAN/control'), control);
+  run('dpkg-deb', ['--root-owner-group', '-Zxz', '-z3', '--build', tree, artifact]);
+  const unpacked = join(work, 'unpacked');
+  run('dpkg-deb', ['--extract', artifact, unpacked]);
+  const installed = join(unpacked, 'opt/lgtm-studio');
+  verify(join(installed, 'lgtm-studio'), join(installed, 'resources'), version);
+}
+
+function windows({ work, artifact, input, version, publish, credentials }) {
+  const dir = join(work, 'app');
+  cpSync(electron, dir, { recursive: true });
+  renameSync(join(dir, 'electron.exe'), join(dir, 'LGTM Studio.exe'));
+  if (existsSync(join(dir, 'electron_wer.dll'))) renameSync(join(dir, 'electron_wer.dll'), join(dir, 'LGTM Studio_wer.dll'));
+  stage(input, join(dir, 'resources'), version);
+  function sign(file) {
+    run('pwsh', ['-NoProfile', '-NonInteractive', '-File', join(packaging, 'sign.ps1'), file], { env: credentials });
+  }
+  if (publish) {
+    sign(join(dir, 'LGTM Studio.exe'));
+    for (const name of binaries) sign(join(dir, 'resources/bin', name));
+  }
+  const nsis = join(process.env['ProgramFiles(x86)'], 'NSIS/makensis.exe');
+  run(nsis, ['/V2', '/NOCONFIG', `/DAPP=${dir}`, `/DOUTPUT=${artifact}`, `/DVERSION=${version}`,
+    ...(publish ? ['/DSIGN'] : []), join(packaging, 'installer.nsi')], { env: credentials });
+  if (publish) sign(artifact);
+  const installed = join(work, 'installation');
+  run(artifact, ['/S', '/PROBE']);
+  required(join(installed, 'Uninstall.exe'));
+  const app = join(installed, 'lgtm-studio-app');
+  verify(join(app, 'LGTM Studio.exe'), join(app, 'resources'), version);
+}
+
+function main() {
+  const config = options(process.argv.slice(2));
+  for (const key of Object.values(signing).flat()) delete process.env[key];
+  const work = mkdtempSync(join(tmpdir(), 'lgtm-package-'));
+  try {
+    const artifact = join(work, config.artifact);
+    const build = { darwin: buildMac, linux, win32: windows }[process.platform];
+    build({ ...config, work, artifact, electron, stage, verify, run });
+    required(artifact);
+    copyFileSync(artifact, join(config.output, config.artifact), constants.COPYFILE_EXCL);
+  } finally {
+    rmSync(work, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+if (import.meta.main) main();
