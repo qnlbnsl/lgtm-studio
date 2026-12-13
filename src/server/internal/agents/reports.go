@@ -285,6 +285,11 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return nil
 		}
 		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
+		if errors.Is(err, errResumeSessionChanged) {
+			// A chat cannot take a retry on a different model or account.
+			// Keep the definitive failure and slot release from the old start.
+			return s.modelPolicy.EndAttempt(ctx, tx, r.Id)
+		}
 		return err
 	}
 	if reason == "signed_out" {
