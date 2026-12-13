@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { webAddress } from './browser.mjs';
+import { studioDestination, webAddress } from './browser.mjs';
 
 const address = text => webAddress(text, url => new URL(url).origin === 'http://localhost:1234');
 
@@ -15,4 +15,12 @@ test('browser rejects Studio, embedded credentials and non-web protocols', () =>
   for (const text of [undefined, '', 'localhost:1234', 'http://LOCALHOST:1234/path', 'file:///tmp/site',
     'data:text/html,hello', 'javascript:void(0)', 'chrome://settings', 'about:blank', 'https://user:pass@example.com',
     'app://open', 'https://', 'https://example.com\n/path', 'a'.repeat(8200)]) assert.equal(address(text), null, text);
+});
+
+test('guest cannot navigate to loopback aliases of Studio services', () => {
+  const blocked = studioDestination({ url: 'http://127.0.0.1:18878', serverURL: 'http://localhost:18877', clientURL: 'https://studio.example' });
+  for (const url of ['http://localhost:18878/', 'http://[::1]:18877/', 'http://127.0.0.2:18878', 'https://studio.example./']) {
+    assert.equal(webAddress(url, blocked), null, url);
+  }
+  assert.equal(webAddress('192.0.2.5:5173/path', blocked), 'http://192.0.2.5:5173/path');
 });

@@ -3566,7 +3566,7 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
   const setTeam = (t: Team, patch: { harness?: string; model?: string; needToKnow?: boolean }) => { if (live.on) { refuse(); return; } update((st) => { for (const a of agentsOfTeam(st, t.id)) { if (patch.harness && patch.harness !== a.harness) { const hs = HARNESSES[patch.harness]!; const sub = st.subscriptions.find((x) => x.harness === patch.harness && usableSubscription(x) && x.machine === p.machine) || st.subscriptions.find((x) => x.harness === patch.harness && usableSubscription(x)); a.harness = patch.harness; a.subscription = sub ? sub.id : a.subscription; a.model = hs.models[0]!; a.effort = 'Medium'; } if (patch.model) a.model = patch.model; } if ('needToKnow' in patch) byId(st.teams, t.id)!.needToKnow = patch.needToKnow; }); markSaved(); };
   const leadRow = <tr key="lead">
     <td><b style="font-weight:var(--weight-medium)">{tx('service.project_settings.lead')}</b></td>
-    <td data-label={tx('service.project_settings.harness')}>
+    <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.harness')} />
       <select id="ps-sub" class="select" aria-label={tx('service.project_settings.lead_subscription')} value={lead.subscription!} onChange={(e) => { if (live.on) { refuse(); return; } const x = subOf(s, e.currentTarget.value)!; update(() => { lead.subscription = x.id; if (lead.harness !== x.harness) { lead.harness = x.harness; lead.model = HARNESSES[x.harness]!.models[0]!; lead.effort = hasEffort(x.harness, lead.model) ? lead.effort || 'High' : null; } }); markSaved(); }}>
         {subs.map((x) => <option value={x.id} disabled={!usableSubscription(x)}>
           {subLabel(s, x.id)}
@@ -3574,12 +3574,12 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
         </option>)}
       </select>
     </td>
-    <td data-label={tx('service.project_settings.model')}>
+    <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.model')} />
       <select class="select" aria-label={tx('service.project_settings.lead_model')} disabled={configBusy} value={lead.model} onChange={(e) => { const v = e.currentTarget.value; if (live.on) return board.configureLead(p.lead, { model: v }); update(() => { lead.model = v; lead.effort = hasEffort(lead.harness, v) ? lead.effort || 'High' : null; }); markSaved(); }}>
         {(live.on ? choices?.models || [] : HARNESSES[lead.harness]!.models.map((id) => ({ id, label: id }))).map((mo: { id: string; label: string }) => <option value={mo.id}>{mo.label}</option>)}
       </select>
     </td>
-    <td data-label={tx('service.project_settings.effort')}>
+    <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.effort')} />
       {(live.on ? choices?.efforts.length > 0 : hasEffort(lead.harness, lead.model))
         ? <select class="select" aria-label={tx('service.project_settings.lead_effort')} disabled={configBusy} value={lead.effort || 'High'} onChange={(e) => { const v = e.currentTarget.value; if (live.on) return board.configureLead(p.lead, { effort: v }); update(() => { lead.effort = v; }); markSaved(); }}>
           {(live.on ? choices?.efforts || [] : HARNESSES[lead.harness]!.efforts.map((id) => ({ id, label: id }))).map((x: { id: string; label: string }) => <option value={x.id}>{x.label}</option>)}
@@ -3654,17 +3654,17 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
             {(live.on ? [] : WORK_KINDS).map((k) => { const row = asg.rows[k]!; const h = HARNESSES[row.harness]!;
           return <tr key={k} class={cx(asg.changed?.includes(k) && 'changed')}>
             <td><b style="font-weight:var(--weight-medium)">{k}</b></td>
-            <td data-label={tx('service.project_settings.harness')}>
+            <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.harness')} />
               <select class="select" aria-label={tx('service.project_settings.k_harness', { k })} value={row.harness} onChange={(e) => setRow(k, { harness: e.currentTarget.value })}>
                 {Object.entries(HARNESSES).map(([id, x]) => <option value={id} disabled={!signed.has(id)}>{x.name}{signed.has(id) ? '' : (" " + tx('service.project_settings.signed_out'))}</option>)}
               </select>
             </td>
-            <td data-label={tx('service.project_settings.model')}>
+            <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.model')} />
               <select class="select" aria-label={tx('service.project_settings.k_model', { k })} value={row.model} onChange={(e) => setRow(k, { model: e.currentTarget.value })}>
                 {h.models.map((mo) => <option value={mo}>{mo}</option>)}
               </select>
             </td>
-            <td data-label={tx('service.project_settings.effort')}>
+            <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.effort')} />
               {hasEffort(row.harness, row.model)
               ? <select class="select" aria-label={tx('service.project_settings.k_effort', { k })} value={row.effort || 'Medium'} onChange={(e) => setRow(k, { effort: e.currentTarget.value })}>
                 {h.efforts.map((x) => <option value={x}>{x}</option>)}
@@ -3823,7 +3823,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
           <thead><tr><th>{tx('service.project_settings.work')}</th><th>{tx('service.project_settings.harness')}</th><th>{tx('service.project_settings.model')}</th><th>{tx('service.project_settings.effort')}</th></tr></thead>
           <tbody><tr>
             <td><b style="font-weight:var(--weight-medium)">{tx('service.project_settings.lead')}</b></td>
-            <td data-label={tx('service.project_settings.harness')}>{showSignIns && !interactive
+            <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.harness')} />{showSignIns && !interactive
               ? <select id="ps-sub" class="select" aria-label={tx('service.project_settings.lead_subscription')} value={signInValue}
                   disabled={!machineId || !modelValue || !signIns.ready || choicesBusy}
                   onChange={(e) => {
@@ -3840,14 +3840,14 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
                   })}
                 </select>
               : harnessLabel}</td>
-            <td data-label={tx('service.project_settings.model')}>{interactive ? menus?.model?.label || record?.modelId || '—' :
+            <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.model')} />{interactive ? menus?.model?.label || record?.modelId || '—' :
               <select class="select" aria-label={tx('service.project_settings.lead_model')} value={modelValue} disabled={!menus?.models.length || choicesBusy}
                 onChange={(e) => { const model = e.currentTarget.value; e.currentTarget.value = modelValue; if (model !== modelValue) chooseModel(model); }}>
                 {!menus?.models.some((m) => m.id === modelValue) && <option value={modelValue} disabled>{menus?.model?.label ?? ''}</option>}
                 {menus?.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
               </select>}
             </td>
-            <td data-label={tx('service.project_settings.effort')}>
+            <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.effort')} />
               {interactive ? menus?.effort?.label || record?.effortId || '—' : efforts.length > 0
                 ? <select class="select" aria-label={tx('service.project_settings.lead_effort')} value={effortValue} disabled={!modelValue || choicesBusy}
                   onChange={(e) => { const effort = e.currentTarget.value; e.currentTarget.value = effortValue; if (effort !== effortValue) void choose(modelValue, effort); }}>

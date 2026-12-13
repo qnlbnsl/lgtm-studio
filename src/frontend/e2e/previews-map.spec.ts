@@ -464,3 +464,13 @@ designTest('desktop sites work without a preview service and yield to Studio dia
   await page.goto(site.origin + '/#' + root + '/settings');
   await expect(html).toHaveAttribute('data-closed', 'yes');
 });
+
+designTest('new previews keep an editable command beside narrow project layouts', async ({ page, site }) => {
+  await page.goto(site.origin + '/#' + root + '/settings/previews');
+  const editor = page.locator('.pv-table tbody tr').last();
+  for (const width of [1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => editor.locator('input').nth(1).evaluate(el => el.clientWidth)).toBeGreaterThan(120);
+    await expect.poll(() => editor.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+  }
+});

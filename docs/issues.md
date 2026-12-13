@@ -3738,3 +3738,15 @@ A running installation still owns its request.
 A rejected login still requires the owner to sign in.
 The account dialog confirms the sign-in separately from runtime readiness.
 Studio still blocks the chat until it can verify the requested isolation.
+
+## 2217. Narrow Studio windows hid account controls and other page actions
+
+Found on 2026-12-12 while testing sign-ins in a desktop window.
+The Harnesses page reserved more width than the settings pane had.
+The account state, model and actions could disappear beyond a clipped edge.
+Several project, repository and setup panels also assumed a wide window.
+
+The fix uses the available pane width to wrap controls and stack account details.
+The navigation drawer keeps links reachable on phones.
+The same rules apply to the website and the desktop app in all deployment modes.
+The browser checks exercise sign-ins, setup, settings and project screens down to 320 pixels.

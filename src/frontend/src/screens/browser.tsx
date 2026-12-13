@@ -221,10 +221,10 @@ function PreviewRow({ s, project, p, scope }: { s: State; project: Project; p: s
     onBlur={() => { if (p && changed) save(); }} onKeyDown={(e) => { if (e.key === 'Enter') { if (p) e.currentTarget.blur(); else if (ready) save(); } else if (e.key === 'Escape' && p && changed) { e.stopPropagation(); setRefused(null); setD(from()); } }} />;
   const machines = s.machines.some((m) => m.id === d.machineId) || !p ? s.machines : [...s.machines, { id: p.machineId, name: p.machine, status: 'online' } as State['machines'][number]];
   return <><tr class={cx(refused && 'pv-bad')}>
-    <td>{field('name', 'Name', '', 'Name')}</td>
-    <td>{field('command', 'Command', 'mono', 'Command, such as pnpm dev')}</td>
-    <td>{field('port', 'Port', 'mono pv-port', 'Port')}</td>
-    <td>
+    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.name')} />{field('name', 'Name', '', 'Name')}</td>
+    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.command')} />{field('command', 'Command', 'mono', 'Command, such as pnpm dev')}</td>
+    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.port')} />{field('port', 'Port', 'mono pv-port', 'Port')}</td>
+    <td><span class="table-key" aria-hidden="true" data-label={t('browser.preview_settings.machine')} />
       <select class="select" aria-label={p ? t('browser.preview_row.machine_of_name', { name: p.name }) : t('browser.preview_row.machine_of_the_new_preview')} value={d.machineId} onChange={(e) => { const next = { ...d, machineId: e.currentTarget.value }; setD(next); if (p) save(next); }}>
         {machines.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select>

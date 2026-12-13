@@ -12,6 +12,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { attachBrowser } from '../../src/desktop/browser.mjs';
 
 const profile = mkdtempSync(join(tmpdir(), 'studio-browser-'));
+app.on('window-all-closed', () => {});
 app.setPath('userData', profile);
 app.once('quit', () => rmSync(profile, { recursive: true, force: true }));
 const preload = fileURLToPath(new URL('../../src/desktop/browser-preload.cjs', import.meta.url));
@@ -24,6 +25,7 @@ async function serve(handler) {
 
 app.whenReady().then(async () => {
   const site = await serve((req, res) => {
+    if (req.url === '/redirect') { res.writeHead(302, { location: host }); res.end(); return; }
     res.writeHead(200, { 'Content-Type': 'text/html', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" });
     res.end('<h1>hello ' + req.url + '</h1>');
   });
@@ -60,12 +62,21 @@ app.whenReady().then(async () => {
   await match('/');
   await send('forward');
   await match('/other');
+  await wc.executeJavaScript('document.cookie="private=guest";localStorage.test="guest";true');
+  await send('open', site + '/redirect');
+  await until(() => run('last.error==="blocked"'));
   await send('bounds');
   await until(() => !guest.getVisible());
   await send('open', host);
   await until(() => run('last.error==="invalid"'));
   await send('close');
   await until(() => wc.isDestroyed());
+  await send('open', site);
+  await match('/');
+  const fresh = win.contentView.children.at(-1).webContents;
+  assert.equal(await fresh.executeJavaScript('document.cookie + (localStorage.test||"")'), '');
+  win.destroy();
+  await until(() => fresh.isDestroyed());
   console.log('Browser isolation, navigation, geometry and cleanup passed.');
   app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });

@@ -2,12 +2,26 @@
 // session, preload or certificate exceptions, even when both use localhost.
 import { randomUUID } from 'node:crypto';
 
+// Treat different loopback names for the same Studio service as one endpoint.
+function endpoint(url) {
+  const host = url.hostname.replace(/\.$/, '');
+  const loopback = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\]|\[::\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/.test(host);
+  return (loopback ? 'localhost' : host) + ':' + (url.port || (url.protocol === 'https:' ? '443' : '80'));
+}
+
+export function studioDestination(settings) {
+  const blocked = new Set([settings.url, settings.serverURL, settings.clientURL].filter(Boolean).map(url => endpoint(new URL(url))));
+  return address => {
+    try { return blocked.has(endpoint(new URL(address))); } catch { return true; }
+  };
+}
+
 export function webAddress(raw, ownAddress) {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > 8192 || /[\u0000-\u001f\\]/.test(raw)) return null;
   let text = raw.trim();
   if (!/^https?:\/\//i.test(text)) {
     if (/^[a-z][\w+.-]*:/i.test(text) && !/^[\w.-]+:\d+(?:[/?#]|$)/.test(text)) return null;
-    text = (/^(?:localhost|127(?:\.\d+){3}|\[::1\]|0\.0\.0\.0)(?:[:/?#]|$)/i.test(text) ? 'http://' : 'https://') + text;
+    text = (/^(?:localhost|\d+(?:\.\d+){3}|\[::1\]|[\w.-]+(?=:\d+))(?:[:/?#]|$)/i.test(text) ? 'http://' : 'https://') + text;
   }
   try {
     const u = new URL(text);
@@ -16,16 +30,23 @@ export function webAddress(raw, ownAddress) {
   } catch { return null; }
 }
 
-export function attachBrowser(win, { WebContentsView, session }, ownAddress) {
+export function attachBrowser(win, { WebContentsView, session }, ownAddress, blocked = ownAddress) {
   const host = win.webContents;
   let guest, box, error = '', intended = '';
+  let isolated, generation = 0;
+  let cleared = Promise.resolve(true);
   function close() {
+    generation++;
     if (!guest) return;
     const old = guest;
     guest = undefined;
     error = intended = '';
     if (!win.isDestroyed()) win.contentView.removeChildView(old);
     if (old.webContents && !old.webContents.isDestroyed()) old.webContents.close();
+    // A partition lives until app exit. Reuse it only after removing the
+    // previous site's data, connections, workers and HTTP credentials.
+    cleared = Promise.all([isolated.closeAllConnections(), isolated.clearAuthCache(), isolated.clearData()])
+      .then(() => true, () => false);
   }
   function position() {
     if (!guest) return;
@@ -48,15 +69,26 @@ export function attachBrowser(win, { WebContentsView, session }, ownAddress) {
       loading: !!wc?.isLoadingMainFrame(), back: !!history?.canGoBack(), forward: !!history?.canGoForward(), error,
     });
   }
-  function create() {
-    const isolated = session.fromPartition('studio-browser-' + randomUUID(), { cache: false });
+  function prepareSession() {
+    isolated = session.fromPartition('studio-browser-' + randomUUID(), { cache: false });
     isolated.setPermissionCheckHandler(() => false);
     isolated.setPermissionRequestHandler((_wc, _name, answer) => answer(false));
     isolated.on('will-download', event => event.preventDefault());
     isolated.webRequest.onBeforeRequest((details, answer) => {
       const url = details.url.replace(/^ws(s?):/i, 'http$1:');
-      answer({ cancel: ownAddress(url) || (details.resourceType === 'mainFrame' && !webAddress(url, ownAddress)) });
+      const main = details.resourceType === 'mainFrame';
+      const cancel = !guest || blocked(url) || (main && !webAddress(url, blocked));
+      if (cancel && main && guest?.webContents?.id === details.webContentsId) refuse();
+      answer({ cancel });
     });
+  }
+  function refuse() {
+    error = 'blocked';
+    position();
+    report();
+  }
+  function create() {
+    if (!isolated) prepareSession();
     const view = new WebContentsView({ webPreferences: {
       session: isolated, nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true,
       navigateOnDragDrop: false, disableDialogs: true, webviewTag: false,
@@ -64,16 +96,18 @@ export function attachBrowser(win, { WebContentsView, session }, ownAddress) {
     guest = view;
     const wc = view.webContents;
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('will-prevent-unload', event => event.preventDefault());
     wc.on('will-attach-webview', event => event.preventDefault());
     function allowNavigation(event, url, _inPlace, main = true) {
-      if (!main || webAddress(url, ownAddress)) return;
+      if (!main || webAddress(url, blocked)) return;
+      if (view === guest) refuse();
       event.preventDefault();
     }
     wc.on('will-navigate', allowNavigation);
     wc.on('will-redirect', allowNavigation);
     wc.on('did-start-navigation', (_event, url, _inPlace, main) => {
       if (guest !== view || !main) return;
-      intended = webAddress(url, ownAddress) || '';
+      intended = webAddress(url, blocked) || intended;
       error = '';
       position();
       report();
@@ -82,7 +116,7 @@ export function attachBrowser(win, { WebContentsView, session }, ownAddress) {
       wc.on(event, () => { if (guest === view) report(); });
     }
     wc.on('did-fail-load', (_event, code, _reason, _url, main) => {
-      if (guest !== view || !main || code === -3) return;
+      if (guest !== view || !main || code === -3 || error === 'blocked') return;
       error = 'failed';
       position();
       report();
@@ -99,7 +133,7 @@ export function attachBrowser(win, { WebContentsView, session }, ownAddress) {
     view.setVisible(false);
     win.contentView.addChildView(view);
   }
-  host.ipc.on('studio:browser', (event, command, value) => {
+  host.ipc.on('studio:browser', async (event, command, value) => {
     if (!event.senderFrame || event.senderFrame !== host.mainFrame || !ownAddress(event.senderFrame.url)) return;
     if (command === 'close') { close(); box = undefined; return; }
     if (command === 'bounds') {
@@ -108,19 +142,25 @@ export function attachBrowser(win, { WebContentsView, session }, ownAddress) {
       return;
     }
     if (command === 'open') {
-      const url = webAddress(value, ownAddress);
+      const token = ++generation;
+      const url = webAddress(value, blocked);
       if (!url) {
         error = 'invalid';
         position();
         report();
         return;
       }
-      if (!guest) create();
+      if (!guest) {
+        const ready = await cleared;
+        if (token !== generation || host.isDestroyed() || !ownAddress(host.getURL())) return;
+        if (!ready) { error = 'failed'; report(); return; }
+        create();
+      }
       intended = url;
       error = '';
       const view = guest;
       void view.webContents.loadURL(url).catch(e => {
-        if (view !== guest || e.code === 'ERR_ABORTED' || intended !== url) return;
+        if (view !== guest || token !== generation || error === 'blocked' || e.code === 'ERR_ABORTED' || intended !== url) return;
         error = 'failed';
         position();
         report();
@@ -131,7 +171,7 @@ export function attachBrowser(win, { WebContentsView, session }, ownAddress) {
     }
     if (!guest) return;
     const wc = guest.webContents;
-    if (command === 'stop') wc.stop();
+    if (command === 'stop') { wc.stop(); if (!wc.getURL()) { close(); report(); } }
     if (command === 'reload') wc.reload();
     if (command === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
     if (command === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();

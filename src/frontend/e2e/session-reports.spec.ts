@@ -42,7 +42,7 @@ async function reportsServer(pageOrigin: string) {
         yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: true } }] } } };
         await untilAborted(signal);
       });
-      router.rpc(SettingsService.method.listSessionReports, ({ query, reportId }) => {
+      router.rpc(SettingsService.method.listSessionReports, ({ query, reportId, suggestionOffset }) => {
         reads.push({ query, reportId });
         const lesson = lessons.at(-1);
         const all = lesson ? [{ ...lesson, id: 'manual', createdAt: when }, automatic] : [automatic];
@@ -50,7 +50,8 @@ async function reportsServer(pageOrigin: string) {
           (reportId ? row.id === reportId : row.outcome.toLowerCase().includes(query.toLowerCase())));
         const suggestions = reviews && lesson && !deleted.includes('manual') && !dismissed.includes('manual')
           ? [{ id: 'manual', suggestion: lesson.improvement, reportIds: ['manual'] }] : [];
-        return { ...configurations.at(-1), reports, suggestions, lastReviewAt: reviews ? when : undefined };
+        if (suggestionOffset === 100) return { ...configurations.at(-1), reports, suggestions: [{ id: 'prior', suggestion: 'Check the older step.', reportIds: ['manual'] }] };
+        return { ...configurations.at(-1), reports, suggestions, hasMoreSuggestions: !!suggestions.length, lastReviewAt: reviews ? when : undefined };
       });
       router.rpc(SettingsService.method.configureSessionReports, ({ enabled, automaticReview }, context) => {
         record(context);
@@ -142,6 +143,10 @@ test('Session reports keep evidence searchable after recording stops and separat
       await button('Review now').click();
       await expect(button('View report 1')).toBeVisible();
       expect(server.reviews()).toBe(1);
+      await button('Older suggestions').click();
+      await expect(pane.getByText('Check the older step.')).toBeVisible();
+      await button('Newer suggestions').click();
+      await expect(button('Older suggestions')).toBeVisible();
       await fits();
 
       // A suggestion must open its evidence even when the current search excludes that report.

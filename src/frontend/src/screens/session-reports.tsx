@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CallOptions } from '@connectrpc/connect';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import type { ListSessionReportsResponse, SessionReport } from '@lgtm/api/settings';
@@ -21,13 +21,14 @@ const date = (v: SessionReport['createdAt']) => v ? timestampDate(v).toLocaleStr
 
 export function SessionReports({ s }: { s: State }) {
   const scope = captureSession();
-  return scope && settingsOffered() ? <ReportList scope={scope} s={s} /> : <p>{t('reports.offline')}</p>;
+  const key = useMemo(() => requestKey(), [scope]);
+  return scope && settingsOffered() ? <ReportList key={key} scope={scope} s={s} /> : <p>{t('reports.offline')}</p>;
 }
 
 function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
   const [result, setResult] = useState<ListSessionReportsResponse>();
   const [term, setTerm] = useState('');
-  const [filter, setFilter] = useState({ query: '', offset: 0, reportId: '' });
+  const [filter, setFilter] = useState({ query: '', offset: 0, reportId: '', suggestionOffset: 0 });
   const [editor, edit] = useState<typeof blank>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -58,8 +59,8 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
       if (!scope.isCurrent()) return;
       retry.current = { intent: '', key: '' };
       setNotice(message);
-      if (intent.startsWith('add:')) { edit(undefined); setTerm(''); setFilter({ query: '', offset: 0, reportId: '' }); }
-      else setFilter({ ...filter, reportId: '' });
+      if (intent.startsWith('add:')) { edit(undefined); setTerm(''); setFilter({ query: '', offset: 0, reportId: '', suggestionOffset: 0 }); }
+      else setFilter({ ...filter, reportId: '', suggestionOffset: intent === 'review' ? 0 : filter.suggestionOffset });
     } catch (e) {
       if (!agentActionUnresolved(e)) retry.current = { intent: '', key: '' };
       if (scope.isCurrent() && !expireSession(scope, e)) { setError(reason(e)); setBusy(false); }
@@ -71,7 +72,7 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
   const search = (query: string) => {
     if (bytes(query) > 256) { setError(t('reports.querylong')); return; }
     setNotice('');
-    setFilter({ query, reportId: '', offset: 0 });
+    setFilter({ ...filter, query, reportId: '', offset: 0 });
   };
   const save = () => {
     if (!editor?.outcome.trim()) return;
@@ -96,7 +97,7 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
           {result.lastReviewAt && <span class="muted">{t('reports.last', { date: date(result.lastReviewAt) })}</span>}
         </div>}
       </section>
-      {!filter.reportId && (result.enabled || result.suggestions.length > 0) && <section>
+      {!filter.reportId && (result.enabled || result.suggestions.length > 0 || filter.suggestionOffset > 0) && <section>
         <h2>{t('reports.suggestions')}</h2>
         <p>{t('reports.rules')}</p>
         {result.suggestions.map(item => <article key={item.id}>
@@ -107,6 +108,10 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
             <button type="button" class="btn sm" onClick={() => void change('dismiss:' + item.id, o => api.dismissSessionSuggestion({ id: item.id }, o))}>{t('reports.dismiss')}</button>
           </div>
         </article>)}
+        {(filter.suggestionOffset > 0 || result.hasMoreSuggestions) && <div class="report-actions">
+          {filter.suggestionOffset > 0 && <button type="button" class="btn" onClick={() => setFilter({ ...filter, suggestionOffset: filter.suggestionOffset - 100 })}>{t('reports.newer')}</button>}
+          {result.hasMoreSuggestions && <button type="button" class="btn" onClick={() => setFilter({ ...filter, suggestionOffset: filter.suggestionOffset + 100 })}>{t('reports.older')}</button>}
+        </div>}
       </section>}
       <section>
         <div class="report-actions">

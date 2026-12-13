@@ -68,6 +68,8 @@ th.num .th-sort { flex-direction: row-reverse; }
 
 /* The project list also appears in a repository, where it omits the repository column. */
 .project-list { container: projects / inline-size; }
+.table-key { display: none; }
+.table-key::before { content: attr(data-label); }
 .project-list .table td { white-space: normal; overflow-wrap: anywhere; padding-block: var(--space-1); }
 .project-list .stage-dots { max-width: 100%; }
 @container projects (max-width: 1040px) {
@@ -80,8 +82,8 @@ th.num .th-sort { flex-direction: row-reverse; }
   .project-list tr.click td { display: block; height: auto; padding: 0; border: 0; text-align: left; }
   .project-list tr.click td:first-child { grid-column: 1 / -1; font-size: var(--text-lg); }
   .project-list tr.click td:last-child:empty { display: none; }
-  .project-list td[data-label]::before {
-    content: attr(data-label); display: block; color: var(--color-faint); font: var(--text-xs)/1.5 var(--font-body);
+  .project-list .table-key {
+    display: block; color: var(--color-faint); font: var(--text-xs)/1.5 var(--font-body);
   }
 }
 @container projects (max-width: 540px) {

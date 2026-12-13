@@ -19,7 +19,7 @@ function trackStage(stage: HTMLElement, bridge: BrowserBridge) {
     const covered = r.width < 2 || r.height < 2 || r.top < 0 || r.left < 0 || r.bottom > innerHeight + 1 || r.right > innerWidth + 1 ||
       document.elementFromPoint(r.left + 1, r.top + 1) !== stage ||
       document.elementFromPoint(r.right - 1, r.bottom - 1) !== stage ||
-      Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open], .menu, [role="menu"], .popover')).some(el => {
+      Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open], .menu, [role="menu"], .popover, .toasts > .toast')).some(el => {
         const b = el.getBoundingClientRect();
         return b.width && b.height && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
       });
@@ -28,10 +28,25 @@ function trackStage(stage: HTMLElement, bridge: BrowserBridge) {
       previous = key;
       bridge.command('bounds', covered ? undefined : { x: r.x, y: r.y, width: r.width, height: r.height });
     }
-    frame = requestAnimationFrame(update);
   };
+  function schedule() {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(update);
+  }
+  const size = new ResizeObserver(schedule);
+  size.observe(stage);
+  const overlays = new MutationObserver(schedule);
+  overlays.observe(document.body, { childList: true, attributes: true, subtree: true, attributeFilter: ['hidden', 'open', 'class', 'style'] });
+  const events = ['resize', 'scroll', 'transitionend', 'animationend', 'focusin', 'focusout'];
+  events.forEach(event => window.addEventListener(event, schedule, true));
   update();
-  return () => { cancelAnimationFrame(frame); bridge.command('bounds'); };
+  return () => {
+    size.disconnect();
+    overlays.disconnect();
+    events.forEach(event => window.removeEventListener(event, schedule, true));
+    cancelAnimationFrame(frame);
+    bridge.command('bounds');
+  };
 }
 
 export function AddressBrowser({ bridge }: { bridge: BrowserBridge }) {
@@ -73,7 +88,7 @@ export function AddressBrowser({ bridge }: { bridge: BrowserBridge }) {
     {visible ? <div class="bw-host" ref={stage} style={{ maxWidth: width || 'none' }} aria-busy={page.loading} />
       : <div class="bw-none">
         <Icon name={page.error ? 'triangle-alert' : 'monitor'} size={22} class="muted" />
-        {page.error ? <strong role="alert">{page.error === 'invalid' ? t('browser.address.invalid') : t('browser.address.failed')}</strong> : <strong>{t('browser.address.start')}</strong>}
+        {page.error ? <strong role="alert">{page.error === 'invalid' || page.error === 'blocked' ? t('browser.address.invalid') : t('browser.address.failed')}</strong> : <strong>{t('browser.address.start')}</strong>}
         <span class="muted">{t('browser.address.note')}</span>
       </div>}
     <div class="bw-origin mono truncate" role="status">{page.loading ? t('browser.address.loading') : page.url && !page.error ? new URL(page.url).origin : ''}</div>
