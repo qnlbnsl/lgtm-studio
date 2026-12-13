@@ -1,5 +1,6 @@
+import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
+import { AgentService, AgentState, ThreadItemKind, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
 import { ChatScope, ChatService, ChatState } from '@lgtm/api/chats';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
@@ -8,7 +9,7 @@ import { SessionService } from '@lgtm/api/session';
 import { SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { expect } from '@playwright/test';
 import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
-import { serveWebsite, test } from './support/repository-server';
+import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
 const scope = ChatScope.GLOBAL;
 const clientId = 'laptop';
@@ -27,7 +28,13 @@ test('Studio chat preserves an opening draft and switches between independent th
   const site = await serveWebsite(website);
   const create = controlledAgentUnary(ChatService.method.createChat);
   const lists: { scope: ChatScope; repositoryId: string; projectId: string }[] = [];
-  let created = false;
+  const chats = [older];
+  const agents = controlledWatch<MessageInitShape<typeof WatchAgentsResponseSchema>>();
+  const agentFor = (chat: typeof current) => ({
+    id: chat.agentId, chatId: chat.id, clientId, harness: 'codex', name: 'Studio', threadRevision: 1n, signInId: 'spare',
+    state: chat === older ? AgentState.STOPPED : AgentState.IDLE,
+  });
+  const rows = [older, current].map(agentFor);
   const peer = await serveAgentServer({
     pageOrigin: site.origin, tls: true,
     routes(router) {
@@ -52,12 +59,10 @@ test('Studio chat preserves an opening draft and switches between independent th
         yield { change: { case: 'all', value: { projects: [] } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { agents: [older, current].map((chat) => ({
-          id: chat.agentId, chatId: chat.id, clientId, harness: 'codex', name: 'Studio', threadRevision: 1n, signInId: 'spare',
-          state: chat === older ? AgentState.STOPPED : AgentState.IDLE,
-        })) } } };
-        await untilAborted(signal);
+      router.rpc(AgentService.method.watchAgents, (_, { signal }) => {
+        const stream = agents.read(signal);
+        agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: rows } } });
+        return stream;
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: ['codex', 'cursor'].map((harness) => ({
@@ -93,7 +98,7 @@ test('Studio chat preserves an opening draft and switches between independent th
       router.rpc(ChatService.method.listChats, (request) => {
         if (request.scope !== scope) return {};
         lists.push(request);
-        return { chats: created ? [current, older] : [older] };
+        return { chats };
       });
       create.register(router);
     },
@@ -146,7 +151,7 @@ test('Studio chat preserves an opening draft and switches between independent th
     await expect(message).toHaveValue('Which models can I use?');
     await send.click();
     await expect.poll(() => create.calls.length).toBe(2);
-    created = true;
+    chats.unshift(current);
     create.calls[1]!.commitReply({ chat: current });
     await expect(panel.locator('b').filter({ hasText: 'Current answer' })).toBeVisible();
     await expect(message).toBeFocused();
@@ -157,6 +162,26 @@ test('Studio chat preserves an opening draft and switches between independent th
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await panel.getByRole('button', { name: 'New chat' }).click();
     await expect(message).toHaveValue('');
+    // Leave before this chat's agent arrives. Selecting it later is a history visit.
+    const delayed = { ...current, id: 'late', agentId: 'late-agent', title: 'Delayed chat' };
+    await message.fill('Check again');
+    await expect(send).toBeEnabled();
+    await message.press('Enter');
+    await expect.poll(() => create.calls.length).toBe(3);
+    chats.unshift(delayed);
+    create.calls[2]!.commitReply({ chat: delayed });
+    await expect(panel.getByRole('region', { name: delayed.title })).toBeVisible();
+    await expect(message).toHaveCount(0);
+    await history.click();
+    await panel.getByText(older.title).click();
+    await expect(panel.getByText('Earlier answer')).toBeVisible();
+    const lateAgent = agentFor(delayed);
+    rows.push(lateAgent);
+    agents.attempts.at(-1)!.send({ change: { case: 'saved', value: lateAgent } });
+    await history.click();
+    await panel.getByText(delayed.title).click();
+    await expect(message).toBeVisible();
+    await expect(panel).toBeFocused();
     expect(lists.length).toBeGreaterThan(0);
     for (const request of lists) expect(request).toMatchObject({ scope, repositoryId: '', projectId: '' });
     await expect(page).toHaveURL(site.origin + '/#/r/repo');

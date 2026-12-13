@@ -162,6 +162,12 @@ async function serveChats(pageOrigin: string) {
   } });
   return {
     ...server, calls, chats,
+    startTurn() {
+      const record = rows.find((row) => row.id === repositoryChat.agentId)!;
+      record.state = AgentState.WORKING;
+      record.activeTurn = 1n;
+    },
+    changeReadUp(text: string) { summary = text; },
     holdPromotion() {
       let release!: () => void;
       promotionGate = new Promise<void>((resolve) => { release = resolve; });
@@ -199,6 +205,23 @@ async function list(page: Page) {
   if (page.viewportSize()!.width < 760) await page.getByRole('button', { name: 'Switch chat' }).click();
   return page.getByRole('navigation', { name: 'Chats', exact: true });
 }
+
+chatTest('Save warns when the read-up changed between polls and keeps the draft', async ({ page, rig }) => {
+  await rig.open('/r/repo/chats/one');
+  const nav = await list(page);
+  await nav.getByRole('region', { name: 'Repository read-up' }).getByRole('button', { name: 'Edit' }).click();
+  const dialog = page.getByRole('dialog');
+  const save = dialog.getByRole('button', { name: 'Save' });
+  await dialog.getByRole('textbox').fill('My edit');
+  rig.changeReadUp('Agent edit');
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('read-up changed');
+  await expect(dialog.getByRole('textbox')).toHaveValue('My edit');
+  expect(rig.calls).not.toContainEqual(['read', 'repo', 'My edit']);
+  await save.click();
+  await expect(dialog).toBeHidden();
+  expect(rig.calls).toContainEqual(['read', 'repo', 'My edit']);
+});
 
 chatTest('Repository chat edits its read-up, retries creation, renames and resumes an earlier thread', async ({ page, rig }) => {
   await rig.open('/r/repo/chats');
@@ -365,6 +388,21 @@ chatTest('A promotion completed after switching chats offers a link without navi
   await expect(page).toHaveURL(/#\/r\/repo\/chats\/sibling$/);
   await link.click();
   await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-one');
+});
+
+chatTest('A proposal appears during an ongoing turn without taking focus from the draft', async ({ page, rig }) => {
+  rig.startTurn();
+  await rig.open('/r/repo/chats/one');
+  await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-one');
+  const goal = page.getByRole('textbox', { name: 'Project goal' });
+  await expect(goal).toHaveCount(0);
+  await message(page).fill('Follow up later');
+  rig.chats[0]!.promotion = { id: 'incoming', goal: 'Suggested goal' };
+  await expect(goal).toHaveValue('Suggested goal');
+  await expect(page.getByRole('button', { name: 'Accept', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Deny', exact: true })).toBeEnabled();
+  await expect(message(page)).toHaveValue('Follow up later');
+  await expect(message(page)).toBeFocused();
 });
 
 chatTest('Denying an incoming request leaves the original thread in place', async ({ page, rig }) => {

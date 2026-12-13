@@ -46,18 +46,21 @@ export function ChatConversation({ s, chat, compact = false, focusId }: { s: Sta
 
 // The creation reply and the agent snapshot can arrive in either order. Transfer focus
 // once, to the composer for that agent only, without following later history switches.
-export function useNewChatFocus(container: { current: HTMLElement | null }) {
-  const pending = useRef<string | undefined>(undefined);
+export function useNewChatFocus(container: { current: HTMLElement | null }, selectedId: string | undefined) {
+  const pending = useRef<Chat | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (pending.current?.id !== selectedId) pending.current = undefined;
+  }, [selectedId]);
   useLayoutEffect(() => {
     const root = container.current;
     if (!pending.current || !root) return;
     if (root.hidden) { pending.current = undefined; return; }
-    const input = document.getElementById('composer-' + pending.current);
+    const input = document.getElementById('composer-' + pending.current.agentId);
     if (!input || !root.contains(input)) return;
     pending.current = undefined;
     if (document.activeElement === document.body || document.activeElement === root) input.focus();
   });
-  return (chat: Chat) => { pending.current = chat.agentId; };
+  return (chat: Chat) => { pending.current = chat; };
 }
 
 interface NewChatProps {
@@ -155,7 +158,7 @@ export function ChatsPage({ s, parent, lead, project, route }: ChatsPageProps) {
   </a>;
   const toggle = useRef<HTMLButtonElement>(null);
   const pane = useRef<HTMLDivElement>(null);
-  const focusCreated = useNewChatFocus(pane);
+  const focusCreated = useNewChatFocus(pane, selected);
   useEffect(() => { setList(false); }, [route.path]);
   return <div class="scoped-chats" onKeyDown={(event) => {
     if (event.key === 'Escape' && list) { setList(false); toggle.current?.focus(); }
