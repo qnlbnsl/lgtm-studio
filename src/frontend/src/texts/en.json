@@ -260,7 +260,7 @@
   "agent_files.import.no_reply": "The server did not confirm this save. Check the list before trying again.",
   "agent_files.import.preview": "Preview {name}",
   "agent_files.import.reading": "Reading skill packages…",
-  "agent_files.import.review": "The import skips hidden files and folders, node_modules and __pycache__. Supporting files start without permission to run. You can mark programs in the editor.",
+  "agent_files.import.review": "The import skips hidden files and folders inside a skill, node_modules and __pycache__. Supporting files start without permission to run. You can mark programs in the editor.",
   "agent_files.import.save": {
     "one": "Import {count} skill",
     "other": "Import {count} skills"
@@ -271,6 +271,7 @@
   },
   "agent_files.import.search": "Filter skill packages",
   "agent_files.import.select": "Import {name}",
+  "agent_files.import.side_chats": "Project side chats receive this skill only when you select All roles.",
   "agent_files.import.unreadable": "Could not read {path}. Choose it again.",
   "agent_files.skill.add": "Add skill",
   "agent_files.skill.add_files": "Add files",

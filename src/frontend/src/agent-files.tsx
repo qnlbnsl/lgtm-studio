@@ -204,6 +204,7 @@ function SkillRoles({ roles, onChange, disabled }: { roles: Assignment; onChange
   const id = useId();
   return <fieldset class="af-skill-roles" disabled={disabled}>
     <legend>{t('agent_files.import.assign')}</legend>
+    <small class="muted" style="flex-basis:100%">{t('agent_files.import.side_chats')}</small>
     <label class="check"><input type="checkbox" checked={roles === null} onChange={() => onChange(roles ? null : [])} />{t('agent_files.import.all')}</label>
     {Object.keys(ROLE_NAME).map(Number).map((role) => <label class="check" key={role}>
       <input type="checkbox" checked={!!roles?.includes(role)} aria-describedby={roles?.length === 0 ? id : undefined}
@@ -322,7 +323,7 @@ function SkillImport({ scope, levelKey, level }: { scope: SessionScope | null; l
   </div>;
 }
 
-interface SkillDraft { name: string; text: string; files: SkillFile[]; roles: Assignment }
+interface SkillDraft { name: string; text: string; files: SkillFile[]; roles: Assignment; rolesTouched?: boolean }
 const skillTemplate = (name: string) => `---\nname: ${name}\ndescription: \n---\n`;
 
 function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
@@ -330,7 +331,9 @@ function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
 }) {
   const draft = useDraft<SkillDraft>(skill, level.revision);
   const save = useSave();
+  // A text or file edit follows the current server assignment, including on a stale retry.
   const v = draft.value;
+  const assigned = v.rolesTouched ? v.roles : skill.roles;
   const size = skillBytes(v.text, v.files);
   const badPath = v.files.find((f) => !skillPathShaped(f.path) || v.files.filter((g) => g.path === f.path).length > 1);
   const problem = byteLength(v.text) > SKILL_TEXT_BYTES ? t('agent_files.longer_than', { bytes: SKILL_TEXT_BYTES.toLocaleString('en-GB') })
@@ -346,14 +349,14 @@ function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
     setFiles([...v.files.filter((f) => !added.some((a) => a.path === f.path)), ...added]);
   };
   const submit = async () => {
-    if (await save.run(scope, (sc) => saveSkill(sc, levelKey, draft.base, v.name, v.text, v.files, v.roles ?? [], !!skill.roles && !v.roles), draft.rebase)) { draft.clear(); onDone?.(); }
+    if (await save.run(scope, (sc) => saveSkill(sc, levelKey, draft.base, v.name, v.text, v.files, assigned ?? [], !!v.rolesTouched && assigned === null), draft.rebase)) { draft.clear(); onDone?.(); }
   };
   const remove = () => act.confirm({
     title: t('agent_files.skill.remove_title', { name: v.name }), action: t('agent_files.skill.remove'),
     onConfirm: () => void save.run(scope, (sc) => removeSkill(sc, levelKey, level.revision, v.name)),
   });
   return <div class="af-skill-body" role="group" aria-label={t('agent_files.skill.label', { name: v.name })}>
-    {level.supportsSkillRoles && <SkillRoles roles={v.roles} disabled={save.busy} onChange={(roles) => { draft.edit({ ...v, roles }); save.setOutcome(null); }} />}
+    {level.supportsSkillRoles && <SkillRoles roles={assigned} disabled={save.busy} onChange={(roles) => { draft.edit({ ...v, roles, rolesTouched: true }); save.setOutcome(null); }} />}
     <label class="af-label" for={domId('skill-' + v.name)}>{t('agent_files.skill_editor.skill_md')}</label>
     <textarea id={domId('skill-' + v.name)} class="textarea mono af-editor" rows={8} spellcheck={false} value={v.text}
       onInput={(e) => { draft.edit({ ...v, text: e.currentTarget.value }); save.setOutcome(null); }} />
@@ -382,7 +385,7 @@ function SkillEditor({ scope, levelKey, level, skill, fresh, onDone }: {
       <span class="muted">{t('agent_files.bytes', { bytes: size.toLocaleString('en-GB') })}</span>
       {!fresh && <button type="button" class="btn danger" disabled={save.busy} onClick={remove}>{t('agent_files.skill.remove')}</button>}
       {fresh && <button type="button" class="btn" onClick={onDone}>{t('agent_files.cancel')}</button>}
-      <button type="button" class="btn primary" disabled={(!draft.dirty && !fresh) || v.roles?.length === 0 || !!problem || save.busy} aria-busy={save.busy} onClick={submit}>{t('agent_files.save')}</button>
+      <button type="button" class="btn primary" disabled={(!draft.dirty && !fresh) || assigned?.length === 0 || !!problem || save.busy} aria-busy={save.busy} onClick={submit}>{t('agent_files.save')}</button>
       <OutcomeLine outcome={save.outcome} />
     </div>
   </div>;

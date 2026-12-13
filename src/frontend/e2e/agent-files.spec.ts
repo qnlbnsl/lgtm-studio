@@ -614,3 +614,51 @@ filesTest('a single skill can be imported on an older server with a visible all-
   await expect(skills.getByRole('status')).toHaveText('Imported 1 skill.');
   expect(rig.calls.skill[1]!.body).toMatchObject({ name: 'demo', roles: [], replaceRoles: false });
 });
+
+filesTest('a selected hidden folder and standard skill folders import without hidden payloads', async ({ page, rig }, info) => {
+  await enter(page, rig, '/agent-files');
+  const skills = part(page, 'Skills');
+  const root = info.outputPath('.workspace');
+  for (const [dir, name] of [
+    ['.claude/skills/check', 'check'], ['.codex/skills/draft', 'draft'], ['.agents/skills/plan', 'plan'],
+    ['.git/skills/ignore', 'git-data'], ['.private/skills/ignore', 'hidden'], ['node_modules/example', 'dependency'],
+    ['.claude/cache/ignore', 'cache'], ['.agents/skills/plan/__pycache__/ignore', 'bytecode'],
+  ]) {
+    await mkdir(root + '/' + dir, { recursive: true });
+    await writeFile(root + '/' + dir + '/SKILL.md', '---\nname: ' + name + '\ndescription: Example.\n---');
+  }
+  const check = root + '/.claude/skills/check';
+  for (const file of ['references/guide.md', '.claude/skills/unowned.md', '.hidden/value.txt', '.git/config']) {
+    await mkdir(check + '/' + file.slice(0, file.lastIndexOf('/')), { recursive: true });
+    await writeFile(check + '/' + file, file);
+  }
+  await skills.getByLabel('Choose a folder', exact).setInputFiles(root);
+  await expect(skills.locator('.af-package b')).toHaveText(['plan', 'check', 'draft']);
+  await skills.getByLabel('Import check', exact).check();
+  await skills.getByRole('button', { name: 'Import 1 skill' }).click();
+  const saved = await recorded(rig.calls.skill, 0, 'The selected skill was saved.');
+  expect(saved.body.files.map((f) => f.path)).toEqual(['references/guide.md']);
+});
+
+filesTest('retrying a stale text edit preserves a role restriction saved in another tab', async ({ page, rig }) => {
+  rig.publish('global', { ...globalLevel, supportsSkillRoles: true });
+  await enter(page, rig, '/agent-files');
+  const skills = part(page, 'Skills');
+  await skills.locator('summary').filter({ hasText: /^review/ }).click();
+  const editor = skills.getByRole('group', { name: 'Skill review', ...exact });
+  await expect(editor.getByLabel('All roles', exact)).toBeChecked();
+  await expect(editor.getByText(/Project side chats receive/)).toBeVisible();
+  const text = '---\nname: review\ndescription: Updated.\n---\nRead the changes.';
+  await editor.getByLabel('SKILL.md', exact).fill(text);
+  rig.publish('global', { ...globalLevel, supportsSkillRoles: true, revision: 4n,
+    skills: [{ ...globalLevel.skills![0]!, roles: [AgentRole.REVIEWER] }] });
+  await expect(editor.getByLabel('Reviewer', exact)).toBeChecked();
+  rig.refusals.skill.push(Code.Aborted);
+  const save = editor.getByRole('button', { name: 'Save', ...exact });
+  await save.click();
+  await expect(editor.getByRole('alert')).toBeVisible();
+  expect(rig.calls.skill[0]!.body).toMatchObject({ baseRevision: 3n, replaceRoles: false });
+  await save.click();
+  await expect(editor.getByRole('status')).toHaveText('Saved');
+  expect(rig.calls.skill[1]!.body).toMatchObject({ baseRevision: 4n, roles: [AgentRole.REVIEWER], replaceRoles: false, text });
+});

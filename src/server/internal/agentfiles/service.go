@@ -228,6 +228,10 @@ func (s *Service) SaveSkill(ctx context.Context, req *connect.Request[lgtmv1.Sav
 		return nil, publicError(err)
 	}
 	fields := append(levelFields(ref, msg.GetBaseRevision()), encoded)
+	// Preserve old fingerprints for ordinary saves. Clearing a restriction is a distinct intent.
+	if msg.GetReplaceRoles() {
+		fields = append(fields, []byte("replace_roles"))
+	}
 	level, err := s.saveAndRead(ctx, req.Header(), lgtmv1connect.AgentFilesServiceSaveSkillProcedure, ref, fields,
 		func(ctx context.Context, tx *store.Tx) (uint64, error) {
 			return s.saveLevel(ctx, tx, ref, msg.GetBaseRevision(), func(level *lgtmv1.Level) (*lgtmv1.Level, error) {

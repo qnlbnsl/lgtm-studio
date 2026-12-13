@@ -49,9 +49,20 @@ function problemWith(files: SourceFile[], size: number) {
   return size > SKILL_BYTES ? t('agent_files.skill.too_large', { bytes: SKILL_BYTES.toLocaleString('en-GB') }) : '';
 }
 
+// A chosen folder may itself be hidden. When the selection is a repository, also discover
+// the standard skill locations without scanning other hidden folders or dependencies.
+function discoverable(path: string): boolean {
+  const parts = path.split('/');
+  return parts.every((part, i) => {
+    if (['node_modules', '__pycache__', '.git', '.hg', '.svn', '.', '..'].includes(part)) return false;
+    if (!part.startsWith('.')) return true;
+    return i === 0 || (['.claude', '.codex', '.agents'].includes(part) && parts[i + 1] === 'skills');
+  });
+}
+
 export async function inspectSkills(input: File[]): Promise<SkillPackage[]> {
   const sources = input.map((file) => ({ file, path: file.webkitRelativePath || file.name }))
-    .filter(({ path }) => !path.split('/').some((p) => (p.startsWith('.') && p !== '..' && p !== '.') || p === 'node_modules' || p === '__pycache__'))
+    .filter(({ path }) => discoverable(path))
     .sort((a, b) => a.path < b.path ? -1 : a.path === b.path ? 0 : 1);
   const roots = new Map<string, SourceFile[]>();
   for (const { path, file } of sources) {
@@ -65,7 +76,8 @@ export async function inspectSkills(input: File[]): Promise<SkillPackage[]> {
       const root = parts.length ? parts.join('/') + '/' : '';
       const files = roots.get(root);
       if (files) {
-        if (file.name !== 'SKILL.md') files.push({ file, path: path.slice(root.length) });
+        const relative = path.slice(root.length);
+        if (file.name !== 'SKILL.md' && !relative.split('/').some((part) => part.startsWith('.'))) files.push({ file, path: relative });
         break;
       }
       if (!parts.length) break;

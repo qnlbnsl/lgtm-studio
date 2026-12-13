@@ -349,7 +349,14 @@ func TestSkillIsSentOnlyToAssignedWorkers(t *testing.T) {
 	}
 	msg.Roles = nil
 	msg.ReplaceRoles = true
-	if _, err = f.service.SaveSkill(t.Context(), request(f, msg)); err != nil {
+	clearRoles := request(f, msg)
+	if _, err = f.service.SaveSkill(t.Context(), clearRoles); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = f.service.SaveSkill(t.Context(), clearRoles); err != nil {
+		t.Fatalf("Retrying the same role change failed: %v", err)
+	}
+	clearRoles.Msg.ReplaceRoles = false
+	_, err = f.service.SaveSkill(t.Context(), clearRoles)
+	requireCode(t, err, connect.CodeAlreadyExists)
 }
