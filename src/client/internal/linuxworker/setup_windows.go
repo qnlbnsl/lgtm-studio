@@ -155,9 +155,12 @@ func status(ctx context.Context, system, version string) Status {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	result, _, err := inspect(ctx, system, version)
+	result, old, err := inspect(ctx, system, version)
 	if err != nil {
 		return Status{State: unavailable, Message: "The Linux worker is incompatible or its private state is unavailable. Check the installed Studio version, disabled drive mounts and disabled Windows interop."}
+	}
+	if result.State == upgradeRequired {
+		result.UpgradeID = upgradeID(id, old, version)
 	}
 	return result
 }
@@ -196,7 +199,10 @@ func inspect(ctx context.Context, system, version string) (Status, string, error
 }
 
 // Recheck the registration after reading the archive, which can take minutes.
-func upgrade(ctx context.Context, system, version string) error {
+func upgrade(ctx context.Context, system, version string, options []string, stdout io.Writer) error {
+	if len(options) != 0 && (len(options) != 2 || options[0] != "--end-agents" && options[0] != "--request") {
+		return errUsage
+	}
 	id, err := registered()
 	if err != nil || id == "" {
 		return errConflict
@@ -222,10 +228,9 @@ func upgrade(ctx context.Context, system, version string) error {
 	if err != nil {
 		return err
 	}
-	cmd := wsl(ctx, system, argv...)
-	cmd.Stdin = bytes.NewReader(data)
-	if err := cmd.Run(); err != nil {
-		return errUpgrade
-	}
-	return nil
+	return runUpgrade(upgradeID(id, old, version), argv, options, stdout, func(args []string) ([]byte, error) {
+		cmd := wsl(ctx, system, args...)
+		cmd.Stdin = bytes.NewReader(data)
+		return cmd.Output()
+	})
 }

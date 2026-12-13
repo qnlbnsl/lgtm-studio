@@ -66,3 +66,77 @@ func TestWorkerUpgradeCommand(t *testing.T) {
 		t.Fatal("unexpected upgrade command", err)
 	}
 }
+
+type installerExit int
+
+func (e installerExit) Error() string { return "installer failed" }
+func (e installerExit) ExitCode() int { return int(e) }
+
+func TestWorkerBusyConsent(t *testing.T) {
+	args, err := installCommand("1.2.3", "1.2.4", []byte("payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	busy := func(argv []string) ([]byte, error) {
+		if !slices.Equal(argv, args) || slices.Contains(argv, "--end-agents") {
+			t.Fatal("ordinary upgrade requested termination")
+		}
+		return []byte("worker-busy\n"), installerExit(75)
+	}
+	if err := runUpgrade("id", args, nil, &out, busy); !errors.Is(err, errWorkerBusy) || out.Len() != 0 {
+		t.Fatalf("command-line upgrade did not report failure %q %v", out.String(), err)
+	}
+	err = runUpgrade("id", args, []string{"--request", "id"}, &out, busy)
+	fields := strings.Fields(out.String())
+	if err != nil || len(fields) != 2 || fields[0] != "worker-busy" || len(fields[1]) != 64 {
+		t.Fatalf("unexpected response %q %v", out.String(), err)
+	}
+	consent := []string{"--end-agents", fields[1]}
+	out.Reset()
+	other, _ := installCommand("1.2.3", "1.2.4", []byte("other"))
+	older, _ := installCommand("1.2.2", "1.2.4", []byte("payload"))
+	for _, tc := range []struct {
+		id            string
+		args, options []string
+	}{
+		{"different", args, consent}, {"id", other, consent}, {"id", older, consent},
+		{"different", args, []string{"--request", "id"}},
+		{"id", args, consent[:1]}, {"id", args, []string{"--force", fields[1]}},
+	} {
+		err := runUpgrade(tc.id, tc.args, tc.options, &out, func([]string) ([]byte, error) {
+			t.Fatal("accepted stale or invalid consent")
+			return nil, nil
+		})
+		if err == nil || out.Len() != 0 {
+			t.Fatal("expected refusal")
+		}
+	}
+	err = runUpgrade("id", args, consent, &out, func(argv []string) ([]byte, error) {
+		if !slices.Equal(argv, append(slices.Clone(args), "--end-agents")) {
+			t.Fatal("unexpected consented command")
+		}
+		return nil, nil
+	})
+	if err != nil || out.Len() != 0 {
+		t.Fatalf("consented upgrade %q %v", out.String(), err)
+	}
+}
+
+func TestWorkerBusyRequiresExactInstallerReply(t *testing.T) {
+	for _, tc := range []struct {
+		stdout string
+		err    error
+	}{
+		{"worker-busy", installerExit(1)}, {"worker-busy", nil}, {"", installerExit(75)},
+		{"private", installerExit(75)}, {"", errors.New("unavailable")},
+	} {
+		var out strings.Builder
+		err := runUpgrade("id", nil, []string{"--request", "id"}, &out, func([]string) ([]byte, error) {
+			return []byte(tc.stdout), tc.err
+		})
+		if !errors.Is(err, errUpgrade) || out.Len() != 0 {
+			t.Fatalf("unexpected recovery reply %q %v", out.String(), err)
+		}
+	}
+}
