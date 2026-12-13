@@ -25,6 +25,30 @@ UninstPage instfiles
   ${EndIf}
 !macroend
 
+; Remember both the string and whether the value existed. An empty string is valid.
+!macro RegisterValue name data previous present onError
+  StrCpy ${present} 0
+  ClearErrors
+  ReadRegStr ${previous} HKCU "${REGKEY}" "${name}"
+  IfErrors +2
+  StrCpy ${present} 1
+  ClearErrors
+  WriteRegStr HKCU "${REGKEY}" "${name}" '${data}'
+  IfErrors ${onError}
+!macroend
+
+Var registryRollbackFailed
+!macro RestoreValue name previous present
+  ClearErrors
+  ${If} ${present} == 1
+    WriteRegStr HKCU "${REGKEY}" "${name}" ${previous}
+  ${Else}
+    DeleteRegValue HKCU "${REGKEY}" "${name}"
+  ${EndIf}
+  IfErrors 0 +2
+  StrCpy $registryRollbackFailed 1
+!macroend
+
 Section
   ; The package check uses its own directory and leaves the runner's profile untouched.
   ${GetParameters} $0
@@ -58,13 +82,18 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors failed
   StrCmp $2 "probe" cleanup
+  ; Undo only completed writes, in reverse order, if registration fails.
+  !insertmacro RegisterValue "DisplayName" "LGTM Studio" $R0 $R1 failed
+  !insertmacro RegisterValue "UninstallString" '"$INSTDIR\Uninstall.exe"' $R2 $R3 undoName
+  !insertmacro RegisterValue "DisplayVersion" "${VERSION}" $R4 $R5 undoUninstall
   CreateShortCut "$SMPROGRAMS\LGTM Studio.lnk" "$INSTDIR\lgtm-studio-app\LGTM Studio.exe"
-  WriteRegStr HKCU "${REGKEY}" "DisplayName" "LGTM Studio"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  IfErrors failed
+  IfErrors undoVersion
   cleanup:
-    !insertmacro RemoveTree "lgtm-studio-old" stale
+    !insertmacro RemoveTree "lgtm-studio-old" cleanupWarning
+    Goto done
+  cleanupWarning:
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Studio is installed. Close programs using $INSTDIR\lgtm-studio-old so the next update can remove the backup." /SD IDOK
+    ClearErrors
     Goto done
   stagingFailed:
     MessageBox MB_ICONSTOP "Could not prepare the new Studio files. Check available space and file access, then retry." /SD IDOK
@@ -75,6 +104,13 @@ Section
   busy:
     MessageBox MB_ICONSTOP "Quit LGTM Studio before updating it." /SD IDOK
     Abort
+  undoVersion:
+    !insertmacro RestoreValue "DisplayVersion" $R4 $R5
+  undoUninstall:
+    !insertmacro RestoreValue "UninstallString" $R2 $R3
+  undoName:
+    !insertmacro RestoreValue "DisplayName" $R0 $R1
+    DeleteRegKey /ifempty HKCU "${REGKEY}"
   failed:
     !insertmacro RemoveTree "lgtm-studio-app" rollbackFailed
   restore:
@@ -83,7 +119,11 @@ Section
     Rename "$INSTDIR\lgtm-studio-old" "$INSTDIR\lgtm-studio-app"
     IfErrors rollbackFailed
   abortInstall:
+    StrCmp $registryRollbackFailed 1 registryFailed
     MessageBox MB_ICONSTOP "Studio installation failed. Check file access and retry." /SD IDOK
+    Abort
+  registryFailed:
+    MessageBox MB_ICONSTOP "Studio could not restore its previous uninstall registration. Check registry access and retry." /SD IDOK
     Abort
   rollbackFailed:
     MessageBox MB_ICONSTOP "Studio could not restore the previous app. Close programs using the installation folder and retry." /SD IDOK
