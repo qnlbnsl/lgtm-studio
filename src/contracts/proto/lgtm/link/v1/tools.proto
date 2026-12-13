@@ -149,6 +149,10 @@ message CallToolRequest {
     OpenPencilRequest openpencil = 52;
     // Allow or deny a waiting permission request of one of the caller's workers. A lead. Issue 1904.
     AnswerWorkerRequest answer_worker = 53;
+    // Only the running repository chat can act on its own conversation.
+    ProposePromotionRequest propose_promotion = 54;
+    // Replace this repository's read-up.
+    SetReadUpRequest set_read_up = 55;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -247,6 +251,10 @@ message CallToolResponse {
     OpenPencilResult openpencil = 52;
     // The request that the lead answered.
     AnswerWorkerResult answer_worker = 53;
+    // Only the running repository chat can act on its own conversation.
+    ProposePromotionResult propose_promotion = 54;
+    // The read-up was saved.
+    SetReadUpResult set_read_up = 55;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -2116,3 +2124,24 @@ enum LeadGrantKind {
   // Start the workers.
   LEAD_GRANT_KIND_START_WORK = 2;
 }
+
+// The server derives both the chat and the repository from the authenticated agent.
+message ProposePromotionRequest {
+  // The complete goal for the owner to approve, up to 32,768 bytes.
+  string goal = 1;
+}
+
+// The owner can now answer the proposal from the conversation.
+message ProposePromotionResult {
+  // The saved request identifier.
+  string promotion_id = 1;
+}
+
+// A repository chat can maintain the summary that opens later sessions.
+message SetReadUpRequest {
+  // The complete replacement text, up to 16,384 bytes.
+  string text = 1;
+}
+
+// The summary was saved.
+message SetReadUpResult {}

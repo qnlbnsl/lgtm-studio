@@ -21,6 +21,7 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 | `session.proto` | `SessionService` | What answers at an address, signing in and signing out |
 | `clients.proto` | `ClientService` | The clients of a server, and the tokens that let a client join |
 | `common.proto` | | The shape of a `Watch` reply and its position in the change feed |
+| `chats.proto` | `ChatService` | Independent conversations, repository summaries and requests to turn a chat into a project |
 | `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, scanning named folders for repositories, listing a folder's child folders, and adding a repository or attaching a folder |
 | `map.proto` | `MapService` | The codebase map of a project, or of a repository's main checkout: its state, a request to build it, and a short-lived address of its page |
 | `preview.proto` | `PreviewService` | The running product of a project, or of a repository's main checkout: its previews, a request to start or stop one, a short-lived address of its page, and a request to add, change or remove a preview |
@@ -149,6 +150,9 @@ Most of the website's records are not in the contract yet. Issue 1613 lists them
 ## The staged Models contract
 
 On 2026-12-08, Models stage 1 added the shared model-policy records and additive transport fields.
+On 2026-12-12, revision 4 added the repository chat tools `propose_promotion` and `set_read_up` in all deployment modes.
+Only the owner can approve a proposal through `ChatService`.
+
 Revision 4 retains the existing development amendment baseline.
 Existing field numbers and names remain unchanged.
 Legacy direct choices are deprecated for governed requests.

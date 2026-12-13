@@ -86,6 +86,8 @@ message lgtm.link.v1.CallToolRequest
   51 read_action_run lgtm.link.v1.ReadActionRunRequest oneof=tool
   52 openpencil lgtm.link.v1.OpenPencilRequest oneof=tool
   53 answer_worker lgtm.link.v1.AnswerWorkerRequest oneof=tool
+  54 propose_promotion lgtm.link.v1.ProposePromotionRequest oneof=tool
+  55 set_read_up lgtm.link.v1.SetReadUpRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   1 model_bindings lgtm.v1.ModelContinuationBinding repeated
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
@@ -131,6 +133,8 @@ message lgtm.link.v1.CallToolResponse
   51 read_action_run lgtm.link.v1.ReadActionRunResult oneof=result
   52 openpencil lgtm.link.v1.OpenPencilResult oneof=result
   53 answer_worker lgtm.link.v1.AnswerWorkerResult oneof=result
+  54 propose_promotion lgtm.link.v1.ProposePromotionResult oneof=result
+  55 set_read_up lgtm.link.v1.SetReadUpResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole
@@ -307,3 +311,10 @@ enum lgtm.link.v1.ToolRefusalKind
   55 TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER
   reserved 33-33
   reserved TOOL_REFUSAL_KIND_POINTS_CAP
+message lgtm.link.v1.ProposePromotionRequest
+  1 goal string
+message lgtm.link.v1.ProposePromotionResult
+  1 promotion_id string
+message lgtm.link.v1.SetReadUpRequest
+  1 text string
+message lgtm.link.v1.SetReadUpResult
