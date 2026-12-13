@@ -288,6 +288,8 @@ message Agent {
   bool has_usage_held_messages = 38;
   // The durable requested selection, observations and blocking discrepancy state.
   AgentModelSelection model_selection = 39;
+  // The chat this session belongs to. Empty for agents outside chats.
+  string chat_id = 40;
 }
 
 // ContextUse is the latest reading of how much of the context window a conversation uses.

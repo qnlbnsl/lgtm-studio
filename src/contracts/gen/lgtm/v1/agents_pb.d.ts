@@ -381,6 +381,13 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: lgtm.v1.AgentModelSelection model_selection = 39;
    */
   modelSelection?: AgentModelSelection | undefined;
+
+  /**
+   * The chat this session belongs to. Empty for agents outside chats.
+   *
+   * @generated from field: string chat_id = 40;
+   */
+  chatId: string;
 };
 
 /**
