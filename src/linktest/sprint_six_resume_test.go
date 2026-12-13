@@ -1,6 +1,8 @@
 package linktest
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -97,6 +99,7 @@ func (s *sprintSixFixture) startedSession(startID string) string {
 func testSprintSixResumeStopped(t *testing.T) {
 	const goal, message = "sprint six resume goal", "sprint six resume message"
 	f := newSprintSixFixture(t, lifecycleOptions{})
+	configureGovernedLead(t, f, false)
 	lead, first, _ := f.createLead(t, goal)
 	f.idle(t, lead)
 	f.stopAgent(t, lead)
@@ -147,6 +150,7 @@ func testSprintSixResumeStopped(t *testing.T) {
 func testSprintSixResumeAfterRestart(t *testing.T) {
 	const goal, replayed = "sprint six restart goal", "sprint six replayed answer"
 	f := newSprintSixFixture(t, lifecycleOptions{process: true})
+	configureGovernedLead(t, f, false)
 	f.plan = func(n int, id string, _ *linkv1.StartAgent) sprintSixConfig {
 		config := f.standIn(id)
 		config.Resume = false
@@ -201,6 +205,7 @@ func testSprintSixResumeAfterRestart(t *testing.T) {
 func testSprintSixResumeSignedOut(t *testing.T) {
 	const goal = "sprint six signed-out goal"
 	f := newSprintSixFixture(t, lifecycleOptions{})
+	configureGovernedLead(t, f, false)
 	f.plan = func(n int, id string, _ *linkv1.StartAgent) sprintSixConfig {
 		config := f.standIn(id)
 		config.SignedOut = n == 0
@@ -209,15 +214,26 @@ func testSprintSixResumeSignedOut(t *testing.T) {
 	lead, _, _ := f.createLead(t, goal)
 	f.log.wait(t, sprintSixWait, "the start to fail signed out", lead,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_SIGNED_OUT, true, false))
+	description := filepath.Join(f.scripts, "describe.json")
+	signedIn, err := os.ReadFile(description)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.describe(t, false)
 	f.log.wait(t, sprintSixWait, "the resume to be off while signed out", lead, func(agent *webv1.Agent) bool {
 		return agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED && !agent.GetCanResume()
 	})
-	_, err := f.resume(t, lead, nil)
+	_, err = f.resume(t, lead, nil)
 	requireItemSevenRefusal(t, err, connect.CodeFailedPrecondition, "The harness is not signed in on the machine.",
 		"The resume of a signed-out harness")
 
-	f.describe(t, true)
+	// Restore the same approved model options when the account signs in again.
+	if err := writeLifecycleFile(description, signedIn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: f.id})); err != nil {
+		t.Fatal(err)
+	}
 	f.log.wait(t, sprintSixWait, "the resume to open a new session once signed in", lead, sprintSixResumable(true))
 	reply, err := f.resume(t, lead, nil)
 	if err != nil || reply.GetTurn() == 0 {
@@ -237,6 +253,7 @@ func testSprintSixResumeSignedOut(t *testing.T) {
 func testSprintSixResumeSessionMissing(t *testing.T) {
 	const goal, message = "sprint six missing goal", "sprint six message after the missing session"
 	f := newSprintSixFixture(t, lifecycleOptions{})
+	configureGovernedLead(t, f, false)
 	f.plan = func(n int, id string, _ *linkv1.StartAgent) sprintSixConfig {
 		config := f.standIn(id)
 		switch n {

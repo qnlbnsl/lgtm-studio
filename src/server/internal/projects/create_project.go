@@ -141,6 +141,10 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		(msg.RunMode != nil && msg.GetRunMode() != webv1.RunMode_RUN_MODE_ACP && msg.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
 	}
+	if msg.RecoverBackupId != "" && (msg.RecoverAgentId == nil || !projectID.MatchString(msg.RecoverBackupId)) ||
+		msg.RecoverDisconnectedStartId != "" && (msg.RecoverBackupId == "" || !projectID.MatchString(msg.RecoverDisconnectedStartId)) {
+		return nil, projectError(connect.CodeInvalidArgument, "Select a valid session checkpoint.")
+	}
 	if msg.RecoverAgentId != nil {
 		_, automated := AgentStart(ctx)
 		if automated || !projectID.MatchString(msg.GetRecoverAgentId()) || projectKind(msg.Kind) != projectKindWork || msg.SignInId == nil || msg.GetRunMode() != webv1.RunMode_RUN_MODE_ACP || (msg.Harness != "claude" && msg.Harness != "codex") {
@@ -290,7 +294,27 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 }
 
 func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel) ([]byte, error) {
+	// Lock both machines in identifier order, before any repository locks.
+	// The source cannot reconnect between the offline check and the transfer.
+	var sourceMachine string
+	if msg.RecoverDisconnectedStartId != "" {
+		err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id=$1 AND start_id=$2", msg.GetRecoverAgentId(), msg.RecoverDisconnectedStartId).Scan(&sourceMachine)
+		if errors.Is(err, pgx.ErrNoRows) || sourceMachine == msg.ClientId {
+			return nil, sessionrecovery.ErrUnavailable
+		}
+		if err != nil {
+			return nil, err
+		}
+		if sourceMachine < msg.ClientId {
+			if _, err := s.registry.Lock(ctx, tx, sourceMachine); err != nil {
+				return nil, err
+			}
+		}
+	}
 	machine, err := s.registry.Lock(ctx, tx, msg.ClientId)
+	if err == nil && sourceMachine > msg.ClientId {
+		_, err = s.registry.Lock(ctx, tx, sourceMachine)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -567,7 +591,21 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
 	}
 	if msg.RecoverAgentId != nil {
-		session, err := sessionrecovery.Claim(ctx, tx, msg.GetRecoverAgentId(), msg.RepositoryId, lead.GetSignInId(), lead.Harness, leadID)
+		if lead.GetSignInId() != msg.GetSignInId() || lead.Harness != msg.Harness || lead.RunMode == webv1.RunMode_RUN_MODE_INTERACTIVE {
+			return nil, sessionrecovery.ErrUnavailable
+		}
+		var verified bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_in_machines m JOIN sign_ins s ON s.id=m.sign_in_id
+            WHERE m.machine_id=$1 AND m.sign_in_id=$2 AND m.state='works' AND s.harness=$3 AND s.enabled
+            AND (s.registry_id='' OR (s.document_revision>0 AND m.session_revision=s.document_revision AND m.description_revision=s.document_revision)))`,
+			machine.ID, lead.GetSignInId(), lead.Harness).Scan(&verified); err != nil {
+			return nil, err
+		}
+		if !verified {
+			return nil, ErrLeadSignInUnavailable
+		}
+		stopper, _ := s.agents.(sessionrecovery.SourceStopper)
+		session, err := sessionrecovery.ClaimSelected(ctx, tx, msg.GetRecoverAgentId(), msg.RepositoryId, lead.GetSignInId(), lead.Harness, leadID, msg.RecoverBackupId, msg.RecoverDisconnectedStartId, stopper)
 		if err != nil {
 			return nil, err
 		}

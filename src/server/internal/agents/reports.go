@@ -121,6 +121,23 @@ WHERE id = $1 AND start_mode = $3 AND NOT writer_closed AND session_id IS DISTIN
 	if err != nil {
 		return err
 	}
+	if c.sessionID == nil && lead.signInID != nil {
+		source, session, err := pendingRestore(ctx, tx, report.AgentId)
+		if err != nil {
+			return err
+		}
+		if source != "" && session != report.SessionId {
+			return s.failSettledLead(ctx, tx, machineID, settlementTarget{
+				agentID: report.AgentId, startID: report.StartId, kind: link.CommandStartAgent,
+			}, "session_missing", lead.holdsFolder, false)
+		}
+		if source != "" {
+			if _, err := tx.Exec(ctx, `UPDATE native_session_backups SET transferred=true
+				WHERE id=(SELECT backup_id FROM native_session_restores WHERE agent_id=$1)`, report.AgentId); err != nil {
+				return err
+			}
+		}
+	}
 	if (c.replacement || c.startMode == modeInteractive) && c.sessionID != nil && *c.sessionID != report.SessionId {
 		if c.replacement {
 			// The start of the change opened another session: it stops, and its release fails the
@@ -250,6 +267,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		return err
 	}
 	if retryResolution != "" {
+		if source, _, err := pendingRestore(ctx, tx, report.AgentId); err != nil || source != "" {
+			return err
+		}
 		r, err := s.modelPolicy.RetryAttempt(ctx, tx, retryResolution)
 		if errors.Is(err, modelpolicy.ErrAssignment) {
 			return nil
@@ -475,6 +495,9 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 		if err != nil {
 			return err
 		}
+		if err := refreshRestoreSource(ctx, tx, agentID); err != nil {
+			return err
+		}
 		return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
 	}
 
@@ -621,6 +644,11 @@ UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_st
 WHERE id = $1`, agentID, state, reason, beforeStart, held, marked)
 	if err != nil {
 		return err
+	}
+	if !held && (state == "failed" || state == "stopped") {
+		if err := refreshRestoreSource(ctx, tx, agentID); err != nil {
+			return err
+		}
 	}
 	return recordLeadReference(tx, refresh, "agents", "", agentID)
 }

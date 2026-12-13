@@ -18,6 +18,10 @@ func (s *Service) ApplyContextObserved(ctx context.Context, tx *store.Tx, machin
 	if !link.ValidContextObserved(report) || event.GetNumber() == 0 || event.GetNumber() > math.MaxInt64 {
 		return nil
 	}
+	writer, err := lockTranscriptWriter(ctx, tx, machineID, report.AgentId, report.StartId, report.RunId, 0)
+	if err != nil || writer == nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `
 UPDATE agents SET context_used_tokens = $5, context_window_tokens = $6, context_observed_at = transaction_timestamp(),
     context_event_number = $7

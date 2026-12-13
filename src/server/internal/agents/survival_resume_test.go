@@ -229,6 +229,14 @@ func (g *gatedResumeCommands) EnqueueCommand(ctx context.Context, tx *store.Tx, 
 func newSurvivalFixture(t *testing.T) (*survivalFixture, *atomic.Int64) {
 	t.Helper()
 	f := &survivalFixture{workersFixture: newWorkersFixture(t, 8)}
+	// The directly seeded lead ran with the same account the fixture
+	// advertises for its workers. A real start records that account.
+	account, ok, err := f.service.signIns.Preferred(t.Context(), f.observer, f.connected, "claude")
+	if err != nil || !ok {
+		t.Fatal("missing survival fixture account", err)
+	}
+	storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id=$2,sign_in_revision=$3 WHERE id=$1",
+		f.leadReport.agent, account.ID, account.Revision)
 	f.gate = &gatedResumeCommands{resumeCommandFixture: resumeCommandFixture{f.commands}}
 	f.service.commands = f.gate
 	notices := new(atomic.Int64)

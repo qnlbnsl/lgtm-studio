@@ -2,14 +2,16 @@ package agents
 
 import (
 	"context"
+	"slices"
+	"strings"
+
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"strings"
 )
 
-func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode) (*v1.ModelResolution, error) {
+func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string) (*v1.ModelResolution, error) {
 	if err := modelpolicy.CheckClient(ctx, tx, machine, false); err != nil {
 		return nil, err
 	}
@@ -53,7 +55,7 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 	r.Request.ReviewException = nil
 	r.Request.ProjectID = project
 	r.Request.TargetMachine = machine
-	r.Request.TargetSignIn = ""
+	r.Request.TargetSignIn = targetSignIn
 	r.Request.UseConfiguredRunModes = false
 	r.Request.RunMode = "acp"
 	if mode == modeInteractive {
@@ -70,10 +72,30 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 		return nil, err
 	}
 	if out.Selection == nil {
-		return nil, s.modelPolicy.RefusedStart(ctx, tx, out, modelpolicy.ErrAssignment)
+		account := selection.GetRequested().GetPlacement().GetSignInId()
+		return nil, s.modelPolicy.RefusedStart(ctx, tx, out, resumeModelRefusal(out, machine, account))
 	}
 	return out, nil
 }
+
+// A saved ladder can supply the only evidence that the original account is
+// signed out. The last ladder may have filtered out its suggestions already.
+func resumeModelRefusal(out *v1.ModelResolution, machine, account string) error {
+	signedOut := func(r *v1.ModelRungRejection) bool {
+		return account != "" && r.MachineId == machine && r.SignInId == account &&
+			r.Code == v1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_SIGN_IN
+	}
+	if slices.ContainsFunc(out.Rejections, signedOut) || slices.ContainsFunc(out.UnavailableShippedSuggestions, signedOut) {
+		return errResumeSignedOut
+	}
+	for _, scope := range out.ScopeFallbacks {
+		if slices.ContainsFunc(scope.Rejections, signedOut) {
+			return errResumeSignedOut
+		}
+	}
+	return modelpolicy.ErrAssignment
+}
+
 func resolvedSignIn(r *v1.ModelResolution) *SignInChoice {
 	if r == nil || strings.HasPrefix(r.Placement.SignInId, "local:") {
 		return nil
