@@ -172,17 +172,25 @@ func (edit promotionEdit) afterMatches(dir *os.File) bool {
 	return err == nil && mode == edit.AfterMode && bytes.Equal(data, edit.After)
 }
 
+type promotionOperation uint8
+
+const (
+	copyPromotion promotionOperation = iota
+	verifyPromotion
+	restorePromotion
+)
+
 // Stage leaves the repository untouched, even if the server rolls back its
 // transaction. Only a durable project start can authorize source cleanup.
 func stagePromotion(ctx context.Context, source, target string, edits []promotionEdit) error {
-	return transferPromotion(ctx, source, target, edits, false)
+	return transferPromotion(ctx, source, target, edits, copyPromotion)
 }
 
 func finishPromotion(ctx context.Context, source, target string, edits []promotionEdit) error {
-	return transferPromotion(ctx, source, target, edits, true)
+	return transferPromotion(ctx, source, target, edits, restorePromotion)
 }
 
-func transferPromotion(ctx context.Context, source, target string, edits []promotionEdit, finish bool) error {
+func transferPromotion(ctx context.Context, source, target string, edits []promotionEdit, operation promotionOperation) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -222,6 +230,7 @@ func transferPromotion(ctx context.Context, source, target string, edits []promo
 		return errPromotionConflict
 	}
 
+	finish := operation == restorePromotion
 	fixed, changing := repo, project
 	if finish {
 		fixed, changing = project, repo
@@ -240,6 +249,14 @@ func transferPromotion(ctx context.Context, source, target string, edits []promo
 			}
 		}
 		return true
+	}
+	// A repeated stage can only attest the completed copy. Even a file
+	// restored to its original bytes could be the owner's deliberate edit.
+	if operation == verifyPromotion {
+		if !verify(true) {
+			return errPromotionConflict
+		}
+		return ctx.Err()
 	}
 	if !verify(false) {
 		return errPromotionConflict

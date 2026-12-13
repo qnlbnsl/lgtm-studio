@@ -3,13 +3,70 @@
 package runner
 
 import (
+	"context"
 	"errors"
 	"os"
 	"testing"
+	"testing/synctest"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
+
+func TestPromotionWaitsForReleaseAcrossHandover(t *testing.T) {
+	for _, result := range []string{"released", "failed", "unproven", "cancelled"} {
+		t.Run(result, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				r := &Runner{ctx: t.Context(), dir: t.TempDir(), opts: Options{Emit: func(context.Context, *linkv1.Event) (uint64, error) {
+					if result == "failed" {
+						return 0, errRunnerReport
+					}
+					return 1, nil
+				}}}
+				if err := os.Chmod(r.dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				chat := newLead(promotionSource, "chat", "run")
+				chat.record.SupervisorPID, chat.record.GuardPID, chat.record.GroupID = 11, 12, 12
+				chat.record.SupervisorStartTime, chat.record.GuardStartTime, chat.record.BootIdentity = 1, 2, "fixture"
+				chat.record.GroupGone = result != "unproven"
+				chat.keeper = newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{}, 0)
+				chat.held, chat.keepCheckout, chat.endReason = true, true, reasonStopped
+				project := newLead(promotionLead, "project", "run")
+				project.fenced = []*lead{chat}
+				r.handedOver(chat, chat.keeper, &keeperv1.HandedOver{SessionId: promotionSession})
+				done := make(chan error, 1)
+				go func() { done <- r.closeFenced(ctx, project) }()
+				synctest.Wait()
+				select {
+				case err := <-done:
+					t.Fatalf("handover settled promotion before release: %v", err)
+				default:
+				}
+				var want error
+				if result == "cancelled" {
+					cancel()
+					want = context.Canceled
+				} else {
+					// The reader installs a job only after the old keeper disconnects.
+					if result == "unproven" {
+						want = errGuardUnproved
+					}
+					r.resumeHandover(chat, chat.keeper)
+					if result == "failed" {
+						want = errRunnerReport
+					}
+				}
+				if err := <-done; !errors.Is(err, want) {
+					t.Fatalf("promotion release: %v, want %v", err, want)
+				}
+			})
+		})
+	}
+}
 
 func TestPromotionKeeperLedger(t *testing.T) {
 	update := func(fields acpFields) acpFields {

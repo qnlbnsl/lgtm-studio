@@ -226,12 +226,12 @@ type Runner struct {
 type lead struct {
 	agent, id, run string
 	promotion      *promotionLedger
-	// A preceding StopAgent can already be in the chat's keeper while the
-	// client still awaits its group exit and has no release job to join.
-	promotionStop <-chan struct{}
-	held          bool
-	record        guardJournal
-	checkout      *folders.Reserved
+	// A promotion waiting for this chat joins the release job even if a
+	// keeper handover replaces the connection before the job exists.
+	promotionRelease chan struct{}
+	held             bool
+	record           guardJournal
+	checkout         *folders.Reserved
 	// roots are the root commits of the attached folder that the start opened, which its start
 	// report carries (issue 2033). A keeper's reopened checkout does not know them.
 	roots []string
@@ -598,9 +598,6 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 				r.opts.keeperCheckout == nil {
 				// The preceding stop and this start can be admitted together.
 				// Release the source before reusing its slot or restoring any files.
-				if current.keeper != nil && current.endReason != 0 && current.release == nil {
-					l.promotionStop = current.keeper.gone
-				}
 				l.fenced = append(l.fenced, current)
 				continue
 			}
@@ -630,15 +627,6 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	// Opening and inspecting a directory can pause. The admission is already visible.
 	setupCtx, endSetup := context.WithTimeout(ctx, cmp.Or(r.opts.GuardStartupLimit, guardStartupLimit))
 	defer endSetup()
-	if l.promotionStop != nil {
-		// keeperGone or keeperLost installs the release job under the runner
-		// lock. closeFenced still waits for its proof and propagates failures.
-		select {
-		case <-l.promotionStop:
-		case <-setupCtx.Done():
-			return r.finishStartup(ctx, l, startupReason(setupCtx.Err()))
-		}
-	}
 	if err := r.closeFenced(setupCtx, l); err != nil {
 		return r.finishStartup(ctx, l, reasonOther)
 	}
@@ -1312,6 +1300,10 @@ func (r *Runner) startReleaseLocked(l *lead, evidence releaseEvidence) *releaseJ
 	}
 	job := &releaseJob{done: make(chan struct{})}
 	l.release = job
+	if l.promotionRelease != nil {
+		close(l.promotionRelease)
+		l.promotionRelease = nil
+	}
 	evidence.Unheld = !l.held
 	r.workers.Go(func() {
 		defer close(job.done)
