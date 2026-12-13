@@ -28,7 +28,7 @@ func (s *State) AllowAgentStart(ctx context.Context, tx *store.Tx, machineID str
 	if err != nil {
 		return false, err
 	}
-	if machine.Approval != machines.ApprovalApproved {
+	if machine.Approval != machines.ApprovalApproved || !machine.RunsAgents {
 		return false, nil
 	}
 	var streamID string

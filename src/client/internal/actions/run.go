@@ -65,6 +65,7 @@ const (
 	reasonWorkspace      = "The workspace holds a folder named actions that is a repository."
 	reasonNoCommit       = "The commit of the run is not in the checkout."
 	reasonNoFile         = "The action file is not in the commit."
+	reasonUnapproved     = "The action file does not match the approved content."
 	reasonNotWorkflow    = "The action file is not a workflow."
 	reasonTooManyJobs    = "The action has more than 64 jobs."
 	reasonTooManySteps   = "A job of the action has more than 64 steps."
@@ -309,7 +310,7 @@ func (r *Runner) cancelRun(current *run) {
 		return
 	}
 	current.cancelStart()
-	r.reap(current.id, pid, true)
+	r.reap(current.id, pid, "")
 }
 
 func (r *Runner) emitOne(emit Emit, event *linkv1.Event) bool {
@@ -423,7 +424,7 @@ func (r *Runner) recoverRecords() []*record {
 			rec = &record{RunID: id}
 		}
 		if len(rec.Ended) == 0 {
-			r.reap(id, 0, true)
+			r.reap(id, 0, "")
 			ended, _ := proto.Marshal(&linkv1.ActionRunEnded{RunId: id, Outcome: linkv1.RunState_RUN_STATE_ERRORED, Reason: reasonClientStopped})
 			rec.Ended = ended
 			_ = r.saveRecord(rec)
@@ -479,7 +480,7 @@ func (r *Runner) gitIn(ctx context.Context, dir string, args ...string) ([]byte,
 			env = append(env, entry)
 		}
 	}
-	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	return cmd.CombinedOutput()
 }
 
@@ -647,10 +648,20 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if err != nil {
 		return errored(reasonPrepare)
 	}
-	data, err := readRegular(opened, c.file)
+	dir, err := openWorkflows(opened)
 	_ = opened.Close()
 	if err != nil {
 		return errored(reasonNoFile)
+	}
+	data, err := readRegular(dir, filepath.Base(c.file))
+	_ = dir.Close()
+	if err != nil {
+		return errored(reasonNoFile)
+	}
+	// Parse and prepare only the bytes we verified, before loading a token
+	// or fetching any published actions. An older command has no approval.
+	if workflowDigest(data) != c.request.GetWorkflowSha256() {
+		return errored(reasonUnapproved)
 	}
 	workflow := Parse(c.file, data)
 	if workflow.root == nil || len(workflow.Jobs) == 0 {
@@ -717,6 +728,9 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	}
 	args := []string{event, "-W", copyPath, "-C", c.worktree, "--json",
 		"-P", hostLabel + "=-self-hosted",
+		// The isolated checkout holds only the requested commit. Include its
+		// private Git metadata and every tracked file, even ignored paths.
+		"--use-gitignore=false",
 		"--action-cache-path", cache,
 		"--artifact-server-path", artifacts, "--artifact-server-addr", artifactAddress, "--artifact-server-port", port,
 		"--no-cache-server", "--concurrent-jobs", "1",
@@ -764,12 +778,16 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 		_ = reader.Close()
 		return errored(reasonNoStart)
 	}
-	watched := make(chan struct{})
-	go c.watch(watched)
+	watched, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		c.watch(watched)
+	}()
 	waitErr := c.waitRunner(cmd, reader)
 	close(watched)
+	<-stopped
 	// Background processes of the run that outlived their step end with the run.
-	r.reap(c.id, 0, false)
+	r.reap(c.id, 0, "")
 	return c.finish(waitErr)
 }
 
@@ -790,7 +808,7 @@ func (c *run) environment() []string {
 			continue
 		}
 		switch name {
-		case "HOME", "TMP", "TEMP", "TMPDIR", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "GITHUB_TOKEN", "CI", "PAGER":
+		case "HOME", "TMP", "TEMP", "TMPDIR", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "GITHUB_TOKEN", "GITHUB_JOB", "CI", "PAGER":
 			continue
 		}
 		env = append(env, entry)
@@ -1137,7 +1155,12 @@ func (c *run) endJob(index int, result string, leftovers bool) {
 	c.mu.Lock()
 	pid := c.pid
 	c.mu.Unlock()
-	c.runner.reap(c.id, pid, false)
+	// Job completion is asynchronous. The next job may already have started,
+	// and act itself runs in a child of the sandbox process. Match only steps
+	// of this job. Matrix siblings share GITHUB_JOB, so clean them at run end.
+	if !job.job.DynamicMatrix && len(job.job.Matrix) <= 1 {
+		c.runner.reap(c.id, pid, job.job.ID)
+	}
 }
 
 // skipAll reports every step that never ran as skipped.
@@ -1225,17 +1248,17 @@ func (c *run) watch(done <-chan struct{}) {
 		}
 		c.mu.Lock()
 		index, pid := c.running, c.pid
-		over := false
+		var overdue string
 		if index >= 0 {
 			job := c.jobs[index]
 			if !job.ended && time.Since(job.started) > time.Duration(limitMinutes(job.job.TimeoutMinutes)*float64(r.opts.Minute)) {
 				job.timedOut = true
-				over = true
+				overdue = job.job.ID
 			}
 		}
 		c.mu.Unlock()
-		if over {
-			r.reap(c.id, pid, false)
+		if overdue != "" {
+			r.reap(c.id, pid, overdue)
 		}
 	}
 }

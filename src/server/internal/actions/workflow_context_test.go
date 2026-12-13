@@ -15,10 +15,10 @@ func TestWorkflowCompatibilityQueuesCancelsAndRetries(t *testing.T) {
 	f := newFixture(t)
 	pl := place{repositoryID: "r1"}
 	files := []*linkv1.ActionFile{
-		{Path: buildYml, Name: "Build", ManualEvent: "workflow_dispatch",
+		{Path: buildYml, WorkflowSha256: fixtureDigest, Name: "Build", ManualEvent: "workflow_dispatch",
 			RunName:          "Build ${{ inputs.mode || 'full' }} on ${{ github.ref_name }}",
 			ConcurrencyGroup: "${{ format('CI-{0}', github.ref) }}", CancelInProgress: "true"},
-		{Path: checkYml, Name: "Retry", TriggerLines: []string{
+		{Path: checkYml, WorkflowSha256: fixtureDigest, Name: "Retry", TriggerLines: []string{
 			"workflow_run:", "  workflows: [Build]", "  types: [completed]", "  branches: [main]",
 		}},
 	}
@@ -93,7 +93,7 @@ func TestWorkflowCompatibilityCarriesPullRequestChanges(t *testing.T) {
 	pl := place{projectID: "p1"}
 	f.step(f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		return keepListing(ctx, tx, pl, []*linkv1.ActionFile{{
-			Path: checkYml, Name: "Check", TriggerLines: []string{"pull_request:", "  types: [opened, synchronize, reopened]"},
+			Path: checkYml, WorkflowSha256: fixtureDigest, Name: "Check", TriggerLines: []string{"pull_request:", "  types: [opened, synchronize, reopened]"},
 		}}, f.now)
 	}))
 	for index, commit := range []string{headOne, headTwo, headTwo} {

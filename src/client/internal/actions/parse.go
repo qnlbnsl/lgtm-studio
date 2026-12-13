@@ -9,6 +9,8 @@ package actions
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
@@ -56,6 +59,39 @@ const (
 // detailUnreadable is the entry of the unsupported keys of a file that is not a workflow.
 const detailUnreadable = "The file could not be read as an action."
 
+// Hold the directory we inspected. Git allows links in place of either
+// directory, and an agent may edit the checkout while a listing is in flight.
+func openWorkflows(root *os.Root) (*os.Root, error) {
+	parent, err := openDirectory(root, path.Dir(WorkflowsFolder))
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	return openDirectory(parent, path.Base(WorkflowsFolder))
+}
+
+func openDirectory(parent *os.Root, name string) (*os.Root, error) {
+	info, err := parent.Lstat(name)
+	if err != nil || !info.IsDir() {
+		return nil, fs.ErrNotExist
+	}
+	dir, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	actual, err := dir.Stat(".")
+	if err != nil || !os.SameFile(info, actual) {
+		dir.Close()
+		return nil, fs.ErrNotExist
+	}
+	return dir, nil
+}
+
+func workflowDigest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 // List reads the action files of the checkout at root. A file that cannot be read is listed with
 // one unsupported entry. The reply is cut to fit a message of the link.
 func List(root string) (*linkv1.ListActionsReply, error) {
@@ -64,7 +100,7 @@ func List(root string) (*linkv1.ListActionsReply, error) {
 		return nil, err
 	}
 	defer opened.Close()
-	entries, err := fs.ReadDir(opened.FS(), WorkflowsFolder)
+	dir, err := openWorkflows(opened)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrInvalid) {
 		return &linkv1.ListActionsReply{}, nil
 	}
@@ -74,6 +110,11 @@ func List(root string) (*linkv1.ListActionsReply, error) {
 		if errors.As(err, &pathErr) {
 			return &linkv1.ListActionsReply{}, nil
 		}
+		return nil, err
+	}
+	defer dir.Close()
+	entries, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
 		return nil, err
 	}
 	reply := &linkv1.ListActionsReply{}
@@ -87,7 +128,7 @@ func List(root string) (*linkv1.ListActionsReply, error) {
 			break
 		}
 		relative := WorkflowsFolder + "/" + name
-		data, err := readRegular(opened, relative)
+		data, err := readRegular(dir, name)
 		var file *linkv1.ActionFile
 		if err != nil {
 			file = &linkv1.ActionFile{Path: relative, Name: baseName(name), Unsupported: []string{detailUnreadable}}
@@ -141,12 +182,20 @@ func readRegular(root *os.Root, relative string) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > maxFileBytes {
 		return nil, errors.New("actions: not a regular file of an allowed size")
 	}
-	file, err := root.Open(relative)
+	file, err := root.OpenFile(relative, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	return io.ReadAll(io.LimitReader(file, maxFileBytes+1))
+	actual, err := file.Stat()
+	if err != nil || !os.SameFile(info, actual) {
+		return nil, errors.New("actions: file replaced while opening")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
+	if err != nil || int64(len(data)) != info.Size() {
+		return nil, errors.New("actions: file changed while reading")
+	}
+	return data, nil
 }
 
 func baseName(name string) string {
@@ -189,7 +238,7 @@ type Job struct {
 
 // Parse reads one action file. A file that is not a workflow has one unsupported entry.
 func Parse(relative string, data []byte) *Workflow {
-	file := &linkv1.ActionFile{Path: relative, Name: baseName(path.Base(relative))}
+	file := &linkv1.ActionFile{Path: relative, Name: baseName(path.Base(relative)), WorkflowSha256: workflowDigest(data)}
 	w := &Workflow{File: file}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil || doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 ||

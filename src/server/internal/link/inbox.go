@@ -182,6 +182,12 @@ func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.
 		received := facts.RepositoryRoot != nil
 		rootReceived = &received
 	case ReportHarnessesFound:
+		if !machine.RunsAgents {
+			// A delayed inventory from before a role change must not restart
+			// harness descriptions or account checks on a test machine.
+			event = &linkv1.Event{Number: event.Number, HappenedAt: event.HappenedAt,
+				Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{}}}
+		}
 		if err := s.registry.ApplyHarnesses(ctx, tx, machine.ID, event.GetHarnessesFound()); err != nil {
 			return err
 		}
@@ -546,6 +552,7 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		run := action.RunAction
 		if run == nil || !runUUID.MatchString(run.GetRunId()) || !validResolvedPath(run.GetCheckoutPath()) ||
 			!actionCommit.MatchString(run.GetCommit()) || !validRequiredReportText(run.GetFile(), actionFileLimit) ||
+			len(run.GetWorkflowSha256()) != 64 || !actionCommit.MatchString(run.GetWorkflowSha256()) ||
 			path.IsAbs(run.GetFile()) || clientpath.Windows(run.GetCheckoutPath()) && !validWindowsRepositoryFile(run.GetFile()) ||
 			!validReportText(run.GetBranch(), actionNameLimit) ||
 			!validReportText(run.GetEventName(), 32) || len(run.GetEventPayload()) > 16<<10 || run.GetAttempt() > 2 ||
@@ -555,7 +562,7 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		return string(CommandRunAction), &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
 			RunId: run.RunId, CheckoutPath: run.CheckoutPath, Commit: run.Commit, File: run.File, Branch: run.Branch,
 			EventName: run.EventName, EventPayload: run.EventPayload, FolderId: run.FolderId, Attempt: run.Attempt,
-			Repository: run.Repository, FolderTarget: foldertarget.Copy(run.GetFolderTarget()),
+			Repository: run.Repository, FolderTarget: foldertarget.Copy(run.GetFolderTarget()), WorkflowSha256: run.GetWorkflowSha256(),
 		}}}, true
 	case *linkv1.Command_CancelActionRun:
 		if action.CancelActionRun == nil || !runUUID.MatchString(action.CancelActionRun.GetRunId()) {

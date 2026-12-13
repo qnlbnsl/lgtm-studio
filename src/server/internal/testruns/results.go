@@ -35,7 +35,9 @@ FOR UPDATE OF r`, jobID, machineID, kind).Scan(&job.RunID)
 	err = tx.QueryRow(ctx, `
 SELECT j.suite_key, j.os, j.kind, r.repository_id, j.stop_requested
 FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
-WHERE j.id = $1 AND j.machine_id = $2 AND j.state = 'sent' AND j.kind = $3 AND r.finished_at IS NULL`,
+JOIN machines m ON m.id = j.machine_id
+WHERE j.id = $1 AND j.machine_id = $2 AND j.state = 'sent' AND j.kind = $3 AND r.finished_at IS NULL
+  AND m.runs_tests AND m.approval = 'approved'`,
 		jobID, machineID, kind).Scan(&job.SuiteKey, &job.OS, &job.Kind, &job.RepositoryID, &job.StopRequested)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sentJob{}, false, nil
@@ -50,6 +52,9 @@ func (p *Part) testsListed(ctx context.Context, tx *store.Tx, machineID string, 
 	job, found, err := readSentJob(ctx, tx, machineID, listed.GetJobId(), "list")
 	if err != nil || !found {
 		return err
+	}
+	if listed.GetFault() == linkv1.TestJobFault_TEST_JOB_FAULT_INTERRUPTED && !job.StopRequested {
+		return p.replaceJob(ctx, tx, job, false, nil)
 	}
 	if listed.Fault != nil || job.StopRequested {
 		fault, state := listed.GetFault(), "errored"
@@ -131,7 +136,7 @@ WHERE id = $1`, job.ID, fault); err != nil {
 func (p *Part) testResults(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	results := event.GetTestResults()
 	job, found, err := readSentJob(ctx, tx, machineID, results.GetJobId(), "part")
-	if err != nil || !found {
+	if err != nil || !found || job.StopRequested {
 		return err
 	}
 	budget, err := readBudget(ctx, tx, job.RepositoryID, job.SuiteKey)
@@ -169,7 +174,7 @@ func (p *Part) testPartEnded(ctx context.Context, tx *store.Tx, machineID string
 			return err
 		}
 		if ended.GetFault() == linkv1.TestJobFault_TEST_JOB_FAULT_INTERRUPTED && !list.StopRequested {
-			return requeueJob(ctx, tx, list.ID)
+			return p.replaceJob(ctx, tx, list, false, nil)
 		}
 		fault := ended.GetFault()
 		if list.StopRequested {
@@ -186,14 +191,7 @@ WHERE id = $1`, list.ID, fault.String()); err != nil {
 		fault = linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED
 	}
 	if fault == linkv1.TestJobFault_TEST_JOB_FAULT_INTERRUPTED {
-		choices, err := p.poolChoices(ctx, tx, job, "")
-		if err != nil {
-			return err
-		}
-		if len(choices) > 0 {
-			return p.movePart(ctx, tx, job, false, choices)
-		}
-		return requeueJob(ctx, tx, job.ID)
+		return p.replaceJob(ctx, tx, job, false, nil)
 	}
 	state, faultText := "finished", (*string)(nil)
 	if fault != linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED {
@@ -243,21 +241,36 @@ FROM test_jobs WHERE run_id = $1 AND suite_key = $2 AND os = $3 AND kind = 'part
 	return p.finishLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, fault)
 }
 
+func testCommandJob(command *linkv1.Command) (id, kind string) {
+	switch action := command.GetAction().(type) {
+	case *linkv1.Command_ListTests:
+		return action.ListTests.GetJobId(), "list"
+	case *linkv1.Command_RunTestPart:
+		return action.RunTestPart.GetJobId(), "part"
+	default:
+		return "", ""
+	}
+}
+
+// CheckCommandJob runs under the link's machine lock before transport. A command can
+// still be in the outbox when its job moves or stops. A runner with a cached source
+// could otherwise start the old job without ever requesting its source again.
+func CheckCommandJob(ctx context.Context, tx *store.Tx, machineID string, command *linkv1.Command) (bool, error) {
+	id, kind := testCommandJob(command)
+	if kind == "" {
+		return true, nil
+	}
+	job, found, err := readSentJob(ctx, tx, machineID, id, kind)
+	return found && !job.StopRequested, err
+}
+
 // jobSettled acts on the end of a test command. A command that the runner ran is followed by its
 // reports, so it needs nothing. A command that its runner cannot run ends the leg as errored. A
 // command that failed, expired or was cut off puts the job back in the queue, for any fitting
 // runner.
 func (p *Part) jobSettled(ctx context.Context, tx *store.Tx, settlement link.Settlement) error {
-	var jobID, kind string
-	switch action := settlement.Command.GetAction().(type) {
-	case *linkv1.Command_ListTests:
-		jobID, kind = action.ListTests.GetJobId(), "list"
-	case *linkv1.Command_RunTestPart:
-		jobID, kind = action.RunTestPart.GetJobId(), "part"
-	default:
-		return nil
-	}
-	if settlement.Outcome == link.OutcomeDone {
+	jobID, kind := testCommandJob(settlement.Command)
+	if kind == "" || settlement.Outcome == link.OutcomeDone {
 		return nil
 	}
 	job, found, err := readSentJob(ctx, tx, settlement.MachineID, jobID, kind)
@@ -278,33 +291,16 @@ func (p *Part) jobSettled(ctx context.Context, tx *store.Tx, settlement link.Set
 		}
 		return p.finishLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, fault.String())
 	}
-	if err := requeueJob(ctx, tx, job.ID); err != nil {
-		return err
-	}
-	p.kick()
-	return recordRun(tx, job.RepositoryID, job.RunID)
-}
-
-// requeueJob puts a job back in the queue for any fitting runner. A list starts over, and a part
-// keeps the results that arrived.
-func requeueJob(ctx context.Context, tx *store.Tx, jobID string) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM test_list_pages WHERE job_id = $1`, jobID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM test_listed_items WHERE job_id = $1 AND EXISTS (SELECT FROM test_jobs WHERE id = $1 AND kind = 'list')`, jobID); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = 'queued', machine_id = NULL, list_job_id = NULL, sent_at = NULL, offline_since = NULL, stop_sent = false
-WHERE id = $1`, jobID)
-	return err
+	// A previous page may already be waiting on the runner. Stop that attempt before
+	// sending a replacement, even if the same machine is the only one available.
+	return p.replaceJob(ctx, tx, job, true, nil)
 }
 
 // machineRemoved puts the jobs of a removed machine back in the queue. It runs in the removed
 // machine's write and touches no other machine.
 func (p *Part) machineRemoved(ctx context.Context, tx *store.Tx, machineID string) error {
 	rows, err := tx.Query(ctx, `
-SELECT j.id, j.run_id, $1::text FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
+SELECT j.id, j.run_id, $1::text, false FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
 WHERE j.machine_id = $1 AND j.state IN ('queued', 'sent') AND r.finished_at IS NULL
 ORDER BY j.run_id, j.id`, machineID)
 	if err != nil {
@@ -315,14 +311,8 @@ ORDER BY j.run_id, j.id`, machineID)
 		return err
 	}
 	for _, job := range jobs {
-		open, err := lockRun(ctx, tx, job.RunID)
-		if err != nil {
+		if err := p.checkOfflineJob(ctx, tx, job); err != nil {
 			return err
-		}
-		if open {
-			if err := requeueJob(ctx, tx, job.ID); err != nil {
-				return err
-			}
 		}
 	}
 	if len(jobs) > 0 {

@@ -140,6 +140,26 @@ A guarded local merge carries the tested branch and the expected commit.
 The ordinary branch field stays empty so older clients refuse the command.
 A successful merge can report the files changed since its first parent for test index proposals.
 
+## How Actions and test assignments are authorized
+
+On 2026-12-12, revision 4 gained workflow verification and owner approval in every deployment mode.
+The website requests the complete workflow through `ListActions.review_path`.
+The server checks the returned bytes against the listed Secure Hash Algorithm 256 (SHA-256) digest.
+`SetActionApproval` records one approved digest per repository and workflow path.
+The approval covers the workflow file across the repository's projects.
+It does not cover the other files in the selected commit.
+Withdrawing approval blocks new runs and pending deliveries.
+It does not cancel a run that the client already received.
+
+Only a client that advertises `Hello.verifies_action_workflow` may receive a `RunAction` command.
+The client compares the file from the requested commit with `RunAction.workflow_sha256` before requesting a token.
+A command without a digest cannot start a run.
+
+A machine that only runs tests can download the source of its assigned job.
+It cannot receive agent credentials or run a checkout's Actions workflow.
+Each reassignment gets a new job identifier, even when the same machine reconnects.
+Reports and source requests for the interrupted assignment cannot affect its replacement.
+
 ## What a server must do beyond the messages
 
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.

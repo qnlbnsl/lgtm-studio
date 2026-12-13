@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -17,6 +16,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
@@ -30,8 +30,8 @@ import (
 // path of the test process, as it does on a machine; no harness of the host is reachable from the agents.
 //
 // The checks choose these readings of the design:
-//   - The repository holds the four action files of testdata/actions. A step of check.yml waits while the
-//     file actions-hold exists in the agents' home folder, so that a check reads a step that runs.
+//   - The repository holds the four action files of testdata/actions. A step of check.yml waits for a
+//     release file in the isolated reports directory when requested, so that a check reads a step that runs.
 //   - "Open in Files" is a read of the action file's path through FileService in the same checkout.
 //   - The failed-full-run mark, the runs of one action, and the current checks of Status are drawn by the
 //     website from WatchActionRuns. These checks observe the runs that the website derives them from, by the
@@ -133,6 +133,9 @@ func newRestFFixtureNode(t *testing.T, withAgents, withNode bool) *restFFixture 
 
 	seven := &sprintSevenFixture{sprintSixFixture: &sprintSixFixture{lifecycleFixture: life},
 		startCommands: make(map[string]*linkv1.StartAgent)}
+	// Keep the agent adapter synthetic even in the Actions-only fixture.
+	// JobSandboxProgram still runs the system sandbox for each action.
+	life.opts.Runner = &clienttest.RunnerFixture{}
 	if withAgents {
 		installVersionProbe(t, &life.opts)
 		life.scripts = filepath.Join(home, "scripts")
@@ -194,6 +197,9 @@ func newRestFFixtureNode(t *testing.T, withAgents, withNode bool) *restFFixture 
 	sprintSevenGit(t, life.checkout, "branch", "work")
 	reply := f.addCheckout(t, life.checkout)
 	life.repositoryID = reply.GetRepository().GetId()
+	if withAgents {
+		configureGovernedLead(t, seven.sprintSixFixture, true)
+	}
 	f.main = &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: reply.GetFolder().GetId()}}
 	return f
 }
@@ -264,6 +270,7 @@ func (f *restFFixture) list(t *testing.T, request *webv1.ListActionsRequest) []*
 // run asks for a run of an action file, as the owner's "Run action" does.
 func (f *restFFixture) run(t *testing.T, request *webv1.RunActionRequest) *webv1.ActionRun {
 	t.Helper()
+	request.WorkflowSha256 = f.approveWorkflow(t, request.GetProjectId(), request.GetRepositoryId(), request.GetPath())
 	response, err := f.actions.RunAction(t.Context(), s1RepoKeyed(request))
 	if err != nil {
 		t.Fatalf("Could not run %s: %v.", request.GetPath(), err)
@@ -351,24 +358,15 @@ func (f *restFFixture) waitLog(t *testing.T, runID string, job, step int, text s
 	return log
 }
 
-// hold makes the step of check.yml wait until release.
-func (f *restFFixture) hold(t *testing.T) (release func()) {
+func (f *restFFixture) report(runID, name string) string {
+	return filepath.Join(f.opts.StateDir, "action-runs", runID, "reports", name)
+}
+
+func (f *restFFixture) release(t *testing.T, runID string) {
 	t.Helper()
-	path := filepath.Join(f.home, "actions-hold")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
+	if err := os.WriteFile(f.report(runID, "release"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	released := false
-	release = func() {
-		if !released {
-			released = true
-			if err := os.Remove(path); err != nil {
-				t.Error(err)
-			}
-		}
-	}
-	t.Cleanup(release)
-	return release
 }
 
 // starter reads the server's record of who started a run.
@@ -402,36 +400,30 @@ func restFHead(t *testing.T, checkout string) (commit, branch string) {
 	return sprintSevenGit(t, checkout, "rev-parse", "HEAD"), sprintSevenGit(t, checkout, "rev-parse", "--abbrev-ref", "HEAD")
 }
 
-// restFGone waits until a process has ended. A process that ended but was not yet collected by its
-// parent counts as ended.
-func restFGone(t *testing.T, what string, pid int) {
+// A sandbox process has a different process identifier on the host. Keep an
+// open handle to its lock so removal of the scratch directory cannot fake exit.
+func (f *restFFixture) waitForProcess(t *testing.T, runID, name string) func() {
 	t.Helper()
-	waitFor(t, 20*time.Second, what+" to end", func() bool {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
-			return true
-		}
-		stat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
-		if err != nil {
-			return true
-		}
-		_, rest, _ := strings.Cut(string(stat), ") ")
-		return strings.HasPrefix(rest, "Z")
-	})
-}
-
-// pid reads a process identifier that a step wrote into the agents' home folder.
-func (f *restFFixture) pid(t *testing.T, name string) int {
-	t.Helper()
-	var pid int
-	waitFor(t, restFRunWait, "the step to write "+name, func() bool {
-		data, err := os.ReadFile(filepath.Join(f.home, name))
+	var file *os.File
+	waitFor(t, restFRunWait, "the step to lock "+name, func() bool {
+		handle, err := os.Open(f.report(runID, name))
 		if err != nil {
 			return false
 		}
-		pid, err = strconv.Atoi(strings.TrimSpace(string(data)))
-		return err == nil && pid > 0
+		if errors.Is(syscall.Flock(int(handle.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+			file = handle
+			return true
+		}
+		handle.Close()
+		return false
 	})
-	return pid
+	t.Cleanup(func() { file.Close() })
+	return func() {
+		t.Helper()
+		waitFor(t, 20*time.Second, name+" to end", func() bool {
+			return syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
+		})
+	}
 }
 
 // restFExplain logs, for a failed check, what the client said and what the server holds of the

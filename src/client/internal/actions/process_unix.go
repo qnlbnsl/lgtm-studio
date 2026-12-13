@@ -31,11 +31,10 @@ func (c *run) waitRunner(cmd *exec.Cmd, reader *os.File) error {
 	return cmd.Wait()
 }
 
-// reap ends the processes of a run: every process whose environment holds the run's LGTM_RUN_ID,
-// with its process group, except the runner itself unless withRunner is set. Each receives a
-// termination signal at once, and a kill after the grace.
-func (r *Runner) reap(runID string, runnerPID int, withRunner bool) {
-	targets := r.runProcesses(runID)
+// reap ends a job and its process groups, or the entire run for an empty job.
+func (r *Runner) reap(runID string, runnerPID int, job string) {
+	targets := r.runProcesses(runID, job)
+	withRunner := job == ""
 	if withRunner && runnerPID > 0 {
 		targets = append(targets, runnerPID)
 	}
@@ -94,13 +93,13 @@ func signalGroup(pid int, sig syscall.Signal) error {
 
 // runProcesses lists the processes whose environment holds LGTM_RUN_ID of the run. Linux reads
 // /proc, and macOS asks ps for the environments of the user's processes.
-func (r *Runner) runProcesses(runID string) []int {
+func (r *Runner) runProcesses(runID, job string) []int {
 	if !validRunID(runID) {
 		return nil
 	}
 	marker := "LGTM_RUN_ID=" + runID
 	if runtime.GOOS != "linux" {
-		return psProcesses(marker)
+		return psProcesses(marker, job)
 	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -116,8 +115,11 @@ func (r *Runner) runProcesses(runID string) []int {
 		if err != nil {
 			continue
 		}
+		found, matches := false, job == ""
 		for field := range bytes.SplitSeq(data, []byte{0}) {
-			if string(field) == marker {
+			found = found || string(field) == marker
+			matches = matches || string(field) == "GITHUB_JOB="+job
+			if found && matches {
 				out = append(out, pid)
 				break
 			}
@@ -128,7 +130,7 @@ func (r *Runner) runProcesses(runID string) []int {
 
 // psProcesses lists the processes whose environment, as ps shows it after the command, holds the
 // marker.
-func psProcesses(marker string) []int {
+func psProcesses(marker, job string) []int {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "ps", "-A", "-E", "-ww", "-o", "pid=", "-o", "command=").Output()
@@ -141,14 +143,12 @@ func psProcesses(marker string) []int {
 		if len(fields) < 2 {
 			continue
 		}
-		found := false
+		found, matches := false, job == ""
 		for _, field := range fields[1:] {
-			if field == marker {
-				found = true
-				break
-			}
+			found = found || field == marker
+			matches = matches || field == "GITHUB_JOB="+job
 		}
-		if !found {
+		if !found || !matches {
 			continue
 		}
 		if pid, err := strconv.Atoi(fields[0]); err == nil {

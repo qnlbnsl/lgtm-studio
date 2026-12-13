@@ -2792,6 +2792,13 @@ export declare type ActionFile = Message<"lgtm.link.v1.ActionFile"> & {
    * @generated from field: repeated lgtm.link.v1.DispatchInput dispatch_inputs = 11;
    */
   dispatchInputs: DispatchInput[];
+
+  /**
+   * The lowercase SHA-256 digest of the exact workflow bytes that were listed.
+   *
+   * @generated from field: string workflow_sha256 = 12;
+   */
+  workflowSha256: string;
 };
 
 /**

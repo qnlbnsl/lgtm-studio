@@ -218,6 +218,14 @@ AND NOT EXISTS (SELECT FROM test_sources s WHERE s.upload_id = c.upload_id)`, u.
 	})
 }
 
+// Recheck the assignment with each stored chunk. A role change, stop or move
+// during a download revokes the runner's access to the remaining chunks.
+const sourceJob = `
+SELECT j.run_id FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
+JOIN machines m ON m.id = j.machine_id
+WHERE j.id = $1 AND j.machine_id = $2 AND j.state = 'sent' AND r.tree_id = $3
+  AND NOT j.stop_requested AND r.finished_at IS NULL AND m.approval = 'approved' AND m.runs_tests`
+
 // SendTestSource sends the source of a job's run to the runner that holds the job: the header,
 // then the data in parts of 32 KiB, one stored chunk at a time.
 func (p *Part) SendTestSource(ctx context.Context, machineID, jobID, treeID string, send func(*linkv1.GetTestSourceResponse) error) error {
@@ -230,9 +238,7 @@ func (p *Part) sendTestSource(ctx context.Context, machineID, jobID, treeID stri
 	var digest []byte
 	var chunks int32
 	err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		err := tx.QueryRow(ctx, `
-SELECT j.run_id FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
-WHERE j.id = $1 AND j.machine_id = $2 AND j.state = 'sent' AND r.tree_id = $3`,
+		err := tx.QueryRow(ctx, sourceJob,
 			jobID, machineID, treeID).Scan(&runID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNotSourceJob
@@ -262,14 +268,18 @@ RETURNING upload_id, size_bytes, sha256, (SELECT count(*)::integer FROM test_sou
 	for number := range chunks {
 		var data []byte
 		err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-			return tx.QueryRow(ctx, `SELECT data FROM test_source_chunks WHERE upload_id = $1 AND number = $2`,
-				uploadID, number).Scan(&data)
+			return tx.QueryRow(ctx, `
+SELECT CASE WHEN EXISTS (`+sourceJob+`) THEN data END FROM test_source_chunks WHERE upload_id = $4 AND number = $5`,
+				jobID, machineID, treeID, uploadID, number).Scan(&data)
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errSourceGone
 		}
 		if err != nil {
 			return err
+		}
+		if data == nil {
+			return errNotSourceJob
 		}
 		for len(data) > 0 {
 			piece := data[:min(len(data), link.TestSourceChunkLimit)]

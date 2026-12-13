@@ -18,6 +18,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 const redactedText = "[redacted]"
@@ -868,7 +869,8 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
 		switch {
 		case field.IsMap():
-			safe = false
+			action, ok := message.Interface().(*linkv1.RunActionRequest)
+			safe = ok && field.FullName() == actionInputField && f.actionInputsSafe(action.GetInputs())
 		case field.IsList():
 			list := value.List()
 			switch field.Kind() {
@@ -908,6 +910,28 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 		return safe
 	})
 	return safe
+}
+
+var actionInputField = (&linkv1.RunActionRequest{}).ProtoReflect().Descriptor().Fields().ByName("inputs").FullName()
+
+// Workflow inputs are the only supported map. Screen names and values, and
+// reject unknown or compound values even if the tool parser missed them.
+func (f *OutgoingFilter) actionInputsSafe(inputs map[string]*structpb.Value) bool {
+	for name, input := range inputs {
+		if input == nil || f.containsSecret(name) || len(input.ProtoReflect().GetUnknown()) != 0 {
+			return false
+		}
+		switch input.GetKind().(type) {
+		case *structpb.Value_StringValue:
+			if f.containsSecret(input.GetStringValue()) {
+				return false
+			}
+		case *structpb.Value_NumberValue, *structpb.Value_BoolValue:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // testSourcePackedSHA256 names the digest of TestSourcePacked, which reportTextSafe lets pass.

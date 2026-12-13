@@ -23,7 +23,9 @@ CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, deleted
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL,
     worktree_path text, branch text, role text NOT NULL, state text NOT NULL);
 INSERT INTO projects (id, repository_id) VALUES ('p1', 'r1');
-INSERT INTO action_files (scope, path, name, trigger_lines) VALUES ('project:p1', '.github/workflows/check.yml', 'Check', '{}');`); err != nil {
+INSERT INTO action_approvals VALUES ('r1', '.github/workflows/check.yml', repeat('a', 64));
+INSERT INTO action_files (scope, path, name, trigger_lines, workflow_options)
+VALUES ('project:p1', '.github/workflows/check.yml', 'Check', '{}', convert_to(json_build_object('WorkflowSHA256', repeat('a', 64))::text, 'UTF8'));`); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO agents VALUES ($1, 'p1', $2, '/work/worker', 'work-branch', 'builder', 'working')`, testWorker, testMachine)

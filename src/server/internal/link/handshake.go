@@ -248,6 +248,7 @@ func (s *Service) handshake(ctx context.Context, cancel context.CancelCauseFunc,
 	if err != nil {
 		return err
 	}
+	h.handle.verifiesActionWorkflow = hello.GetVerifiesActionWorkflow()
 	h.handle.admissionMark = admitted.Mark
 	h.handle.replayThrough = admitted.replayThrough
 	h.handle.reset = admitted.reset

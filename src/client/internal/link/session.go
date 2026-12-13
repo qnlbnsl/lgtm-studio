@@ -65,8 +65,8 @@ type RunOptions struct {
 	// GitRemoteLocator admits queued publication to the same known worktrees as the service stream.
 	GitRemoteLocator *checkout.Locator
 	// Serve, when present, answers the server's machine calls on one service stream until the
-	// stream or ctx ends. Run opens a service stream after every Welcome that carries a connection
-	// token, and ends it when the stream of that token ends (part 9 of stage 2).
+	// stream or ctx ends. The client serves calls only while it holds a connection
+	// token and the approved machine has the Agents role.
 	Serve func(ctx context.Context, stream ServiceStream) error
 	// Tests, when present, runs the test jobs of the machine while its standing has the role Tests
 	// (stage 2, part 11). Run binds it to the run's reports and shuts it down before it returns.
@@ -544,11 +544,9 @@ func (r *clientRun) attempt(ctx context.Context, welcomed func()) error {
 	welcomed()
 	r.opts.Calls.setToken(token)
 
-	stopServe := r.openServiceStream(ctx, token)
 	live := &liveSession{run: r}
 	r.live = live
 	restart, err := live.serve(ctx, s, retire, bounds)
-	stopServe()
 	r.opts.Calls.dropToken(token)
 	r.commands.setSession(nil)
 	r.live = nil
@@ -957,10 +955,6 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		}
 	}()
 
-	if s.welcome.GetConnectionToken() != "" && l.run.opts.Calls != nil {
-		workers.Go(func() { l.run.opts.Calls.backUpSessions(ctx, l.run.opts.Folder.Paths().Dir, l.run.logger) })
-	}
-
 	send := make(chan *linkv1.OpenRequest, 1)
 	sent := make(chan error, 1)
 	replies := make(chan streamReply, maxPendingFrames)
@@ -1037,6 +1031,33 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		l.run.lastReason = ""
 	}
 	l.run.commands.setSession(s)
+
+	// The service stream exposes checkout operations, terminals and harnesses.
+	// Its lifetime and session backups follow the Agents role, even when
+	// the owner changes roles without dropping the main link.
+	var stopAgents context.CancelFunc
+	syncAgentCalls := func() {
+		agents, _, _ := l.run.commands.machineRoles()
+		token := s.welcome.GetConnectionToken()
+		if !agents || !l.approved() || token == "" {
+			if stopAgents != nil {
+				stopAgents()
+				stopAgents = nil
+			}
+			return
+		}
+		if stopAgents == nil {
+			agentCtx, stop := context.WithCancel(ctx)
+			stopAgents = stop
+			if l.run.opts.Serve != nil {
+				workers.Go(func() { l.run.runServiceStream(agentCtx, token) })
+			}
+			if l.run.opts.Calls != nil {
+				workers.Go(func() { l.run.opts.Calls.backUpSessions(agentCtx, l.run.opts.Folder.Paths().Dir, l.run.logger) })
+			}
+		}
+	}
+	syncAgentCalls()
 
 	freshReports := func() {
 		l.run.sawApproval = true
@@ -1138,6 +1159,9 @@ func (l *liveSession) serve(ctx context.Context, s *session, retire func(), anno
 		if err != nil {
 			l.ended = reply.receivedAt
 			return err
+		}
+		if reply.frame.GetCommand().GetSetState() != nil {
+			syncAgentCalls()
 		}
 		if ack != nil {
 			ackedThrough = max(ackedThrough, ack.GetThrough())
@@ -1332,54 +1356,39 @@ const (
 	serveRetryMost  = 30 * time.Second
 )
 
-// openServiceStream opens the service stream beside the stream of token, and opens it again after
-// it ends, while that stream lives. A newer service stream of the machine ends an older one with
-// aborted, and a token that the server no longer knows gets unauthenticated; after either, the
-// service stream waits for the next Welcome. The returned function ends the service stream and
-// waits for its end. The client of the link's stream carries one request on its one connection, so
-// each service stream opens a client and a connection of its own.
-func (r *clientRun) openServiceStream(ctx context.Context, token string) func() {
-	if r.opts.Serve == nil || token == "" {
-		return func() {}
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		delay := serveRetryFirst
-		for ctx.Err() == nil {
-			started := time.Now()
-			client, retire, err := newRunLinkClient(r.opts.Server)
-			if err == nil {
-				stream := client.Serve(ctx)
-				stream.RequestHeader().Set(linkTokenHeader, token)
-				err = r.opts.Serve(ctx, stream)
-				retire()
-			}
-			if ctx.Err() != nil {
-				return
-			}
-			switch connect.CodeOf(err) {
-			case connect.CodeAborted, connect.CodeUnauthenticated, connect.CodePermissionDenied, connect.CodeUnimplemented:
-				r.logger.Info("service_stream_ended", "code", connect.CodeOf(err).String())
-				return
-			}
-			if time.Since(started) > serveRetryMost {
-				delay = serveRetryFirst
-			}
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
-			delay = min(2*delay, serveRetryMost)
+// runServiceStream reopens the service stream while its token and Agents role
+// remain current. A replacement stream, an invalid token or a refusal ends it.
+// Each service stream needs a connection of its own.
+func (r *clientRun) runServiceStream(ctx context.Context, token string) {
+	delay := serveRetryFirst
+	for ctx.Err() == nil {
+		started := time.Now()
+		client, retire, err := newRunLinkClient(r.opts.Server)
+		if err == nil {
+			stream := client.Serve(ctx)
+			stream.RequestHeader().Set(linkTokenHeader, token)
+			err = r.opts.Serve(ctx, stream)
+			retire()
 		}
-	}()
-	return func() {
-		cancel()
-		<-done
+		if ctx.Err() != nil {
+			return
+		}
+		switch connect.CodeOf(err) {
+		case connect.CodeAborted, connect.CodeUnauthenticated, connect.CodePermissionDenied, connect.CodeUnimplemented:
+			r.logger.Info("service_stream_ended", "code", connect.CodeOf(err).String())
+			return
+		}
+		if time.Since(started) > serveRetryMost {
+			delay = serveRetryFirst
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		delay = min(2*delay, serveRetryMost)
 	}
 }
 

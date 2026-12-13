@@ -249,6 +249,18 @@ func createRun(ctx context.Context, tx *store.Tx, r newRun) (string, error) {
 	case !errors.Is(err, errNoAction):
 		return "", err
 	}
+	ok, err := approved(ctx, tx, r.where.repositoryID, r.path, options.WorkflowSHA256)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		// Ignore just this automatic trigger. Other approved workflows for the
+		// same merge must still run, and approval must not replay old events.
+		if r.starter == starterTrigger {
+			return "", nil
+		}
+		return "", errApproval
+	}
 	action := actionContext(r, options)
 	payload, err := json.Marshal(action.payload)
 	if err != nil {
@@ -269,11 +281,11 @@ func createRun(ctx context.Context, tx *store.Tx, r newRun) (string, error) {
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, cancel_in_progress)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, cancel_in_progress, workflow_sha256)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
 		id, projectID, r.where.repositoryID, r.path, clip(displayName, maxNameBytes), r.commit, clip(r.where.branch, 255), r.where.machineID,
 		r.where.checkoutPath, int16(r.where.role(r.path)), r.starter, agentID, r.trigger, action.eventName, payload, name,
-		clip(group, maxNameBytes), cancel); err != nil {
+		clip(group, maxNameBytes), cancel, options.WorkflowSHA256); err != nil {
 		return "", err
 	}
 	if err := recordRun(tx, r.where.place, id); err != nil {

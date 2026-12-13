@@ -41,7 +41,7 @@ func (r *Runner) actionTree(id string) actionTree {
 	return current.tree
 }
 
-func (r *Runner) runProcesses(id string) []int {
+func (r *Runner) runProcesses(id, job string) []int {
 	if tree := r.actionTree(id); tree != nil {
 		ids, _ := tree.ProcessIDs()
 		return ids
@@ -51,12 +51,12 @@ func (r *Runner) runProcesses(id string) []int {
 
 // Jobs end on owner exit. A recovered record can never authorize killing
 // another process by its recycled ID.
-func (r *Runner) reap(id string, runner int, withRunner bool) {
+func (r *Runner) reap(id string, runner int, job string) {
 	tree := r.actionTree(id)
 	if tree == nil {
 		return
 	}
-	if withRunner || runner == 0 {
+	if job == "" || runner == 0 {
 		_ = tree.Kill()
 		return
 	}

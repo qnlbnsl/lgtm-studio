@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/publish"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -316,6 +317,15 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 		}
 	}
 
+	// Preserve completed receipts, but check the current standing before any
+	// new work, including handing an inherited command back to its keeper.
+	if decision == DecisionRun || decision == DecisionAdopted {
+		agents, tests, _ := h.machineRoles()
+		if !commandrole.Allowed(msg, agents, tests) {
+			unlock()
+			return false, h.finishCommand(ctx, attempt, outcomeUnsupported)
+		}
+	}
 	switch decision {
 	case DecisionReplay, DecisionInterrupted:
 		unlock()
@@ -343,13 +353,6 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			h.active = &activeScan{attempt: attempt}
 			h.startScan(ctx, h.active, clock, admission, cmd.ExpiresAt)
 			return false, nil
-		}
-		if agents, _, _ := h.machineRoles(); !agents &&
-			(isFolder || pushing || operationKind != 0 || onboardingKind != 0 || kind != 0 && kind != runnerDeleteSignInCredentials) {
-			// A machine without the role Agents answers every agent and folder command, and
-			// DescribeHarness, as unsupported (stage 2, part 11, rule 5).
-			unlock()
-			return false, h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}
 		if testCommand {
 			unlock()

@@ -202,6 +202,7 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
 				return errHoldsAgentWork
 			}
 		}
+		rolesChanged := machine.RunsAgents != msg.GetRunsAgents() || machine.RunsTests != msg.GetRunsTests()
 		changed, err := s.registry.SetRoles(ctx, tx, id, msg.GetRunsAgents(), msg.GetRunsTests(), msg.GetTestSlots())
 		if err != nil || !changed || machine.Approval != ApprovalApproved {
 			return err
@@ -210,7 +211,20 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
 		if err != nil {
 			return err
 		}
-		return s.enqueueStanding(ctx, tx, machine)
+		if err := s.enqueueStanding(ctx, tx, machine); err != nil {
+			return err
+		}
+		// A new connection scans automatically. On a live connection, queue
+		// the scan after the standing so it probes only the newly enabled roles.
+		if !rolesChanged || s.commands == nil || s.link == nil {
+			return nil
+		}
+		presence, err := s.link.Presence(ctx, tx, []string{id})
+		if err != nil || !presence[id].Held {
+			return err
+		}
+		scan := &linkv1.Command{Action: &linkv1.Command_ScanHarnesses{ScanHarnesses: &linkv1.ScanHarnesses{}}}
+		return s.commands.Enqueue(ctx, tx, id, scan, 2*time.Minute)
 	})
 	if err != nil {
 		return nil, err
@@ -223,6 +237,10 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
 func withRoles(machine Machine, client *lgtmv1.Client) *lgtmv1.Client {
 	client.RunsAgents = machine.RunsAgents
 	client.RunsTests = machine.RunsTests
+	if !machine.RunsAgents {
+		// A previous scan can outlive a role change, especially while offline.
+		client.Harnesses = nil
+	}
 	client.TestSlots = machine.TestSlots
 	var facts linkv1.Facts
 	if proto.Unmarshal(machine.Facts, &facts) == nil && facts.Arch != nil {

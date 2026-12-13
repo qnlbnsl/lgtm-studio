@@ -430,7 +430,15 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
 	agentService.SetModelPolicy(modelPolicy)
-	state.SetCommandPolicy(agentService.CheckCommandModel)
+	state.SetCommandPolicy(func(ctx context.Context, tx *store.Tx, machineID string, command *linkv1.Command) (bool, error) {
+		if allowed, err := agentService.CheckCommandModel(ctx, tx, machineID, command); err != nil || !allowed {
+			return false, err
+		}
+		if command.GetRunAction() != nil {
+			return actions.CheckCommandWorkflow(ctx, tx, machineID, command.GetRunAction())
+		}
+		return testruns.CheckCommandJob(ctx, tx, machineID, command)
+	})
 	projectService.SetAgentLifecycle(agentService)
 	// A lead hears of every change of its workers in a notice, stored in the write of the change.
 	// The Board part hears of each change too, so a task shows whether its holder ended.

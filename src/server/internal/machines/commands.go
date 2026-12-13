@@ -84,6 +84,9 @@ func (s *Service) CheckHarnessInstall(ctx context.Context, tx *store.Tx, id, har
 	if machine.Approval != ApprovalApproved || s.link == nil {
 		return precondition(errNotOnline.Error())
 	}
+	if !machine.RunsAgents {
+		return precondition("This machine needs the Agents role to install a harness.")
+	}
 	presence, err := s.link.Presence(ctx, tx, []string{id})
 	if err != nil {
 		return err

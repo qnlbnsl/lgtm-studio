@@ -1383,9 +1383,11 @@ type Hello struct {
 	// Managed installations report their installed artifact and SHA-256 digest.
 	ClientArtifact string `protobuf:"bytes,10,opt,name=client_artifact,json=clientArtifact,proto3" json:"client_artifact,omitempty"`
 	// The SHA-256 of the client binary running at this managed installation.
-	ClientDigest  []byte `protobuf:"bytes,11,opt,name=client_digest,json=clientDigest,proto3" json:"client_digest,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ClientDigest []byte `protobuf:"bytes,11,opt,name=client_digest,json=clientDigest,proto3" json:"client_digest,omitempty"`
+	// True when the runner verifies the approved workflow digest before executing an action.
+	VerifiesActionWorkflow bool `protobuf:"varint,12,opt,name=verifies_action_workflow,json=verifiesActionWorkflow,proto3" json:"verifies_action_workflow,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -1493,6 +1495,13 @@ func (x *Hello) GetClientDigest() []byte {
 		return x.ClientDigest
 	}
 	return nil
+}
+
+func (x *Hello) GetVerifiesActionWorkflow() bool {
+	if x != nil {
+		return x.VerifiesActionWorkflow
+	}
+	return false
 }
 
 // Challenge proves the server and gives the machine a value to sign.
@@ -2379,7 +2388,7 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\rheartbeat_ack\x18\x03 \x01(\v2\x1a.lgtm.link.v1.HeartbeatAckH\x00R\fheartbeatAck\x125\n" +
 	"\tevent_ack\x18\x04 \x01(\v2\x16.lgtm.link.v1.EventAckH\x00R\beventAck\x121\n" +
 	"\acommand\x18\x05 \x01(\v2\x15.lgtm.link.v1.CommandH\x00R\acommandB\x06\n" +
-	"\x04kind\"\xff\x03\n" +
+	"\x04kind\"\xb9\x04\n" +
 	"\x05Hello\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12#\n" +
@@ -2393,7 +2402,8 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\"generate_text_model_policy_version\x18\t \x01(\rR\x1egenerateTextModelPolicyVersion\x12'\n" +
 	"\x0fclient_artifact\x18\n" +
 	" \x01(\tR\x0eclientArtifact\x12#\n" +
-	"\rclient_digest\x18\v \x01(\fR\fclientDigest\"Y\n" +
+	"\rclient_digest\x18\v \x01(\fR\fclientDigest\x128\n" +
+	"\x18verifies_action_workflow\x18\f \x01(\bR\x16verifiesActionWorkflow\"Y\n" +
 	"\tChallenge\x12!\n" +
 	"\fserver_nonce\x18\x01 \x01(\fR\vserverNonce\x12)\n" +
 	"\x10server_signature\x18\x02 \x01(\fR\x0fserverSignature\"4\n" +

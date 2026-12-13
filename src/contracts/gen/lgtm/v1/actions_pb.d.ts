@@ -107,6 +107,13 @@ export declare type ListActionsRequest = Message<"lgtm.v1.ListActionsRequest"> &
    * @generated from field: string repository_id = 2;
    */
   repositoryId: string;
+
+  /**
+   * Set this path to read the complete listed file for approval.
+   *
+   * @generated from field: string review_path = 3;
+   */
+  reviewPath: string;
 };
 
 /**
@@ -127,6 +134,13 @@ export declare type ListActionsResponse = Message<"lgtm.v1.ListActionsResponse">
    * @generated from field: repeated lgtm.v1.ActionFile actions = 1;
    */
   actions: ActionFile[];
+
+  /**
+   * The exact workflow bytes for review_path, checked against the listed digest.
+   *
+   * @generated from field: bytes review_content = 2;
+   */
+  reviewContent: Uint8Array;
 };
 
 /**
@@ -182,6 +196,20 @@ export declare type ActionFile = Message<"lgtm.v1.ActionFile"> & {
    * @generated from field: repeated lgtm.v1.DispatchInput dispatch_inputs = 6;
    */
   dispatchInputs: DispatchInput[];
+
+  /**
+   * The lowercase SHA-256 digest of the listed workflow.
+   *
+   * @generated from field: string workflow_sha256 = 7;
+   */
+  workflowSha256: string;
+
+  /**
+   * True when the owner approved this exact workflow at this path in this repository.
+   *
+   * @generated from field: bool approved = 8;
+   */
+  approved: boolean;
 };
 
 /**
@@ -328,6 +356,68 @@ export declare type ActionStep = Message<"lgtm.v1.ActionStep"> & {
 export declare const ActionStepSchema: GenMessage<ActionStep>;
 
 /**
+ * SetActionApprovalRequest identifies the exact workflow that the owner reviewed.
+ *
+ * @generated from message lgtm.v1.SetActionApprovalRequest
+ */
+export declare type SetActionApprovalRequest = Message<"lgtm.v1.SetActionApprovalRequest"> & {
+  /**
+   * The project. Empty when the repository is named.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The repository. Empty when the project is named.
+   *
+   * @generated from field: string repository_id = 2;
+   */
+  repositoryId: string;
+
+  /**
+   * The path of the action file.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * The lowercase SHA-256 digest of the reviewed workflow.
+   *
+   * @generated from field: string workflow_sha256 = 4;
+   */
+  workflowSha256: string;
+
+  /**
+   * True to approve this revision, false to withdraw this revision's approval.
+   *
+   * @generated from field: bool approved = 5;
+   */
+  approved: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.SetActionApprovalRequest.
+ * Use `create(SetActionApprovalRequestSchema)` to create a new message.
+ */
+export declare const SetActionApprovalRequestSchema: GenMessage<SetActionApprovalRequest>;
+
+/**
+ * SetActionApprovalResponse confirms the change.
+ *
+ * @generated from message lgtm.v1.SetActionApprovalResponse
+ */
+export declare type SetActionApprovalResponse = Message<"lgtm.v1.SetActionApprovalResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.SetActionApprovalResponse.
+ * Use `create(SetActionApprovalResponseSchema)` to create a new message.
+ */
+export declare const SetActionApprovalResponseSchema: GenMessage<SetActionApprovalResponse>;
+
+/**
  * RunActionRequest names an action file to run.
  *
  * @generated from message lgtm.v1.RunActionRequest
@@ -360,6 +450,13 @@ export declare type RunActionRequest = Message<"lgtm.v1.RunActionRequest"> & {
    * @generated from field: map<string, google.protobuf.Value> inputs = 4;
    */
   inputs: { [key: string]: Value };
+
+  /**
+   * The listed workflow digest. Older callers may omit it for an already approved file.
+   *
+   * @generated from field: string workflow_sha256 = 5;
+   */
+  workflowSha256: string;
 };
 
 /**
@@ -1136,7 +1233,7 @@ export declare const ActionRoleSchema: GenEnum<ActionRole>;
 
 /**
  * ActionService lists the action files of a checkout, runs them on a machine, and shows their
- * runs. Every call requires a website session. RunAction and CancelActionRun require
+ * runs. Every call requires a website session. SetActionApproval, RunAction and CancelActionRun require
  * Lgtm-Request-Key under the rules of AgentService, and the others only read. GetServer lists
  * lgtm.v1.ActionService when the server has it.
  *
@@ -1152,6 +1249,16 @@ export declare const ActionService: GenService<{
     methodKind: "unary";
     input: typeof ListActionsRequestSchema;
     output: typeof ListActionsResponseSchema;
+  },
+  /**
+   * SetActionApproval approves or withdraws approval for one revision of a repository workflow.
+   *
+   * @generated from rpc lgtm.v1.ActionService.SetActionApproval
+   */
+  setActionApproval: {
+    methodKind: "unary";
+    input: typeof SetActionApprovalRequestSchema;
+    output: typeof SetActionApprovalResponseSchema;
   },
   /**
    * RunAction runs one action file.

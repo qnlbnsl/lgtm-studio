@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -14,6 +15,7 @@ import (
 type plannedPart struct {
 	runnerID              string
 	listID                *string
+	offlineSince          *time.Time
 	slots                 int64
 	queued, prepare, work int64
 	items                 []string
@@ -156,9 +158,9 @@ func insertPart(ctx context.Context, tx *store.Tx, job sentJob, part plannedPart
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO test_jobs (id, run_id, suite_key, os, kind, machine_id, list_job_id, state, item_count, planned_ms)
-VALUES ($1, $2, $3, $4, 'part', nullif($5, ''), $6, 'queued', $7, $8)`,
-		id, job.RunID, job.SuiteKey, job.OS, part.runnerID, part.listID, len(part.items), part.duration()); err != nil {
+INSERT INTO test_jobs (id, run_id, suite_key, os, kind, machine_id, list_job_id, state, item_count, planned_ms, offline_since)
+VALUES ($1, $2, $3, $4, 'part', nullif($5, ''), $6, 'queued', $7, $8, $9)`,
+		id, job.RunID, job.SuiteKey, job.OS, part.runnerID, part.listID, len(part.items), part.duration(), part.offlineSince); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `

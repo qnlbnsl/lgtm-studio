@@ -959,6 +959,8 @@ message ActionFile {
   bytes dispatch_defaults = 10;
   // The declared workflow_dispatch inputs, in workflow order.
   repeated DispatchInput dispatch_inputs = 11;
+  // The lowercase SHA-256 digest of the exact workflow bytes that were listed.
+  string workflow_sha256 = 12;
 }
 
 // DispatchInput describes a value the owner can give when starting a workflow.

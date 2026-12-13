@@ -20,6 +20,9 @@ const test = base.extend<{ calls: { started: RunActionRequest[]; stopped: string
   calls: async ({ page, website }, use) => {
     const web = await serveWebsite(website);
     const calls = { started: [] as RunActionRequest[], stopped: [] as string[] };
+    let approved = false;
+    const reviewPath = '.github/workflows/review.yml';
+    const reviewDigest = 'b'.repeat(64);
     const watch = controlledWatch<MessageInitShape<typeof WatchActionRunsResponseSchema>>();
     const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
@@ -39,7 +42,21 @@ const test = base.extend<{ calls: { started: RunActionRequest[]; stopped: string
         await pending(signal);
       });
       router.service(ActionService, {
-        listActions: () => ({ actions: sampleActionFiles }),
+        listActions: (request) => ({
+          actions: [
+            ...sampleActionFiles.map((file) => ({ ...file, approved: true, workflowSha256: 'a'.repeat(64) })),
+            { path: reviewPath, name: 'Review candidate', workflowSha256: reviewDigest, approved },
+          ],
+          reviewContent: request.reviewPath === reviewPath ? new TextEncoder().encode('name: Review candidate\n# Last line of the full workflow') : new Uint8Array(),
+        }),
+        setActionApproval: (request, context) => {
+          expect(context.requestHeader.get('Lgtm-Request-Key')).toBeTruthy();
+          expect(request.repositoryId).toBe(repositoryId);
+          expect(request.path).toBe(reviewPath);
+          expect(request.workflowSha256).toBe(reviewDigest);
+          approved = request.approved;
+          return {};
+        },
         watchActionRuns: async function* (_, { signal }) {
           const changes = watch.read(signal);
           yield { change: { case: 'all', value: { runs } } };
@@ -136,4 +153,27 @@ test('The owner fills dispatch inputs before a workflow starts', async ({ page, 
     dry_run: { case: 'boolValue', value: false },
     replicas: { case: 'numberValue', value: 2.5 },
   });
+});
+
+test('The owner reviews the full workflow and can withdraw approval', async ({ page, calls }) => {
+  const menu = page.getByRole('button', { name: 'Run an action' });
+  const candidate = page.getByRole('menuitem', { name: /^Review candidate/ });
+  const entry = page.locator('.ac-def').filter({ hasText: 'Review candidate' });
+  await menu.click();
+  await expect(candidate).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await entry.getByRole('button', { name: 'Review workflow' }).click();
+  const review = page.getByRole('dialog', { name: 'Review workflow' });
+  await expect(review).toContainText('Last line of the full workflow');
+  await review.getByRole('button', { name: 'Approve workflow' }).click();
+  const withdraw = entry.getByRole('button', { name: 'Review approval' });
+  await expect(withdraw).toBeVisible();
+  await menu.click();
+  await candidate.click();
+  await expect.poll(() => calls.started[0]?.workflowSha256).toBe('b'.repeat(64));
+  await withdraw.click();
+  await review.getByRole('button', { name: 'Withdraw approval' }).click();
+  await expect(entry.getByRole('button', { name: 'Review workflow' })).toBeVisible();
+  await menu.click();
+  await expect(candidate).toHaveCount(0);
 });
