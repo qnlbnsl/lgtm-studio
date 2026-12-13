@@ -1,6 +1,7 @@
 // Electron keeps one background owner of the configured services. Windows can
 // be hidden, reopened or recreated without launching a second set of children.
-import { app, BrowserWindow, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, WebContentsView, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
+import { attachBrowser } from './browser.mjs';
 import { installDebugShipping } from './debug-shipping.mjs';
 import { startNative } from './native.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
@@ -10,7 +11,7 @@ import { startSingleNode } from './single-node.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, stopLocalWork } from './work.mjs';
 import { readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -88,8 +89,9 @@ async function signIn(contents) {
 function createWindow(show) {
   const win = new BrowserWindow({
     width: 1440, height: 900, title: 'LGTM Studio', show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(here, 'browser-preload.cjs') },
   });
+  attachBrowser(win, { WebContentsView, session }, ownAddress);
   primary = win;
   tray.track(win);
   const contents = win.webContents;

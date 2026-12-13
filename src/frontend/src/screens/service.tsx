@@ -1,3 +1,4 @@
+import { SessionReports } from './session-reports';
 import { PortableBackup } from './portable-backup';
 import { ModelsPage } from './model-defaults';
 import { FolderPickerDialog } from '../folder-picker';
@@ -2699,7 +2700,7 @@ function ServerAbout({ s }: ScreenProps) {
 }
 // The sections of Settings that a server makes real. The other sections are not connected.
 const SERVER_SECTIONS: Record<string, ComponentType<ScreenProps>> = { 'stall-watch': ServerStandingRules };
-const SETTINGS_SECTIONS: Record<string, ComponentType<ScreenProps>> = { models: ModelsPage, backup: PortableBackup, remote: ServerRemote, git: GitModelLink, about: ServerAbout };
+const SETTINGS_SECTIONS: Record<string, ComponentType<ScreenProps>> = { models: ModelsPage, reports: SessionReports, backup: PortableBackup, remote: ServerRemote, git: GitModelLink, about: ServerAbout };
 /** The section of Settings that a server draws: Connections with its connections, Defaults and the sections of sprint B with its settings, the others with its requests. */
 const serverSection = (id: string): ComponentType<ScreenProps> | undefined =>
   id === 'stall-watch' && settings.settingsOffered() ? ServerStallWatch
@@ -3409,6 +3410,7 @@ const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<Sc
   ['models', 'Models', 'sliders-horizontal', ModelsPage, 'Guide and ranked defaults for each kind of work.'],
   ['git', 'Git messages', 'git-commit-horizontal', GitModelLink, 'One writer for commit and pull request messages.'],
   ['connections', 'Connections', 'plug', Connections, 'Connected accounts and services.'],
+  ['reports', tx('reports.title'), 'file-text', SessionReports, tx('reports.subtitle')],
   ['backup', tx('backup.title'), 'archive-restore', PortableBackup, tx('backup.subtitle')],
   ['about', 'About', 'info', About, 'Version and service status.'],
 ];

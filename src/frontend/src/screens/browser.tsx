@@ -11,6 +11,7 @@ import * as server from '../server/sync';
 import { offers, type Api } from '../server/api';
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { agentActionUnresolved } from '../server/agent-copy';
+import { AddressBrowser } from './address-browser';
 import { Menu } from '../ui';
 import { Section } from './service';
 import { MAIN, placePath } from '../data';
@@ -25,6 +26,7 @@ const SIZES: { id: string; label: string; w: number; h: number }[] = [
 ];
 /** True when the server answers the previews of a project or a repository. */
 export const previewsOffered = (): boolean => offers(PreviewService.typeName);
+export const browserAvailable = () => !!window.studioBrowser || previewsOffered();
 
 // A call that changes a preview or a map carries a request key. A call that got no answer keeps its key, so a second
 // click with the same request is answered from the server's receipt. Any other outcome gives the next click a new key.
@@ -75,7 +77,20 @@ type Scoped = { scope: server.SessionScope | null };
 export function BrowserPage(props: BrowserProps) {
   const scope = server.captureSession();
   const key = useMemo(() => uid('browser'), [props.s, props.project.id, scope]);
-  return <BrowserView key={key} {...props} scope={scope} />;
+  if (!window.studioBrowser) return <BrowserView key={key} {...props} scope={scope} />;
+  return <DesktopBrowser key={key} {...props} scope={scope} />;
+}
+
+function DesktopBrowser(props: BrowserProps & Scoped) {
+  const [managed, setManaged] = useState(props.route.query.has('show'));
+  const previews = previewsOffered();
+  return <div class="bw bw-desktop">
+    {previews && <div class="seg bw-switch">
+      <button type="button" aria-pressed={!managed} onClick={() => setManaged(false)}>{t('browser.address.title')}</button>
+      <button type="button" aria-pressed={managed} onClick={() => setManaged(true)}>{t('browser.address.previews')}</button>
+    </div>}
+    {previews && managed ? <BrowserView {...props} /> : <AddressBrowser bridge={window.studioBrowser!} />}
+  </div>;
 }
 
 function BrowserView({ s, project, route, scope }: BrowserProps & Scoped) {

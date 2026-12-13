@@ -48,7 +48,7 @@ import { inDefine, phaseName, projectStage, useStage, useWorkspaceTeams, workOff
 import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, ServerProjectGeneral, seedService, Saved, machineAction } from './screens/service';
 import { settingsOffered } from './server/settings';
 import { workflowsOffered } from './server/workflows';
-import { PreviewSettings, previewsOffered } from './screens/browser';
+import { browserAvailable, PreviewSettings, previewsOffered } from './screens/browser';
 import { mapsOffered } from './screens/map';
 import { mockupsOffered } from './server/mockups';
 import { Login, FirstRun, seedAuth, serverFirstRunOpens, serverFirstRunPending } from './screens/auth';
@@ -876,7 +876,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       </div>
     </div>
   </div>;
-  const serverDesign = !!realPage && tab === 'design' && (mockupsOffered() || previewsOffered() || mapsOffered());
+  const serverDesign = !!realPage && tab === 'design' && (mockupsOffered() || browserAvailable() || mapsOffered());
   let body: ComponentChildren;
   if (real) body = realPage && finishedPage ? <div class="wf" data-main>
       <ServerStatusNav project={project} current="finished" />

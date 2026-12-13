@@ -12,7 +12,7 @@ import * as mocks from '../live/mocks';
 import { Avatar, Back, OwnerAvatar, Dialog, registerDialog, Empty, NotConnected } from '../ui';
 import { useCanvas, Canvas, ZoomControls, RepoDesign, ServerRepoDesign, RecordedRepositoryFlows, RefreshDesignButton, ServerDesignFrame, showDesignEditor, type CanvasState } from './design';
 import { MapTab, mapsOffered } from './map';
-import { BrowserPage, previewsOffered } from './browser';
+import { BrowserPage, browserAvailable } from './browser';
 import type { ComponentType } from 'preact';
 import type { DisplaySelection } from '../live/mocks';
 import type { Id, Ms, Project, Route, State } from '../types';
@@ -821,7 +821,7 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
   const main = isMain(place);
   const part = route.parts[3];
   const legacyFile = main && (part === 'palette' || part === 'components' && !!route.parts[4]);
-  const view = legacyFile ? 'file' : part || (offered ? 'screens' : previewsOffered() ? 'browser' : 'architecture');
+  const view = legacyFile ? 'file' : part || (offered ? 'screens' : browserAvailable() ? 'browser' : 'architecture');
   const mockupView = (main ? ['screens', 'screen'] : ['screens', 'screen', 'changes', 'components', 'data']).includes(view);
   const watchDesignFile = offered && main && view === 'screens';
   const scope: MockupPlace = main ? { repositoryId: place.repo } : { projectId: place.id };
@@ -840,7 +840,7 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
       ['components', t('mocks.server.components'), m.components.length], ['data', t('mocks.server.data'), m.data.length]);
     tabs.push(['file', t('repo.pages.design_file')]);
   }
-  if (previewsOffered()) tabs.push(['browser', t('mocks.repository_tabs.browser')]);
+  if (browserAvailable()) tabs.push(['browser', t('mocks.repository_tabs.browser')]);
   if (mapsOffered()) tabs.push(['architecture', t('mocks.repository_tabs.architecture')]);
   const row = useRef<HTMLElement>(null);
   useEffect(() => { row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [view]);
@@ -854,7 +854,7 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
       </a>,
     ])}
   </nav>;
-  const page = view === 'browser' && previewsOffered() ? <BrowserPage s={s} project={place} route={route} />
+  const page = view === 'browser' && browserAvailable() ? <BrowserPage s={s} project={place} route={route} />
     : view === 'architecture' && mapsOffered() ? <MapTab s={s} project={place} />
     : offered && view === 'file' ? <ServerRepoDesign key={place.repo} repositoryId={place.repo} base={`${base}/file`} catSlug={route.parts[legacyFile ? 3 : 4]} itemSlug={route.parts[legacyFile ? 4 : 5]} />
     : offered && mockupView ? <>

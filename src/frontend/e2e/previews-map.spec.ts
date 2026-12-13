@@ -420,3 +420,47 @@ designTest('a repository\'s Design view shows the previews and the map of its ma
   expect(site.server.callsOf('openMap').at(-1)!.body).toEqual({ projectId: '', repositoryId: repository.id });
   await expect(page.locator('.map-facts')).toHaveText(/^Built (2 hr 59 min|3 hr) ago$/);
 });
+
+designTest('desktop sites work without a preview service and yield to Studio dialogs', async ({ page, site }) => {
+  await page.addInitScript(() => {
+    let receive = (_s: unknown) => {};
+    const events = document.documentElement;
+    Object.defineProperty(window, 'studioBrowser', { value: {
+      listen(fn: typeof receive) { receive = fn; return () => { receive = () => {}; }; },
+      command(name: string, value: unknown) {
+        const el = events || document.documentElement;
+        if (name === 'bounds') el.dataset.guest = value ? 'shown' : 'hidden';
+        if (name === 'close') el.dataset.closed = 'yes';
+        if (name === 'open') {
+          el.dataset.url = String(value);
+          receive({ url: 'http://localhost:5173/', back: false, forward: false, loading: false, error: '' });
+        }
+      },
+    } });
+  });
+  site.server.state.offered = false;
+  await page.goto(site.origin + '/#' + root + '/design/browser');
+  const url = page.getByRole('textbox', { name: 'Website address' });
+  await url.fill('localhost:5173');
+  await url.press('Enter');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-url', 'localhost:5173');
+  await expect(url).toHaveValue('http://localhost:5173/');
+  for (const width of [1440, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 810 });
+    await expect(html).toHaveAttribute('data-guest', 'shown');
+    await expect.poll(() => page.locator('.bw-bar').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+    await expect.poll(() => page.locator('.bw-host').evaluate(el => el.clientHeight)).toBeGreaterThan(120);
+  }
+  await page.evaluate(() => {
+    const dialog = document.createElement('dialog');
+    dialog.textContent = 'Overlay';
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+  await expect(html).toHaveAttribute('data-guest', 'hidden');
+  await page.evaluate(() => document.querySelector('dialog')?.remove());
+  await expect(html).toHaveAttribute('data-guest', 'shown');
+  await page.goto(site.origin + '/#' + root + '/settings');
+  await expect(html).toHaveAttribute('data-closed', 'yes');
+});

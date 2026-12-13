@@ -1,0 +1,19 @@
+.session-reports {
+  margin: 0; padding: 0; border: 0; min-width: 0; max-width: 860px;
+  display: grid; gap: var(--space-5); overflow-wrap: anywhere;
+}
+.session-reports section, .session-reports article, .report-editor {
+  display: grid; min-width: 0; gap: var(--space-3);
+}
+.session-reports article, .report-editor {
+  padding: var(--space-4); border: 1px solid var(--color-line);
+  border-radius: var(--radius-md); background: var(--color-surface);
+}
+.session-reports h2 { margin: 0; font-size: var(--text-md); }
+.session-reports p { margin: 0; line-height: 1.5; }
+.session-reports article :is(p, strong) { white-space: pre-wrap; }
+.report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.report-actions .input { flex: 1 1 180px; min-width: 0; }
+.report-actions span { min-width: 0; }
+.report-editor label { display: grid; min-width: 0; gap: var(--space-1); }
+.report-editor textarea { width: 100%; min-width: 0; resize: vertical; }

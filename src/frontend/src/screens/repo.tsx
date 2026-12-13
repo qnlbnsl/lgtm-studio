@@ -17,7 +17,7 @@ import { Dialog, Empty, NotConnected, registerDialog, Tabs, type TabItem } from 
 import { useLeadSignIn } from '../signins';
 import { ProjectShell, TalkToggle } from './mission';
 import { RepoDesign } from './design';
-import { BrowserPage, previewsOffered } from './browser';
+import { BrowserPage, browserAvailable } from './browser';
 import { MapTab, mapsOffered } from './map';
 import { mockupsOffered } from '../server/mockups';
 import { FilesTab, ServerFilesTab } from './files';
@@ -174,7 +174,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
     const code = terminal ? null : tab === 'actions' && actionsTab ? <ServerActionsTab s={s} route={route} place={{ repositoryId: r.id }} folderId={actionFolder.id} />
       : tab === 'tests' && testsTab ? <RepoTests s={s} repo={r} route={route} /> : tab === 'files' && filesOffered() ? <ServerFilesTab s={s} place={{ repositoryId: r.id }} base={`/r/${r.id}`} name={r.name} route={route} />
       : tab === 'git' && gitOffered() ? <GitTab s={s} project={mainOf(s, r)} place={{ repositoryId: r.id }} />
-      : tab === 'design' && (mockupsOffered() || previewsOffered() || mapsOffered()) ? <ServerDesignTab s={s} place={mainOf(s, r)} base={`/r/${r.id}/design`} route={route} /> : null;
+      : tab === 'design' && (mockupsOffered() || browserAvailable() || mapsOffered()) ? <ServerDesignTab s={s} place={mainOf(s, r)} base={`/r/${r.id}/design`} route={route} /> : null;
     // On a server that runs agents, the repository agent talks to the owner beside the views, as a project lead does.
     if (s.server.agentMode && Shell) {
       const agent = repositoryAgentOf(s, r.id); const who = t('repositories.page.repository_agent');

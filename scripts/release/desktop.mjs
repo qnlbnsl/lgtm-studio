@@ -66,7 +66,7 @@ function required(path) {
 
 const suffix = process.platform === 'win32' ? '.exe' : '';
 const binaries = ['lgtm-client', 'lgtm-server', ...(suffix ? [] : ['lgtm-act'])].map(name => name + suffix);
-const modules = readdirSync(desktop).filter(file => file.endsWith('.mjs') && !file.endsWith('.test.mjs'));
+const modules = readdirSync(desktop).filter(file => file === 'browser-preload.cjs' || (file.endsWith('.mjs') && !file.endsWith('.test.mjs')));
 
 function checkPayload(dir) {
   for (const name of binaries) required(join(dir, 'bin', name));
