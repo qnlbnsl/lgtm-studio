@@ -33,6 +33,10 @@ type fixture struct {
 // and Agents parts. Project p1 has a lead and three reviewers. The lead wrote an end result of four
 // statements, and the owner agreed it.
 func newFixture(t *testing.T) *fixture {
+	return newFixtureAt(t, board.Migrations())
+}
+
+func newFixtureAt(t *testing.T, migrations store.Migrations) *fixture {
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "reviews"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")
@@ -53,7 +57,7 @@ INSERT INTO agents VALUES
     ('reviewer-3', 'p1', 'm1', 'Reviewer 3', 'reviewer', 'lead-1', 'codex', 'gpt', 'high', 'working')`)
 		return err
 	})
-	if err := db.Migrate(t.Context(), workflow.Migrations(), board.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), workflow.Migrations(), migrations); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 	f.work = board.New(db, nil, workflow.NewService(db, workflow.New("", nil)))
@@ -244,33 +248,24 @@ func (f *fixture) moveSprint(sprintID, to string) error {
 	return err
 }
 
-// LC1: rounds 1 to 3 open as full reviews. Round 4 is refused while no blocker or major is open,
+// LC1: product rounds 1 to 3 open as full reviews. Round 4 is refused while no blocker or major is open,
 // and opens for blockers and majors when one is. Round 5 is refused until the owner approves it.
 // The owner's "stop and go on" ends the series as accepted, and review_closed is met.
 func TestRoundsFollowTheBuildLoop(t *testing.T) {
 	f := newFixture(t)
 	sprintID := f.plan()
 
-	// A plan review whose third round is clean ends after round 3.
-	for i, found := range [][]*linkv1.Finding{{plan("E1", major)}, {plan("E2", major)}, {plan("E3", minor)}} {
-		opened := f.start(sprintID, planK)
-		if opened.GetRound() != uint32(i+1) || opened.GetMode() != linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL {
-			t.Fatalf("Round %d opened as %v, want a full round %d.", i+1, opened, i+1)
-		}
-		f.round(sprintID, found)
-		closed := f.close(opened.GetSeriesId(), opened.GetRound())
-		want := linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_OPEN
-		if i == 2 {
-			want = linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN
-		}
-		if closed.GetState() != want {
-			t.Fatalf("Round %d closed as %s, want %s.", i+1, closed.GetState(), want)
-		}
+	// A major remains visible but does not trigger another plan review.
+	first := f.start(sprintID, planK)
+	if first.GetRound() != 1 || first.GetMode() != linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL {
+		t.Fatalf("The plan review opened as %v, want a full round 1.", first)
 	}
-	refused(f, "round 4 of a clean plan review", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN,
-		func(ctx context.Context, tx *store.Tx) (*linkv1.StartReviewRoundResult, error) {
-			return f.reviews.StartRound(ctx, tx, lead, &linkv1.StartReviewRoundRequest{SprintId: sprintID, Kind: planK})
-		})
+	f.round(sprintID, []*linkv1.Finding{plan("E1", major)})
+	if state := f.close(first.GetSeriesId(), 1).GetState(); state != linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN {
+		t.Fatalf("The plan review closed as %s, want clean.", state)
+	}
+	f.startRefused(sprintID, planK, nil, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN, "a major alone")
+	f.startRefused(sprintID, planK, proto.String("Reword E1."), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN, "a wording change")
 
 	// The sprint goes to 6 Review, where its product review keeps majors open into round 4.
 	for _, to := range []string{"build", "verify", "review"} {
@@ -281,6 +276,9 @@ func TestRoundsFollowTheBuildLoop(t *testing.T) {
 	var seriesID string
 	for i, statement := range []string{"E1", "E2", "E3"} {
 		opened := f.start(sprintID, prodK)
+		if opened.GetMode() != linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL || opened.PlanBytes != nil || opened.PlanGrowthWarning != nil {
+			t.Fatalf("Product round %d opened as %v, want a full review without a plan measurement.", i+1, opened)
+		}
 		seriesID = opened.GetSeriesId()
 		f.round(sprintID, []*linkv1.Finding{product(statement, 200), product("E4", 20)})
 		if state := f.close(seriesID, uint32(i+1)).GetState(); state != linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_OPEN {
@@ -344,20 +342,20 @@ func TestRoundsFollowTheBuildLoop(t *testing.T) {
 // LC2 and LC3: three reviewers give E2 one blocker and one major, 12 points of 30. The round
 // closes as stuck, and start_review_round is refused. Two findings marked as repeats count once.
 // The owner changes E2: the end result keeps the earlier wording, the lead receives the decision,
-// and the next round opens. A statement with a major in three rounds is stuck as well.
+// and the next round opens. A statement with a blocker in three rounds is stuck as well.
 func TestStuckStatement(t *testing.T) {
 	f := newFixture(t)
 	sprintID := f.plan()
 	opened := f.start(sprintID, planK)
 	seriesID := opened.GetSeriesId()
 	f.round(sprintID,
-		[]*linkv1.Finding{plan("E2", blocker), plan("E1", major), plan("E3", major)},
-		[]*linkv1.Finding{plan("E2", major), plan("E1", major), plan("E3", major), plan("E4", major)},
-		[]*linkv1.Finding{plan("E1", major), plan("", blocker), plan("E4", major)},
+		[]*linkv1.Finding{plan("E2", blocker), plan("E1", blocker), plan("E3", major)},
+		[]*linkv1.Finding{plan("E2", major), plan("E3", major), plan("E4", major)},
+		[]*linkv1.Finding{plan("", blocker), plan("E4", major)},
 	)
 	findings := f.series(seriesID).GetRounds()[0].GetFindings()
 	// The third reviewer's E4 repeats the second reviewer's E4, so it counts once.
-	repeat := []string{findings[6].GetId(), findings[9].GetId()}
+	repeat := []string{findings[5].GetId(), findings[7].GetId()}
 	closed := f.close(seriesID, 1, repeat)
 	if closed.GetState() != linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_STUCK {
 		t.Fatalf("The round closed as %s, want stuck.", closed.GetState())
@@ -414,14 +412,20 @@ func TestStuckStatement(t *testing.T) {
 		t.Fatalf("After the decision the series is %s with %v.", decided.GetState(), decided.GetStuck())
 	}
 
-	// E1 draws a major in rounds 2 and 3 as well, so round 3 makes it stuck. The finding on O1
-	// names the owner's answer about E2.
+	// E1 remains blocked across three rounds. Scope notes do not restart its count.
 	for round := uint32(2); round <= 3; round++ {
-		opened := f.start(sprintID, planK)
-		if opened.GetRound() != round {
-			t.Fatalf("Round %d opened as %d.", round, opened.GetRound())
+		if round == 3 {
+			f.approveRound(seriesID, round)
 		}
-		f.round(sprintID, []*linkv1.Finding{plan("E1", major), plan("O1", minor), plan("P2", minor)})
+		opened := must(f, "start_review_round with a note", func(ctx context.Context, tx *store.Tx) (*linkv1.StartReviewRoundResult, error) {
+			return f.reviews.StartRound(ctx, tx, lead, &linkv1.StartReviewRoundRequest{
+				SprintId: sprintID, Kind: planK, ScopeChange: proto.String("Reword E1."),
+			})
+		})
+		if opened.GetRound() != round || opened.GetMode() != linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_ONLY {
+			t.Fatalf("Round %d opened as %v, want blockers only.", round, opened)
+		}
+		f.round(sprintID, []*linkv1.Finding{plan("E1", blocker)})
 		closed := f.close(seriesID, round)
 		stuck := closed.GetState() == linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_STUCK
 		if stuck != (round == 3) {
@@ -430,7 +434,7 @@ func TestStuckStatement(t *testing.T) {
 	}
 	last := f.series(seriesID).GetStuck()
 	if len(last) != 2 || last[1].GetStatement() != "E1" || !strings.Contains(last[1].GetReason(), "rounds 1, 2 and 3") {
-		t.Errorf("The stuck statements are %v, want E1 after three rounds with a major.", last)
+		t.Errorf("The stuck statements are %v, want E1 after three rounds with a blocker.", last)
 	}
 }
 
@@ -483,8 +487,8 @@ func TestFindingsAndCloseChecks(t *testing.T) {
 		func(ctx context.Context, tx *store.Tx) (*linkv1.StartReviewRoundResult, error) {
 			return f.reviews.StartRound(ctx, tx, reviewers[1], &linkv1.StartReviewRoundRequest{SprintId: sprintID, Kind: planK})
 		})
-	if state := f.close(opened.GetSeriesId(), 1).GetState(); state != linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_OPEN {
-		t.Errorf("A round with a major on P2 closed as %s, want open.", state)
+	if state := f.close(opened.GetSeriesId(), 1).GetState(); state != linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN {
+		t.Errorf("A round with a major on P2 closed as %s, want clean.", state)
 	}
 	// The snapshot of the watch holds the series with its round, findings and scores.
 	var all []*webv1.ReviewSeries

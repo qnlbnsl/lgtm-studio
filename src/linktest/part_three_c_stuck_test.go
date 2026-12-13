@@ -20,7 +20,7 @@ import (
 //
 // LC3: the owner changes the text of E2. The end result shows the new text and the earlier
 // wording, the lead receives the decision, the next round opens, and the count of E2 starts again:
-// its majors in rounds 2 and 3 do not make it stuck, while E3's in rounds 1 to 3 do.
+// its blockers in rounds 2 and 3 do not make it stuck, while E3's in rounds 1 to 3 do.
 //
 // LC4: WatchReviews shows the plan review's three rounds with their findings, points and
 // outcomes, and WatchTasks each reviewer's grade and flags.
@@ -31,6 +31,7 @@ func TestPartThreeCStuck(t *testing.T) {
 	const (
 		oldWording = "The parser reads every statement."
 		newWording = "The parser reads every statement and reports each error."
+		plan       = "Write the lexer.\nWrite the parser."
 	)
 	f := newPartThreeCFixture(t)
 	call := func(tool, result string) sprintSevenAction {
@@ -50,13 +51,13 @@ func TestPartThreeCStuck(t *testing.T) {
 				sevenWait(partThreeAAgreed),
 				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
-					"name": "Parser", "goal": "Parse the language.", "plan": "Write the lexer.\nWrite the parser."}}),
+					"name": "Parser", "goal": "Parse the language.", "plan": plan}}),
 				call("start_review_round", "round1"), call("add_tasks", "added1"),
 				call("start_worker", "start-a"), call("start_worker", "start-b"), call("start_worker", "start-c"),
 				call("close_review_round", "closed1"),
 				call("start_review_round", "blocked1"),
 				call("start_review_round", "round2"), call("add_tasks", "added2"), call("assign_task", "assigned2"),
-				call("close_review_round", "closed2"),
+				call("close_review_round", "closed2"), call("start_review_round", "unapproved3"),
 				call("start_review_round", "round3"), call("add_tasks", "added3"), call("assign_task", "assigned3"),
 				call("close_review_round", "closed3"),
 				call("start_review_round", "blocked3"),
@@ -88,8 +89,13 @@ func TestPartThreeCStuck(t *testing.T) {
 		t.Helper()
 		f.writeArguments(t, leadStart, name+"-args", map[string]any{"sprint_id": sprintID, "kind": "plan"})
 		opened := f.succeeded(t, leadStart, name)
-		if partThreeBNumber(opened, "round") != uint32(round) || partThreeAText(opened, "mode") != "full" {
-			t.Fatalf("start_review_round %s returned %v, want round %d as a full review.", name, opened, round)
+		mode := "full"
+		if round > 1 {
+			mode = "blockers_only"
+		}
+		if partThreeBNumber(opened, "round") != uint32(round) || partThreeAText(opened, "mode") != mode ||
+			partThreeBNumber(opened, "plan_bytes") != uint32(len(plan)) {
+			t.Fatalf("start_review_round %s returned %v, want round %d as %s with %d bytes.", name, opened, round, mode, len(plan))
 		}
 		return partThreeAText(opened, "series_id")
 	}
@@ -207,7 +213,7 @@ func TestPartThreeCStuck(t *testing.T) {
 	f.noticeWith(t, lead, lead, "the lead's message about the decision", "E2", newWording, "Errors are reported, not fatal.",
 		"The count of E2 starts again.")
 
-	// LC3. The next round opens. Reviewer A gives E2 and E3 a major each in rounds 2 and 3.
+	// LC3. Reviewer A verifies the blockers on E2 and E3 in rounds 2 and 3.
 	if again := open("round2", 2); again != series {
 		t.Fatalf("Round 2 opened in the series %s, want %s.", again, series)
 	}
@@ -219,20 +225,23 @@ func TestPartThreeCStuck(t *testing.T) {
 	secondTask := addReviews("added2", "errors again")["1.4"]
 	assign("assigned2", secondTask)
 	review(startA, "a2", secondTask, 8, nil,
-		partThreeCPlanFinding("E2", "major", "Error reports have no position."),
-		partThreeCPlanFinding("E3", "major", "Comments still have no step."))
-	if state := partThreeAText(closeRound("closed2", series, 2, nil), "state"); state != "open" {
-		t.Fatalf("close_review_round of round 2 returned the state %q, want open.", state)
+		partThreeCPlanFinding("E2", "blocker", "Error reports have no position."),
+		partThreeCPlanFinding("E3", "blocker", "Comments still have no step."))
+	if state := partThreeAText(closeRound("closed2", series, 2, nil), "state"); state != "waiting_for_approval" {
+		t.Fatalf("Round 2 closed as %q, want waiting for approval.", state)
 	}
+	f.writeArguments(t, leadStart, "unapproved3-args", map[string]any{"sprint_id": sprintID, "kind": "plan", "scope_change": "Reword E2."})
+	f.refusedWith(t, leadStart, lead, "unapproved3", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, isPlanStart)
+	f.approveRound(t, series, 3, true, "Check the remaining blockers.")
 	open("round3", 3)
 	thirdTask := addReviews("added3", "last pass")["1.5"]
 	assign("assigned3", thirdTask)
 	review(startA, "a3", thirdTask, 8, nil,
-		partThreeCPlanFinding("E2", "major", "Error reports still have no position."),
-		partThreeCPlanFinding("E3", "major", "Comments still have no step."))
+		partThreeCPlanFinding("E2", "blocker", "Error reports still have no position."),
+		partThreeCPlanFinding("E3", "blocker", "Comments still have no step."))
 
 	// LC2. E3 has a major or a blocker in rounds 1, 2 and 3, so it is stuck. LC3: the count of E2
-	// started again after the owner's decision, so its majors in rounds 2 and 3 leave it free.
+	// started again after the owner's decision, so its blockers in rounds 2 and 3 leave it free.
 	closed = closeRound("closed3", series, 3, nil)
 	scores = partThreeCScores(closed)
 	_, _, stuckE2 := score(scores, "E2")
@@ -243,7 +252,7 @@ func TestPartThreeCStuck(t *testing.T) {
 	f.writeArguments(t, leadStart, "blocked3-args", map[string]any{"sprint_id": sprintID, "kind": "plan"})
 	f.refusedWith(t, leadStart, lead, "blocked3", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_STATEMENT_STUCK, isPlanStart)
 
-	// LC4. WatchReviews shows the plan review's three full rounds, their findings with the settled
+	// LC4. WatchReviews shows the plan review's three rounds, their findings with the settled
 	// severities and the repeat, the points of each statement, and both stuck statements.
 	final := f.series(t, project, series, "round 3 closed as stuck", func(s *webv1.ReviewSeries) bool {
 		return partThreeCStuck(s, "E3", 3) != nil
@@ -255,10 +264,13 @@ func TestPartThreeCStuck(t *testing.T) {
 	}
 	for number, findings := range map[uint32]int{1: 5, 2: 2, 3: 2} {
 		round := partThreeCRound(final, number)
-		if round.GetMode() != webv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL || round.ClosedAt == nil ||
-			len(round.GetFindings()) != findings {
-			t.Fatalf("WatchReviews showed round %d as %s with %d findings, closed %t; want a closed full round with %d.",
-				number, round.GetMode(), len(round.GetFindings()), round.ClosedAt != nil, findings)
+		mode := webv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL
+		if number > 1 {
+			mode = webv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_ONLY
+		}
+		if round.GetMode() != mode || round.ClosedAt == nil || round.GetApprovedByOwner() != (number == 3) ||
+			round.GetPlanBytes() != uint32(len(plan)) || len(round.GetFindings()) != findings {
+			t.Fatalf("WatchReviews showed round %d as %v, want %s with %d findings and only round 3 approved.", number, round, mode, findings)
 		}
 	}
 	roundOne = partThreeCRound(final, 1)
@@ -270,8 +282,8 @@ func TestPartThreeCStuck(t *testing.T) {
 	if e2 := partThreeCScore(roundOne, "E2"); e2.GetPoints() != 12 || e2.GetSharePercent() != 40 || !e2.GetStuck() {
 		t.Fatalf("WatchReviews showed E2's score of round 1 as %v, want 12 points, 40%% and stuck.", e2)
 	}
-	if e2 := partThreeCScore(partThreeCRound(final, 3), "E2"); e2.GetPoints() != 3 || e2.GetStuck() {
-		t.Fatalf("WatchReviews showed E2's score of round 3 as %v, want 3 points and not stuck.", e2)
+	if e2 := partThreeCScore(partThreeCRound(final, 3), "E2"); e2.GetPoints() != 9 || e2.GetStuck() {
+		t.Fatalf("WatchReviews showed E2's score of round 3 as %v, want 9 points and not stuck.", e2)
 	}
 	if entry := partThreeCStuck(final, "E3", 3); entry.GetText() != "The printer keeps comments." ||
 		!strings.Contains(entry.GetReason(), "1, 2 and 3") || entry.Decision != nil {

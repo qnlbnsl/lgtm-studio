@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -65,11 +66,12 @@ const (
 	stateWaiting  = int32(linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL)
 	stateAccepted = int32(linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_ACCEPTED)
 
-	modeFull       = int32(linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL)
-	modeBlockers   = int32(linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS)
-	severityMinor  = int32(linkv1.FindingSeverity_FINDING_SEVERITY_MINOR)
-	severityMajor  = int32(linkv1.FindingSeverity_FINDING_SEVERITY_MAJOR)
-	severityBlockr = int32(linkv1.FindingSeverity_FINDING_SEVERITY_BLOCKER)
+	modeFull         = int32(linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL)
+	modeBlockers     = int32(linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS)
+	modePlanBlockers = int32(linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_ONLY)
+	severityMinor    = int32(linkv1.FindingSeverity_FINDING_SEVERITY_MINOR)
+	severityMajor    = int32(linkv1.FindingSeverity_FINDING_SEVERITY_MAJOR)
+	severityBlockr   = int32(linkv1.FindingSeverity_FINDING_SEVERITY_BLOCKER)
 )
 
 // statementForm is a statement that a finding names: E, P or O and a number from 1.
@@ -170,17 +172,19 @@ SELECT number, closed_at IS NULL FROM review_rounds WHERE series_id = $1 ORDER B
 	return number, open, err
 }
 
-// openMajors reports whether a closed round left a blocker or a major open: a counted finding of
-// that severity. The owner's decision about a stuck statement starts the statement's count again
-// (see majorRounds), and it settles no finding: after a keep the blocker still stands, and a
-// changed text needs a review. So the next round reviews the statement again.
-func openMajors(ctx context.Context, q board.Querier, seriesID string, round int) (bool, error) {
+// needsFollowup checks the last round's counted findings. Deciding a stuck
+// statement restarts its count but leaves the finding for verification.
+func needsFollowup(ctx context.Context, q board.Querier, s series, round int) (bool, error) {
+	minimum := severityMajor
+	if s.Kind == kindPlan {
+		minimum = severityBlockr
+	}
 	var open bool
 	err := q.QueryRow(ctx, `
 SELECT EXISTS (
     SELECT 1 FROM review_findings f
-    WHERE f.series_id = $1 AND f.round = $2 AND f.repeats_finding_id IS NULL AND f.settled >= 2)`,
-		seriesID, round).Scan(&open)
+    WHERE f.series_id = $1 AND f.round = $2 AND f.repeats_finding_id IS NULL AND f.settled >= $3)`,
+		s.ID, round, minimum).Scan(&open)
 	return open, err
 }
 
@@ -192,27 +196,40 @@ func approved(ctx context.Context, q board.Querier, seriesID string, round int) 
 	return found, err
 }
 
-// stateAfter returns the state of a series after its newest round closed with no statement
-// waiting: open while a blocker or a major is open, waiting for the owner when the next round
-// needs the owner's approval, and clean otherwise.
-func stateAfter(ctx context.Context, q board.Querier, seriesID string, round int, settings *webv1.WorkflowSettings) (int32, error) {
-	open, err := openMajors(ctx, q, seriesID, round)
+// stateAfter returns the series state once no stuck statement waits for a decision.
+func stateAfter(ctx context.Context, q board.Querier, s series, round int, settings *webv1.WorkflowSettings) (int32, error) {
+	open, err := needsFollowup(ctx, q, s, round)
 	switch {
 	case err != nil:
 		return 0, err
 	case !open:
 		return stateClean, nil
-	case needsApproval(settings, round+1):
+	case needsApproval(settings, s.Kind, round+1):
 		return stateWaiting, nil
 	}
 	return stateOpen, nil
 }
 
-// needsApproval reports whether a round opens only after the owner's approval. A setting of 0 asks
-// for no approval.
-func needsApproval(settings *webv1.WorkflowSettings, round int) bool {
+// A workflow can require approval earlier than the third plan round.
+func needsApproval(settings *webv1.WorkflowSettings, kind int32, round int) bool {
 	from := int(settings.GetApprovalFromRound())
-	return from > 0 && round >= from
+	return (kind == kindPlan && round >= 3) || (from > 0 && round >= from)
+}
+
+// A file path gives no reliable measurement. An empty inline plan has a
+// known size but cannot serve as the denominator of a growth ratio.
+func planSize(ctx context.Context, q board.Querier, s series) (*uint32, bool, error) {
+	var size *uint32
+	var first uint32
+	err := q.QueryRow(ctx, `
+SELECT CASE WHEN plan_path IS NULL THEN octet_length(plan) END,
+    coalesce((SELECT plan_bytes FROM review_rounds WHERE series_id = $1 AND plan_bytes > 0 ORDER BY number LIMIT 1), 0)
+FROM sprints WHERE id = $2`, s.ID, s.SprintID).Scan(&size, &first)
+	return size, planGrew(size, first), err
+}
+
+func planGrew(size *uint32, first uint32) bool {
+	return size != nil && first > 0 && *size > 2*first
 }
 
 // saved records the change of a series for the watch of reviews, and of its sprint, whose gate
@@ -280,14 +297,8 @@ func checkSeriesPhase(ctx context.Context, q board.Querier, sprintID string, kin
 		"A product review runs in the phase whose move needs the review closed, and the sprint is in "+name+".")
 }
 
-// StartRound is the lead's tool start_review_round. It opens the next round of a sprint's plan
-// review or product review, and makes the series when it is the first round. Rounds 1 to the
-// workflow's full_rounds are full reviews. A later round opens only while the last round left a
-// blocker or a major open, and looks only for those. From approval_from_round on, a round opens only
-// after the owner approved it, and so does a round above the usage guardrail of the sprint's
-// repository. A round that the owner approved opens even when nothing is open, as a full round,
-// because it waited for a change of scope. A change of the plan's scope opens a full round and
-// starts the count of the stuck rule again.
+// StartRound opens one full plan review, then checks only outstanding
+// blockers. Product reviews keep the workflow's full rounds and scope resets.
 func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.StartReviewRoundRequest) (*linkv1.StartReviewRoundResult, error) {
 	sprintID := req.GetSprintId()
 	if !validID(sprintID) {
@@ -350,18 +361,24 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			return nil, err
 		}
 	}
-	full := scoped || round <= int(settings.GetFullRounds())
-	if found && !scoped {
+	full := round == 1
+	if kind == kindProduct {
+		full = scoped || round <= int(settings.GetFullRounds())
+	}
+	if found && (kind == kindPlan || !scoped) {
 		if s.State == stateAccepted {
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN,
 				"The owner ended this review as accepted, so no further round opens.")
 		}
 		if !full {
-			open, err := openMajors(ctx, tx, s.ID, last)
+			open, err := needsFollowup(ctx, tx, s, last)
 			if err != nil {
 				return nil, err
 			}
 			switch {
+			case !open && kind == kindPlan:
+				return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN, fmt.Sprintf(
+					"Round %d left no blocker open, so the plan review is done.", last))
 			case !open && ownerApproved:
 				// With nothing open, the round waited only because of a change of scope, which
 				// the owner approved, so it is a full review.
@@ -406,7 +423,8 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 	}
 	asked := found && s.State == stateWaiting
 	held := guarded && !(asked && req.GetOverUsageGuardrail())
-	if (held || needsApproval(settings, round)) && !ownerApproved {
+	requiresOwner := needsApproval(settings, kind, round)
+	if (held || requiresOwner) && !ownerApproved {
 		// A refused tool call commits its write, so the owner now sees the round waiting.
 		if s.State != stateWaiting {
 			if err := setState(ctx, tx, &s, stateWaiting); err != nil {
@@ -417,7 +435,7 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			}
 		}
 		sentence := fmt.Sprintf("Round %d waits for the owner's approval. The owner approves it, or tells you to stop reviewing and go on.", round)
-		if held && !needsApproval(settings, round) {
+		if held && !requiresOwner {
 			review := "plan review"
 			if kind == kindProduct {
 				review = "product review"
@@ -435,10 +453,27 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 	mode := modeBlockers
 	if full {
 		mode = modeFull
+	} else if kind == kindPlan {
+		mode = modePlanBlockers
+	}
+	result := &linkv1.StartReviewRoundResult{SeriesId: s.ID, Round: uint32(round), Mode: linkv1.ReviewRoundMode(mode)}
+	if kind == kindPlan {
+		size, grew, err := planSize(ctx, tx, s)
+		if err != nil {
+			return nil, err
+		}
+		if size != nil {
+			result.PlanBytes, result.PlanGrowthWarning = size, &grew
+		}
+	}
+	author, err := r.work.AssignmentBinding(ctx, tx, callerID)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO review_rounds (series_id, number, mode, approved_by_owner, scope_change) VALUES ($1, $2, $3, $4, $5)`,
-		s.ID, round, mode, ownerApproved, req.ScopeChange); err != nil {
+INSERT INTO review_rounds (series_id, number, mode, approved_by_owner, scope_change, plan_bytes, author_assignment_id)
+VALUES ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
+		s.ID, round, mode, ownerApproved, req.ScopeChange, result.PlanBytes, author.GetAssignmentId()); err != nil {
 		return nil, err
 	}
 	if err := setState(ctx, tx, &s, stateOpen); err != nil {
@@ -464,7 +499,7 @@ SELECT id FROM tasks WHERE sprint_id = $1 AND kind = 3 AND subject_task_id IS NU
 	if err := saved(ctx, tx, s); err != nil {
 		return nil, err
 	}
-	return &linkv1.StartReviewRoundResult{SeriesId: s.ID, Round: uint32(round), Mode: linkv1.ReviewRoundMode(mode)}, nil
+	return result, nil
 }
 
 // JoinOpenRound makes review tasks that a lead added review tasks of the round of their sprint that
@@ -575,7 +610,7 @@ SELECT id, statement, settled, repeats_finding_id FROM review_findings WHERE ser
 	if err != nil {
 		return nil, err
 	}
-	repeats, err := checkRepeats(findings, req.GetRepeats(), round)
+	repeats, err := checkRepeats(findings, req.GetRepeats(), round, s.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -600,7 +635,7 @@ SELECT id, statement, settled, repeats_finding_id FROM review_findings WHERE ser
 	}
 	state := stateStuck
 	if !anyStuck(scores) {
-		if state, err = stateAfter(ctx, tx, s.ID, round, settings); err != nil {
+		if state, err = stateAfter(ctx, tx, s, round, settings); err != nil {
 			return nil, err
 		}
 	}
@@ -636,10 +671,11 @@ func taskWords(labels []string) string {
 
 // checkRepeats returns, for each finding that repeats another, the finding that is kept. A group
 // names at least two findings of the round, and a finding is named at most once.
-func checkRepeats(findings []finding, groups []*linkv1.FindingGroup, round int) (map[string]string, error) {
-	ofRound := make(map[string]bool, len(findings))
+// A plan group must identify one statement and keep its strongest finding.
+func checkRepeats(findings []finding, groups []*linkv1.FindingGroup, round int, kind int32) (map[string]string, error) {
+	ofRound := make(map[string]finding, len(findings))
 	for _, f := range findings {
-		ofRound[f.ID] = true
+		ofRound[f.ID] = f
 	}
 	named := map[string]bool{}
 	repeats := map[string]string{}
@@ -648,12 +684,18 @@ func checkRepeats(findings []finding, groups []*linkv1.FindingGroup, round int) 
 		if len(ids) < 2 {
 			return nil, invalid("A group of repeats names at least two findings, the kept one first.")
 		}
+		kept := ofRound[ids[0]]
 		for i, id := range ids {
+			f, found := ofRound[id]
 			switch {
-			case !ofRound[id]:
+			case !found:
 				return nil, invalid(fmt.Sprintf("%q is not a finding of round %d.", cutText(id, maxIDBytes), round))
 			case named[id]:
 				return nil, invalid(fmt.Sprintf("The finding %q is named in more than one place of the repeats.", id))
+			case kind == kindPlan && (f.Statement == "" || f.Statement != kept.Statement):
+				return nil, invalid("Repeated plan findings must name the same statement.")
+			case kind == kindPlan && f.Settled > kept.Settled:
+				return nil, invalid("Put the most severe plan finding first so the group keeps its severity.")
 			}
 			named[id] = true
 			if i > 0 {
@@ -687,12 +729,14 @@ func (r *Reviews) score(ctx context.Context, tx *store.Tx, s series, round int, 
 			majors[f.Statement] = true
 		}
 	}
-	// The round of the newest change of scope: rounds before it no longer count for the stuck rule.
+	// Only product reviews restart the stuck count on a change of scope.
 	var scopeRound int
-	if err := tx.QueryRow(ctx, `
+	if s.Kind == kindProduct {
+		if err := tx.QueryRow(ctx, `
 SELECT coalesce(max(number), 0) FROM review_rounds WHERE series_id = $1 AND number <= $2 AND scope_change IS NOT NULL`,
-		s.ID, round).Scan(&scopeRound); err != nil {
-		return nil, err
+			s.ID, round).Scan(&scopeRound); err != nil {
+			return nil, err
+		}
 	}
 	stuckPoints, stuckShare, stuckRounds := int(settings.GetStuckPoints()), int(settings.GetStuckSharePercent()), int(settings.GetStuckRounds())
 	scores := make([]*linkv1.StatementScore, 0, len(order))
@@ -874,8 +918,9 @@ WHERE s.sprint_id = $1 ORDER BY r.opened_at DESC LIMIT 1`, sprintID).Scan(&id, &
 	}
 	finish.series, finish.round = s, *round
 	var closed bool
-	if err := tx.QueryRow(ctx, "SELECT closed_at IS NOT NULL FROM review_rounds WHERE series_id = $1 AND number = $2",
-		s.ID, *round).Scan(&closed); err != nil {
+	var mode int32
+	if err := tx.QueryRow(ctx, "SELECT closed_at IS NOT NULL, mode FROM review_rounds WHERE series_id = $1 AND number = $2",
+		s.ID, *round).Scan(&closed, &mode); err != nil {
 		return nil, err
 	}
 	if closed && len(found) > 0 {
@@ -885,7 +930,34 @@ WHERE s.sprint_id = $1 ORDER BY r.opened_at DESC LIMIT 1`, sprintID).Scan(&id, &
 	if err := checkFindings(ctx, tx, s, found); err != nil {
 		return nil, err
 	}
+	if mode == modePlanBlockers && len(found) > 0 {
+		if err := checkBlockers(ctx, tx, s.ID, *round, found); err != nil {
+			return nil, err
+		}
+	}
 	return finish, nil
+}
+
+// A follow-up may report only blockers that persisted on the same statement.
+// Unscoped blockers can recur only if the previous round had one as well.
+func checkBlockers(ctx context.Context, q board.Querier, seriesID string, round int, findings []*linkv1.Finding) error {
+	rows, err := q.Query(ctx, `
+SELECT DISTINCT statement FROM review_findings
+WHERE series_id = $1 AND round = $2 AND settled = $3 AND repeats_finding_id IS NULL`,
+		seriesID, round-1, severityBlockr)
+	if err != nil {
+		return err
+	}
+	statements, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for i, f := range findings {
+		if int32(f.GetSeverity()) != severityBlockr || !slices.Contains(statements, f.GetStatement()) {
+			return invalid(fmt.Sprintf("Finding %d must be a blocker on a statement that had an open blocker in round %d.", i+1, round-1))
+		}
+	}
+	return nil
 }
 
 // checkFindings checks each finding: its statement, its severity or risk score by the kind of the

@@ -187,6 +187,26 @@ func (b *Board) UpdateSprint(ctx context.Context, tx *store.Tx, callerID string,
 	if err := checkSprintStatements(ctx, tx, p.ID, req.GetStatements().GetNumbers()); err != nil {
 		return nil, err
 	}
+	// Adding newly approved scope to an existing sprint needs the same
+	// screen decision as planning a new sprint for it.
+	if numbers := req.GetStatements().GetNumbers(); len(numbers) > 0 {
+		var addsProposal bool
+		if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM sprints s JOIN end_result_statements e ON e.project_id = s.project_id
+    WHERE s.id = $1 AND e.proposed AND e.number = ANY($2) AND NOT (e.number = ANY(s.statements)))`,
+			sprint.ID, statementNumbers(numbers)).Scan(&addsProposal); err != nil {
+			return nil, err
+		}
+		if addsProposal {
+			effective, err := b.workflows.ForProject(ctx, tx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := b.checkPlanning(ctx, tx, p, effective.Workflow.GetSettings().GetMockupApprovalBeforePlanning()); err != nil {
+				return nil, err
+			}
+		}
+	}
 	_, err = tx.Exec(ctx, `
 UPDATE sprints SET
     name = coalesce($2, name), goal = coalesce($3, goal),

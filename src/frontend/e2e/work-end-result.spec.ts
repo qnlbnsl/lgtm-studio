@@ -57,7 +57,7 @@ const task: MessageInitShape<typeof TaskSchema> = {
 };
 
 type StageInit = MessageInitShape<typeof ProjectStageSchema>;
-const draft: StageInit = {
+const draft = {
   id: project.id, phaseId: 'define', phaseEnteredAt: timestampFromMs(now - 90 * minute),
   endResult: {
     goal: 'Show the work of every sprint on one board.', revision: 2, agreed: false,
@@ -69,11 +69,11 @@ const draft: StageInit = {
     ],
     nextSteps: 'Plan the first sprint.',
   },
-};
-const agreedStage: StageInit = {
+} satisfies StageInit;
+const agreedStage = {
   ...draft, phaseId: 'design',
   endResult: { ...draft.endResult, agreed: true, agreedRevision: 2, agreedAt: timestampFromMs(Date.now()) },
-};
+} satisfies StageInit;
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
@@ -198,6 +198,73 @@ endResultTest('the owner reads the draft, agrees it and reopens it', async ({ pa
   rig.stages.attempts[0]!.send({ change: { case: 'saved', value: { ...draft, endResult: { ...draft.endResult, revision: 3 } } } });
   await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 3');
   await expect(view.getByRole('button', { name: 'Agree and enter 2 Design and teams', ...exact })).toBeEnabled();
+});
+
+endResultTest('an owner decides every proposal on the revision they read and sees later additions separately', async ({ page, rig }) => {
+  const view = await openEndResult(page, rig);
+  // Define opens the lead's conversation on narrow screens. Switch to the document.
+  if (page.viewportSize()!.width <= 1100) await page.getByRole('button', { name: 'Hide the conversation with the project lead', ...exact }).click();
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 2');
+  const requested = { number: 1, text: 'Show the board.' };
+  const approval = { number: 2, text: 'Require approval to move each card.', proposed: true, pending: true,
+    failurePrevented: 'A card could move by mistake.', ownerWork: 'Review every move.', canDefer: true };
+  const undo = { number: 3, text: 'Allow an undo.', proposed: true, pending: true,
+    failurePrevented: 'A move may be irreversible.', ownerWork: 'None.', canDefer: false };
+  const propose = (revision: number) => rig.stages.attempts[0]!.send({ change: { case: 'saved', value: {
+    ...draft, endResult: { ...draft.endResult, revision, statements: [requested, approval, undo] },
+  } } });
+  propose(3);
+  const byNumber = (number: number) => view.locator(`#mc-st-${project.id}-${number}`);
+  const choose = (number: number, name: string) => view.getByRole('radiogroup', { name: 'Proposal ' + number, ...exact }).getByRole('radio', { name, ...exact });
+  const agree = view.getByRole('button', { name: 'Agree and enter 2 Design and teams', ...exact });
+  await expect(byNumber(1)).toContainText('Requested by you');
+  await expect(byNumber(1).getByRole('radio')).toHaveCount(0);
+  await expect(byNumber(2)).toContainText('Proposed by an agent');
+  await expect(byNumber(2).locator('dd')).toHaveText([approval.failurePrevented, approval.ownerWork, 'Yes']);
+  await expect(byNumber(3).locator('dd')).toHaveText([undo.failurePrevented, undo.ownerWork, 'No']);
+  await expect(view.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(agree).toBeDisabled();
+  await choose(2, 'Accept').check();
+  await expect(agree).toBeDisabled();
+  await choose(3, 'Accept').check();
+  await expect(agree).toBeEnabled();
+  propose(4);
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 4');
+  await expect(view.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(agree).toBeDisabled();
+  await choose(2, 'Drop').check();
+  await choose(3, 'Accept').check();
+  await agree.click();
+  await expect.poll(() => rig.agree.calls.length).toBe(1);
+  expect(rig.agree.calls[0]!.body).toMatchObject({ revision: 4, acceptNumbers: [3], dropNumbers: [2] });
+  await expect(choose(2, 'Accept')).toBeDisabled();
+  const decided = [requested, { ...approval, pending: false, exclusion: true, droppedByOwner: true }, { ...undo, pending: false }];
+  const agreed = { ...agreedStage.endResult, revision: 4, agreedRevision: 4, statements: decided };
+  rig.agree.calls[0]!.reply({ stage: { ...agreedStage, endResult: agreed } });
+  await expect(view.getByRole('radio')).toHaveCount(0);
+  const exclusions = view.locator('section').filter({ has: page.getByRole('heading', { name: 'Out of scope', ...exact }) });
+  await expect(exclusions).toContainText(approval.text);
+  await expect(exclusions).toContainText(approval.ownerWork);
+  await expect(exclusions).toContainText('Dropped by you');
+  await expect(byNumber(3)).toContainText('Accepted by you');
+
+  const later = { ...approval, number: 4, text: 'Add a weekly audit.', ownerWork: 'Read the report every week.' };
+  rig.stages.attempts[0]!.send({ change: { case: 'saved', value: { ...agreedStage, endResult: { ...agreed, revision: 5, statements: [...decided, later] } } } });
+  const save = view.getByRole('button', { name: 'Save decisions', ...exact });
+  await expect(save).toBeDisabled();
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Proposals in revision 5');
+  await expect(view.locator('.mc-tally')).toContainText('1 not started');
+  await expect(byNumber(4)).toContainText(later.ownerWork);
+  await choose(4, 'Drop').check();
+  await save.click();
+  await expect.poll(() => rig.agree.calls.length).toBe(2);
+  expect(rig.agree.calls[1]!.body).toMatchObject({ revision: 5, acceptNumbers: [], dropNumbers: [4] });
+  expect(rig.agree.calls[1]!.requestKey).not.toBe(rig.agree.calls[0]!.requestKey);
+  rig.agree.calls[1]!.reply({ stage: { ...agreedStage, endResult: { ...agreed, revision: 5, agreedRevision: 5,
+    statements: [...decided, { ...later, pending: false, exclusion: true, droppedByOwner: true }] } } });
+  await expect(exclusions).toContainText(later.text);
+  await expect(exclusions).toContainText(approval.text);
+  expect(rig.reopen.calls).toHaveLength(0);
 });
 
 endResultTest('a message to the lead names statements of the end result', async ({ page, rig }, info) => {

@@ -327,8 +327,7 @@ function ServerPhase({ p, now }: { p: Project; now: number }) {
   const stage = work.projectStage(p.id); const phases = work.phasesOf(p.id, PhaseScope.PROJECT);
   const cur = phases.findIndex((x) => x.id === stage?.phaseId); const name = stage ? work.phaseName(p.id, stage.phaseId) : '';
   const sprints = work.sprintsOfProject(p.id); const done = sprints.filter((sp) => sp.lane === SprintLane.DONE).length;
-  const statements = (stage?.endResult?.statements ?? []).filter((x) => !x.removed && !x.exclusion);
-  const holds = statements.filter((x) => work.statementDelivery(work.sprintsOfStatement(p.id, x.number)) === 'holds').length;
+  const { holds, count, pending } = work.statementProgress(p.id);
   const entered = stage?.phaseEnteredAt ? timestampMs(stage.phaseEnteredAt) : undefined;
   return <Widget title={t('center.phase.progress')} to={`/p/${p.id}/status`}>
     <ol class="cc-phase" style={{ gridTemplateColumns: `repeat(${Math.max(1, phases.length)}, minmax(0, 1fr))` }} aria-label={name}>
@@ -337,7 +336,11 @@ function ServerPhase({ p, now }: { p: Project; now: number }) {
     <p class="cc-line"><b>{name}</b>{entered != null && <span class="muted">{t('board.center.entered_ago', { ago: ago(entered, now) })}</span>}</p>
     <dl class="cc-pairs">
       <dt>{t('center.phase.sprints')}</dt><dd>{sprints.length ? t('board.status.sprints_done', { done, count: sprints.length }) : <span class="muted">{t('center.phase.none')}</span>}</dd>
-      <dt>{t('center.phase.end_result')}</dt><dd>{statements.length ? <a class="link" href={href(`/p/${p.id}/end-result`)}>{t('board.status.statements_hold', { holds, count: statements.length })}</a> : <span class="muted">{t('center.phase.not_written')}</span>}</dd>
+      <dt>{t('center.phase.end_result')}</dt><dd>
+        {count > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{t('board.status.statements_hold', { holds, count })}</a>}
+        {!count && !pending && <span class="muted">{t('center.phase.not_written')}</span>}
+        {pending > 0 && <div><a class="link" href={href(`/p/${p.id}/end-result`)}>{t('board.end_result.pending', { count: pending })}</a></div>}
+      </dd>
     </dl>
   </Widget>;
 }

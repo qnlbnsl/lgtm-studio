@@ -821,11 +821,11 @@ function saveStage(stage: ProjectStage | undefined, mark: number): void {
   if (watch && replyIsNewest('stage:', stage.id, mark)) watch.stage = stage;
 }
 
-/** Agrees the revision of the end result that the owner read. The server moves the project into its next phase. */
-export function agreeEndResult(projectId: Id, revision: number): Promise<boolean> {
+/** Agrees the revision the owner read, or settles its new proposals after agreement. */
+export function agreeEndResult(projectId: Id, revision: number, acceptNumbers: number[], dropNumbers: number[]): Promise<boolean> {
   const mark = deliveryMark();
   return act('end-result:' + projectId, (client, _, options, body) => client.agreeEndResult(body, options),
-    { procedure: 'AgreeEndResult', body: { projectId, revision } }).then((reply) => {
+    { procedure: 'AgreeEndResult', body: { projectId, revision, acceptNumbers, dropNumbers } }).then((reply) => {
     saveStage(reply?.stage, mark);
     return !!reply;
   });
@@ -863,6 +863,14 @@ export function statementDelivery(sprints: readonly WireSprint[]): 'holds' | 're
   if (sprints.some((sp) => sp.lane === SprintLane.REVIEW)) return 'review';
   if (sprints.some((sp) => sp.lane === SprintLane.IN_PROGRESS || sp.lane === SprintLane.DONE)) return 'building';
   return 'open';
+}
+
+/** A proposed addition counts towards delivery only after the owner accepts it. */
+export function statementProgress(projectId: Id) {
+  const all = projectStage(projectId)?.endResult?.statements ?? [];
+  const active = all.filter((x) => !x.removed && !x.exclusion && !x.pending);
+  const holds = active.filter((x) => statementDelivery(sprintsOfStatement(projectId, x.number)) === 'holds').length;
+  return { holds, count: active.length, pending: all.filter((x) => x.pending).length };
 }
 
 // A statement that the owner asked about waits here until the composer of its agent takes it as a reference.

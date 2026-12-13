@@ -1222,6 +1222,8 @@ const (
 	ReviewRoundMode_REVIEW_ROUND_MODE_FULL ReviewRoundMode = 1
 	// Only the open blockers and majors.
 	ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS ReviewRoundMode = 2
+	// Only unresolved blockers from the preceding plan round.
+	ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_ONLY ReviewRoundMode = 3
 )
 
 // Enum value maps for ReviewRoundMode.
@@ -1230,11 +1232,13 @@ var (
 		0: "REVIEW_ROUND_MODE_UNSPECIFIED",
 		1: "REVIEW_ROUND_MODE_FULL",
 		2: "REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS",
+		3: "REVIEW_ROUND_MODE_BLOCKERS_ONLY",
 	}
 	ReviewRoundMode_value = map[string]int32{
 		"REVIEW_ROUND_MODE_UNSPECIFIED":         0,
 		"REVIEW_ROUND_MODE_FULL":                1,
 		"REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS": 2,
+		"REVIEW_ROUND_MODE_BLOCKERS_ONLY":       3,
 	}
 )
 
@@ -6480,7 +6484,9 @@ func (x *TaskSummary) GetWholeFlowReview() bool {
 type ReadTaskRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the task.
-	TaskId        string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	TaskId string `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// If present, return only the scope page following this statement. Begin at zero.
+	ScopeAfter    *uint32 `protobuf:"varint,2,opt,name=scope_after,json=scopeAfter,proto3,oneof" json:"scope_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6522,6 +6528,13 @@ func (x *ReadTaskRequest) GetTaskId() string {
 	return ""
 }
 
+func (x *ReadTaskRequest) GetScopeAfter() uint32 {
+	if x != nil && x.ScopeAfter != nil {
+		return *x.ScopeAfter
+	}
+	return 0
+}
+
 // ReadTaskResult is the whole task.
 type ReadTaskResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -6546,9 +6559,13 @@ type ReadTaskResult struct {
 	// The last commit. Absent without one.
 	Commit *string `protobuf:"bytes,10,opt,name=commit,proto3,oneof" json:"commit,omitempty"`
 	// The summary of the last handoff, cut to 4,096 bytes.
-	HandoffNote   string `protobuf:"bytes,11,opt,name=handoff_note,json=handoffNote,proto3" json:"handoff_note,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	HandoffNote string `protobuf:"bytes,11,opt,name=handoff_note,json=handoffNote,proto3" json:"handoff_note,omitempty"`
+	// A page of numbered statements and their current decisions for this task's project.
+	Scope *string `protobuf:"bytes,12,opt,name=scope,proto3,oneof" json:"scope,omitempty"`
+	// Pass this as scope_after to continue. Absent on the last page.
+	NextScopeAfter *uint32 `protobuf:"varint,13,opt,name=next_scope_after,json=nextScopeAfter,proto3,oneof" json:"next_scope_after,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ReadTaskResult) Reset() {
@@ -6656,6 +6673,20 @@ func (x *ReadTaskResult) GetHandoffNote() string {
 		return x.HandoffNote
 	}
 	return ""
+}
+
+func (x *ReadTaskResult) GetScope() string {
+	if x != nil && x.Scope != nil {
+		return *x.Scope
+	}
+	return ""
+}
+
+func (x *ReadTaskResult) GetNextScopeAfter() uint32 {
+	if x != nil && x.NextScopeAfter != nil {
+		return *x.NextScopeAfter
+	}
+	return 0
 }
 
 // ClaimTaskRequest takes a task for the calling worker.
@@ -7398,7 +7429,8 @@ func (x *PostView) GetWakeOutcomes() []*v1.ModelWakeOutcome {
 	return nil
 }
 
-// WriteEndResultRequest edits a draft end result or records the screen decision of an agreed one.
+// WriteEndResultRequest edits a draft or records the screen decision of an agreed end result.
+// After agreement, a write may also submit new proposals alone for the owner to decide.
 // A new statement gets the next number, and a statement keeps its number when its text changes.
 type WriteEndResultRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -7480,7 +7512,15 @@ type StatementSpec struct {
 	// The statement's text, at most 2,048 bytes.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// True when the statement is an exclusion.
-	Exclusion     bool `protobuf:"varint,3,opt,name=exclusion,proto3" json:"exclusion,omitempty"`
+	Exclusion bool `protobuf:"varint,3,opt,name=exclusion,proto3" json:"exclusion,omitempty"`
+	// True for an agent addition. False names an owner request.
+	Proposed bool `protobuf:"varint,4,opt,name=proposed,proto3" json:"proposed,omitempty"`
+	// The failure this prevents, at most 512 bytes. Required for an addition.
+	FailurePrevented string `protobuf:"bytes,5,opt,name=failure_prevented,json=failurePrevented,proto3" json:"failure_prevented,omitempty"`
+	// The work this creates for the owner, at most 512 bytes. Required for an addition.
+	OwnerWork string `protobuf:"bytes,6,opt,name=owner_work,json=ownerWork,proto3" json:"owner_work,omitempty"`
+	// Whether the change could wait. Required for an addition.
+	CanDefer      *bool `protobuf:"varint,7,opt,name=can_defer,json=canDefer,proto3,oneof" json:"can_defer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7532,6 +7572,34 @@ func (x *StatementSpec) GetText() string {
 func (x *StatementSpec) GetExclusion() bool {
 	if x != nil {
 		return x.Exclusion
+	}
+	return false
+}
+
+func (x *StatementSpec) GetProposed() bool {
+	if x != nil {
+		return x.Proposed
+	}
+	return false
+}
+
+func (x *StatementSpec) GetFailurePrevented() string {
+	if x != nil {
+		return x.FailurePrevented
+	}
+	return ""
+}
+
+func (x *StatementSpec) GetOwnerWork() string {
+	if x != nil {
+		return x.OwnerWork
+	}
+	return ""
+}
+
+func (x *StatementSpec) GetCanDefer() bool {
+	if x != nil && x.CanDefer != nil {
+		return *x.CanDefer
 	}
 	return false
 }
@@ -7709,8 +7777,8 @@ type StartReviewRoundRequest struct {
 	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
 	// Whether the series reviews the plan or the product.
 	Kind ReviewSeriesKind `protobuf:"varint,2,opt,name=kind,proto3,enum=lgtm.link.v1.ReviewSeriesKind" json:"kind,omitempty"`
-	// The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
-	// the changed part, and the round is a full review. Absent without one.
+	// A scope note of at most 1,024 bytes. It cannot restart a plan review.
+	// In a product review it opens a full round and restarts the stuck count.
 	ScopeChange *string `protobuf:"bytes,3,opt,name=scope_change,json=scopeChange,proto3,oneof" json:"scope_change,omitempty"`
 	// True when the lead decided to open a round above the usage guardrail of the sprint's
 	// repository. The guardrail asks the lead to decide; the decision approves nothing, so a round
@@ -7785,10 +7853,14 @@ type StartReviewRoundResult struct {
 	SeriesId string `protobuf:"bytes,1,opt,name=series_id,json=seriesId,proto3" json:"series_id,omitempty"`
 	// The number of the round, from 1.
 	Round uint32 `protobuf:"varint,2,opt,name=round,proto3" json:"round,omitempty"`
-	// Whether the round is a full review or looks only for blockers and majors.
-	Mode          ReviewRoundMode `protobuf:"varint,3,opt,name=mode,proto3,enum=lgtm.link.v1.ReviewRoundMode" json:"mode,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Which findings this round reviews.
+	Mode ReviewRoundMode `protobuf:"varint,3,opt,name=mode,proto3,enum=lgtm.link.v1.ReviewRoundMode" json:"mode,omitempty"`
+	// The inline plan size when the round opened. Absent for file plans and products.
+	PlanBytes *uint32 `protobuf:"varint,4,opt,name=plan_bytes,json=planBytes,proto3,oneof" json:"plan_bytes,omitempty"`
+	// The plan more than doubled from the first positive inline measurement.
+	PlanGrowthWarning *bool `protobuf:"varint,5,opt,name=plan_growth_warning,json=planGrowthWarning,proto3,oneof" json:"plan_growth_warning,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *StartReviewRoundResult) Reset() {
@@ -7840,6 +7912,20 @@ func (x *StartReviewRoundResult) GetMode() ReviewRoundMode {
 		return x.Mode
 	}
 	return ReviewRoundMode_REVIEW_ROUND_MODE_UNSPECIFIED
+}
+
+func (x *StartReviewRoundResult) GetPlanBytes() uint32 {
+	if x != nil && x.PlanBytes != nil {
+		return *x.PlanBytes
+	}
+	return 0
+}
+
+func (x *StartReviewRoundResult) GetPlanGrowthWarning() bool {
+	if x != nil && x.PlanGrowthWarning != nil {
+		return *x.PlanGrowthWarning
+	}
+	return false
 }
 
 // CloseReviewRoundRequest closes a round, naming the findings that repeat another.
@@ -7907,6 +7993,7 @@ func (x *CloseReviewRoundRequest) GetRepeats() []*FindingGroup {
 }
 
 // FindingGroup is a group of findings of which the first is kept and the others repeat it.
+// In a plan review, name the same nonempty statement and keep the strongest finding first.
 type FindingGroup struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifiers of the findings, the kept one first.
@@ -12227,9 +12314,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x12read_only_boundary\x18\x11 \x01(\bR\x10readOnlyBoundary\x12*\n" +
 	"\x11whole_flow_review\x18\x12 \x01(\bR\x0fwholeFlowReviewB\x12\n" +
 	"\x10_holder_agent_idJ\x04\b\t\x10\n" +
-	"R\x06points\"*\n" +
+	"R\x06points\"`\n" +
 	"\x0fReadTaskRequest\x12\x17\n" +
-	"\atask_id\x18\x01 \x01(\tR\x06taskId\"\xc5\x03\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12$\n" +
+	"\vscope_after\x18\x02 \x01(\rH\x00R\n" +
+	"scopeAfter\x88\x01\x01B\x0e\n" +
+	"\f_scope_after\"\xae\x04\n" +
 	"\x0eReadTaskResult\x12-\n" +
 	"\x04task\x18\x01 \x01(\v2\x19.lgtm.link.v1.TaskSummaryR\x04task\x12!\n" +
 	"\fsprint_label\x18\x02 \x01(\tR\vsprintLabel\x12\x14\n" +
@@ -12243,11 +12333,15 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\asummary\x18\t \x01(\tR\asummary\x12\x1b\n" +
 	"\x06commit\x18\n" +
 	" \x01(\tH\x02R\x06commit\x88\x01\x01\x12!\n" +
-	"\fhandoff_note\x18\v \x01(\tR\vhandoffNoteB\x0f\n" +
+	"\fhandoff_note\x18\v \x01(\tR\vhandoffNote\x12\x19\n" +
+	"\x05scope\x18\f \x01(\tH\x03R\x05scope\x88\x01\x01\x12-\n" +
+	"\x10next_scope_after\x18\r \x01(\rH\x04R\x0enextScopeAfter\x88\x01\x01B\x0f\n" +
 	"\r_plan_sectionB\n" +
 	"\n" +
 	"\b_outcomeB\t\n" +
-	"\a_commit\"<\n" +
+	"\a_commitB\b\n" +
+	"\x06_scopeB\x13\n" +
+	"\x11_next_scope_after\"<\n" +
 	"\x10ClaimTaskRequest\x12\x1c\n" +
 	"\atask_id\x18\x01 \x01(\tH\x00R\x06taskId\x88\x01\x01B\n" +
 	"\n" +
@@ -12333,12 +12427,19 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"next_steps\x18\x03 \x01(\tH\x00R\tnextSteps\x88\x01\x01\x12*\n" +
 	"\x0escreens_change\x18\x04 \x01(\bH\x01R\rscreensChange\x88\x01\x01B\r\n" +
 	"\v_next_stepsB\x11\n" +
-	"\x0f_screens_change\"i\n" +
+	"\x0f_screens_change\"\x81\x02\n" +
 	"\rStatementSpec\x12\x1b\n" +
 	"\x06number\x18\x01 \x01(\rH\x00R\x06number\x88\x01\x01\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1c\n" +
-	"\texclusion\x18\x03 \x01(\bR\texclusionB\t\n" +
-	"\a_number\"L\n" +
+	"\texclusion\x18\x03 \x01(\bR\texclusion\x12\x1a\n" +
+	"\bproposed\x18\x04 \x01(\bR\bproposed\x12+\n" +
+	"\x11failure_prevented\x18\x05 \x01(\tR\x10failurePrevented\x12\x1d\n" +
+	"\n" +
+	"owner_work\x18\x06 \x01(\tR\townerWork\x12 \n" +
+	"\tcan_defer\x18\a \x01(\bH\x01R\bcanDefer\x88\x01\x01B\t\n" +
+	"\a_numberB\f\n" +
+	"\n" +
+	"_can_defer\"L\n" +
 	"\x14WriteEndResultResult\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\rR\brevision\x12\x18\n" +
 	"\anumbers\x18\x02 \x03(\rR\anumbers\"\x7f\n" +
@@ -12355,11 +12456,16 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1e.lgtm.link.v1.ReviewSeriesKindR\x04kind\x12&\n" +
 	"\fscope_change\x18\x03 \x01(\tH\x00R\vscopeChange\x88\x01\x01\x120\n" +
 	"\x14over_usage_guardrail\x18\x04 \x01(\bR\x12overUsageGuardrailB\x0f\n" +
-	"\r_scope_change\"~\n" +
+	"\r_scope_change\"\xfe\x01\n" +
 	"\x16StartReviewRoundResult\x12\x1b\n" +
 	"\tseries_id\x18\x01 \x01(\tR\bseriesId\x12\x14\n" +
 	"\x05round\x18\x02 \x01(\rR\x05round\x121\n" +
-	"\x04mode\x18\x03 \x01(\x0e2\x1d.lgtm.link.v1.ReviewRoundModeR\x04mode\"\x82\x01\n" +
+	"\x04mode\x18\x03 \x01(\x0e2\x1d.lgtm.link.v1.ReviewRoundModeR\x04mode\x12\"\n" +
+	"\n" +
+	"plan_bytes\x18\x04 \x01(\rH\x00R\tplanBytes\x88\x01\x01\x123\n" +
+	"\x13plan_growth_warning\x18\x05 \x01(\bH\x01R\x11planGrowthWarning\x88\x01\x01B\r\n" +
+	"\v_plan_bytesB\x16\n" +
+	"\x14_plan_growth_warning\"\x82\x01\n" +
 	"\x17CloseReviewRoundRequest\x12\x1b\n" +
 	"\tseries_id\x18\x01 \x01(\tR\bseriesId\x12\x14\n" +
 	"\x05round\x18\x02 \x01(\rR\x05round\x124\n" +
@@ -12833,11 +12939,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x10ReviewSeriesKind\x12\"\n" +
 	"\x1eREVIEW_SERIES_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17REVIEW_SERIES_KIND_PLAN\x10\x01\x12\x1e\n" +
-	"\x1aREVIEW_SERIES_KIND_PRODUCT\x10\x02*{\n" +
+	"\x1aREVIEW_SERIES_KIND_PRODUCT\x10\x02*\xa0\x01\n" +
 	"\x0fReviewRoundMode\x12!\n" +
 	"\x1dREVIEW_ROUND_MODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REVIEW_ROUND_MODE_FULL\x10\x01\x12)\n" +
-	"%REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS\x10\x02*\xe4\x01\n" +
+	"%REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS\x10\x02\x12#\n" +
+	"\x1fREVIEW_ROUND_MODE_BLOCKERS_ONLY\x10\x03*\xe4\x01\n" +
 	"\x11ReviewSeriesState\x12#\n" +
 	"\x1fREVIEW_SERIES_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18REVIEW_SERIES_STATE_OPEN\x10\x01\x12\x1d\n" +
@@ -13387,6 +13494,7 @@ func file_lgtm_link_v1_tools_proto_init() {
 	file_lgtm_link_v1_tools_proto_msgTypes[30].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[36].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[38].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[39].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[40].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[41].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[43].OneofWrappers = []any{}
@@ -13396,6 +13504,7 @@ func file_lgtm_link_v1_tools_proto_init() {
 	file_lgtm_link_v1_tools_proto_msgTypes[51].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[53].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[55].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[56].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[60].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[62].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[68].OneofWrappers = []any{}

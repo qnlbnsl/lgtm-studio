@@ -29,6 +29,7 @@ You have the tools of a worker, from the MCP server `lgtm`.
 
 - The repository's own agent instructions file.
 - The plan or design that your task names, and its tests that are written first.
+- Respect the owner's exclusions. Never require pending proposals to pass an acceptance test.
 - The code beside the tests you will write, so that they follow its patterns.
 
 ## Writing the tests

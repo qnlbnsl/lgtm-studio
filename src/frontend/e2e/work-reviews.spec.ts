@@ -81,7 +81,7 @@ const reviewing: SprintInit = {
 };
 
 type TaskInit = MessageInitShape<typeof TaskSchema>;
-const reviewTask = (id: string, number: number, sprint: SprintInit, seriesId: string, round: number, holder: { id: string; harness: string }, review: Partial<TaskInit>): TaskInit => ({
+const reviewTask = (id: string, number: number, sprint: SprintInit, seriesId: string, round: number, holder: { id: string; harness: string }, review: Pick<TaskInit, 'verdict' | 'grade' | 'flags'>): TaskInit => ({
   id, projectId: project.id, sprintId: sprint.id!, number, label: `${sprint.label}.${number}`, title: `Review round ${round}`,
   kind: TaskKind.REVIEW, complexity: WorkerComplexity.MEDIUM, state: TaskState.DONE,
   holderAgentId: holder.id, holderVendor: holder.harness === 'codex' ? 'OpenAI' : 'Anthropic', seriesId, round, ...review,
@@ -104,7 +104,7 @@ const finding = (id: string, taskId: string, statement: string, settled: Finding
   finding: { statement, text, ...(extra.riskScore === undefined ? { severity: settled } : { riskScore: extra.riskScore }) },
 });
 const stuckE2 = { statement: 'E2', text: 'A rule matches by exact command text.', round: 3, reason: '12 points, 92% of round 3' };
-const stuckPlan: SeriesInit = {
+const stuckPlan = {
   id: planSeries, projectId: project.id, sprintId: planning.id!, kind: ReviewSeriesKind.PLAN, state: ReviewSeriesState.STUCK,
   rounds: [
     {
@@ -135,12 +135,12 @@ const stuckPlan: SeriesInit = {
     },
   ],
   stuck: [stuckE2],
-};
+} satisfies SeriesInit;
 const closedRound = (number: number, findings: ReturnType<typeof finding>[], mode = ReviewRoundMode.FULL) => ({
   number, mode, openedAt: at((6 - number) * 10 * minute), closedAt: at((5.5 - number) * 10 * minute), findings,
   scores: findings.filter((f) => !f.repeatsFindingId).map((f) => ({ statement: f.finding.statement, points: f.settled === FindingSeverity.BLOCKER ? 9 : 3, sharePercent: 100 })),
 });
-const waitingProduct: SeriesInit = {
+const waitingProduct = {
   id: productSeries, projectId: project.id, sprintId: reviewing.id!, kind: ReviewSeriesKind.PRODUCT, state: ReviewSeriesState.WAITING_FOR_APPROVAL,
   rounds: [
     closedRound(1, [finding('rv-p1', 'rv-t7', 'E3', FindingSeverity.MAJOR, 'Withdrawing leaves the rule cached.', { riskScore: 200 })]),
@@ -148,7 +148,7 @@ const waitingProduct: SeriesInit = {
     closedRound(3, [finding('rv-p3', 'rv-t7', 'E2', FindingSeverity.MAJOR, 'A tab still breaks the match.', { riskScore: 160 })]),
     closedRound(4, [finding('rv-p4', 'rv-t7', 'E2', FindingSeverity.BLOCKER, 'A command with a pipe runs unasked.', { riskScore: 420 })], ReviewRoundMode.BLOCKERS_AND_MAJORS),
   ],
-};
+} satisfies SeriesInit;
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
@@ -299,6 +299,45 @@ reviewTest('the Reviews view shows each series with its rounds, the points of ea
   const flagged = view.getByRole('table', { name: 'Reviewers of round 4', ...exact }).getByRole('row').filter({ hasText: 'Reviewer 2' });
   await expect(flagged).toContainText('Scope creep, Stub');
   await expect(view.getByRole('region', { name: 'Round 5 of the product review of sprint 4', ...exact })).toBeVisible();
+});
+
+reviewTest('plan rounds show measured sizes, group reports by end result and keep product review separate', async ({ page, rig }) => {
+  await open(page, rig, 'status/review');
+  const plan = {
+    ...stuckPlan, state: ReviewSeriesState.WAITING_FOR_APPROVAL, stuck: [],
+    rounds: [
+      { ...stuckPlan.rounds![0], planBytes: 100 },
+      { ...closedRound(2, [
+        finding('rv-f4', 'rv-t3', 'E2', FindingSeverity.BLOCKER, 'Quoted arguments still differ.'),
+        finding('rv-f5', 'rv-t4', 'P1', FindingSeverity.MAJOR, 'The plan omits an example.'),
+      ], ReviewRoundMode.BLOCKERS_ONLY),
+        planBytes: 201, planGrowthWarning: true },
+    ],
+  };
+  await answer(rig, [plan, waitingProduct]);
+  const view = page.locator('.wf');
+  const rounds = view.getByRole('tablist', { name: 'Review rounds', ...exact });
+  await expect(view.locator('.wf-rvhead')).toContainText('Round 2 · Blockers only');
+  await expect(rounds.getByRole('tab').first()).toContainText('Plan · 100 bytes');
+  await expect(rounds.getByRole('tab').last()).toContainText('Plan · 201 bytes');
+  await expect(rounds.getByRole('tab').last()).toContainText('More than doubled');
+  const approval = view.getByRole('region', { name: 'Round 3 of the plan review of sprint 3', ...exact });
+  await expect(approval).toContainText('1 blocker open after round 2');
+  await expect(approval).not.toContainText('major');
+  await expect(approval).toContainText('The plan in round 2 is more than twice the size of the first nonempty inline plan.');
+  const groups = view.getByRole('region', { name: 'Plan findings by end result', ...exact });
+  await expect(groups.locator('summary')).toHaveText(['E2 · 3 findings']);
+  await groups.locator('summary').click();
+  await expect(groups.getByRole('listitem')).toHaveText([/Round 1.*Exact text misses/, /Round 1.*Repeats another finding.*Spacing changes/, /Round 2.*Quoted arguments/]);
+  await groups.getByRole('button', { name: 'Round 1', ...exact }).first().click();
+  await expect(rounds.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+  saveSeries(rig, { ...plan, rounds: [plan.rounds[0]!, { ...plan.rounds[1], planBytes: undefined, planGrowthWarning: false }] });
+  await expect(rounds.getByRole('tab').last()).toContainText('Plan size unknown');
+  await expect(approval).not.toContainText('more than twice');
+  await view.getByRole('button', { name: 'Sprint 4 · Product review', ...exact }).click();
+  await expect(rounds.getByRole('tab').last()).toContainText('Blockers and majors');
+  await expect(groups).toHaveCount(0);
+  await expect(rounds).not.toContainText('Plan');
 });
 
 reviewTest('a stuck statement shows on the bell and the Overview, and the owner changes it', async ({ page, rig }) => {

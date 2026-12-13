@@ -67,10 +67,16 @@ CREATE TABLE project_stages (project_id text PRIMARY KEY, workflow_sha256 bytea 
 	if err := json.Unmarshal(old, &file); err != nil {
 		t.Fatal(err)
 	}
+	var originalPlan string
 	const ownSteps = "Split by domain -> Sized in points: our own way of sizing\n"
 	for _, phase := range file["phases"].([]any) {
-		if phase := phase.(map[string]any); phase["id"] == "design" {
-			phase["steps"] = ownSteps
+		entry := phase.(map[string]any)
+		switch entry["id"] {
+		case "design":
+			entry["steps"] = ownSteps
+		case "plan":
+			// Migration 4 preserved the original plan steps.
+			originalPlan = entry["steps"].(string)
 		}
 	}
 	edited, err := json.MarshalIndent(file, "", "  ")
@@ -112,6 +118,7 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1'), ('repository', 'r2', 1, $2,
 	// Migration 4 shipped the sizing changes. Its kept copies predate the mockup approval gate.
 	sizingWorkflow := proto.CloneOf(workflow.Shipped().Workflow)
 	sizingWorkflow.Settings.MockupApprovalBeforePlanning = false
+	workflow.Phase(sizingWorkflow, "plan").Steps = originalPlan
 	design := workflow.Phase(sizingWorkflow, "design")
 	design.Steps = strings.NewReplacer(
 		"yes: record screens_change true with write_end_result, then make mockups from the agreed page", "yes: make mockups from the agreed page",

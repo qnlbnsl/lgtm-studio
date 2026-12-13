@@ -1441,8 +1441,7 @@ export function ServerOverview({ s, p }: { s: State; p: Project }) {
   const open = sprints.filter((sp) => sp.lane !== SprintLane.DONE);
   const done = sprints.length - open.length;
   const fixes = sprints.filter((sp) => sp.fix);
-  const statements = (stage?.endResult?.statements ?? []).filter((x) => !x.removed && !x.exclusion);
-  const holds = statements.filter((x) => work.statementDelivery(work.sprintsOfStatement(p.id, x.number)) === 'holds').length;
+  const { holds, count, pending } = work.statementProgress(p.id);
   const moves = work.projectMoves(p.id);
   const choose = (sp: WireSprint, move: OwnerMove) => { if (move.met) void work.moveSprint(sp.id, move.to); else setConfirm({ sp, move }); };
   const override = async () => { if (confirm && await work.moveSprint(confirm.sp.id, confirm.move.to, true)) setConfirm(null); };
@@ -1460,7 +1459,8 @@ export function ServerOverview({ s, p }: { s: State; p: Project }) {
     <p class="wf-status">
       {stage && <span>{entered != null ? tx('board.status.in_phase_for', { phase: work.phaseName(p.id, stage.phaseId), ago: ago(entered, now) }) : work.phaseName(p.id, stage.phaseId)}</span>}
       <span>{sprints.length ? tx('board.status.sprints_done', { done, count: sprints.length }) : tx('workflow.overview.no_sprints')}</span>
-      {statements.length > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.status.statements_hold', { holds, count: statements.length })}</a>}
+      {count > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.status.statements_hold', { holds, count })}</a>}
+      {pending > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.end_result.pending', { count: pending })}</a>}
     </p>
     <section class="wf-detail wf-open" aria-label={tx('board.status.the_project')}>
       <dl class="wf-parts">
@@ -1610,7 +1610,7 @@ export function ServerFinished({ s, p }: { s: State; p: Project }) {
   const latestProduct = reviews.filter((series) => series.kind === work.ReviewSeriesKind.PRODUCT && series.rounds.length > 0)
     .sort((a, b) => (timeOf(b.rounds.at(-1)?.openedAt) ?? 0) - (timeOf(a.rounds.at(-1)?.openedAt) ?? 0))[0];
   const round = latestProduct?.rounds.at(-1);
-  const statements = (work.projectStage(p.id)?.endResult?.statements ?? []).filter((statement) => !statement.removed && !statement.exclusion);
+  const statements = (work.projectStage(p.id)?.endResult?.statements ?? []).filter((statement) => !statement.removed && !statement.exclusion && !statement.pending);
   const stuck = reviews.flatMap((series) => work.stuckWaiting(series).map((item) => ({ series, item })));
   const unresolved = statements.filter((statement) => work.statementDelivery(work.sprintsOfStatement(p.id, statement.number)) !== 'holds' ||
     stuck.some(({ item }) => item.statement === `E${statement.number}`));
@@ -1730,6 +1730,40 @@ function StatementRef({ p, statement }: { p: Project; statement: string }) {
   return n === undefined ? <span class="mono">{statement}</span> : <a class="link mono" href={href(`/p/${p.id}/end-result`)} title={text}>{statement}</a>;
 }
 
+function reviewMode(mode: work.ReviewRoundMode): string {
+  if (mode === work.ReviewRoundMode.BLOCKERS_ONLY) return tx('board.reviews.mode.blockers_only');
+  if (mode === work.ReviewRoundMode.BLOCKERS_AND_MAJORS) return tx('board.reviews.mode.blockers');
+  return tx('board.reviews.mode.full');
+}
+
+/** Keep the round and the server's duplicate mark with every report about the same end result. */
+function PlanFindings({ series, select }: { series: work.WireReviewSeries; select: (round: number) => void }) {
+  const groups = new Map<string, { round: number; record: work.FindingRecord }[]>();
+  for (const round of series.rounds) {
+    for (const record of round.findings) {
+      const statement = record.finding?.statement ?? '';
+      if (endResultNumber(statement) === undefined) continue;
+      const group = groups.get(statement) ?? [];
+      group.push({ round: round.number, record });
+      groups.set(statement, group);
+    }
+  }
+  const repeated = [...groups].filter(([, findings]) => findings.length > 1);
+  if (!repeated.length) return null;
+  return <section class="wf-plan-findings" aria-label={tx('board.reviews.by_result')}>
+    <h2>{tx('board.reviews.by_result')}</h2>
+    {repeated.map(([statement, findings]) => <details key={statement}>
+      <summary>{tx('board.reviews.reports', { statement, count: findings.length })}</summary>
+      <ul>{findings.map(({ round, record }) => <li key={record.id}>
+        <button type="button" class="link" onClick={() => select(round)}>{tx('workflow.review.round_k', { k: round })}</button>
+        {' · '}{SEVERITY_WORD[record.settled]?.[1]}
+        {record.repeatsFindingId && <> · <span class="muted">{tx('board.reviews.outcome.repeats')}</span></>}
+        <p>{record.finding?.text}</p>
+      </li>)}</ul>
+    </details>)}
+  </section>;
+}
+
 /** One stuck statement that waits for the owner: its text, its points, and keep, change and drop. */
 function StuckChoice({ series, x }: { series: work.WireReviewSeries; x: work.WireStuckStatement }) {
   const [editing, setEditing] = useState(false);
@@ -1791,13 +1825,13 @@ function ServerStuckCard({ series, all = false }: { series: work.WireReviewSerie
   </section>;
 }
 
-/** The open blockers and majors of a series' last round, in words. */
+/** A plan can continue for blockers. A product review can also continue for majors. */
 function openAfter(series: work.WireReviewSeries): string {
   const last = series.rounds.filter((r) => r.closedAt).at(-1);
   if (!last) return '';
   const counted = last.findings.filter((f) => !f.repeatsFindingId);
   const blockers = counted.filter((f) => f.settled === work.FindingSeverity.BLOCKER).length;
-  const majors = counted.filter((f) => f.settled === work.FindingSeverity.MAJOR).length;
+  const majors = series.kind === work.ReviewSeriesKind.PLAN ? 0 : counted.filter((f) => f.settled === work.FindingSeverity.MAJOR).length;
   const parts = [blockers && tx('board.reviews.approval.blockers', { count: blockers }), majors && tx('board.reviews.approval.majors', { count: majors })].filter(Boolean);
   return parts.length ? tx('board.reviews.approval.open_after', { open: parts.join(', '), round: last.number }) : tx('board.reviews.approval.closed', { round: last.number });
 }
@@ -1808,6 +1842,7 @@ function ServerApprovalCard({ series }: { series: work.WireReviewSeries }) {
   const round = work.roundWaiting(series);
   if (round === undefined) return null;
   const busy = work.workBusy('approve:' + series.id);
+  const last = series.rounds.at(-1);
   const title = tx('board.reviews.approval.title', { round, kind: KIND_LOWER[series.kind] ?? '', sprint: sprintWords(series.sprintId) });
   return <section class="req wf-stuck" aria-label={title}>
     <div class="req-head">
@@ -1815,6 +1850,7 @@ function ServerApprovalCard({ series }: { series: work.WireReviewSeries }) {
       <span class="tag">{title}</span>
     </div>
     <p>{openAfter(series)}</p>
+    {series.kind === work.ReviewSeriesKind.PLAN && last?.planGrowthWarning && <p class="warn-text">{tx('board.reviews.plan_growth', { round: last.number })}</p>}
     <textarea class="textarea" rows={1} aria-label={tx('board.reviews.approval.note')} value={note} onInput={(e) => setNote(e.currentTarget.value)} />
     <div class="row" style="gap:8px;flex-wrap:wrap">
       <button type="button" class="btn primary" disabled={busy} onClick={() => void work.approveReviewRound(series.id, round, true, note.trim())}>
@@ -1888,6 +1924,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
     </>}
   </div>;
   const series = all.find((x) => x.id === sid) ?? all[0]!;
+  const plan = series.kind === work.ReviewSeriesKind.PLAN;
   const sprint = work.wireSprint(series.sprintId);
   const last = series.rounds.at(-1);
   const n = Math.min(Number(rq) || last?.number || 0, last?.number ?? 0);
@@ -1914,7 +1951,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
           {sprint && <>{' '}<a class="link" href={href(`/p/${p.id}/sprint/${sprint.id}`)}>{sprint.name}</a></>}
         </h2>
         <p class="muted">
-          {last ? tx('board.reviews.round_of', { round: last.number, mode: last.mode === work.ReviewRoundMode.BLOCKERS_AND_MAJORS ? tx('board.reviews.mode.blockers') : tx('board.reviews.mode.full') }) : tx('board.reviews.no_rounds')}
+          {last ? tx('board.reviews.round_of', { round: last.number, mode: reviewMode(last.mode) }) : tx('board.reviews.no_rounds')}
         </p>
       </div>
       <span class={cx('badge', state[0])}>{state[1]}</span>
@@ -1930,13 +1967,20 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
           <b>{tx('workflow.review.round_k', { k: r.number })}</b>
           <span class="num">{pts === 0 ? tx('workflow.review.clean') : tx('workflow.review.count_points', { count: pts })}</span>
           <span class="muted">
-            {r.mode === work.ReviewRoundMode.BLOCKERS_AND_MAJORS ? tx('board.reviews.mode.blockers') : tx('board.reviews.mode.full')}
+            {reviewMode(r.mode)}
             {r.approvedByOwner && ' · ' + tx('board.reviews.approved_by_you')}
             {!r.closedAt && ' · ' + tx('board.reviews.round_open')}
           </span>
+          {plan && <span class="wf-plan-size">
+            {r.planBytes === undefined ? tx('board.reviews.unmeasured') : tx('board.reviews.plan_bytes', { count: r.planBytes })}
+            {r.planGrowthWarning && <b class="warn-text">{tx('board.reviews.doubled')}</b>}
+          </span>}
         </button>; })}
     </div>}
+    {plan && round?.planGrowthWarning && (round !== last || work.roundWaiting(series) === undefined) &&
+      <p class="warn-text">{tx('board.reviews.plan_growth', { round: round.number })}</p>}
     {round?.scopeChange && <p class="muted">{tx('board.reviews.scope_change', { reason: round.scopeChange })}</p>}
+    {plan && <PlanFindings key={series.id} series={series} select={(number) => setRq(String(number))} />}
     <div class="section-head wf-sec"><h2>{tx('board.reviews.points_title')}</h2><span class="count">{statements.length}</span></div>
     <div class="table-wrap">
       <table class="table" aria-label={tx('board.reviews.points_title')}>

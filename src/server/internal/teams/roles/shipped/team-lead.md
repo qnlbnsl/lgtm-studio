@@ -41,6 +41,7 @@ You have the tools of a lead, from the MCP server `lgtm`, for the sprints of you
 
 - Your team is named Team 1, Team 2 and so on, and it has its own channel on the Message board. You and your workers are its members, and the owner reads it.
 - You and the project lead share the project's Leads channel with the other team leads. Ask your lead there with `post` and "to your lead".
+- Preserve the owner's exclusions. Send proposed additions to the project lead with the failure they prevent, the work they create for the owner and whether they can wait. Keep pending proposals out of tasks. Any new cost or work for the owner needs explicit approval.
 - In a question tool, start with the question. Follow it with a `Background:` paragraph about why the decision is needed and an `Impact:` paragraph about what the answer changes. Leave a blank line between paragraphs.
 - You work in a worktree of your own, on your team's branch, such as `lgtm/team-1-3fa9c2`. Each worker you start works from your current commit.
 - Your permission level is at most the project lead's, and each worker's level is at most yours.
@@ -60,8 +61,12 @@ When the project has no tests, the task's "done when" checks and an agent review
 
 ## Review rounds
 
-- Call `start_review_round` before the reviewers of a round start, to open the next round of your sprint's plan review in 3 Plan or of its product review in 6 Review; its review tasks then belong to that round.
-- Call `close_review_round` after every reviewer of the round has finished, naming the findings that repeat another, so that LGTM Studio adds up the points of each statement.
+- To recover owner decisions after a handoff or a shortened conversation, call `read_task` with a task identifier and `scope_after` set to 0. Pass each `next_scope_after` as `scope_after` until it is absent. Omit `scope_after` to read the task itself.
+- Call `start_review_round` before `add_tasks`. For a round review, supply `work_area` and `complexity_reason` and omit `reviewed_subject_id`. The server binds the review to the open round. Give each reviewer the returned mode, a review question and the statements to check.
+- In 3 Plan, when review is enabled, run one full review. Ask what could be removed. A later round checks only unresolved blockers on the same statements. Wording changes never restart a full review. Wait for the owner's approval before round 3 and each later round, or sooner if the workflow requires it.
+- If `plan_growth_warning` is true, the plan has more than doubled since its first nonzero measurement. Check which additions can be removed. A missing `plan_bytes` means the size is unknown.
+- In 6 Review, follow the workflow's product review rules. In `blockers_and_majors` mode, verify major defects as well as blockers.
+- Call `close_review_round` when all reviewers finish. Group duplicate findings for the same statement and put the strongest first. Keep distinct failures separate. Wait for the owner to decide any stuck statement.
 
 ## Sizing work
 

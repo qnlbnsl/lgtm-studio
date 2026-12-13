@@ -310,6 +310,7 @@ message lgtm.link.v1.TaskSummary
   reserved points
 message lgtm.link.v1.ReadTaskRequest
   1 task_id string
+  2 scope_after uint32 optional
 message lgtm.link.v1.ReadTaskResult
   1 task lgtm.link.v1.TaskSummary
   2 sprint_label string
@@ -322,6 +323,8 @@ message lgtm.link.v1.ReadTaskResult
   9 summary string
   10 commit string optional
   11 handoff_note string
+  12 scope string optional
+  13 next_scope_after uint32 optional
 message lgtm.link.v1.ClaimTaskRequest
   1 task_id string optional
 message lgtm.link.v1.ClaimTaskResult
@@ -385,6 +388,10 @@ message lgtm.link.v1.StatementSpec
   1 number uint32 optional
   2 text string
   3 exclusion bool
+  4 proposed bool
+  5 failure_prevented string
+  6 owner_work string
+  7 can_defer bool optional
 message lgtm.link.v1.WriteEndResultResult
   1 revision uint32
   2 numbers uint32 repeated
@@ -403,6 +410,8 @@ message lgtm.link.v1.StartReviewRoundResult
   1 series_id string
   2 round uint32
   3 mode lgtm.link.v1.ReviewRoundMode
+  4 plan_bytes uint32 optional
+  5 plan_growth_warning bool optional
 message lgtm.link.v1.CloseReviewRoundRequest
   1 series_id string
   2 round uint32
@@ -563,6 +572,7 @@ enum lgtm.link.v1.ReviewRoundMode
   0 REVIEW_ROUND_MODE_UNSPECIFIED
   1 REVIEW_ROUND_MODE_FULL
   2 REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS
+  3 REVIEW_ROUND_MODE_BLOCKERS_ONLY
 enum lgtm.link.v1.ReviewSeriesState
   0 REVIEW_SERIES_STATE_UNSPECIFIED
   1 REVIEW_SERIES_STATE_OPEN

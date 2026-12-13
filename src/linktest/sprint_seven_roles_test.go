@@ -33,6 +33,7 @@ func (f *sprintSevenFixture) builderInstructions(t *testing.T, lead, task string
 // A saved role text reaches the next builder, survives a refused oversized edit, and can be restored.
 func testSprintSevenRoleText(t *testing.T) {
 	f := newSprintSevenFixture(t, lifecycleOptions{})
+	configureGovernedLead(t, f.sprintSixFixture, false)
 	files := lgtmv1connect.NewAgentFilesServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	save := func(text *string) (*webv1.SaveRoleTextResponse, error) {
 		reply, err := files.SaveRoleText(t.Context(), keyed(&webv1.SaveRoleTextRequest{
@@ -59,7 +60,7 @@ func testSprintSevenRoleText(t *testing.T) {
 			for index, task := range tasks {
 				config.Turns = append(config.Turns, []sprintSevenAction{
 					sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started-" + string(rune('1'+index)),
-						Arguments: sprintSevenStartArguments("builder", task, nil)}),
+						Arguments: modelPolicyWorkerArguments("builder", task)}),
 					sevenText("the lead started a builder"),
 				})
 			}

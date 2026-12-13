@@ -229,12 +229,12 @@ WHERE t.id = $1`, id, agentID).Scan(&sprint, &number, &title, &state, &holder)
 
 func statementReferenceLine(ctx context.Context, q machines.Querier, agentID string, number uint32) (string, error) {
 	var text string
-	var exclusion, removed bool
+	var exclusion, removed, pending, dropped bool
 	err := q.QueryRow(ctx, `
-SELECT st.text, st.exclusion, st.removed
+SELECT st.text, st.exclusion, st.removed, st.pending, st.dropped_by_owner
 FROM end_result_statements st
 JOIN agents a ON a.id = $2 AND a.project_id = st.project_id
-WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed)
+WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed, &pending, &dropped)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errReferenceUnknown
 	}
@@ -245,6 +245,10 @@ WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed)
 	switch {
 	case removed:
 		line += ", removed"
+	case dropped:
+		line += ", excluded by the owner"
+	case pending:
+		line += ", a proposal awaiting owner approval"
 	case exclusion:
 		line += ", an exclusion"
 	}

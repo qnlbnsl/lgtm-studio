@@ -31,6 +31,7 @@ func TestSendMessageStatementReferences(t *testing.T) {
 		_, err := work.WriteEndResult(ctx, tx, lead.agent, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{
 			{Text: "The owner plans a sprint on the Board."},
 			{Text: "No mobile application.", Exclusion: true},
+			{Text: "Approve each task.", Proposed: true, FailurePrevented: "Unreviewed changes.", OwnerWork: "Approve each task.", CanDefer: new(true)},
 		}})
 		return err
 	})
@@ -48,7 +49,7 @@ func TestSendMessageStatementReferences(t *testing.T) {
 	f.requireNoAction(t, lead, before)
 
 	reply, err := callAction(t, f, f.client.SendMessage, &webv1.SendMessageRequest{
-		AgentId: lead.agent, Text: actionMessage, References: []*webv1.MessageReference{statement(2)},
+		AgentId: lead.agent, Text: actionMessage, References: []*webv1.MessageReference{statement(2), statement(3)},
 	}, actionKey(t))
 	requireActionReply(t, err)
 	prompts := f.agentCommands(t, lead, link.CommandPrompt)
@@ -61,6 +62,9 @@ func TestSendMessageStatementReferences(t *testing.T) {
 	}
 	if want := "- Statement 2, an exclusion: No mobile application."; !strings.Contains(text, want) {
 		t.Errorf("The delivered text lacks the statement's line %q:\n%s", want, text)
+	}
+	if !strings.Contains(text, "Statement 3, a proposal awaiting owner approval: Approve each task.") {
+		t.Fatal("The reference lost the proposal's pending status.")
 	}
 	if strings.Contains(text, "Statement 1") {
 		t.Errorf("The delivered text names a statement that the message does not name:\n%s", text)

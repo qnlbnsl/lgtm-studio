@@ -409,7 +409,7 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
 // A project of the server keeps its end result on the server. The lead writes it, and the owner agrees
 // it or reopens it here. Each statement shows its earlier wordings, the sprints that deliver it with
 // their phase, and the outputs of those sprints as its evidence.
-function ServerStatement({ s, project, x, agreed, lead, questions }: { s: State; project: Project; x: WireStatement; agreed: boolean; lead: Agent; questions: Request[] }) {
+function ServerStatement({ s, project, x, agreed, lead, questions, children }: { s: State; project: Project; x: WireStatement; agreed: boolean; lead: Agent; questions: Request[]; children?: ComponentChildren }) {
   const [was, setWas] = useState(false); const [proof, setProof] = useState(false);
   const sprints = work.sprintsOfStatement(project.id, x.number);
   const evidence = sprints.flatMap((sp) => sp.outputs.filter((o) => o.text || o.url).map((o) => ({ sp, o })));
@@ -420,6 +420,17 @@ function ServerStatement({ s, project, x, agreed, lead, questions }: { s: State;
     <span class="n num">{x.number}</span>
     <div class="t">
       <p>{x.text}</p>
+      <div class="mc-origin">
+        {x.proposed ? tx('board.end_result.proposed') : tx('board.end_result.requested')}
+        {x.droppedByOwner ? <> · <b>{tx('board.end_result.dropped')}</b></>
+          : x.proposed && !x.pending && !x.removed && !x.exclusion && <> · <b>{tx('board.end_result.accepted')}</b></>}
+      </div>
+      {(x.proposed || x.failurePrevented || x.ownerWork || x.canDefer !== undefined) && <dl class="mc-rationale">
+        <dt>{tx('board.end_result.failure')}</dt><dd>{x.failurePrevented || tx('board.end_result.unspecified')}</dd>
+        <dt>{tx('board.end_result.owner_work')}</dt><dd>{x.ownerWork || tx('board.end_result.unspecified')}</dd>
+        <dt>{tx('board.end_result.defer')}</dt><dd>{x.canDefer === undefined ? tx('board.end_result.unspecified') : x.canDefer ? tx('board.end_result.yes') : tx('board.end_result.no')}</dd>
+      </dl>}
+      {children}
       <div class="mc-st-foot">
         {questions.map((q) => <a key={q.id} class="mc-open-q" href={href(routeForRequest(s, q))}>
           <Icon name="circle-help" size={13} />
@@ -461,14 +472,26 @@ function ServerStatement({ s, project, x, agreed, lead, questions }: { s: State;
   </li>;
 }
 
-function ServerEndResult({ s, project, lead }: { s: State; project: Project; lead: Agent }) {
+interface ResultProps { s: State; project: Project; lead: Agent }
+
+function ServerEndResult({ s, project, lead }: ResultProps) {
   const offered = work.workOffered();
   work.useStage(s, project.id);
   work.useBoard(s, offered ? { projectId: project.id } : null);
   const loaded = !offered || work.stageLoaded(project.id);
   const er = work.projectStage(project.id)?.endResult;
+  // A new revision needs fresh decisions, even when the lead kept the same statement numbers.
+  return <ResultRevision key={project.id + ':' + er?.revision} s={s} project={project} lead={lead} loaded={loaded} er={er} />;
+}
+
+function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded: boolean; er: work.ProjectStage['endResult'] }) {
+  const [choices, setChoices] = useState<Record<number, 'accept' | 'drop'>>({});
   const all = [...(er?.statements ?? [])].sort((a, b) => a.number - b.number);
-  const statements = all.filter((x) => !x.exclusion);
+  const statements = all.filter((x) => !x.exclusion && !x.pending);
+  const proposals = all.filter((x) => x.pending);
+  const accept = proposals.filter((x) => choices[x.number] === 'accept').map((x) => x.number);
+  const drop = proposals.filter((x) => choices[x.number] === 'drop').map((x) => x.number);
+  const remaining = proposals.length - accept.length - drop.length;
   const exclusions = all.filter((x) => x.exclusion && !x.removed);
   const questions = answerableRequests(s, { project: project.id, kind: 'question' });
   const questionsFor = (statement: number) => questions.filter((q) => q.statement === statement);
@@ -477,7 +500,8 @@ function ServerEndResult({ s, project, lead }: { s: State; project: Project; lea
   const busy = work.workBusy('end-result:' + project.id);
   const next = work.agreementPhase(project.id);
   const goal = er?.goal || project.goal;
-  const badge = !written ? ['', tx('mission.end_result.badge.not_written')] : agreed ? ['success', tx('mission.end_result.agreed')] : ['', tx('board.end_result.draft', { revision: er!.revision })];
+  const badge = !written ? ['', tx('mission.end_result.badge.not_written')] : agreed && proposals.length ? ['warn', tx('board.end_result.proposal_revision', { revision: er!.revision })]
+    : agreed ? ['success', tx('mission.end_result.agreed')] : ['', tx('board.end_result.draft', { revision: er!.revision })];
   // How far the agreed end result is, in the words its statements carry.
   const tally: [number, string][] = !agreed ? [] : (['holds', 'building', 'review', 'open'] as const).map((k): [number, string] => [
     statements.filter((x) => !x.removed && work.statementDelivery(work.sprintsOfStatement(project.id, x.number)) === k).length, RESULT_WORD[k]![1].toLowerCase(),
@@ -492,6 +516,21 @@ function ServerEndResult({ s, project, lead }: { s: State; project: Project; lea
     </header>
     <div class="mc-doc-body">
       {goal && <section><h3 class="mc-label">{tx('mission.end_result.goal')}</h3><p class="mc-goal">{goal}</p></section>}
+      {proposals.length > 0 && <section>
+        <h3 class="mc-label">{tx('board.end_result.pending', { count: proposals.length })}</h3>
+        <p class="muted">{agreed ? tx('board.end_result.after_agreement') : tx('board.end_result.choose')}</p>
+        <ol class="mc-sts">
+          {proposals.map((x) => <ServerStatement key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
+            <div class="mc-decision" role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
+              {(['accept', 'drop'] as const).map((choice) => <label key={choice}>
+                <input type="radio" name={'proposal-' + x.number} checked={choices[x.number] === choice} disabled={!loaded || busy}
+                  onChange={() => setChoices((old) => ({ ...old, [x.number]: choice }))} />
+                {choice === 'accept' ? tx('board.end_result.accept') : tx('board.end_result.drop')}
+              </label>)}
+            </div>
+          </ServerStatement>)}
+        </ol>
+      </section>}
       <section>
         <h3 class="mc-label">{tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
         <ol class="mc-sts">
@@ -510,21 +549,24 @@ function ServerEndResult({ s, project, lead }: { s: State; project: Project; lea
       </section>}
       <ServerResultTeams s={s} project={project} />
     </div>
-    {written && statements.some((x) => !x.removed) && <footer class="mc-doc-foot">
-      {agreed ? <>
-        <span class="mc-foot-say"><Icon name="circle-check" size={15} class="success-text" /><b>{tx('mission.end_result.agreed')}</b></span>
+    {written && (agreed || proposals.length > 0 || statements.some((x) => !x.removed)) && <footer class="mc-doc-foot">
+      <span class="mc-foot-say" aria-live="polite">
+        {remaining > 0 ? tx('board.end_result.remaining', { count: remaining })
+          : proposals.length > 0 ? tx('board.end_result.summary', { accept: accept.length, drop: drop.length })
+            : agreed && <><Icon name="circle-check" size={15} class="success-text" /><b>{tx('mission.end_result.agreed')}</b></>}
+      </span>
+      {agreed && <>
         <button type="button" class="btn" disabled={busy} aria-busy={busy} onClick={() => void work.reopenEndResult(project.id)}>
           <Icon name="pencil" size={13} />
           {tx('board.end_result.reopen')}
         </button>
         <a class="btn" href={href(`/p/${project.id}/board`)}>{tx('mission.end_result.open_the_board')}</a>
-      </> : <>
-        <span class="mc-foot-say" />
-        <button type="button" class="btn primary" disabled={busy} aria-busy={busy} onClick={() => void work.agreeEndResult(project.id, er!.revision)}>
-          <Icon name="check" size={13} />
-          {next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
-        </button>
       </>}
+      {(!agreed || proposals.length > 0) &&
+        <button type="button" class="btn primary" disabled={!loaded || busy || !!remaining} aria-busy={busy} onClick={() => void work.agreeEndResult(project.id, er!.revision, accept, drop)}>
+          <Icon name="check" size={13} />
+          {agreed ? tx('board.end_result.save') : next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
+        </button>}
     </footer>}
   </aside>;
 }

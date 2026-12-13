@@ -79,9 +79,13 @@ func TestShippedLeadsNameTheReviewRoundTools(t *testing.T) {
 			continue
 		}
 		rounds, _, _ = strings.Cut(rounds, "\n## ")
-		for _, tool := range []string{"start_review_round", "close_review_round"} {
-			if !strings.Contains(rounds, "`"+tool+"`") {
-				t.Errorf("The review rounds of %v do not name the tool %s.", role, tool)
+		for _, rule := range []string{
+			"`start_review_round`", "`close_review_round`", "one full", "unresolved blockers",
+			"owner's approval before round 3", "`plan_growth_warning`", "`blockers_and_majors`",
+			"`scope_after`", "`next_scope_after`",
+		} {
+			if !strings.Contains(rounds, rule) {
+				t.Errorf("The review rounds of %v lack %q.", role, rule)
 			}
 		}
 	}

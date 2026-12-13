@@ -63,6 +63,43 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,subj
 		if !slices.Equal(adHoc.AuthorVendors, []string{"openai"}) {
 			t.Fatal("The ad hoc review lost its observed author provider.")
 		}
+		// A review of an open round uses the saved assignment of its
+		// opening lead and also checks every contributor to this sprint.
+		if _, err = tx.Exec(ctx, `
+CREATE TABLE agents(id text PRIMARY KEY, project_id text);
+INSERT INTO agents VALUES ('adhoc-author','project');
+ALTER TABLE tasks ADD COLUMN sprint_id text DEFAULT 'sprint', ADD COLUMN series_id text, ADD COLUMN round integer;
+CREATE TABLE review_series(id text PRIMARY KEY, sprint_id text, project_id text);
+CREATE TABLE review_rounds(series_id text, number integer, author_assignment_id text, closed_at timestamptz);
+INSERT INTO review_series VALUES ('series','sprint','project');
+INSERT INTO review_rounds VALUES ('series',1,'adhoc-author',NULL);
+INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,series_id,round)
+VALUES ('round-review','project',3,2,4,'Verify a saved round.','series',1)`); err != nil {
+			return err
+		}
+		if _, err = s.TaskRequest(ctx, tx, "round-review"); err == nil {
+			t.Fatal("A round ignored a blocked contributor.")
+		}
+		if _, err = tx.Exec(ctx, "UPDATE tasks SET sprint_id='other' WHERE id='subject'"); err != nil {
+			return err
+		}
+		round, err := s.TaskRequest(ctx, tx, "round-review")
+		if err != nil {
+			return err
+		}
+		if round.ReviewedSubjectID != "round:series:1" || !slices.Equal(round.Request.AuthorVendors, []string{"openai"}) {
+			t.Fatal("The round lost its subject or its lead's observed vendor.")
+		}
+		round.Request.ReviewedSubjectID = "round:series:2"
+		if err = s.ReviewContext(ctx, tx, &round.Request, "round-review"); err == nil {
+			t.Fatal("A different round authorized this review.")
+		}
+		if _, err = tx.Exec(ctx, "UPDATE review_rounds SET closed_at=transaction_timestamp()"); err != nil {
+			return err
+		}
+		if _, err = s.TaskRequest(ctx, tx, "round-review"); err == nil {
+			t.Fatal("A closed round authorized another reviewer.")
+		}
 		adHoc.ProjectID = "another-project"
 		if err = s.ReviewContext(ctx, tx, &adHoc, ""); err == nil {
 			t.Fatal("An ad hoc review borrowed an assignment from another project.")

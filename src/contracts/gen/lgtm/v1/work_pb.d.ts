@@ -2838,6 +2838,48 @@ export declare type Statement = Message<"lgtm.v1.Statement"> & {
    * @generated from field: repeated lgtm.v1.EarlierWording earlier = 5;
    */
   earlier: EarlierWording[];
+
+  /**
+   * True for an agent addition. False names an owner request.
+   *
+   * @generated from field: bool proposed = 6;
+   */
+  proposed: boolean;
+
+  /**
+   * The failure this prevents, at most 512 bytes. Required for an addition.
+   *
+   * @generated from field: string failure_prevented = 7;
+   */
+  failurePrevented: string;
+
+  /**
+   * The work this creates for the owner, at most 512 bytes. Required for an addition.
+   *
+   * @generated from field: string owner_work = 8;
+   */
+  ownerWork: string;
+
+  /**
+   * Whether the change could wait. Required for an addition.
+   *
+   * @generated from field: optional bool can_defer = 9;
+   */
+  canDefer?: boolean | undefined;
+
+  /**
+   * The addition is outside the agreed scope until the owner decides it.
+   *
+   * @generated from field: bool pending = 10;
+   */
+  pending: boolean;
+
+  /**
+   * The owner excluded this statement. A lead cannot change or remove it.
+   *
+   * @generated from field: bool dropped_by_owner = 11;
+   */
+  droppedByOwner: boolean;
 };
 
 /**
@@ -2881,7 +2923,7 @@ export declare type EarlierWording = Message<"lgtm.v1.EarlierWording"> & {
 export declare const EarlierWordingSchema: GenMessage<EarlierWording>;
 
 /**
- * AgreeEndResultRequest agrees one revision of an end result.
+ * AgreeEndResultRequest agrees a draft or decides additions to an agreed revision.
  *
  * @generated from message lgtm.v1.AgreeEndResultRequest
  */
@@ -2899,6 +2941,20 @@ export declare type AgreeEndResultRequest = Message<"lgtm.v1.AgreeEndResultReque
    * @generated from field: uint32 revision = 2;
    */
   revision: number;
+
+  /**
+   * The owner must accept or drop each pending proposal exactly once.
+   *
+   * @generated from field: repeated uint32 accept_numbers = 3;
+   */
+  acceptNumbers: number[];
+
+  /**
+   * These proposals become lasting exclusions.
+   *
+   * @generated from field: repeated uint32 drop_numbers = 4;
+   */
+  dropNumbers: number[];
 };
 
 /**
@@ -3181,7 +3237,7 @@ export declare type ReviewRound = Message<"lgtm.v1.ReviewRound"> & {
   number: number;
 
   /**
-   * Whether the round is a full review or looks only for blockers and majors.
+   * Which findings this round reviews.
    *
    * @generated from field: lgtm.v1.ReviewRoundMode mode = 2;
    */
@@ -3228,6 +3284,20 @@ export declare type ReviewRound = Message<"lgtm.v1.ReviewRound"> & {
    * @generated from field: optional google.protobuf.Timestamp closed_at = 8;
    */
   closedAt?: Timestamp | undefined;
+
+  /**
+   * The inline plan size when the round opened. Absent for file plans and products.
+   *
+   * @generated from field: optional uint32 plan_bytes = 9;
+   */
+  planBytes?: number | undefined;
+
+  /**
+   * The plan more than doubled from the first positive inline measurement.
+   *
+   * @generated from field: bool plan_growth_warning = 10;
+   */
+  planGrowthWarning: boolean;
 };
 
 /**
@@ -4371,6 +4441,13 @@ export enum ReviewRoundMode {
    * @generated from enum value: REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS = 2;
    */
   BLOCKERS_AND_MAJORS = 2,
+
+  /**
+   * Only unresolved blockers from the preceding plan round.
+   *
+   * @generated from enum value: REVIEW_ROUND_MODE_BLOCKERS_ONLY = 3;
+   */
+  BLOCKERS_ONLY = 3,
 }
 
 /**

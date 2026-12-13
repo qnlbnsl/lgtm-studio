@@ -1012,6 +1012,8 @@ message TaskSummary {
 message ReadTaskRequest {
   // The identifier of the task.
   string task_id = 1;
+  // If present, return only the scope page following this statement. Begin at zero.
+  optional uint32 scope_after = 2;
 }
 
 // ReadTaskResult is the whole task.
@@ -1038,6 +1040,10 @@ message ReadTaskResult {
   optional string commit = 10;
   // The summary of the last handoff, cut to 4,096 bytes.
   string handoff_note = 11;
+  // A page of numbered statements and their current decisions for this task's project.
+  optional string scope = 12;
+  // Pass this as scope_after to continue. Absent on the last page.
+  optional uint32 next_scope_after = 13;
 }
 
 // ClaimTaskRequest takes a task for the calling worker.
@@ -1168,7 +1174,8 @@ message PostView {
   repeated lgtm.v1.ModelWakeOutcome wake_outcomes = 13;
 }
 
-// WriteEndResultRequest edits a draft end result or records the screen decision of an agreed one.
+// WriteEndResultRequest edits a draft or records the screen decision of an agreed end result.
+// After agreement, a write may also submit new proposals alone for the owner to decide.
 // A new statement gets the next number, and a statement keeps its number when its text changes.
 message WriteEndResultRequest {
   // The statements to add or change, at most 128.
@@ -1189,6 +1196,14 @@ message StatementSpec {
   string text = 2;
   // True when the statement is an exclusion.
   bool exclusion = 3;
+  // True for an agent addition. False names an owner request.
+  bool proposed = 4;
+  // The failure this prevents, at most 512 bytes. Required for an addition.
+  string failure_prevented = 5;
+  // The work this creates for the owner, at most 512 bytes. Required for an addition.
+  string owner_work = 6;
+  // Whether the change could wait. Required for an addition.
+  optional bool can_defer = 7;
 }
 
 // WriteEndResultResult names the current revision and every statement's number.
@@ -1222,8 +1237,8 @@ message StartReviewRoundRequest {
   string sprint_id = 1;
   // Whether the series reviews the plan or the product.
   ReviewSeriesKind kind = 2;
-  // The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
-  // the changed part, and the round is a full review. Absent without one.
+  // A scope note of at most 1,024 bytes. It cannot restart a plan review.
+  // In a product review it opens a full round and restarts the stuck count.
   optional string scope_change = 3;
   // True when the lead decided to open a round above the usage guardrail of the sprint's
   // repository. The guardrail asks the lead to decide; the decision approves nothing, so a round
@@ -1237,8 +1252,12 @@ message StartReviewRoundResult {
   string series_id = 1;
   // The number of the round, from 1.
   uint32 round = 2;
-  // Whether the round is a full review or looks only for blockers and majors.
+  // Which findings this round reviews.
   ReviewRoundMode mode = 3;
+  // The inline plan size when the round opened. Absent for file plans and products.
+  optional uint32 plan_bytes = 4;
+  // The plan more than doubled from the first positive inline measurement.
+  optional bool plan_growth_warning = 5;
 }
 
 // CloseReviewRoundRequest closes a round, naming the findings that repeat another.
@@ -1252,6 +1271,7 @@ message CloseReviewRoundRequest {
 }
 
 // FindingGroup is a group of findings of which the first is kept and the others repeat it.
+// In a plan review, name the same nonempty statement and keep the strongest finding first.
 message FindingGroup {
   // The identifiers of the findings, the kept one first.
   repeated string finding_ids = 1;
@@ -1416,6 +1436,8 @@ enum ReviewRoundMode {
   REVIEW_ROUND_MODE_FULL = 1;
   // Only the open blockers and majors.
   REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS = 2;
+  // Only unresolved blockers from the preceding plan round.
+  REVIEW_ROUND_MODE_BLOCKERS_ONLY = 3;
 }
 
 // ReviewSeriesState is the state of a review series.
