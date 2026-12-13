@@ -1,0 +1,209 @@
+name: Build LGTM Studio downloads
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version, for example v1.2.3
+        type: string
+        required: true
+      publish:
+        description: Sign and publish as latest after native verification and approval
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lgtm-studio-release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  PUBLISH: ${{ inputs.publish }}
+
+jobs:
+  build:
+    runs-on: [self-hosted, linux, x64, lgtm-release]
+    environment: release-build
+    timeout-minutes: 180
+    outputs:
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - name: Require a manual run outside Studio
+        run: test "$GITHUB_EVENT_NAME" = workflow_dispatch && test -z "${ACT:-}"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '26.13.0'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Check the selected commit and exercise release guards
+        run: |
+          node scripts/release/release.mjs check
+          node --test scripts/release/*.test.mjs
+          bash scripts/release/server.test.sh
+      - name: Build and start the standalone Compose download
+        run: |
+          mkdir "$RUNNER_TEMP/server" "$RUNNER_TEMP/payload"
+          bash scripts/release/server.sh "$VERSION" "$GITHUB_SHA" "$RUNNER_TEMP/server" "$RUNNER_TEMP/payload"
+          node scripts/release/release.mjs stamp "$RUNNER_TEMP/server" server
+      - name: Test native desktop startup with the bundled website
+        shell: bash
+        run: |
+          STUDIO_TEST_WEB="$RUNNER_TEMP/payload/web" node --test src/desktop/{native,hosting,settings,tray,work}.test.mjs
+      - name: Cross-compile desktop programs and seal the shared resources
+        id: bundle
+        shell: bash
+        run: |
+          targets=(linux-amd64 macos-arm64 windows-amd64)
+          for target in "${targets[@]}"; do
+            bash scripts/release/build.sh "$VERSION" "$target" "$RUNNER_TEMP/payload/$target"
+          done
+          cd "$RUNNER_TEMP/payload"
+          tar -cf ../payload.tar web editor editor-provenance client-downloads "${targets[@]}"
+          echo "digest=$(sha256sum ../payload.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: payload-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/payload.tar
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: download-${{ github.run_attempt }}-server
+          path: ${{ runner.temp }}/server/
+          compression-level: 0
+          if-no-files-found: error
+
+  desktop:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: macos-arm64
+            runner: macos-15
+          - target: windows-amd64
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    environment: ${{ inputs.publish && format('release-{0}', matrix.target) || 'candidate' }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: payload-${{ github.run_attempt }}
+      - name: Prepare the pinned desktop runtime
+        shell: bash
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          node scripts/release/release.mjs check
+          node scripts/release/prepare.mjs "$DIGEST" "$TARGET"
+          npm ci --prefix src/desktop --ignore-scripts
+          node src/desktop/node_modules/electron/install.js
+          mkdir downloads
+      - name: Install the Windows installer compiler
+        if: runner.os == 'Windows'
+        run: choco install nsis --version=3.11 --yes --no-progress
+      - name: Assemble and check the native package
+        shell: bash
+        env:
+          MAC_CERTIFICATE_BASE64: ${{ inputs.publish && runner.os == 'macOS' && secrets.MAC_CERTIFICATE_BASE64 || '' }}
+          MAC_CERTIFICATE_PASSWORD: ${{ inputs.publish && runner.os == 'macOS' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ inputs.publish && runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.publish && runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ inputs.publish && runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          WINDOWS_CERTIFICATE_BASE64: ${{ inputs.publish && runner.os == 'Windows' && secrets.WINDOWS_CERTIFICATE_BASE64 || '' }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ inputs.publish && runner.os == 'Windows' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          args=()
+          if [[ $PUBLISH == true ]]; then args+=(--publish); fi
+          node scripts/release/desktop.mjs "$VERSION" "$PWD/resources" "$PWD/downloads" "${args[@]}"
+      - name: Record the verified package
+        env:
+          TARGET: ${{ matrix.target }}
+        shell: bash
+        run: node scripts/release/release.mjs stamp downloads "$TARGET"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: download-${{ github.run_attempt }}-${{ matrix.target }}
+          path: downloads/
+          compression-level: 0
+          if-no-files-found: error
+
+  verify:
+    needs: [build, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.check.outputs.digest }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: download-${{ github.run_attempt }}-*
+          merge-multiple: true
+          path: downloads
+      - name: Bind the approval to this set of downloads
+        id: check
+        run: |
+          node scripts/release/release.mjs verify downloads
+          echo "digest=$(sha256sum downloads/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: checksums-${{ github.run_attempt }}
+          path: |
+            downloads/release.json
+            downloads/SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish && github.event_name == 'workflow_dispatch'
+    needs: verify
+    environment: release
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: download-${{ github.run_attempt }}-*
+          merge-multiple: true
+          path: downloads
+      - name: Verify again, upload to a new draft and publish only a complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_CHECKSUMS: ${{ needs.verify.outputs.digest }}
+        run: node scripts/release/release.mjs publish downloads
