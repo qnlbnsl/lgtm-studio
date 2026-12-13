@@ -23,21 +23,18 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
-// H9 and H11. The website can read the saved lead preselection and the four scanned
-// paths. A request without a model uses the harness default when the registry has no
-// offered choice and the sign-in has no model.
+const settingsSonnet = "claude-sonnet-5-5"
+
+// H9 and H11. Model preferences now live in Models, while the harness settings
+// retain the run mode. An explicit lead choice wins over the saved default.
 func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	f := newFilesFixture(t, false)
 	m := f.m
 	settings := harnessSettingsPage(f)
-	want := &webv1.HarnessSettings{
-		LeadHarness: proto.String("claude"), LeadModelId: proto.String("standard"), LeadEffortId: proto.String("low"),
-		Harnesses: []*webv1.HarnessDefault{{
-			Harness: "claude", ModelId: proto.String("fixture-model"), EffortId: proto.String("high"), RunMode: webv1.RunMode_RUN_MODE_ACP,
-		}},
-	}
-	if _, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: want})); err != nil {
-		t.Fatal(err)
+	if _, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: &webv1.HarnessSettings{
+		LeadHarness: proto.String("claude"), LeadModelId: proto.String(settingsSonnet), LeadEffortId: proto.String("medium"),
+	}})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("Changing a model through the migrated harness settings should return invalid_argument: %v", err)
 	}
 	watch, err := settings.WatchHarnessSettings(t.Context(), connect.NewRequest(&webv1.WatchHarnessSettingsRequest{}))
 	if err != nil {
@@ -47,15 +44,21 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	if !watch.Receive() {
 		t.Fatalf("Harness settings watch closed before the snapshot: %v.", watch.Err())
 	}
-	rows := watch.Msg().GetAll().GetSettings()
-	if len(rows) != 1 {
-		t.Fatalf("Harness settings watch gave %d records, want one.", len(rows))
+	if rows := watch.Msg().GetAll().GetSettings(); len(rows) != 1 || rows[0].GetLeadHarness() != "" ||
+		rows[0].GetLeadModelId() != "" || rows[0].GetLeadEffortId() != "" {
+		t.Fatalf("The rejected model preference changed the harness settings: %v", rows)
+	}
+
+	// Capture the preselection, then change the default before submitting it.
+	saveSettingsModel(t, settings, nil, "lead", settingsSonnet, "medium")
+	rows := settingsModelTable(t, settings, nil).GetOverrides()
+	if len(rows) != 1 || rows[0].GetHarness() != "claude" || rows[0].GetRole() != "lead" ||
+		len(rows[0].GetChoices()) != 1 || rows[0].Choices[0].GetModelId() != settingsSonnet || rows[0].Choices[0].GetEffortId() != "medium" {
+		t.Fatalf("Unexpected saved lead preselection: %v", rows)
 	}
 	lead := rows[0]
-	if lead.GetLeadHarness() != "claude" || lead.GetLeadModelId() != "standard" || lead.GetLeadEffortId() != "low" {
-		t.Fatalf("Lead preselection is %q/%q/%q, want claude/standard/low.",
-			lead.GetLeadHarness(), lead.GetLeadModelId(), lead.GetLeadEffortId())
-	}
+	choice := lead.Choices[0]
+	saveSettingsModel(t, settings, nil, "lead", accountUsageOpus, "high")
 
 	for program, version := range map[string]string{"agy": "1.5.23", "cursor-agent": "2026.11.20-abc1234"} {
 		path := filepath.Join(m.home, "bin", program)
@@ -75,24 +78,30 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	repository := settingsRepository(t, m)
 	explicit, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
 		ClientId: m.id, RepositoryId: repository, Goal: "Use the lead preselection",
-		Harness: lead.GetLeadHarness(), ModelId: lead.LeadModelId, EffortId: lead.LeadEffortId,
+		Harness: lead.GetHarness(), ModelId: &choice.ModelId, EffortId: &choice.EffortId,
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireSettingsStart(t, m, explicit.Msg.GetLeadAgentId(), "claude", "standard", "low")
+	requireSettingsStart(t, m, explicit.Msg.GetLeadAgentId(), "claude", settingsSonnet, "medium")
 	f.idle(t, explicit.Msg.GetLeadAgentId(), "the lead using the preselection")
 
-	_, fallback := m.createProject(t, repository, "Use the harness default", "claude")
-	_, start := requireSettingsStart(t, m, fallback, "claude", "fixture-model", "high")
-	if signIn := f.signIn(t, start.GetSignInId()); signIn == nil || signIn.GetDefaultModelId() != "" {
-		t.Fatal("The start must use a sign-in without a default model to prove the harness fallback.")
+	inherited, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
+		ClientId: m.id, RepositoryId: repository, Goal: "Use the saved default",
+	}))
+	if err != nil {
+		t.Fatal(err)
 	}
-	f.idle(t, fallback, "the lead using the harness default")
+	fallback := inherited.Msg.GetLeadAgentId()
+	_, start := requireSettingsStart(t, m, fallback, "claude", accountUsageOpus, "high")
+	if signIn := f.signIn(t, start.GetSignInId()); signIn == nil || signIn.GetDefaultModelId() != "" {
+		t.Fatal("The start must use a sign-in without a default model to prove the Models fallback.")
+	}
+	f.idle(t, fallback, "the lead using the saved default")
 }
 
 // H10. A medium builder uses first the global row, then the project row. Reset
-// restores inheritance, and the lead's proposal activates only after approval.
+// restores inheritance. A proposal cannot replace the owner's explicit choice.
 // The scripted lead waits between cases so each saved row has committed before its next worker.
 // The two leads and seven successive worker starts can take longer than 20 seconds.
 func TestHarnessSettingsModelAssignments(t *testing.T) {
@@ -118,26 +127,14 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 	if _, err := settings.SetHarnessSettings(t.Context(), keyed(&webv1.SetHarnessSettingsRequest{Settings: &webv1.HarnessSettings{}})); err != nil {
 		t.Fatalf("Restoring the default harness settings before the assignment cases failed: %v.", err)
 	}
-	builder := func(model, effort string) *webv1.ModelRow {
-		row := &webv1.ModelRow{Harness: "claude", Role: "builder", Complexity: "medium"}
-		if model != "" {
-			row.Choices = []*webv1.ModelChoice{{ModelId: model, EffortId: effort}}
-		}
-		return row
-	}
 	save := func(project *string, model, effort string) {
 		t.Helper()
-		base := settingsModelTable(t, settings, project).GetRevision()
-		if _, err := settings.SaveModelRow(t.Context(), keyed(&webv1.SaveModelRowRequest{
-			ProjectId: project, BaseRevision: base, Row: builder(model, effort),
-		})); err != nil {
-			t.Fatal(err)
-		}
+		saveSettingsModel(t, settings, project, "builder", model, effort)
 	}
 	m.setPlan(func(_ string, start *linkv1.StartAgent) [][]sprintSevenAction {
 		worker := func(name string) sprintSevenAction {
 			return sevenCall(sprintSevenCall{Tool: "start_worker", Result: name,
-				Arguments: sprintSevenStartArguments("builder", name, map[string]any{"complexity": "medium"})})
+				Arguments: modelPolicyWorkerArguments("builder", name)})
 		}
 		switch openingGoal(start) {
 		case "Change the builder assignment":
@@ -145,9 +142,9 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 				worker("shipped"), sevenWait("release-global"), worker("global"), sevenWait("release-local"), worker("local"),
 				sevenWait("release-reset"), worker("reset"),
 				sevenCall(sprintSevenCall{Tool: "propose_models", Result: "propose", Arguments: map[string]any{
-					"harness": "claude", "role": "builder", "complexity": "medium", "model_id": "standard", "effort_id": "high",
+					"harness": "claude", "role": "builder", "complexity": "medium", "model_id": accountUsageOpus, "effort_id": "medium",
 				}}),
-				worker("pending"), sevenWait("release-approved"), worker("approved"), sevenText("The assignments were exercised."),
+				worker("pending"), sevenWait("release-owner"), worker("owner"), sevenText("The assignments were exercised."),
 			}}
 		case "Keep the global builder assignment":
 			return [][]sprintSevenAction{{worker("other"), sevenText("The global assignment was exercised.")}}
@@ -165,40 +162,53 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 		requireSettingsStart(t, m, id, "claude", model, effort)
 		f.idle(t, id, "the builder for "+task+" to finish its turn")
 	}
-	checkWorker(lead, leadStart, "shipped", "", "")
-	save(nil, "fixture-model", "high")
+	checkWorker(lead, leadStart, "shipped", settingsSonnet, "high")
+	save(nil, accountUsageOpus, "high")
 	m.release(t, leadStart, "release-global")
-	checkWorker(lead, leadStart, "global", "fixture-model", "high")
+	checkWorker(lead, leadStart, "global", accountUsageOpus, "high")
 
-	save(&project, "standard", "low")
+	save(&project, settingsSonnet, "medium")
 	m.release(t, leadStart, "release-local")
-	checkWorker(lead, leadStart, "local", "standard", "low")
+	checkWorker(lead, leadStart, "local", settingsSonnet, "medium")
 	_, otherLead := m.createProject(t, repository, "Keep the global builder assignment", "claude")
 	otherStart, _ := m.latestStart(t, otherLead, 0)
-	checkWorker(otherLead, otherStart, "other", "fixture-model", "high")
+	checkWorker(otherLead, otherStart, "other", accountUsageOpus, "high")
 	f.stop(t, otherLead) // Leave a free slot for the final builder.
 
 	save(&project, "", "")
-	m.release(t, leadStart, "release-reset")
-	checkWorker(lead, leadStart, "reset", "fixture-model", "high")
-	m.requireCall(t, leadStart, "propose")
-	table := settingsModelTable(t, settings, &project)
-	if !slices.ContainsFunc(table.GetOverrides(), func(row *webv1.ModelRow) bool {
-		return row.GetHarness() == "claude" && row.GetRole() == "builder" && row.GetComplexity() == "medium" &&
-			row.GetProposed() && row.GetProposedBy() == lead && len(row.GetChoices()) == 1 &&
-			row.GetChoices()[0].GetModelId() == "standard" && row.GetChoices()[0].GetEffortId() == "high"
-	}) {
-		t.Fatal("The project model watch does not show the lead's proposed builder assignment.")
+	reset := settingsModelTable(t, settings, &project)
+	if len(reset.GetOverrides()) != 0 {
+		t.Fatal("Reset left a project model override.")
 	}
-	checkWorker(lead, leadStart, "pending", "fixture-model", "high")
+	m.release(t, leadStart, "release-reset")
+	checkWorker(lead, leadStart, "reset", accountUsageOpus, "high")
+	m.requireCall(t, leadStart, "propose")
+	// The legacy tool can record a suggestion. The Models watch exposes only
+	// user-authorized assignments, so inspect the proposal on the link.
+	if !slices.ContainsFunc(m.relay.sideCalls(), func(call sprintSevenSideCall) bool {
+		req, ok := call.request.(*linkv1.CallToolRequest)
+		if !ok || req.GetAgentId() != lead || req.GetStartId() != leadStart {
+			return false
+		}
+		proposal := req.GetProposeModels()
+		return proposal.GetHarness() == "claude" && proposal.GetRole() == "builder" && proposal.GetComplexity() == "medium" &&
+			proposal.GetModelId() == accountUsageOpus && proposal.GetEffortId() == "medium"
+	}) {
+		t.Fatal("The lead did not send the expected assignment proposal.")
+	}
+	checkWorker(lead, leadStart, "pending", accountUsageOpus, "high")
 	if _, err := settings.ApproveModelRow(t.Context(), keyed(&webv1.ApproveModelRowRequest{
 		ProjectId: project, Harness: "claude", Role: "builder", Complexity: "medium",
-	})); err != nil {
-		t.Fatal(err)
+	})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("Legacy approval should refuse to change Models preferences: %v", err)
 	}
-	m.release(t, leadStart, "release-approved")
-	checkWorker(lead, leadStart, "approved", "standard", "high")
-	f.idle(t, lead, "the lead to finish after approval")
+	if current := settingsModelTable(t, settings, &project); current.GetRevision() != reset.GetRevision() || len(current.GetOverrides()) != 0 {
+		t.Fatal("A proposal or legacy approval changed the project model policy.")
+	}
+	save(&project, accountUsageOpus, "medium")
+	m.release(t, leadStart, "release-owner")
+	checkWorker(lead, leadStart, "owner", accountUsageOpus, "medium")
+	f.idle(t, lead, "the lead to finish after the owner edit")
 }
 
 func harnessSettingsPage(f *filesFixture) lgtmv1connect.HarnessSettingsServiceClient {
@@ -220,6 +230,20 @@ func settingsInventory(t *testing.T, f *filesFixture, clientID, harness string) 
 		}
 	}
 	return nil
+}
+
+func saveSettingsModel(t *testing.T, settings lgtmv1connect.HarnessSettingsServiceClient, project *string, role, model, effort string) {
+	t.Helper()
+	row := &webv1.ModelRow{Harness: "claude", Role: role, Complexity: "medium"}
+	if model != "" {
+		row.Choices = []*webv1.ModelChoice{{ModelId: model, EffortId: effort}}
+	}
+	base := settingsModelTable(t, settings, project).GetRevision()
+	if _, err := settings.SaveModelRow(t.Context(), keyed(&webv1.SaveModelRowRequest{
+		ProjectId: project, BaseRevision: base, Row: row,
+	})); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func settingsModelTable(t *testing.T, service lgtmv1connect.HarnessSettingsServiceClient, project *string) *webv1.ModelTable {
