@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -102,13 +103,19 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 	source, first := enroll("source")
 	destination, second := enroll("destination")
 	storetest.Exec(t, f.obs, `CREATE TABLE agents(id text PRIMARY KEY,machine_id text,state text,holds_folder boolean,start_id text,session_id text,harness text,sign_in_id text,project_id text);
-        CREATE TABLE projects(id text PRIMARY KEY,repository_id text);
+        CREATE TABLE projects(id text PRIMARY KEY,repository_id text,deleted boolean DEFAULT false);
         INSERT INTO projects VALUES('project','repository')`)
-	migration, err := os.ReadFile("../agents/migrations/0039_native_session_backups.sql")
-	if err != nil {
-		t.Fatal(err)
+	for _, suffix := range []string{"native_session_backups", "session_transferred"} {
+		paths, err := filepath.Glob("../agents/migrations/*_" + suffix + ".sql")
+		if err != nil || len(paths) != 1 {
+			t.Fatalf("locating %s migration: %v, %v", suffix, paths, err)
+		}
+		migration, err := os.ReadFile(paths[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		storetest.Exec(t, f.obs, string(migration))
 	}
-	storetest.Exec(t, f.obs, string(migration))
 	for _, harness := range []string{"claude", "codex"} {
 		t.Run(harness, func(t *testing.T) {
 			agent, next, start, session := fixtureStreamID(t), fixtureStreamID(t), fixtureStreamID(t), fixtureStreamID(t)
@@ -117,8 +124,8 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 				name = "rollout-2026-12-12T01-02-03-" + name
 			}
 			storetest.Exec(t, f.obs, `INSERT INTO agents VALUES
-              ($1,$2,'stopped',false,NULL,$3,$4,'account','project'),
-              ($5,$6,'starting',true,$7,NULL,$4,'account','new')`, agent, source, session, harness, next, destination, start)
+              ($1,$2,'stopped',false,$8,$3,$4,'account','project'),
+              ($5,$6,'starting',true,$7,NULL,$4,'account','new')`, agent, source, session, harness, next, destination, start, fixtureStreamID(t))
 			target := func(token, id string) *linkv1.SessionBackupTarget {
 				t.Helper()
 				req := connect.NewRequest(&linkv1.ListSessionBackupTargetsRequest{})
@@ -153,6 +160,14 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 			empty := target(first, agent)
 			if empty == nil || len(empty.PreviousSha256) != 0 {
 				t.Fatal("missing initial target")
+			}
+			for _, column := range []string{"start_id", "sign_in_id"} {
+				old := storetest.Scalar[string](t, f.obs, "SELECT "+column+" FROM agents WHERE id=$1", agent)
+				storetest.Exec(t, f.obs, "UPDATE agents SET "+column+"=$2 WHERE id=$1", agent, fixtureStreamID(t))
+				if err := put(first, empty, initial); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+					t.Fatalf("late upload after changing %s: %v", column, err)
+				}
+				storetest.Exec(t, f.obs, "UPDATE agents SET "+column+"=$2 WHERE id=$1", agent, old)
 			}
 			if err := put(first, empty, initial); err != nil {
 				t.Fatal(err)

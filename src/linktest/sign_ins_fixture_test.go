@@ -69,8 +69,8 @@ const (
 	signInTokenA     = "sk-ant-oat01-SignInCheckTokenA_0123456789abcdefghijklmnopqrstuv"
 	signInTokenB     = "sk-ant-oat01-SignInCheckTokenB_0123456789abcdefghijklmnopqrstuv"
 	signInOwnerToken = "sk-ant-oat01-OwnersOwnMachineToken_0123456789abcdefghijklmnop"
-	// signInModel is the second model of the stand-in's session, which no start names by default.
-	signInModel = "fixture-model"
+	// signInModel is the second model of the stand-in's session, which the harness does not select by default.
+	signInModel = accountUsageOpus
 )
 
 // signInDigest is the SHA-256 digest of a token in lowercase hexadecimal, as the stand-in reports
@@ -98,6 +98,7 @@ type signInStandInPart struct {
 	Accept []string `json:"accept"`
 	Report string   `json:"report,omitempty"`
 	Home   bool     `json:"home"`
+	Native bool     `json:"native,omitempty"`
 }
 
 // signInSeen is what the stand-in of a start reports.
@@ -147,6 +148,7 @@ type signInMachine struct {
 	starts   []string
 	commands map[string]*linkv1.StartAgent
 	failed   bool
+	native   bool
 }
 
 // newSignInFixture starts the server and builds the real client and the stand-in once.
@@ -300,10 +302,10 @@ func (m *signInMachine) beforeReply(_ context.Context, frame *linkv1.OpenRespons
 }
 
 // The scan and the actual launch must offer the same governed Claude models.
-// Keep the extra per-account choice used by the sign-in settings checks.
+// The harness defaults to Sonnet. The governed lead and the account select Opus.
 func signInSession() itemSevenSession {
 	session := modelPolicySession()
-	session.models = append(session.models[:2], itemSevenOption{signInModel, "Fixture model"})
+	session.models = []itemSevenOption{session.models[1], session.models[0]}
 	return session
 }
 
@@ -320,6 +322,10 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 		config.Journal, config.Marks, config.SignIns.Report = "", "", ""
 	}
 	config.SessionID = "sign-in-session-" + id
+	if m.native {
+		config.SignIns.Native = true
+		config.SessionID = id
+	}
 	model := start.GetModelId()
 	if model == "" {
 		model = session.models[0].id

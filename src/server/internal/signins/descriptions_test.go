@@ -98,6 +98,69 @@ VALUES ($1, $2, 'describe_harness', $3, now(), now() + interval '5 minutes')`, c
 	}
 }
 
+func TestNamedProfileAfterTokenReplacement(t *testing.T) {
+	f := newUsageFixture(t, "named_profile_rotation")
+	machine := f.addMachine(t, "Studio", HarnessClaude)
+	id := f.add(t, HarnessClaude, "Personal", firstToken).GetId()
+	agentService := agents.NewService(f.store, nil, machines.NewRegistry(), &heldLink{}, nil, nil, t.Context())
+	agentService.SetSignIns(AgentHooks(nil))
+	usageService := usage.NewService(f.store, nil, nil, t.Context())
+	payload, err := proto.Marshal(&linkv1.Command{Action: &linkv1.Command_DescribeHarness{
+		DescribeHarness: &linkv1.DescribeHarness{Harness: HarnessClaude, SignInId: &id},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue := func() string {
+		t.Helper()
+		key, err := store.NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO link_commands (id,machine_id,action,payload,created_at,expires_at)
+				VALUES ($1,$2,'describe_harness',$3,clock_timestamp(),now()+interval '5 minutes')`, key, machine, payload)
+			return err
+		})
+		return key
+	}
+	reply := func(key, model, account string) {
+		t.Helper()
+		report := describedReport(key, account)
+		report.GetDescription().AdapterVersion = "fixture"
+		report.GetDescription().Modes = []*linkv1.HarnessOption{{Id: "auto", Label: "Auto"}}
+		report.GetDescription().Models = []*linkv1.HarnessModel{{Id: model, Label: model}}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if err := usageService.ApplyHarnessDescribed(ctx, tx, machine, report); err != nil {
+				return err
+			}
+			return agentService.ApplyHarnessDescribed(ctx, tx, machine, report)
+		})
+	}
+	old := queue()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE sign_ins SET revision=revision+1,secret_changed_at=clock_timestamp() WHERE id=$1", id)
+		return err
+	})
+	current := strings.Repeat("2", 64)
+	reply(queue(), "claude-sonnet-5-5", current)
+	reply(old, "claude-opus-5-5", strings.Repeat("1", 64))
+	var data []byte
+	var account usage.Account
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		account, _, _, err = usage.ReadSignInAccount(ctx, tx, machine, id)
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT harness_description FROM sign_in_machines WHERE machine_id=$1 AND sign_in_id=$2", machine, id).Scan(&data)
+	})
+	var profile webv1.HarnessDescription
+	if proto.Unmarshal(data, &profile) != nil || len(profile.Models) != 1 || profile.Models[0].Id != "claude-sonnet-5-5" || account.AccountID != current {
+		t.Fatal("the new credential did not keep its own inventory and usage account")
+	}
+}
+
 func TestAntigravityChecksKeepChoicesByAccountAndMachine(t *testing.T) {
 	f := newUsageFixture(t, "antigravity_descriptions")
 	machine := f.addMachine(t, "Studio", HarnessAntigravity)

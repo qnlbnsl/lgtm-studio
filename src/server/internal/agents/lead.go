@@ -256,6 +256,24 @@ func readStartHarnessDescription(ctx context.Context, q machines.Querier, machin
 	if harness != "antigravity" || signInID == "" {
 		return readLeadHarnessDescription(ctx, q, machineID, harness)
 	}
+	return readAccountHarnessDescription(ctx, q, machineID, harness, signInID)
+}
+
+// Use the same account inventory as the model resolver. A different
+// account's machine-wide description may even report that it is signed out.
+func readResolvedHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness, signInID string) (*webv1.HarnessDescription, error) {
+	if signInID != "" {
+		desc, err := readAccountHarnessDescription(ctx, q, machineID, harness, signInID)
+		if err != nil || desc != nil || harness == "antigravity" {
+			return desc, err
+		}
+	}
+	// A local login or an older machine-wide check can supply the choice
+	// only if the resolver has already approved that placement.
+	return readStartHarnessDescription(ctx, q, machineID, harness, signInID)
+}
+
+func readAccountHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness, signInID string) (*webv1.HarnessDescription, error) {
 	var data []byte
 	err := q.QueryRow(ctx, `
 SELECT harness_description FROM sign_in_machines

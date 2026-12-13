@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -65,6 +66,9 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
            SELECT 1 FROM link_connections AS c WHERE c.machine_id = a.machine_id AND NOT c.agent_starts_received
        ) AND NOT EXISTS (
            SELECT 1 FROM agent_stop_intents AS u WHERE u.machine_id = a.machine_id AND u.unknown_start
+       ) AND NOT EXISTS (
+           SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
+           WHERE h.agent_id=a.id AND b.session_id=a.session_id AND ` + sessionrecovery.Claimed + `
        ),
        a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, a.lost_at,
        -- The lead of a repository project is the repository agent. The agents of an archived

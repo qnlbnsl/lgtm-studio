@@ -412,6 +412,7 @@ func (s *standIn) open(message frame, fresh bool) error {
 		MCPServers []mcpServer     `json:"mcpServers"`
 	}
 	_ = json.Unmarshal(message.Params, &params)
+	selectSignInProject(params.CWD)
 	session := s.cfg.SessionID
 	if !fresh {
 		if !slices.Contains(s.cfg.Sessions, params.SessionID) && !signInSessionSaved(params.SessionID) {

@@ -20,7 +20,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -230,10 +229,8 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	// A recovery can be queued by a different machine. Check after taking
 	// the agent lock so a simultaneous handoff and resume cannot both win.
 	if lead.sessionID != nil && (lead.harness == "claude" || lead.harness == "codex") {
-		var moved bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (
-            SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
-            WHERE h.agent_id=$1 AND b.session_id=$2 AND `+sessionrecovery.Claimed+`)`, agentID, *lead.sessionID).Scan(&moved); err != nil {
+		moved, err := sessionClaimed(ctx, tx, agentID, *lead.sessionID)
+		if err != nil {
 			return 0, err
 		}
 		if moved {
@@ -241,6 +238,16 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 	}
 
+	// An unattended restart cannot accept a fresh conversation or switch the
+	// account of a saved session, even when a turn was in progress.
+	if req.automatic && lead.sessionID == nil {
+		if source, _, err := pendingRestore(ctx, tx, agentID); err != nil {
+			return 0, err
+		} else if source != "" {
+			return 0, errResumeSessionChanged
+		}
+	}
+	recovering := req.automatic && lead.sessionID != nil
 	mode := savedMode
 	if handoff {
 		if lead.sessionID == nil {
@@ -257,6 +264,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 		resolution = req.modelRetry
 		if resolution == nil {
+			if recovering {
+				targetSignIn = savedSignIn
+			}
 			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn)
 		}
 		if err != nil {
@@ -277,10 +287,10 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			priorPlacement.RunMode = resolution.Placement.RunMode
 			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 		}
-		// An idle restart revalidates the placement above. A newer credential for
+		// An automatic restart revalidates the placement above. A newer credential for
 		// the same Studio sign-in and an updated inventory can keep that session.
 		// Mode switches still require the exact credential revision.
-		if (chatID != "" || req.automatic && req.withoutTurn) && !handoff && priorPlacement != nil &&
+		if (chatID != "" || recovering || req.automatic && req.withoutTurn) && !handoff && priorPlacement != nil &&
 			savedSignIn != "" && savedSignIn == priorPlacement.SignInId && machineID == priorPlacement.MachineId &&
 			priorPlacement.CredentialRevision > 0 && resolution.Placement.GetCredentialRevision() >= priorPlacement.CredentialRevision {
 			priorPlacement.CredentialRevision = resolution.Placement.CredentialRevision
@@ -321,9 +331,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 		terminalID = &id
 	}
-	// An idle restart must never fall back to a new conversation with the
+	// A restart of a saved session must never fall back to a new conversation with the
 	// original goal. Leave the saved session and its history for the owner.
-	if req.automatic && req.withoutTurn && lead.resumeOpensNewSession() {
+	if (recovering || req.automatic && req.withoutTurn) && lead.resumeOpensNewSession() {
 		return 0, errResumeSessionChanged
 	}
 	// The writer fence grows with each start of a change and with each start of an agent that has
@@ -414,7 +424,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	}
 
 	start.SignInId = startSignInID(signIn)
-	if (chatID != "" || req.automatic && req.withoutTurn) && start.GetSignInId() != savedSignIn {
+	if (chatID != "" || recovering || req.automatic && req.withoutTurn) && start.GetSignInId() != savedSignIn {
 		return 0, errResumeSessionChanged
 	}
 	if (handoff || mode == modeInteractive && lead.sessionID != nil) && start.GetSignInId() != savedSignIn {
@@ -423,6 +433,8 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	readDescription := readStartHarnessDescription
 	if ownerDefault {
 		readDescription = readOwnerHarnessDescription
+	} else if resolution != nil {
+		readDescription = readResolvedHarnessDescription
 	}
 	description, err := readDescription(ctx, tx, machineID, lead.harness, start.GetSignInId())
 	if err != nil {
@@ -882,6 +894,7 @@ func automaticResumeRefused(err error) bool {
 		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
 		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,
+		modelpolicy.ErrAssignment, projects.ErrLeadChoiceUnavailable, projects.ErrLeadSignInUnavailable,
 	} {
 		if errors.Is(err, refusal) {
 			return true
@@ -964,6 +977,7 @@ func resumeWriteError(err error) error {
 	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive), errors.Is(err, errResumeTransferred),
 		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),
 		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived),
+		errors.Is(err, modelpolicy.ErrAssignment), errors.Is(err, projects.ErrLeadChoiceUnavailable), errors.Is(err, ErrLeadSignInUnavailable),
 		errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errResumeNotReady):

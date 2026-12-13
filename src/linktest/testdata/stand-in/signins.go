@@ -37,6 +37,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -51,7 +52,8 @@ type signInConfig struct {
 		// Report names the marker file into which the stand-in writes what it saw.
 		Report string `json:"report"`
 		// Home keeps the conversations in the harness folder.
-		Home bool `json:"home"`
+		Home   bool `json:"home"`
+		Native bool `json:"native"`
 		// Renew is the session document that a Codex start writes through its link auth.json at
 		// the prompt whose text is RenewOn.
 		Renew   json.RawMessage `json:"renew"`
@@ -83,7 +85,8 @@ type signInSeen struct {
 }
 
 // signInHome is the harness folder whose projects hold the conversations, or empty.
-var signInHome string
+var signInHome, signInProject string
+var nativeClaude bool
 
 // signInStart reads the sign-in part of the configuration at path. It reports what the stand-in
 // saw, and marks the configuration signed out when the token is missing or refused.
@@ -120,6 +123,7 @@ func signInStart(path string, cfg *config) {
 	}
 	if parsed.SignIns.Home && filepath.IsAbs(dir) {
 		signInHome = dir
+		nativeClaude = parsed.SignIns.Native
 	}
 	signInReport(parsed.SignIns.Report, seen)
 }
@@ -139,7 +143,7 @@ func signInConversation(session string) string {
 	if signInHome == "" || session == "" || strings.ContainsAny(session, `/\`) || session == "." || session == ".." {
 		return ""
 	}
-	return filepath.Join(signInHome, "projects", session+".jsonl")
+	return filepath.Join(signInHome, "projects", signInProject, session+".jsonl")
 }
 
 // signInSessionSaved reports whether the harness folder holds the conversation of the session.
@@ -445,4 +449,11 @@ func serveMethodLogin(input io.Reader, output io.Writer) error {
 	}
 	return writeUsageFrame(output, map[string]any{"jsonrpc": "2.0", "id": request.ID,
 		"result": map[string]string{"type": "apiKey"}})
+}
+
+// Use the per-checkout Claude path only in tests of native session transport.
+func selectSignInProject(cwd string) {
+	if nativeClaude {
+		signInProject = regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-")
+	}
 }

@@ -28,7 +28,20 @@ WHERE id = $1 AND machine_id = $2 AND action = 'describe_harness' AND outcome IS
 	if proto.Unmarshal(payload, &command) != nil || command.GetDescribeHarness().GetHarness() != harness {
 		return nil, nil
 	}
-	return command.GetDescribeHarness(), nil
+	cmd := command.GetDescribeHarness()
+	if cmd.GetSignInId() != "" && cmd.RegistryId == "" && cmd.AccountRevision == 0 {
+		// A native account check can still be in flight when its token is
+		// replaced. Its result cannot identify the new account or its models.
+		var superseded bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT FROM sign_ins s JOIN link_commands c ON c.id=$1
+			WHERE s.id=$2 AND s.registry_id='' AND c.created_at<s.secret_changed_at
+		)`, commandID, cmd.GetSignInId()).Scan(&superseded)
+		if err != nil || superseded {
+			return nil, err
+		}
+	}
+	return cmd, nil
 }
 
 // CurrentRegistryCheck verifies both the account check and its follow-up profile

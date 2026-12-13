@@ -145,6 +145,10 @@ async function peer(pageOrigin: string) {
         calls.cancel.push({ body, key: key(context.requestHeader) });
         return {};
       });
+      router.rpc(ProjectService.method.listSessionBackups, (body) => ({
+        backups: body.repositoryId === repository.id && body.signInId === MAX && body.harness === 'claude' && body.includeDisconnected
+          ? [{ agentId: 'source', backupId: 'checkpoint', disconnectedStartId: 'offline-start', projectName: 'Earlier work', machineName: 'Travel laptop', savedAt: ts(NOW) }] : [],
+      }));
       router.rpc(ProjectService.method.createProject, (body, context) => {
         calls.project.push({ body, key: key(context.requestHeader) });
         throw new ConnectError('The fixture keeps no project.', Code.FailedPrecondition);
@@ -623,4 +627,27 @@ signInTest('a registry-only harness can start a second account on a client with 
   await keys.press('Enter');
   await expect(mask).toHaveCount(0);
   await expect(dialog.getByText('Pasted. Press Enter to submit.')).toHaveCount(0);
+});
+
+signInTest('New project pins the offline checkpoint and clears it when the account changes', async ({ page, rig }) => {
+  rig.replies.studioSignIn = true;
+  await enter(page, rig, '/harnesses');
+  await page.evaluate((opener) => (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog(opener),
+    { type: 'new-project', machine: desk.id, repo: repository.id });
+  const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
+  const conversation = dialog.getByRole('combobox', { name: 'Conversation', ...exact });
+  await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Continue from the saved turn.');
+  await conversation.selectOption('source');
+  await expect(dialog.getByRole('alert')).toContainText('Travel laptop is offline');
+  const account = dialog.getByRole('button', { name: /\(Account\)$/ });
+  await account.click();
+  await page.getByRole('menuitemradio', { name: 'Spare', ...exact }).click();
+  await expect(dialog.getByText(/No checkpoint is ready/)).toBeVisible();
+  await account.click();
+  await page.getByRole('menuitemradio', { name: 'Max', ...exact }).click();
+  await expect(conversation).toHaveValue('');
+  await conversation.selectOption('source');
+  await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
+  const request = await recorded(rig.calls.project, 0, 'The selected checkpoint reached the project service.');
+  expect(request.body).toMatchObject({ signInId: MAX, recoverAgentId: 'source', recoverBackupId: 'checkpoint', recoverDisconnectedStartId: 'offline-start' });
 });

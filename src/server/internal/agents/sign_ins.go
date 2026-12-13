@@ -596,9 +596,9 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 	if err := s.signIns.Outcome(ctx, tx, machineID, *signInID, works, account); err != nil {
 		return err
 	}
-	if report.GetHarness() != "antigravity" {
-		return nil
-	}
+	// A named account check does not replace the preferred machine choice.
+	// Preserve its own inventory so policy can place an explicitly named
+	// account even while another account remains preferred.
 	var data []byte
 	if offered.GetSignedIn() {
 		data, err = proto.Marshal(offered)
@@ -608,8 +608,8 @@ func (s *Service) recordDescribedOutcome(ctx context.Context, tx *store.Tx, mach
 	}
 	_, err = tx.Exec(ctx, `
 UPDATE sign_in_machines SET harness_description = $3
-WHERE machine_id = $1 AND sign_in_id = $2 AND harness = 'antigravity' AND state <> 'signed_out'`,
-		machineID, *signInID, data)
+WHERE machine_id = $1 AND sign_in_id = $2 AND harness = $4 AND state <> 'signed_out'`,
+		machineID, *signInID, data, report.Harness)
 	return err
 }
 
