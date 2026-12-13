@@ -1,12 +1,13 @@
 /* Home, the project board, sprint and task pages, the team page, and Chat. */
 
 /* ---- Home: one triage table ------------------------------------------------- */
+.home { container: home / inline-size; }
 .home-recent { display: flex; flex: none; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-line); min-width: 0; }
 .home-recent h2 { flex: none; font-size: var(--text-sm); font-weight: var(--weight-strong); }
 .home-recent .btn { flex: 0 1 auto; min-width: 0; }
 .home-recent .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-recent strong { font-weight: var(--weight-medium); white-space: nowrap; }
-@media (max-width: 820px) {
+@container home (max-width: 740px) {
   .home-recent { display: grid; grid-template-columns: minmax(0, 1fr); padding-inline: var(--space-3); }
   .home-recent .btn span { flex: 1; text-align: left; }
 }
@@ -57,15 +58,47 @@ th.num .th-sort { flex-direction: row-reverse; }
 .stage-dots i.now { background: var(--color-text); }
 .stage-dots span { margin-left: 6px; }
 
+/* Keep the requests reachable when the header and the filters fill a short window. */
+@media (max-height: 600px) {
+  .home { overflow-y: auto; }
+  .home > .view-body { flex: none; overflow: visible; }
+}
+.home-filters .filter-btn { max-width: 100%; }
+.home-filters .filter-btn b { min-width: 0; }
+
+/* The project list also appears in a repository, where it omits the repository column. */
+.project-list { container: projects / inline-size; }
+.project-list .table td { white-space: normal; overflow-wrap: anywhere; padding-block: var(--space-1); }
+.project-list .stage-dots { max-width: 100%; }
+@container projects (max-width: 1040px) {
+  .project-list .table, .project-list tbody { display: block; }
+  .project-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .project-list tr.click {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) var(--space-4);
+    padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line);
+  }
+  .project-list tr.click td { display: block; height: auto; padding: 0; border: 0; text-align: left; }
+  .project-list tr.click td:first-child { grid-column: 1 / -1; font-size: var(--text-lg); }
+  .project-list tr.click td:last-child:empty { display: none; }
+  .project-list td[data-label]::before {
+    content: attr(data-label); display: block; color: var(--color-faint); font: var(--text-xs)/1.5 var(--font-body);
+  }
+}
+@container projects (max-width: 540px) {
+  .project-list tr.click { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-list .stage-dots i { width: 6px; }
+}
+
 /* ---- project board: Board, Table and Roadmap ---------------------------------- */
 .board-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.board-bar { display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-4); border-bottom: 1px solid var(--color-line); flex: none; min-width: 0; }
-.board-bar .search { flex: 0 1 200px; }
+.board-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 6px var(--space-4); border-bottom: 1px solid var(--color-line); flex: none; min-width: 0; }
+.board-bar .search { flex: 1 1 132px; max-width: 200px; }
+.board-bar .filter-btn { max-width: 100%; }
 .view-tabs { display: flex; gap: 2px; padding: 2px; background: var(--color-sunken); border-radius: var(--radius-sm); flex: none; }
 .view-tab { display: inline-flex; align-items: center; gap: 6px; height: calc(var(--control) - 4px); padding: 0 10px; border-radius: 3px; color: var(--color-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; }
 .view-tab:hover { color: var(--color-text); }
 .view-tab[aria-current="page"] { background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-1); }
-.status-link { display: inline-flex; align-items: center; gap: 6px; height: var(--control); padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; min-width: 0; }
+.status-link { display: inline-flex; flex: none; align-items: center; gap: 6px; height: var(--control); padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; min-width: 0; }
 .status-link:hover { background: var(--color-raised); }
 /* lanes have a fixed width, so opening the lead panel never changes a card or a gap */
 /* The edges of the board blur and fade a little where lanes are cut off by the scroll. */
@@ -174,11 +207,11 @@ th.num .th-sort { flex-direction: row-reverse; }
 .chat-aside section { display: grid; gap: 4px; min-width: 0; }
 .chat-aside .pick { margin-left: -6px; }
 
-@media (max-width: 860px) {
+@container home (max-width: 920px) {
   .home-head { padding: 0 var(--space-3); }
   .phone-offer > span { display: none; }
   .home-filters .search { flex: 1 1 100%; max-width: none; }
-  .home-filters .seg { overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .home-filters .seg { flex-wrap: wrap; max-width: 100%; }
   .rq-table, .rq-table tbody { display: block; }
   .rq-table thead, .rq-table colgroup { display: none; }
   .rq-table tr.rq { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-2); padding: 8px var(--space-3) 8px 0; border-bottom: 1px solid var(--color-line); border-left: 3px solid transparent; }
@@ -192,8 +225,11 @@ th.num .th-sort { flex-direction: row-reverse; }
   .rq-table tr.rq-detail, .rq-table tr.rq-none, .rq-table tr.rq-group { display: block; }
   .rq-table tr.rq-detail > td, .rq-table tr.rq-none > td, .rq-table tr.rq-group > td { display: block; padding-left: var(--space-3); padding-right: var(--space-3); }
   .rq-table tr.rq-detail > td { padding-left: calc(var(--space-2) + 26px); }
-  .board-bar { flex-wrap: wrap; padding: 6px var(--space-3); }
-  .board-bar .search { flex: 1 1 140px; }
+}
+
+@media (max-width: 860px) {
+  .board-bar { padding: 6px var(--space-3); }
+  .board-bar .search { max-width: none; }
   .board-bar .status-link { order: 5; }
   .board-lane { flex-basis: min(300px, calc(100vw - 48px)); width: auto; }
   .only-phone-flex { display: flex; border-bottom: 1px solid var(--color-line); padding: 0 var(--space-2); overflow-x: auto; height: var(--tabrow); flex: none; }
@@ -210,7 +246,7 @@ th.num .th-sort { flex-direction: row-reverse; }
 .repo-desc p { line-height: 1.55; }
 .repo-desc small { font-size: var(--text-xs); }
 @media (max-width: 860px) { .repo-facts { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 860px) { .rq-table tr.rq.expanded { background: var(--color-surface); } .rq-table tr.rq.expanded td { background: transparent; } }
+@container home (max-width: 920px) { .rq-table tr.rq.expanded { background: var(--color-surface); } .rq-table tr.rq.expanded td { background: transparent; } }
 @media (max-width: 860px) { .roadmap { --rm-name: 150px; } .rm-cell { padding-left: var(--space-3); } }
 
 /* ---- the sprint page: the title and one tab at a time in the middle, a rail about the sprint on the right ----- */

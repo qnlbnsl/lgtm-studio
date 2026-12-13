@@ -7,6 +7,7 @@ test('the agent task table fits beside the conversation at 1440 pixels', async (
   try {
     await page.goto(web.origin + '/?sample=1#/home');
     await page.getByRole('button', { name: 'Use sample data' }).click();
+    await expect(page.locator('.app')).toBeVisible();
     await page.evaluate(() => {
       const { state } = window.lgtm.store;
       state.tasks.find((task) => task.id === 't19')!.title = 'Keep the scroll position when returning to a conversation and keep the Latest button in reach';

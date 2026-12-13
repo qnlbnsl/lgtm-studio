@@ -29,7 +29,7 @@
 .mb-head .members { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: var(--radius-sm); color: var(--color-muted); font-size: var(--text-sm); flex: none; }
 .mb-head .members:hover, .mb-head .members[aria-expanded="true"] { background: var(--color-raised); color: var(--color-text); }
 .mb-head .ch-pick, .mb-thread .back-btn { display: none; }
-.mb-filters { display: flex; align-items: center; gap: 6px; padding: 6px var(--space-3) 6px var(--space-4); border-bottom: 1px solid var(--color-line); flex: none; min-width: 0; }
+.mb-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px var(--space-3) 6px var(--space-4); border-bottom: 1px solid var(--color-line); flex: none; min-width: 0; }
 .mb-filters .search { flex: 1 1 140px; min-width: 104px; max-width: 320px; }
 .mb-filters .search .input { height: 24px; font-size: var(--text-sm); }
 .mb-filters .btn { min-width: 0; flex: 0 1 auto; }
@@ -42,6 +42,7 @@
 .mb-scroll .empty { margin: auto 0; }
 .mb-compose { flex: none; padding: 0 var(--space-3) var(--space-3) var(--space-4); }
 .mb-thread .mb-compose { padding-left: var(--space-3); }
+.board-composer .tools-row { flex-wrap: wrap; }
 .board-composer .pick[aria-pressed="true"] { color: var(--color-warn); }
 .board-composer .pick { max-width: 190px; }
 
@@ -54,8 +55,8 @@
 .post-time { font-size: 10px; color: transparent; white-space: nowrap; line-height: 20px; margin-left: -6px; }
 .post:hover .post-time { color: var(--color-faint); }
 .post-main { display: grid; gap: 3px; min-width: 0; }
-.post-meta { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 20px; }
-.post-meta .who { font-weight: var(--weight-strong); white-space: nowrap; }
+.post-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; line-height: 20px; }
+.post-meta .who { font-weight: var(--weight-strong); overflow-wrap: anywhere; }
 .post-meta a.who:hover { text-decoration: underline; }
 .post-meta .team { color: var(--color-muted); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .post-meta time, .post-meta .in-ch { color: var(--color-faint); font-size: var(--text-xs); white-space: nowrap; }
@@ -112,8 +113,8 @@
   .mb-head { padding-left: var(--space-2); }
   .mb-head .ch-pick { display: inline-flex; border: 1px solid var(--color-line-strong); height: 26px; }
   .mb-head .about { display: none; }
-  .mb-filters { padding-left: var(--space-3); overflow-x: auto; scrollbar-width: none; }
-  .mb-filters .btn { flex: none; }
+  .mb-filters { padding-left: var(--space-3); }
+  .mb-filters .btn { max-width: 100%; }
   .post { padding-left: calc(var(--space-3) - 3px); padding-right: var(--space-3); }
   .mb-compose { padding-left: var(--space-3); }
   .mb-scroll .day { margin-inline: var(--space-3); }

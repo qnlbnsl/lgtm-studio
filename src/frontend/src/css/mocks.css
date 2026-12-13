@@ -75,21 +75,21 @@
 .mu-bar b { font-size: 18px; font-weight: var(--weight-strong); letter-spacing: -.01em; }
 .mu-bar .icon { color: var(--color-muted); }
 .mu-of { color: var(--color-muted); font-size: 13px; }
-.mu-chips { display: flex; gap: 6px; padding: 12px 18px 4px; flex: none; }
+.mu-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 18px 4px; flex: none; }
 .mu-chips span { height: 30px; padding: 0 12px; border-radius: var(--radius-pill); border: 1px solid var(--color-line-strong); display: inline-flex; align-items: center; font-size: 13px; font-weight: var(--weight-medium); color: var(--color-muted); white-space: nowrap; }
 .mu-chips span.on { background: var(--color-text); border-color: var(--color-text); color: var(--color-bg); }
 .mu-chips.demo { padding: 0; gap: 4px; }
 .mu-chips.demo span { height: 20px; padding: 0 7px; font-size: var(--text-xs); }
 .mu-list { flex: 1; overflow: hidden; }
 .mu-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 12px 18px; border-bottom: 1px solid var(--color-line); border-left: 3px solid var(--color-warn); }
-.mu-list li b { grid-column: 1 / -1; font-weight: var(--weight-medium); }
+.mu-list li b { overflow-wrap: anywhere; grid-column: 1 / -1; font-weight: var(--weight-medium); }
 .mu-list li > span:last-child { grid-column: 1 / -1; color: var(--color-muted); font-size: 13px; }
 .mu-list time { color: var(--color-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .mu-kind { color: var(--color-warn); font-size: 13px; font-weight: var(--weight-strong); }
 .mu-tabs { display: grid; grid-template-columns: repeat(3, 1fr); height: 62px; border-top: 1px solid var(--color-line); background: var(--color-surface); flex: none; margin-top: auto; }
 .mu-tabs span { display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 11px; color: var(--color-faint); font-weight: var(--weight-medium); }
 .mu-tabs span.on { color: var(--color-primary); }
-.mu-req { padding: 20px 18px; display: grid; gap: 12px; align-content: start; }
+.mu-req { overflow-wrap: anywhere; padding: 20px 18px; display: grid; gap: 12px; align-content: start; }
 .mu-req h4 { font-size: 20px; font-weight: var(--weight-strong); letter-spacing: -.01em; }
 .mu-req dl { display: grid; gap: 4px; }
 .mu-req dt { color: var(--color-muted); font-size: 13px; margin-top: 4px; }
@@ -161,14 +161,16 @@
   .mk-nav { flex: 1 1 100%; }
   .mk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-3); gap: var(--space-2); }
   .mk-thumb { height: 200px; padding: var(--space-3) var(--space-3) 0; }
+  .mk-swatches, .mk-cols { grid-template-columns: minmax(0, 1fr); }
+  .mk-cols { gap: var(--space-3); }
+}
+@container design (max-width: 660px) {
   .mk-detail { grid-template-columns: minmax(0, 1fr); display: block; overflow: auto; }
   .mk-stagebar { padding-left: var(--space-3); }
   .mk-stagebar .seg span { display: none; }
   .mk-stagebar .seg > button { min-width: 36px; justify-content: center; }
   .mk-stage { height: 440px; margin: 0 var(--space-3); flex: none; }
   .mk-aside { border-left: 0; border-top: 1px solid var(--color-line); overflow: visible; }
-  .mk-swatches, .mk-cols { grid-template-columns: minmax(0, 1fr); }
-  .mk-cols { gap: var(--space-3); }
 }
 
 /* ---- round 2: the Mocks tab on the Workflow pattern ----------------------------------- */
@@ -180,14 +182,15 @@
 .mk-screens td, .mk-comps td { padding-block: 8px; }
 .mk-cmp { font-size: var(--text-sm); white-space: nowrap; }
 .mk-cmprow td { background: var(--color-bg); padding: var(--space-3); }
-.wf.mk-full { height: 100%; min-height: 0; }
+.wf.mk-full { container: design / inline-size; height: 100%; min-height: 0; }
 .wf.mk-full .mk-detail { flex: 1; min-height: 0; }
 .mk-stagebar .badge { flex: none; }
 .mk-stagecol .dz-canvas { flex: 1; margin: 0 var(--space-4) var(--space-4); border-radius: var(--radius-md); }
 .mk-frame.flat { position: relative; transform: none; }
 .mk-stagebar { flex-wrap: wrap; row-gap: 4px; }
-.mk-name { white-space: nowrap; }
-@media (max-width: 860px) {
+.mk-name { overflow-wrap: anywhere; }
+.mk-stagebar .select { max-width: 100%; }
+@container design (max-width: 660px) {
   .mk-stagecol .dz-canvas { flex: none; height: 520px; margin: 0 var(--space-3) var(--space-3); }
 }
 .mk-note { min-width: 200px; }
@@ -195,7 +198,7 @@
 
 /* Pages of the Design view that fill the pane: the design file, the browser and the architecture. */
 .wf.mk-full > .map, .wf.mk-full > .dz, .wf.mk-full > .bw { flex: 1; min-height: 0; height: auto; }
-.dz-bar.dz-in { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 var(--space-3) 0 var(--space-4); border-bottom: 1px solid var(--color-line); min-width: 0; }
+.dz-bar.dz-in { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 44px; padding: 4px var(--space-3) 0 var(--space-4); border-bottom: 1px solid var(--color-line); min-width: 0; }
 .mk-nav { container-type: inline-size; }
 @container (max-width: 800px) { .mk-nav .wf-back { margin-right: 0; padding-inline: 5px; } .mk-nav .wf-back > span { display: none; } }
 .mk-sep { flex: none; align-self: center; width: 1px; height: 14px; margin: 0 6px; background: var(--color-line-strong); }

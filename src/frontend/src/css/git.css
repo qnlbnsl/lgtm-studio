@@ -1,20 +1,21 @@
 /* The Git tab: worktree bar, integrate strip, file list, diff, history and conflicts. */
 .git { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
-.git-bar { display: flex; align-items: center; gap: var(--space-3); padding: 6px var(--space-4); border-bottom: 1px solid var(--color-line); flex: none; min-width: 0; }
+.git-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: 6px var(--space-4); border-bottom: 1px solid var(--color-line); flex: none; min-width: 0; }
 .git-pick { display: inline-flex; align-items: center; gap: 6px; height: var(--control); padding: 0 8px; border-radius: var(--radius-sm); border: 1px solid var(--color-line-strong); background: var(--color-surface); min-width: 0; max-width: 300px; flex: 0 1 auto; }
 .git-pick:hover, .git-pick[aria-expanded="true"] { background: var(--color-raised); }
 .git-pick b { font-weight: var(--weight-medium); font-size: var(--text-sm); min-width: 0; }
 .git-pick > .icon { flex: none; }
 .git-pick-sub { display: inline-flex; gap: 10px; }
-.git-owner { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 2 auto; font-size: var(--text-sm); white-space: nowrap; overflow: hidden; }
+.git-owner { max-width: min(100%, 240px); display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 2 auto; font-size: var(--text-sm); white-space: nowrap; overflow: hidden; }
 .git-ab { display: inline-flex; gap: 8px; font-size: var(--text-sm); font-variant-numeric: tabular-nums; flex: none; }
 .git-ab > span { display: inline-flex; align-items: center; gap: 1px; }
-.git-bar .seg { flex: none; }
+.git-bar .seg { flex: none; max-width: 100%; flex-wrap: wrap; }
 .git-bar .seg .count { margin-left: 2px; }
 
-.git-integrate { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 4px var(--space-4); border-bottom: 1px solid var(--color-line); background: var(--color-bg); font-size: var(--text-sm); line-height: 1.45; flex: none; min-width: 0; }
+.git-integrate { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 36px; padding: 4px var(--space-4); border-bottom: 1px solid var(--color-line); background: var(--color-bg); font-size: var(--text-sm); line-height: 1.45; flex: none; min-width: 0; }
 .git-integrate > .icon { flex: none; }
-.git-integrate > span { min-width: 0; }
+.git-integrate > span { min-width: 0; overflow-wrap: anywhere; }
+.git-integrate > span.grow { flex-basis: 220px; }
 .git-integrate .btn { flex: none; }
 .git-integrate .mono { font-size: var(--text-xs); background: var(--color-raised); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
 .git-integrate.warn { background: var(--color-warn-soft); }
@@ -32,9 +33,9 @@
 .git-detail { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--color-surface); }
 .git-hint { padding: var(--space-2) var(--space-3); color: var(--color-faint); font-size: var(--text-sm); line-height: 1.45; }
 
-.git-commit { display: grid; gap: 6px; padding: var(--space-2) var(--space-2) var(--space-2); border-bottom: 1px solid var(--color-line); flex: none; }
+.git-commit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: var(--space-2) var(--space-2) var(--space-2); border-bottom: 1px solid var(--color-line); flex: none; }
 .git-commit .textarea { min-height: 52px; resize: vertical; font-size: var(--text-md); background: var(--color-surface); }
-.git-commit .row { gap: 8px; font-size: var(--text-xs); padding-left: 2px; }
+.git-commit .row { flex-wrap: wrap; gap: 8px; font-size: var(--text-xs); padding-left: 2px; }
 .git-groups { padding: 2px 4px var(--space-3); }
 .git-group .section-head { padding: 0 4px 0 6px; gap: 6px; margin-top: 4px; }
 .git-group .section-head h3 { text-transform: uppercase; font-size: var(--text-xs); letter-spacing: .04em; color: var(--color-faint); }
@@ -165,12 +166,12 @@
 }
 @media (max-width: 860px) {
   .git { height: auto; min-height: 100%; }
-  .git-bar { flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+  .git-bar { gap: var(--space-2); padding: var(--space-2) var(--space-3); }
   .git-pick { max-width: none; flex: 1 1 60%; }
   .git-bar > .grow { display: none; }
   .git-bar .seg { flex: 1 1 100%; }
   .git-bar .seg > button { flex: 1; justify-content: center; }
-  .git-integrate { flex-wrap: wrap; padding: var(--space-2) var(--space-3); }
+  .git-integrate { padding: var(--space-2) var(--space-3); }
   .git-integrate > span.grow { flex: 1 1 calc(100% - 30px); }
   .git-split, .git-split.history { grid-template-columns: minmax(0, 1fr); }
   .git-split .git-detail { display: none; }

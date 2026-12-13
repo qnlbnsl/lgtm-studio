@@ -278,6 +278,10 @@ button.mc-count:hover { text-decoration: underline; }
   .mc-pane .git-split > .git-list, .mc-pane .fx:not(.phone) > .fx-side, .mc-pane .mb > .mb-list { order: 3; border-right: 0; border-left: 1px solid var(--color-line); }
   .mc-pane .resizer.at-list { left: auto; right: calc(var(--list-now) - 4px); }
   @container mb (max-width: 940px) { .mc-pane .mb.has-thread { grid-template-columns: minmax(0, 1fr) var(--list-now); } }
+  @container mb (max-width: 620px) {
+    .mc-pane .mb, .mc-pane .mb.has-thread { grid-template-columns: minmax(0, 1fr); }
+    .mc-pane .mb .resizer.at-list { display: none; }
+  }
   .mc-pane.no-list .git-split, .mc-pane.no-list .fx:not(.phone), .mc-pane.no-list .mb { grid-template-columns: minmax(0, 1fr); }
   .mc-pane.no-list .mb.has-thread { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
   @container mb (max-width: 940px) { .mc-pane.no-list .mb.has-thread { grid-template-columns: minmax(0, 1fr); } }
