@@ -13,6 +13,7 @@ import (
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/managedfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -178,8 +179,18 @@ func (s *Service) SaveDocument(ctx context.Context, req *connect.Request[lgtmv1.
 	if err != nil {
 		return nil, err
 	}
-	if _, err := validateDocument(msg.GetHarness(), msg.GetText(), nil); err != nil {
+	table, err := validateDocument(msg.GetHarness(), msg.GetText(), nil)
+	if err != nil {
 		return nil, publicError(err)
+	}
+	// Check the edited document here so unrelated saves can still preserve a historical
+	// document with unsupported keys.
+	if msg.GetHarness() == HarnessAntigravity {
+		for _, key := range sortedKeys(table) {
+			if !managedfiles.AntigravitySetting(key) {
+				return nil, publicError(invalid("Studio cannot apply the Antigravity setting %q.", key))
+			}
+		}
 	}
 	fields := append(levelFields(ref, msg.GetBaseRevision()), []byte(msg.GetHarness()), []byte(msg.GetText()), []byte(msg.GetMode().String()))
 	level, err := s.saveAndRead(ctx, req.Header(), lgtmv1connect.AgentFilesServiceSaveDocumentProcedure, ref, fields,

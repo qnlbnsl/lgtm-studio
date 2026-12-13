@@ -14,6 +14,7 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
 
 const cursorSessionLimit = 32768
@@ -71,6 +72,12 @@ func cacheCursorSession(state, id string, response *linkv1.GetSignInResponse) (s
 		return "", acpSetupFailed
 	}
 	record, recorded := readCodexSessionRecord(folder)
+	// Never label a newer cached registry login with an older reply's revision.
+	if recorded && response.GetRevision() < record.revision {
+		if _, registry := registryhome.Decode(response.GetSessionDocument()); registry {
+			return "", acpSetupFailed
+		}
+	}
 	if local, err := readPrivateFile(cursorSessionPath(folder), cursorSessionLimit); err == nil &&
 		cursorSessionValid(local) && recorded && response.GetRevision() <= record.revision {
 		return filepath.Dir(cursorSessionPath(folder)), nil

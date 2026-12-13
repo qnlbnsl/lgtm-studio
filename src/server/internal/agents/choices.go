@@ -191,8 +191,7 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 		if command.GetRegistryId() == "" {
 			return nil
 		}
-		var current bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id WHERE s.id=$1 AND s.registry_id=$2 AND s.enabled AND s.document_revision=$3 AND m.machine_id=$4 AND m.session_revision=$3 AND m.registry_check_id=$5)`, command.GetSignInId(), command.RegistryId, check.Revision, machineID, report.CommandId).Scan(&current); err != nil || !current {
+		if current, err := link.CurrentRegistryCheck(ctx, tx, machineID, report.CommandId, command, check.Revision); err != nil || !current {
 			return err
 		}
 		if err := s.signIns.Outcome(ctx, tx, machineID, command.GetSignInId(), check.Works, nil); err != nil {
@@ -202,7 +201,7 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 			if _, known := webv1.RegistryCheckFailure_name[int32(check.Failure)]; !known {
 				return link.ErrInvalidMessage
 			}
-			_, err = tx.Exec(ctx, `UPDATE sign_in_machines SET check_failure=$3 WHERE sign_in_id=$1 AND machine_id=$2 AND state='refused'`,
+			_, err = tx.Exec(ctx, `UPDATE sign_in_machines SET check_failure=$3, harness_description=NULL WHERE sign_in_id=$1 AND machine_id=$2 AND state='refused'`,
 				command.GetSignInId(), machineID, int32(check.Failure))
 			return err
 		}
@@ -217,8 +216,7 @@ func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 		if cmd.GetAccountRevision() != 0 {
-			var current bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_ins s JOIN sign_in_machines m ON s.id=m.sign_in_id WHERE s.id=$1 AND m.machine_id=$2 AND s.enabled AND s.document_revision=$3 AND m.session_revision=$3 AND m.state='works' AND m.registry_check_id=$4)`, cmd.GetSignInId(), machineID, cmd.AccountRevision, report.CommandId).Scan(&current); err != nil || !current {
+			if current, err := link.CurrentRegistryCheck(ctx, tx, machineID, report.CommandId, cmd, cmd.AccountRevision); err != nil || !current {
 				return err
 			}
 		}

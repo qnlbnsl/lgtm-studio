@@ -210,11 +210,21 @@ func cursorOwnerServers(home string) (map[string]any, error) {
 		return nil, err
 	}
 	servers := map[string]any{}
-	listed, _ := document["mcpServers"].(map[string]any)
+	listed, ok := document["mcpServers"].(map[string]any)
+	if !ok && len(document) != 0 {
+		return nil, errAgentFileServers
+	}
 	for name, server := range listed {
-		if !strings.HasPrefix(strings.ToLower(name), "lgtm") {
-			servers[name] = server
+		if strings.HasPrefix(strings.ToLower(name), "lgtm") {
+			continue
 		}
+		entry, _ := server.(map[string]any)
+		command, _ := entry["command"].(string)
+		address, _ := entry["url"].(string)
+		if !acpIdentifier(name, 256) || command == "" && address == "" {
+			return nil, errAgentFileServers
+		}
+		servers[name] = server
 	}
 	return servers, nil
 }

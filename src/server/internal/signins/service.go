@@ -641,7 +641,8 @@ func (s *Service) queueSignInCheck(ctx context.Context, tx *store.Tx, machineID 
 	return err
 }
 
-// checkTargets returns the online machines that have the sign-in's harness and can use it.
+// A registry check delivers the credential before the machine can verify it.
+// Native checks also require the harness to be installed.
 func (s *Service) checkTargets(ctx context.Context, tx *store.Tx, r record) ([]string, error) {
 	var installed []string
 	var err error
@@ -666,7 +667,7 @@ func (s *Service) checkTargets(ctx context.Context, tx *store.Tx, r record) ([]s
 		if err != nil {
 			return nil, err
 		}
-		if usableOn(r, row, found) {
+		if r.hasToken || found && row.hasSession {
 			targets = append(targets, machineID)
 		}
 	}

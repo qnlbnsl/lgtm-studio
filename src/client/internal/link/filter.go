@@ -883,6 +883,8 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 			safe = f.reportTextSafe(value.Message())
 		case field.Kind() == protoreflect.StringKind:
 			safe = !f.containsSecret(value.String())
+		case field.FullName() == appliedFilesSHA256:
+			safe = len(value.Bytes()) == sha256.Size
 		case field.FullName() == testSourcePackedSHA256, field.FullName() == testSourceHeaderSHA256,
 			field.FullName() == repositoryFileSHA256:
 			// The digest of a packed source is the hash of the repository's files, and the digest of a
@@ -909,6 +911,9 @@ var testSourceHeaderSHA256 = (&linkv1.TestSourceHeader{}).ProtoReflect().Descrip
 
 // repositoryFileSHA256 names the digest of a repository file, which reportTextSafe lets pass.
 var repositoryFileSHA256 = (&linkv1.RepositoryFile{}).ProtoReflect().Descriptor().Fields().ByName("sha256").FullName()
+
+// The receipt identifies the managed files before any secret values are fetched.
+var appliedFilesSHA256 = (&linkv1.AgentStarted{}).ProtoReflect().Descriptor().Fields().ByName("applied_files_sha256").FullName()
 
 // repositoryFileTextLimit is the largest text of a repository file that AgentStarted carries (stage
 // 2, part 10, rule 34b).

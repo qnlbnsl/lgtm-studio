@@ -10,6 +10,42 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
+func TestCursorStartKeepsNativeURLServers(t *testing.T) {
+	const config = `{"mcpServers":{"docs":{"url":"https://docs.example/mcp","headers":{"Authorization":"${env:LGTM_SECRET_DOCS}"}}}}`
+	files := []*linkv1.AgentFile{
+		{Path: cursorConfigName, Content: []byte("{}")},
+		{Path: cursorMCPName, Content: []byte(config)},
+	}
+	r, _ := newSignInRunner(t, &signInFetcherDouble{})
+	r.opts.StartFiles = &startFilesDouble{pages: onePage(files...), secrets: []*linkv1.StartSecret{{Variable: "LGTM_SECRET_DOCS", Value: "fixture-token"}}}
+	req := filesStart(cursorHarness, files)
+	l := &lead{agent: signInTestAgent, id: signInTestStart}
+	if reason := r.prepareSignIn(t.Context(), l, req); reason != startPrepared {
+		t.Fatal(reason)
+	}
+	launch, err := r.resolveLaunch(t.Context(), l, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareCursorLaunch(launch, req.PermissionLevel); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(launch.SignIn.Home, ".cursor", cursorMCPName))
+	if err != nil || len(launch.SignIn.Servers) != 0 || len(launch.SignIn.Secrets) != 1 {
+		t.Fatalf("invalid Cursor server delivery (%v)", err)
+	}
+	var doc struct {
+		MCPServers map[string]struct {
+			URL     string
+			Headers map[string]string
+		}
+	}
+	if json.Unmarshal(got, &doc) != nil || doc.MCPServers["docs"].URL != "https://docs.example/mcp" ||
+		doc.MCPServers["docs"].Headers["Authorization"] != "${env:LGTM_SECRET_DOCS}" {
+		t.Fatal("the Cursor profile did not preserve the URL and environment reference")
+	}
+}
+
 // The composed Cursor files of a start keep the owner's keys and tool servers, and LGTM Studio's
 // keys and tool server win over them (stage 2, part 10, rules 15 and 18).
 func TestCursorLaunchMergesTheComposedAgentFiles(t *testing.T) {

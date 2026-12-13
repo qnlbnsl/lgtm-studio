@@ -44,16 +44,18 @@ func TestAccountUsageReportValidation(t *testing.T) {
 		t.Fatal("A sparse reading without windows was refused.")
 	}
 	for name, change := range map[string]func(*linkv1.AccountUsageObserved){
-		"account":      func(o *linkv1.AccountUsageObserved) { o.AccountId = strings.ToUpper(o.AccountId) },
-		"harness":      func(o *linkv1.AccountUsageObserved) { o.Harness = "gemini" },
-		"sample time":  func(o *linkv1.AccountUsageObserved) { o.ObservedAt = nil },
-		"key":          func(o *linkv1.AccountUsageObserved) { o.Limits[0].Key = "Codex Primary" },
-		"long key":     func(o *linkv1.AccountUsageObserved) { o.Limits[0].Key = strings.Repeat("k", 65) },
-		"repeated key": func(o *linkv1.AccountUsageObserved) { o.Limits[1].Key = o.Limits[0].Key },
-		"basis points": func(o *linkv1.AccountUsageObserved) { o.Limits[0].UsedBasisPoints = proto.Uint32(10001) },
-		"model":        func(o *linkv1.AccountUsageObserved) { o.Limits[1].ModelId = proto.String(strings.Repeat("m", 129)) },
-		"window":       func(o *linkv1.AccountUsageObserved) { o.Limits[0].WindowMinutes = proto.Uint32(0) },
-		"signal":       func(o *linkv1.AccountUsageObserved) { o.Limits[0].Signal = 9 },
+		"revision without sign-in": func(o *linkv1.AccountUsageObserved) { o.CredentialRevision = 1 },
+		"oversized revision":       func(o *linkv1.AccountUsageObserved) { o.SignInId = new("fixture"); o.CredentialRevision = 1 << 63 },
+		"account":                  func(o *linkv1.AccountUsageObserved) { o.AccountId = strings.ToUpper(o.AccountId) },
+		"harness":                  func(o *linkv1.AccountUsageObserved) { o.Harness = "gemini" },
+		"sample time":              func(o *linkv1.AccountUsageObserved) { o.ObservedAt = nil },
+		"key":                      func(o *linkv1.AccountUsageObserved) { o.Limits[0].Key = "Codex Primary" },
+		"long key":                 func(o *linkv1.AccountUsageObserved) { o.Limits[0].Key = strings.Repeat("k", 65) },
+		"repeated key":             func(o *linkv1.AccountUsageObserved) { o.Limits[1].Key = o.Limits[0].Key },
+		"basis points":             func(o *linkv1.AccountUsageObserved) { o.Limits[0].UsedBasisPoints = proto.Uint32(10001) },
+		"model":                    func(o *linkv1.AccountUsageObserved) { o.Limits[1].ModelId = proto.String(strings.Repeat("m", 129)) },
+		"window":                   func(o *linkv1.AccountUsageObserved) { o.Limits[0].WindowMinutes = proto.Uint32(0) },
+		"signal":                   func(o *linkv1.AccountUsageObserved) { o.Limits[0].Signal = 9 },
 		"seventeen": func(o *linkv1.AccountUsageObserved) {
 			o.Limits = nil
 			for i := range 17 {

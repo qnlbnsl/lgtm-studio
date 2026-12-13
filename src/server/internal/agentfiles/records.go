@@ -136,27 +136,39 @@ func validRepositoryFile(file *linkv1.RepositoryFile) bool {
 	return len(text) <= MaxRepositoryFileBytes && utf8.ValidString(text) && string(sum[:]) == string(file.GetSha256())
 }
 
-// ObserveAgentStarted records the repository file that a start names, and opens one request for
+// ObserveAgentStarted records the managed file receipt and the repository file, and opens one request for
 // a content that the owner has neither approved nor refused (rules 34 and 34b). It runs in the
 // link's write, before the Agents part applies the report.
 func (s *Service) ObserveAgentStarted(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	report := event.GetAgentStarted()
+	digest := report.GetAppliedFilesSha256()
 	file := report.GetRepositoryFile()
-	if file == nil || !validRepositoryFile(file) {
+	if len(digest) != 0 && len(digest) != sha256.Size || len(digest) == 0 && file == nil {
 		return nil
 	}
-	shown := &lgtmv1.RepositoryFile{Name: file.GetName(), Size: file.GetSize(), Sha256: file.GetSha256(), Given: file.GetGiven()}
-	data, err := proto.Marshal(shown)
-	if err != nil {
-		return err
+	var data []byte
+	if file != nil {
+		if !validRepositoryFile(file) {
+			return nil
+		}
+		shown := &lgtmv1.RepositoryFile{Name: file.GetName(), Size: file.GetSize(), Sha256: file.GetSha256(), Given: file.GetGiven()}
+		var err error
+		if data, err = proto.Marshal(shown); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.Exec(ctx, `
-UPDATE agent_start_setups SET repository_file = $4
-WHERE agent_id = $1 AND start_id = $2 AND machine_id = $3`, report.GetAgentId(), report.GetStartId(), machineID, data); err != nil {
+	// The first report may arrive before Agents binds its run. Later reports must
+	// match that binding. A repeat without a receipt never clears a previous match.
+	tag, err := tx.Exec(ctx, `
+UPDATE agent_start_setups
+SET repository_file = COALESCE($4, repository_file), files_applied = files_applied OR $5
+WHERE agent_id = $1 AND start_id = $2 AND machine_id = $3
+  AND (NOT $5 OR files_sha256 = $6)
+  AND EXISTS (SELECT 1 FROM agents WHERE id = $1 AND start_id = $2 AND machine_id = $3
+              AND state IN ('starting', 'working', 'idle') AND (run_id IS NULL OR run_id = $7))`,
+		report.GetAgentId(), report.GetStartId(), machineID, data, len(digest) != 0, digest, report.GetRunId())
+	if err != nil || tag.RowsAffected() == 0 || file == nil || file.Text == nil {
 		return err
-	}
-	if file.Text == nil {
-		return nil
 	}
 	var projectID string
 	err = tx.QueryRow(ctx, "SELECT project_id FROM agents WHERE id = $1 AND machine_id = $2", report.GetAgentId(), machineID).Scan(&projectID)
@@ -170,7 +182,7 @@ WHERE agent_id = $1 AND start_id = $2 AND machine_id = $3`, report.GetAgentId(),
 	if err != nil || repositoryID == "" {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `
+	tag, err = tx.Exec(ctx, `
 INSERT INTO repository_file_approvals (repository_id, sha256, name, decision, text, seen_at)
 VALUES ($1, $2, $3, 'waiting', $4, clock_timestamp())
 ON CONFLICT (repository_id, sha256) DO NOTHING`, repositoryID, file.GetSha256(), file.GetName(), file.GetText())

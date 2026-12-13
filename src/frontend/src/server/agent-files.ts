@@ -77,7 +77,7 @@ const RESERVED: Record<string, readonly string[]> = {
     'sandbox_workspace_write', 'notify', 'cli_auth_credentials_store', 'project_doc_max_bytes', 'project_doc_fallback_filenames',
     'developer_instructions', 'model_instructions_file', 'mcp_servers.lgtm'],
   antigravity: ['agentMode', 'toolPermission', 'enableTerminalSandbox', 'permissions', 'model', 'thoughtLevel', 'modelProvider',
-    'mcpServers', 'env', 'hooks', 'plugins', 'customizationDiscovery', 'attribution'],
+    'mcpServers', 'env', 'hooks', 'plugins', 'customizationDiscovery', 'trustedWorkspaces', 'attribution'],
   cursor: ['version', 'editor', 'permissions', 'approvalMode', 'attribution', 'model'],
 };
 
@@ -121,7 +121,7 @@ function tomlPaths(text: string): string[][] {
   return out;
 }
 
-export type DocumentProblem = { kind: 'reserved'; path: string } | { kind: 'not-object' } | { kind: 'long' } | null;
+export type DocumentProblem = { kind: 'reserved' | 'unsupported'; path: string } | { kind: 'not-object' } | { kind: 'long' } | null;
 /**
  * Why a harness document cannot be saved, as far as the page can tell: it is too long, a JSON document is not an object,
  * or it sets a key that LGTM Studio reserves (rule 10). An empty document is the empty object.
@@ -139,9 +139,14 @@ export function documentProblem(harness: string, text: string): DocumentProblem 
   }
   const joined = paths.map((p) => p.join('.'));
   for (const reserved of RESERVED[harness] ?? []) if (joined.includes(reserved)) return { kind: 'reserved', path: reserved };
+  if (harness === 'antigravity') {
+    const supported = ['colorScheme', 'altScreenMode', 'notifications', 'vimMode', 'screenReaderMode'];
+    const unknown = paths.find((path) => path.length === 1 && !supported.includes(path[0]!));
+    if (unknown) return { kind: 'unsupported', path: unknown[0]! };
+  }
   // Every tool server of Cursor whose name begins with `lgtm` is reserved.
   if (harness === 'cursor') {
-    const own = paths.find((p) => p.length === 2 && p[0] === 'mcpServers' && p[1]!.startsWith('lgtm'));
+    const own = paths.find((p) => p.length === 2 && p[0] === 'mcpServers' && p[1]!.toLowerCase().startsWith('lgtm'));
     if (own) return { kind: 'reserved', path: own.join('.') };
   }
   return null;

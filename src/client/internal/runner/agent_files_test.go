@@ -95,6 +95,52 @@ func onePage(files ...*linkv1.AgentFile) [][]*linkv1.AgentFile { return [][]*lin
 
 func noGap(int) time.Duration { return time.Millisecond }
 
+func TestManagedFilesReceiptFollowsThePreparedProfile(t *testing.T) {
+	for _, fixture := range []struct{ harness, path, content, want string }{
+		{claudeHarness, "settings.json", `{"language":"French"}`, "French"},
+		{codexHarness, "config.toml", codexHomeConfig + "verbosity = \"low\"\n", `verbosity = "low"`},
+		{cursorHarness, cursorConfigName, `{"network":{"useHttp1ForAgent":true}}`, `"useHttp1ForAgent":true`},
+		{antigravityHarness, antigravitySettings, `{"colorScheme":"dark"}`, `"colorScheme":"dark"`},
+	} {
+		t.Run(fixture.harness, func(t *testing.T) {
+			files := []*linkv1.AgentFile{{Path: fixture.path, Content: []byte(fixture.content)}}
+			req := filesStart(fixture.harness, files)
+			for range 2 {
+				r, _ := newSignInRunner(t, &signInFetcherDouble{})
+				r.opts.StartFiles = &startFilesDouble{pages: onePage(files...)}
+				l := &lead{agent: signInTestAgent, id: signInTestStart}
+				if reason := r.prepareSignIn(t.Context(), l, req); reason != startPrepared {
+					t.Fatalf("preparing files failed with %v", reason)
+				}
+				launch, err := r.resolveLaunch(t.Context(), l, req)
+				if err != nil || !bytes.Equal(launch.SignIn.AppliedFilesSHA256, req.FilesSha256) {
+					t.Fatalf("the launch did not carry the installed revision (%v)", err)
+				}
+				home := launch.SignIn.Home
+				switch fixture.harness {
+				case cursorHarness:
+					err = prepareCursorLaunch(launch, req.PermissionLevel)
+				case antigravityHarness:
+					err = writeAntigravitySettings(home, req.ResolvedPath, "", req.PermissionLevel, launch.SignIn, nil)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := os.ReadFile(filepath.Join(home, fixture.path))
+				if err != nil || !strings.Contains(string(got), fixture.want) {
+					t.Fatalf("expected %q in the private profile, got %q (%v)", fixture.want, got, err)
+				}
+				// The supplied revision alone cannot stand in for a receipt. A stale
+				// handoff must fail before the process starts.
+				l.signIn.AppliedFilesSHA256[0] ^= 1
+				if _, err := r.resolveLaunch(t.Context(), l, req); !errors.Is(err, errInstructionsMissing) {
+					t.Fatalf("a mismatched file receipt returned %v", err)
+				}
+			}
+		})
+	}
+}
+
 // TestStartFilesArriveInPagesAndAreChecked checks rule 23: the files of a start arrive in pages of at
 // most 256 KiB, are checked against files_sha256, and every failure is "instructions missing".
 func TestStartFilesArriveInPagesAndAreChecked(t *testing.T) {

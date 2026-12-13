@@ -14,7 +14,9 @@ import (
 func TestWindowlessHarnessSubscriptionRecovers(t *testing.T) {
 	f := newUsageFixture(t, "usage_windowless_harnesses")
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "CREATE TABLE sign_ins (id text PRIMARY KEY, harness text, kind text)")
+		_, err := tx.Exec(ctx, `CREATE TABLE sign_ins (id text PRIMARY KEY, harness text, kind text, enabled boolean DEFAULT true,
+			registry_id text DEFAULT '', document_revision bigint DEFAULT 0);
+			CREATE TABLE sign_in_machines (sign_in_id text, machine_id text, session_revision bigint, state text)`)
 		return err
 	})
 	for _, harness := range []string{"antigravity", "cursor"} {
@@ -24,7 +26,7 @@ func TestWindowlessHarnessSubscriptionRecovers(t *testing.T) {
 			second := f.seedAgent(t, harness, "Second")
 			third := f.seedAgent(t, harness, "Third")
 			f.write(t, func(ctx context.Context, tx *store.Tx) error {
-				if _, err := tx.Exec(ctx, "INSERT INTO sign_ins VALUES ($1, $2, 'subscription')", signInID, harness); err != nil {
+				if _, err := tx.Exec(ctx, "INSERT INTO sign_ins (id,harness,kind) VALUES ($1, $2, 'subscription')", signInID, harness); err != nil {
 					return err
 				}
 				for _, a := range []ledgerAgent{first, second, third} {

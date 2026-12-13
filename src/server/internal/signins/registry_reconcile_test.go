@@ -44,8 +44,13 @@ func registryDocument(value string) *linkv1.PutSignInRequest_SessionDocument {
 
 func (f *registryFixture) login(t *testing.T, name string) string {
 	t.Helper()
+	return f.loginAccount(t, name, "gemini", "gemini", registryDocument("b25l"))
+}
+
+func (f *registryFixture) loginAccount(t *testing.T, name, harness, registryID string, doc *linkv1.PutSignInRequest_SessionDocument) string {
+	t.Helper()
 	added, err := f.service.AddSignIn(t.Context(), request(f.fixture, &webv1.AddSignInRequest{
-		Harness: "gemini", RegistryId: "gemini", SyncSession: true, Name: name,
+		Harness: harness, RegistryId: registryID, SyncSession: true, Name: name,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -55,12 +60,12 @@ func (f *registryFixture) login(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := f.receive(t, f.writer, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: registryDocument("b25l")})
+	saved, err := f.receive(t, f.writer, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: doc})
 	if err != nil || !saved.GetStored() || saved.GetRevision() != 1 {
 		t.Fatalf("saving the first revision: %v", err)
 	}
 	f.report(t, f.writer, finished(a.Id, linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
-	if got, err := f.handOut(t, f.peer, id); err != nil || got.GetRevision() != 1 {
+	if got, err := f.handOut(t, f.peer, id); err != nil || got.GetRevision() != 1 || !bytes.Equal(got.GetSessionDocument(), doc.SessionDocument) {
 		t.Fatalf("delivering the first revision: %v", err)
 	}
 	return id
@@ -84,15 +89,64 @@ func (f *registryFixture) requestCheck(t *testing.T, id string) {
 
 func (f *registryFixture) result(t *testing.T, machine, command string, revision uint64, failure webv1.RegistryCheckFailure) {
 	t.Helper()
+	f.accountResult(t, "gemini", machine, command, revision, failure)
+}
+
+func (f *registryFixture) accountResult(t *testing.T, harness, machine, command string, revision uint64, failure webv1.RegistryCheckFailure) {
+	t.Helper()
 	f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
 		return f.agents.ApplyHarnessDescribed(ctx, tx, machine, &linkv1.HarnessDescribed{
-			CommandId: command, Harness: "gemini",
+			CommandId: command, Harness: harness,
 			Result: &linkv1.HarnessDescribed_RegistryAccount{RegistryAccount: &linkv1.RegistryAccountCheck{
 				Revision: revision, Works: failure == 0, Failure: failure,
 			}},
 		})
 	})
 	f.settle(t, command)
+}
+
+func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
+	f := newRegistryFixture(t, "registry_peer_profiles")
+	for _, tc := range []struct{ harness, registry, mode string }{
+		{HarnessClaude, "claude-acp", "auto"},
+		{HarnessCodex, "codex-acp", "agent"},
+		{HarnessCursor, "cursor", "agent"},
+		{HarnessAntigravity, "antigravity-acp", "accept-edits"},
+	} {
+		t.Run(tc.harness, func(t *testing.T) {
+			doc := &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"acpRegistryAccount":"` + tc.registry + `","files":{"session":"b25l"}}`)}
+			id := f.loginAccount(t, "Personal", tc.harness, tc.registry, doc)
+			accountCheck := f.checkID(t, f.peer, id)
+			f.accountResult(t, tc.harness, f.peer, accountCheck, 1, 0)
+			profileCheck := f.checkID(t, f.peer, id)
+			if profileCheck == accountCheck || f.machineState(t, id, f.peer).GetDescription() != nil {
+				t.Fatal("The peer needs a separate description using its delivered login")
+			}
+			f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+				cmd, err := link.PendingHarnessDescription(ctx, tx, f.peer, tc.harness, profileCheck)
+				if err != nil || cmd.GetAccountRevision() != 1 || cmd.GetSignInId() != id || !cmd.GetInstall() {
+					t.Fatalf("The profile request was not bound to the delivered revision: %v", err)
+				}
+				return f.agents.ApplyHarnessDescribed(ctx, tx, f.peer, &linkv1.HarnessDescribed{
+					Harness: tc.harness, CommandId: profileCheck,
+					Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{
+						SignedIn: true, AdapterVersion: "fixture", Modes: []*linkv1.HarnessOption{{Id: tc.mode, Label: tc.mode}},
+					}},
+				})
+			})
+			f.settle(t, profileCheck)
+			if !f.machineState(t, id, f.peer).GetDescription().GetSignedIn() {
+				t.Fatal("A verified account and profile did not become available on the second machine")
+			}
+			f.requestCheck(t, id)
+			f.accountResult(t, tc.harness, f.peer, f.checkID(t, f.peer, id), 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_INITIALIZE)
+			f.requestCheck(t, id)
+			f.accountResult(t, tc.harness, f.peer, f.checkID(t, f.peer, id), 1, 0)
+			if f.machineState(t, id, f.peer).GetDescription() != nil {
+				t.Fatal("A rechecked account advertised its old profile before the new check finished")
+			}
+		})
+	}
 }
 
 func TestRegistryReconnectRetriesOnlyDueTransientChecks(t *testing.T) {
@@ -141,6 +195,46 @@ func TestRegistryReconnectRetriesOnlyDueTransientChecks(t *testing.T) {
 	f.result(t, f.peer, next, 1, 0)
 	if f.machineState(t, transient, f.peer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
 		t.Fatal("the successful retry did not restore the account")
+	}
+}
+
+func TestRegistryPreferenceRequiresCurrentCheckOnAgentMachine(t *testing.T) {
+	f := newRegistryFixture(t, "registry_preference")
+	id := f.login(t, "Personal")
+	prefer := func() error {
+		_, err := f.service.SetMachinePreferred(t.Context(), request(f.fixture, &webv1.SetMachinePreferredRequest{
+			SignInId: id, ClientId: f.peer, Preferred: true,
+		}))
+		return err
+	}
+	requireCode(t, prefer(), connect.CodeFailedPrecondition)
+	setRole := func(agents bool) {
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE machines SET runs_agents=$2,runs_tests=true WHERE id=$1", f.peer, agents)
+			return err
+		})
+	}
+	setRole(false)
+	f.result(t, f.peer, f.checkID(t, f.peer, id), 1, 0)
+	setRole(true)
+	requireCode(t, prefer(), connect.CodeFailedPrecondition)
+	f.requestCheck(t, id)
+	cmd := f.checkID(t, f.peer, id)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE link_commands SET expires_at=clock_timestamp() WHERE id=$1", cmd)
+		return err
+	})
+	_, err := f.handOut(t, f.peer, id)
+	requireCode(t, err, connect.CodePermissionDenied)
+	f.result(t, f.peer, cmd, 1, 0)
+	requireCode(t, prefer(), connect.CodeFailedPrecondition)
+	f.requestCheck(t, id)
+	f.result(t, f.peer, f.checkID(t, f.peer, id), 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_INITIALIZE)
+	requireCode(t, prefer(), connect.CodeFailedPrecondition)
+	f.requestCheck(t, id)
+	f.result(t, f.peer, f.checkID(t, f.peer, id), 1, 0)
+	if err := prefer(); err != nil {
+		t.Fatalf("Could not prefer a verified registry account: %v", err)
 	}
 }
 

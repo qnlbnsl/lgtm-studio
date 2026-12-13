@@ -839,12 +839,12 @@ func (u *runnerUsage) forget(start string) {
 // sparse report of the start's bound account, and a later event of the same window replaces one
 // that waits. A start without a binding reports nothing.
 func (r *Runner) limitSink(harness, account string) func(*linkv1.AccountLimitReading) {
-	return r.signInLimitSink(harness, account, "")
+	return r.signInLimitSink(harness, account, "", 0)
 }
 
 // signInLimitSink is limitSink for a start that runs with a sign-in, which names it in each report
 // (stage 2, part 6, rule 47).
-func (r *Runner) signInLimitSink(harness, account, signIn string) func(*linkv1.AccountLimitReading) {
+func (r *Runner) signInLimitSink(harness, account, signIn string, revision uint64) func(*linkv1.AccountLimitReading) {
 	if !validUsageAccountID(account) {
 		return nil
 	}
@@ -889,6 +889,7 @@ func (r *Runner) signInLimitSink(harness, account, signIn string) func(*linkv1.A
 				observed := usageObservation(harness, account, false, limits, nil, time.Now(), r.opts.Filter.SafeKey)
 				if signIn != "" {
 					observed.SignInId = proto.String(signIn)
+					observed.CredentialRevision = revision
 				}
 				if len(observed.GetLimits()) != 0 {
 					_, _ = r.emit(r.ctx, &linkv1.Event{
@@ -1002,6 +1003,9 @@ func (r *Runner) rereadUsage(binding usageBinding, signIn string) {
 		observed := usageObservation(binding.harness, binding.account, true, account.limits, account.ordinary, account.sampledAt, r.opts.Filter.SafeKey)
 		if signIn != "" {
 			observed.SignInId = proto.String(signIn)
+			if launch.SignIn != nil {
+				observed.CredentialRevision = launch.SignIn.CredentialRevision
+			}
 		}
 		_, _ = r.emit(ctx, &linkv1.Event{
 			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: observed},

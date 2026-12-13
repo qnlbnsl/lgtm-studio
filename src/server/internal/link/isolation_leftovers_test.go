@@ -27,9 +27,14 @@ func TestSkippedReadOnlyFoldersReportBounds(t *testing.T) {
 	}
 	report.SkippedReadOnlyFolders = slices.Repeat([]string{"/" + strings.Repeat("s", 1023)}, 16)
 	report.WorktreePath = proto.String("/" + strings.Repeat("w", 8191))
+	report.AppliedFilesSha256 = make([]byte, 32)
 	report.RepositoryFile = &linkv1.RepositoryFile{Text: proto.String(strings.Repeat("x", 32768))}
 	event := &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: report}}
 	if permittedReportKind(machines.ApprovalApproved, event) != ReportAgentStarted {
 		t.Error("a start with a full skipped-folder list and repository file was refused")
+	}
+	report.AppliedFilesSha256 = make([]byte, 33)
+	if permittedReportKind(machines.ApprovalApproved, event) != "" {
+		t.Error("a malformed managed file receipt was admitted")
 	}
 }

@@ -7,6 +7,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/managedfiles"
 )
 
 // Composition is the combined content of the levels above one agent: the global level, its
@@ -42,6 +43,15 @@ func combine(levels ...*lgtmv1.Level) (Composition, error) {
 			table, err := parseDocument(harness, document.GetText())
 			if err != nil {
 				return Composition{}, err
+			}
+			// Older levels may contain keys the profile never installed. Keep the saved
+			// documents intact, but exclude those keys from Setup and the file revision.
+			if harness == HarnessAntigravity {
+				for key := range table {
+					if !managedfiles.AntigravitySetting(key) {
+						delete(table, key)
+					}
+				}
 			}
 			if global || document.GetMode() == lgtmv1.LevelMode_LEVEL_MODE_REPLACE {
 				c.Documents[harness] = table

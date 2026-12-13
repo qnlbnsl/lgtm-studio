@@ -560,9 +560,13 @@ func (r *Runner) prepareAgentFiles(ctx context.Context, l *lead, request *linkv1
 			return err
 		}
 	}
-	servers, err := agentFileServers(files)
-	if err != nil {
-		return errInstructionsMissing
+	// Only Claude needs conversion to session/new parameters. Cursor reads its own
+	// file format, including URL servers without an explicit transport type.
+	var servers []acpMCPServer
+	if harness == claudeHarness {
+		if servers, err = agentFileServers(files); err != nil {
+			return errInstructionsMissing
+		}
 	}
 	var secrets []startSecret
 	if filesNameSecrets(files) {
@@ -578,12 +582,10 @@ func (r *Runner) prepareAgentFiles(ctx context.Context, l *lead, request *linkv1
 	if l.signIn == nil {
 		return acpSetupFailed
 	}
-	if harness == claudeHarness {
-		l.signIn.Servers = servers
-	}
+	l.signIn.Servers = servers
 	l.signIn.Skills = agentFileSkills(harness, files)
 	l.signIn.Secrets = secrets
-	l.signIn.AgentFiles = true
+	l.signIn.AppliedFilesSHA256 = bytes.Clone(request.GetFilesSha256())
 	return nil
 }
 
