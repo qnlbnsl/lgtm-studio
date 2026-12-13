@@ -187,6 +187,8 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
 	switch req.GetTool().(type) {
+	case *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
+		return p.runRepositoryChat(ctx, tx, machineID, req)
 	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
 		if record := p.parts().mockups; record != nil {
 			return record(ctx, tx, machineID, req)
@@ -493,6 +495,7 @@ type withParts struct {
 	work         *board.Board
 	reviews      *reviews.Reviews
 	repositories Repositories
+	chats        RepositoryChats
 	tests        *testruns.Part
 	actions      *actions.Part
 	mockups      mockupTool
