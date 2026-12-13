@@ -187,6 +187,9 @@ for (const lost of [false, true]) {
       await expect(status).toHaveCount(0);
       await expect(restore).toBeDisabled();
       await expect(pane.getByRole('button', { name: 'Cancel', ...exact })).toBeEnabled();
+      site.changeInterval();
+      await expect(alert).toContainText('Settings changed during review.');
+      await expect(restore).toBeDisabled();
     } else {
       await expect(status).toHaveText('Studio saved the browser interval and setup checklist.');
       await expect(alert).toHaveCount(0);
@@ -195,6 +198,29 @@ for (const lost of [false, true]) {
     expect(site.restores).toHaveLength(1);
   });
 }
+
+setupTest('A later settings change replaces an earlier restore error and requires a fresh review', async ({ page, site }) => {
+  const pane = page.locator('.portable-backup');
+  const restore = pane.getByRole('button', { name: 'Restore setup', ...exact });
+  const alert = pane.getByRole('alert');
+  const input = pane.getByLabel('Choose backup', exact);
+  const bytes = Buffer.from(JSON.stringify(backup));
+  await page.route('**/lgtm.v1.SettingsService/RestorePortableSetup', route => route.abort('connectionfailed'), { times: 1 });
+  await input.setInputFiles(file(bytes));
+  await restore.click();
+  await expect(alert).toContainText('Studio could not confirm the change.');
+  await expect(restore).toBeEnabled();
+
+  site.changeInterval();
+  await expect(restore).toBeDisabled();
+  await expect(alert).toHaveText('Settings changed during review. Cancel and review the latest settings before continuing.');
+  await pane.getByRole('button', { name: 'Cancel', ...exact }).click();
+  await input.setInputFiles(file(bytes));
+  await expect(restore).toBeEnabled();
+  await expect(alert).toHaveCount(0);
+  await expect(pane).toContainText(/45 seconds.*20 seconds/);
+  expect(site.restores).toHaveLength(0);
+});
 
 setupTest('Invalid backups never leave the browser or expose their contents', async ({ page, site }) => {
   const valid = JSON.stringify(backup);
