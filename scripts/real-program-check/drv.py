@@ -426,6 +426,7 @@ class Check:
             "hooks": table,
             "statusLine": {"type": "command", "command": f"umask 077; p='{status}'; /bin/cat > \"$p.$$\" && /bin/mv -f \"$p.$$\" \"$p\""},
             "disableRemoteControl": True, "remoteControlAtStartup": False,
+            "syncClaudeAiSkills": False, "syncClaudeAiPlugins": False,
             "disableClaudeAiConnectors": True, "autoMemoryEnabled": False,
             "apiKeyHelper": 'printf %s "$LGTM_CLAUDE_API_KEY"',
         }

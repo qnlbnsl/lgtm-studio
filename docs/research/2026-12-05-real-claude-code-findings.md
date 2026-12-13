@@ -575,3 +575,18 @@ The check `restored_long_prompt` now types a text of four lines, which the edito
 - `run.sh` deletes its copy of the program when it ends.
 - No process of the checks runs.
 - The copy of the scripts, the recordings and the logs remain in `<out>`.
+
+## What the account sync check showed on 2026-12-12
+
+In a two-client installation, a remote start reported skills in the `anthropic-skills` namespace.
+The client rejected the unexpected skills even though it had verified the sign-in.
+A second start with the same account succeeded before the change.
+
+Studio now passes `syncClaudeAiSkills: false` and `syncClaudeAiPlugins: false` when it starts a managed session.
+See the [Claude Code settings reference](https://code.claude.com/docs/en/settings-reference) for the terminal settings.
+The pinned Claude Code 2.1.331 program completed the isolated `smoke` check with these settings.
+The check used the local model substitute and a disposable profile.
+The program reported the start, prompt, stop and end hooks and exited successfully.
+It did not use a signed-in account.
+The same launch policy applies in single-node and multi-node mode.
+A live account with synchronized skills is still needed to verify the effect on the adapter's startup report.

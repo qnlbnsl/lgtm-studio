@@ -155,6 +155,8 @@ func TestClaudeNativeLaunch(t *testing.T) {
 		}
 		APIKeyHelper string `json:"apiKeyHelper"`
 		Remote       *bool  `json:"disableRemoteControl"`
+		SyncSkills   *bool  `json:"syncClaudeAiSkills"`
+		SyncPlugins  *bool  `json:"syncClaudeAiPlugins"`
 	}
 	if err := json.Unmarshal([]byte(flag("--settings")), &settings); err != nil {
 		t.Fatal(err)
@@ -168,6 +170,9 @@ func TestClaudeNativeLaunch(t *testing.T) {
 	}
 	if settings.APIKeyHelper != `printf %s "$LGTM_CLAUDE_API_KEY"` || settings.Remote == nil || !*settings.Remote {
 		t.Fatalf("the settings are %+v", settings)
+	}
+	if settings.SyncSkills == nil || *settings.SyncSkills || settings.SyncPlugins == nil || *settings.SyncPlugins {
+		t.Fatal("the interactive session must explicitly disable account skills and plugins")
 	}
 	if strings.Contains(flag("--settings"), "sk-test-key") {
 		t.Fatal("the key is on the command line")

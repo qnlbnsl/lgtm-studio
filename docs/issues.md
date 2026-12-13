@@ -3630,7 +3630,9 @@ An incompatible choice leaves the session available for recovery in either deplo
 
 On 2026-12-12, the client rejected skills from the anthropic-skills namespace during a Claude start.
 The launch report named skills outside the verified set.
-The origin of those skills needs confirmation before a client can admit them.
+Claude Code loads those skills from the signed-in account when it reads the managed user profile.
+In both deployment modes, Studio requests that Claude Code leave account skills and plugins out of each new or resumed session.
+The client still rejects any unexpected entry in a start report.
 
 ## 2206. A quiet tool call left the chat showing only Working
 
@@ -3697,3 +3699,42 @@ The server now records a separate digest of the link text.
 It does not follow the link or count it as a deletion.
 A link cannot stand in for previous test evidence about the contents of a regular file.
 The same checks apply when the client that runs tests is on another machine.
+
+## 2213. A locally signed macOS desktop image refused to launch
+
+On 2026-12-12, the mounted installer passed signature verification on an Apple silicon Mac.
+The loader then rejected Electron's own framework because the local signatures had no team identifier.
+The candidate build now uses ad hoc signatures for Electron without hardened library validation.
+Published builds still require Developer ID signing, the hardened runtime and notarization.
+The installed candidate reopened the same local database and client identity after an interruption.
+The signing change also applies to the desktop in client and viewer modes.
+
+## 2214. A machine sign-in hid a recorded usage limit
+
+On 2026-12-12, the browser check for clearing a usage restriction reproduced a missing limit on the Harnesses page.
+The message about a separate Studio sign-in replaced the limit on the machine's account row.
+The row now shows both facts in all deployment modes.
+Clearing the restriction removes only the limit.
+It leaves the Studio sign-in requirement visible.
+
+## 2215. The settings tests expected retired controls and startup choices
+
+On 2026-12-12, the integration checks used the former model settings and a service account with outdated permissions.
+The tests now check that the owner can change a model through Models.
+They also check that the old controls cannot override it.
+The worker and stall tests now start with the same account policy as the running server.
+These checks cover the settings shared by both deployment modes.
+
+## 2216. A restart delayed the installation of a signed-in harness
+
+On 2026-12-12, a local desktop restart interrupted the installation of the tools for a verified Codex account.
+The client passed its general isolation check while the Codex check still lacked a required program.
+A read-only chat failed until the next scheduled installation attempt.
+A second restart after installation kept both Claude Code and Codex working.
+
+In both deployment modes, the server can retry an interrupted installation for a verified account on the next check.
+After three scheduled retries for a revision, further interruptions respect the normal delay.
+A running installation still owns its request.
+A rejected login still requires the owner to sign in.
+The account dialog confirms the sign-in separately from runtime readiness.
+Studio still blocks the chat until it can verify the requested isolation.

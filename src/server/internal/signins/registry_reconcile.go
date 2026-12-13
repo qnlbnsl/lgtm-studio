@@ -38,7 +38,9 @@ func (s *Service) reconcileRegistryAccounts(ctx context.Context) error {
 }
 
 // Run changes and the periodic sweep share the same pending checks and retry
-// deadlines. Recheck the machine role under lock before preparing any profiles.
+// deadlines. A verified profile interrupted during setup can retry on the
+// next pass. Once the counter reaches its cap, even a restart loop must wait
+// for the normal deadline. A live command still owns the pair.
 func (s *Service) reconcileRegistryMachine(ctx context.Context, tx *store.Tx, machine string) error {
 	locked, err := collectIDs(ctx, tx, `SELECT id FROM machines WHERE id=$1 AND approval='approved' AND runs_agents FOR NO KEY UPDATE`, machine)
 	if err != nil || len(locked) == 0 {
@@ -46,10 +48,12 @@ func (s *Service) reconcileRegistryMachine(ctx context.Context, tx *store.Tx, ma
 	}
 	accounts, err := collectIDs(ctx, tx, `SELECT s.id FROM sign_ins s
     LEFT JOIN sign_in_machines m ON m.sign_in_id=s.id AND m.machine_id=$1
-    LEFT JOIN link_commands c ON c.id=m.registry_check_id AND c.machine_id=$1 AND c.outcome IS NULL AND c.expires_at>now()
-    WHERE s.enabled AND s.sync_session AND s.registry_id<>'' AND s.document_revision>0 AND c.id IS NULL
+    LEFT JOIN link_commands c ON c.id=m.registry_check_id AND c.machine_id=$1
+    WHERE s.enabled AND s.sync_session AND s.registry_id<>'' AND s.document_revision>0
+    AND (c.id IS NULL OR c.outcome IS NOT NULL OR c.expires_at<=now())
     AND m.state IS DISTINCT FROM 'signed_out'
-    AND (m.retry_revision IS DISTINCT FROM s.document_revision OR m.retry_after IS NULL OR m.retry_after<=now())
+    AND (m.retry_revision IS DISTINCT FROM s.document_revision OR m.retry_after IS NULL OR m.retry_after<=now()
+      OR (c.outcome='interrupted' AND m.retry_count<3 AND m.state='works' AND m.session_revision=s.document_revision))
     AND (m.session_revision IS DISTINCT FROM s.document_revision OR m.state='not_checked'
       OR (m.state='refused' AND m.check_failure<>$2)
       OR (m.state='works' AND (m.description_revision<>s.document_revision OR m.harness_description IS NULL)

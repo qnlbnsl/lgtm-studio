@@ -19,6 +19,8 @@ var fixedDocuments = map[string]string{
   "remoteControlAtStartup": false,
   "settingSources": ["user"],
   "strictMcpConfig": true,
+  "syncClaudeAiSkills": false,
+  "syncClaudeAiPlugins": false,
   "mcpServers": {
     "lgtm": "the tools of LGTM Studio, for a start with tools"
   }

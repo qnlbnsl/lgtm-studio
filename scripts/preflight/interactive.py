@@ -71,6 +71,7 @@ def native_settings():
         "apiKeyHelper": f'printf %s "${KEY_VARIABLE}"',
         "hooks": {event: hook for event in HOOK_EVENTS},
         "disableRemoteControl": True, "remoteControlAtStartup": False,
+        "syncClaudeAiSkills": False, "syncClaudeAiPlugins": False,
         "disableClaudeAiConnectors": True, "autoMemoryEnabled": False,
     }
 
@@ -233,6 +234,7 @@ def acp_session(adapter, work, env, timeout, frames, method, session=None, promp
     """Run one ACP adapter process: open a session, optionally send a prompt, and close it."""
     params = {"_meta": {"claudeCode": {"options": {"settingSources": [], "strictMcpConfig": True,
               "settings": {"disableRemoteControl": True, "remoteControlAtStartup": False,
+                           "syncClaudeAiSkills": False, "syncClaudeAiPlugins": False,
                            "disableClaudeAiConnectors": True, "autoMemoryEnabled": False}}}}}
     outcome = {"method": method}
     with capture.launched([str(adapter)], work, env) as process:

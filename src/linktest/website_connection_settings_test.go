@@ -153,11 +153,15 @@ VALUES ($1, $2, 'claude', repeat('a', 64), true, clock_timestamp(), false)`, row
   const harness = page.getByRole('region', { name: 'Claude Code', ...exact });
   const account = harness.getByRole('group', { name: 'Accounts', ...exact })
     .getByRole('group', { name: 'Restriction fixture', ...exact });
+  const localOnly = account.getByText('Signed in on this machine. Studio needs its own sign-in to run agents.', exact);
+  await check(localOnly).toBeVisible();
   await check(account.getByText('Limit reached', exact)).toBeVisible();
   await account.getByRole('button', { name: 'Actions for Restriction fixture', ...exact }).click();
   await page.getByRole('menuitem', { name: 'Account works again', ...exact }).click();
   await check(page.getByText('LGTM Studio cleared the recorded usage restriction.', exact)).toBeVisible();
-  await check(account.getByText('Signed in', exact)).toBeVisible();
+  await check(account.getByText('Limit reached', exact)).toHaveCount(0);
+  await check(localOnly).toBeVisible();
+  await check(account.getByText('Signed in', exact)).toHaveCount(0);
 `+closeSettingsBrowserScript)
 	if !scalar[bool](t, db, "SELECT ordinary_restriction_cleared FROM usage_accounts WHERE id = $1", row) {
 		t.Fatal("The website did not clear the recorded restriction.")

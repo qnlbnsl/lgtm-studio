@@ -78,7 +78,7 @@ func TestCreateProjectChecksCodexIsolationBeforeSaving(t *testing.T) {
 	f.setMachineIsolation(t, probe)
 	before := f.snapshot(t)
 	requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, "codex-refused"), connect.CodeFailedPrecondition,
-		"Isolation unavailable on Operation fixture. Studio could not verify that Codex can run at this permission level. Choose another machine.")
+		"Isolation unavailable on Operation fixture. Studio could not verify that Codex can run at this permission level. If Codex is still installing, retry after setup finishes. Otherwise, choose another machine.")
 	f.requireUnchanged(t, before)
 	probe.CodexExternalSandbox = true
 	f.setMachineIsolation(t, probe)

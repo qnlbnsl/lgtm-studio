@@ -245,28 +245,29 @@ func claudeEnvironment(launch adapterLaunch) []string {
 // request. Its older setting includeCoAuthoredBy is deprecated there.
 //
 // The setting travels in the session's own settings (`_meta.claudeCode.options.settings`), which
-// Claude Code reads as the settings of its command line. A settings.json in the agent's harness
-// folder would not be read, because session/new sends an empty settingSources list, which turns the
-// user's settings off (stage 2, part 9, "Removal of credits also reaches the harness").
+// Claude Code reads as the settings of its command line, even when a session
+// without agent files has no settings sources.
 func claudeCreditSetting() map[string]string {
 	return map[string]string{"commit": "", "pr": ""}
 }
 
-// withoutClaudeCredits adds the credit setting to the settings of a Claude Code session.
-func withoutClaudeCredits(settings any) map[string]any {
-	merged := map[string]any{}
-	switch fixed := settings.(type) {
-	case map[string]bool:
-		for key, value := range fixed {
-			merged[key] = value
-		}
-	case map[string]any:
-		for key, value := range fixed {
-			merged[key] = value
-		}
+// claudeSessionSettings applies to both the adapter and interactive Claude Code.
+// Enabling the user source for a managed profile also lets Claude Code 2.1.331
+// load skills and plugins from the signed-in account. Turn off that sync at
+// launch so only the pinned and explicitly managed skills can load (issue 2205).
+func claudeSessionSettings(removeCredits bool) map[string]any {
+	settings := map[string]any{
+		"disableRemoteControl":      true,
+		"remoteControlAtStartup":    false,
+		"disableClaudeAiConnectors": true,
+		"syncClaudeAiSkills":        false,
+		"syncClaudeAiPlugins":       false,
+		"autoMemoryEnabled":         false,
 	}
-	merged["attribution"] = claudeCreditSetting()
-	return merged
+	if removeCredits {
+		settings["attribution"] = claudeCreditSetting()
+	}
+	return settings
 }
 
 // withGitIdentity returns the runner's environment of a start with the identity of the account that

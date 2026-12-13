@@ -166,6 +166,7 @@ func sprintFiveSessionNew(checkout string, starts ...*linkv1.StartAgent) map[str
 			"settings": map[string]any{
 				"disableRemoteControl": true, "remoteControlAtStartup": false,
 				"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
+				"syncClaudeAiSkills": false, "syncClaudeAiPlugins": false,
 			},
 		},
 		"emitRawSDKMessages": []any{map[string]any{"type": "system", "subtype": "init"}},

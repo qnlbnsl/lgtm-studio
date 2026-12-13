@@ -219,8 +219,10 @@ function MachineAccountRow({ s, scope, account, now }: { s: State; scope: Sessio
       <div class="c-name"><b>{name}</b></div>
       <div class="c-state">
         {missing ? <>{t('signins.state.not_checked')} · <span class="muted">{t('service.add_subscription.name_is_not_installed_on_this', { name: harnessName(account.harness) })}</span></>
-          : !machineLoginUsable(account.harness) ? t('signins.machine_only')
-          : restriction ? <RestrictionStatus restriction={restriction} /> : t('service.sub_state.signed_in')}
+          : !machineLoginUsable(account.harness) ? <>
+            {restriction && <><RestrictionStatus restriction={restriction} /> · </>}
+            <span>{t('signins.machine_only')}</span>
+          </> : restriction ? <RestrictionStatus restriction={restriction} /> : t('service.sub_state.signed_in')}
       </div>
       <div class="c-use" data-label={t('service.harnesses.5_hours')}><Window limit={five} now={now} /></div>
       <div class="c-use" data-label={t('service.harnesses.this_week')}><Window limit={week} now={now} /></div>
@@ -776,7 +778,7 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
     {terminal.device && terminal.error && <p role="alert" class="error-text">{terminal.error}</p>}
     </>}
     </>}
-    {verified && <p role="status">{t('setup.agents.ready')}</p>}
+    {verified && <p role="status">{t('service.sub_state.signed_in')}</p>}
     {subscription && !verified && <TerminalAttempt terminal={terminal} harness={harness} signIn={signIn} account={name.trim()}
       retry={() => void startFromDialog()} />}
     {error && <p role="alert" class="error-text">{error}</p>}

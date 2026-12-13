@@ -62,6 +62,7 @@ func TestStageTwoRestBServiceSettings(t *testing.T) {
 func restBWorkerIdentityPushAndMerge(t *testing.T) {
 	f := newBotPaired(t)
 	f.connectApp(t)
+	configureGovernedLead(t, f.sprintSixFixture, false)
 	settings := f.settings
 	owner := restBReadSettings(t, settings)
 	owner.GithubAs, owner.RemoveAgentCredits = webv1.GithubAs_GITHUB_AS_OWNER, true
