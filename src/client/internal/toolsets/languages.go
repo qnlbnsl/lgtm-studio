@@ -112,6 +112,9 @@ func (i *installation) uvPython(p platform, r release) error {
 	if err := i.run(filepath.Join(i.stage, "bin", "uv"), env, "--no-config", "python", "install", "--no-bin", r.version); err != nil {
 		return err
 	}
+	if err := i.checkSize(byteLimit); err != nil {
+		return err
+	}
 	// uv can produce absolute links to its staging directory. Link directly to the
 	// versioned interpreter so that the published layout remains relocatable.
 	target := "python/" + key + "/bin/python" + parts[0] + "." + parts[1]
@@ -180,6 +183,9 @@ func installRust(i *installation, p platform, r release) error {
 		"RUSTUP_DIST_SERVER=" + localURL(filepath.Dir(dist)), "RUSTUP_INIT_SKIP_PATH_CHECK=yes"}
 	if err := i.run(init, env, "-y", "--no-modify-path", "--profile", "minimal",
 		"--default-host", p.triple(), "--default-toolchain", r.version); err != nil {
+		return err
+	}
+	if err := i.checkSize(byteLimit); err != nil {
 		return err
 	}
 	toolchain := filepath.Join("rustup", "toolchains", r.version+"-"+p.triple(), "bin")
@@ -283,6 +289,8 @@ func javaIndex(f *fetcher, p platform, r request) (release, error) {
 		arch = "aarch64"
 	}
 	for _, feature := range features {
+		endpoint := fmt.Sprintf("%sassets/feature_releases/%d/ga", base, feature)
+		const sort = "sort_method=DEFAULT&sort_order=DESC"
 		for page := 0; ; page++ {
 			var rows []struct {
 				Version  struct{ Major, Minor, Security int } `json:"version_data"`
@@ -290,23 +298,31 @@ func javaIndex(f *fetcher, p platform, r request) (release, error) {
 					Package struct{ Link, Checksum string }
 				}
 			}
-			address := fmt.Sprintf("%sassets/feature_releases/%d/ga?architecture=%s&os=%s&image_type=jdk&jvm_impl=hotspot&sort_method=VERSION&sort_order=DESC&page_size=20&page=%d",
-				base, feature, arch, osName, page)
-			err := f.json(address, "", &rows)
-			if errors.Is(err, errSourceNotFound) {
+			address := fmt.Sprintf("%s?architecture=%s&os=%s&image_type=jdk&jvm_impl=hotspot&%s&page_size=20&page=%d",
+				endpoint, arch, osName, sort, page)
+			headers, err := f.jsonResponse(address, "", &rows)
+			if page == 0 && errors.Is(err, errSourceNotFound) {
+				// Adoptium returns 404 when a filter finds no builds. Confirm
+				// that the feature endpoint works without the platform filter.
+				var builds []json.RawMessage
+				if lookupErr := f.json(endpoint+"?"+sort+"&page_size=1", "", &builds); lookupErr != nil {
+					return release{}, fmt.Errorf("Java %d release lookup: %w", feature, lookupErr)
+				}
 				break
 			}
 			if err != nil {
-				return release{}, err
+				return release{}, fmt.Errorf("Java %d release lookup: %w", feature, err)
 			}
 			for _, row := range rows {
 				v := fmt.Sprintf("%d.%d.%d", row.Version.Major, row.Version.Minor, row.Version.Security)
-				if len(row.Binaries) > 0 && r.matches(v) {
-					pkg := row.Binaries[0].Package
-					return release{v, artifact{pkg.Link, "sha256:" + pkg.Checksum}}, nil
+				for _, binary := range row.Binaries {
+					pkg := binary.Package
+					if r.matches(v) && pkg.Link != "" && pkg.Checksum != "" {
+						return release{v, artifact{pkg.Link, "sha256:" + pkg.Checksum}}, nil
+					}
 				}
 			}
-			if len(rows) < 20 {
+			if !strings.Contains(headers.Get("Link"), `rel="next"`) {
 				break
 			}
 		}

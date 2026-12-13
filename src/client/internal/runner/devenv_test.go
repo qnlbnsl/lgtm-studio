@@ -38,7 +38,7 @@ func TestAgentCheckoutTools(t *testing.T) {
 	write(filepath.Join(second, ".nvmrc"), "26")
 	write(filepath.Join(second, "package.json"), `{"engines":{"node":">=26.13 <27"},"packageManager":"pnpm@12.16.1"}`)
 	defaultPath := filepath.Join(versions, "v24.14.0", "bin") + ":/usr/bin:/bin"
-	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, SearchPath: defaultPath})
+	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, SearchPath: defaultPath, DisableToolInstall: true})
 	iso.record(sandbox.Result{Kind: sandbox.KindBubblewrap, State: sandbox.StateWorks, Program: program})
 	req := &linkv1.StartAgent{AgentId: "tools", Harness: "claude", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS}
 	base := adapterLaunch{Program: "/bin/sh", Args: []string{"-ec", `test ! -w "$(command -v node)"

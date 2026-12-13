@@ -116,9 +116,12 @@ func newTestRunner(t *testing.T, program, workspace string, minute time.Duration
 	t.Helper()
 	r, err := New(Options{
 		StateDir: t.TempDir(), Workspace: workspace, Program: program,
-		Env:    []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "LGTM_SECRET=x"},
-		Minute: minute, StopGrace: 500 * time.Millisecond, Tick: 50 * time.Millisecond,
-		ExtraArgs: []string{"--action-offline-mode"},
+		Env:                []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "LGTM_SECRET=x"},
+		Minute:             minute,
+		StopGrace:          500 * time.Millisecond,
+		Tick:               50 * time.Millisecond,
+		ExtraArgs:          []string{"--action-offline-mode"},
+		DisableToolInstall: true,
 	})
 	if err != nil {
 		t.Fatal(err)

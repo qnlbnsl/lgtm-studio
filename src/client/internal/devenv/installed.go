@@ -185,7 +185,7 @@ func (s *scan) installation(dir, name, programName string) (tool, bool) {
 		(filepath.Base(filepath.Dir(version)) == name || filepath.Base(filepath.Dir(version)) == "node" && nodeManager(name)) {
 		resolved, err := filepath.EvalSymlinks(version)
 		if err == nil && resolved == version && inside(bin, version) && inside(target, version) {
-			return tool{name: name, binary: binary, bin: dir, roots: []string{version}}, true
+			return tool{name: name, binary: binary, bin: dir, roots: []string{version}, managed: true}, true
 		}
 		return tool{}, false
 	}

@@ -22,7 +22,10 @@ import (
 
 const metadataLimit = 32 << 20
 
-var errSourceNotFound = errors.New("tool source returned HTTP 404")
+var (
+	errSourceNotFound  = errors.New("tool source returned HTTP 404")
+	errArchiveChecksum = errors.New("the tool source did not publish a checksum for the archive")
+)
 
 type fetcher struct {
 	ctx      context.Context
@@ -59,27 +62,37 @@ func (f *fetcher) get(address, accept string) (*http.Response, error) {
 }
 
 func (f *fetcher) metadata(address, accept string) ([]byte, error) {
+	data, _, err := f.metadataResponse(address, accept)
+	return data, err
+}
+
+func (f *fetcher) metadataResponse(address, accept string) ([]byte, http.Header, error) {
 	resp, err := f.get(address, accept)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, metadataLimit+1))
 	if err != nil || len(data) > metadataLimit {
-		return nil, errors.New("cannot read tool source metadata within the size limit")
+		return nil, nil, errors.New("cannot read tool source metadata within the size limit")
 	}
-	return data, nil
+	return data, resp.Header, nil
 }
 
 func (f *fetcher) json(address, accept string, value any) error {
-	data, err := f.metadata(address, accept)
+	_, err := f.jsonResponse(address, accept, value)
+	return err
+}
+
+func (f *fetcher) jsonResponse(address, accept string, value any) (http.Header, error) {
+	data, headers, err := f.metadataResponse(address, accept)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if json.Unmarshal(data, value) != nil {
-		return errors.New("tool source returned invalid release metadata")
+		return nil, errors.New("tool source returned invalid release metadata")
 	}
-	return nil
+	return headers, nil
 }
 
 func (f *fetcher) checksums(address, filename string) (string, error) {
@@ -94,7 +107,7 @@ func (f *fetcher) checksums(address, filename string) (string, error) {
 			return "sha256:" + fields[0], nil
 		}
 	}
-	return "", errors.New("the tool source did not publish a checksum for the archive")
+	return "", errArchiveChecksum
 }
 
 func digest(checksum string) (hash.Hash, []byte, error) {
@@ -130,6 +143,7 @@ type installation struct {
 	*fetcher
 	stage, work              string
 	downloadLeft, unpackLeft int64
+	entryLimit, entries      int
 }
 
 func (i *installation) download(a artifact, dest string) error {

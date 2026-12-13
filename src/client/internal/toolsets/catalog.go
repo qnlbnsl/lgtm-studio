@@ -237,15 +237,89 @@ func bunIndex(f *fetcher, p platform, r request) (release, error) {
 }
 
 func denoIndex(f *fetcher, p platform, r request) (release, error) {
-	const repo = "denoland/deno"
-	v, err := githubTags(f, repo, "v", r)
-	if err != nil {
-		return release{}, err
-	}
+	const base = "https://api.github.com/repos/denoland/deno/releases"
+	const accept = "application/vnd.github+json"
 	filename := "deno-" + p.triple() + ".zip"
-	address := "https://github.com/" + repo + "/releases/download/v" + v + "/" + filename
-	sum, err := f.checksums(address+".sha256sum", filename)
-	return release{v, artifact{address, sum}}, err
+	type githubRelease struct {
+		Tag               string `json:"tag_name"`
+		Draft, Prerelease bool
+		Assets            []struct {
+			Name, Digest, State string
+			URL                 string `json:"browser_download_url"`
+		}
+	}
+	type candidate struct {
+		release
+		sidecar string
+	}
+	var candidates []candidate
+	collect := func(row githubRelease) {
+		v, _ := strings.CutPrefix(row.Tag, "v")
+		if row.Draft || row.Prerelease || !stableVersion(v) || !r.matches(v) {
+			return
+		}
+		c := candidate{release: release{version: v}}
+		for _, a := range row.Assets {
+			if a.State != "uploaded" || a.URL == "" {
+				continue
+			}
+			switch a.Name {
+			case filename:
+				c.asset = artifact{a.URL, a.Digest}
+			case filename + ".sha256sum":
+				c.sidecar = a.URL
+			}
+		}
+		if c.asset.url != "" {
+			candidates = append(candidates, c)
+		}
+	}
+	if r.exact != "" {
+		var row githubRelease
+		if err := f.json(base+"/tags/v"+r.exact, accept, &row); err != nil {
+			if errors.Is(err, errSourceNotFound) {
+				return release{}, fmt.Errorf("Deno %s: %w", r.exact, errNoRelease)
+			}
+			return release{}, err
+		}
+		collect(row)
+		if len(candidates) == 0 {
+			return release{}, fmt.Errorf("Deno %s has no %s archive: %w", r.exact, filename, errNoRelease)
+		}
+	} else {
+		for page := 1; ; page++ {
+			var rows []githubRelease
+			if err := f.json(fmt.Sprintf("%s?per_page=30&page=%d", base, page), accept, &rows); err != nil {
+				return release{}, err
+			}
+			for _, row := range rows {
+				collect(row)
+			}
+			if len(rows) < 30 {
+				break
+			}
+		}
+	}
+	slices.SortFunc(candidates, func(a, b candidate) int { return CompareVersions(b.version, a.version) })
+	for _, c := range candidates {
+		if _, _, err := digest(c.asset.checksum); err == nil {
+			return c.release, nil
+		}
+		if c.sidecar != "" {
+			sum, err := f.checksums(c.sidecar, filename)
+			if err != nil && !errors.Is(err, errSourceNotFound) && !errors.Is(err, errArchiveChecksum) {
+				return release{}, err
+			}
+			if _, _, err := digest(sum); err == nil {
+				c.asset.checksum = sum
+				return c.release, nil
+			}
+		}
+	}
+	if r.exact != "" {
+		return release{}, fmt.Errorf("Deno %s has no supported archive checksum for %s", r.exact, filename)
+	}
+	return release{}, fmt.Errorf("%w with a verifiable Deno archive checksum", errNoRelease)
 }
 
 func goIndex(f *fetcher, p platform, r request) (release, error) {

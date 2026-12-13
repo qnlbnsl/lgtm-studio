@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/toolsets"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -319,11 +320,16 @@ func (i *Isolation) runningStarts() int {
 	return len(entries)
 }
 
+type launchDevelopment struct {
+	ctx        context.Context
+	selections []devenv.Selection
+}
+
 // startLaunch returns the launch of a start with its sandbox, or errIsolationUnavailable on a machine
 // whose last probe is not "Works" (rule 37), and for a Codex start below "Full access" where Codex's
 // commands have no verified sandbox (rule 27). A nil isolation and the stand-in of a
 // test return the launch as it is.
-func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, toolSocket string, request *linkv1.StartAgent, contexts ...context.Context) (adapterLaunch, error) {
+func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, toolSocket string, request *linkv1.StartAgent, development ...launchDevelopment) (adapterLaunch, error) {
 	if !nativeAgentExecution {
 		return adapterLaunch{}, errIsolationUnavailable
 	}
@@ -343,15 +349,18 @@ func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, tool
 	}
 	if !request.GetGlobalChat() {
 		ctx := context.Background()
-		if len(contexts) > 0 {
-			ctx = contexts[0]
+		if len(development) > 0 {
+			ctx = development[0].ctx
 		}
-		development, err := devenv.Resolve(ctx, agentFolder, []string{"HOME=" + i.opts.Home, "PATH=" + i.opts.SearchPath},
-			devenv.Options{StateDir: i.opts.StateFolder, DisableInstall: i.opts.DisableToolInstall})
-		if err != nil {
-			return adapterLaunch{}, acpDiagnostic{acpStartError: acpSetupFailed, message: err.Error()}
+		if len(development) > 0 && len(development[0].selections) > 0 {
+			launch.Sandbox.Development = development[0].selections[0]
+		} else {
+			selection, err := i.checkoutDevelopment(ctx, agentFolder, nil)
+			if err != nil {
+				return adapterLaunch{}, err
+			}
+			launch.Sandbox.Development = selection
 		}
-		launch.Sandbox.Development = development
 	}
 	if externalCodex(result, request) {
 		launch.Sandbox.ExternalCodex = codexSeatbeltPolicy(request.GetPermissionLevel())
@@ -559,7 +568,10 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	if box.StartID == "" || len(box.ReadOnlyFolders) > sandboxReadOnlyLimit {
 		return false
 	}
-	if len(box.Development.Bins) > 3 || len(box.Development.ReadOnly) > 6 {
+	toolCount := len(toolsets.Names())
+	// A selected executable contributes one search directory and at most two
+	// mounts: its installation and the package containing its linked script.
+	if len(box.Development.Bins) > toolCount || len(box.Development.ReadOnly) > 2*toolCount {
 		return false
 	}
 	for _, path := range slices.Concat(box.Development.Bins, box.Development.ReadOnly) {

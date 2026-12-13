@@ -20,6 +20,8 @@ type requirements struct {
 	additional            map[string]*requirement
 }
 
+var manifestNames = append(toolsets.Manifests(), ".tool-versions", "mise.toml")
+
 // Only read known, top-level data files. Never source a version manager or
 // ask a tool in the checkout to interpret its configuration.
 func readRequirements(checkout string) (requirements, error) {
@@ -29,7 +31,7 @@ func readRequirements(checkout string) (requirements, error) {
 	}
 	defer root.Close()
 	var r requirements
-	for _, name := range append(toolsets.Manifests(), ".tool-versions", "mise.toml") {
+	for _, name := range manifestNames {
 		data, err := readManifest(root, name)
 		if err != nil {
 			return requirements{}, err

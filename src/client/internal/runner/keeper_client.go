@@ -23,6 +23,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
@@ -657,8 +658,8 @@ func (r *Runner) olderKeeper(attached *keeperv1.Attached) bool {
 
 // runKeeperStart starts a prepared start in a keeper, and waits until its AgentStarted is numbered
 // or its group is gone.
-func (r *Runner) runKeeperStart(ctx, setupCtx context.Context, l *lead, request *linkv1.StartAgent) (linkv1.CommandOutcome, error) {
-	launch, err := r.resolveLaunch(setupCtx, l, request)
+func (r *Runner) runKeeperStart(ctx, setupCtx context.Context, l *lead, request *linkv1.StartAgent, development devenv.Selection) (linkv1.CommandOutcome, error) {
+	launch, err := r.resolveLaunch(setupCtx, l, request, development)
 	if err != nil {
 		return r.finishStartupFailure(ctx, l, err)
 	}
@@ -709,8 +710,8 @@ func (r *Runner) runKeeperStart(ctx, setupCtx context.Context, l *lead, request 
 	return actionFailed, waitRelease(ctx, job)
 }
 
-// resolveLaunch resolves the pinned adapter of a start. A start never installs.
-func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.StartAgent) (adapterLaunch, error) {
+// resolveLaunch resolves the pinned adapter of a start. The description installs adapters.
+func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.StartAgent, development ...devenv.Selection) (adapterLaunch, error) {
 	var launch adapterLaunch
 	var err error
 	switch {
@@ -751,7 +752,7 @@ func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.Sta
 	if checkout == nil {
 		return adapterLaunch{}, errGuardAdapter
 	}
-	return r.opts.Isolation.startLaunch(launch, l.id, checkout.Path, "", request, ctx)
+	return r.opts.Isolation.startLaunch(launch, l.id, checkout.Path, "", request, launchDevelopment{ctx, development})
 }
 
 // readKeeper reads the frames of one keeper until its connection closes.
@@ -1636,7 +1637,7 @@ func (r *Runner) resumeHandover(l *lead, old *keeperLink) {
 // for a new keeper, and starts one of the client's current build that resumes the handed session.
 func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	ctx, cancel := context.WithTimeout(r.ctx, cmp.Or(r.opts.GuardStartupLimit, guardStartupLimit))
-	defer cancel()
+	defer func() { cancel() }()
 	r.mu.Lock()
 	record, session, checkout := l.record, *old.handed, l.checkout
 	r.mu.Unlock()
@@ -1691,7 +1692,17 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	if r.opts.KeeperTaken != nil && record.KeeperSecret != "" {
 		_ = r.opts.KeeperTaken.ForgetKeeperTaken(keeperTakenKey(record))
 	}
-	launch, err := r.resolveLaunch(ctx, l, request)
+	var development devenv.Selection
+	if r.opts.Isolation.needsDevelopment(request) {
+		ctx, cancel, err = prepareOutsideStartupBudget(r.ctx, ctx, cancel, func(ctx context.Context) error {
+			development, err = r.prepareStartDevelopment(ctx, l)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	launch, err := r.resolveLaunch(ctx, l, request, development)
 	if err != nil {
 		return nil, err
 	}

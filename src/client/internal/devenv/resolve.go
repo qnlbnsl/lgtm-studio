@@ -75,6 +75,8 @@ func joinPath(prefix, rest []string) string {
 type Options struct {
 	StateDir       string
 	DisableInstall bool
+	// Installing reports a missing tool just before its installation starts.
+	Installing func(name string)
 }
 
 // Resolve reads the checkout requirements and selects installed tools from the trusted
@@ -94,6 +96,20 @@ func ResolveForTest(ctx context.Context, checkout string, env []string, minimum 
 type installer func(context.Context, string, string, func(string) bool, []string) error
 
 func resolve(ctx context.Context, checkout string, env []string, minimum map[string]string, options Options, install installer) (Selection, error) {
+	key := resolutionKey{checkout, variable(env, "HOME"), variable(env, "PATH"), options.StateDir}
+	var stamp checkoutStamp
+	cacheable := len(minimum) == 0 && filepath.IsAbs(checkout)
+	if cacheable {
+		stamp, cacheable = readCheckoutStamp(checkout)
+		if cacheable {
+			if cached, ok := key.recall(stamp); ok {
+				if err := ctx.Err(); err != nil {
+					return Selection{}, err
+				}
+				return cached, nil
+			}
+		}
+	}
 	req, err := readRequirements(checkout)
 	if err != nil {
 		return Selection{}, fmt.Errorf("development environment: %w", err)
@@ -103,6 +119,9 @@ func resolve(ctx context.Context, checkout string, env []string, minimum map[str
 	}
 	names := req.all()
 	if len(names) == 0 {
+		if cacheable {
+			key.remember(stamp, Selection{}, nil)
+		}
 		return Selection{}, nil
 	}
 	root, err := filepath.EvalSymlinks(checkout)
@@ -128,6 +147,9 @@ func resolve(ctx context.Context, checkout string, env []string, minimum map[str
 			}
 			bins, _ := orderBins(selected)
 			want := req.named(name)
+			if options.Installing != nil {
+				options.Installing(name)
+			}
 			installErrors[name] = install(ctx, name, want.exact(), want.matches, bins)
 			if name == "node" && installErrors[name] == nil {
 				scan, closeScan, err := newScan(ctx, root, env, options.StateDir)
@@ -176,6 +198,9 @@ func resolve(ctx context.Context, checkout string, env []string, minimum map[str
 	s.Bins, ok = orderBins(selected)
 	if !ok {
 		return Selection{}, errors.New("installed tools changed during selection")
+	}
+	if cacheable {
+		key.remember(stamp, s, selected)
 	}
 	return s, nil
 }
@@ -258,6 +283,8 @@ func Available(ctx context.Context, env []string, opts ...Options) map[string]st
 type tool struct {
 	name, binary, version, bin string
 	roots                      []string
+	probed                     os.FileInfo
+	managed                    bool
 }
 
 func (t tool) reportVersions(found map[string]string) {
@@ -345,8 +372,14 @@ func (s *scan) find(name string, req requirement, selected []tool, compatible fu
 			shadowed = true
 			continue
 		}
-		t.version = toolsets.Probe(s.ctx, name, filepath.Join(t.bin, t.binary), s.scratch, bins)
+		program := filepath.Join(t.bin, t.binary)
+		t.probed, _ = os.Stat(program)
+		t.version = toolsets.Probe(s.ctx, name, program, s.scratch, bins)
 		if t.version == "" {
+			continue
+		}
+		if versionDir := filepath.Dir(t.bin); toolsets.ManagedVersion(s.tools, versionDir) &&
+			filepath.Base(filepath.Dir(versionDir)) == name && filepath.Base(versionDir) != t.version {
 			continue
 		}
 		if !req.matches(t.version) {

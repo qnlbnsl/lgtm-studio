@@ -44,8 +44,14 @@ func (r *requirements) toolsetFile(name string, data []byte) error {
 			return fmt.Errorf("%s requires-python version constraint is too long", name)
 		}
 		if spec.Project.Python != "" {
+			const source = "pyproject.toml requires-python"
+			python := r.named("python")
 			for constraint := range strings.SplitSeq(spec.Project.Python, ",") {
-				if err := r.named("python").add("pyproject.toml requires-python", pythonRange(constraint)); err != nil {
+				parts := pythonSpecifier(constraint)
+				if len(parts) == 0 {
+					return fmt.Errorf("%s needs a supported Python version specifier", source)
+				}
+				if err := python.addIntervals(source, constraint, parts); err != nil {
 					return err
 				}
 			}
@@ -124,21 +130,45 @@ func plainPin(data string) string {
 	return strings.Join(lines, "\n")
 }
 
-func pythonRange(text string) string {
-	text = strings.ReplaceAll(text, " ", "")
-	if v, ok := strings.CutPrefix(text, "!="); ok {
-		if _, _, ok := parseRelease(v); ok {
-			return "<" + v + " || >" + v
+// Python compares stable releases after padding missing components with zeros.
+// Only a trailing dot and asterisk makes equality a prefix comparison.
+func pythonSpecifier(text string) []interval {
+	text = strings.TrimSpace(text)
+	value := strings.TrimLeft(text, "<>=!~")
+	op := text[:len(text)-len(value)]
+	value = strings.TrimSpace(value)
+	value, prefix := strings.CutSuffix(value, ".*")
+	if strings.ContainsAny(value, "xX*") || prefix && op != "==" && op != "!=" {
+		return nil
+	}
+	v, precision, ok := parseRelease(value)
+	if !ok || precision == 0 {
+		return nil
+	}
+	next := v.next(3)
+	if prefix {
+		next = v.next(precision)
+	}
+	limit := release{}.next(0)
+	switch op {
+	case "==":
+		return []interval{{v, next}}
+	case "!=":
+		return []interval{{high: v}, {next, limit}}
+	case ">=":
+		return []interval{{v, limit}}
+	case ">":
+		return []interval{{next, limit}}
+	case "<=":
+		return []interval{{high: next}}
+	case "<":
+		return []interval{{high: v}}
+	case "~=":
+		if precision >= 2 {
+			return []interval{{v, v.next(precision - 1)}}
 		}
 	}
-	if v, ok := strings.CutPrefix(text, "~="); ok {
-		parsed, n, valid := parseRelease(v)
-		if valid && n >= 2 {
-			upper := parsed.next(n - 1)
-			return fmt.Sprintf(">=%s <%d.%d.%d", v, upper[0], upper[1], upper[2])
-		}
-	}
-	return strings.TrimPrefix(text, "=")
+	return nil
 }
 
 func toolName(key string) string {

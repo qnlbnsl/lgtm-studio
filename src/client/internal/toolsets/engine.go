@@ -168,8 +168,22 @@ func (e Engine) Install(ctx context.Context, name, exact string, matches func(st
 	}
 	defer lock.Close()
 	final := filepath.Join(parent, r.version)
-	if _, err := os.Stat(final); err == nil {
-		return nil
+	if info, err := os.Lstat(final); err == nil {
+		if info.IsDir() {
+			got, err := probeInstalled(ctx, name, d.binary, final, parent, path)
+			if err != nil {
+				return err
+			}
+			if got == r.version {
+				return nil
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := os.RemoveAll(final); err != nil {
+			return errors.New("cannot remove the broken client tool version")
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return errors.New("cannot inspect the client tool version folder")
 	}
@@ -196,13 +210,9 @@ func (e Engine) Install(ctx context.Context, name, exact string, matches func(st
 	if err := i.checkSize(limit); err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(stage, ".probe-")
+	got, err := probeInstalled(ctx, name, d.binary, stage, stage, path)
 	if err != nil {
-		return errors.New("cannot prepare the installed tool probe")
-	}
-	got := Probe(ctx, name, filepath.Join(stage, "bin", d.binary), tmp, path)
-	if err := os.RemoveAll(tmp); err != nil {
-		return errors.New("cannot remove tool probe scratch files")
+		return err
 	}
 	if got != r.version {
 		return fmt.Errorf("installed tool did not report version %s", r.version)
@@ -214,4 +224,26 @@ func (e Engine) Install(ctx context.Context, name, exact string, matches func(st
 		return errors.New("cannot publish the installed tool")
 	}
 	return nil
+}
+
+func probeInstalled(ctx context.Context, name, binary, folder, scratchRoot string, path []string) (string, error) {
+	program := filepath.Join("bin", binary)
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return "", err
+	}
+	info, err := root.Stat(program)
+	root.Close()
+	if err != nil || !info.Mode().IsRegular() {
+		return "", nil
+	}
+	scratch, err := os.MkdirTemp(scratchRoot, ".probe-")
+	if err != nil {
+		return "", errors.New("cannot prepare the installed tool probe")
+	}
+	got := Probe(ctx, name, filepath.Join(folder, program), scratch, path)
+	if err := os.RemoveAll(scratch); err != nil {
+		return "", errors.New("cannot remove tool probe scratch files")
+	}
+	return got, ctx.Err()
 }
