@@ -3732,7 +3732,8 @@ The client passed its general isolation check while the Codex check still lacked
 A read-only chat failed until the next scheduled installation attempt.
 A second restart after installation kept both Claude Code and Codex working.
 
-In both deployment modes, a client can now resume an interrupted installation for the current verified account revision without waiting for the failure retry deadline.
+In both deployment modes, the server can retry an interrupted installation for a verified account on the next check.
+After three scheduled retries for a revision, further interruptions respect the normal delay.
 A running installation still owns its request.
 A rejected login still requires the owner to sign in.
 The account dialog confirms the sign-in separately from runtime readiness.

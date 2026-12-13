@@ -38,9 +38,9 @@ func (s *Service) reconcileRegistryAccounts(ctx context.Context) error {
 }
 
 // Run changes and the periodic sweep share the same pending checks and retry
-// deadlines. An interrupted profile installation can resume immediately with
-// the verified revision. A live command still owns the pair, and a completed
-// failure still waits for its retry deadline.
+// deadlines. A verified profile interrupted during setup can retry on the
+// next pass. Once the counter reaches its cap, even a restart loop must wait
+// for the normal deadline. A live command still owns the pair.
 func (s *Service) reconcileRegistryMachine(ctx context.Context, tx *store.Tx, machine string) error {
 	locked, err := collectIDs(ctx, tx, `SELECT id FROM machines WHERE id=$1 AND approval='approved' AND runs_agents FOR NO KEY UPDATE`, machine)
 	if err != nil || len(locked) == 0 {
@@ -53,7 +53,7 @@ func (s *Service) reconcileRegistryMachine(ctx context.Context, tx *store.Tx, ma
     AND (c.id IS NULL OR c.outcome IS NOT NULL OR c.expires_at<=now())
     AND m.state IS DISTINCT FROM 'signed_out'
     AND (m.retry_revision IS DISTINCT FROM s.document_revision OR m.retry_after IS NULL OR m.retry_after<=now()
-      OR (c.outcome='interrupted' AND m.state='works' AND m.session_revision=s.document_revision))
+      OR (c.outcome='interrupted' AND m.retry_count<3 AND m.state='works' AND m.session_revision=s.document_revision))
     AND (m.session_revision IS DISTINCT FROM s.document_revision OR m.state='not_checked'
       OR (m.state='refused' AND m.check_failure<>$2)
       OR (m.state='works' AND (m.description_revision<>s.document_revision OR m.harness_description IS NULL)

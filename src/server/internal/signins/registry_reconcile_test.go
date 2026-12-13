@@ -410,11 +410,16 @@ func TestRegistryReconnectResumesInterruptedProfile(t *testing.T) {
 	id := f.loginAccount(t, "Personal", HarnessCodex, "codex-acp", doc)
 	f.accountResult(t, HarnessCodex, f.peer, f.checkID(t, f.peer, id), 1, 0)
 	first := f.checkID(t, f.peer, id)
-	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE link_commands SET sent_stream_id='previous', dispatched=true, outcome='interrupted',
-			finished_at=clock_timestamp(), payload=NULL WHERE id=$1`, first); err != nil {
+	interrupt := func(command string) {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE link_commands SET sent_stream_id='previous', dispatched=true, outcome='interrupted',
+				finished_at=clock_timestamp(), payload=NULL WHERE id=$1`, command)
 			return err
-		}
+		})
+	}
+	interrupt(first)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE sign_in_machines SET retry_revision=1,retry_count=2,
 			retry_after=now()+interval '5 minutes' WHERE sign_in_id=$1 AND machine_id=$2`, id, f.peer)
 		return err
@@ -438,5 +443,27 @@ func TestRegistryReconnectResumesInterruptedProfile(t *testing.T) {
 	}
 	if f.checkID(t, f.peer, id) != retry {
 		t.Fatal("The next sweep duplicated a running installation.")
+	}
+	// A second interruption now reaches the retry ceiling. Neither a new
+	// run nor a periodic sweep may start an unbounded installation loop.
+	interrupt(retry)
+	f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.AttemptsRunChanged(ctx, tx, link.RunChange{MachineID: f.peer, PreviousRunID: "next", RunID: "third"})
+	})
+	if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f.checkID(t, f.peer, id) != retry {
+		t.Fatal("Repeated interruptions bypassed the maximum retry delay.")
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE sign_in_machines SET retry_after=now() WHERE sign_in_id=$1 AND machine_id=$2", id, f.peer)
+		return err
+	})
+	if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if next := f.checkID(t, f.peer, id); next == "" || next == retry {
+		t.Fatal("The interrupted installation never resumed after the delay.")
 	}
 }
