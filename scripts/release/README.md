@@ -36,13 +36,33 @@ The bundled installer supports Linux on x86-64 and Arm64 and macOS on Apple sili
 The Windows desktop installer is a separate download.
 Do not count a native Windows enrollment as proof that isolated work can run.
 
+## How the Windows installer carries the Linux worker
+
+The Linux builder exports a Debian x86-64 filesystem for Windows Subsystem for Linux 2 (WSL 2).
+It uses the Linux desktop client because the guest and Windows client must report the same release version.
+The builder checks the guest account, tools, client bytes and permissions.
+The guest configuration disables Windows drive mounts and Windows process interoperation.
+Only the Windows job downloads this export.
+It checks `worker/rootfs.tar` and `worker/rootfs.tar.sha256` against the Linux job's digest before packaging and again after a test installation.
+The installer and the automated tests never import a distribution.
+
+For a local Windows host that also runs a client, use Windows 11 with WSL 2, mirrored networking and working Linux user namespaces.
+The desktop asks for permission before importing the dedicated `LGTM-Studio` distribution.
+Declining leaves the system unchanged.
+An explicit server-only launch needs no worker.
+The remote viewer and separate client profiles retain their own startup paths.
+The installer leaves an existing distribution and its private data alone.
+An incompatible guest blocks local work until a compatible upgrade path is available.
+
 ## Prepare the runners and protect publication
 
 Use a disposable Linux x86-64 self-hosted runner with the additional label `lgtm-release`.
 Give it its own local Docker Engine and no access to live installations.
 The build leaves versioned image tags in this engine.
 Use Docker Engine 28 or newer, Compose 5.5 or newer, BuildKit, Git, Bash, GNU tar and core utilities, Python 3, jq, curl, file, flock and dpkg-deb.
-Allow enough disk space for the editor build, five images and extracted copies of the bundle.
+Install bubblewrap with support for `--bind-fd` and `--ro-bind-fd` and enable unprivileged user namespaces on the isolated builder.
+The build fails if the worker isolation test is skipped.
+Allow enough disk space for the editor build, five server images, the worker image and extracted copies of both bundles.
 The workflow sets up Go and Node.js.
 The native jobs use Ubuntu, macOS with Xcode tools and Windows with the Windows signing tools.
 The Windows job installs the Nullsoft Scriptable Install System.
@@ -76,7 +96,9 @@ Keep the run pending until the platform checks below pass on these files.
 1. Install each desktop on a clean machine and launch it from the desktop.
    Verify that the website and editor load without a checkout or Docker.
 2. Start an isolated agent and a test job on each supported setup.
-   On Windows, verify the actual isolated worker and its prerequisites.
+   On Windows, cancel setup once and confirm that no distribution was imported.
+   Then approve setup and verify the isolated worker and its connection to the local server.
+   Confirm that a restart reuses the same enrolled worker.
    Confirm that closing and reopening the window leaves the work running once.
 3. Quit and restart each installation.
    Upgrade an earlier version with saved state and verify that the data and identity survive.
@@ -100,6 +122,7 @@ The tests use synthetic signing, deployment and GitHub responses.
 ```sh
 node --test scripts/release/*.test.mjs
 bash scripts/release/server.test.sh
+bash scripts/release/worker.test.sh
 actionlint -config-file scripts/release/actionlint.yaml .github/workflows/release.yml
 ```
 

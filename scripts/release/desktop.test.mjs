@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
-  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
+  chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
   readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { options, stage } from './desktop.mjs';
+import { buildWindows, options, stage, stageWorker, verifyWorker } from './desktop.mjs';
 
 function fixture(t) {
   const work = mkdtempSync(join(tmpdir(), 'desktop fixture '));
@@ -88,13 +89,98 @@ test('a missing installer payload and a linked resource both stop packaging', t 
   }
 });
 
+function workerFixture(t) {
+  const { input, output } = fixture(t);
+  const dir = join(input, 'worker');
+  mkdirSync(dir);
+  const archive = join(dir, 'rootfs.tar');
+  const digest = createHash('sha256').update('guest').digest('hex');
+  writeFileSync(archive, 'guest');
+  writeFileSync(archive + '.sha256', digest + '  rootfs.tar\n');
+  return { input, output, archive, digest, work: dirname(input) };
+}
+
+test('the Windows installer probe rejects an omitted or damaged guest without invoking setup', async t => {
+  for (const fault of ['none', 'omit', 'damage']) {
+    const { work, input, digest } = workerFixture(t);
+    const electron = join(work, 'electron');
+    const artifact = join(work, 'setup.exe');
+    mkdirSync(join(electron, 'resources'), { recursive: true });
+    writeFileSync(join(electron, 'electron.exe'), 'fixture');
+    const build = () => buildWindows({
+      work, input, artifact, electron, version: '1.2.3', workerDigest: digest, nsis: 'fixture-compiler',
+      stage, verify() {},
+      run(command, args) {
+        if (command === 'fixture-compiler') {
+          assert.ok(args.includes('/DAPP=' + join(work, 'app')));
+          assert.ok(args.includes('/DOUTPUT=' + artifact));
+          assert.ok(existsSync(join(work, 'app/resources/worker/rootfs.tar')));
+          writeFileSync(artifact, 'installer');
+          return;
+        }
+        assert.equal(command, artifact);
+        assert.deepEqual(args, ['/S', '/PROBE']);
+        const install = join(work, 'installation');
+        const app = join(install, 'lgtm-studio-app');
+        cpSync(join(work, 'app'), app, { recursive: true });
+        writeFileSync(join(install, 'Uninstall.exe'), 'fixture');
+        const archive = join(app, 'resources/worker/rootfs.tar');
+        if (fault === 'omit') rmSync(archive);
+        if (fault === 'damage') writeFileSync(archive, 'damaged');
+      },
+    });
+    if (fault === 'none') await build();
+    else await assert.rejects(build(), /verified Linux export/);
+  }
+});
+
+test('only Windows adds the worker and the installed copy must still match the build', async t => {
+  const { input, output, digest } = workerFixture(t);
+  stage(input, output, '1.2.3');
+  assert.ok(!existsSync(join(output, 'worker')));
+  await stageWorker(input, output, digest);
+  await verifyWorker(output, digest);
+  assert.deepEqual(readdirSync(join(output, 'worker')).sort(), ['rootfs.tar', 'rootfs.tar.sha256']);
+  writeFileSync(join(output, 'worker/rootfs.tar'), 'changed');
+  await assert.rejects(verifyWorker(output, digest), /verified Linux export/);
+});
+
+test('an invalid, incomplete or replaced worker cannot reach the installer', async t => {
+  for (const mutate of [
+    file => rmSync(file),
+    file => rmSync(file + '.sha256'),
+    file => writeFileSync(file, ''),
+    file => writeFileSync(file + '.sha256', '0'.repeat(64) + '  rootfs.tar\n'),
+    file => writeFileSync(file + '.extra', 'unexpected'),
+    file => {
+      writeFileSync(file, 'replacement');
+      const other = createHash('sha256').update('replacement').digest('hex');
+      writeFileSync(file + '.sha256', other + '  rootfs.tar\n');
+    },
+  ]) {
+    const { input, output, archive, digest } = workerFixture(t);
+    mutate(archive);
+    await assert.rejects(stageWorker(input, output, digest));
+    assert.deepEqual(readdirSync(output), []);
+  }
+  const { input, output, archive, digest } = workerFixture(t);
+  await assert.rejects(stageWorker(input, output, undefined));
+  if (process.platform !== 'win32') {
+    const original = join(input, 'original');
+    copyFileSync(archive, original);
+    rmSync(archive);
+    symlinkSync(original, archive);
+    await assert.rejects(stageWorker(input, output, digest));
+  }
+});
+
 test('Debian packaging checks the unpacked runtime and withholds a mismatched build', {
   skip: process.platform !== 'linux' || process.arch !== 'x64' || !existsSync('/usr/bin/dpkg-deb'),
 }, t => {
   const { input, output, work, args } = fixture(t);
   const root = resolve(import.meta.dirname, '../..');
   const script = 'scripts/release/desktop.mjs';
-  for (const name of [script, 'LICENSE', 'NOTICE', 'src/desktop/main.mjs', 'src/desktop/package.json',
+  for (const name of [script, 'scripts/release/release.mjs', 'LICENSE', 'NOTICE', 'src/desktop/main.mjs', 'src/desktop/package.json',
     'src/desktop/packaging/mac.mjs', 'src/desktop/packaging/control', 'src/desktop/packaging/lgtm-studio.desktop']) {
     mkdirSync(dirname(join(work, name)), { recursive: true });
     copyFileSync(join(root, name), join(work, name));
