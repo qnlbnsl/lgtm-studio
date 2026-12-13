@@ -21,7 +21,8 @@ var errClientIdentity = errors.New("Studio could not load or save the private ce
 // The machine signing identity and this listener's TLS identity are independent.
 // Keep the key across address changes and renewal so existing clients keep their
 // pin. Never replace unreadable material or bootstrap trust over the network.
-func clientCertificate(path, host string, create bool) (tls.Certificate, error) {
+func (a *ClientAccess) certificate(host string, create bool) (tls.Certificate, error) {
+	path := a.path + ".pem"
 	var key *ecdsa.PrivateKey
 	now := time.Now()
 	ip := net.ParseIP(host)
@@ -57,6 +58,11 @@ func clientCertificate(path, host string, create bool) (tls.Certificate, error) 
 			return tls.Certificate{}, errClientIdentity
 		}
 		if leaf.VerifyHostname(host) == nil && now.Add(30*24*time.Hour).Before(leaf.NotAfter) {
+			// A previous enable may have renamed this file and then failed
+			// to sync its directory. Finish that step before saving the address.
+			if create && a.syncDir(path) != nil {
+				return tls.Certificate{}, errClientIdentity
+			}
 			cert.Leaf = leaf
 			return cert, nil
 		}
@@ -84,7 +90,7 @@ func clientCertificate(path, host string, create bool) (tls.Certificate, error) 
 		return tls.Certificate{}, errClientIdentity
 	}
 	data := append(publicCertificate(leaf), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: secret})...)
-	if err := saveAccessFile(path, data); err != nil {
+	if err := a.saveFile(path, data); err != nil {
 		return tls.Certificate{}, errClientIdentity
 	}
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, nil

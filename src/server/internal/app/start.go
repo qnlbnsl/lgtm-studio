@@ -1129,11 +1129,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		if installer != nil {
 			clientsOnly = installer.Wrap(clientsOnly)
 		}
-		st.workers.Go(func() {
-			<-st.life.Done()
-			clientAccess.Close()
-		})
-		if err := clientAccess.Start(clientsOnly); err != nil {
+		if err := clientAccess.Start(requestContext, clientsOnly); err != nil {
 			log.Warn("client_access_unavailable", "message", err.Error())
 		}
 	}
@@ -1151,12 +1147,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 
 	served := make(chan error, 1)
 	go func() { served <- httpServer.Serve(listener) }()
-	go st.serve(server, httpServer, served, cancelRequests)
+	go st.serve(server, httpServer, clientAccess, served, cancelRequests)
 	return server, nil
 }
 
 // serve waits for the end of the lifetime, then drains requests and releases the workers, the lock and the Store.
-func (st *startup) serve(server *Server, httpServer *http.Server, served <-chan error, cancelRequests context.CancelFunc) {
+func (st *startup) serve(server *Server, httpServer *http.Server, clientAccess *machines.ClientAccess, served <-chan error, cancelRequests context.CancelFunc) {
 	var failure error
 	stopped := false
 	select {
@@ -1175,10 +1171,20 @@ func (st *startup) serve(server *Server, httpServer *http.Server, served <-chan 
 		}
 	} else {
 		drain, cancel := context.WithTimeout(context.Background(), drainTimeout)
+		// Stop accepting on both listeners together. A slow upload has the
+		// same budget whether it arrived over loopback or encrypted client access.
+		var clients sync.WaitGroup
+		if clientAccess != nil {
+			clients.Go(func() { _ = clientAccess.Shutdown(drain) })
+		}
 		_ = httpServer.Shutdown(drain)
+		clients.Wait()
 		cancel()
 	}
 	cancelRequests()
+	if clientAccess != nil {
+		clientAccess.Close()
+	}
 	_ = httpServer.Close()
 	if !stopped {
 		<-served

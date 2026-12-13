@@ -120,7 +120,8 @@ if [[ -e $state || -L $state || -e $data/release || $action == backup ]]; then
     # On the first attempt up.sh creates the website key before Docker runs
     # prepare. That attempt may be retried if Docker never created the volume.
     docker volume inspect "$volume" >/dev/null 2>&1 ||
-        [[ $action == start && ! -e $data/release && ! -e $state/admin && ! -e $state/bao && ! -e $state/server ]] ||
+        [[ $action == start && ( ! -e $data/release || -f $data/initializing ) &&
+           ! -e $state/admin && ! -e $state/bao && ! -e $state/server ]] ||
         fail 'The matching PostgreSQL volume is missing.'
 else
     volumes=$(docker volume ls --format '{{.Name}}')
@@ -172,9 +173,15 @@ case $action in
     start)
         rm -f -- "$data/backed-up"
         # A migration can run even if a later health check fails.
-        if [[ -f $data/release ]]; then record_release; fi
+        # Keep an early failure retryable on this release even if Docker
+        # never created the volume. A completed installation never gets this exception.
+        if [[ ! -e $data/release ]]; then
+            mkdir -p -m 700 -- "$state"
+            touch "$data/initializing"
+        fi
+        record_release
         ./up.sh --no-build "$binding"
-        if [[ ! -f $data/release ]]; then record_release; fi
+        rm -f -- "$data/initializing"
         ;;
     backup)
         compose --profile '*' down

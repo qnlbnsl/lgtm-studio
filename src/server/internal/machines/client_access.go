@@ -1,6 +1,7 @@
 package machines
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -25,7 +27,9 @@ type ClientAccess struct {
 	mu                 sync.Mutex
 	path               string
 	addresses          func() []string
+	syncDir            func(string) error
 	listen             func(string, string) (net.Listener, error)
+	baseContext        context.Context
 	handler            http.Handler
 	server             *http.Server
 	leaf               *x509.Certificate
@@ -41,7 +45,8 @@ func NewClientAccess(folder string) *ClientAccess {
 			addrs, _ := net.InterfaceAddrs()
 			return clientAddresses(addrs)
 		},
-		listen: net.Listen,
+		listen:  net.Listen,
+		syncDir: syncAccessDir,
 	}
 }
 
@@ -63,13 +68,13 @@ func clientAddresses(addrs []net.Addr) []string {
 
 // Start restores only the exact choice. A disconnected interface or a busy port
 // leaves Studio usable locally, with the saved choice visible for retry or removal.
-func (a *ClientAccess) Start(clientsOnly http.Handler) error {
+func (a *ClientAccess) Start(ctx context.Context, clientsOnly http.Handler) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !filepath.IsAbs(a.path) || a.handler != nil || a.closed {
 		return errAccessState
 	}
-	a.handler = clientsOnly
+	a.baseContext, a.handler = ctx, clientsOnly
 	info, err := os.Lstat(a.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -123,6 +128,9 @@ func (a *ClientAccess) set(address string) error {
 		}
 		a.configured, a.upgrade = "", false
 		a.stop()
+		if err := a.syncDir(a.path); err != nil {
+			return errAccessState
+		}
 		return nil
 	}
 	if a.configured != "" && a.configured != address {
@@ -149,13 +157,13 @@ func (a *ClientAccess) open(address string) error {
 	}
 	// A retry on a configured installation must never replace a missing key.
 	save := a.configured == "" || a.upgrade
-	cert, err := clientCertificate(a.path+".pem", host, save)
+	cert, err := a.certificate(host, save)
 	if err != nil {
 		_ = listener.Close()
 		return err
 	}
 	if save {
-		if err := saveAccessFile(a.path, []byte(address+"\n")); err != nil {
+		if err := a.saveFile(a.path, []byte(address+"\n")); err != nil {
 			_ = listener.Close()
 			return errAccessState
 		}
@@ -172,6 +180,7 @@ func (a *ClientAccess) open(address string) error {
 			}
 			a.handler.ServeHTTP(w, r)
 		}),
+		BaseContext:       func(net.Listener) context.Context { return a.baseContext },
 		Protocols:         protocols,
 		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}},
 		ReadHeaderTimeout: 10 * time.Second,
@@ -183,14 +192,16 @@ func (a *ClientAccess) open(address string) error {
 		_ = server.ServeTLS(listener, "", "")
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		if a.server == server {
+		// Shutdown closes the listener before it finishes draining handlers.
+		// Only an unexpected Serve failure should force active connections closed.
+		if a.server == server && !a.closed {
 			a.stop()
 		}
 	}()
 	return nil
 }
 
-func saveAccessFile(path string, data []byte) error {
+func (a *ClientAccess) saveFile(path string, data []byte) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".client-access-*")
 	if err != nil {
 		return err
@@ -207,7 +218,24 @@ func saveAccessFile(path string, data []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(file.Name(), path)
+	if err := os.Rename(file.Name(), path); err != nil {
+		return err
+	}
+	// Publish the key durably before writing the address that depends on it.
+	return a.syncDir(path)
+}
+
+func syncAccessDir(path string) error {
+	// As with the local vault, Windows flushes the file before rename but
+	// cannot flush a directory handle.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 func (a *ClientAccess) stop() {
@@ -217,6 +245,20 @@ func (a *ClientAccess) stop() {
 		_ = a.listener.Close()
 		a.server, a.listener, a.active, a.leaf = nil, nil, "", nil
 	}
+}
+
+// Shutdown refuses new invitations and drains active calls. The owner calls
+// Close after the shared deadline to interrupt any calls still running.
+func (a *ClientAccess) Shutdown(ctx context.Context) error {
+	a.mu.Lock()
+	a.closed = true
+	a.active, a.leaf = "", nil
+	server := a.server
+	a.mu.Unlock()
+	if server == nil {
+		return nil
+	}
+	return server.Shutdown(ctx)
 }
 
 // Close stops the listener without changing the saved choice for the next launch.

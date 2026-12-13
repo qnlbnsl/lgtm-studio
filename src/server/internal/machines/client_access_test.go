@@ -74,7 +74,7 @@ func TestClientAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testi
 	folder := t.TempDir()
 	var endpoint atomic.Value
 	a := FixtureClientAccess(t, folder, &endpoint)
-	if err := a.Start(http.NotFoundHandler()); err != nil {
+	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
 		t.Fatal(err)
 	}
 	service := new(Service).WithEnrollment(a, "digest")
@@ -109,7 +109,7 @@ func TestClientAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testi
 	a = FixtureClientAccess(t, folder, &endpoint)
 	expected := a.addresses
 	a.addresses = func() []string { return []string{"https://10.0.0.5:18879"} }
-	if err := a.Start(http.NotFoundHandler()); !errors.Is(err, errAccessAddress) {
+	if err := a.Start(t.Context(), http.NotFoundHandler()); !errors.Is(err, errAccessAddress) {
 		t.Fatalf("missing interface: %v", err)
 	}
 	_, active, configured, _ := a.snapshot()
@@ -127,7 +127,7 @@ func TestClientAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testi
 
 	endpoint = atomic.Value{}
 	a = FixtureClientAccess(t, folder, &endpoint)
-	if err := a.Start(http.NotFoundHandler()); err != nil || endpoint.Load() == nil {
+	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil || endpoint.Load() == nil {
 		t.Fatalf("restart failed: %v", err)
 	}
 	if err := a.set(""); err != nil {
@@ -144,7 +144,7 @@ func TestClientAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testi
 func TestClientAccessFailsClosed(t *testing.T) {
 	var endpoint atomic.Value
 	a := FixtureClientAccess(t, t.TempDir(), &endpoint)
-	if err := a.Start(http.NotFoundHandler()); err != nil {
+	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
 		t.Fatal(err)
 	}
 	a.listen = func(string, string) (net.Listener, error) { return nil, errors.New("private details") }
@@ -158,7 +158,7 @@ func TestClientAccessFailsClosed(t *testing.T) {
 		t.Skip("no symlinks")
 	}
 	b := FixtureClientAccess(t, filepath.Dir(a.path), &endpoint)
-	if err := b.Start(http.NotFoundHandler()); err != errAccessState || endpoint.Load() != nil {
+	if err := b.Start(t.Context(), http.NotFoundHandler()); err != errAccessState || endpoint.Load() != nil {
 		t.Fatal("restored an invalid settings file")
 	}
 }
@@ -172,7 +172,7 @@ func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 	}
 	var calls atomic.Int32
 	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls.Add(1) })
-	if err := a.Start(handler); err != nil {
+	if err := a.Start(t.Context(), handler); err != nil {
 		t.Fatal(err)
 	}
 	_, active, _, first := a.snapshot()
@@ -189,7 +189,7 @@ func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 	}
 	a.Close()
 	b := FixtureClientAccess(t, folder, &endpoint)
-	if err := b.Start(handler); err != nil {
+	if err := b.Start(t.Context(), handler); err != nil {
 		t.Fatal(err)
 	}
 	_, _, _, second := b.snapshot()
@@ -208,11 +208,11 @@ func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 	}
 	b.Close()
 	path := a.path + ".pem"
-	next, err := clientCertificate(path, "fd00::1", true)
+	next, err := b.certificate("fd00::1", true)
 	if err != nil || next.Leaf.VerifyHostname("fd00::1") != nil || next.Leaf.VerifyHostname("192.168.1.10") == nil || !slices.Equal(clientPin(first), clientPin(next.Leaf)) {
 		t.Fatal("address change did not preserve the key with a new host")
 	}
-	other, err := clientCertificate(filepath.Join(t.TempDir(), "other.pem"), "fd00::1", true)
+	other, err := NewClientAccess(t.TempDir()).certificate("fd00::1", true)
 	if err != nil || slices.Equal(clientPin(first), clientPin(other.Leaf)) {
 		t.Fatal("installations shared an identity")
 	}
@@ -220,7 +220,7 @@ func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := FixtureClientAccess(t, folder, &endpoint)
-	if err := c.Start(handler); err != errClientIdentity {
+	if err := c.Start(t.Context(), handler); err != errClientIdentity {
 		t.Fatalf("invalid key was replaced: %v", err)
 	}
 	if _, active, _, leaf := c.snapshot(); active != "" || leaf != nil {
@@ -237,7 +237,7 @@ func TestClientAccessRefusesMissingOrExposedIdentity(t *testing.T) {
 	if err := os.WriteFile(a.path, []byte(testClientAddress+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Start(http.NotFoundHandler()); err != errClientIdentity {
+	if err := a.Start(t.Context(), http.NotFoundHandler()); err != errClientIdentity {
 		t.Fatalf("missing identity: %v", err)
 	}
 	if err := a.set(testClientAddress); err != errClientIdentity {
@@ -247,8 +247,9 @@ func TestClientAccessRefusesMissingOrExposedIdentity(t *testing.T) {
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		t.Fatal("retry created a key")
 	}
-	other := filepath.Join(t.TempDir(), "other.pem")
-	if _, err := clientCertificate(other, "127.0.0.1", true); err != nil {
+	otherAccess := NewClientAccess(t.TempDir())
+	other := otherAccess.path + ".pem"
+	if _, err := otherAccess.certificate("127.0.0.1", true); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
@@ -258,7 +259,7 @@ func TestClientAccessRefusesMissingOrExposedIdentity(t *testing.T) {
 		if err := os.Chmod(other, 0644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := clientCertificate(other, "127.0.0.1", true); err != errClientIdentity {
+		if _, err := otherAccess.certificate("127.0.0.1", true); err != errClientIdentity {
 			t.Fatal("read a world-readable TLS key")
 		}
 		if err := os.Chmod(other, 0600); err != nil {
@@ -270,5 +271,40 @@ func TestClientAccessRefusesMissingOrExposedIdentity(t *testing.T) {
 	}
 	if err := a.set(testClientAddress); err != errClientIdentity {
 		t.Fatal("followed a symlink for the key")
+	}
+}
+
+func TestClientAccessSyncsKeyBeforeAddress(t *testing.T) {
+	var endpoint atomic.Value
+	a := FixtureClientAccess(t, t.TempDir(), &endpoint)
+	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
+		t.Fatal(err)
+	}
+	key := a.path + ".pem"
+	var synced []string
+	a.syncDir = func(path string) error {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal("synced before rename")
+		}
+		synced = append(synced, path)
+		if len(synced) == 1 {
+			return errors.New("directory sync failed")
+		}
+		return syncAccessDir(path)
+	}
+	if err := a.set(testClientAddress); err != errClientIdentity {
+		t.Fatalf("failed key sync: %v", err)
+	}
+	if _, err := os.Stat(a.path); !os.IsNotExist(err) {
+		t.Fatal("published an address without a durable key")
+	}
+	if _, active, _, _ := a.snapshot(); active != "" {
+		t.Fatal("listener active after failed key sync")
+	}
+	if err := a.set(testClientAddress); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(synced, []string{key, key, a.path}) {
+		t.Fatalf("directory sync order: %v", synced)
 	}
 }

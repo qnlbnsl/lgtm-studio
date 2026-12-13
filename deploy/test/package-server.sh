@@ -59,7 +59,9 @@ case "$*" in
             *' prepare _seal f'|*' -T openbao-init'|*' up -d postgres'|*' up -d openbao') ;;
             *' exec -T --user 70:70 postgres '*) cat >/dev/null; echo f ;;
             *' ps --all --quiet '*) echo container ;;
-            *' up -d --wait '*' --no-deps --no-build --pull never '*) ;;
+            *' up -d --wait '*' --no-deps --no-build --pull never '*)
+                if [[ ${FAIL_HEALTH:-} && ${!#} == server ]]; then touch "$FIXTURE/health-failed"; exit 1; fi ;;
+            *' logs --no-log-prefix --tail 20 server'|*' stop server') [[ ${FAIL_HEALTH:-} ]] ;;
             *' exec -T web cat '*) echo certificate ;;
             *' website-admin status') cat >/dev/null; echo '{"revision":1,"port":17887,"original_port":17887,"effective_port":17887,"enabled":true,"effective_enabled":true}' ;;
             *' rm -fs website-port'|*' --profile * down') ;;
@@ -136,10 +138,16 @@ reject ./server.sh start --confirm
 echo archive >images.tar
 [[ ! -e $FIXTURE/loaded && ! -e $data/state ]]
 FAIL_PREPARE=true reject ./server.sh start --confirm
-[[ -f $data/state/website-admin.key && ! -e $data/release ]]
+[[ -f $data/state/website-admin.key && $(<"$data/release") == "v1.2.0 $REVISION" ]]
+reject "$new/server.sh" start --confirm
+# Once the volume is prepared, a failed health check must still guard the schema.
+FAIL_HEALTH=true reject ./server.sh start --confirm
+[[ -e $FIXTURE/health-failed && $(<"$data/release") == "v1.2.0 $REVISION" ]]
+reject "$new/server.sh" start --confirm
+grep -q 'First run backup' "$FIXTURE/error"
 ./server.sh start --confirm >>"$FIXTURE/out"
 grep -Fxq LGTM_WEB_ADDRESS=127.0.0.1 "$data/stack.env"
-[[ -f $data/state/website-admin.key && ! -e $FIXTURE/another ]]
+[[ -f $data/state/website-admin.key && ! -e $FIXTURE/another && ! -e $data/initializing ]]
 project=$(<"$data/project")
 mv "$FIXTURE/${project}_pgdata" "$FIXTURE/missing-volume"
 reject ./server.sh start --confirm
@@ -160,6 +168,21 @@ mv "$FIXTURE/moved" "$backup"
 grep -Fxq LGTM_WEB_ADDRESS=127.0.0.1 "$data/stack.env"
 grep -Fq "v1.2.1 $REVISION" "$data/release"
 "$new/server.sh" stop --confirm
+reject ./server.sh start --confirm
+
+# A new install can fail after the newer server ran its migrations.
+# Even an intact backup of that failed start cannot authorize a downgrade.
+mkdir "$FIXTURE/failed"
+for version in v1.2.0 v1.2.1; do
+    tar -xzpf "$FIXTURE/$version.tar.gz" -C "$FIXTURE/failed"
+done
+cd "$FIXTURE/failed/lgtm-server-v1.2.1"
+./server.sh init >>"$FIXTURE/out"
+FAIL_HEALTH=true reject ./server.sh start --confirm
+[[ $(<../lgtm-data/release) == "v1.2.1 $REVISION" ]]
+./server.sh backup --confirm >>"$FIXTURE/out"
+reject ../lgtm-server-v1.2.0/server.sh start --confirm
+grep -q 'Refusing to downgrade' "$FIXTURE/error"
 
 mkdir "$FIXTURE/recovery"
 tar -xzpf "$FIXTURE/v1.2.0.tar.gz" -C "$FIXTURE/recovery"
