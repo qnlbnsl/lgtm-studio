@@ -11,13 +11,14 @@ import { AgentRole, AgentService, AgentState, MessageDelivery, MessageOrigin, Th
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import {
-  RequestAction, RequestAnswerer, RequestDecision, RequestOutcome, RequestService, RequestState, type RequestSchema,
+  RequestAction, RequestAnswerer, RequestDecision, RequestOutcome, RequestService, RequestState, type RequestSchema, type WatchRequestsResponseSchema,
 } from '@lgtm/api/requests';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { SessionService } from '@lgtm/api/session';
+import { TestRunState, TestService } from '@lgtm/api/tests';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
-import { serveWebsite, test } from './support/repository-server';
+import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
 type RequestInit = MessageInitShape<typeof RequestSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
@@ -110,9 +111,15 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 async function peer(pageOrigin: string) {
+  const fixture = { olderQuestion: false, tests: false, requests: [] as RequestInit[] };
+  const history = controlledAgentUnary(AgentService.method.listThreadItems);
+  const runs = controlledAgentWatch(TestService.method.watchTestRuns);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
-  const requests = controlledAgentWatch(RequestService.method.watchRequests);
-  const settings = controlledAgentWatch(RequestService.method.watchPermissionSettings);
+  const requests = controlledWatch<MessageInitShape<typeof WatchRequestsResponseSchema>>();
+  const saveRequest = (value: RequestInit) => {
+    fixture.requests = fixture.requests.map(r => r.id === value.id ? value : r);
+    requests.attempts.at(-1)?.send({ change: { case: 'saved', value } });
+  };
   const answer = controlledAgentUnary(RequestService.method.answerRequest);
   // HTTPS with HTTP/2, so that the many watches of the website do not wait behind six connections of HTTP/1.1.
   const server = await serveAgentServer({
@@ -120,7 +127,7 @@ async function peer(pageOrigin: string) {
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: 1, signedIn: true,
-        services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName],
+        services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, ...(fixture.tests ? [TestService.typeName] : [])],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };
@@ -135,13 +142,28 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { agents: [lead, builder, quietLead, repoAgent] } } };
+        yield { change: { case: 'all', value: { agents: [lead, builder, quietLead, fixture.tests
+          ? { ...repoAgent, state: AgentState.IDLE, activeTurn: undefined } : repoAgent] } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
       });
-      for (const endpoint of [thread, requests, settings, answer]) endpoint.register(router);
+      // Every reconnect starts with the latest state, including answers
+      // committed while the previous watch was disconnected.
+      router.rpc(RequestService.method.watchRequests, (_, { signal }) => {
+        const frames = requests.read(signal);
+        requests.attempts.at(-1)!.send({ change: { case: 'all', value: { requests: fixture.requests } } });
+        return frames;
+      });
+      router.rpc(RequestService.method.watchPermissionSettings, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { settings: [
+          { leadLevel: PermissionLevel.AUTOMATIC_REVIEW, workerLevel: PermissionLevel.AUTOMATIC_REVIEW, rulesAnswer: true },
+        ] } } };
+        await untilAborted(signal);
+      });
+      for (const endpoint of [thread, answer, history, runs]) endpoint.register(router);
     },
   });
   // Each thread watch gets its items as soon as it opens: the lead's thread holds the card of its request.
@@ -149,12 +171,18 @@ async function peer(pageOrigin: string) {
   const feeder = setInterval(() => {
     for (; fed < thread.attempts.length; fed++) {
       const agentId = thread.calls[fed]!.body.agentId;
+      if (fixture.olderQuestion && agentId === repoAgent.id) {
+        thread.attempts[fed]!.send({ change: { case: 'all', value: {
+          threadRevision: 3n, items: [text(3n, ThreadItemKind.AGENT, 'Waiting for your choice.')], hasOlderItems: true,
+        } } });
+        continue;
+      }
       thread.attempts[fed]!.send({ change: { case: 'all', value: agentId === lead.id
         ? { threadRevision: 4n, items: leadItems } : agentId === repoAgent.id ? { threadRevision: 2n, items: repoItems } : { threadRevision: 0n, items: [] } } });
     }
   }, 50);
   const close = async () => { clearInterval(feeder); await server.stop(); };
-  return { origin: server.origin, close, thread, requests, settings, answer };
+  return { origin: server.origin, close, thread, requests, saveRequest, answer, fixture, history, runs };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { web: string };
@@ -180,12 +208,9 @@ cardTest.use({ ignoreHTTPSErrors: true });
 
 /** Opens an address of the website and answers the request watches and every thread watch that opens. */
 async function open(page: Page, rig: Rig, path: string, list: RequestInit[]) {
+  rig.fixture.requests = list;
   await page.goto(`${rig.web}/#${path}`);
-  await expect.poll(() => [rig.requests.attempts.length, rig.settings.attempts.length]).toEqual([1, 1]);
-  rig.requests.attempts[0]!.send({ change: { case: 'all', value: { requests: list } } });
-  rig.settings.attempts[0]!.send({ change: { case: 'all', value: { settings: [
-    { leadLevel: PermissionLevel.AUTOMATIC_REVIEW, workerLevel: PermissionLevel.AUTOMATIC_REVIEW, rulesAnswer: true },
-  ] } } });
+  await expect.poll(() => rig.requests.attempts.length).toBeGreaterThan(0);
 }
 
 const answerBodies = (rig: Rig) => rig.answer.calls.map(({ body }) => ({
@@ -237,7 +262,7 @@ cardTest('a request waits as a card in its thread and on the bell, and the owner
     rule: { id: 'rule-1', projectId: project.id, allow: true, match: { action: RequestAction.EXECUTE, match: { case: 'commandPrefix', value: 'go test' } } },
   };
   rig.answer.calls[0]!.reply({ request: closed });
-  rig.requests.attempts[0]!.send({ change: { case: 'saved', value: closed } });
+  rig.saveRequest(closed);
   const answered = page.getByRole('region', { name: 'Answered: Run the tests', ...exact });
   await expect(answered.getByText('Allowed by you, always for this project.', exact)).toBeVisible();
   await expect(answered.getByText('Rule: Commands that start with go test', exact)).toBeVisible();
@@ -376,10 +401,10 @@ cardTest('an owner answer follows its request identifier through sending and del
   rig.answer.calls[0]!.reply({ request: closed });
   await expect(card.getByRole('status')).toHaveText(/Delivery to the agent is unconfirmed/);
   await expect(accept).toBeDisabled();
-  rig.requests.attempts[0]!.send({ change: { case: 'saved', value: closed } });
+  rig.saveRequest(closed);
   await expect(card.getByText('Accepted', exact)).toBeVisible();
 
-  const thread = rig.thread.attempts[rig.thread.calls.findIndex(({ body }) => body.agentId === lead.id)]!;
+  const thread = rig.thread.attempts[rig.thread.calls.findLastIndex(({ body }) => body.agentId === lead.id)]!;
   let revision = 4n;
   const save = (number: bigint, answeredRequestId: string | undefined, delivery: MessageDelivery, origin = MessageOrigin.OWNER) =>
     thread.send({ change: { case: 'saved', value: {
@@ -427,7 +452,7 @@ cardTest('a native form retains a refused answer and closes without claiming cha
   rig.answer.calls[1]!.reply({ request: closed });
   await expect(doc.getByRole('status')).toHaveText('Answer submitted.');
   await expect(send).toBeDisabled();
-  rig.requests.attempts[0]!.send({ change: { case: 'saved', value: closed } });
+  rig.saveRequest(closed);
   await expect(send).toHaveCount(0);
   await expect(doc.getByRole('status')).toHaveText('Answer submitted.');
   await expect(doc.getByRole('alert')).toHaveCount(0);
@@ -441,4 +466,63 @@ cardTest('a native delivery failure points to manual recovery without reopening 
   await expect(doc.getByRole('alert')).toHaveText(/Delivery failed.*reopen the question/);
   await expect(doc.getByRole('button', { name: 'Send answer' })).toHaveCount(0);
   expect(rig.answer.calls).toHaveLength(0);
+});
+
+cardTest('a repository question outside the loaded thread stays answerable and follows only its own receipt', async ({ page, rig }, info) => {
+  rig.fixture.olderQuestion = true;
+  const question = request({
+    id: 'repo-older-question', agentId: repoAgent.id, projectId: own.id, threadItem: 2n,
+    body: { case: 'question', value: { questions: [{ text: 'Which test?', options: [{ label: 'Parser' }] }] } },
+  });
+  await open(page, rig, `/r/${repository.id}`, [question]);
+  if (info.project.name === 'phone') await page.getByRole('button', { name: 'Show the conversation with the repository agent' }).click();
+  await page.getByRole('button', { name: 'Go to question', exact: true }).click();
+  const card = page.locator('[data-thread-layout] #req-' + question.id);
+  await expect(card).toBeFocused();
+  await card.getByLabel('Parser').check();
+  await expect.poll(() => rig.history.calls.length).toBe(1);
+  expect(rig.history.calls[0]!.body).toMatchObject({ agentId: repoAgent.id, before: 3n });
+  rig.history.calls[0]!.reply({ items: [repoItems[0]!, { ...repoItems[1]!, requestId: question.id }] });
+  await expect(page.getByText('Keep the base branch current.', exact)).toBeVisible();
+  await expect(card).toHaveCount(1);
+  await expect(card.getByLabel('Parser')).toBeChecked();
+  await card.getByRole('button', { name: 'Send answer' }).click();
+  await expect.poll(() => rig.answer.calls.length).toBe(1);
+  expect(rig.answer.calls[0]!.body.requestId).toBe(question.id);
+  const closed: RequestInit = {
+    ...question, state: RequestState.CLOSED, outcome: RequestOutcome.ANSWERED, closedAt: timestampFromMs(now),
+    answer: { by: RequestAnswerer.OWNER, answer: { case: 'answers', value: { answers: [{ options: [0] }] } } },
+  };
+  rig.answer.calls[0]!.reply({ request: closed });
+  // The original stream ends before the request update. The replacement
+  // snapshot must remove the form without sending the answer again.
+  const watches = rig.requests.attempts.length;
+  rig.requests.attempts.at(-1)!.send('end');
+  rig.saveRequest(closed);
+  await expect.poll(() => rig.requests.attempts.length).toBeGreaterThan(watches);
+  const thread = rig.thread.attempts[rig.thread.calls.findLastIndex(({ body }) => body.agentId === repoAgent.id)]!;
+  thread.send({ change: { case: 'saved', value: {
+    ...text(4n, ThreadItemKind.USER, 'Parser'), turn: 4n, origin: MessageOrigin.OWNER,
+    answeredRequestId: question.id, delivery: MessageDelivery.BEGAN_TURN,
+  } } });
+  await expect(page.locator('[data-thread-layout] .mine').getByText('Your answer started a new turn.', exact)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Go to question', exact: true })).toHaveCount(0);
+  expect(rig.answer.calls).toHaveLength(1);
+});
+
+cardTest('the idle repository agent waits only for its own unfinished tests', async ({ page, rig }, info) => {
+  rig.fixture.tests = true;
+  await open(page, rig, `/r/${repository.id}`, []);
+  if (info.project.name === 'phone') await page.getByRole('button', { name: 'Show the conversation with the repository agent' }).click();
+  await expect.poll(() => rig.runs.calls.length).toBe(1);
+  expect(rig.runs.calls[0]!.body.repositoryId).toBe(repository.id);
+  const ownRun = { id: 'own', repositoryId: repository.id, agentId: repoAgent.id, state: TestRunState.QUEUED };
+  const other = { ...ownRun, id: 'other', agentId: builder.id, state: TestRunState.RUNNING };
+  const watch = rig.runs.attempts[0]!;
+  watch.send({ change: { case: 'all', value: { runs: [ownRun, other] } } });
+  const waiting = page.getByText('Waiting for tests', exact);
+  await expect(waiting.first()).toBeVisible();
+  watch.send({ change: { case: 'saved', value: { ...ownRun, state: TestRunState.FAILED } } });
+  await expect(waiting).toHaveCount(0);
+  await expect(page.getByText('Idle', exact).first()).toBeVisible();
 });

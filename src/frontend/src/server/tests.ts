@@ -261,6 +261,7 @@ function redrawWaiting(): void {
  */
 export function waitingForTests(agentId: string): boolean {
   for (const f of runFeeds.all.values()) {
+    if (!f.scope.isCurrent() || !f.ready) continue;
     for (const run of f.rows.values()) if (run.agentId === agentId && runOpen(run)) return true;
   }
   return false;

@@ -45,6 +45,9 @@ export function ToolOutput({ thread, item, tool, agentId, onClose }: {
   thread: LeadThread; item: bigint; tool: ThreadTool; agentId: string; onClose: () => void;
 }) {
   const [output, setOutput] = useState<GetToolOutputResponse | 'failed'>();
+  // Read once on opening and again on a terminal update. The final result
+  // follows the output pieces, so streaming never reloads the entire file.
+  const terminal = tool.status === ToolStatus.COMPLETED || tool.status === ToolStatus.FAILED;
   const whole = hasWholeToolOutput(tool);
   const edit = toolEditPath(tool);
   const state = useStore();
@@ -59,7 +62,7 @@ export function ToolOutput({ thread, item, tool, agentId, onClose }: {
       if (!controller.signal.aborted) setOutput('failed');
     });
     return () => controller.abort();
-  }, [thread, item, whole]);
+  }, [thread, item, whole, terminal]);
 
   return <Dialog title={t(whole ? 'thread.tool_output.title' : 'thread.tool_output.edit')} size="wide" onClose={onClose}>
     <div class="muted" style="overflow-wrap:anywhere">{tool.title}</div>
