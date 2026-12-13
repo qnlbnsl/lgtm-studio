@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { desktopURL } from './single-node.mjs';
 
@@ -14,7 +14,28 @@ function website(value) {
 
 // An explicit address without a profile keeps the original window-only behavior.
 // A legacy stack stays in its original directory, even if native resources appear.
-export function readSettings({ here, userData, resources, packaged = false, env = process.env }) {
+export function readSettings({ here, userData, resources, packaged = false, env = process.env, platform = process.platform }) {
+  function windowsRoot() {
+    const base = env.LOCALAPPDATA;
+    if (!base || !isAbsolute(base) || /^[\\/]{2}/.test(base) ||
+        (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(base))) {
+      return;
+    }
+    return join(base, 'LGTM Studio');
+  }
+  function stateDirectory(...parts) {
+    const previous = join(userData, ...parts);
+    if (platform !== 'win32') return previous;
+    // An unreadable profile is not evidence of a fresh installation.
+    try {
+      if (lstatSync(previous, { throwIfNoEntry: false })) return previous;
+    } catch {
+      throw new Error('Studio could not check its previous data folder. Check access before opening this profile.');
+    }
+    const root = windowsRoot();
+    if (!root) throw new Error('Studio needs a private Local AppData folder on a local Windows drive.');
+    return join(root, ...parts);
+  }
   const file = [join(userData, 'desktop.json'), join(here, 'local.json')].find(existsSync);
   let local = {};
   if (file) {
@@ -34,7 +55,8 @@ export function readSettings({ here, userData, resources, packaged = false, env 
     const url = website(configured);
     const clientURL = website(env.LGTM_DESKTOP_CLIENT_URL || local.clientURL || url.origin).origin;
     const id = createHash('sha256').update(clientURL).digest('hex');
-    const clientDir = env.LGTM_DESKTOP_CLIENT_DIR || local.clientDir || join(userData, 'clients', id);
+    const clientDir = env.LGTM_DESKTOP_CLIENT_DIR || local.clientDir ||
+      (profile === 'client' ? stateDirectory('clients', id) : join(userData, 'clients', id));
     if (!isAbsolute(clientDir)) throw new Error('Choose an absolute path for the enrolled Studio client.');
     return {
       profile, role: profile === 'client' ? 'client' : 'viewer', url, clientURL, clientDir, resources: bundle,
@@ -54,7 +76,9 @@ export function readSettings({ here, userData, resources, packaged = false, env 
   if (profile !== 'local') throw new Error('Choose the local, client, dedicated or compose desktop profile.');
   const role = env.LGTM_DESKTOP_ROLE || local.role || 'single';
   if (!['single', 'server', 'both'].includes(role)) throw new Error('Choose the single, server or both role for a local host.');
-  const data = join(userData, 'native');
+  const data = stateDirectory('native');
+  const root = platform === 'win32' && role !== 'server' && windowsRoot();
   return { profile, role, data, resources: bundle, clientDir: join(data, 'client'),
+    workerDir: root ? join(root, 'worker') : undefined,
     url: new URL('http://127.0.0.1:18878'), serverURL: new URL('http://127.0.0.1:18877') };
 }

@@ -62,7 +62,7 @@ async function workSummary(describeWork) {
 }
 
 /** Install once in the primary process, after Electron is ready. */
-export function installTray({ app, Tray, Menu, nativeImage, dialog, role, profile, open, describeWork, stop, platform = process.platform }) {
+export function installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, role, profile, open, signIn, describeWork, stop, platform = process.platform }) {
   const mac = platform === 'darwin';
   let state = 'running';
   function reopen() {
@@ -78,6 +78,16 @@ export function installTray({ app, Tray, Menu, nativeImage, dialog, role, profil
   }
 
   const tray = new Tray(studioIcon(nativeImage, mac));
+  const actions = [];
+  if (profile === 'local') {
+    actions.push({ label: 'Sign in to local Studio', click: () => state === 'running' && signIn() });
+    // Some Linux desktops do not display a tray.
+    const menu = Menu.getApplicationMenu();
+    if (menu) {
+      menu.append(new MenuItem({ label: 'Studio', submenu: actions }));
+      Menu.setApplicationMenu(menu);
+    }
+  }
   function setRole(next) {
     role = next;
     const label = titles[role];
@@ -87,6 +97,7 @@ export function installTray({ app, Tray, Menu, nativeImage, dialog, role, profil
       { label, enabled: false },
       { type: 'separator' },
       { label: 'Open Studio', click: reopen },
+      ...actions,
       { label: 'Quit', click: quit },
     ]));
   }

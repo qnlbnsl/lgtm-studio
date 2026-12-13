@@ -78,3 +78,53 @@ test('installed apps use bundled programs and do not convert a saved Compose wor
   writeFileSync(join(options.userData, 'desktop.json'), JSON.stringify({ profile: 'local', role: 'server' }));
   assert.equal(readSettings(options).role, 'server');
 });
+
+test('Windows stores new workspaces, client enrollments and worker imports in Local AppData', t => {
+  const options = fixture(t);
+  options.platform = 'win32';
+  const root = join(options.userData, 'local');
+  const base = join(root, 'LGTM Studio');
+  options.env.LOCALAPPDATA = root;
+  const fresh = readSettings(options);
+  assert.equal(fresh.data, join(base, 'native'));
+  assert.equal(fresh.clientDir, join(base, 'native/client'));
+  assert.equal(fresh.workerDir, join(base, 'worker'));
+
+  const old = join(options.userData, 'native');
+  mkdirSync(old);
+  const previous = readSettings(options);
+  assert.equal(previous.data, old);
+  assert.equal(previous.clientDir, join(old, 'client'));
+  assert.equal(previous.workerDir, fresh.workerDir);
+
+  options.env.LGTM_DESKTOP_PROFILE = 'client';
+  options.env.LGTM_DESKTOP_URL = 'https://remote.test';
+  const client = readSettings(options);
+  assert.ok(client.clientDir.startsWith(join(base, 'clients')));
+  const enrolled = client.clientDir.replace(base, options.userData);
+  mkdirSync(enrolled, { recursive: true });
+  assert.equal(readSettings(options).clientDir, enrolled);
+  options.env.LGTM_DESKTOP_CLIENT_DIR = join(root, 'chosen');
+  assert.equal(readSettings(options).clientDir, options.env.LGTM_DESKTOP_CLIENT_DIR);
+});
+
+test('Windows never silently creates local state under a roaming or invalid fallback', t => {
+  const options = fixture(t);
+  options.platform = 'win32';
+  for (const base of [undefined, 'relative', '//network/share']) {
+    options.env.LOCALAPPDATA = base;
+    assert.throws(() => readSettings(options), /Local AppData/);
+  }
+  options.env.LGTM_DESKTOP_URL = 'https://remote.test';
+  assert.equal(readSettings(options).role, 'viewer');
+});
+
+test('a missing Local AppData never moves an existing Windows installation or supplies a roaming import path', t => {
+  const options = fixture(t);
+  options.platform = 'win32';
+  const original = join(options.userData, 'native');
+  mkdirSync(original);
+  const settings = readSettings(options);
+  assert.equal(settings.data, original);
+  assert.equal(settings.workerDir, undefined);
+});

@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
 import { readSettings } from './settings.mjs';
+import { limitLocalCookie } from './local-sessions.mjs';
 import { startNative } from './native.mjs';
 
 // Real executable children, actual loopback listeners and the same resource tree as the package.
@@ -25,6 +26,11 @@ if (process.argv[2]) {
 }
 require('node:fs').mkdirSync(env.LGTM_DATA_FOLDER, {recursive:true,mode:0o700});
 record('server');
+let issued = 0;
+const sessions = new Set();
+const fs = require('node:fs');
+fs.writeFileSync('server.pid', String(process.pid));
+const auth = text => log('auth', text + '\\n');
 const service = http.createServer(async (req,res) => {
   if (req.url === '/healthz' || req.url === '/internal/website-access') return res.writeHead(204).end();
   if (req.headers.origin !== env.LGTM_PUBLIC_URL || req.headers.host !== new URL(env.LGTM_PUBLIC_URL).host) return res.writeHead(403).end();
@@ -34,11 +40,26 @@ const service = http.createServer(async (req,res) => {
     if (JSON.parse(data).password !== env.LGTM_WEB_PASSWORD) return res.writeHead(401).end();
     const editor = await fetch(env.LGTM_OPENPENCIL_URL);
     if (await editor.text() !== 'editor') return res.writeHead(500).end();
-    record('signed in');
-    res.setHeader('Set-Cookie', 'lgtm_session=fixture; Path=/; HttpOnly; SameSite=Strict');
+    if (!issued) record('signed in');
+    issued++;
+    if (issued === 2 && fs.existsSync('refuse-window')) return res.writeHead(403).end();
+    const cookie = 'lgtm_session=fixture-' + issued;
+    sessions.add(cookie);
+    auth('issue ' + issued);
+    res.setHeader('Set-Cookie', cookie + '; Path=/; HttpOnly; SameSite=Strict');
     return res.end(JSON.stringify({result:'SIGN_IN_RESULT_SIGNED_IN'}));
   }
-  if (req.headers.cookie !== 'lgtm_session=fixture') return res.writeHead(401).end();
+  const cookie = req.headers.cookie?.split(';').map(v => v.trim()).find(v => v.startsWith('lgtm_session='));
+  if (fs.existsSync('expire')) { sessions.clear(); fs.unlinkSync('expire'); }
+  if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({signedIn:sessions.has(cookie)}));
+  if (!sessions.has(cookie)) return res.writeHead(401).end();
+  if (req.url.endsWith('/SignOut')) {
+    if (fs.existsSync('refuse-logout')) return res.writeHead(503).end();
+    sessions.delete(cookie);
+    auth('revoke ' + cookie.split('-')[1]);
+    res.setHeader('Set-Cookie', 'lgtm_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict');
+    return res.end('{}');
+  }
   if (req.url.endsWith('/ApproveClient') && req.headers['lgtm-request-key']) {
     if (require('node:fs').existsSync('delay-approval')) return res.writeHead(503).end();
     record('approved');
@@ -113,16 +134,20 @@ async function fixture(t, role = 'single') {
     encryptStringAsync: async value => { secrets.set('cipher', value); return Buffer.from('cipher'); },
     decryptStringAsync: async data => ({ result: secrets.get(data.toString()) }),
   };
-  const cookies = [];
-  const start = async (extra = {}) => {
-    const service = await startNative({ settings, safeStorage, cookies: { set: async cookie => cookies.push(cookie) },
+  const cookies = [], removed = [];
+  const auth = async () => (await readFile(join(settings.data, 'auth'), 'utf8')).trim().split('\n');
+  const start = async ({ expectStopFailure, ...extra } = {}) => {
+    const service = await startNative({ settings, safeStorage, cookies: {
+      set: async cookie => cookies.push(cookie), get: async () => cookies.slice(-1),
+      remove: async (...args) => removed.push(args),
+    },
       env: { PATH: process.env.PATH, LGTM_WEB_PASSWORD: 'wrong', LGTM_OPENBAO_ADDR: 'wrong', LGTM_POSTGRES_URL: 'wrong' },
       ...extra });
-    t.after(() => service.stop());
+    t.after(() => expectStopFailure ? assert.rejects(service.stop(), /clean shutdown/) : service.stop());
     return service;
   };
   const log = async () => (await readFile(join(settings.data || settings.clientDir, 'events'), 'utf8')).trim().split('\n');
-  return { settings, safeStorage, cookies, start, log, secrets };
+  return { settings, safeStorage, cookies, removed, auth, start, log, secrets };
 }
 
 test('native launch signs in, approves once and waits for client shutdown before stopping the server', async t => {
@@ -136,7 +161,7 @@ test('native launch signs in, approves once and waits for client shutdown before
   }
   assert.throws(() => launched.fetch('//elsewhere.test/'), /local website/);
   assert.equal(f.cookies[0].httpOnly, true);
-  assert.equal(f.cookies[0].value, 'fixture');
+  assert.match(f.cookies[0].value, /^[0-9a-f]{64}$/);
   await Promise.all([launched.stop(), launched.stop()]);
   assert.deepEqual(await f.log(), ['server', 'signed in', 'token', 'join', 'approved', 'run', 'end-agents', 'client stopped', 'server stopped']);
   await assert.rejects(fetch(f.settings.url));
@@ -181,6 +206,7 @@ test('failed enrollment rolls back the server and hosting without leaking diagno
   await writeFile(join(f.settings.resources, 'bin/lgtm-client'), '#!/bin/sh\necho private_fixture >&2\nexit 9\n');
   await assert.rejects(f.start(), error => /enroll/i.test(error.message) && !error.message.includes('private_fixture'));
   assert.deepEqual(await f.log(), ['server', 'signed in', 'token', 'server stopped']);
+  assert.deepEqual((await f.auth()).sort(), ['issue 1', 'issue 2', 'revoke 1', 'revoke 2']);
   await assert.rejects(fetch(f.settings.url));
 });
 
@@ -246,13 +272,17 @@ if (process.env.LGTM_WEB_PASSWORD || args.some(v => v.includes('private_fixture'
 if (action === 'status') {
   if (fs.existsSync('malformed')) console.log('{"state":"ready"}');
   else if (fs.existsSync('unavailable')) console.log(JSON.stringify({state:'unavailable',enrolled:false,message:'private_fixture'}));
-  else if (!fs.existsSync('worker') || fs.existsSync('partial')) console.log(JSON.stringify({state:'setup_required',enrolled:false}));
+  else if (fs.existsSync('upgrade-needed')) console.log(JSON.stringify({state:'upgrade_required',enrolled:false}));
+  else if ((!fs.existsSync('worker') && !fs.existsSync('../local/LGTM Studio/worker')) || fs.existsSync('partial')) console.log(JSON.stringify({state:'setup_required',enrolled:false}));
   else if (!fs.existsSync('guest')) console.log(JSON.stringify({state:'ready',enrolled:false}));
   else console.log(fs.readFileSync('guest','utf8'));
 } else if (action === 'setup') {
   if (args[0] !== require('node:path').resolve(__dirname,'../worker/rootfs.tar') ||
-      args[1] !== require('node:path').resolve('worker')) process.exit(2);
+      args[1] !== require('node:path').resolve('../local/LGTM Studio/worker')) process.exit(2);
   fs.mkdirSync(args[1]);
+} else if (action === 'upgrade') {
+  if (args.length || fs.existsSync('failed-update')) process.exit(6);
+  if (!fs.existsSync('still-old')) fs.unlinkSync('upgrade-needed');
 } else if (action === 'check') {
   if (!args[0]?.startsWith('http://127.0.0.1:')) process.exit(7);
   if (fs.existsSync('unsafe')) process.exit(1);
@@ -270,6 +300,12 @@ async function windowsFixture(t) {
   const f = await fixture(t);
   const { data, resources } = f.settings;
   await mkdir(data, {mode:0o700});
+  const root = join(data, '..');
+  // Existing native data stays in place. A new worker must still use Local AppData.
+  const profile = readSettings({ here: root, userData: root, resources, platform: 'win32',
+    env: { LOCALAPPDATA: join(root, 'local') } });
+  assert.equal(profile.data, data);
+  f.settings.workerDir = profile.workerDir;
   await mkdir(join(resources,'worker'));
   await writeFile(join(resources, 'worker/rootfs.tar'), 'fixture');
   await writeFile(join(resources, 'worker/rootfs.tar.sha256'), 'fixture');
@@ -344,4 +380,219 @@ test('Windows preserves a partial import and a guest enrolled elsewhere', async 
     assert.ok(!f.prompts[0].buttons.includes('Set up Linux worker'));
     assert.deepEqual(await f.log(), ['server', 'signed in', 'status', 'server stopped']);
   }
+});
+
+test('a Windows guest update needs consent and rechecks the existing guest without importing or enrolling', async t => {
+  const f = await windowsFixture(t);
+  const { data } = f.settings;
+  await mkdir(join(data, 'worker'));
+  await writeFile(join(data, 'guest'), JSON.stringify({ state: 'ready', enrolled: true,
+    address: f.settings.serverURL.origin, machineId: '00000000-0000-7000-8000-000000000007' }));
+  await writeFile(join(data, 'upgrade-needed'), '');
+  await assert.rejects(f.start('Cancel'), { name: 'WorkerCancelled' });
+  const prompt = f.prompts[0];
+  assert.equal(prompt.buttons[prompt.defaultId], 'Cancel');
+  assert.match(prompt.detail, /enrollment, repositories and Linux home/);
+  const only = await f.start('Open server only');
+  assert.equal(only.role, 'server');
+  await only.stop();
+  assert.ok(!(await f.log()).includes('upgrade'));
+  const updated = await f.start('Update Linux worker');
+  await updated.stop();
+  assert.deepEqual((await f.log()).slice(-8),
+    ['status', 'upgrade', 'status', 'check', 'run', 'end-agents', 'worker stopped', 'server stopped']);
+  assert.ok(!(await f.log()).some(line => ['setup', 'token', 'join'].includes(line)));
+});
+
+test('a failed Windows guest update, stale version or failed isolation never reaches enrollment', async t => {
+  for (const fault of ['failed-update', 'still-old', 'unsafe']) {
+    const f = await windowsFixture(t);
+    await mkdir(join(f.settings.data, 'worker'));
+    await writeFile(join(f.settings.data, 'upgrade-needed'), '');
+    await writeFile(join(f.settings.data, fault), '');
+    await assert.rejects(f.start('Update Linux worker'), { name: 'WorkerCancelled' });
+    const log = await f.log();
+    assert.equal(log.filter(line => line === 'upgrade').length, 1);
+    assert.ok(!log.some(line => ['setup', 'token', 'join', 'run'].includes(line)));
+    assert.ok(f.prompts.at(-1).buttons.includes('Try again'));
+  }
+});
+
+const sessionPath = '/lgtm.v1.SessionService/';
+const post = { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', 'connect-protocol-version': '1' } };
+function browser(f, method, cookie = f.cookies.at(-1)) {
+  const { url } = f.settings;
+  return fetch(new URL(sessionPath + method, url), {
+    ...post, headers: { ...post.headers, origin: url.origin, cookie: 'other=x; lgtm_session=' + cookie.value },
+  });
+}
+
+test('explicit logout preserves management and stays signed out across reopen until native sign-in', async t => {
+  const f = await fixture(t, 'server');
+  const first = await f.start();
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, true);
+  const logout = await browser(f, 'SignOut');
+  assert.equal(logout.status, 200);
+  assert.match(logout.headers.get('set-cookie'), /Max-Age=0/);
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, false);
+  assert.equal((await (await first.fetch(sessionPath + 'GetServer', post)).json()).signedIn, true);
+  assert.equal(f.cookies.length, 1);
+  assert.deepEqual(await f.auth(), ['issue 1', 'issue 2', 'revoke 2']);
+  await first.stop();
+  assert.deepEqual(await f.auth(), ['issue 1', 'issue 2', 'revoke 2', 'revoke 1']);
+  assert.deepEqual(f.removed, [[f.settings.url.origin, 'lgtm_session']]);
+  const second = await f.start();
+  assert.equal(f.cookies.length, 1);
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, false);
+  await Promise.all([second.signIn(), second.signIn()]);
+  assert.equal(f.cookies.length, 2);
+  assert.equal(await second.signIn(), false);
+  assert.notEqual(f.cookies[0].value, f.cookies[1].value);
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, true);
+  assert.equal((await (await browser(f, 'GetServer', f.cookies[0])).json()).signedIn, false);
+  await second.stop();
+  assert.deepEqual((await f.auth()).slice(-2).sort(), ['revoke 1', 'revoke 2']);
+  await (await f.start()).stop();
+  assert.equal(f.cookies.length, 3);
+});
+
+test('expired management renews once for concurrent watches while window sign-in waits for consent', async t => {
+  const f = await fixture(t, 'server');
+  const launched = await f.start();
+  await writeFile(join(f.settings.data, 'expire'), '');
+  const watch = () => launched.fetch('/lgtm.v1.ClientService/WatchClients', post);
+  for (const reply of await Promise.all([watch(), watch()])) assert.equal(reply.status, 200);
+  assert.deepEqual(await f.auth(), ['issue 1', 'issue 2', 'issue 3']);
+  assert.equal(f.cookies.length, 1);
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, false);
+  await launched.signIn();
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, true);
+  await launched.stop();
+  assert.deepEqual((await f.auth()).slice(-2).sort(), ['revoke 3', 'revoke 4']);
+});
+
+test('failure to sign in or set a window cookie revokes issued sessions and releases the site', async t => {
+  for (const refused of [true, false]) {
+    const f = await fixture(t, 'server');
+    await mkdir(f.settings.data);
+    if (refused) await writeFile(join(f.settings.data, 'refuse-window'), '');
+    const cookies = { set: async () => { throw Error('private_fixture'); }, remove: async () => {} };
+    await assert.rejects(f.start({ cookies }), /could not (sign in|save)/);
+    assert.deepEqual((await f.auth()).sort(), refused ? ['issue 1', 'revoke 1'] : ['issue 1', 'issue 2', 'revoke 1', 'revoke 2']);
+    await assert.rejects(fetch(f.settings.url));
+  }
+});
+
+test('failed server sign-out is reported and never records a confirmed logout', async t => {
+  const f = await fixture(t, 'server');
+  const launched = await f.start({ expectStopFailure: true });
+  await writeFile(join(f.settings.data, 'refuse-logout'), '');
+  assert.equal((await browser(f, 'SignOut')).status, 503);
+  assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, true);
+  await assert.rejects(launched.stop(), /clean shutdown/);
+  assert.equal(f.removed.length, 1);
+  await assert.rejects(fetch(f.settings.url));
+  await assert.rejects(readFile(join(f.settings.data, 'website.signed-out')), { code: 'ENOENT' });
+});
+
+test('a crashed server leaves the website bound offline, even when cookie cleanup fails', { timeout: 10000 }, async t => {
+  for (const fail of [false, true]) {
+    const f = await fixture(t, 'server');
+    const stopped = Promise.withResolvers();
+    const cookies = { set: async cookie => f.cookies.push(cookie), remove: async (...args) => {
+      f.removed.push(args);
+      if (fail) throw Error('private_fixture');
+    } };
+    const launched = await f.start({ onExit: stopped.resolve, cookies, expectStopFailure: true });
+    const { data, url, serverURL } = f.settings;
+    process.kill(Number(await readFile(join(data, 'server.pid'), 'utf8')), 'SIGKILL');
+    assert.match(await stopped.promise, /server stopped unexpectedly/);
+    assert.deepEqual(f.removed, [[url.origin, 'lgtm_session']]);
+    let connections = 0;
+    const replacement = createServer(conn => { connections++; conn.destroy(); }).listen(+serverURL.port, '127.0.0.1');
+    t.after(() => replacement.close());
+    await once(replacement, 'listening');
+    assert.equal((await browser(f, 'GetServer')).status, 503);
+    assert.equal((await fetch(url)).status, 503);
+    await assert.rejects(launched.fetch(sessionPath + 'GetServer', post), /unavailable/);
+    await assert.rejects(launched.signIn(), /unavailable/);
+    await assert.rejects(launched.stop(), /clean shutdown/);
+    assert.equal(connections, 0);
+    assert.deepEqual(await f.auth(), ['issue 1', 'issue 2']);
+    await assert.rejects(fetch(url));
+  }
+});
+
+test('local browser cookies are restricted to the Studio port without removing frame cookies', () => {
+  const site = new URL('http://127.0.0.1:18878');
+  let intercept;
+  limitLocalCookie({ onBeforeSendHeaders: fn => { intercept = fn; } }, site);
+  function headers(url, cookie) {
+    let result;
+    intercept({ url, requestHeaders: { Cookie: cookie } }, value => { result = value.requestHeaders; });
+    return result;
+  }
+  const value = 'lgtm_session=private; lgtm_frame_1=other';
+  assert.equal(headers(site.href, value).Cookie, value);
+  assert.equal(headers('http://127.0.0.1:18890', value).Cookie, 'lgtm_frame_1=other');
+  assert.equal(headers('ws://127.0.0.1:18877', 'lgtm_session=private').Cookie, undefined);
+  assert.equal(headers('https://remote.test', value).Cookie, value);
+});
+
+test('fixed vault diagnostics survive split lines and never include arbitrary stderr', async t => {
+  for (const line of [
+    'The server could not access or verify its local secrets. Check permissions and restore the original protected data if needed.',
+    'The protected signing key does not match this workspace. Restore its original local secrets before restarting.',
+    "To open local server secrets, install secret-tool and unlock the original user's Secret Service keyring, then retry.",
+    "To open local server secrets, unlock the original user's login Keychain and retry.",
+    'To open local server secrets, sign in with the original Windows account on this computer and retry.',
+  ]) {
+    const f = await fixture(t, 'server');
+    await writeFile(join(f.settings.resources, 'bin/lgtm-server'), '#!/usr/bin/env node\n' +
+      'process.stderr.write(' + JSON.stringify(line.slice(0, 24)) + ');\n' +
+      'setTimeout(() => console.error(' + JSON.stringify(line.slice(24) + '\r\nprivate_fixture listen secret-tool') + '), 5);');
+    await assert.rejects(f.start(), { message: line });
+  }
+});
+
+test('a late Chromium cookie write after server exit is cleared and cannot sign the window back in', { timeout: 10000 }, async t => {
+  const f = await fixture(t, 'server');
+  const stopped = Promise.withResolvers();
+  const writing = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let saved, delay = false;
+  const cookies = {
+    async set(cookie) {
+      if (delay) { writing.resolve(); await resume.promise; }
+      saved = cookie;
+    },
+    get: async () => saved ? [saved] : [],
+    remove: async () => { saved = undefined; },
+  };
+  const launched = await f.start({ cookies, onExit: stopped.resolve, expectStopFailure: true });
+  const initial = saved;
+  saved = undefined;
+  assert.equal(await launched.signIn(), true);
+  assert.notEqual(saved.value, initial.value);
+  assert.equal((await (await browser(f, 'GetServer', initial)).json()).signedIn, false);
+  assert.equal((await browser(f, 'SignOut', saved)).status, 200);
+  delay = true;
+  const reentry = assert.rejects(launched.signIn(), /could not save/);
+  await writing.promise;
+  process.kill(Number(await readFile(join(f.settings.data, 'server.pid'), 'utf8')), 'SIGKILL');
+  await stopped.promise;
+  resume.resolve();
+  await reentry;
+  assert.equal(saved, undefined);
+  await assert.rejects(launched.stop(), /clean shutdown/);
+});
+
+test('Windows never imports a guest into a legacy workspace when Local AppData is unavailable', async t => {
+  const f = await windowsFixture(t);
+  f.settings.workerDir = undefined;
+  const launched = await f.start('Open server only');
+  assert.equal(launched.role, 'server');
+  assert.match(f.prompts[0].detail, /Local AppData/);
+  await launched.stop();
+  assert.ok(!(await f.log()).includes('setup'));
 });

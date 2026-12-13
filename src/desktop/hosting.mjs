@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
+import { connect } from 'node:net';
 import { extname, join, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
@@ -62,11 +63,29 @@ function endToEnd(headers) {
   return copy;
 }
 
-function upstream(port, res, path, headers, body) {
+// Connect first and then check the original child's private pipe. A replacement
+// listener racing the exit event must never receive even the request headers.
+function verifiedConnection(port, verify, signal) {
+  return (_options, done) => {
+    const socket = connect({ host: loopback, port, signal });
+    const failed = error => { socket.destroy(); done(error); };
+    socket.once('error', failed);
+    socket.once('connect', () => {
+      verify().then(() => {
+        if (socket.destroyed) return;
+        socket.removeListener('error', failed);
+        done(null, socket);
+      }, failed);
+    });
+  };
+}
+
+function upstream(backend, res, path, headers, body) {
+  backend.signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     // Only a port comes from configuration. A browser URL or proxy setting cannot select a host.
     const call = request({
-      hostname: loopback, port, agent: false, path, headers, method: body?.method ?? 'GET',
+      ...backend, path, headers, method: body?.method ?? 'GET',
     }, resolve);
     call.on('error', reject);
     res.once('close', () => call.destroy());
@@ -76,14 +95,15 @@ function upstream(port, res, path, headers, body) {
   });
 }
 
-async function website(root, port, path, req, res) {
+async function website(root, backend, authorize, path, req, res) {
+  if (backend.signal.aborted) return res.writeHead(503, { 'cache-control': 'no-store' }).end();
   const host = req.headers.host;
   const forwarded = { host, 'x-forwarded-host': host, 'x-forwarded-proto': 'http' };
   // The Add client screen probes the installer at its own origin before offering a command.
   const publicRoute = path === '/healthz' || /^\/install\/[\w-][\w.-]*$/.test(path);
   if (!publicRoute) {
     // Match Caddy's website admission check, including the effective website port.
-    const admission = await upstream(port, res, '/internal/website-access', forwarded);
+    const admission = await upstream(backend, res, '/internal/website-access', forwarded);
     admission.resume();
     if (admission.statusCode !== 204) return res.writeHead(503, { 'cache-control': 'no-store' }).end();
     if (res.destroyed) return;
@@ -95,7 +115,9 @@ async function website(root, port, path, req, res) {
     for (const key of Object.keys(headers)) {
       if (key === 'forwarded' || key.startsWith('x-forwarded-')) delete headers[key];
     }
-    const reply = await upstream(port, res, req.url, { ...headers, ...forwarded }, req);
+    const onSuccess = authorize?.(path, headers);
+    const reply = await upstream(backend, res, req.url, { ...headers, ...forwarded }, req);
+    if (onSuccess && reply.statusCode === 200) await onSuccess();
     res.writeHead(reply.statusCode, endToEnd(reply.headers));
     res.flushHeaders();
     await pipeline(reply, res);
@@ -143,7 +165,7 @@ async function listen(port, serverPort, handle) {
 }
 
 // Go fetches editor assets through its frame handler. Only the website forwards browser calls.
-export async function startHosting({ resources, serverURL, webPort = 0 }) {
+export async function startHosting({ resources, serverURL, webPort = 0, verify, authorize }) {
   const target = new URL(serverURL);
   if (target.protocol !== 'http:' || target.hostname !== loopback || target.port === '0' ||
       target.href !== target.origin + '/') throw new Error('Expected a loopback Studio server origin.');
@@ -152,13 +174,17 @@ export async function startHosting({ resources, serverURL, webPort = 0 }) {
   if (port === webPort) throw new Error('The website and server need separate ports.');
   const webRoot = await bundle(resources, 'web');
   const editorRoot = await bundle(resources, 'editor');
-  const web = await listen(webPort, port, website.bind(null, webRoot, port));
+  const offline = new AbortController();
+  const backend = { hostname: loopback, port, signal: offline.signal,
+    ...(verify ? { createConnection: verifiedConnection(port, verify, offline.signal) } : { agent: false }) };
+  const web = await listen(webPort, port, website.bind(null, webRoot, backend, authorize));
   try {
     const editor = await listen(0, port, serve.bind(null, editorRoot));
     let closing;
     return {
       url: web.url,
       editorURL: editor.url,
+      disconnect: () => offline.abort(),
       close: () => closing ??= Promise.all([web.close(), editor.close()]),
     };
   } catch (error) {

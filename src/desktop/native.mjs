@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startHosting } from './hosting.mjs';
+import { localSessions } from './local-sessions.mjs';
 import { watch } from './work.mjs';
 import { prepareWorker } from './windows-worker.mjs';
 
@@ -57,6 +58,19 @@ function command(program, args, signal, failure, input = '', timeout = 30000) {
   });
 }
 
+// Only these complete, fixed server diagnostics are safe to show verbatim.
+const localDiagnostics = new Set([
+  'The server could not access or verify its local secrets. Check permissions and restore the original protected data if needed.',
+  'The protected signing key does not match this workspace. Restore its original local secrets before restarting.',
+  'The server could not read or write the signing key fingerprint in SQLite.',
+  'The server has not established its signing key yet.',
+  "Unlock the operating system's secret store for this user and retry opening the local server secrets.",
+  "To open local server secrets, install secret-tool and unlock the original user's Secret Service keyring, then retry.",
+  "To open local server secrets, unlock the original user's login Keychain and retry.",
+  'To open local server secrets, sign in with the original Windows account on this computer and retry.',
+  'Use a private local data folder owned by the current user.',
+]);
+
 // A previously running listener must never be mistaken for the child we just
 // launched. Wait for the child's own post-bind record before probing its port.
 function launch(kind, program, onExit) {
@@ -80,53 +94,42 @@ function launch(kind, program, onExit) {
     } catch { /* Unrecognized output is private. */ }
   });
   if (server) {
-    child.stderr.on('data', chunk => {
-      if (/secret-tool/i.test(chunk)) {
-        diagnostic = 'Install secret-tool and unlock the original desktop keyring to open local server secrets.';
-      } else if (/keychain|key store|secret service|unlock|protected|keyring|original Windows account/i.test(chunk)) {
-        diagnostic = 'Sign in with the original user account and unlock the system key store to open local server secrets.';
-      } else if (/LGTM_CLIENT_DOWNLOADS/i.test(chunk)) {
+    createInterface({ input: child.stderr }).on('line', line => {
+      if (localDiagnostics.has(line)) diagnostic = line;
+      else if (localDiagnostics.has(diagnostic)) return;
+      else if (/LGTM_CLIENT_DOWNLOADS/i.test(line)) {
         diagnostic = 'Studio is missing client installation files. Reinstall the complete desktop package.';
-      } else if (/listen|already using/i.test(chunk)) {
+      } else if (/listen|already using/i.test(line)) {
         diagnostic = 'Another process is using the local Studio address or workspace.';
       }
     });
   } else child.stdout.resume();
   child.once('error', () => { diagnostic = 'The packaged Studio ' + kind + ' could not be launched.'; });
+  let exited = false;
+  child.once('exit', () => {
+    exited = true;
+    if (ready && !stopping) onExit('The local ' + kind + ' stopped unexpectedly.');
+  });
   const closed = new Promise(resolve => child.once('close', code => {
     if (!ready) started.reject(new Error(diagnostic));
-    else if (!stopping) onExit('The local ' + kind + ' stopped unexpectedly.');
     resolve(code);
   }));
   return {
     started: started.promise,
+    // The Go server drains this pipe until EOF. Check it after each TCP
+    // connection, before giving the HTTP client a socket to write to.
+    verify() {
+      return new Promise((resolve, reject) => {
+        if (!ready || exited || stopping || !child.stdin.writable) return reject(new Error('Server unavailable.'));
+        child.stdin.write(' ', error => error ? reject(error) : resolve());
+      });
+    },
     async stop() {
       stopping = true;
       child.stdin.end();
       const timer = setTimeout(() => child.kill('SIGKILL'), 20000);
       try { return await closed === 0; } finally { clearTimeout(timer); }
     },
-  };
-}
-
-async function signIn(url, password, cookies, signal) {
-  const reply = await fetch(new URL('/lgtm.v1.SessionService/SignIn', url), {
-    method: 'POST', redirect: 'error', signal,
-    headers: { origin: url.origin, 'content-type': 'application/json', 'connect-protocol-version': '1' },
-    body: JSON.stringify({ password }),
-  });
-  const value = /^lgtm_session=([^;\s]+)/.exec(reply.headers.get('set-cookie'))?.[1];
-  if (!reply.ok || !value || (await reply.json()).result !== 'SIGN_IN_RESULT_SIGNED_IN') {
-    throw new Error('The local server could not sign in to the Studio website.');
-  }
-  // Only the HTTP-only session reaches Chromium. The password never enters a renderer.
-  await cookies.set({ url: url.origin, name: 'lgtm_session', value, path: '/', httpOnly: true, sameSite: 'strict' });
-  return (path, options) => {
-    const target = new URL(path, url);
-    if (target.origin !== url.origin) throw new Error('The desktop session belongs to the local website.');
-    return fetch(target, {
-      ...options, redirect: 'error', headers: { ...options.headers, origin: url.origin, cookie: 'lgtm_session=' + value },
-    });
   };
 }
 
@@ -197,7 +200,7 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
   let worker, workerId;
   const failure = new AbortController();
   const startup = AbortSignal.any([failure.signal, AbortSignal.timeout((windowsWorker ? 30 : 8) * 60_000), ...(signal ? [signal] : [])]);
-  let host, server, request, serverProcess, clientProcess, accessFile, closing, running = false;
+  let host, server, sessions, request, serverProcess, clientProcess, accessFile, closing, running = false;
   function exited(message) {
     if (!running) failure.abort(new Error(message));
     else if (!closing) onExit(message);
@@ -213,6 +216,8 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
       }
       if (!await clientProcess.stop()) ok = false;
     }
+    if (sessions && !await sessions.stop()) ok = false;
+    host?.disconnect();
     if (serverProcess && !await serverProcess.stop()) ok = false;
     await host?.close();
     if (running && !ok) throw new Error('Studio could not confirm a clean shutdown.');
@@ -225,7 +230,10 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
       await mkdir(data, { recursive: true, mode: 0o700 });
       const password = await passwordFor(data, safeStorage);
       startup.throwIfAborted();
-      host = await startHosting({ resources, serverURL, webPort: Number(url.port) });
+      const localAuth = localSessions({ url, data, password, cookies });
+      host = await startHosting({ resources, serverURL, webPort: Number(url.port),
+        verify: () => serverProcess.verify(), authorize: localAuth.authorize });
+      sessions = localAuth;
       const folder = join(data, 'server');
       server = program('server', { LGTM_SERVER_PROFILE: 'local', LGTM_DATA_FOLDER: folder,
         LGTM_LISTEN_ADDR: serverURL.host, LGTM_PUBLIC_URL: url.origin, LGTM_WEB_PASSWORD: password,
@@ -234,18 +242,20 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
       progress('Starting the local server…');
       startup.throwIfAborted();
       serverProcess = launch('server', server, message => {
-        void host.close();
+        host.disconnect();
+        sessions.disconnected();
         exited(message);
       });
       await waitStarted(serverProcess, startup);
       const health = await fetch(new URL('/healthz', url), { redirect: 'error', signal: startup });
       if (health.status !== 204) throw new Error('The local Studio server is unavailable.');
       progress('Signing in to the local website…');
-      request = await signIn(url, password, cookies, startup);
+      await sessions.start(startup);
+      request = sessions.request;
       if (windowsWorker) {
         const run = (args, message) => {
-          const setup = args[0] === 'setup';
-          // Once consented, let Windows finish importing before honoring Quit.
+          const setup = args[0] === 'setup' || args[0] === 'upgrade';
+          // Once consented, let Windows finish the import or update before honoring Quit.
           startup.throwIfAborted();
           return command(client, args, setup ? undefined : startup, message, '', setup ? 15 * 60_000 : 120000);
         };
@@ -274,7 +284,7 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
     }
     startup.throwIfAborted();
     running = true;
-    return { stop, fetch: request, role, workerId };
+    return { stop, fetch: request, signIn: sessions?.signIn, role, workerId };
   } catch (error) {
     await stop();
     if (startup.aborted) throw startup.reason;

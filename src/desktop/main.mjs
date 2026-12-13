@@ -1,8 +1,9 @@
 // Electron keeps one background owner of the configured services. Windows can
 // be hidden, reopened or recreated without launching a second set of children.
-import { app, BrowserWindow, dialog, Menu, nativeImage, safeStorage, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
 import { installDebugShipping } from './debug-shipping.mjs';
 import { startNative } from './native.mjs';
+import { limitLocalCookie } from './local-sessions.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
 import { startSingleNode } from './single-node.mjs';
@@ -144,6 +145,19 @@ function open() {
   if (ready && win.webContents.getURL().startsWith('data:')) loadStudio(win);
 }
 
+// Only an explicit native menu choice can resume a signed-out local window.
+async function signInLocal() {
+  if (!ready || stopping.signal.aborted) return;
+  try {
+    const changed = await service.signIn();
+    if (stopping.signal.aborted) return;
+    if (changed && primary && !primary.isDestroyed()) loadStudio(primary);
+    open();
+  } catch {
+    if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', 'Studio could not sign in. Check the local server and try again.');
+  }
+}
+
 function progress(status) {
   if (loading && !loading.isDestroyed()) {
     void loading.webContents.executeJavaScript(
@@ -161,7 +175,7 @@ function work() {
     role: settings.profile === 'compose' ? 'client' : service?.role ?? settings.role,
     workerId: service?.workerId,
     clientDir: settings.clientDir,
-    fetch: service?.fetch ?? ((path, init) => session.defaultSession.fetch(new URL(path, settings.url).href,
+    fetch: settings.profile === 'local' ? service.fetch : ((path, init) => session.defaultSession.fetch(new URL(path, settings.url).href,
       { ...init, credentials: 'include', redirect: 'error' })),
   };
 }
@@ -180,13 +194,15 @@ async function stop() {
 
 async function start() {
   const ses = session.defaultSession;
-  tray = installTray({ app, Tray, Menu, nativeImage, dialog, role: settings.role, profile: settings.profile,
+  tray = installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, role: settings.role, profile: settings.profile,
+    signIn: signInLocal,
     open, describeWork: () => ready ? describeWork(work()) : 'Studio is still starting.', stop });
   // A renderer with unsaved changes must not leave a half-stopped desktop after confirmation.
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-prevent-unload', event => { if (stopping.signal.aborted) event.preventDefault(); });
   });
   await ses.clearCache();
+  if (settings.profile === 'local') limitLocalCookie(ses.webRequest, settings.url);
   let verifyLocal;
   if (settings.role !== 'viewer') {
     loading = new BrowserWindow({ title: 'LGTM Studio', width: 540, height: 210,

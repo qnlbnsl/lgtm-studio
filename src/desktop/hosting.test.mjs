@@ -199,3 +199,39 @@ test('startup validates the upstream, requested port and both sites before openi
   await rm(join(resources, 'editor', 'index.html'));
   await assert.rejects(startHosting({ resources, serverURL }), /editor.*index.html/);
 });
+
+test('the proxy rechecks the private server pipe after admission before writing a credential', { timeout: 5000 }, async t => {
+  const fixtureHost = await fixture(t, () => assert.fail('unverified request reached the server'));
+  const { server, serverURL, resources, checks } = fixtureHost;
+  let opened = 0;
+  let bytesOnSecondConnection = 0;
+  server.on('connection', socket => {
+    if (++opened === 2) socket.on('data', chunk => { bytesOnSecondConnection += chunk.length; });
+  });
+  let probes = 0;
+  const host = await startHosting({ resources, serverURL, verify: async () => {
+    if (++probes === 2) throw new Error('original server exited');
+  } });
+  t.after(host.close);
+  const reply = await read(host.url, login, { method: 'POST', body: 'private_fixture', headers: { cookie: 'lgtm_session=private' } });
+  assert.equal(reply.status, 502);
+  assert.equal(checks.length, 1);
+  assert.equal(probes, 2);
+  assert.equal(opened, 2);
+  assert.equal(bytesOnSecondConnection, 0);
+});
+
+test('disconnect aborts a pending admission and keeps the website bound offline', { timeout: 5000 }, async t => {
+  const { server, url, disconnect } = await fixture(t);
+  server.removeAllListeners('request');
+  const checking = once(server, 'request');
+  const response = read(url, login, { method: 'POST', headers: { cookie: 'lgtm_session=private' } });
+  const [req, res] = await checking;
+  assert.equal(req.url, admission);
+  const closed = once(res, 'close');
+  disconnect();
+  await closed;
+  assert.equal((await response).status, 502);
+  assert.equal((await read(url, login)).status, 503);
+  assert.equal((await read(url, '/healthz')).status, 503);
+});
