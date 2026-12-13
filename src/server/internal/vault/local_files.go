@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -55,6 +56,27 @@ func (l *Local) emptyDir() bool {
 	defer dir.Close()
 	_, err = dir.Readdirnames(1)
 	return errors.Is(err, io.EOF)
+}
+
+// Recheck the directory after the key provider returns. A prompt can
+// outlive a directory move. Even one account, key file or unknown entry
+// prevents the retry, including a Windows key that failed to decrypt.
+func (l *Local) onlyPending(header []byte) bool {
+	info, err := os.Lstat(l.root.Name())
+	if err != nil || !sameLocalDir(l.root, info) || !privateLocalDir(l.root.Name(), info) {
+		return false
+	}
+	dir, err := l.root.Open(".")
+	if err != nil {
+		return false
+	}
+	defer dir.Close()
+	names, err := dir.Readdirnames(2)
+	if err != nil || len(names) != 1 || names[0] != localPending {
+		return false
+	}
+	pending, found, err := l.readFile(localPending, localHeaderBytes)
+	return err == nil && found && bytes.Equal(pending, header)
 }
 
 func (l *Local) syncDir() error {

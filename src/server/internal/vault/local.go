@@ -64,34 +64,76 @@ func (l *Local) unlock(ctx context.Context, keys UserKeys, initialize bool) erro
 	if err != nil {
 		return err
 	}
-	if !found {
-		if !initialize {
-			return ErrLocalDamaged
-		}
-		// A crash after Save leaves a staged header. Only its original key
-		// can authenticate it, even before a database pin has committed.
-		var pending bool
-		header, pending, err = l.readFile(localPending, localHeaderBytes)
-		if err != nil {
-			return err
-		}
-		if !pending {
-			if !l.emptyDir() {
+	if found {
+		return l.loadHeader(ctx, keys, header, false)
+	}
+	if !initialize {
+		return ErrLocalDamaged
+	}
+
+	// Only the server holding the startup lock without a database pin
+	// may resume a first installation. A saved key must authenticate the
+	// original staged header before it can be published.
+	header, pending, err := l.readFile(localPending, localHeaderBytes)
+	if err != nil {
+		return err
+	}
+	if pending {
+		err = l.loadHeader(ctx, keys, header, true)
+		switch err {
+		case nil:
+			return l.publishHeader()
+		case os.ErrNotExist:
+			// A crash before Save left an unpublished candidate. Never
+			// remove it beside an account, protected key or unknown file.
+			if !l.onlyPending(header) || l.root.Remove(localPending) != nil {
 				return ErrLocalDamaged
 			}
-			header, err = l.stage(ctx, keys)
-			if err != nil {
+			if err := l.syncDir(); err != nil {
 				return err
 			}
-			l.created = true
+		default:
+			return err
 		}
 	}
+	if !l.emptyDir() {
+		return ErrLocalDamaged
+	}
+	header, err = l.stage(ctx, keys)
+	if err != nil {
+		return err
+	}
+	l.created = true
+	// Always reread the key. Do not retry a failed save in this launch.
+	if err := l.loadHeader(ctx, keys, header, false); err != nil {
+		return err
+	}
+	return l.publishHeader()
+}
+
+func (l *Local) publishHeader() error {
+	// Link publishes the synced header without replacing any prior identity.
+	if l.root.Link(localPending, localHeader) != nil || l.root.Remove(localPending) != nil {
+		return ErrLocalDamaged
+	}
+	return l.syncDir()
+}
+
+// A missing key is distinct from a locked provider, a failed read or a
+// corrupt header. Only the first case can be a crash before saving the key.
+func (l *Local) loadHeader(ctx context.Context, keys UserKeys, header []byte, pending bool) error {
 	if len(header) != localHeaderBytes {
 		return ErrLocalDamaged
 	}
 	l.id = hex.EncodeToString(header[:localIDBytes])
 	key, err := keys.Load(ctx, l.root.Name(), l.id)
 	defer clear(key)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if pending && err == os.ErrNotExist && len(key) == 0 {
+		return os.ErrNotExist
+	}
 	if err != nil || len(key) != len(l.key) {
 		return ErrLocalLocked
 	}
@@ -101,17 +143,7 @@ func (l *Local) unlock(ctx context.Context, keys UserKeys, initialize bool) erro
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if !found {
-		// Link publishes the synced header without replacing any prior identity.
-		if l.root.Link(localPending, localHeader) != nil || l.root.Remove(localPending) != nil {
-			return ErrLocalDamaged
-		}
-		return l.syncDir()
-	}
-	return nil
+	return ctx.Err()
 }
 
 func (l *Local) stage(ctx context.Context, keys UserKeys) ([]byte, error) {
@@ -132,8 +164,12 @@ func (l *Local) stage(ctx context.Context, keys UserKeys) ([]byte, error) {
 		return nil, err
 	}
 	if keys.Save(ctx, l.root.Name(), l.id, l.key[:]) != nil {
-		_ = l.root.Remove(localPending)
-		_ = l.syncDir()
+		// An ambiguous Save may already have installed the Windows key.
+		// Keep its only locator so a retry can verify that same key.
+		if l.onlyPending(header) {
+			_ = l.root.Remove(localPending)
+			_ = l.syncDir()
+		}
 		return nil, ErrLocalLocked
 	}
 	return header, nil

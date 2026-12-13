@@ -4,6 +4,8 @@ import "context"
 
 // UserKeys protects a random installation key for the current operating system user.
 // Save must copy key before returning. Load returns a fresh copy that the caller clears.
+// Load may return os.ErrNotExist only when the requested key is absent.
+// A locked store, missing helper or failed read must return a different error.
 type UserKeys interface {
 	Load(ctx context.Context, dir, id string) ([]byte, error)
 	Save(ctx context.Context, dir, id string, key []byte) error

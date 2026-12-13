@@ -36,8 +36,8 @@ func TestRejectInvalidRequestsBeforeAccess(t *testing.T) {
 
 func TestProtectedBlobIsCreateOnly(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := readBlob(dir); err == nil {
-		t.Fatal("read a missing protected key")
+	if _, err := readBlob(dir); err != os.ErrNotExist {
+		t.Fatal("missing protected key was not reported as absent")
 	}
 	sealed := []byte("synthetic protected data")
 	if err := writeBlob(dir, sealed); err != nil {
@@ -54,7 +54,7 @@ func TestProtectedBlobIsCreateOnly(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, blobName), make([]byte, n), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readBlob(dir); err == nil {
+		if _, err := readBlob(dir); err != errBlob {
 			t.Fatalf("accepted a %d byte protected key file", n)
 		}
 	}
@@ -68,7 +68,7 @@ func TestProtectedBlobRejectsLinks(t *testing.T) {
 	if err := os.Symlink(filepath.Join(other, blobName), filepath.Join(dir, blobName)); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if _, err := readBlob(dir); err == nil {
+	if _, err := readBlob(dir); err != errBlob {
 		t.Fatal("followed a symlink on read")
 	}
 	if err := writeBlob(dir, []byte("replacement")); err == nil {

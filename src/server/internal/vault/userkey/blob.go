@@ -37,6 +37,9 @@ func writeBlob(dir string, sealed []byte) error {
 func readBlob(dir string) ([]byte, error) {
 	path := filepath.Join(dir, blobName)
 	before, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, os.ErrNotExist
+	}
 	if err != nil || !before.Mode().IsRegular() || before.Size() <= 0 || before.Size() > maxBlobSize {
 		return nil, errBlob
 	}

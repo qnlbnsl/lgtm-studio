@@ -73,6 +73,8 @@ A database copy alone cannot restore account credentials or authenticate the ori
 There is no supported transfer of the master key to another device.
 A replacement workspace requires new account sign-ins and client enrollment.
 
-If the very first launch is interrupted before the operating system saves its key, the incomplete installation can remain locked.
-Keep that folder intact while confirming that the launch was a new installation.
-Only a genuinely new installation can safely start over in an empty folder.
+If the first launch stops before the operating system saves the key, reopen Studio.
+Setup retries only when the key provider reports a missing key, SQLite has no signing fingerprint, and the temporary identity is the only file in the secrets folder.
+If the key was saved, the server verifies the original temporary identity before using it.
+A locked key store or damaged file stops setup.
+Preserve the workspace if the error persists.
