@@ -529,6 +529,7 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 	var head struct {
 		Event   string `json:"hook_event_name"`
 		Session string `json:"session_id"`
+		Prompt  string `json:"prompt_id"`
 	}
 	_ = json.Unmarshal(input, &head)
 	if s.retiredSession(head.Session) {
@@ -551,14 +552,31 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		}
 	}
 	switch head.Event {
-	case "PermissionRequest", "PostToolUse", "PostToolUseFailure":
+	case "PermissionRequest":
 		// A hook of a tool call after an unblocked Stop belongs to the turn that the program
 		// started from its queue, so the earlier turn ends now, with its transcript.
 		s.turnStartedFromQueue()
+		return h.gate(ctx, s, input, gone, entered), nil, false
+	case "PostToolUse", "PostToolUseFailure", "Stop", "StopFailure":
+		// Match the prompt before taking inbox messages or confirming a queued
+		// delivery. A late hook can arrive after the next prompt has opened.
+		// Keep the turn fixed until the hook's effects have been applied.
+		s.transcriptMu.Lock()
+		defer s.transcriptMu.Unlock()
+		if s.hooksEnded || s.transcript != nil && s.transcript.sessions[head.Session] {
+			return "", nil, false
+		}
+		if head.Prompt != "" && (slices.Contains(s.endedIDs, head.Prompt) ||
+			s.transcript != nil && s.transcript.end != nil && s.transcript.end.signal.promptID == head.Prompt) {
+			// Do not force an unrelated Stop to settle before its transcript.
+			return "", nil, false
+		}
+		s.flushTranscriptEnd(true)
+		if !s.stopNamesTurn(head.Prompt) {
+			return "", nil, false
+		}
 	}
 	switch head.Event {
-	case "PermissionRequest":
-		return h.gate(ctx, s, input, gone, entered), nil, false
 	case "PostToolUse", "PostToolUseFailure":
 		h.finishTerminalPermission(input)
 		// A tool call resets the program's count of continued turns, whether it ran or failed.
@@ -601,7 +619,11 @@ func (h *nativeHookState) apply(ctx context.Context, s *nativeSession, input jso
 		}
 		// The hook returns once its signal has its place in the order of the transcript. The end
 		// of a turn is reported when the transcript has settled (flushTranscriptEnd).
-		s.observeHook(input, signal)
+		if head.Event == "Stop" || head.Event == "StopFailure" {
+			s.readTranscriptHook(input, signal)
+		} else {
+			s.observeHook(input, signal)
+		}
 	}
 	return "", nil, false
 }

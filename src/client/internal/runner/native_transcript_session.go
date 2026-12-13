@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -237,6 +238,9 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 			return true
 		}
 		blocks := nativeContentBlocks(record.Message.Content)
+		if !s.currentToolRecord(turn, record, blocks) {
+			return true
+		}
 		if record.Kind == "user" && record.RowSource == "local" {
 			t.readShell(record.PromptID, nativeContentText(blocks))
 		}
@@ -245,7 +249,9 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 		}
 		if record.Kind == "attachment" && record.Attachment.Type == "queued_command" && turn != nil {
 			// A queued prompt that the program delivered inside the running turn.
-			s.reportUse(s.absorbQueued(record.Attachment.Prompt))
+			if turn == s.currentTranscriptTurn() && !slices.Contains(s.endedIDs, record.PromptID) {
+				s.reportUse(s.absorbQueued(record.Attachment.Prompt))
+			}
 			return true
 		}
 		if prompt := record.prompt(blocks); prompt != "" &&
@@ -314,6 +320,33 @@ func (s *nativeSession) drainTranscript(turn *nativeTurn) bool {
 		}
 	}
 	return held
+}
+
+// A tool result belongs to a call that is still open in this turn. Ignore other
+// results before they can flush the answer or restart the progress timer.
+func (s *nativeSession) currentToolRecord(turn *nativeTurn, record nativeTranscriptRecord, blocks []nativeContent) bool {
+	// A cancellation can drain the ended turn after the next one opens.
+	matches := func() bool {
+		return record.PromptID == "" || turn != nil && turn.promptID == record.PromptID || s.stopNamesTurn(record.PromptID)
+	}
+	result := record.Kind == "user" && len(record.ToolResult) != 0 && string(record.ToolResult) != "null"
+	for _, block := range blocks {
+		if record.Kind == "assistant" && block.Kind == "tool_use" {
+			return matches()
+		}
+		if record.Kind != "user" || block.Kind != "tool_result" {
+			continue
+		}
+		result = true
+		if turn == nil || turn.transcript.sender == nil {
+			continue
+		}
+		call, exists := turn.transcript.sender.tools[sha256.Sum256([]byte(block.CallID))]
+		if exists && !call.terminal {
+			return matches()
+		}
+	}
+	return !result
 }
 
 // compactFailed recognizes the result of a local Compact. The pinned program

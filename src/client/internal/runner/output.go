@@ -31,6 +31,7 @@ const (
 	outputEllipsis        = "…"
 	omittedToolDiagnostic = "The agent returned an unknown tool status."
 	fullToolDiagnostic    = "The agent's tool table is full."
+	unboundToolDiagnostic = "The agent sent too much output before identifying its tool call."
 	// Each entry covers a screened title, the item identifier and the
 	// record keyed by the digest of the tool call identifier.
 	outputToolEntry         = outputTitleLimit + 160
@@ -147,6 +148,7 @@ const (
 	outputPrepareText
 	outputText
 	outputRecord
+	outputToolHold
 	outputToolBegin
 	outputPrepareToolText
 	outputToolText
@@ -164,6 +166,7 @@ type outputRequest struct {
 	titles  acpVisibleTitles
 	begin   *toolBegin
 	details *toolDetails
+	held    *[]byte
 	// item receives the thread item that an outputToolItem request asks for.
 	item *string
 	done chan error
@@ -451,6 +454,16 @@ func (s *outputSender) receive(request outputRequest) error {
 		request.done <- nil
 	case outputTryReserve:
 		request.done <- s.tryReserve(request.size)
+	case outputToolHold:
+		// Keep room to classify the record and open its first item. The
+		// reader transfers this reservation with the bytes or releases it.
+		if len(s.raw) < cap(s.raw) && len(s.raw) <= maxPendingOutput-s.credit {
+			s.resizeRaw(len(s.raw))
+		}
+		size := max(0, maxPendingOutput-s.credit-acpPermissionRoom-outputToolStorage-outputTitleLimit-toolPreviewCharge)
+		s.reserve(size)
+		*request.held = make([]byte, 0, size)
+		request.done <- nil
 	case outputToolItem:
 		if entry, known := s.tools[sha256.Sum256(request.bytes)]; known {
 			*request.item = entry.item
@@ -505,6 +518,13 @@ func (s *outputSender) tryAccept(request outputRequest) bool {
 			return false
 		}
 		s.beginTool(request.begin)
+		if request.bytes != nil {
+			s.tool.raw, s.tool.final = request.bytes, true
+			if s.tool.discard {
+				s.dropToolText()
+			}
+			s.finishToolStream()
+		}
 	case outputPrepareToolText, outputToolText:
 		if !s.acceptToolText(request) {
 			return false
@@ -900,6 +920,11 @@ func (s *outputSender) visibleRecord(raw json.RawMessage, titles acpVisibleTitle
 			return nil
 		}
 		key := sha256.Sum256([]byte(record.ID))
+		if _, exists := s.tools[key]; update && !exists {
+			// An orphan result must not even split the current answer.
+			s.reportToolDiagnostic(omittedToolDiagnostic)
+			return nil
+		}
 		visible := &visibleOutput{toolKey: key, status: status, update: update}
 		if titles.tool != nil {
 			visible.title, visible.hasTitle = string(titles.tool), true
@@ -954,6 +979,11 @@ func (s *outputSender) toolRevision(visible *visibleOutput) (progress, refused b
 	}
 	terminal := visible.status == linkv1.ToolStatus_TOOL_STATUS_COMPLETED ||
 		visible.status == linkv1.ToolStatus_TOOL_STATUS_FAILED
+	if current.terminal && (!terminal || current.status == linkv1.ToolStatus_TOOL_STATUS_FAILED && visible.status != current.status) {
+		// A later failure can correct a completion. A stale update cannot
+		// reopen a finished call or erase evidence of failure.
+		return true, true, nil
+	}
 	reserved := 0
 	var evicted bool
 	var oldest [sha256.Size]byte
@@ -988,6 +1018,9 @@ func (s *outputSender) toolRevision(visible *visibleOutput) (progress, refused b
 	}
 	title = s.shortDisplay(title, outputTitleLimit)
 	kind, preview, previewCharge := s.toolDetailsFor(&current, visible.details, title)
+	if visible.details != nil && visible.details.omitted {
+		s.reportToolDiagnostic(unboundToolDiagnostic)
+	}
 	event := s.outputEvent(current.item, linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_TOOLS)
 	event.GetThreadOutput().Part = &linkv1.ThreadOutput_Tool{Tool: &linkv1.OutputTool{
 		Title: title, Status: visible.status, Revision: current.revision + 1,
