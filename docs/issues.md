@@ -3670,3 +3670,22 @@ The [test adapter](../src/linktest/sprint_six_fixture_test.go) also gets private
 The guard still rejects a writable adapter.
 The [local restart test](../src/linktest/local_profile_test.go) exercises a second client that joins after the server restarts.
 The test uses a simulated account and an in-memory replacement for the operating system key store.
+
+## 2210. A repository chat could refuse promotion even on a clean checkout
+
+On 2026-12-12, a [paired test](../src/linktest/chat_history_test.go) reproduced a refusal on both server profiles.
+The background process saved the record of chat edits inside its own temporary directory.
+The client looked for the record in its permanent state directory.
+The [client](../src/client/internal/runner/promotion_ledger.go) now gives the background process a persistent location for that record.
+The test checks that the original question reaches the new lead.
+It also retries the same acceptance and checks that the server returns the same project.
+A missing record from an older installation cannot prove which edits belong to a chat.
+Save those edits separately before creating another project.
+The same restriction applies on local and remote clients.
+
+## 2211. The server image build could wait indefinitely for an Actions runner
+
+On 2026-12-12, a download stopped making progress during a dedicated server build.
+The [server build](../deploy/server.Dockerfile) now names each archive and limits each download to three attempts of at most ninety seconds.
+The archive still has to match its recorded checksum.
+A fresh local desktop starts without building this image.
