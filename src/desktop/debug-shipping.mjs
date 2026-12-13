@@ -84,8 +84,8 @@ export function boundedInput(pipe, generation) {
 }
 
 export function installDebugShipping({ app, BrowserWindow, session, settings = {}, argv = process.argv, env = process.env, spawnHelper = spawn }) {
-  // The lock belongs to this removable module during the development stage.
-  if (app.requestSingleInstanceLock && !app.requestSingleInstanceLock()) { app.exit(0);return () => {}; }
+  // The desktop normally owns the lock before installing the optional helper.
+  if (!app.hasSingleInstanceLock?.() && app.requestSingleInstanceLock && !app.requestSingleInstanceLock()) { app.exit(0);return () => {}; }
   const windows = new Map();
   let config, error = '', helper, input, status = 'Connecting', stats = {}, disposed = false;
   let secondary = false;
@@ -257,7 +257,7 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
   watchdog?.unref();
   let quitPending = false;
   listen(app, 'before-quit', event => {
-    if (!helper || disposed || quitPending) return;
+    if (event.defaultPrevented || !helper || disposed || quitPending) return;
     event.preventDefault(); quitPending = true;
     dispose().finally(() => app.quit());
   });

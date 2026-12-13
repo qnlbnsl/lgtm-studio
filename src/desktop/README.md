@@ -1,38 +1,102 @@
-# The desktop app of LGTM Studio
+# The LGTM Studio desktop
 
-The desktop app opens the website in a window of its own.
-It signs in with the server's password from a file, so the owner types no password.
-A link to another site, such as GitHub's device page, opens in the owner's browser.
+On 2026-12-12, the owner chose a lightweight local installation and a separate dedicated server distribution.
+A fresh desktop opens the bundled website after the local server is ready.
+The server keeps SQLite and protected secrets in the private `native/server` directory under the application's data directory.
+The desktop protects a random website password with Electron's operating system key store.
+The window receives only a session cookie that its scripts cannot read.
+On Linux, the server also needs `secret-tool` and an unlocked Secret Service keyring.
+If the key store is locked, unlock it and reopen Studio.
+Keep the encrypted password and the server's protected files together when preserving an installation.
 
-With a checkout and Docker Compose running, the desktop starts its own website, server, PostgreSQL database, and OpenBao vault.
-It installs and enrolls its local client under the desktop application data directory.
-On the first launch the desktop downloads the prebuilt OpenPencil editor from the project's GitHub releases.
-It verifies the archive checksum before loading the image into Docker.
-It reuses that image across Studio updates and builds the website and server separately when their images are missing.
-An editor with different build inputs uses a local source build until a matching release is available.
-Later launches reopen the same accounts.
-The local client runs while the desktop is open.
-Selecting a harness in the website starts its installation and login on the chosen client.
+## Choose what runs on this computer
 
-Setting a website address opens that website and uses its connected clients.
-This also supports a Vite development server on another computer.
+Set `profile` in `desktop.json` inside Electron's user data directory, or set `LGTM_DESKTOP_PROFILE`.
+Environment variables take precedence.
+A checkout also reads `local.json` beside `main.mjs` when there is no `desktop.json`.
+Quit Studio before changing profiles.
 
-## What the window trusts
+| Profile | What Studio starts |
+| --- | --- |
+| `local` | The app starts the packaged server and, by default, one client. It serves the website and OpenPencil assets on separate loopback ports. |
+| `client` | The app runs one enrolled client and opens the configured website. The existing server keeps its own storage. |
+| `dedicated` | The app opens the website of an existing deployment. The operator starts and stops that server separately. |
+| `compose` | The development launcher starts the existing Compose project and its local client. The stack keeps its PostgreSQL database and OpenBao vault. |
 
-The Vite server signs its own certificate.
-The window trusts that certificate only for the website's host, and only when its SHA-256 fingerprint matches the setting `certificate`.
-Every other certificate gets Chromium's own check.
+For a local host, set `role` or `LGTM_DESKTOP_ROLE` to `single`, `both` or `server`.
+The default is `single`.
+The `server` role omits the client.
+The `both` role labels a host with a local client as a multi-node installation.
+Use Machines to enable incoming client connections explicitly.
+The default tray label changes to “Server + Client” when the host saves that choice.
+The website stays on loopback.
+The same server keeps its SQLite database.
 
-The sign-in runs in an isolated world of the window.
-The request carries the website's origin, so the server sets the session cookie that the website uses.
-The website's own code never sees the password.
+To run a client against another server, set `url` or `LGTM_DESKTOP_URL`.
+Set `clientURL` or `LGTM_DESKTOP_CLIENT_URL` if the invitation names a different machine endpoint.
+The default client directory is separate for each server address.
+Use `clientDir` or `LGTM_DESKTOP_CLIENT_DIR` for an existing, private enrollment directory.
+Stop any other service that owns that directory first.
+For a fresh enrollment, set `tokenFile` or `LGTM_DESKTOP_TOKEN_FILE` to a private file containing the one-use invitation.
+The app sends it through the client's standard input.
+Approve that machine on the server.
+The app reuses the enrollment on later launches.
+A website address on its own keeps the original window-only behavior.
 
-The window may write to the clipboard for the website's copy buttons.
-It asks for no other permission.
+## Set up local agents and tests on Windows
 
-## Start the single-node desktop
+Use Windows 11 with Windows Subsystem for Linux 2 and mirrored networking already enabled.
+The desktop checks the dedicated Linux worker before asking for an invitation.
+Choose “Set up Linux worker” to verify and import the bundled distribution named `LGTM-Studio`.
+The worker keeps its repositories under its private Linux home.
+Windows drives and Windows process execution are disabled in this distribution.
+The app checks access to the local server and isolation for agents and test jobs before enrollment.
+The worker is the only local client in this mode.
 
-From a checkout, run `npm ci` and `npm start` in `src/desktop` with Docker Compose available.
+“Cancel” exits without importing a worker.
+“Open server only” skips the client for this launch.
+“Try again” repeats the checks after a failed prerequisite.
+Studio leaves existing distributions and Windows settings alone.
+It cannot upgrade an incompatible worker in place.
+Preserve the existing installation if an import failed or a version check fails.
+The separate client-only profile uses a native Windows client for an existing server.
+It does not enable isolated Windows agent or test execution.
+
+## Close the window or quit Studio
+
+Closing a window with a managed role hides it and leaves the services running.
+Use “Open Studio” from the tray or launch the app again to return to the same window.
+The tray identifies the configured roles even while a client is disconnected.
+A window that only displays a dedicated website has no background role.
+
+“Quit” checks for work and other clients before asking for confirmation.
+“Cancel” keeps the services running.
+“Stop and Quit” requests a stop for local agents and test runs assigned entirely to this computer.
+Shared test runs rely on local client shutdown to avoid cancelling other machines' work.
+The native server stays available until the local client exits.
+A remote server or a separately managed Compose stack keeps running.
+Sleep and power loss still make this computer unavailable.
+
+## Run the desktop from a checkout
+
+Run `npm ci` in `src/desktop`.
+For a native development launch, set `LGTM_DESKTOP_RESOURCES` to the absolute path of the unpacked release resources and run `npm start`.
+The directory contains `bin/lgtm-server`, `bin/lgtm-client`, `web/index.html`, `editor/index.html` and `client-downloads/`.
+Windows binaries use the `.exe` extension.
+Windows also needs `worker/rootfs.tar` and its adjacent `.sha256` file.
+The static editor runs through the server's frame handler.
+The separate headless editor tools are outside this bundle.
+
+For development with Docker Compose, run `LGTM_DESKTOP_PROFILE=compose npm start`.
+Existing `single-node` stack files and staged image manifests keep selecting the Compose launcher.
+A packaged app without that launcher preserves the old profile and explains how to reopen it.
+An explicit `local` choice starts a separate workspace.
+Changing profiles never transfers the database, protected secrets or client identity.
+
+Run `node --test *.test.mjs` in this directory on Linux with loopback sockets available.
+Set `STUDIO_TEST_WEB` to the production website build directory to exercise its actual assets during the startup tests.
+The Windows fixtures simulate the client program and its guest status.
+They never import a distribution.
 
 ## Stage an unpacked desktop with local images
 
@@ -65,6 +129,11 @@ Set `COMPOSE_BIN` to the absolute path of a standalone Docker Compose executable
 ## Connect the desktop to a configured website
 
 The app installs on its own with npm, outside the pnpm workspace.
+A link to another website opens in the user's browser.
+For a configured website or a development stack, the password file signs the window in through an isolated execution context.
+The website's own code cannot read the password.
+The window permits clipboard writes for the website's copy buttons.
+The certificate setting pins the development website's Secure Hash Algorithm 256-bit fingerprint for its own host.
 A computer that only runs the app needs Node and this folder, and no other package of the repository.
 
 1. On the computer that serves the website, start the server stack, then start the website with the server behind it:
@@ -176,9 +245,3 @@ Agent records retain the agent and start identifiers.
 Existing database, vault, editor, and keeper streams have explicit capture commands in the deployment instructions.
 These processes do not attach merely because the desktop has a debug flag.
 This development attachment behavior is the same in all deployment modes.
-It does not start the later packaged single-node installation.
-
-## What comes later
-
-- The app reads the local secret of the server instead of a password file.
-- The app is packaged for macOS, Windows and Linux.

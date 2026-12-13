@@ -1,0 +1,168 @@
+import { once } from 'node:events';
+import { createReadStream } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
+import { createServer, request } from 'node:http';
+import { extname, join, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+
+const loopback = '127.0.0.1';
+const types = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+  '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.avif': 'image/avif',
+};
+
+async function asset(root, path) {
+  try {
+    const name = decodeURIComponent(path === '/' ? '/index.html' : path);
+    if (!name.startsWith('/') || /[\\:\0]/.test(name) ||
+        name.slice(1).split('/').some(part => !part || part.startsWith('.'))) return;
+    const file = await realpath(join(root, name));
+    if (!file.startsWith(root + sep)) return;
+    const info = await stat(file);
+    if (info.isFile()) return { file, size: info.size };
+  } catch {
+    // A malformed escape, missing file or inaccessible path is a miss.
+  }
+}
+
+async function bundle(resources, name) {
+  const root = await realpath(join(resources, name)).catch(() => null);
+  if (!root || !await asset(root, '/')) throw new Error(`The packaged ${name} site is missing its index.html.`);
+  return root;
+}
+
+async function serve(root, path, req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.writeHead(405, { allow: 'GET, HEAD' }).end();
+  }
+  const entry = await asset(root, path);
+  if (!entry) return res.writeHead(404).end();
+  res.writeHead(200, {
+    'content-type': types[extname(entry.file).toLowerCase()] ?? 'application/octet-stream',
+    'content-length': entry.size,
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'cache-control': 'no-cache',
+  });
+  if (req.method === 'HEAD') return res.end();
+  await pipeline(createReadStream(entry.file), res);
+}
+
+// The browser and Go have separate HTTP connections. Keep repeated Set-Cookie values intact.
+function endToEnd(headers) {
+  const copy = { ...headers };
+  for (const item of headers.connection?.split(',') ?? []) delete copy[item.trim().toLowerCase()];
+  for (const name of ['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate',
+    'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']) delete copy[name];
+  return copy;
+}
+
+function upstream(port, res, path, headers, body) {
+  return new Promise((resolve, reject) => {
+    // Only a port comes from configuration. A browser URL or proxy setting cannot select a host.
+    const call = request({
+      hostname: loopback, port, agent: false, path, headers, method: body?.method ?? 'GET',
+    }, resolve);
+    call.on('error', reject);
+    res.once('close', () => call.destroy());
+    if (body) return body.pipe(call);
+    call.setTimeout(10000, () => call.destroy());
+    call.end();
+  });
+}
+
+async function website(root, port, path, req, res) {
+  const host = req.headers.host;
+  const forwarded = { host, 'x-forwarded-host': host, 'x-forwarded-proto': 'http' };
+  // The Add client screen probes the installer at its own origin before offering a command.
+  const publicRoute = path === '/healthz' || /^\/install\/[\w-][\w.-]*$/.test(path);
+  if (!publicRoute) {
+    // Match Caddy's website admission check, including the effective website port.
+    const admission = await upstream(port, res, '/internal/website-access', forwarded);
+    admission.resume();
+    if (admission.statusCode !== 204) return res.writeHead(503, { 'cache-control': 'no-store' }).end();
+    if (res.destroyed) return;
+  }
+
+  if (publicRoute || /^\/lgtm\.v1\.\w+\/\w+$/.test(path) ||
+      /^\/github\/app\/(created|installed|authorized)$/.test(path)) {
+    const headers = endToEnd(req.headers);
+    for (const key of Object.keys(headers)) {
+      if (key === 'forwarded' || key.startsWith('x-forwarded-')) delete headers[key];
+    }
+    const reply = await upstream(port, res, req.url, { ...headers, ...forwarded }, req);
+    res.writeHead(reply.statusCode, endToEnd(reply.headers));
+    res.flushHeaders();
+    await pipeline(reply, res);
+    return;
+  }
+  if (path === '/settings') {
+    const query = new URL(req.url, 'http://' + host).searchParams;
+    if (query.get('section') === 'connections') {
+      return res.writeHead(302, { location: '/#/settings?' + query }).end();
+    }
+  }
+  await serve(root, path, req, res);
+}
+
+async function listen(port, serverPort, handle) {
+  const server = createServer((req, res) => {
+    if (req.headersDistinct.host?.length !== 1 || req.headers.host !== host) return res.writeHead(421).end();
+    // A request cannot nominate Origin, Cookie or other credentials for removal by the proxy.
+    const options = req.headers.connection?.split(',') ?? [];
+    if (options.some(item => !/^(close|keep-alive|te|upgrade)$/i.test(item.trim()))) return res.writeHead(400).end();
+    const path = req.url.split('?', 1)[0];
+    if (!path.startsWith('/') || path.startsWith('//')) return res.writeHead(400).end();
+    req.on('error', () => res.destroy());
+    handle(path, req, res).catch(() => {
+      if (res.headersSent) res.destroy();
+      else if (!res.destroyed) res.writeHead(502).end();
+    });
+  });
+  server.listen(port, loopback);
+  await once(server, 'listening');
+  const url = new URL(`http://${loopback}:${server.address().port}`);
+  const host = url.host;
+  function close() {
+    return new Promise(resolve => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  }
+  // Go may still be starting. Hold its port while the OS chooses a different ephemeral port.
+  if (server.address().port === serverPort) {
+    try { return await listen(0, serverPort, handle); }
+    finally { await close(); }
+  }
+  return { url, close };
+}
+
+// Go fetches editor assets through its frame handler. Only the website forwards browser calls.
+export async function startHosting({ resources, serverURL, webPort = 0 }) {
+  const target = new URL(serverURL);
+  if (target.protocol !== 'http:' || target.hostname !== loopback || target.port === '0' ||
+      target.href !== target.origin + '/') throw new Error('Expected a loopback Studio server origin.');
+  if (!Number.isInteger(webPort) || webPort < 0 || webPort > 65535) throw new Error('Invalid website port.');
+  const port = Number(target.port || 80);
+  if (port === webPort) throw new Error('The website and server need separate ports.');
+  const webRoot = await bundle(resources, 'web');
+  const editorRoot = await bundle(resources, 'editor');
+  const web = await listen(webPort, port, website.bind(null, webRoot, port));
+  try {
+    const editor = await listen(0, port, serve.bind(null, editorRoot));
+    let closing;
+    return {
+      url: web.url,
+      editorURL: editor.url,
+      close: () => closing ??= Promise.all([web.close(), editor.close()]),
+    };
+  } catch (error) {
+    await web.close();
+    throw error;
+  }
+}
