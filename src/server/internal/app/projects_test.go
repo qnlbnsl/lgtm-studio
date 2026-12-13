@@ -1437,18 +1437,27 @@ func testProjectAppSocketLag(t *testing.T) {
 	requireProjectSnapshot(t, f.watch(t), f.head(t), []*webv1.Repository{large})
 }
 
+// Only the peer that advertises a usable Codex model also reports the
+// successful nested sandbox probe. Other peers keep their own facts.
+func appLeadFacts() *linkv1.Facts {
+	return &linkv1.Facts{Os: "Projects fixture", Cores: 2, AgentLimit: 4, Isolation: &linkv1.Isolation{
+		Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS,
+		NestedHarnesses: []string{"codex"},
+	}}
+}
+
 // prepareAppLead adds a repository with one folder and returns a request for a project of the
 // given kind. A work project's lead works in a worktree and holds no folder. A repository project's
 // lead, the repository agent, reserves the folder as a lead of sprint 5 did.
 func prepareAppLead(t *testing.T, f *projectApp, kind webv1.ProjectKind) (*machinetest.Machine, *projectPeer, *webv1.CreateProjectRequest) {
 	t.Helper()
 	machine := f.join(t)
-	peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Projects fixture", Cores: 2, AgentLimit: 4})
+	peer := f.onlineWithFacts(t, machine, appLeadFacts())
 	describeAppHarness(t, f, peer, machine.ID)
 	facts := projectFacts("/resolved/lead", "lead", "https://git.example.test/team/lead")
 	repository := requireProjectAdd(t, f.add(t, peer, machine.ID, "/resolved/lead", "lead-folder", nil, facts), machine.ID, facts.GetResolvedPath())
 	return machine, peer, &webv1.CreateProjectRequest{
-		ClientId: machine.ID, RepositoryId: repository.GetRepository().GetId(), Harness: "claude", Kind: kind,
+		ClientId: machine.ID, RepositoryId: repository.GetRepository().GetId(), Harness: "codex", Kind: kind,
 	}
 }
 
@@ -1493,6 +1502,40 @@ func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *
 		t.Fatal("The reply and command did not identify the same committed project, lead, saved goal and folder hold or worktree.")
 	}
 	return command.GetId()
+}
+
+func TestRepositoryAgentIsolation(t *testing.T) {
+	f := startProjectApp(t)
+	machine, peer, request := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
+	request.Goal = "Check the repository with restricted permissions."
+	request.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW.Enum()
+
+	// Model selection can pick Codex despite a different harness hint. The
+	// general sandbox probe alone must not qualify that restricted start.
+	request.Harness = "claude"
+	facts := appLeadFacts()
+	facts.Isolation.NestedHarnesses = nil
+	peer.event(t, &linkv1.Event{Report: &linkv1.Event_Facts{Facts: facts}})
+	_, err := f.web.CreateProject(t.Context(), projectRequest(request, "missing-nested-probe"))
+	name := "Projects fixture " + machine.ID[len(machine.ID)-12:]
+	requireProjectStatus(t, err, connect.CodeFailedPrecondition, "Isolation unavailable on "+name+
+		". Studio could not verify that Codex can run at this permission level. Choose another machine.")
+	if storetest.Scalar[bool](t, f.obs, `
+SELECT EXISTS (SELECT FROM projects) OR EXISTS (SELECT FROM agents)
+    OR EXISTS (SELECT FROM link_commands WHERE action = 'start_agent')`) {
+		t.Fatal("A refused repository start created a project, an agent or a start command.")
+	}
+
+	peer.event(t, &linkv1.Event{Report: &linkv1.Event_Facts{Facts: appLeadFacts()}})
+	reply, err := f.web.CreateProject(t.Context(), projectRequest(request, "verified-nested-probe"))
+	if err != nil {
+		t.Fatalf("The verified repository agent could not start: %v", err)
+	}
+	start := peer.receive(t).GetCommand().GetStartAgent()
+	if start.GetAgentId() == "" || start.GetAgentId() != reply.Msg.GetLeadAgentId() || start.GetHarness() != "codex" ||
+		start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW {
+		t.Fatal("The verified start did not retain the selected Codex harness and restricted permissions.")
+	}
 }
 
 func TestCreateProjectIntegratedAtomicity(t *testing.T) {
