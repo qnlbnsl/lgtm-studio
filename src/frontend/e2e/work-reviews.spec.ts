@@ -17,6 +17,7 @@ import {
 } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { planningWatches } from './support/planning-watch';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
@@ -156,10 +157,7 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 async function peer(pageOrigin: string) {
-  const stages = controlledAgentWatch(WorkService.method.watchProjectStages);
-  const sprints = controlledAgentWatch(WorkService.method.watchSprints);
-  const taskWatch = controlledAgentWatch(WorkService.method.watchTasks);
-  const reviews = controlledAgentWatch(WorkService.method.watchReviews);
+  const { stages, sprints, tasks: taskWatch, reviews } = planningWatches();
   const decide = controlledAgentUnary(WorkService.method.decideStatement);
   const approve = controlledAgentUnary(WorkService.method.approveReviewRound);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
@@ -220,23 +218,20 @@ reviewTest.use({ ignoreHTTPSErrors: true });
 /** Answers the watches of a project's Status: its stage, its sprints, its tasks and its review series. */
 async function answer(rig: Rig, series: SeriesInit[]) {
   await expect.poll(() => rig.reviews.attempts.length).toBeGreaterThan(0);
-  expect(rig.reviews.calls.every(({ body }) => body.projectId === project.id)).toBe(true);
-  for (const attempt of rig.reviews.attempts) attempt.send({ change: { case: 'all', value: { series } } });
+  expect(rig.reviews.calls.every((body) => body.projectId === project.id)).toBe(true);
+  rig.reviews.start(series);
   await expect.poll(() => rig.stages.attempts.length).toBeGreaterThan(0);
-  for (const attempt of rig.stages.attempts) attempt.send({ change: { case: 'all', value: { stages: [stage] } } });
+  rig.stages.start([stage]);
   await expect.poll(() => rig.sprints.attempts.length).toBeGreaterThan(0);
-  rig.sprints.attempts.at(-1)!.send({ change: { case: 'all', value: { sprints: [planning, reviewing] } } });
+  rig.sprints.start([planning, reviewing]);
   await expect.poll(() => rig.tasks.attempts.length).toBeGreaterThan(0);
-  rig.tasks.attempts.at(-1)!.send({ change: { case: 'all', value: { tasks } } });
+  rig.tasks.start(tasks);
 }
-/** Sends one changed series on every open watch of the reviews. */
-const saveSeries = (rig: Rig, series: SeriesInit) => { for (const attempt of rig.reviews.attempts) attempt.send({ change: { case: 'saved', value: series } }); };
 
 const open = async (page: Page, rig: Rig, path: string) => page.goto(`${rig.site}/#${root}/${path}`);
 const bell = (page: Page) => page.locator('.topbar button.bell');
 
-reviewTest('the Reviews view shows each series with its rounds, the points of each statement, the reviewers and the findings', async ({ page, rig }, info) => {
-  reviewTest.skip(info.project.name === 'phone', 'The phone shows the same tables in one column; the desktop run covers the records.');
+reviewTest('the Reviews view shows each series with its rounds, the points of each statement, the reviewers and the findings', async ({ page, rig }) => {
   await open(page, rig, 'status/review');
   await answer(rig, [waitingProduct, stuckPlan]);
   const view = page.locator('.wf');
@@ -331,7 +326,12 @@ reviewTest('plan rounds show measured sizes, group reports by end result and kee
   await expect(groups.getByRole('listitem')).toHaveText([/Round 1.*Exact text misses/, /Round 1.*Repeats another finding.*Spacing changes/, /Round 2.*Quoted arguments/]);
   await groups.getByRole('button', { name: 'Round 1', ...exact }).first().click();
   await expect(rounds.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
-  saveSeries(rig, { ...plan, rounds: [plan.rounds[0]!, { ...plan.rounds[1], planBytes: undefined, planGrowthWarning: false }] });
+  const opened = rig.reviews.attempts.length;
+  for (const attempt of rig.reviews.attempts) attempt.send('end');
+  await expect.poll(() => rig.reviews.attempts.length).toBeGreaterThan(opened);
+  expect(rig.reviews.calls.at(-1)!.projectId).toBe(project.id);
+  await expect(rounds.getByRole('tab').last()).toContainText('Plan · 201 bytes');
+  rig.reviews.save({ ...plan, rounds: [plan.rounds[0]!, { ...plan.rounds[1], planBytes: undefined, planGrowthWarning: false }] });
   await expect(rounds.getByRole('tab').last()).toContainText('Plan size unknown');
   await expect(approval).not.toContainText('more than twice');
   await view.getByRole('button', { name: 'Sprint 4 · Product review', ...exact }).click();
@@ -377,15 +377,14 @@ reviewTest('a stuck statement shows on the bell and the Overview, and the owner 
     ...stuckPlan, state: ReviewSeriesState.OPEN,
     stuck: [{ ...stuckE2, decision: StatementDecision.CHANGE, newText: 'A rule matches by a command pattern.', note: 'Patterns are safer.', decidedAt: at(0) }],
   };
-  rig.decide.calls[0]!.reply({ series: decided });
+  rig.decide.calls[0]!.reply({ series: rig.reviews.remember(decided) });
 
   // The decided statement leaves the Overview and the bell.
   await expect(card).toHaveCount(0);
   await expect(bell(page)).not.toHaveAccessibleName(/stuck/);
 });
 
-reviewTest('a late round waits for the owner, who approves it or stops the review', async ({ page, rig }, info) => {
-  reviewTest.skip(info.project.name === 'phone', 'The phone shows the same card; the stuck check covers the phone.');
+reviewTest('a late round waits for the owner, who approves it or stops the review', async ({ page, rig }) => {
   await open(page, rig, 'status');
   await answer(rig, [waitingProduct]);
 
@@ -401,19 +400,19 @@ reviewTest('a late round waits for the owner, who approves it or stops the revie
   await expect.poll(() => rig.approve.calls.map(({ body }) => [body.seriesId, body.round, body.approve])).toEqual([[productSeries, 5, true]]);
   expect(rig.approve.calls[0]!.requestKey).toBeTruthy();
   const approved = { ...waitingProduct, state: ReviewSeriesState.OPEN, rounds: [...waitingProduct.rounds!, { number: 5, mode: ReviewRoundMode.BLOCKERS_AND_MAJORS, approvedByOwner: true, openedAt: at(0) }] };
-  rig.approve.calls[0]!.reply({ series: approved });
+  rig.approve.calls[0]!.reply({ series: rig.reviews.remember(approved) });
   await expect(card).toHaveCount(0);
 
   // Round 5 closes with a blocker open, so round 6 waits. The owner stops reviewing and goes on.
   const fifth = { ...approved.rounds.at(-1)!, closedAt: at(0), findings: [finding('rv-p5', 'rv-t7', 'E2', FindingSeverity.BLOCKER, 'A pipe still runs.', { riskScore: 410 })] };
-  saveSeries(rig, { ...approved, state: ReviewSeriesState.WAITING_FOR_APPROVAL, rounds: [...waitingProduct.rounds!, fifth] });
+  rig.reviews.save({ ...approved, state: ReviewSeriesState.WAITING_FOR_APPROVAL, rounds: [...waitingProduct.rounds!, fifth] });
   const sixth = page.getByRole('region', { name: 'Round 6 of the product review of sprint 4', ...exact });
   await sixth.getByRole('textbox', { name: 'Note to the lead', ...exact }).fill('Ship it; the pipe is a later sprint.');
   await sixth.getByRole('button', { name: 'Stop reviewing and go on', ...exact }).click();
   await expect.poll(() => rig.approve.calls.map(({ body }) => [body.round, body.approve, body.note])).toEqual([
     [5, true, ''], [6, false, 'Ship it; the pipe is a later sprint.'],
   ]);
-  rig.approve.calls[1]!.reply({ series: { ...approved, state: ReviewSeriesState.ACCEPTED } });
+  rig.approve.calls[1]!.reply({ series: rig.reviews.remember({ ...approved, state: ReviewSeriesState.ACCEPTED }) });
   await expect(sixth).toHaveCount(0);
   await expect(bell(page)).not.toHaveAccessibleName(/waits for you/);
 });
