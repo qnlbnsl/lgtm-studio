@@ -46,7 +46,8 @@ LEFT JOIN test_runs r ON r.id=a.run_id AND r.repository_id=p.repository_id
 LEFT JOIN test_definitions d ON d.repository_id=p.repository_id
 LEFT JOIN test_repository_presets preset ON preset.repository_id=p.repository_id
 WHERE t.sprint_id=$1 AND t.state='done'
-  AND (a.task_id IS NOT NULL OR t.commit IS NOT NULL OR cardinality(t.files_changed)>0 OR t.kind IN ($2,$3))
+  AND (a.task_id IS NOT NULL OR (NOT t.legacy_test_exempt AND
+       (t.commit IS NOT NULL OR cardinality(t.files_changed)>0 OR t.kind IN ($2,$3))))
   AND (r.id IS NULL OR r.definition_sha256 IS DISTINCT FROM coalesce(d.sha256,preset.sha256)
        OR r.mutation_state NOT IN ('unavailable','passed') OR r.class='mutation')
 ORDER BY t.number`, sprintID, int32(linkv1.TaskKind_TASK_KIND_BUILD), int32(linkv1.TaskKind_TASK_KIND_TESTS))

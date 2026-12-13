@@ -62,6 +62,12 @@ func heldArchive(ctx context.Context, tx *store.Tx, treeID string) ([]byte, erro
 // No part of an archive is extracted or executed on the server. Bound both the
 // expanded stream (including metadata) and the number of entries.
 func archiveFiles(data []byte) (map[string][]byte, error) {
+	return readArchive(data, nil)
+}
+
+// Record non-regular entries separately. A symlink replacing a source file
+// is not proof that the path was deleted.
+func readArchive(data []byte, nonRegular map[string]bool) (map[string][]byte, error) {
 	z, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -85,6 +91,9 @@ func archiveFiles(data []byte) (map[string][]byte, error) {
 			return nil, err
 		}
 		if header.Typeflag != tar.TypeReg {
+			if nonRegular != nil && header.Typeflag != tar.TypeXGlobalHeader {
+				nonRegular[strings.TrimSuffix(strings.TrimPrefix(header.Name, "./"), "/")] = true
+			}
 			continue
 		}
 		name := strings.TrimPrefix(header.Name, "./")
@@ -118,6 +127,7 @@ FROM test_runs WHERE id = $1`, runID).Scan(&known, &scoped, &changed, &tree, &de
 		return selection, false, "", err
 	}
 	var files map[string][]byte
+	nonRegular := map[string]bool{}
 	var problem string
 	hashes := map[string]string{}
 	logicHashes := map[string]string{}
@@ -127,7 +137,7 @@ FROM test_runs WHERE id = $1`, runID).Scan(&known, &scoped, &changed, &tree, &de
 		if err != nil {
 			return selection, false, "", err
 		}
-		files, err = archiveFiles(archive)
+		files, err = readArchive(archive, nonRegular)
 		if err != nil {
 			problem = "The held source could not be indexed within the archive limits."
 		}
@@ -142,6 +152,10 @@ FROM test_runs WHERE id = $1`, runID).Scan(&known, &scoped, &changed, &tree, &de
 			if content, ok := files[name]; ok {
 				sum := sha256.Sum256(content)
 				logicHashes[name] = hex.EncodeToString(sum[:])
+			} else if known && files != nil && !nonRegular[name] {
+				// Only a successful archive read may attest absence. A missing
+				// key in an old or incomplete run must still hold the gate.
+				logicHashes[name] = "deleted"
 			}
 		}
 		for _, suite := range d.Suites {
