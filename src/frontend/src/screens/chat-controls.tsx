@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ChatScope, ChatState, type Chat } from '@lgtm/api/chats';
 import { openDialog, toast } from '../actions';
-import { cx, go, Icon } from '../lib';
+import { cx, go, href, Icon, store, uid, update } from '../lib';
 import { answerPromotion, proposePromotion, renameChat, setReadUp, useReadUp } from '../server/chats';
 import { t } from '../texts';
 import { Dialog, Menu, Rich } from '../ui';
@@ -18,6 +18,25 @@ function rename(chat: Chat) {
       return renameChat(chat, title);
     },
   });
+}
+
+// A promotion can finish after the original chat has unmounted. Keep the current page
+// in place and offer the same destination as a foreground approval.
+function announceProject(path: string) {
+  const id = uid('promotion');
+  const workspace = store.state;
+  const dismiss = () => {
+    if (workspace === store.state) update((s) => { s.toasts = s.toasts.filter((item) => item.id !== id); });
+  };
+  const text = <>{t('chat.controls.created')}{' '}
+    <a class="link" id={id} href={href(path)} onClick={dismiss}>{t('app.project_view.open_project')}</a>
+  </>;
+  update((s) => { s.toasts.push({ id, tone: 'ok', text }); });
+  setTimeout(() => {
+    const link = document.getElementById(id);
+    if (link && link === document.activeElement) link.addEventListener('blur', dismiss, { once: true });
+    else dismiss();
+  }, 10_000);
 }
 
 type HeaderProps = { chat: Chat; compact: boolean; onPromoting?: (active: boolean) => void };
@@ -52,8 +71,10 @@ export function ChatHeader({ chat, compact, onPromoting }: HeaderProps) {
       if (!request) return;
       setCreating(false);
       const result = await answerPromotion(chat, request.id, accept, accept ? goal : '');
-      if (!result || location.hash !== from) return;
-      if (result.projectId && result.agentId) go(`/p/${result.projectId}/conversation/${result.agentId}`);
+      if (!result?.projectId || !result.agentId) return;
+      const path = `/p/${result.projectId}/conversation/${result.agentId}`;
+      if (location.hash === from) go(path);
+      else announceProject(path);
     } finally {
       setPending(undefined);
       if (accept) onPromoting?.(false);

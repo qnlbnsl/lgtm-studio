@@ -1013,6 +1013,7 @@
   "chat.controls.changed_read_up": "The read-up changed while you were editing. Saving will replace the newer version.",
   "chat.controls.conversion": "The project gets its own branch and worktree. This conversation becomes the lead’s thread.",
   "chat.controls.create": "Create project",
+  "chat.controls.created": "Project created.",
   "chat.controls.creating": "Creating project…",
   "chat.controls.denying": "Denying…",
   "chat.controls.edit": "Edit",

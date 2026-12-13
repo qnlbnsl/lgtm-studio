@@ -149,6 +149,7 @@ test('Studio chat preserves an opening draft and switches between independent th
     created = true;
     create.calls[1]!.commitReply({ chat: current });
     await expect(panel.locator('b').filter({ hasText: 'Current answer' })).toBeVisible();
+    await expect(message).toBeFocused();
     await history.click();
     await panel.getByText('Machine setup').click();
     await expect(panel.locator('b').filter({ hasText: 'Earlier answer' })).toBeVisible();

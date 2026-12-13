@@ -75,6 +75,30 @@ test('The chat readers share one poll, isolate parents and refresh when their ag
   } finally { await f.close(); }
 });
 
+test('Streaming output updates history immediately without reloading the list or read-up', async ({ page }) => {
+  const f = await fixture(page);
+  try {
+    const agent = { id: chat.agentId, chatId: chat.id, state: AgentState.WORKING, threadRevision: 1n };
+    const feed = f.agents.attempts[0]!;
+    feed.send({ change: { case: 'all', value: { agents: [agent] } } });
+    await expect.poll(() => [f.list.calls.length, f.summary.calls.length]).toEqual([2, 2]);
+    const other = { ...chat, id: 'other', agentId: 'other-agent', title: 'Other', updatedAt: { seconds: 10n } };
+    f.list.calls[1]!.reply({ chats: [other, chat] });
+    f.summary.calls[1]!.reply({ text: 'Updated' });
+    await expect.poll(() => current(page)).toMatchObject({ first: ['Other', 'First'], summary: 'Updated' });
+    for (const revision of [2n, 3n, 4n]) {
+      const seconds = 10n + revision;
+      feed.send({ change: { case: 'saved', value: { ...agent, threadRevision: revision, lastOutputAt: { seconds } } } });
+      await expect.poll(() => current(page)).toMatchObject({ output: Number(seconds) * 1000 });
+      await page.clock.fastForward(500);
+    }
+    expect([f.list.calls.length, f.summary.calls.length]).toEqual([2, 2]);
+    expect(await current(page)).toMatchObject({ first: ['First', 'Other'] });
+    await page.clock.fastForward(15_000);
+    await expect.poll(() => [f.list.calls.length, f.summary.calls.length]).toEqual([3, 3]);
+  } finally { await f.close(); }
+});
+
 test('A promotion conflict keeps one chat. Approval waits for the project and its new lead.', async ({ page }) => {
   const f = await fixture(page);
   try {
