@@ -42,7 +42,13 @@ func validTitle(title string) bool {
 
 func validChoices(m *webv1.CreateChatRequest) bool {
 	if m.Scope != webv1.ChatScope_CHAT_SCOPE_GLOBAL {
-		return m.ClientId == "" && m.SignInId == "" && m.ModelId == "" && m.EffortId == "" && m.Harness == ""
+		return m.SkillsLevel == "" && m.ClientId == "" && m.SignInId == "" && m.ModelId == "" && m.EffortId == "" && m.Harness == ""
+	}
+	if level := m.SkillsLevel; level != "" && level != "global" {
+		prefix, id, ok := strings.Cut(level, ":")
+		if !ok || (prefix != "p" && prefix != "r") || !identifier.MatchString(id) {
+			return false
+		}
 	}
 	if !identifier.MatchString(m.ClientId) || !identifier.MatchString(m.SignInId) || m.Harness == "" {
 		return false

@@ -1,0 +1,25 @@
+.skills-session {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+.skills-session .field { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.skills-session .select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.skills-session fieldset { margin: 0; border: 0; padding: 0; min-width: 0; }
+.skills-session legend { font-weight: var(--weight-medium); }
+.skills-session summary { cursor: pointer; }
+.skills-session pre { max-height: 28dvh; overflow: auto; white-space: pre-wrap; padding: var(--space-2); background: var(--color-sunken); }
+.skills-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); max-height: 32dvh; overflow: auto; }
+.skills-choices label { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 4px; }
+.skills-session .studio-setup { padding: 0; overflow: visible; }
+.skills-session .studio-setup fieldset { margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.skills-session .studio-setup .field:first-child { grid-column: auto; }
+.skills-session .chat-conversation { height: clamp(360px, 70dvh, 700px); }
+.skills-session .tools-row { flex-wrap: wrap; }
+.skills-session .mc-box { padding: var(--space-2); }
+.skills-session .mc-thread { padding-inline: var(--space-2); }

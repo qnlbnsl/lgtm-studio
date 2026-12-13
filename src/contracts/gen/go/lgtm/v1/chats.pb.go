@@ -143,7 +143,9 @@ type Chat struct {
 	SignInId     string                 `protobuf:"bytes,10,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	ClientId     string                 `protobuf:"bytes,11,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	// Present while the owner has a promotion request to answer.
-	Promotion     *ChatPromotion `protobuf:"bytes,12,opt,name=promotion,proto3" json:"promotion,omitempty"`
+	Promotion *ChatPromotion `protobuf:"bytes,12,opt,name=promotion,proto3" json:"promotion,omitempty"`
+	// Only for read-only Skills chats. The level identifies their history and grants no access.
+	SkillsLevel   string `protobuf:"bytes,13,opt,name=skills_level,json=skillsLevel,proto3" json:"skills_level,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -262,6 +264,13 @@ func (x *Chat) GetPromotion() *ChatPromotion {
 	return nil
 }
 
+func (x *Chat) GetSkillsLevel() string {
+	if x != nil {
+		return x.SkillsLevel
+	}
+	return ""
+}
+
 type ChatPromotion struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -375,10 +384,12 @@ func (x *ListChatsRequest) GetProjectId() string {
 }
 
 type ListChatsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Chats         []*Chat                `protobuf:"bytes,1,rep,name=chats,proto3" json:"chats,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Chats []*Chat                `protobuf:"bytes,1,rep,name=chats,proto3" json:"chats,omitempty"`
+	// The server can keep dedicated Skills chats in read-only global sessions.
+	SupportsSkills bool `protobuf:"varint,2,opt,name=supports_skills,json=supportsSkills,proto3" json:"supports_skills,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListChatsResponse) Reset() {
@@ -418,6 +429,13 @@ func (x *ListChatsResponse) GetChats() []*Chat {
 	return nil
 }
 
+func (x *ListChatsResponse) GetSupportsSkills() bool {
+	if x != nil {
+		return x.SupportsSkills
+	}
+	return false
+}
+
 type CreateChatRequest struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Scope        ChatScope              `protobuf:"varint,1,opt,name=scope,proto3,enum=lgtm.v1.ChatScope" json:"scope,omitempty"`
@@ -427,11 +445,14 @@ type CreateChatRequest struct {
 	Text  string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
 	// The following choices are for global chats. Scoped chats inherit from their parent.
-	ClientId      string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	Harness       string `protobuf:"bytes,7,opt,name=harness,proto3" json:"harness,omitempty"`
-	SignInId      string `protobuf:"bytes,8,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
-	ModelId       string `protobuf:"bytes,9,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
-	EffortId      string `protobuf:"bytes,10,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
+	ClientId string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	Harness  string `protobuf:"bytes,7,opt,name=harness,proto3" json:"harness,omitempty"`
+	SignInId string `protobuf:"bytes,8,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	ModelId  string `protobuf:"bytes,9,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	EffortId string `protobuf:"bytes,10,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
+	// A global chat may organize skills at "global", "r:<repository ID>" or "p:<project ID>".
+	// The owner sends the selected skill excerpts in text. No workspace is opened.
+	SkillsLevel   string `protobuf:"bytes,11,opt,name=skills_level,json=skillsLevel,proto3" json:"skills_level,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -532,6 +553,13 @@ func (x *CreateChatRequest) GetModelId() string {
 func (x *CreateChatRequest) GetEffortId() string {
 	if x != nil {
 		return x.EffortId
+	}
+	return ""
+}
+
+func (x *CreateChatRequest) GetSkillsLevel() string {
+	if x != nil {
+		return x.SkillsLevel
 	}
 	return ""
 }
@@ -1074,7 +1102,7 @@ var File_lgtm_v1_chats_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\n" +
-	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc6\x03\n" +
+	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe9\x03\n" +
 	"\x04Chat\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12(\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
@@ -1092,7 +1120,8 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"sign_in_id\x18\n" +
 	" \x01(\tR\bsignInId\x12\x1b\n" +
 	"\tclient_id\x18\v \x01(\tR\bclientId\x124\n" +
-	"\tpromotion\x18\f \x01(\v2\x16.lgtm.v1.ChatPromotionR\tpromotion\"3\n" +
+	"\tpromotion\x18\f \x01(\v2\x16.lgtm.v1.ChatPromotionR\tpromotion\x12!\n" +
+	"\fskills_level\x18\r \x01(\tR\vskillsLevel\"3\n" +
 	"\rChatPromotion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04goal\x18\x02 \x01(\tR\x04goal\"\x80\x01\n" +
@@ -1100,9 +1129,10 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\x05scope\x18\x01 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x03 \x01(\tR\tprojectId\"8\n" +
+	"project_id\x18\x03 \x01(\tR\tprojectId\"a\n" +
 	"\x11ListChatsResponse\x12#\n" +
-	"\x05chats\x18\x01 \x03(\v2\r.lgtm.v1.ChatR\x05chats\"\xb8\x02\n" +
+	"\x05chats\x18\x01 \x03(\v2\r.lgtm.v1.ChatR\x05chats\x12'\n" +
+	"\x0fsupports_skills\x18\x02 \x01(\bR\x0esupportsSkills\"\xdb\x02\n" +
 	"\x11CreateChatRequest\x12(\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1d\n" +
@@ -1116,7 +1146,8 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"sign_in_id\x18\b \x01(\tR\bsignInId\x12\x19\n" +
 	"\bmodel_id\x18\t \x01(\tR\amodelId\x12\x1b\n" +
 	"\teffort_id\x18\n" +
-	" \x01(\tR\beffortId\"7\n" +
+	" \x01(\tR\beffortId\x12!\n" +
+	"\fskills_level\x18\v \x01(\tR\vskillsLevel\"7\n" +
 	"\x12CreateChatResponse\x12!\n" +
 	"\x04chat\x18\x01 \x01(\v2\r.lgtm.v1.ChatR\x04chat\"B\n" +
 	"\x11RenameChatRequest\x12\x17\n" +

@@ -21,7 +21,7 @@ import (
 // changes what the list shows without maintaining a second lifecycle record.
 const chatQuery = `
 SELECT c.id, c.scope, coalesce(c.repository_id,''), coalesce(c.project_id,''), c.agent_id,
-       c.title, c.created_at, c.updated_at, c.promotion_id, c.promotion_goal,
+       c.title, c.skills_level, c.created_at, c.updated_at, c.promotion_id, c.promotion_goal,
        a.state, a.machine_id, coalesce(a.sign_in_id,''), a.started_at, a.last_output_at, i.began_at
 FROM chats c JOIN agents a ON a.id = c.agent_id
 LEFT JOIN thread_items i ON i.agent_id = a.id AND i.number = a.last_item_number
@@ -34,7 +34,7 @@ func scanChat(row pgx.Row) (*webv1.Chat, error) {
 	var started, output, item *time.Time
 	var proposal, goal *string
 	err := row.Scan(&chat.Id, &scope, &chat.RepositoryId, &chat.ProjectId, &chat.AgentId,
-		&chat.Title, &created, &updated, &proposal, &goal, &state, &chat.ClientId, &chat.SignInId, &started, &output, &item)
+		&chat.Title, &chat.SkillsLevel, &created, &updated, &proposal, &goal, &state, &chat.ClientId, &chat.SignInId, &started, &output, &item)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func (s *Service) ListChats(ctx context.Context, req *connect.Request[webv1.List
 	if scope == "" {
 		return nil, publicError(errInvalid)
 	}
-	res := new(webv1.ListChatsResponse)
+	res := &webv1.ListChatsResponse{SupportsSkills: true}
 	err := s.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, chatQuery+`
 AND c.scope = $1 AND coalesce(c.repository_id,'') = $2 AND coalesce(c.project_id,'') = $3`,
@@ -131,8 +131,8 @@ func (s *Service) CreateChat(ctx context.Context, req *connect.Request[webv1.Cre
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO chats (id,scope,repository_id,project_id,agent_id,title)
-VALUES ($1,$2,nullif($3,''),nullif($4,''),$5,$6)`, id, scope, m.RepositoryId, m.ProjectId, agentID, title)
+INSERT INTO chats (id,scope,repository_id,project_id,agent_id,title,skills_level)
+VALUES ($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7)`, id, scope, m.RepositoryId, m.ProjectId, agentID, title, m.SkillsLevel)
 		if err != nil {
 			return err
 		}
