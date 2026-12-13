@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -102,7 +103,8 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 	}
 	source, first := enroll("source")
 	destination, second := enroll("destination")
-	storetest.Exec(t, f.obs, `CREATE TABLE agents(id text PRIMARY KEY,machine_id text,state text,holds_folder boolean,start_id text,session_id text,harness text,sign_in_id text,project_id text);
+	storetest.Exec(t, f.obs, `CREATE TABLE agents(id text PRIMARY KEY,machine_id text,state text,holds_folder boolean,start_id text,session_id text,harness text,sign_in_id text,project_id text,
+        chat_retired boolean NOT NULL DEFAULT false);
         CREATE TABLE projects(id text PRIMARY KEY,repository_id text,deleted boolean DEFAULT false);
         INSERT INTO projects VALUES('project','repository')`)
 	for _, suffix := range []string{"native_session_backups", "session_transferred"} {
@@ -123,7 +125,7 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 			if harness == "codex" {
 				name = "rollout-2026-12-12T01-02-03-" + name
 			}
-			storetest.Exec(t, f.obs, `INSERT INTO agents VALUES
+			storetest.Exec(t, f.obs, `INSERT INTO agents (id,machine_id,state,holds_folder,start_id,session_id,harness,sign_in_id,project_id) VALUES
               ($1,$2,'stopped',false,$8,$3,$4,'account','project'),
               ($5,$6,'starting',true,$7,NULL,$4,'account','new')`, agent, source, session, harness, next, destination, start, fixtureStreamID(t))
 			target := func(token, id string) *linkv1.SessionBackupTarget {
@@ -187,11 +189,18 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 			if !bytes.Equal(saved.GetPreviousSha256(), sum[:]) {
 				t.Fatal("latest digest not persisted")
 			}
-			err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-				_, err := sessionrecovery.Claim(ctx, tx, agent, "repository", "account", harness, next)
-				return err
-			})
-			if err != nil {
+			claim := func() error {
+				return f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+					_, err := sessionrecovery.Claim(ctx, tx, agent, "repository", "account", harness, next)
+					return err
+				})
+			}
+			storetest.Exec(t, f.obs, "UPDATE agents SET chat_retired=true WHERE id=$1", agent)
+			if err := claim(); !errors.Is(err, sessionrecovery.ErrUnavailable) {
+				t.Fatalf("retired chat recovery: %v", err)
+			}
+			storetest.Exec(t, f.obs, "UPDATE agents SET chat_retired=false WHERE id=$1", agent)
+			if err := claim(); err != nil {
 				t.Fatal(err)
 			}
 			if target(first, agent) != nil {
