@@ -3786,3 +3786,12 @@ It does not add the Homebrew folder, which the searches for Node and Go do add.
 An app that is started from the Finder has a short search path without the Homebrew folder.
 The message also does not say where the client looked.
 State: open.
+
+## 2222. A new chat of a repository stays on "Starting" for a long time
+
+Reported by the owner on 2026-12-13 in the desktop app on a laptop.
+A new chat of a repository showed "Starting" long enough to look stuck, and then answered.
+The time was not measured, and the step that takes it is not known.
+The candidates are the check of the checkout's tools before each start, the start of the harness in its isolation, and the page learning late that the start finished.
+The screen shows no step while it waits.
+State: open, to be measured.
