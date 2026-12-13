@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 )
@@ -67,7 +68,7 @@ func validLabelledPath(path string) bool {
 // On Windows a backslash is a separator and .git has case-insensitive aliases.
 func validWindowsRepositoryFile(value string) bool {
 	for part := range strings.SplitSeq(value, "/") {
-		if !clientpath.WindowsName(part) || strings.EqualFold(part, ".git") || strings.EqualFold(part, "git~1") {
+		if !platform.WindowsName(part) || platform.WindowsGitName(part) {
 			return false
 		}
 	}
