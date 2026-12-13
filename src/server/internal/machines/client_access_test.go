@@ -308,3 +308,88 @@ func TestClientAccessSyncsKeyBeforeAddress(t *testing.T) {
 		t.Fatalf("directory sync order: %v", synced)
 	}
 }
+
+func TestClientAccessFailedAddressSyncDoesNotEnableOnRestart(t *testing.T) {
+	folder := t.TempDir()
+	var endpoint atomic.Value
+	a := FixtureClientAccess(t, folder, &endpoint)
+	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
+		t.Fatal(err)
+	}
+	var synced []string
+	a.syncDir = func(path string) error {
+		synced = append(synced, path)
+		if path == a.path && len(synced) == 2 {
+			if _, err := os.Stat(path); err != nil {
+				t.Fatal("address not published before sync")
+			}
+			return errors.New("address sync failed")
+		}
+		return syncAccessDir(path)
+	}
+	if err := a.set(testClientAddress); err == nil {
+		t.Fatal("ignored failed address sync")
+	}
+	if _, active, configured, _ := a.snapshot(); active != "" || configured != "" {
+		t.Fatal("failed enable remained active or configured")
+	}
+	if _, err := os.Stat(a.path); !os.IsNotExist(err) {
+		t.Fatal("failed enable left an address on disk")
+	}
+	if !slices.Equal(synced, []string{a.path + ".pem", a.path, a.path}) {
+		t.Fatal("did not sync removal of the address")
+	}
+	a.Close()
+	var after atomic.Value
+	b := FixtureClientAccess(t, folder, &after)
+	if err := b.Start(t.Context(), http.NotFoundHandler()); err != nil || after.Load() != nil {
+		t.Fatalf("restart after failed enable: %v", err)
+	}
+	if err := b.set(testClientAddress); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClientAccessReportsUncertainRemoval(t *testing.T) {
+	for _, rollback := range []bool{false, true} {
+		name := "disable"
+		if rollback {
+			name = "rollback"
+		}
+		t.Run(name, func(t *testing.T) {
+			var endpoint atomic.Value
+			a := FixtureClientAccess(t, t.TempDir(), &endpoint)
+			if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
+				t.Fatal(err)
+			}
+			if !rollback {
+				if err := a.set(testClientAddress); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a.syncDir = func(path string) error {
+				if path == a.path {
+					return errors.New("directory sync failed")
+				}
+				return syncAccessDir(path)
+			}
+			choice := ""
+			if rollback {
+				choice = testClientAddress
+			}
+			if err := a.set(choice); err != errAccessOffUnsynced {
+				t.Fatalf("missing crash warning: %v", err)
+			}
+			if _, active, configured, leaf := a.snapshot(); active != "" || configured != "" || leaf != nil {
+				t.Fatal("access was not turned off")
+			}
+			if _, err := os.Stat(a.path); !os.IsNotExist(err) {
+				t.Fatal("address file still present")
+			}
+			a.syncDir = syncAccessDir
+			if err := a.set(""); err != nil {
+				t.Fatalf("retry disabling: %v", err)
+			}
+		})
+	}
+}

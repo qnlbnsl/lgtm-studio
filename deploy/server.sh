@@ -115,14 +115,24 @@ compose --profile '*' config --quiet >/dev/null 2>&1 || fail 'Check the settings
 
 # Never let Compose silently recreate half of a saved installation.
 volume=${project}_pgdata
+empty_start=false
 if [[ -e $state || -L $state || -e $data/release || $action == backup ]]; then
     [[ -d $state && ! -L $state ]] || fail 'Restore the missing state directory and its matching volume.'
     # On the first attempt up.sh creates the website key before Docker runs
     # prepare. That attempt may be retried if Docker never created the volume.
-    docker volume inspect "$volume" >/dev/null 2>&1 ||
-        [[ $action == start && ( ! -e $data/release || -f $data/initializing ) &&
-           ! -e $state/admin && ! -e $state/bao && ! -e $state/server ]] ||
-        fail 'The matching PostgreSQL volume is missing.'
+    if ! docker volume inspect "$volume" >/dev/null 2>&1; then
+        [[ ! -e $data/release || ( -f $data/initializing && ! -L $data/initializing ) ]] ||
+            fail 'The matching PostgreSQL volume is missing.'
+        # An inspect error is not proof of absence. Require a successful listing
+        # and an empty state directory apart from the initial website key.
+        volumes=$(docker volume ls --format '{{.Name}}') || fail 'Could not verify the PostgreSQL volume.'
+        ! grep -Fxq "$volume" <<<"$volumes" || fail 'Could not inspect the existing PostgreSQL volume.'
+        other=$(find "$state" -mindepth 1 -maxdepth 1 ! \( -name website-admin.key -type f \) -print -quit) ||
+            fail 'Could not verify the initial state directory.'
+        [[ -z $other ]] || fail 'The matching PostgreSQL volume is missing.'
+        [[ $action == start ]] || fail 'No database was created. Retry start --confirm before making a backup.'
+        empty_start=true
+    fi
 else
     volumes=$(docker volume ls --format '{{.Name}}')
     ! grep -Fxq "$volume" <<<"$volumes" || fail 'The volume exists without its matching state.'
@@ -130,9 +140,16 @@ fi
 
 if [[ -f $data/release && $(<"$data/release") != "$release" ]]; then
     previous=$(<"$data/release")
-    [[ $action == start && -f $data/backed-up ]] &&
-        valid_backup "$data/backups/$(<"$data/backed-up")" "$previous" ||
-        fail 'First run backup --confirm from the current release.'
+    if [[ $empty_start == true ]]; then
+        # Even before the first migration only a strictly newer release may replace this one.
+        release_format='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*) [0-9a-f]{40}$'
+        [[ $previous =~ $release_format && $release =~ $release_format ]] ||
+            fail 'Could not verify the initial release version.'
+    else
+        [[ $action == start && -f $data/backed-up ]] &&
+            valid_backup "$data/backups/$(<"$data/backed-up")" "$previous" ||
+            fail 'First run backup --confirm from the current release.'
+    fi
     [[ ${previous%% *} != "${release%% *}" ]] &&
         printf '%s\n' "${previous%% *}" "${release%% *}" | sort -V -C || fail 'Refusing to downgrade an existing workspace.'
 fi
