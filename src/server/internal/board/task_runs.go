@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -17,6 +18,8 @@ type taskTestEvidence struct {
 	RunID          string
 	TestMS, WallMS int64
 	Failed         bool
+	Proof          string
+	ChangedTests   []string
 }
 
 // testGateInstalled lets the Board part also run with its own isolated schema.
@@ -27,7 +30,7 @@ func testGateInstalled(ctx context.Context, q querier) (bool, error) {
 }
 
 func taskRun(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) (*taskTestEvidence, error) {
-	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW ||
+	if (task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && req.GetCommit() == "" && len(req.GetFilesChanged()) == 0) ||
 		(task.Kind == linkv1.TaskKind_TASK_KIND_OTHER && req.GetCommit() == "" && len(req.GetFilesChanged()) == 0) {
 		return nil, nil
 	}
@@ -45,38 +48,62 @@ func taskRun(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.Finish
 	}
 	testsFirst := task.Kind == linkv1.TaskKind_TASK_KIND_TESTS && settings.GetTestsFirst()
 	found, err := matchingTaskRun(ctx, tx, task, req, testsFirst)
-	if found != nil || err != nil {
+	if err != nil {
+		return nil, err
+	}
+	if found != nil {
+		found.ChangedTests, err = changedFrozenTests(ctx, tx, task, found.RunID)
 		return found, err
 	}
-	var newestID, newestState string
+	var newestID, newestState, proof, problem string
+	var findings, uncovered []string
+	var unknownBase bool
 	err = tx.QueryRow(ctx, `
-SELECT r.id, r.state FROM test_runs r JOIN projects p USING (repository_id)
-WHERE p.id = $1 AND r.tree_id = $2 ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
-		task.ProjectID, req.GetTreeId()).Scan(&newestID, &newestState)
+SELECT r.id, r.state, r.mutation_state, r.mutation_findings, r.selection_error,
+       coalesce(r.selection->'Uncovered','[]'), NOT r.changed_paths_known AND r.test_files <> '{}'
+FROM test_runs r JOIN projects p USING (repository_id)
+WHERE p.id = $1 AND r.tree_id = $2 AND r.class <> 'mutation' ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
+		task.ProjectID, req.GetTreeId()).Scan(&newestID, &newestState, &proof, &findings, &problem, &uncovered, &unknownBase)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, refuse(refusal, "No test run exists for the tree of this commit in this repository.")
 	}
 	if err != nil {
 		return nil, err
 	}
+	switch {
+	case problem != "":
+		return nil, refuse(refusal, problem)
+	case unknownBase:
+		return nil, refuse(refusal, "The indexed run has no known change list. Run the checks from a worktree with a recorded base and a bounded diff.")
+	case len(uncovered) > 0:
+		return nil, refuse(refusal, fmt.Sprintf("No approved test covers %q. Propose an index entry or request an exact file waiver.", uncovered[0]))
+	case proof == "pending" || proof == "inconclusive" || proof == "failed":
+		return nil, refuse(refusal, "Mutation proof is "+proof+". "+strings.Join(findings, " "))
+	}
 	need := "A passing run is required."
 	if testsFirst {
 		need = "A run with a failed test item is required before the implementation."
 	}
 	return nil, refuse(refusal, "The newest test run of this commit's tree is "+newestID+" and its state is "+
-		strings.ReplaceAll(newestState, "_", " ")+". "+need+" One run must cover exactly the suites and operating systems for this change under the current test definition.")
+		strings.ReplaceAll(newestState, "_", " ")+". "+need+" One run must cover exactly the required tests, suites and operating systems for this change under the current test definition.")
 }
 
 // A run of uncommitted work counts for the commit of the same tree. The client
 // computes the changed paths from its worktree base. A different base can give
 // a different selection even on that tree, so check the task's files as well.
-func matchingTaskRun(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest, testsFirst bool) (*taskTestEvidence, error) {
+func matchingTaskRun(ctx context.Context, tx querier, task taskRow, req *linkv1.FinishTaskRequest, testsFirst bool) (*taskTestEvidence, error) {
 	state := "passed"
 	if testsFirst {
 		state = "failed"
 	}
 	rows, err := tx.Query(ctx, `
 SELECT r.id, r.definition, r.scope = 1 AND r.changed_paths_known, r.changed_paths,
+       coalesce(r.selection,'{}'), r.test_files, r.mutation_state, r.changed_paths_known,
+       jsonb_object_agg(l.suite_key || '/' || l.os,
+           CASE WHEN r.test_files ? l.suite_key THEN
+              (SELECT jsonb_object_agg(i.item, i.outcome) FROM test_results i
+               WHERE i.run_id = r.id AND i.suite_key = l.suite_key AND i.os = l.os)
+           END),
        coalesce((extract(epoch FROM (r.finished_at - r.started_at)) * 1000)::bigint, 0),
        sum(l.archived_test_ms)::bigint,
        array_agg(l.suite_key || '/' || l.os) FILTER (WHERE l.state = 'passed'),
@@ -86,8 +113,12 @@ SELECT r.id, r.definition, r.scope = 1 AND r.changed_paths_known, r.changed_path
 FROM projects p JOIN test_runs r USING (repository_id)
 JOIN test_legs l ON l.run_id = r.id
 LEFT JOIN test_definitions d ON d.repository_id = r.repository_id
+LEFT JOIN test_repository_presets preset ON preset.repository_id = r.repository_id
 WHERE p.id = $1 AND r.tree_id = $2 AND r.state = $3
-  AND (d.sha256 IS NULL OR r.definition_sha256 = d.sha256)
+  AND r.class <> 'mutation' AND r.selection_error = ''
+  AND r.definition_sha256 = coalesce(d.sha256, preset.sha256)
+  AND r.definition = coalesce(d.definition, preset.definition)
+  AND r.mutation_state IN ('passed','unavailable')
   AND (NOT r.changed_paths_known OR (r.changed_paths @> $4::text[]
        AND (cardinality($5::text[]) = 0 OR r.changed_paths && $5)))
 GROUP BY r.id ORDER BY r.finished_at DESC, r.id DESC`,
@@ -101,7 +132,7 @@ GROUP BY r.id ORDER BY r.finished_at DESC, r.id DESC`,
 		found := taskTestEvidence{Failed: testsFirst}
 		var definition string
 		var run runCoverage
-		if err := rows.Scan(&found.RunID, &definition, &run.known, &run.changed, &found.WallMS, &found.TestMS, &run.passed, &run.failed); err != nil {
+		if err := rows.Scan(&found.RunID, &definition, &run.known, &run.changed, &run.selected, &run.testFiles, &found.Proof, &run.diff, &run.items, &found.WallMS, &found.TestMS, &run.passed, &run.failed); err != nil {
 			return nil, err
 		}
 		if testsFirst != (len(run.failed) > 0) {
@@ -119,7 +150,10 @@ GROUP BY r.id ORDER BY r.finished_at DESC, r.id DESC`,
 }
 
 type runCoverage struct {
-	known                   bool
+	known, diff             bool
+	selected                testdefinition.Selection
+	testFiles               map[string]map[string][]string
+	items                   map[string]map[string]int32
 	changed, passed, failed []string
 }
 
@@ -131,42 +165,91 @@ func (run runCoverage) covers(definition testdefinition.Definition, assigned, re
 	if len(files) == 0 {
 		files = assigned
 	}
-	paths := run.changed
-	if !run.known {
-		paths = files
+	selection := run.selected
+	indexed := slices.ContainsFunc(definition.Suites, func(s testdefinition.Suite) bool { return len(s.Index) > 0 })
+	if indexed && (selection.Suites == nil || !run.diff) {
+		// An unknown base can run the full suite, but it cannot establish
+		// which changed logic the server needed to mutate.
+		return false
 	}
-	covered := make(map[string]bool)
+	if selection.Suites == nil || (!run.diff && !run.known) {
+		paths := run.changed
+		if !run.known {
+			paths = files
+		}
+		var err error
+		selection, err = definition.Select(paths, nil)
+		if err != nil {
+			return false
+		}
+	}
+	if len(selection.Uncovered) > 0 {
+		return false
+	}
+	// A nonempty, known change consisting solely of exempt paths still
+	// needs a held snapshot. An empty diff cannot stand in for a task.
+	if run.known && len(selection.Suites) == 0 {
+		return len(run.changed) > 0 && len(run.passed) == 0 && len(run.failed) == 0
+	}
 	var required []string
 	var relevant bool
 	for _, suite := range definition.Suites {
-		matched := suite.MatchingPaths(paths)
-		if run.known && len(matched) == 0 {
+		items, affected := selection.Suites[suite.Key]
+		if run.known && !affected {
 			continue
 		}
-		related := len(files) == 0
-		for _, path := range matched {
-			covered[path] = true
-			if slices.Contains(files, path) {
-				related = true
+		if !run.known {
+			for _, entry := range suite.Index {
+				items = append(items, entry.Items...)
 			}
+			slices.Sort(items)
+			items = slices.Compact(items)
 		}
 		for _, os := range suite.OS {
 			leg := suite.Key + "/" + os
 			required = append(required, leg)
-			if related && (len(run.failed) == 0 || slices.Contains(run.failed, leg)) {
-				relevant = true
+			if len(suite.Index) > 0 {
+				actual := run.items[leg]
+				if len(items) == 0 || (run.known && len(actual) != len(items)) {
+					return false
+				}
+				for _, item := range items {
+					outcome := linkv1.TestItemOutcome(actual[item])
+					failed := outcome == linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED
+					if outcome != linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_PASSED && !(failed && slices.Contains(run.failed, leg)) {
+						return false
+					}
+					if (len(run.failed) == 0 || failed) && run.related(suite, item, files) {
+						relevant = true
+					}
+				}
+				continue
+			}
+			if len(run.failed) == 0 || slices.Contains(run.failed, leg) {
+				relevant = relevant || len(files) == 0 || len(suite.MatchingPaths(files)) != 0
 			}
 		}
 	}
-	// Assigned files are permissions. Only a reported change needs coverage
-	// of every named file.
-	for _, path := range reported {
-		if !covered[path] {
-			return false
-		}
-	}
-	ran := append(run.passed, run.failed...)
+	ran := append(slices.Clone(run.passed), run.failed...)
 	slices.Sort(required)
 	slices.Sort(ran)
 	return relevant && slices.Equal(required, ran)
+}
+
+// A failed item in the right suite can still belong to another task.
+func (run runCoverage) related(suite testdefinition.Suite, item string, files []string) bool {
+	if len(files) == 0 {
+		return true
+	}
+	for _, file := range files {
+		if slices.Contains(run.testFiles[suite.Key][file], item) {
+			return true
+		}
+	}
+	for _, entry := range suite.Index {
+		if slices.Contains(entry.Items, item) && len((testdefinition.Suite{Paths: entry.Paths}).MatchingPaths(files)) != 0 {
+			return true
+		}
+	}
+	return false
 }

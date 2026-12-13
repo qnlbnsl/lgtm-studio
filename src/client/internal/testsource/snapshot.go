@@ -548,3 +548,66 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	w.written += uint64(n)
 	return n, err
 }
+
+// UnreportedChanges returns the paths of a worker who reported neither a
+// commit nor files at completion. Only managed checkouts have a recorded base.
+// Include untracked work and staged deletions. The server still requires a
+// commit and a real held run before accepting changes when tests are enabled.
+func UnreportedChanges(ctx context.Context, folder string, opts Options) ([]string, error) {
+	git, err := opts.git()
+	if err != nil {
+		return nil, err
+	}
+	dir, err := gitDir(ctx, git, folder)
+	if err != nil {
+		return nil, nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, baseFile))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	base := strings.TrimSpace(string(data))
+	if err != nil || !validObject(base) {
+		return nil, ErrUnreadable
+	}
+	committed, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "--no-renames", "--name-only", "-z", base, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	// Compare HEAD to the base separately. A local edit that happens to
+	// restore the base must not hide a committed change, or vice versa.
+	status, err := runGit(ctx, git, folder, []string{"GIT_OPTIONAL_LOCKS=0"}, nil,
+		"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return nil, err
+	}
+	paths := strings.Split(committed, "\x00")
+	for row := range strings.SplitSeq(status, "\x00") {
+		if row == "" {
+			continue
+		}
+		if len(row) < 4 || row[2] != ' ' {
+			return nil, ErrUnreadable
+		}
+		paths = append(paths, row[3:])
+	}
+	slices.Sort(paths)
+	var files []string
+	total := 0
+	for _, name := range slices.Compact(paths) {
+		if name == "" {
+			continue
+		}
+		// Fit the finish request. Even one observed path removes the
+		// no-change exemption. The held run independently covers the diff.
+		if !validPath(name) || len(name) > 1024 || strings.TrimSpace(name) == "" {
+			return nil, ErrUnreadable
+		}
+		if len(files) == 256 || total+len(name) > 8192 {
+			break
+		}
+		files = append(files, name)
+		total += len(name)
+	}
+	return files, nil
+}

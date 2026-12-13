@@ -180,6 +180,20 @@ ORDER BY m.delivery_next, m.project_id LIMIT 1 FOR UPDATE OF m SKIP LOCKED`).Sca
 			}
 			job.pull = &pull
 		}
+		if job.phase == deliveryMerge {
+			// Approval and delivery may be separated by a restart, a new
+			// definition or another merge. Recheck before contacting GitHub.
+			if _, err := s.testedHead(ctx, tx, job.id); errors.Is(err, errFullRunRequired) {
+				if _, err := tx.Exec(ctx, `
+UPDATE project_merges SET delivery_phase = 'ready', approved = false, delivery_error = $2,
+    delivery_next = clock_timestamp() + interval '5 seconds' WHERE project_id = $1`, job.id, err.Error()); err != nil {
+					return err
+				}
+				return recordProjectChange(ctx, tx, job.id)
+			} else if err != nil {
+				return err
+			}
+		}
 		found = true
 		_, err = tx.Exec(ctx, `
 UPDATE project_merges SET delivery_next = clock_timestamp() +
@@ -303,7 +317,7 @@ FROM project_merges WHERE project_id = $1 FOR UPDATE`, job.id, job.phase, job.re
 		}
 		if !found || !project.madeFrom(checkout) || checkout.remote != job.remote {
 			if job.phase == deliverySync {
-				return s.finishGitHubMerge(ctx, tx, job.id, job.commit, syncFailed)
+				return s.finishGitHubMerge(ctx, tx, job.id, job.commit, syncFailed, nil)
 			}
 			result, err := tx.Exec(ctx, `
 UPDATE project_merges SET delivery_error = $2
@@ -407,7 +421,7 @@ WHERE project_id = $1`, job.id, checkout.machineID, operationID, commandID)
 	return recordProjectChange(ctx, tx, job.id)
 }
 
-func (s *Service) finishGitHubMerge(ctx context.Context, tx *store.Tx, id, commit, localSync string) error {
+func (s *Service) finishGitHubMerge(ctx context.Context, tx *store.Tx, id, commit, localSync string, done *linkv1.MergeDone) error {
 	var raw []byte
 	if err := tx.QueryRow(ctx, "SELECT github_pull FROM project_merges WHERE project_id = $1", id).Scan(&raw); err != nil {
 		return err
@@ -426,6 +440,11 @@ UPDATE project_merges SET state = 'merged', approved = false, merge_commit = $2,
     github_pull = $3, local_sync = $4, delivery_phase = '', delivery_error = ''
 WHERE project_id = $1`, id, commit, raw, localSync); err != nil {
 		return err
+	}
+	if s.mergeTests != nil {
+		if err := s.mergeTests.RecordBaseMerge(ctx, tx, id, done); err != nil {
+			return err
+		}
 	}
 	if err := recordProjectChange(ctx, tx, id); err != nil {
 		return err

@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -49,6 +50,16 @@ func (p *Part) GetTestRun(ctx context.Context, req *connect.Request[lgtmv1.GetTe
 			return errNoRun
 		}
 		response.Run = runs[0]
+		var gaps []byte
+		if err := tx.QueryRow(ctx, "SELECT index_gaps FROM test_runs WHERE id = $1", id).Scan(&gaps); err != nil {
+			return err
+		}
+		if len(gaps) > 0 {
+			response.Gaps = &lgtmv1.TestIndexGaps{}
+			if err := proto.Unmarshal(gaps, response.Gaps); err != nil {
+				return err
+			}
+		}
 		if response.Failed, err = readResults(ctx, tx, id, "outcome = ANY($2)", "suite_key, os, item", notableLimit, 0); err != nil {
 			return err
 		}
@@ -89,7 +100,7 @@ func (p *Part) ListTestResults(ctx context.Context, req *connect.Request[lgtmv1.
 	response := &lgtmv1.ListTestResultsResponse{}
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM test_runs WHERE id = $1)`, id).Scan(&exists); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM test_runs WHERE id = $1 AND class <> 'mutation')`, id).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
@@ -166,7 +177,7 @@ func (p *Part) StopTestRun(ctx context.Context, req *connect.Request[lgtmv1.Stop
 
 func (p *Part) stopRun(ctx context.Context, tx *store.Tx, runID string) error {
 	var open bool
-	err := tx.QueryRow(ctx, `SELECT finished_at IS NULL FROM test_runs WHERE id = $1 FOR UPDATE`, runID).Scan(&open)
+	err := tx.QueryRow(ctx, `SELECT finished_at IS NULL FROM test_runs WHERE id = $1 AND class <> 'mutation' FOR UPDATE`, runID).Scan(&open)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNoRun
 	}
@@ -228,13 +239,20 @@ func (p *Part) GetTestSettings(ctx context.Context, req *connect.Request[lgtmv1.
 	if !lowerUUID.MatchString(repositoryID) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
-	response := &lgtmv1.GetTestSettingsResponse{}
+	response := &lgtmv1.GetTestSettingsResponse{FullRun: "request"}
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		if err := checkRepository(ctx, tx, repositoryID); err != nil {
 			return err
 		}
 		effective, found, err := readApproved(ctx, tx, repositoryID)
 		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
+SELECT count(*) FROM test_base_merges m JOIN repositories r ON r.id = m.repository_id
+LEFT JOIN test_full_progress p ON p.repository_id = r.id AND p.branch = r.main_branch
+WHERE r.id = $1 AND m.branch = r.main_branch AND (p.through_at IS NULL OR m.merged_at > p.through_at)`, repositoryID).
+			Scan(&response.MergesSincePass); err != nil {
 			return err
 		}
 		source := lgtmv1.TestDefinitionSource_TEST_DEFINITION_SOURCE_FILE
@@ -251,6 +269,8 @@ func (p *Part) GetTestSettings(ctx context.Context, req *connect.Request[lgtmv1.
 			response.Source = source
 			response.DefinitionSha256 = hexText(effective.SHA256)
 			if definition, err := ParseDefinition(effective.Text); err == nil {
+				response.FullRun = definition.FullRun
+				response.IntervalHours = uint32(definition.IntervalHours)
 				for _, suite := range definition.Suites {
 					keys = append(keys, suite.Key)
 				}

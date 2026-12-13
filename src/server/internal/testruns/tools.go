@@ -58,7 +58,7 @@ func (p *Part) ReadTestRun(ctx context.Context, tx *store.Tx, agentID string, re
 	var visible bool
 	err := tx.QueryRow(ctx, `
 SELECT true FROM test_runs r JOIN projects p ON p.repository_id = r.repository_id JOIN agents a ON a.project_id = p.id
-WHERE r.id = $1 AND a.id = $2`, req.GetRunId(), agentID).Scan(&visible)
+WHERE r.id = $1 AND r.class <> 'mutation' AND a.id = $2`, req.GetRunId(), agentID).Scan(&visible)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, unknown
 	}

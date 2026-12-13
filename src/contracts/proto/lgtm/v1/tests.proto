@@ -112,6 +112,8 @@ message TestRun {
   bool definition_differs = 19;
   // Why an errored run errored, when a fixed reason is known.
   TestRunFailure failure = 20;
+  // The server's explanation of its proof that the selected tests can fail.
+  string proof_status = 21;
 }
 
 // TestRunFailure is the fixed reason of an errored run.
@@ -284,6 +286,27 @@ message GetTestRunResponse {
   repeated TestResult over_budget = 3;
   // The 20 slowest results.
   repeated TestResult slowest = 4;
+  // A failed full run can reveal tests missed by the scoped runs.
+  TestIndexGaps gaps = 5;
+}
+
+// TestIndexGaps relates missed tests to the merges covered by this run.
+message TestIndexGaps {
+  // The failing items that no scoped run required.
+  repeated TestIndexGap items = 1;
+  // The commits merged into the base branch since the last passing full run.
+  repeated string merges = 2;
+  // The changed files to consider for each item's index entry.
+  repeated string paths = 3;
+  // Some paths, commits or items could not be included.
+  bool incomplete = 4;
+}
+
+// TestIndexGap identifies an individual test and the platform where it failed.
+message TestIndexGap {
+  string suite_key = 1;
+  string os = 2;
+  string item = 3;
 }
 
 // TestResult is the result of one item.
@@ -386,6 +409,8 @@ message StartTestRunRequest {
   string repository_id = 1;
   // The suites. Empty for every suite.
   repeated string suites = 2;
+  // When present, rerun every suite on a pending merge of this project into the base branch.
+  optional string project_id = 3;
 }
 
 // StartTestRunResponse holds the new run. Sprint 2.
@@ -421,6 +446,12 @@ message GetTestSettingsResponse {
   repeated TestProposal proposals = 4;
   // The budgets of each suite.
   repeated TestBudget budgets = 5;
+  // The approved policy is request, before_merge or scheduled.
+  string full_run = 6;
+  // The number of hours between scheduled runs.
+  uint32 interval_hours = 7;
+  // The number of base merges since the last passing full run.
+  uint32 merges_since_pass = 8;
 }
 
 // TestDefinitionSource is where a test definition came from.

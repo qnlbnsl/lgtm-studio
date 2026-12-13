@@ -45,8 +45,29 @@ var (
 	// ErrMergeMessageInvalid refuses a merge message that is too long or not text.
 	ErrMergeMessageInvalid = store.NewDomainError("The merge message is invalid.")
 
-	errNoMergeWaiting = store.NewDomainError("No merge waits for the owner.")
+	errNoMergeWaiting  = store.NewDomainError("No merge waits for the owner.")
+	errFullRunRequired = store.NewDomainError("This merge needs a passing full test run on the current project branch. Check the repository's Tests page.")
 )
+
+// MergeTests checks a base merge against the held tests and records a new
+// commit in the same transaction that accepts the client's report.
+type MergeTests interface {
+	MergeTestHead(context.Context, *store.Tx, string) (head string, required bool, err error)
+	RecordBaseMerge(context.Context, *store.Tx, string, *linkv1.MergeDone) error
+}
+
+func (s *Service) SetMergeTests(tests MergeTests) { s.mergeTests = tests }
+
+func (s *Service) testedHead(ctx context.Context, tx *store.Tx, projectID string) (string, error) {
+	if s.mergeTests == nil {
+		return "", nil
+	}
+	head, required, err := s.mergeTests.MergeTestHead(ctx, tx, projectID)
+	if err == nil && required && !deliveryCommit.MatchString(head) {
+		return "", errFullRunRequired
+	}
+	return head, err
+}
 
 // MergeNoticeKind names a change of a merge that the repository agent hears of.
 type MergeNoticeKind int
@@ -247,6 +268,15 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 			}
 			return linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER, nil
 		case stored.state == mergeStateRefused && stored.approved && stored.target == target:
+			if toBase && s.mergeTests != nil {
+				// The project or base may have moved after a refusal. A fresh
+				// request queues a new run and needs the owner's review again.
+				if _, required, err := s.mergeTests.MergeTestHead(ctx, tx, id); err != nil {
+					return unspecified, err
+				} else if required {
+					break
+				}
+			}
 			// The owner's approval holds until the merge succeeds.
 			if err := s.sendMerge(ctx, tx, id, project, checkout); err != nil {
 				return unspecified, err
@@ -297,6 +327,10 @@ func (s *Service) sendMerge(ctx context.Context, tx *store.Tx, projectID string,
 	if s.commands == nil {
 		return errFolderMachineUnavailable
 	}
+	tested, err := s.testedHead(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
 	var message *string
 	if err := tx.QueryRow(ctx, "SELECT message FROM project_merges WHERE project_id = $1", projectID).Scan(&message); err != nil {
 		return err
@@ -313,9 +347,13 @@ func (s *Service) sendMerge(ctx context.Context, tx *store.Tx, projectID string,
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_MergeBranch{MergeBranch: &linkv1.MergeBranch{
 		OperationId: operationID, ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
-		Target: project.mergeTarget, Branch: *project.branch, Message: deref(message),
+		Target: project.mergeTarget, Branch: *project.branch, Message: deref(message), ExpectedHead: tested,
 		RemoveCredits: git.RemoveCredits, Identity: git.Identity, FolderTarget: foldertarget.Attached(checkout.folderID, checkout.roots),
 	}}}
+	if tested != "" {
+		merge := command.GetMergeBranch()
+		merge.TestedBranch, merge.Branch = merge.Branch, ""
+	}
 	commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, command, folderCommandTTL)
 	if err != nil {
 		return err
@@ -408,6 +446,9 @@ func (s *Service) approveMerge(ctx context.Context, tx *store.Tx, id, reviewedHe
 		}
 		if reviewedHead != stored.publishedHead || stored.target != project.mergeTarget {
 			return nil, errReviewHead
+		}
+		if _, err := s.testedHead(ctx, tx, id); err != nil {
+			return nil, err
 		}
 	}
 	if _, err := tx.Exec(ctx, `
@@ -559,7 +600,7 @@ FOR UPDATE`, report.GetOperationId(), report.GetCommandId(), machineID).Scan(&id
 		return err
 	}
 	if githubCommit != "" {
-		return s.finishGitHubMerge(ctx, tx, id, githubCommit, syncSentence(done, reason, githubCommit))
+		return s.finishGitHubMerge(ctx, tx, id, githubCommit, syncSentence(done, reason, githubCommit), done)
 	}
 	if done == nil {
 		if report.GetSigningNeedsUnlock() && reason == webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FAILED {
@@ -589,6 +630,11 @@ FOR UPDATE`, report.GetOperationId(), report.GetCommandId(), machineID).Scan(&id
 UPDATE project_merges SET state = 'merged', approved = false, merge_commit = $2, merged_at = clock_timestamp(), local_sync = $3
 WHERE project_id = $1`, id, commit, localMerged); err != nil {
 		return err
+	}
+	if s.mergeTests != nil && commit != nil {
+		if err := s.mergeTests.RecordBaseMerge(ctx, tx, id, done); err != nil {
+			return err
+		}
 	}
 	if err := recordProjectChange(ctx, tx, id); err != nil {
 		return err
@@ -639,7 +685,7 @@ FOR UPDATE`, settlement.Command.GetId(), settlement.MachineID).Scan(&id, &github
 		return err
 	}
 	if githubCommit != "" {
-		return s.finishGitHubMerge(ctx, tx, id, githubCommit, syncFailed)
+		return s.finishGitHubMerge(ctx, tx, id, githubCommit, syncFailed, nil)
 	}
 	return s.refuseMerge(ctx, tx, id, reason, nil, false)
 }
@@ -805,7 +851,7 @@ func recordProjectChange(ctx context.Context, tx *store.Tx, id string) error {
 }
 
 func mergeCallError(err error) error {
-	if errors.Is(err, errNoMergeWaiting) || errors.Is(err, errDeliveryPending) || errors.Is(err, errReviewHead) || errors.Is(err, errReviewRemote) {
+	if errors.Is(err, errNoMergeWaiting) || errors.Is(err, errDeliveryPending) || errors.Is(err, errReviewHead) || errors.Is(err, errReviewRemote) || errors.Is(err, errFullRunRequired) {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	return projectSettingsError(err)

@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
 )
 
 // commandLifetime is how long a test command waits for its runner.
@@ -401,13 +402,20 @@ FROM test_jobs j JOIN test_runs r ON r.id = j.run_id WHERE j.id = $1`, jobID).Sc
 	if err != nil {
 		return nil, err
 	}
+	parsed, err := ParseDefinition(definition)
+	if err != nil {
+		return nil, err
+	}
+	suite, _ := findSuite(parsed, suiteKey)
+	definition, err = testdefinition.RunnerText(definition)
+	if err != nil {
+		return nil, err
+	}
 	if kind == "list" {
-		if changedKnown {
-			parsed, err := ParseDefinition(definition)
-			if err != nil {
-				return nil, err
-			}
-			suite, _ := findSuite(parsed, suiteKey)
+		if len(suite.Index) > 0 || scope == int32(linkv1.TestScope_TEST_SCOPE_ALL) {
+			// The server filters the entire catalog against its own selection.
+			scope, changedKnown, changed = int32(linkv1.TestScope_TEST_SCOPE_ALL), false, nil
+		} else if changedKnown {
 			changed = suite.MatchingPaths(changed)
 		}
 		return []*linkv1.Command{{Action: &linkv1.Command_ListTests{ListTests: &linkv1.ListTests{

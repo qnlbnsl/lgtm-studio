@@ -65,6 +65,7 @@ const reviewer: Agent = { ...lead, id: 'pool-reviewer', name: 'Reviewer 1', role
 
 // A full run of the owner whose one leg ran in three parts. One part moved after its runner went away.
 const fullRun: Run = {
+  proofStatus: 'The test plugin could not prove that the selected tests can fail.',
   id: FULL_RUN, repositoryId: REPO, projectId: PROJECT, scope: TestScope.ALL, commit: 'c0ffee1234567', treeId: 'e'.repeat(40),
   withChanges: false, state: TestRunState.FAILED, createdAt: ts(NOW - 10 * MIN), finishedAt: ts(NOW - 8 * MIN),
   items: 60, itemsDone: 60, itemsFailed: 1, testMilliseconds: 95_000n, wallMilliseconds: 34_000n,
@@ -79,6 +80,7 @@ const fullRun: Run = {
 };
 const fullRunPage: MessageInitShape<typeof GetTestRunResponseSchema> = {
   run: fullRun,
+  gaps: { items: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock' }], merges: ['8f1d513126cd'], paths: ['store/lock.go'] },
   failed: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock', outcome: TestResultOutcome.FAILS_BESIDE_OTHERS, durationMilliseconds: 2_100, output: 'lock is held', clientId: runnerA.id }],
   overBudget: [],
   slowest: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock', outcome: TestResultOutcome.FAILS_BESIDE_OTHERS, durationMilliseconds: 2_100, clientId: runnerA.id }],
@@ -96,6 +98,7 @@ const newRun: Run = {
 
 const budgetGo = { suiteKey: 'go', testBudgetSeconds: 20, exceptions: [{ item: 'example.com/pool/web TestSlowPage', budgetSeconds: 45 }] };
 const proposedSettings: Settings = {
+  fullRun: 'scheduled', intervalHours: 12, mergesSincePass: 1,
   definition: '{"suites":[{"key":"go","kind":"go"},{"key":"web","kind":"command","command":{"whole":"pnpm test"}}]}',
   source: TestDefinitionSource.FILE, definitionSha256: 'a'.repeat(64), proposals: [],
   budgets: [
@@ -281,6 +284,12 @@ poolTest('the Tests view runs all tests, shows the trend of each suite, and acce
   await enter(page, rig, `/r/${REPO}/tests`);
   await sendRuns(rig, { change: { case: 'all', value: { runs: [fullRun] } } });
   const view = page.locator('[data-main]').filter({ hasText: 'Test definition' });
+  await expect(view).toContainText('Full tests every 12 hours');
+  await expect(view).toContainText('1 merge since the last passing full run');
+  await expect(view).toContainText('The test plugin could not prove');
+  await expect(view).toContainText('Failing tests missed by scoped runs');
+  await expect(view).toContainText('8f1d513126cd');
+  await expect(view).toContainText('store/lock.go');
 
   // The proposal stands beside the suite's budget, with the run it came from. The other suite has none.
   const budgets = view.getByRole('region', { name: 'Budgets', ...exact });

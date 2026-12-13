@@ -168,6 +168,9 @@ func buildTestingSuite(t *testing.T) string {
 func (f *testingFixture) startRunner(t *testing.T, name string, options testingRunnerOptions) *testingRunner {
 	t.Helper()
 	r := &testingRunner{opts: newClient(t, new(diagnostics))}
+	// These clients have no real agent adapter. Test jobs still run in the
+	// system sandbox, and receive only their own source and writable folders.
+	r.opts.Runner = &clienttest.RunnerFixture{}
 	home := r.opts.Getenv("HOME")
 	bin := filepath.Join(home, "bin")
 	r.harnessMarker = filepath.Join(home, "harness-ran")

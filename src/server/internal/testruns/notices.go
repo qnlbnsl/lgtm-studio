@@ -32,7 +32,7 @@ func (p *Part) deliverNotices(ctx context.Context) error {
 	var notices []pending
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT id, agent_id, agent_machine_id FROM test_runs WHERE notice_pending ORDER BY finished_at, id LIMIT 100`)
+SELECT id, agent_id, agent_machine_id FROM test_runs WHERE notice_pending AND mutation_state <> 'pending' ORDER BY finished_at, id LIMIT 100`)
 		if err != nil {
 			return err
 		}
@@ -91,6 +91,9 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 		fmt.Fprintf(&b, " Wall time %d ms.", run.GetWallMilliseconds())
 	}
 	b.WriteByte('\n')
+	if proof := run.GetProofStatus(); proof != "" {
+		b.WriteString(proof + "\n")
+	}
 	if sentence, ok := runFailureSentences[run.GetFailure()]; ok {
 		b.WriteString(sentence + "\n")
 	}

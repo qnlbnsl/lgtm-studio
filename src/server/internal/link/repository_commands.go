@@ -108,11 +108,18 @@ func validCloneLink(link string) bool {
 func cleanMergeBranch(merge *linkv1.MergeBranch) *linkv1.MergeBranch {
 	if merge == nil || !runUUID.MatchString(merge.OperationId) || !validResolvedPath(merge.ResolvedPath) ||
 		!validOptionalReportText(merge.FirstCommit, firstCommitTextLimit) ||
-		!validWorktreeBranch(merge.Target) || !validWorktreeBranch(merge.Branch) ||
+		!validWorktreeBranch(merge.Target) ||
 		!validReportText(merge.Message, mergeMessageLimit) {
 		return nil
 	}
 	sync := merge.GetGithubSync()
+	if merge.ExpectedHead != "" || merge.TestedBranch != "" {
+		if sync != nil || merge.Branch != "" || !actionCommit.MatchString(merge.ExpectedHead) || !validWorktreeBranch(merge.TestedBranch) {
+			return nil
+		}
+	} else if !validWorktreeBranch(merge.Branch) {
+		return nil
+	}
 	var savedSync *linkv1.GitHubMergeSync
 	if sync != nil {
 		if !runUUID.MatchString(sync.GetFolderId()) || !actionCommit.MatchString(sync.GetCommit()) ||
@@ -124,6 +131,7 @@ func cleanMergeBranch(merge *linkv1.MergeBranch) *linkv1.MergeBranch {
 	return &linkv1.MergeBranch{
 		OperationId: merge.OperationId, ResolvedPath: merge.ResolvedPath, FirstCommit: copyOptionalString(merge.FirstCommit),
 		Target: merge.Target, Branch: merge.Branch, Message: merge.Message,
+		ExpectedHead: merge.ExpectedHead, TestedBranch: merge.TestedBranch,
 		Identity: copyGitIdentity(merge.Identity), RemoveCredits: merge.RemoveCredits, GithubSync: savedSync,
 		FolderTarget: foldertarget.Copy(merge.GetFolderTarget()),
 	}
@@ -184,6 +192,16 @@ func validBranchMerged(report *linkv1.BranchMerged) bool {
 		}
 		if done.AlreadyMerged != (done.MergeCommit == "") || !validReportText(done.MergeCommit, commitLimit) {
 			return false
+		}
+		if len(done.ChangedPaths) > 512 {
+			return false
+		}
+		total := 0
+		for _, path := range done.ChangedPaths {
+			total += len(path)
+			if total > 32<<10 || !validRequiredReportText(path, conflictedPathLimit) {
+				return false
+			}
 		}
 	case *linkv1.BranchMerged_Refusal:
 		if result == nil || result.Refusal < linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING ||
