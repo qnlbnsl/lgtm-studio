@@ -958,8 +958,158 @@ can show a usage breakdown and the available model and cost figures.
 
 ## Workflows and agent files
 
-“Workflows” shows the available workflow versions and their editor.
-Project “Workflow” settings show available per-project choices.
+The owner approved the diagram editor on 2026-12-12.
+“Workflows” opens a table inside Settings.
+The table lists repository overrides, the server override, and the shipped workflow in precedence order.
+Opening a row uses the full content width beside the application sidebar.
+The top bar retains Settings and Workflows as breadcrumb links.
+
+The editor header shows the workflow name and version.
+A changed draft offers Discard changes and Save as version N.
+The toolbar offers Diagram, Text, Add phase, Add transition, and Add rule.
+Transition labels are visible initially.
+Fit and zoom controls change the diagram's viewing scale.
+A single draft holds every change across both views and the selection panel.
+One save creates the next version.
+An older version opens as a draft against the latest version.
+A concurrent save preserves the draft and offers the competing version.
+Leaving an unsaved draft requires a discard decision.
+
+The owner approved the top-to-bottom diagram on 2026-12-12.
+The diagram has two columns, Once per project and Every sprint.
+The project column appears on the left.
+The sprint column appears on the right.
+Each column begins with a heading and Start marker.
+Phases follow their file order from top to bottom.
+Each compact node shows its name, Board lane stripe, doer, and step count.
+The lane stripe uses the lane's semantic token colour.
+A phase without steps says No steps in the warning colour.
+The legend names the Board lanes.
+The tooltip and accessible name include the lane and full summary.
+A phase with blocks names their roles in order.
+Other phases name the Lead.
+The step count stays visible when the doer text is truncated.
+
+Forward transitions use solid arrows.
+Back transitions use dashed arrows.
+Neighbour transitions use short vertical connectors with labels to their right.
+Most node gaps are 40 pixels.
+Parallel neighbour transitions receive separate arrows and label lines.
+Other forward transitions arc to the right of their column.
+Back transitions arc to the left.
+Each arc has its own track at a pitch of 16 pixels.
+Shorter arcs take the inner tracks.
+The endpoints spread across the side edge of each node.
+Horizontal labels sit beside the vertical runs near their midpoints.
+Coincident labels spread by one line to stay separate.
+Masks interrupt crossing lines before they reach another label.
+Long labels end with an ellipsis.
+Accessible transition names retain their full labels and paths.
+Transitions between columns use horizontal connectors at the source height.
+A person glyph identifies a transition moved by you.
+An agent glyph identifies a transition moved by the agent.
+A lock identifies a check that must pass first.
+The legend explains these glyphs and line styles.
+A sprint return from the last phase to the first carries Next sprint.
+The sprint column ends with Repeats each sprint.
+All transitions remain present.
+A column with more than eight back transitions dims those transitions to 40 percent.
+The hovered or selected phase's connected transitions retain their full strength.
+The diagram opens at Fit and follows pane resizing until a zoom control is used.
+Fit never reduces the scale below 70 percent.
+The demo fits beside the panel at 1440 × 900 pixels.
+When the columns cannot fit side by side, the sprint column stacks below the project column.
+The stacked diagram scrolls vertically at 100 percent.
+Oversized diagrams scroll inside the editor.
+
+Selecting a phase opens its fields in the side panel.
+“What the lead is told” opens as a numbered list of the phase's steps.
+A parsed row shows its path and optional action on separate lines.
+A question glyph identifies a question step.
+Other lines remain plain text rows.
+Edit text opens the existing raw editor with its help and size meter.
+Done returns to the list.
+Viewing the parsed list never changes the stored text.
+Its help explains that the server sends this message with the transitions and loop settings when work enters the phase.
+The shared code editor grows with its text from a minimum of six lines.
+Blocks and Transitions out follow the instructions.
+Each outgoing row selects its transition.
+Delete phase sits at the bottom.
+Selecting a transition opens its label, From phase, To phase, and Rules.
+Rule rows name Who moves it and Must pass first.
+Each check has its plain meaning beneath it.
+Add rule opens a dialog with those two types followed by the chosen form.
+Edits change the draft immediately.
+Problems mark their phase or transition in the warning colour.
+The selected panel shows the actionable message.
+The problems list remains a closable panel beneath the toolbar.
+
+Without a selection, the side panel shows Workflow details.
+It contains the name, repositories using the workflow, Loop settings, and History.
+Loop settings and History have no separate tabs.
+The shipped workflow remains read only.
+Its copy action creates an editable override.
+
+The owner approved the next-step picker on 2026-12-13.
+Each phase has a plus button on its bottom edge.
+The selected phase always shows its plus button.
+Other phases show it on hover or keyboard focus.
+Each forward neighbour transition has an insertion plus beside its label.
+Clicking a plus opens a searchable picker in the canvas.
+The picker shifts or flips to remain inside the canvas.
+Suggested next lists up to three phases from the shipped workflow.
+Each phase choice names its lane, doer, step count, and purpose.
+Existing names are skipped unless the template points back to that phase.
+A node's picker also offers Builder, Test writer, Reviewer, and Team lead blocks.
+Existing phases and a blank phase follow the suggestions.
+Search reaches every existing phase.
+The empty search shows at most five existing phases.
+The list scrolls within 360 pixels.
+Arrow keys move through the choices.
+Enter picks a choice.
+Escape closes the picker and returns focus to its plus.
+
+Dragging from a node's plus draws a live line.
+The phase beneath the pointer is highlighted.
+A drop on a phase creates and selects the transition.
+It opens Why it moves on with the transition's label, actor, and check.
+A drop on empty canvas leaves a provisional Select step node and the same picker.
+Escape or a click outside removes that provisional node without changing the draft.
+A drag shorter than six pixels opens the click picker.
+A template choice adds its steps and blocks after the source in the same column.
+The connecting transition inherits the shipped move's label, actor, and check when available.
+Other new transitions use the source name followed by done.
+An insertion preserves the old transition's rules on the first replacement transition.
+The second replacement leads from the inserted phase to the old destination.
+A worker choice selects the block and focuses its empty steps.
+A blank phase choice focuses its name.
+The panel describes the addition with an Undo button until the next edit.
+Undo restores the draft before that single addition.
+Nothing is saved until Save.
+
+Add phase opens the same picker from the toolbar.
+Its column selector sets the source to the last phase of that column.
+Add transition retains its From phase and To phase popover.
+Each diagram phase, its plus, and its outgoing transitions are keyboard buttons in file order.
+Each outgoing insertion plus follows those transitions.
+Enter or Space selects a phase or transition and focuses its panel.
+Escape returns focus to the originating button.
+
+Text retains the grouped phase navigator and detail pane.
+It includes the same phase fields and transition panel.
+Below 860 pixels, Text is the only view.
+Selecting a phase opens the detail sheet.
+Close details returns to the navigator.
+A changed draft has a bottom save bar above the phone's safe area.
+The instructions editor uses the phone input font size.
+Long navigator names wrap.
+Each navigator phase offers Add phase after this.
+Its picker opens as a sheet with the same choices and keyboard behavior.
+
+The sample and a connected server use the same screens and contract.
+The four deployment modes use the same routes and scope precedence.
+Workflow editing has no machine selector.
+Project “Workflow” settings retain their per-project controls.
 
 “Agent files” has pages at the global, repository, and project levels.
 A page can show instructions, harness documents, skills, history, and

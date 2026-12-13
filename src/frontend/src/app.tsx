@@ -284,8 +284,8 @@ function MockControls({ s }: { s: State }) {
 }
 // The pointer rests on the left edge for this long before the folded sidebar peeks, so a pass over the edge opens nothing.
 const PEEK_DWELL = 1500;
-interface SidebarProps { s: State; route: Route; onNavigate?: () => void; peek: boolean; setPeek: (on: boolean) => void; terminalOpen: boolean; onTerminal: () => void }
-function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal }: SidebarProps) {
+interface SidebarProps { s: State; route: Route; onNavigate?: () => void; peek: boolean; setPeek: (on: boolean) => void; terminalOpen: boolean; onTerminal: () => void; inactive: boolean }
+function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal, inactive }: SidebarProps) {
   const n = answerableRequests(s).length; const failedNotes = (s.notifications || []).filter((x) => x.delivery === 'failed').length;
   const is = (p: string) => route.path === p || route.path.startsWith(p + '/');
   const nav = (to: string, icon: string, label: string, extra?: ComponentChildren) => <a class="nav-item" href={href(to)} aria-current={is(to) ? 'page' : undefined}>
@@ -339,7 +339,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
     return () => { document.documentElement.removeEventListener('mouseleave', out); removeEventListener('blur', gone); removeEventListener('keydown', key); };
   }, [folded]);
   const arrow = <span class="strip-icon"><Icon name={folded ? 'arrow-right-from-line' : 'arrow-left-to-line'} size={12} /></span>;
-  return <aside class="sidebar" aria-label={tx('app.sidebar.navigation')} onPointerEnter={() => clearTimeout(wait.current)} onPointerLeave={() => { if (peek) later(() => setPeek(false), 280); }} onClick={(e) => { if ((e.target as Element).closest('a')) onNavigate?.(); }}>
+  return <aside class="sidebar" inert={inactive} aria-label={tx('app.sidebar.navigation')} onPointerEnter={() => clearTimeout(wait.current)} onPointerLeave={() => { if (peek) later(() => setPeek(false), 280); }} onClick={(e) => { if ((e.target as Element).closest('a')) onNavigate?.(); }}>
     <div class="side-head">
       <a class="brand" href={href('/home')}><span class="brand-mark">{tx('app.sidebar.lg')}</span><span>{tx('app.sidebar.lgtm_studio')}</span></a>
       <button type="button" class="icon-btn not-phone" aria-label={folded ? tx('app.sidebar.open_the_sidebar') : tx('app.sidebar.fold_the_sidebar')} data-tip={tx(folded ? 'app.sidebar.open_shortcut' : 'app.sidebar.fold_shortcut', { shortcut: isMac ? '⌘B' : tx('app.sidebar.ctrl_b') })} data-tip-side={folded ? 'right' : 'bottom'} onClick={() => act.setPref('sidebarFolded', !folded)}>
@@ -364,7 +364,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
         </a>; })}
       </div>}
       <span class="spacer" />
-      {live.on && rail('/workflows', 'workflow', 'Workflows')}
+      {workflowsOffered() && rail('/workflows', 'workflow', tx('workflows.list.title'))}
       {machinesLinked && rail('/machines', 'server', 'Machines')}
       {live.on && rail('/harnesses', 'key-round', 'Harnesses')}
       {usageLinked && rail('/usage', 'gauge', 'Usage')}
@@ -410,13 +410,13 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       {live.on && nav('/harnesses', 'key-round', 'Harnesses')}
       {usageLinked && nav('/usage', 'gauge', 'Usage')}
       {live.on && nav('/notifications', 'smartphone', 'Notifications', failedNotes > 0 && <span class="count error">{failedNotes}</span>)}
-      {live.on && nav('/workflows', 'workflow', 'Workflows')}
+      {workflowsOffered() && nav('/workflows', 'workflow', tx('workflows.list.title'))}
       {live.on && nav('/settings', 'settings', 'Service settings')}
       <Slot name="sidebar.account" s={s} route={route} />
       <div class="row" style="height:var(--row);padding:0 2px 0 8px;margin-top:4px;gap:8px">
         {/* One person uses this website, so it names no one. The foot says which server it talks to. */}
         <Icon name="server" size={15} class="faint" />
-        <span class="mono truncate grow side-server" title={tx('app.sidebar.connected_to_host', { host: s.server.label || location.host })}>{s.server.label || location.host}</span>
+        <span class={cx('mono grow side-server', route.parts[0] !== 'workflows' && 'truncate')} title={tx('app.sidebar.connected_to_host', { host: s.server.label || location.host })}>{s.server.label || location.host}</span>
         {/* Settings holds the machines, the harnesses, the notifications and the workflows. */}
         {!live.on && <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="top" aria-current={inSettings ? 'page' : undefined}>
           <Icon name="settings" size={15} />
@@ -522,7 +522,7 @@ function Bell({ s }: { s: State }) {
     repositoryFiles.length && tx('agent_files.bell.count', { count: repositoryFiles.length }),
     openLabel,
   ].filter(Boolean).join(', ');
-  return <Menu class="icon-btn bell" label={label} align="end" width={360}
+  return <Menu class="icon-btn bell" label={count > 0 ? count + ' · ' + label : label} align="end" width={360}
     trigger={<><Icon name="bell" size={16} />{count > 0 && <span class={cx('count', lost.length || failed.length ? 'error' : 'warn')}>{count}</span>}</>}
     items={[
       ...lost,
@@ -570,11 +570,12 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
       if (sp) crumbs.push({ to: k ? `/p/${project.id}/sprint/${sp.id}/tasks` : route.path, label: sp.label }); if (sp && k) crumbs.push({ to: route.path, label: k.label }); }
     if (route.parts[2] === 'task') { const t = byId(s.tasks, route.parts[3]); if (t) crumbs.push({ to: route.path, label: t.label }); }
   } else if (route.parts[0] === 'r') { const r = byId(s.repos, route.parts[1]); crumbs.push({ to: '/r/' + route.parts[1], label: r?.name || tx('app.top_bar.repository'), cls: 'repo' }); }
+  else if (route.parts[0] === 'workflows' && route.parts[1]) { crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') }, { to: '/workflows', label: tx('workflows.list.title') }, { label: route.parts[1] === 'default' ? tx('workflows.place.shipped') : route.parts[1] === 'server' ? tx('workflows.place.server') : s.repos.find((r) => r.id === route.parts[2])?.name ?? route.parts[2] ?? tx('workflows.list.repository') }); }
   else { if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows', 'settings'].includes(route.parts[0]!)) crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') });
     crumbs.push({ to: route.path, label: ({ home: tx('app.top_bar.home'), projects: tx('app.top_bar.all_projects'), machines: tx('app.top_bar.machines'), subscriptions: tx('app.top_bar.harnesses'), harnesses: tx('app.top_bar.harnesses'), usage: tx('app.top_bar.usage'), notifications: tx('app.top_bar.notifications'), settings: live.on ? tx('app.top_bar.service_settings') : tx('app.top_bar.service'), workflows: tx('app.top_bar.workflows') } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
   return <header class="topbar">
     <button type="button" class="icon-btn only-phone" aria-label={tx('app.top_bar.open_navigation')} onClick={onMenu}><Icon name="menu" size={18} /></button>
-    <nav class="crumbs" aria-label={tx('app.top_bar.where_you_are')}>
+    <nav class={cx('crumbs', route.parts[0] === 'workflows' && 'wfb-crumbs')} aria-label={tx('app.top_bar.where_you_are')}>
       {crumbs.map((c, i) => <>
         {i > 0 && <Icon name="chevron-right" size={12} class="sep" />}
         {i === crumbs.length - 1 ? <span class={cx('here', c.cls)} aria-current="page">{c.label}</span>
@@ -1142,15 +1143,16 @@ function App() {
   else if (top === 'r') content = !live.on ? <RepoView s={s} repoId={route.parts[1]!} route={route} shell={RealProjectShell} /> : route.parts[2] === 'design' ? <RepoDesign s={s} repoId={route.parts[1]!} route={route} /> : <RepoPage s={s} repoId={route.parts[1]!} />;
   else if (top === 'projects') content = <AllProjects s={s} />;
   else if (!live.on && top === 'agent-files' && agentFilesOffered()) content = <SettingsShell s={s} current={top}><div class="svc-page"><AgentFilesPage s={s} levelKey={{}} /></div></SettingsShell>;
+  else if (top === 'workflows' && route.parts[1]) content = <Workflows s={s} route={route} />;
   else if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows'].includes(top)) content = <SettingsShell s={s} current={top === 'subscriptions' ? 'harnesses' : top}>
-    <div class="svc-page">{top === 'machines' ? <><Machines s={s} />{s.server.agentMode && <MachineWorktrees s={s} />}</> : top === 'notifications' ? <Notifications s={s} /> : s.server.agentMode && top !== 'workflows' ? <RealHarnesses s={s} /> : top === 'workflows' && workflowsOffered() ? <Workflows s={s} /> : s.server.repositoryMode ? <NotConnected what="This page" /> : top === 'workflows' ? <Workflows s={s} /> : <Harnesses s={s} />}</div>
+    <div class="svc-page">{top === 'machines' ? <><Machines s={s} />{s.server.agentMode && <MachineWorktrees s={s} />}</> : top === 'notifications' ? <Notifications s={s} /> : s.server.agentMode && top !== 'workflows' ? <RealHarnesses s={s} /> : top === 'workflows' ? <Workflows s={s} route={route} /> : s.server.repositoryMode ? <NotConnected what="This page" /> : <Harnesses s={s} />}</div>
   </SettingsShell>;
   else if (top === 'machines') content = <Machines s={s} />;
   else if (top === 'subscriptions' || top === 'harnesses') content = <Harnesses s={s} />;
   else if (top === 'usage' && s.server.agentMode && usageOffered()) content = <LiveUsage s={s} route={route} />;
   else if (top === 'usage' && !live.on) content = s.server.repositoryMode ? <div class="view-body"><NotConnected what="This page" /></div> : <Usage s={s} />;
   else if (top === 'notifications') content = <Notifications s={s} />;
-  else if (top === 'workflows') content = <Workflows s={s} />;
+  else if (top === 'workflows') content = <Workflows s={s} route={route} />;
   else if (top === 'settings') content = <ServiceSettings s={s} route={route} />;
   else if (top === 'home' || top === 'usage') content = <Home s={s} route={route} />;
   else content = <div class="view-body">
@@ -1171,9 +1173,9 @@ function App() {
     <button type="button" class="btn skip" onClick={() => { const m = document.querySelector<HTMLElement>('.view-body'); m?.setAttribute('tabindex', '-1'); m?.focus(); }}>
       {tx('app.app.skip_to_content')}
     </button>
-    <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} terminalOpen={s.server.repositoryMode && !terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
+    <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} inactive={mobile && !drawer} terminalOpen={s.server.repositoryMode && !terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
     {mobile && drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
-    <div class="main"><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</div>
+    <main class="main" id="main-content" tabindex={-1}><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</main>
     {repositoryReady && s.server.agentMode && chatsOffered() && <GlobalChat s={s} />}
     <DialogHost s={s} />
     <Toasts s={s} />

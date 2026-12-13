@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "node --watch src/serve.ts",
     "start": "node src/serve.ts",
+    "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

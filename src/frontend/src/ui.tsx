@@ -412,8 +412,9 @@ export interface DialogProps {
   onSubmit?: ((e: Event) => unknown) | undefined;
   /** A dialog that belongs to the page it opened on closes when the address changes. */
   closeOnNavigation?: boolean;
+  initialFocus?: string;
 }
-export function Dialog({ title, onClose, children, foot, size, onSubmit, closeOnNavigation }: DialogProps) {
+export function Dialog({ title, onClose, children, foot, size, onSubmit, closeOnNavigation, initialFocus }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const closing = useRef(onClose);
   closing.current = onClose;
@@ -430,7 +431,7 @@ export function Dialog({ title, onClose, children, foot, size, onSubmit, closeOn
     const held: HTMLElement[] = [];
     for (let n = ref.current!.parentElement; n?.parentElement && n !== document.body; n = n.parentElement)
       for (const sib of n.parentElement.children as HTMLCollectionOf<HTMLElement>) if (sib !== n && !sib.inert && sib.getAttribute('aria-live') == null) { sib.inert = true; held.push(sib); }
-    const el = ref.current!.querySelector<HTMLElement>('[autofocus], input:not([type=hidden]), textarea, select, .dialog-foot .btn.primary, button');
+    const el = (initialFocus ? ref.current!.querySelector<HTMLElement>(initialFocus) : null) ?? ref.current!.querySelector<HTMLElement>('[autofocus], input:not([type=hidden]), textarea, select, .dialog-foot .btn.primary, button');
     el?.focus();
     return () => { for (const h of held) h.inert = false; prev?.focus?.(); };
   }, []);
