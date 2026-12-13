@@ -33,6 +33,23 @@ fi
 export TMPDIR
 TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/lgtm-ci.XXXXXXXX")
 trap 'rm -rf -- "$TMPDIR"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-bash --noprofile --norc -eo pipefail "$@"
+# The runner signals this shell first. Waiting for an asynchronous job lets
+# Bash handle cancellation immediately, even inside a long build. A shell
+# background job may ignore INT, so forward TERM to the entire step group.
+cancelled=0
+trap 'cancelled=130' INT
+trap 'cancelled=143' TERM
+setsid env --default-signal=INT --default-signal=QUIT bash --noprofile --norc -eo pipefail "$@" <&0 &
+child=$!
+result=0
+if (( ! cancelled )); then
+    wait "$child" || result=$?
+fi
+if (( cancelled )); then
+    trap '' INT TERM
+    # A cancellation can arrive before setsid has created the group.
+    kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null || true
+    wait "$child" 2>/dev/null || true
+    exit "$cancelled"
+fi
+exit "$result"

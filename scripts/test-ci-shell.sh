@@ -37,3 +37,34 @@ for expected in 0 17; do
     test -f "$work/neighbour"
     test -z "$(find "$work" -mindepth 1 -type d -print -quit)"
 done
+
+# The runner signals only the wrapper. A foreground grandchild must stop
+# before the wrapper deletes its temporary directory.
+python3 - <<'PY'
+import os
+from pathlib import Path
+import signal
+import subprocess
+import time
+
+root = Path(os.environ["TMPDIR"])
+for sig in [signal.SIGTERM, signal.SIGINT]:
+    ready = root / f"ready-{sig}"
+    step = 'echo "$TMPDIR" > "$1"; sleep 15; exit 1'
+    wrapper = subprocess.Popen(["bash", "scripts/ci-shell.sh", "-c", step, "test", str(ready)],
+                               start_new_session=True)
+    try:
+        for _ in range(200):
+            if ready.exists() and ready.stat().st_size:
+                break
+            time.sleep(0.01)
+        scratch = Path(ready.read_text().strip())
+        assert scratch.parent == root and scratch.is_dir()
+        wrapper.send_signal(sig)
+        assert wrapper.wait(timeout=6) == 128 + sig
+        assert not scratch.exists() and (root / "neighbour").exists()
+    finally:
+        if wrapper.poll() is None:
+            os.killpg(wrapper.pid, signal.SIGKILL)
+            wrapper.wait()
+PY
