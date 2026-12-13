@@ -118,6 +118,8 @@ message Level {
   // The number of agents whose setup changed since their start, which RestartChangedAgents
   // starts again.
   uint32 changed_agents = 10;
+  // The server enforces the role selection on each skill.
+  bool supports_skill_roles = 11;
 }
 
 // LevelMode is whether a part of a level adds to the level above or replaces it.
@@ -148,6 +150,8 @@ message Skill {
   string text = 2;
   // The skill's other files.
   repeated SkillFile files = 3;
+  // Only these roles receive the skill. An empty list includes all roles.
+  repeated AgentRole roles = 4;
 }
 
 // SkillFile is one file of a skill.
@@ -216,6 +220,10 @@ message SaveSkillRequest {
   repeated SkillFile files = 5;
   // The repository of a repository's level. Absent otherwise.
   optional string repository_id = 6;
+  // Only these roles receive the skill. An empty list includes all roles.
+  repeated AgentRole roles = 7;
+  // A client must explicitly clear an existing restriction.
+  bool replace_roles = 8;
 }
 
 // SaveSkillResponse holds the level after the change.

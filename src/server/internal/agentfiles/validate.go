@@ -28,7 +28,7 @@ var Harnesses = []string{HarnessClaude, HarnessCodex, HarnessAntigravity, Harnes
 const (
 	MaxTextBytes        = 12 << 10
 	MaxDocumentBytes    = 16 << 10
-	MaxSkillTextBytes   = 16 << 10
+	MaxSkillTextBytes   = 96 << 10
 	MaxSkillFiles       = 32
 	MaxSkillPathBytes   = 256
 	MaxSkillFileBytes   = 64 << 10
@@ -222,9 +222,16 @@ func validateSkill(skill *lgtmv1.Skill) error {
 	if !skillName.MatchString(skill.GetName()) {
 		return invalid("A skill's name must be 1 to 64 lowercase letters, digits and dashes.")
 	}
+	seen := make(map[lgtmv1.AgentRole]bool)
+	for _, role := range skill.GetRoles() {
+		if role < lgtmv1.AgentRole_AGENT_ROLE_PROJECT_LEAD || role > lgtmv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT || seen[role] {
+			return invalid("Select each worker role at most once and use only known roles.")
+		}
+		seen[role] = true
+	}
 	text := skill.GetText()
 	if len(text) > MaxSkillTextBytes || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
-		return invalid("SKILL.md must be UTF-8 of at most 16,384 bytes.")
+		return invalid("SKILL.md must be UTF-8 of at most 98,304 bytes.")
 	}
 	name, description, ok := frontMatter(text)
 	if !ok || name != skill.GetName() || strings.TrimSpace(description) == "" {
@@ -282,7 +289,7 @@ func frontMatter(text string) (name, description string, ok bool) {
 	if len(lines) < 2 || strings.TrimRight(lines[0], " \t") != "---" {
 		return "", "", false
 	}
-	for _, line := range lines[1:] {
+	for i, line := range lines[1:] {
 		if strings.TrimRight(line, " \t") == "---" {
 			return name, description, true
 		}
@@ -296,6 +303,18 @@ func frontMatter(text string) (name, description string, ok bool) {
 			name = value
 		case "description":
 			description = value
+			if value == "" || value == ">" || value == "|" || value == ">-" || value == "|-" || value == "|+" || value == ">+" {
+				description = ""
+				for _, part := range lines[i+2:] {
+					if strings.TrimSpace(part) == "" {
+						continue
+					}
+					if strings.HasPrefix(part, " ") {
+						description = strings.TrimSpace(part)
+					}
+					break
+				}
+			}
 		}
 	}
 	return "", "", false

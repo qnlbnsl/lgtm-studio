@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -35,7 +36,7 @@ type StartPlan struct {
 
 // PlanStart composes the start of an agent of the project on the harness. A harness without
 // documents gets no files.
-func PlanStart(ctx context.Context, q machines.Querier, projectID, harness string) (*StartPlan, error) {
+func PlanStart(ctx context.Context, q machines.Querier, projectID, harness string, role lgtmv1.AgentRole) (*StartPlan, error) {
 	repositoryID, err := repositoryOf(ctx, q, projectID)
 	if err != nil {
 		return nil, err
@@ -52,6 +53,13 @@ func PlanStart(ctx context.Context, q machines.Querier, projectID, harness strin
 	composition, err := combine(levels...)
 	if err != nil {
 		return nil, err
+	}
+	// Apply the restriction after combining levels. A nearer restricted skill
+	// must never reveal a shadowed version from a broader level.
+	for name, skill := range composition.Skills {
+		if len(skill.GetRoles()) != 0 && !slices.Contains(skill.GetRoles(), role) {
+			delete(composition.Skills, name)
+		}
 	}
 	plan := &StartPlan{harness: harness, guardrail: composition.Text}
 	plan.files, plan.secrets = composition.files(harness)
@@ -94,8 +102,8 @@ type Starts struct{ Record FilesRecorder }
 var _ roles.StartSetup = Starts{}
 
 // PlanStart composes the start of an agent of the project on the harness.
-func (s Starts) PlanStart(ctx context.Context, q roles.Querier, projectID, harness string) (roles.StartPlan, error) {
-	plan, err := PlanStart(ctx, q, projectID, harness)
+func (s Starts) PlanStart(ctx context.Context, q roles.Querier, projectID, harness string, role lgtmv1.AgentRole) (roles.StartPlan, error) {
+	plan, err := PlanStart(ctx, q, projectID, harness, role)
 	if err != nil {
 		return nil, err
 	}
@@ -245,10 +253,13 @@ func (s *Service) GetStartSecrets(ctx context.Context, tx *store.Tx, machineID s
 // latest start (rule 38).
 func changedSince(ctx context.Context, q machines.Querier, agentID string, setup storedSetup) (bool, error) {
 	var projectID string
-	if err := q.QueryRow(ctx, "SELECT project_id FROM agents WHERE id = $1", agentID).Scan(&projectID); err != nil {
+	var role int32
+	// Side conversations use builder instructions for storage only.
+	if err := q.QueryRow(ctx, `SELECT a.project_id, CASE WHEN a.role = 'project_chat' THEN 0 ELSE COALESCE(i.role, 0) END
+ FROM agents a LEFT JOIN role_instructions i ON i.agent_id=a.id AND i.start_id=a.start_id WHERE a.id = $1`, agentID).Scan(&projectID, &role); err != nil {
 		return false, err
 	}
-	plan, err := PlanStart(ctx, q, projectID, setup.harness)
+	plan, err := PlanStart(ctx, q, projectID, setup.harness, lgtmv1.AgentRole(role))
 	if err != nil {
 		return false, err
 	}

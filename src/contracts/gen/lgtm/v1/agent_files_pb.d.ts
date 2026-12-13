@@ -190,6 +190,13 @@ export declare type Level = Message<"lgtm.v1.Level"> & {
    * @generated from field: uint32 changed_agents = 10;
    */
   changedAgents: number;
+
+  /**
+   * The server enforces the role selection on each skill.
+   *
+   * @generated from field: bool supports_skill_roles = 11;
+   */
+  supportsSkillRoles: boolean;
 };
 
 /**
@@ -258,6 +265,13 @@ export declare type Skill = Message<"lgtm.v1.Skill"> & {
    * @generated from field: repeated lgtm.v1.SkillFile files = 3;
    */
   files: SkillFile[];
+
+  /**
+   * Only these roles receive the skill. An empty list includes all roles.
+   *
+   * @generated from field: repeated lgtm.v1.AgentRole roles = 4;
+   */
+  roles: AgentRole[];
 };
 
 /**
@@ -490,6 +504,20 @@ export declare type SaveSkillRequest = Message<"lgtm.v1.SaveSkillRequest"> & {
    * @generated from field: optional string repository_id = 6;
    */
   repositoryId?: string | undefined;
+
+  /**
+   * Only these roles receive the skill. An empty list includes all roles.
+   *
+   * @generated from field: repeated lgtm.v1.AgentRole roles = 7;
+   */
+  roles: AgentRole[];
+
+  /**
+   * A client must explicitly clear an existing restriction.
+   *
+   * @generated from field: bool replace_roles = 8;
+   */
+  replaceRoles: boolean;
 };
 
 /**

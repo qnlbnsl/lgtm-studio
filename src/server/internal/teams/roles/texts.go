@@ -46,7 +46,7 @@ var errNoRole = errors.New("The role has no text.")
 type StartSetup interface {
 	// PlanStart composes the guardrail text and the agent files of a start of the project on the
 	// harness, in the write that stores the start.
-	PlanStart(ctx context.Context, q Querier, projectID, harness string) (StartPlan, error)
+	PlanStart(ctx context.Context, q Querier, projectID, harness string, role webv1.AgentRole) (StartPlan, error)
 	// SetupRenewed reports whether "Restart changed agents" asked for the renewal that ends now,
 	// and forgets the mark.
 	SetupRenewed(ctx context.Context, tx *store.Tx, agentID string) (bool, error)
@@ -77,7 +77,7 @@ func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentR
 	if err != nil {
 		return Instructions{}, nil, err
 	}
-	plan, err := l.setup.PlanStart(ctx, q, projectID, harness)
+	plan, err := l.setup.PlanStart(ctx, q, projectID, harness, role)
 	if err != nil {
 		return Instructions{}, nil, err
 	}
@@ -223,7 +223,7 @@ func (l *Library) ComposeProjectChat(ctx context.Context, q Querier, project str
 	if l.setup == nil {
 		return i, nil, nil
 	}
-	plan, err := l.setup.PlanStart(ctx, q, project, start.Harness)
+	plan, err := l.setup.PlanStart(ctx, q, project, start.Harness, webv1.AgentRole_AGENT_ROLE_UNSPECIFIED)
 	if err != nil {
 		return Instructions{}, nil, err
 	}
