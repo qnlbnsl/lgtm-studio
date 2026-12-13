@@ -467,6 +467,28 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: bool restore_session_backup = 81;
    */
   restoreSessionBackup: boolean;
+
+  /**
+   * The stable conversation identifier on a chat's initial start and every resume.
+   *
+   * @generated from field: string chat_id = 82;
+   */
+  chatId: string;
+
+  /**
+   * A global chat uses an isolated, client-created scratch directory. There is no
+   * resolved path, folder target, shared claim, repository setup or Studio tool.
+   *
+   * @generated from field: bool global_chat = 83;
+   */
+  globalChat: boolean;
+
+  /**
+   * The repository chat whose edits the client staged for this new project's lead.
+   *
+   * @generated from field: string promotion_source_agent_id = 91;
+   */
+  promotionSourceAgentId: string;
 };
 
 /**
@@ -2319,6 +2341,13 @@ export enum AgentToolSet {
    * @generated from enum value: AGENT_TOOL_SET_REPOSITORY = 3;
    */
   REPOSITORY = 3,
+
+  /**
+   * A side conversation may read project records without directing the team.
+   *
+   * @generated from enum value: AGENT_TOOL_SET_PROJECT_CHAT = 4;
+   */
+  PROJECT_CHAT = 4,
 }
 
 /**
