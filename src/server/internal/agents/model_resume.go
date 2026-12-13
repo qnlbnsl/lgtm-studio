@@ -73,7 +73,13 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 	}
 	if out.Selection == nil {
 		account := selection.GetRequested().GetPlacement().GetSignInId()
-		return nil, s.modelPolicy.RefusedStart(ctx, tx, out, resumeModelRefusal(out, machine, account))
+		cause := resumeModelRefusal(out, machine, account)
+		if targetSignIn != "" && cause == modelpolicy.ErrAssignment {
+			// Pinning the saved account can exclude the only available
+			// placement. Keep the same refusal as a changed placement.
+			cause = errResumeSessionChanged
+		}
+		return nil, s.modelPolicy.RefusedStart(ctx, tx, out, cause)
 	}
 	return out, nil
 }
