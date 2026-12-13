@@ -41,6 +41,7 @@ type fixture struct {
 	service                  *chats.Service
 	openings                 map[string]string
 	stops                    map[string]time.Time
+	stages                   int
 	promotions               int
 	proposedGoal             string
 	failStart, failPromotion bool
@@ -104,26 +105,41 @@ VALUES ($1, 1, 1, transaction_timestamp(), 1, 'user', $2)`, id, req.Text)
 	return id, err
 }
 
+func (f *fixture) LockChatMachine(context.Context, *store.Tx, string) error { return nil }
+
 func (f *fixture) StopIdleChat(ctx context.Context, tx *store.Tx, agentID string, cutoff time.Time) error {
 	f.stops[agentID] = cutoff
 	_, err := tx.Exec(ctx, "UPDATE agents SET state = 'stopped' WHERE id = $1 AND state = 'idle'", agentID)
 	return err
 }
 
-func (f *fixture) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Chat, goal string) (string, string, error) {
+func (f *fixture) PrepareChatPromotion(_ context.Context, _ *store.Tx, chat *webv1.Chat, _ string, plan *projects.PromotionStage) error {
+	// This fixture keeps the chat agent as its lead. The service tests in
+	// agents exercise the full transfer to a new lead and thread.
+	plan.ProjectID, plan.LeadID, plan.Fingerprint = promotedID, chat.AgentId, "synthetic"
+	return nil
+}
+
+func (f *fixture) StageChatPromotion(_ context.Context, _ string, plan *projects.PromotionStage) error {
+	f.stages++
+	plan.SessionReady = new(false)
+	return nil
+}
+
+func (f *fixture) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Chat, goal string, plan *projects.PromotionStage) (string, string, error) {
 	f.promotions++
 	f.proposedGoal = chat.GetPromotion().GetGoal()
 	_, err := tx.Exec(ctx, `
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, kind, branch, merge_target)
 VALUES ($1, $2, 'folder', $3, $4, $5, $6, 'work', 'promoted', 'main')`,
-		promotedID, chat.RepositoryId, chat.ClientId, chat.AgentId, chat.Title, goal)
+		plan.ProjectID, chat.RepositoryId, chat.ClientId, plan.LeadID, chat.Title, goal)
 	if err != nil {
 		return "", "", err
 	}
 	if f.failPromotion {
 		return "", "", store.NewDomainError("The synthetic promotion failed.")
 	}
-	return promotedID, chat.AgentId, nil
+	return plan.ProjectID, plan.LeadID, nil
 }
 
 func keyed[T any](key string, message *T) *connect.Request[T] {
@@ -382,7 +398,7 @@ func TestPromotionDenialRollbackAndAcceptance(t *testing.T) {
 	result := call(t, s.AnswerPromotion, "accept", accept)
 	replay := call(t, chats.New(f.db, f, f).AnswerPromotion, "accept", accept)
 	if result.ProjectId != promotedID || result.AgentId != row.AgentId || !proto.Equal(result, replay) ||
-		f.promotions != 2 || f.proposedGoal != proposal.Goal {
+		f.stages != 1 || f.promotions != 2 || f.proposedGoal != proposal.Goal {
 		t.Fatalf("The conversion returned %v then %v after %d attempts with original goal %q.", result, replay, f.promotions, f.proposedGoal)
 	}
 	var goal string
@@ -473,7 +489,7 @@ func TestChatConcurrentApprovalOnlyPromotesOnce(t *testing.T) {
 	if first != nil {
 		first, second = second, first
 	}
-	if first != nil || connect.CodeOf(second) != connect.CodeFailedPrecondition || f.promotions != 1 {
+	if first != nil || connect.CodeOf(second) != connect.CodeFailedPrecondition || f.stages != 1 || f.promotions != 1 {
 		t.Fatalf("Expected one success and one stale answer, got %v and %v, promotions %d", first, second, f.promotions)
 	}
 }

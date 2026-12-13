@@ -12,6 +12,12 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
+// LockChatMachine puts chat writes in the same lock order as Link tool calls.
+func (s *Service) LockChatMachine(ctx context.Context, tx *store.Tx, machineID string) error {
+	_, err := s.registry.Lock(ctx, tx, machineID)
+	return err
+}
+
 // StopIdleChat requests a normal stop if a chat has been idle since cutoff or
 // earlier. The caller guards promotions. A message or a report can arrive after
 // the sweep selected the chat, so check the current start under its machine lock.

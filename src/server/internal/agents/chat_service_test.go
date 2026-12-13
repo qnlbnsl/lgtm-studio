@@ -2,11 +2,13 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -81,39 +83,53 @@ func TestChatServiceAcrossAgentLifecycle(t *testing.T) {
 	}
 }
 
-// Use both services together. Only the machine's staging result is scripted.
-// A conflict must leave a single pending chat that can still be approved.
-func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
+func newRepositoryChatService(t *testing.T, machine *promotionMachine) (*workersFixture, *chats.Service, *projects.Service) {
+	t.Helper()
 	f, _ := chatFixture(t, 8)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	parent := f.leadReport
 	storetest.Exec(t, f.observer, "UPDATE projects SET kind='repository' WHERE id=$1", parent.project)
-	machine := &promotionMachine{conflict: true}
 	promoter := projects.NewService(f.db, nil, f.registry, promotionCommands{resumeCommandFixture{f.commands}}, nil, t.Context())
 	promoter.SetAgentLifecycle(f.service)
 	promoter.SetPromotionClient(machine)
 	service := chats.New(f.db, f.service, promoter)
-	const scope = webv1.ChatScope_CHAT_SCOPE_REPOSITORY
-	create := func(text string) *webv1.Chat {
-		t.Helper()
-		req := connect.NewRequest(&webv1.CreateChatRequest{Scope: scope, RepositoryId: parent.repository, Text: text})
-		req.Header().Set(store.RequestKeyHeader, recordsID(t))
-		res, err := service.CreateChat(t.Context(), req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res.Msg.Chat
+	return f, service, promoter
+}
+
+func startRepositoryChat(t *testing.T, f *workersFixture, service *chats.Service, text string) *webv1.Chat {
+	t.Helper()
+	req := connect.NewRequest(&webv1.CreateChatRequest{
+		Scope: webv1.ChatScope_CHAT_SCOPE_REPOSITORY, RepositoryId: f.leadReport.repository, Text: text,
+	})
+	req.Header().Set(store.RequestKeyHeader, recordsID(t))
+	res, err := service.CreateChat(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	const first = "Check offline search."
-	source := create(first)
-	other := create("Check the sort order.")
+	return res.Msg.Chat
+}
+
+func finishChatOpening(t *testing.T, f *workersFixture, source *webv1.Chat) reportLead {
+	t.Helper()
 	report := f.workerReport(t, StartedWorker{ID: source.AgentId, StartID: storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", source.AgentId)})
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentStarted(ctx, tx, f.connected, report.started(report.run))
 	})
 	f.turnEnd(t, report, report.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	return report
+}
+
+// Use both services together. Only the machine's staging result is scripted.
+// A conflict must leave a single pending chat that can still be approved.
+func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
+	machine := &promotionMachine{conflict: true}
+	f, service, promoter := newRepositoryChatService(t, machine)
+	const first = "Check offline search."
+	source := startRepositoryChat(t, f, service, first)
+	other := startRepositoryChat(t, f, service, "Check the sort order.")
+	report := finishChatOpening(t, f, source)
 	proposal := connect.NewRequest(&webv1.ProposePromotionRequest{ChatId: source.Id, Goal: "Implement offline search."})
 	proposal.Header().Set(store.RequestKeyHeader, "offline-search")
 	proposed, err := service.ProposePromotion(t.Context(), proposal)
@@ -122,13 +138,17 @@ func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
 	}
 	const goal = "Implement offline search.\nPreserve the current index."
 	approve := connect.NewRequest(&webv1.AnswerPromotionRequest{ChatId: source.Id, PromotionId: proposed.Msg.Promotion.Id, Accept: true, Goal: goal})
+	approve.Header().Set(store.RequestKeyHeader, "offline-search")
+	if _, err := service.AnswerPromotion(t.Context(), approve); connect.CodeOf(err) != connect.CodeAlreadyExists || machine.request != nil {
+		t.Fatalf("A reused proposal key reached the client: %v", err)
+	}
 	approve.Header().Set(store.RequestKeyHeader, "approve-search")
 	if _, err := service.AnswerPromotion(t.Context(), approve); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "overlapping") {
 		t.Fatalf("Expected an edit conflict, got %v", err)
 	}
 	list := func() []*webv1.Chat {
 		t.Helper()
-		rows, err := service.ListChats(t.Context(), connect.NewRequest(&webv1.ListChatsRequest{Scope: scope, RepositoryId: parent.repository}))
+		rows, err := service.ListChats(t.Context(), connect.NewRequest(&webv1.ListChatsRequest{Scope: webv1.ChatScope_CHAT_SCOPE_REPOSITORY, RepositoryId: f.leadReport.repository}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,10 +157,77 @@ func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
 	if rows := list(); len(rows) != 2 || rows[0].GetPromotion().GetId() != proposed.Msg.Promotion.Id {
 		t.Fatalf("The proposal did not survive the conflict: %v", rows)
 	}
+	refused := machine.request.CallId
+	stageCount := func() int {
+		return storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM chat_promotion_stages")
+	}
+	if refused == "" || stageCount() != 0 {
+		t.Fatal("A refused call retained a reservation.")
+	}
 	machine.conflict = false
+	machine.beforeReply = func(call *linkv1.MachineCall) error {
+		if call.CallId == "" || call.CallId == refused {
+			t.Fatal("A resolved conflict would replay the cached client refusal.")
+		}
+		// The client may already have the worktree when the reply is lost.
+		return context.DeadlineExceeded
+	}
+	if _, err := service.AnswerPromotion(t.Context(), approve); err == nil || stageCount() != 1 {
+		t.Fatalf("An uncertain timeout lost the reservation: %v", err)
+	}
+	lost := machine.request
+	if !storetest.Scalar[bool](t, f.observer, "SELECT lease_id IS NULL AND session_ready IS NULL FROM chat_promotion_stages") {
+		t.Fatal("A timeout left an active lease or invented a successful copy.")
+	}
+	// Recover an abandoned lease after a server restart.
+	storetest.Exec(t, f.observer, "UPDATE chat_promotion_stages SET lease_id='abandoned', lease_until=now()-interval '1 minute'")
+	service = chats.New(f.db, f.service, promoter)
+	machine.beforeReply = func(call *linkv1.MachineCall) error {
+		if !proto.Equal(call, lost) {
+			t.Fatal("Retry after a lost reply changed the call, worktree or source.")
+		}
+		// A report must be free to lock the same machine, chat and agent.
+		lockCtx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		if err := f.db.Write(lockCtx, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := f.registry.Lock(ctx, tx, f.connected); err != nil {
+				return err
+			}
+			var retired bool
+			err := tx.QueryRow(ctx, `SELECT a.chat_retired FROM agents a JOIN chats c ON c.agent_id=a.id
+WHERE c.id=$1 AND c.promotion_id=$2 FOR UPDATE OF a,c`, source.Id, proposed.Msg.Promotion.Id).Scan(&retired)
+			if retired {
+				t.Error("The provisional retirement was visible during staging.")
+			}
+			return err
+		}); err != nil {
+			t.Fatalf("Staging held a database lock: %v", err)
+		}
+		deny := connect.NewRequest(&webv1.AnswerPromotionRequest{ChatId: source.Id, PromotionId: proposed.Msg.Promotion.Id})
+		deny.Header().Set(store.RequestKeyHeader, "deny-during-stage")
+		if _, err := service.AnswerPromotion(lockCtx, deny); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("A concurrent denial did not respect the active reservation: %v", err)
+		}
+		f.commands.fail.Store(true)
+		return nil
+	}
+	if _, err := service.AnswerPromotion(t.Context(), approve); err == nil || stageCount() != 1 {
+		t.Fatalf("The failed final write did not preserve the completed copy: %v", err)
+	}
+	f.commands.fail.Store(false)
+	f.requireStops(t, report, 0)
+	machine.beforeReply = func(*linkv1.MachineCall) error {
+		t.Fatal("A completed copy reached the machine again.")
+		return nil
+	}
+	service = chats.New(f.db, f.service, promoter)
 	result, err := service.AnswerPromotion(t.Context(), approve)
 	if err != nil {
 		t.Fatal(err)
+	}
+	replay, err := service.AnswerPromotion(t.Context(), approve)
+	if err != nil || !proto.Equal(result.Msg, replay.Msg) || result.Msg.AgentId != lost.GetStageChatPromotion().LeadAgentId || stageCount() != 0 {
+		t.Fatalf("Commit or receipt replay lost the reserved lead or leaked a stage: %v", err)
 	}
 	if rows := list(); len(rows) != 1 || rows[0].AgentId != other.AgentId || rows[0].State != webv1.ChatState_CHAT_STATE_OPEN {
 		t.Fatalf("Unexpected chat list after approval: %v", rows)
@@ -149,5 +236,90 @@ func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
 SELECT EXISTS (SELECT 1 FROM projects p JOIN thread_items i ON i.agent_id = p.lead_agent_id
 WHERE p.id = $1 AND p.lead_agent_id = $2 AND p.goal = $3 AND i.number = 1 AND i.text = $4)`, result.Msg.ProjectId, result.Msg.AgentId, goal, first) {
 		t.Fatal("The project lost the original thread or the full approved goal.")
+	}
+}
+
+func TestChatSweepWaitsForMachineBeforeLockingChat(t *testing.T) {
+	ctx := t.Context()
+	f, service, _ := newRepositoryChatService(t, &promotionMachine{})
+	source := startRepositoryChat(t, f, service, "Check offline search.")
+	report := finishChatOpening(t, f, source)
+
+	// Pause a Link call after it locks the machine, then let the sweep
+	// select the same chat. The proposal must still be able to take its row.
+	locked := make(chan int32, 1)
+	resume, release := storetest.Signal(t)
+	tool := storetest.Start(t, func() error {
+		return f.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := f.registry.Lock(ctx, tx, f.connected); err != nil {
+				return err
+			}
+			var pid int32
+			if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+				return err
+			}
+			locked <- pid
+			<-resume
+			_, err := service.ProposeAgentPromotion(ctx, tx, source.Id, "Add search.")
+			return err
+		})
+	})
+	defer release()
+	pid := storetest.ReceiveFrom(t, tool, "Link locking the machine", locked)
+	sweep := storetest.Start(t, func() error { return service.Sweep(ctx, time.Now().Add(61*time.Minute)) })
+	storetest.Poll(t, "the sweep waiting for the machine", func() bool {
+		return storetest.Scalar[bool](t, f.observer, `SELECT EXISTS (
+SELECT FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'
+AND $1=ANY(pg_blocking_pids(pid)))`, pid)
+	})
+	release()
+	for _, err := range []error{tool.Wait(t), sweep.Wait(t)} {
+		var dbErr *store.Error
+		if errors.As(err, &dbErr) {
+			t.Fatalf("The concurrent transactions failed with SQLSTATE %s", dbErr.SQLState)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.requireStops(t, report, 0)
+	if !storetest.Scalar[bool](t, f.observer, "SELECT promotion_id IS NOT NULL FROM chats WHERE id=$1", source.Id) {
+		t.Fatal("The waiting sweep lost the agent's proposal.")
+	}
+}
+
+func TestChatPromotionRejectsChangedSourceAndCleansReservation(t *testing.T) {
+	ctx := t.Context()
+	machine := &promotionMachine{}
+	f, service, _ := newRepositoryChatService(t, machine)
+	source := startRepositoryChat(t, f, service, "Check the index.")
+	report := finishChatOpening(t, f, source)
+	proposal := connect.NewRequest(&webv1.ProposePromotionRequest{ChatId: source.Id, Goal: "Implement search."})
+	proposal.Header().Set(store.RequestKeyHeader, "propose")
+	pending, err := service.ProposePromotion(ctx, proposal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := &webv1.AnswerPromotionRequest{ChatId: source.Id, PromotionId: pending.Msg.Promotion.Id, Accept: true}
+	approve := connect.NewRequest(request)
+	approve.Header().Set(store.RequestKeyHeader, "approve")
+	machine.beforeReply = func(*linkv1.MachineCall) error {
+		// A newer thread can be idle again by the time the copy finishes.
+		storetest.Exec(t, f.observer, "UPDATE agents SET thread_revision=thread_revision+1 WHERE id=$1", source.AgentId)
+		return nil
+	}
+	if _, err := service.AnswerPromotion(ctx, approve); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "changed") {
+		t.Fatalf("The approval did not reject the older snapshot: %v", err)
+	}
+	f.requireStops(t, report, 0)
+	deny := connect.NewRequest(&webv1.AnswerPromotionRequest{ChatId: source.Id, PromotionId: request.PromotionId})
+	deny.Header().Set(store.RequestKeyHeader, "deny")
+	if _, err := service.AnswerPromotion(ctx, deny); err != nil {
+		t.Fatal(err)
+	}
+	if !storetest.Scalar[bool](t, f.observer, `SELECT c.promotion_id IS NULL AND c.promoted_project_id IS NULL
+AND NOT a.chat_retired AND NOT EXISTS (SELECT FROM chat_promotion_stages)
+FROM chats c JOIN agents a ON a.id=c.agent_id WHERE c.id=$1`, source.Id) {
+		t.Fatal("Denial left a reserved copy or an unavailable source chat.")
 	}
 }

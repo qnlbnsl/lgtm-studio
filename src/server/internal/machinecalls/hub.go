@@ -19,6 +19,9 @@ type Stream interface {
 	Send(*linkv1.ServeResponse) error
 }
 
+// PromotionReplyLimit includes time for the client to return its receipt.
+const PromotionReplyLimit = 2*time.Minute + 10*time.Second
+
 // Request is one call to a machine.
 type Request struct {
 	// Call is the call. An empty call_id gets a new identifier; a changing call names the
@@ -366,7 +369,13 @@ func (w waiter) run(req Request) (Result, error) {
 		}
 	}
 
-	timer := time.NewTimer(w.h.limits.Reply)
+	limit := w.h.limits.Reply
+	// The client allows two minutes for a changing call. A promotion
+	// checks out the whole tree before copying edits and the session.
+	if req.Call.GetStageChatPromotion() != nil {
+		limit = max(limit, PromotionReplyLimit)
+	}
+	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	for result.Reply == nil {
 		frame, err := w.next(timer)
