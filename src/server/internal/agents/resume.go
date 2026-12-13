@@ -199,6 +199,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	if retired {
 		return 0, errResumeTransferred
 	}
+	if err := checkChatChange(ctx, tx, agentID, role); err != nil {
+		return 0, err
+	}
 	var targetSignIn string
 	if chatID != "" {
 		if role == roleGlobalChat && (handoff || savedMode == modeInteractive || lead.permission != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY || savedSignIn == "") {
@@ -904,7 +907,7 @@ ORDER BY role <> 'lead', id`, machineID)
 // the owner's Resume, rather than fail the write.
 func automaticResumeRefused(err error) bool {
 	for _, refusal := range []error{
-		errChatParent, errChatMachine, errChatCapacity, errChatIsolation, errGlobalChatAction, errChoiceUnavailable,
+		errChatParent, errChatMachine, errChatCapacity, errChatIsolation, errGlobalChatAction, errChatPromoting, errChoiceUnavailable,
 		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
 		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,

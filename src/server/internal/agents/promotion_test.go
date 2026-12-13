@@ -105,6 +105,18 @@ VALUES ($1,'repository',$2,$3,$4,$5,$6)`, chat.Id, chat.RepositoryId, chat.Agent
 				t.Fatal("refusal left a project, stop, start, or retired chat")
 			}
 			client.conflict = false
+			if state == "stopped" {
+				client.beforeReply = func(*linkv1.MachineCall) error {
+					err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+						_, err := f.service.resumeAgent(ctx, tx, source, "Reopen this conversation.")
+						return err
+					})
+					if err != errChatPromoting {
+						t.Fatalf("A staged chat did not refuse a resume: %v", err)
+					}
+					return nil
+				}
+			}
 			if err := promote(); err != nil {
 				t.Fatal(err)
 			}

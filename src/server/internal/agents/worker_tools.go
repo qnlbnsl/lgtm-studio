@@ -218,7 +218,7 @@ SELECT EXISTS (
 // one now: it has ended, it is starting or stopping, eight earlier messages wait, or it does not
 // exist. These refusals come before anything is written, so the caller's write stays usable.
 func CannotReceive(err error) bool {
-	return errors.Is(err, errActionEnded) || errors.Is(err, errActionStarting) || errors.Is(err, errActionStopping) ||
+	return errors.Is(err, errChatPromoting) || errors.Is(err, errActionEnded) || errors.Is(err, errActionStarting) || errors.Is(err, errActionStopping) ||
 		errors.Is(err, errActionMessagesWaiting) || errors.Is(err, errActionNoAgent) || errors.Is(err, errModeChanging) ||
 		errors.Is(err, errUsageHeld)
 }

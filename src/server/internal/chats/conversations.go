@@ -152,6 +152,15 @@ func (s *Service) RenameChat(ctx context.Context, req *connect.Request[webv1.Ren
 	}
 	res := new(webv1.RenameChatResponse)
 	err := s.write(ctx, req.Header(), rpc.ChatServiceRenameChatProcedure, m, res, func(ctx context.Context, tx *store.Tx) error {
+		// Take the row before checking for a stage. A concurrent reservation
+		// may have committed while the rename waited for this lock.
+		var agentID string
+		if err := tx.QueryRow(ctx, "SELECT agent_id FROM chats WHERE id=$1 AND promoted_project_id IS NULL FOR UPDATE", m.ChatId).Scan(&agentID); err != nil {
+			return err
+		}
+		if err := CheckPromotionReservation(ctx, tx, agentID); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, "UPDATE chats SET title = $2 WHERE id = $1 AND promoted_project_id IS NULL", m.ChatId, strings.TrimSpace(m.Title))
 		if err != nil {
 			return err

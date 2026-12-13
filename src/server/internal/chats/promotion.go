@@ -118,9 +118,28 @@ WHERE id = $1 AND promotion_id = $2`, m.ChatId, m.PromotionId, res.ProjectId)
 }
 
 var (
-	errNeedsStage = store.NewDomainError("The project worktree has not been prepared.")
-	errStaging    = store.NewDomainError("This promotion is already being prepared. Try again shortly.")
+	ErrPromotionReserved = store.NewDomainError("This chat is reserved for promotion. Retry or decline the promotion before changing the chat.")
+	errNeedsStage        = store.NewDomainError("The project worktree has not been prepared.")
+	errStaging           = store.NewDomainError("This promotion is already being prepared. Try again shortly.")
 )
+
+// CheckPromotionReservation runs under the source machine lock for agent
+// actions, or under the chat lock for renames. Either lock serializes with
+// reservation. A lost reply or failed commit must keep protecting the copy,
+// even when no client call holds the lease.
+func CheckPromotionReservation(ctx context.Context, tx *store.Tx, agentID string) error {
+	var reserved bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (
+    SELECT 1 FROM chats c JOIN chat_promotion_stages s ON s.promotion_id=c.promotion_id
+    WHERE c.agent_id=$1)`, agentID).Scan(&reserved)
+	if err != nil {
+		return err
+	}
+	if reserved {
+		return ErrPromotionReserved
+	}
+	return nil
+}
 
 func approvedGoal(chat *webv1.Chat, m *webv1.AnswerPromotionRequest) string {
 	if m.Goal != "" {

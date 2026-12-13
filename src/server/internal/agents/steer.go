@@ -73,12 +73,16 @@ func (s *Service) deliverStored(ctx context.Context, tx *store.Tx, machineID, ag
 		return DeliveredMessage{}, errMessageInvalid
 	}
 	lead := actionLead{agentID: agentID}
-	err := tx.QueryRow(ctx, "SELECT start_id, state, active_turn FROM agents WHERE id = $1 AND machine_id = $2",
-		agentID, machineID).Scan(&lead.startID, &lead.state, &lead.activeTurn)
+	var role string
+	err := tx.QueryRow(ctx, "SELECT start_id, state, active_turn, role FROM agents WHERE id = $1 AND machine_id = $2",
+		agentID, machineID).Scan(&lead.startID, &lead.state, &lead.activeTurn, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DeliveredMessage{}, errActionNoAgent
 	}
 	if err != nil {
+		return DeliveredMessage{}, err
+	}
+	if err := checkChatChange(ctx, tx, agentID, role); err != nil {
 		return DeliveredMessage{}, err
 	}
 	return s.deliverMessageWith(ctx, tx, machineID, lead, origin, text, nil, false, queue)

@@ -130,7 +130,14 @@ func TestChatPromotionThroughLink(t *testing.T) {
 	if !call.GetChanges() || call.GetCallId() == "" || stage.GetSourceAgentId() != chat.AgentId {
 		t.Fatal("The machine did not receive the reserved promotion.")
 	}
-	// A live Link event on the same machine must commit before staging replies.
+	// An owner message would open another turn and invalidate the staged
+	// session. The signed machine must still be able to report its facts.
+	agents := rpc.NewAgentServiceClient(f.http, f.cfg.PublicURL)
+	if _, err := agents.SendMessage(ctx, projectRequest(&webv1.SendMessageRequest{
+		AgentId: chat.AgentId, Text: "Change the index.",
+	}, "during-promotion")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("The staged chat did not refuse a new message: %v", err)
+	}
 	peer.event(t, &linkv1.Event{Report: &linkv1.Event_Facts{Facts: capacity}})
 	if err := calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{
 		CallId: call.CallId, Result: &linkv1.CallReply_StageChatPromotion{StageChatPromotion: &linkv1.StageChatPromotionReply{}},

@@ -9,6 +9,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
@@ -25,6 +26,7 @@ const (
 )
 
 var (
+	errChatPromoting    = chats.ErrPromotionReserved
 	errChatParent       = store.NewDomainError("The chat needs an active repository agent or project on this machine.")
 	errChatMachine      = store.NewDomainError("The machine is not configured to run agents.")
 	errChatCapacity     = store.NewDomainError("The machine has reached its agent limit.")
@@ -32,6 +34,19 @@ var (
 	errGlobalChatAction = store.NewDomainError("Overall chats require a managed Codex or Claude sign-in and support read-only text conversations.")
 	errChatOpening      = store.NewDomainError("The message and the chat introduction must fit in 32,768 bytes.")
 )
+
+// The caller holds the machine lock. The standalone Agents service can
+// run without the Chats schema, in which case no staging records exist.
+func checkChatChange(ctx context.Context, tx *store.Tx, agentID, role string) error {
+	if role != roleRepositoryChat {
+		return nil
+	}
+	var installed bool
+	if err := tx.QueryRow(ctx, "SELECT to_regclass('chat_promotion_stages') IS NOT NULL").Scan(&installed); err != nil || !installed {
+		return err
+	}
+	return chats.CheckPromotionReservation(ctx, tx, agentID)
+}
 
 // StartChat records the chat's first turn, start and reservation in the same
 // transaction as the caller's chat record. Only the wire prompt includes the

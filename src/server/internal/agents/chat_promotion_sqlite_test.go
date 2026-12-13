@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -139,6 +140,21 @@ SELECT project_id, $2, $3, machine_id, id, 'Catalog', 'Maintain the catalog', 'r
 	// second transaction commits, as it must for the machine to report progress.
 	writeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	err = db.Write(writeCtx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := f.registry.Lock(ctx, tx, machine); err != nil {
+			return err
+		}
+		_, err := f.service.DeliverMessage(ctx, tx, machine, source.AgentId, ownerMessage, "Wait for the copy.")
+		return err
+	})
+	if !CannotReceive(err) || !strings.Contains(err.Error(), "promotion") {
+		t.Fatalf("A message reached the chat during staging: %v", err)
+	}
+	rename := connect.NewRequest(&webv1.RenameChatRequest{ChatId: source.Id, Title: "Another title"})
+	rename.Header().Set(store.RequestKeyHeader, "rename-during-stage")
+	if _, err := service.RenameChat(writeCtx, rename); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("The staged branch could be renamed: %v", err)
+	}
 	other := recordsID(t)
 	var premature bool
 	if err := db.Write(writeCtx, func(ctx context.Context, tx *store.Tx) error {

@@ -275,7 +275,9 @@ async function write<T>(
   intent.pending = true;
   let reply: T;
   try {
-    reply = await call(session.clients.chats, { ...actionOptions(session, intent.key, session.signal), timeoutMs: 30_000 });
+    // Promotion can spend 130 seconds on the machine. Allow another 20 for transport and commit.
+    const timeoutMs = procedure === 'AnswerPromotion' ? 150_000 : 30_000;
+    reply = await call(session.clients.chats, { ...actionOptions(session, intent.key, session.signal), timeoutMs });
   } catch (error) {
     if (!session.isCurrent() || expireSession(session, error)) return;
     intent.pending = false;
