@@ -28,6 +28,7 @@ func TestGlobalChatHistory(t *testing.T) {
 			id := f.addSignIn(t, "Personal", signInTokenA)
 			f.waitState(t, id, m.id, works)
 			m.waitChoiceWithSignIn(t, true, id)
+			f.server.KeepModelDefaults(t, newPairedID())
 
 			api := lgtmv1connect.NewChatServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 			const scope = webv1.ChatScope_CHAT_SCOPE_GLOBAL

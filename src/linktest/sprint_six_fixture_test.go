@@ -133,6 +133,11 @@ func buildSprintSixStandIn(t *testing.T, dir string) string {
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("Could not build the stand-in: %v. %s", err, output)
 	}
+	// A developer's umask may make new executables group-writable. The
+	// production guard rejects such adapters, including the test stand-in.
+	if err := os.Chmod(path, 0o700); err != nil {
+		t.Fatalf("Could not make the test adapter private: %v", err)
+	}
 	return path
 }
 
