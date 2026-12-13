@@ -14,6 +14,53 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
+func TestClaudeNativeManagedSettingsAndServers(t *testing.T) {
+	files := []*linkv1.AgentFile{
+		{Path: "mcp.json", Content: []byte(`{"mcpServers":{"docs":{"command":"docs","env":{"KEY":"${LGTM_SECRET_DOCS}"}}}}`)},
+		{Path: "settings.json", Content: []byte(`{"language":"French"}`)},
+	}
+	for _, tools := range []*acpToolServer{nil, {Command: "/fixture/client", Ticket: "fixture-ticket"}} {
+		r, _ := newSignInRunner(t, &signInFetcherDouble{})
+		r.opts.StartFiles = &startFilesDouble{pages: onePage(files...), secrets: []*linkv1.StartSecret{{Variable: "LGTM_SECRET_DOCS", Value: "fixture-value"}}}
+		req := filesStart(claudeHarness, files)
+		l := &lead{agent: signInTestAgent, id: signInTestStart}
+		if reason := r.prepareSignIn(t.Context(), l, req); reason != startPrepared {
+			t.Fatal(reason)
+		}
+		launch, err := r.resolveLaunch(t.Context(), l, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		launch.ClaudeOverride, launch.Tools = "/fixture/claude", tools
+		plan, err := planNative(launch, req, t.TempDir(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.hook = testHookCommand
+		if err := prepareClaudeNative(plan); err != nil {
+			t.Fatal(err)
+		}
+		args := plan.launch.Args
+		if i := slices.Index(args, "--setting-sources"); i < 0 || args[i+1] != "user" || !slices.Contains(args, "--strict-mcp-config") {
+			t.Fatal("native launch should use only the managed user settings and explicit servers")
+		}
+		if i := slices.Index(args, "--mcp-config"); i < 0 || args[i+1] != filepath.Join(plan.home, "mcp.json") {
+			t.Fatal("native launch must load the private tool configuration")
+		}
+		config, err := os.ReadFile(filepath.Join(plan.home, "mcp.json"))
+		var doc struct{ MCPServers map[string]json.RawMessage }
+		if err != nil || json.Unmarshal(config, &doc) != nil || doc.MCPServers["docs"] == nil ||
+			(doc.MCPServers[toolsServerName] != nil) != (tools != nil) || slices.Contains(args, "--allowedTools") != (tools != nil) {
+			t.Fatal("native launch lost the owner's server or changed the Studio grant")
+		}
+		for _, secret := range []string{"fixture-ticket", "fixture-value"} {
+			if strings.Contains(string(config), secret) || strings.Contains(strings.Join(args, " "), secret) {
+				t.Fatal("the launch exposed a secret in the settings or arguments")
+			}
+		}
+	}
+}
+
 // TestClaudeNativeToolServer checks the launch of an interactive start with tools (issue 1905): the
 // program loads only the server lgtm of --mcp-config, with the ticket named by reference, allows
 // its tools with --allowedTools, and the guard gives the program the ticket in its environment. A

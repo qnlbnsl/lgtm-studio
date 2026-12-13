@@ -4,11 +4,14 @@
 !go.mod
 !go.sum
 !src/server/**
+!src/internal/platform/**
 !src/contracts/gen/go/**
 !src/contracts/registryhome/**
 !src/contracts/sessionbackup/**
 !src/contracts/clientupdate/**
 !src/contracts/agentcapacity/**
+!src/contracts/commandrole/**
+!src/contracts/managedfiles/**
 !src/client/**
 !src/screening/**
 !src/debuglog/**

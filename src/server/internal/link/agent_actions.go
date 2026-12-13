@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"math"
-	"path"
 	"regexp"
 	"strings"
 
@@ -14,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -37,27 +37,30 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 		return string(CommandStartAgent), &linkv1.Command{
 			Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
 				LaunchPolicy: proto.CloneOf(start.LaunchPolicy), OwnerAccountRevision: start.OwnerAccountRevision,
-				AgentId:              start.AgentId,
-				Harness:              start.Harness,
-				ResolvedPath:         start.ResolvedPath,
-				FirstCommit:          copyOptionalString(start.FirstCommit),
-				PermissionLevel:      start.PermissionLevel,
-				ModelId:              copyOptionalString(start.ModelId),
-				EffortId:             copyOptionalString(start.EffortId),
-				Goal:                 start.Goal,
-				ResumeSessionId:      copyOptionalString(start.ResumeSessionId),
-				RestoreSessionBackup: start.RestoreSessionBackup,
-				ToolSet:              start.ToolSet,
-				InstructionsSha256:   bytes.Clone(start.InstructionsSha256),
-				WorktreeBranch:       copyOptionalString(start.WorktreeBranch),
-				WorktreeStartPoint:   copyOptionalString(start.WorktreeStartPoint),
-				SharedClaimAgentId:   copyOptionalString(start.SharedClaimAgentId),
-				OpeningTurn:          start.OpeningTurn,
-				AccountId:            copyOptionalString(start.AccountId),
-				ReadOnlyFolders:      append([]string(nil), start.ReadOnlyFolders...),
-				SignInId:             copyOptionalString(start.SignInId),
-				GitIdentity:          copyGitIdentity(start.GitIdentity),
-				RemoveCredits:        start.RemoveCredits,
+				AgentId:                start.AgentId,
+				ChatId:                 start.ChatId,
+				GlobalChat:             start.GlobalChat,
+				PromotionSourceAgentId: start.PromotionSourceAgentId,
+				Harness:                start.Harness,
+				ResolvedPath:           start.ResolvedPath,
+				FirstCommit:            copyOptionalString(start.FirstCommit),
+				PermissionLevel:        start.PermissionLevel,
+				ModelId:                copyOptionalString(start.ModelId),
+				EffortId:               copyOptionalString(start.EffortId),
+				Goal:                   start.Goal,
+				ResumeSessionId:        copyOptionalString(start.ResumeSessionId),
+				RestoreSessionBackup:   start.RestoreSessionBackup,
+				ToolSet:                start.ToolSet,
+				InstructionsSha256:     bytes.Clone(start.InstructionsSha256),
+				WorktreeBranch:         copyOptionalString(start.WorktreeBranch),
+				WorktreeStartPoint:     copyOptionalString(start.WorktreeStartPoint),
+				SharedClaimAgentId:     copyOptionalString(start.SharedClaimAgentId),
+				OpeningTurn:            start.OpeningTurn,
+				AccountId:              copyOptionalString(start.AccountId),
+				ReadOnlyFolders:        append([]string(nil), start.ReadOnlyFolders...),
+				SignInId:               copyOptionalString(start.SignInId),
+				GitIdentity:            copyGitIdentity(start.GitIdentity),
+				RemoveCredits:          start.RemoveCredits,
 				// The hash of the agent files and the approved repository files. Stage 2, part 10.
 				FilesSha256:             bytes.Clone(start.FilesSha256),
 				ApprovedRepositoryFiles: cloneHashes(start.ApprovedRepositoryFiles),
@@ -314,7 +317,7 @@ func validPermissionLevel(level linkv1.PermissionLevel) bool {
 func validStartAgent(start *linkv1.StartAgent) bool {
 	return start != nil && runUUID.MatchString(start.AgentId) && agentHarness(start.Harness) &&
 		(start.OwnerAccountRevision == 0 || start.SignInId != nil && start.LaunchPolicy == nil && start.ModelId == nil && start.EffortId == nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
-		validResolvedPath(start.ResolvedPath) && validOptionalReportText(start.FirstCommit, 128) &&
+		validStartScope(start) && validOptionalReportText(start.FirstCommit, 128) &&
 		validOptionalReportText(start.ModelId, 128) && validOptionalReportText(start.EffortId, 128) &&
 		validOptionalReportText(start.ResumeSessionId, 256) &&
 		(!start.RestoreSessionBackup || (start.Harness == "claude" || start.Harness == "codex") && sessionbackup.ValidID(start.GetResumeSessionId()) && start.SignInId != nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
@@ -324,7 +327,7 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		// rules of a branch name too.
 		(start.WorktreeStartPoint == nil || validWorktreeBranch(*start.WorktreeStartPoint)) &&
 		start.ToolSet >= linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
-		start.ToolSet <= linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY &&
+		start.ToolSet <= linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT &&
 		(start.SharedClaimAgentId == nil || runUUID.MatchString(*start.SharedClaimAgentId)) &&
 		start.PermissionLevel >= linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
 		start.PermissionLevel <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS &&
@@ -334,6 +337,35 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		validReadOnlyFolders(start.ReadOnlyFolders) && validOptionalSignInID(start.SignInId) &&
 		(len(start.FilesSha256) == 0 || len(start.FilesSha256) == sha256.Size) &&
 		validApprovedRepositoryFiles(start.ApprovedRepositoryFiles) && validStartWriter(start)
+}
+
+// A global chat has no checkout and can only use a managed sign-in in read-only
+// mode. Scoped chats share the existing checkout of the canonical agent.
+func validStartScope(start *linkv1.StartAgent) bool {
+	if start.ChatId == "" {
+		return !start.GlobalChat && start.ToolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT &&
+			validResolvedPath(start.ResolvedPath) &&
+			(start.PromotionSourceAgentId == "" || start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD &&
+				runUUID.MatchString(start.PromotionSourceAgentId) && start.PromotionSourceAgentId != start.AgentId)
+	}
+	if !runUUID.MatchString(start.ChatId) || start.PromotionSourceAgentId != "" ||
+		start.WorktreeBranch != nil || start.WorktreeStartPoint != nil {
+		return false
+	}
+	if !start.GlobalChat {
+		return validResolvedPath(start.ResolvedPath) && start.SharedClaimAgentId != nil &&
+			start.GetSharedClaimAgentId() != start.AgentId &&
+			(start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY ||
+				start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT)
+	}
+	return (start.Harness == "claude" || start.Harness == "codex") && start.SignInId != nil &&
+		start.PermissionLevel == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
+		start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE &&
+		start.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
+		start.ResolvedPath == "" && start.FirstCommit == nil && start.FolderTarget == nil &&
+		start.SharedClaimAgentId == nil && !start.KeepCheckout && !start.RestoreSessionBackup &&
+		start.GitIdentity == nil && !start.RemoveCredits && len(start.ReadOnlyFolders) == 0 &&
+		len(start.InstructionsSha256) == 0 && len(start.FilesSha256) == 0 && len(start.ApprovedRepositoryFiles) == 0
 }
 
 // maxApprovedRepositoryFiles bounds the approved contents of a repository file that a start
@@ -447,7 +479,7 @@ func validCommandTurn(turn uint64) bool {
 }
 
 func validResolvedPath(value string) bool {
-	return validReportText(value, resolvedPathLimit) && path.IsAbs(value) && path.Clean(value) == value
+	return validReportText(value, resolvedPathLimit) && clientpath.CleanAbsolute(value)
 }
 
 func validRepositoryName(name string) bool {

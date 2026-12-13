@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"crypto/sha256"
 	"math"
 	"net/url"
 	"path"
@@ -18,6 +19,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -180,6 +182,12 @@ func (s *State) applyReport(ctx context.Context, tx *store.Tx, machine machines.
 		received := facts.RepositoryRoot != nil
 		rootReceived = &received
 	case ReportHarnessesFound:
+		if !machine.RunsAgents {
+			// A delayed inventory from before a role change must not restart
+			// harness descriptions or account checks on a test machine.
+			event = &linkv1.Event{Number: event.Number, HappenedAt: event.HappenedAt,
+				Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{}}}
+		}
 		if err := s.registry.ApplyHarnesses(ctx, tx, machine.ID, event.GetHarnessesFound()); err != nil {
 			return err
 		}
@@ -226,8 +234,7 @@ func prepareRepositoryRootFacts(facts *linkv1.Facts, approval machines.Approval,
 
 // validRepositoryRoot accepts a nonempty clean absolute path of valid text within 8,192 bytes.
 func validRepositoryRoot(root *string) bool {
-	return root != nil && *root != "" && path.IsAbs(*root) && path.Clean(*root) == *root &&
-		validReportText(*root, 8192)
+	return root != nil && validResolvedPath(*root)
 }
 
 // permittedReportKind classifies the shape even when replay skips the report's effect.
@@ -545,7 +552,9 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		run := action.RunAction
 		if run == nil || !runUUID.MatchString(run.GetRunId()) || !validResolvedPath(run.GetCheckoutPath()) ||
 			!actionCommit.MatchString(run.GetCommit()) || !validRequiredReportText(run.GetFile(), actionFileLimit) ||
-			path.IsAbs(run.GetFile()) || !validReportText(run.GetBranch(), actionNameLimit) ||
+			len(run.GetWorkflowSha256()) != 64 || !actionCommit.MatchString(run.GetWorkflowSha256()) ||
+			path.IsAbs(run.GetFile()) || clientpath.Windows(run.GetCheckoutPath()) && !validWindowsRepositoryFile(run.GetFile()) ||
+			!validReportText(run.GetBranch(), actionNameLimit) ||
 			!validReportText(run.GetEventName(), 32) || len(run.GetEventPayload()) > 16<<10 || run.GetAttempt() > 2 ||
 			(run.GetFolderId() != "" && !runUUID.MatchString(run.GetFolderId())) || !validRunRepository(run.GetRepository()) {
 			return "", nil, false
@@ -553,7 +562,7 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		return string(CommandRunAction), &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
 			RunId: run.RunId, CheckoutPath: run.CheckoutPath, Commit: run.Commit, File: run.File, Branch: run.Branch,
 			EventName: run.EventName, EventPayload: run.EventPayload, FolderId: run.FolderId, Attempt: run.Attempt,
-			Repository: run.Repository, FolderTarget: foldertarget.Copy(run.GetFolderTarget()),
+			Repository: run.Repository, FolderTarget: foldertarget.Copy(run.GetFolderTarget()), WorkflowSha256: run.GetWorkflowSha256(),
 		}}}, true
 	case *linkv1.Command_CancelActionRun:
 		if action.CancelActionRun == nil || !runUUID.MatchString(action.CancelActionRun.GetRunId()) {
@@ -607,6 +616,7 @@ func validReportAgent(agentID, startID, runID string) bool {
 
 func validAgentStarted(report *linkv1.AgentStarted) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
+		(len(report.AppliedFilesSha256) == 0 || len(report.AppliedFilesSha256) == sha256.Size) &&
 		validRequiredReportText(report.SessionId, 256) &&
 		validOptionalReportText(report.CheckedOutBranch, 1024) &&
 		validOptionalReportText(report.ModelId, 128) &&
@@ -757,7 +767,22 @@ func validReportedTerminalTurn(turn uint64, terminal *string) bool {
 func validTurnEnded(report *linkv1.TurnEnded) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
 		validReportedTerminalTurn(report.Turn, report.TerminalTurnId) && report.Outcome >= linkv1.TurnOutcome_TURN_OUTCOME_FINISHED &&
-		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validReportText(report.GetErrorMessage(), diagnosticMessageLimit)
+		report.Outcome <= linkv1.TurnOutcome_TURN_OUTCOME_FAILED && validReportText(report.GetErrorMessage(), diagnosticMessageLimit) &&
+		validProjectChatChanges(report.ProjectChatChangedPaths)
+}
+
+func validProjectChatChanges(paths []string) bool {
+	if len(paths) > 256 {
+		return false
+	}
+	total := 0
+	for _, name := range paths {
+		total += len(name)
+		if total > 8192 || !validLabelledPath(name) {
+			return false
+		}
+	}
+	return true
 }
 
 func validHarnessInstallOutput(report *linkv1.HarnessInstallOutput) bool {
@@ -868,7 +893,7 @@ func validFolderFacts(facts *linkv1.FolderFacts) bool {
 		return false
 	}
 	resolved := facts.GetResolvedPath()
-	return path.IsAbs(resolved) && validReportText(resolved, 8192) && facts.GetName() == path.Base(resolved) &&
+	return clientpath.Absolute(resolved) && validReportText(resolved, 8192) && facts.GetName() == clientpath.Base(resolved) &&
 		facts.GetMainBranch() != "" && validReportText(facts.GetMainBranch(), commandEventLimit) &&
 		validOptionalReportText(facts.CheckedOutBranch, commandEventLimit) &&
 		validOptionalReportText(facts.FirstCommit, commandEventLimit) &&
@@ -969,7 +994,7 @@ func validDescribedAccount(harness string, description *linkv1.HarnessDescriptio
 		return false
 	}
 	reading := description.GetAccountUsage()
-	return reading == nil || (description.AccountId != nil && reading.GetHarness() == harness &&
+	return reading == nil || (description.AccountId != nil && reading.CredentialRevision == 0 && reading.GetHarness() == harness &&
 		reading.GetAccountId() == *description.AccountId && reading.GetComplete() && ValidAccountUsage(reading))
 }
 
@@ -978,6 +1003,7 @@ func validDescribedAccount(harness string, description *linkv1.HarnessDescriptio
 // basis points from 0 through 10,000, and valid times.
 func ValidAccountUsage(reading *linkv1.AccountUsageObserved) bool {
 	if reading == nil || !agentHarness(reading.Harness) || !usageAccountID.MatchString(reading.AccountId) ||
+		reading.CredentialRevision > math.MaxInt64 || reading.CredentialRevision != 0 && reading.GetSignInId() == "" ||
 		reading.ObservedAt == nil || reading.ObservedAt.CheckValid() != nil ||
 		len(reading.Limits) > usageLimitsPerReport {
 		return false
@@ -1123,7 +1149,7 @@ func validRequestFiles(files *linkv1.RequestFiles) bool {
 		return false
 	}
 	for _, resolved := range files.Paths {
-		if !validReportText(resolved, requestPathLimit) || !path.IsAbs(resolved) || path.Clean(resolved) != resolved {
+		if !validReportText(resolved, requestPathLimit) || !clientpath.CleanAbsolute(resolved) {
 			return false
 		}
 	}

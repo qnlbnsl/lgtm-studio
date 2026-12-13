@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"syscall"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/actions"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
@@ -263,7 +263,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	remoteLocator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: paths.Dir,
 		Busy: generator.CheckoutBusy}
 	linkOptions.GitRemoteLocator = &remoteLocator
-	services := serve.New(serve.Options{
+	serviceOptions := serve.Options{
 		Locator:             remoteLocator,
 		RemoteCredentials:   linkOptions.Calls.GetRemotePushToken,
 		Screen:              filter.ScreenServeText,
@@ -274,7 +274,12 @@ func Run(ctx context.Context, opts Options) (status int) {
 		ActionLogs:          actions.LogsRoot(paths.Dir),
 		Terminals:           terminals,
 		Archive:             fileLabels,
-	})
+	}
+	// Only a worker that owns the chat ledger can stage a promotion.
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		serviceOptions.StageChatPromotion = runner.StageChatPromotion
+	}
+	services := serve.New(serviceOptions)
 	linkOptions.Serve = func(ctx context.Context, stream link.ServiceStream) error { return services.Serve(ctx, stream) }
 	// The test runner takes the jobs of a machine with the role Tests (stage 2, part 11).
 	tests, err := newTestRunner(opts, paths.Dir, linkOptions.Calls, linkOptions.Isolation, logger)
@@ -404,7 +409,7 @@ func runnerSignInSource(opts Options) func() ([]string, error) {
 		root := filepath.Join(stateDir, "sign-ins", "cursor")
 		cursorSessions = func() ([]string, error) {
 			entries, err := os.ReadDir(root)
-			if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENOTDIR) {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 				// There are no cached sessions when the state path is a file.
 				return nil, nil
 			}
@@ -435,7 +440,7 @@ func runnerSignInSource(opts Options) func() ([]string, error) {
 }
 
 func readCursorSignInValues(path string) ([]string, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	file, err := openScreeningFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -636,7 +641,7 @@ func runnerEnvironment(getenv func(string) string, owner []string) []string {
 
 func withDefaults(opts Options) Options {
 	if opts.Getenv == nil {
-		opts.Getenv = os.Getenv
+		opts.Getenv = clientEnv
 	}
 	if opts.Version == "" {
 		opts.Version = "0.0.0-dev"

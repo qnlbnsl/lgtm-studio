@@ -14,6 +14,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
+// StartEndedForModeChange identifies a writer release that continues the same session.
+const StartEndedForModeChange = "mode_change"
+
 // RequestHooks are the calls of the Requests part that the Agents part makes inside its own
 // writes. Each field is optional. A hook runs in the caller's transaction, under the lock of the
 // agent's machine, and its error rolls the write back.
@@ -21,9 +24,8 @@ type RequestHooks struct {
 	// TurnEnded runs in the write that applies TurnEnded, before a waiting message begins the next
 	// turn. It closes the open requests of the start's turn as "turn ended".
 	TurnEnded func(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error
-	// StartEnded runs in the write that makes an agent failed or stopped. It closes every open
-	// request of the start. The reason is the stored failure reason of a failed agent, such as
-	// "client_restarted" after a restart of the client, and empty for a stopped agent.
+	// StartEnded retires requests held by the writer. The reason is the failure reason,
+	// an empty string for a stop, or StartEndedForModeChange for a writer handoff.
 	StartEnded func(ctx context.Context, tx *store.Tx, agentID, startID, reason string) error
 	// StartAdopted runs when the inventory of a restarted client adopts a kept start. The open
 	// numbers are the requests that still wait in its keeper. The hook keeps them open and closes
@@ -60,6 +62,19 @@ func (s *Service) requestStartEnded(ctx context.Context, tx *store.Tx, agentID, 
 		return nil
 	}
 	return s.requests.StartEnded(ctx, tx, agentID, startID, reason)
+}
+
+// closeRestartQuestions ends the wait for an owner answer if recovery could
+// not resume the saved conversation. The old start still identifies it.
+func (s *Service) closeRestartQuestions(ctx context.Context, tx *store.Tx, agentID string) error {
+	if s.requests.StartEnded == nil {
+		return nil
+	}
+	var startID string
+	if err := tx.QueryRow(ctx, "SELECT coalesce(start_id, '') FROM agents WHERE id = $1", agentID).Scan(&startID); err != nil {
+		return err
+	}
+	return s.requestStartEnded(ctx, tx, agentID, startID, "agent_ended")
 }
 
 // keepAdoptedRequests passes a kept start that the inventory adopted to the Requests part, with
@@ -120,7 +135,7 @@ func ReadRequestAgent(ctx context.Context, q machines.Querier, machineID, agentI
 	var leadID, folder *string
 	var activeTurn *int64
 	err := q.QueryRow(ctx, `
-SELECT a.project_id, CASE WHEN a.role <> 'lead' THEN a.started_by_agent_id END, a.active_turn,
+SELECT a.project_id, CASE WHEN a.role IN ('builder', 'test_writer', 'reviewer', 'team_lead') THEN a.started_by_agent_id END, a.active_turn,
     coalesce(a.worktree_path,
         CASE WHEN a.role <> 'lead' AND a.branch IS NULL THEN l.worktree_path END,
         CASE WHEN a.branch IS NULL AND (a.role = 'lead' OR l.branch IS NULL) THEN f.resolved_path END)

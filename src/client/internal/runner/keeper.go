@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,13 +17,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"connectrpc.com/connect"
-	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -69,6 +69,9 @@ type keeperHandoff struct {
 	// TerminalRecords is the client's folder of the terminals' records, in which the keeper of an
 	// interactive start registers its program's terminal (interactive.go).
 	TerminalRecords string `json:",omitempty"`
+	// A keeper has no search path. Only a repository chat needs the client's
+	// resolved Git executable to verify edits against the index and blobs.
+	PromotionGit string `json:",omitempty"`
 	// Secrets are the secrets of the client's filter when it started the keeper, so that the keeper
 	// never screens its agent's output with an empty list. They are the client's frame 1 (issue
 	// 1876).
@@ -103,45 +106,6 @@ const (
 const _ = uint64(keeperEndLimit - keeperSelfEndLimit - acpCleanupLimit)
 
 var errKeeperStart = errors.New("runner: the keeper could not start")
-
-// KeeperMain runs the keeper of one agent with the descriptors that the client passed.
-func KeeperMain() int {
-	var handoffStat, statusStat unix.Stat_t
-	if !guardPipeFD(keeperHandoffFD, unix.O_RDONLY, &handoffStat) ||
-		!guardPipeFD(keeperStatusFD, unix.O_WRONLY, &statusStat) || !isGuardPrivateFile(keeperLeaseFD) {
-		return 1
-	}
-	for fd := keeperHandoffFD; fd <= keeperStatusFD; fd++ {
-		unix.CloseOnExec(fd)
-	}
-	handoffFile := os.NewFile(keeperHandoffFD, "keeper handoff")
-	lease := os.NewFile(keeperLeaseFD, "keeper lease")
-	status := os.NewFile(keeperStatusFD, "keeper status")
-	data, err := io.ReadAll(io.LimitReader(handoffFile, keeperHandoffLimit+1))
-	closeGuardFiles(handoffFile)
-	var handoff keeperHandoff
-	if err != nil || len(data) > keeperHandoffLimit || json.Unmarshal(data, &handoff) != nil ||
-		!filepath.IsAbs(handoff.Checkout) || filepath.Clean(handoff.Checkout) != handoff.Checkout {
-		writeKeeperRefusal(status, errors.New("invalid keeper handoff"))
-		closeGuardFiles(lease, status)
-		return 1
-	}
-	// The session names the folder by its path, so the descriptor carries it.
-	dir := os.NewFile(keeperDirFD, handoff.Checkout)
-	k, err := openKeeper(handoff, lease, dir)
-	if err != nil {
-		writeKeeperRefusal(status, err)
-		closeGuardFiles(lease, dir, status)
-		return 1
-	}
-	if !writeGuardByte(status, keeperReady) {
-		closeGuardFiles(status)
-		k.close()
-		return 1
-	}
-	closeGuardFiles(status)
-	return k.run()
-}
 
 func writeKeeperRefusal(status *os.File, cause error) {
 	message := cause.Error()
@@ -218,16 +182,14 @@ type keeperWait[T any] struct {
 
 // privateKeeperFolder reports whether a path is a folder of this user that only this user can use.
 func privateKeeperFolder(path string) bool {
-	var info unix.Stat_t
-	return unix.Lstat(path, &info) == nil && info.Mode&unix.S_IFMT == unix.S_IFDIR &&
-		info.Mode&0o777 == 0o700 && int(info.Uid) == os.Geteuid()
+	return isPrivateHarnessFolder(path)
 }
 
 // validKeeperSocketDir reports whether a path names a keeper's socket folder.
 func validKeeperSocketDir(path string) bool {
 	return filepath.IsAbs(path) && filepath.Clean(path) == path &&
 		strings.HasPrefix(filepath.Base(path), keeperSocketPrefix) &&
-		len(path)+1+max(len(keeperSocketName), len(keeperToolsSocketName)) < len(unix.RawSockaddrUnix{}.Path)
+		len(path)+1+max(len(keeperSocketName), len(keeperToolsSocketName)) < keeperSocketLimit
 }
 
 // openKeeper checks the handoff against the journal, opens the socket and writes the keeper's
@@ -247,12 +209,26 @@ func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
 	record, err := readGuardJournal(handoff.JournalPath)
 	if err != nil || !record.pendingWithoutLaunch() || !record.matchesDirectory(dir) ||
 		record.StartID != handoff.StartID || record.AgentID != request.GetAgentId() ||
-		record.CheckoutPath != handoff.Checkout {
+		record.CheckoutPath != handoff.Checkout || !record.matchesChatScope(request) ||
+		request.GetGlobalChat() && !validGlobalLaunch(handoff.Launch, request, handoff.StartID, handoff.Checkout) {
 		return nil, errors.New("the keeper handoff does not match its prepared journal")
 	}
 	if !privateKeeperFolder(handoff.Dir) || !validKeeperSocketDir(handoff.SocketDir) ||
 		!privateKeeperFolder(handoff.SocketDir) {
 		return nil, errors.New("the keeper state or socket folder is invalid")
+	}
+	if startToolScope(request).repositoryChat {
+		// The leased journal is in the client's runner directory. Do not
+		// accept a separate writable path from the start or the adapter.
+		root := filepath.Dir(journalDir)
+		if filepath.Base(journalDir) != "runner" || !privateKeeperFolder(journalDir) ||
+			!privateKeeperFolder(root) || state.CheckParents(root) != nil ||
+			handoff.Launch.Sandbox != nil && handoff.Launch.Sandbox.StateFolder != root {
+			return nil, errors.New("the repository chat's state folder is invalid")
+		}
+		if !filepath.IsAbs(handoff.PromotionGit) || filepath.Clean(handoff.PromotionGit) != handoff.PromotionGit {
+			return nil, errors.New("the repository chat's Git path is invalid")
+		}
 	}
 	secret := make([]byte, keeperSecretBytes)
 	if _, err := rand.Read(secret); err != nil {
@@ -326,17 +302,17 @@ func (k *keeper) run() int {
 	// A hangup or an interrupt changes nothing. They are caught rather than ignored, so the agent's
 	// processes start with the default disposition. SIGTERM ends the agent as a stop does.
 	quiet := make(chan os.Signal, 1)
-	signal.Notify(quiet, unix.SIGHUP, unix.SIGINT)
+	signal.Notify(quiet, syscall.SIGHUP, syscall.SIGINT)
 	defer signal.Stop(quiet)
 	go func() {
 		for range quiet {
 		}
 	}()
 	terms := make(chan os.Signal, 1)
-	signal.Notify(terms, unix.SIGTERM)
+	signal.Notify(terms, syscall.SIGTERM)
 	defer signal.Stop(terms)
 	// A write to a closed pipe fails instead of ending the keeper with its agent.
-	signal.Ignore(unix.SIGPIPE)
+	signal.Ignore(syscall.SIGPIPE)
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("start_id", k.handoff.StartID)
 	helper, err := os.Executable()
@@ -357,6 +333,8 @@ func (k *keeper) run() int {
 		Logger:      logger,
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
 		attachmentsRoot: k.handoff.Attachments, terminalRecords: k.handoff.TerminalRecords,
+		promotionStateDir: filepath.Dir(filepath.Dir(k.handoff.JournalPath)),
+		promotionGit:      k.handoff.PromotionGit,
 		keeperCheckout: withRoots(folders.ReopenReserved(k.checkout, k.handoff.Checkout, k.handoff.Branch, k.handoff.Unborn,
 			k.gitIdentity, true), k.handoff.Roots),
 		keepMarker: keepMarkerFor(k.handoff.JournalPath),

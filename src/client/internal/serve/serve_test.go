@@ -83,6 +83,10 @@ func callID(n int) string { return fmt.Sprintf("0190a1b2-c3d4-7e5f-8a9b-%012x", 
 
 // start makes a worktree of an agent in a workspace, serves one stream, and opens it.
 func start(t *testing.T) (*fakeStream, string) {
+	return startWithOptions(t, Options{})
+}
+
+func startWithOptions(t *testing.T, opts Options) (*fakeStream, string) {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -109,7 +113,9 @@ func start(t *testing.T) (*fakeStream, string) {
 		t.Fatal(err)
 	}
 
-	server := New(Options{Locator: checkout.Locator{Workspace: workspace}, Idle: 5 * time.Second})
+	opts.Locator.Workspace = workspace
+	opts.Idle = 5 * time.Second
+	server := New(opts)
 	stream := newFakeStream()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -273,5 +279,45 @@ func TestTextIsScreenedAndPicturesAreNot(t *testing.T) {
 	}
 	if picture := read(2, "a.png"); string(picture) != string(png) {
 		t.Error("the picture was changed")
+	}
+}
+
+func TestUnsupportedPromotionSkipsCheckout(t *testing.T) {
+	server := New(Options{})
+	reply := server.change(t.Context(), &linkv1.MachineCall{
+		CallId: callID(1), Changes: true, CheckoutPath: "",
+		Kind: &linkv1.MachineCall_StageChatPromotion{StageChatPromotion: &linkv1.StageChatPromotion{}},
+	}, nil)
+	if reply.GetError().GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
+		t.Fatal("tried to resolve a checkout without promotion support", reply)
+	}
+}
+
+func TestPromotionStageIsAChangingRepositoryCall(t *testing.T) {
+	var called int
+	stream, worktree := startWithOptions(t, Options{StageChatPromotion: func(_ context.Context, state, workspace, path string, stage *linkv1.StageChatPromotion) (*linkv1.StageChatPromotionReply, *linkv1.CallError) {
+		called++
+		if path != filepath.Join(workspace, "repo") || stage.SourceAgentId != "chat" {
+			t.Error("wrong staging checkout or agent")
+		}
+		return &linkv1.StageChatPromotionReply{SessionReady: true}, nil
+	}})
+	source := filepath.Join(filepath.Dir(filepath.Dir(worktree)), "repo")
+	stage := func(id int, path string, changes bool) *linkv1.CallReply {
+		stream.call(&linkv1.MachineCall{CallId: callID(id), Changes: changes, CheckoutPath: path, Kind: &linkv1.MachineCall_StageChatPromotion{
+			StageChatPromotion: &linkv1.StageChatPromotion{SourceAgentId: "chat"},
+		}})
+		return stream.next(t).GetReply()
+	}
+	if stage(1, worktree, true).GetError() == nil || stage(2, source, false).GetError() == nil {
+		t.Fatal("accepted a wrong scope or missing change flag")
+	}
+	for range 2 {
+		if !stage(3, source, true).GetStageChatPromotion().GetSessionReady() {
+			t.Fatal("missing staged session")
+		}
+	}
+	if called != 1 {
+		t.Fatalf("staged %d times", called)
 	}
 }

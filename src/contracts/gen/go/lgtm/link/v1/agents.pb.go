@@ -195,6 +195,8 @@ const (
 	AgentToolSet_AGENT_TOOL_SET_WORKER AgentToolSet = 2
 	// The tools of a lead and the tools of the agent of a repository: projects, merges and the plan.
 	AgentToolSet_AGENT_TOOL_SET_REPOSITORY AgentToolSet = 3
+	// A side conversation may read project records without directing the team.
+	AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT AgentToolSet = 4
 )
 
 // Enum value maps for AgentToolSet.
@@ -204,12 +206,14 @@ var (
 		1: "AGENT_TOOL_SET_LEAD",
 		2: "AGENT_TOOL_SET_WORKER",
 		3: "AGENT_TOOL_SET_REPOSITORY",
+		4: "AGENT_TOOL_SET_PROJECT_CHAT",
 	}
 	AgentToolSet_value = map[string]int32{
-		"AGENT_TOOL_SET_UNSPECIFIED": 0,
-		"AGENT_TOOL_SET_LEAD":        1,
-		"AGENT_TOOL_SET_WORKER":      2,
-		"AGENT_TOOL_SET_REPOSITORY":  3,
+		"AGENT_TOOL_SET_UNSPECIFIED":  0,
+		"AGENT_TOOL_SET_LEAD":         1,
+		"AGENT_TOOL_SET_WORKER":       2,
+		"AGENT_TOOL_SET_REPOSITORY":   3,
+		"AGENT_TOOL_SET_PROJECT_CHAT": 4,
 	}
 )
 
@@ -1327,8 +1331,15 @@ type StartAgent struct {
 	OwnerAccountRevision uint64 `protobuf:"varint,80,opt,name=owner_account_revision,json=ownerAccountRevision,proto3" json:"owner_account_revision,omitempty"`
 	// Fetch the server-held native session before opening resume_session_id.
 	RestoreSessionBackup bool `protobuf:"varint,81,opt,name=restore_session_backup,json=restoreSessionBackup,proto3" json:"restore_session_backup,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The stable conversation identifier on a chat's initial start and every resume.
+	ChatId string `protobuf:"bytes,82,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
+	// A global chat uses an isolated, client-created scratch directory. There is no
+	// resolved path, folder target, shared claim, repository setup or Studio tool.
+	GlobalChat bool `protobuf:"varint,83,opt,name=global_chat,json=globalChat,proto3" json:"global_chat,omitempty"`
+	// The repository chat whose edits the client staged for this new project's lead.
+	PromotionSourceAgentId string `protobuf:"bytes,91,opt,name=promotion_source_agent_id,json=promotionSourceAgentId,proto3" json:"promotion_source_agent_id,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -1569,6 +1580,27 @@ func (x *StartAgent) GetRestoreSessionBackup() bool {
 		return x.RestoreSessionBackup
 	}
 	return false
+}
+
+func (x *StartAgent) GetChatId() string {
+	if x != nil {
+		return x.ChatId
+	}
+	return ""
+}
+
+func (x *StartAgent) GetGlobalChat() bool {
+	if x != nil {
+		return x.GlobalChat
+	}
+	return false
+}
+
+func (x *StartAgent) GetPromotionSourceAgentId() string {
+	if x != nil {
+		return x.PromotionSourceAgentId
+	}
+	return ""
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -3198,8 +3230,11 @@ type AgentStarted struct {
 	RootCommits []string `protobuf:"bytes,12,rep,name=root_commits,json=rootCommits,proto3" json:"root_commits,omitempty"`
 	// The observation remains separate from the requested selection. A mismatch blocks completion.
 	ObservedSelection *v1.ModelObservedSelection `protobuf:"bytes,13,opt,name=observed_selection,json=observedSelection,proto3" json:"observed_selection,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The 32-byte StartAgent.files_sha256 verified and installed in this start's private
+	// profile, before the client adds its own launch settings. Empty without a receipt.
+	AppliedFilesSha256 []byte `protobuf:"bytes,14,opt,name=applied_files_sha256,json=appliedFilesSha256,proto3" json:"applied_files_sha256,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AgentStarted) Reset() {
@@ -3319,6 +3354,13 @@ func (x *AgentStarted) GetRootCommits() []string {
 func (x *AgentStarted) GetObservedSelection() *v1.ModelObservedSelection {
 	if x != nil {
 		return x.ObservedSelection
+	}
+	return nil
+}
+
+func (x *AgentStarted) GetAppliedFilesSha256() []byte {
+	if x != nil {
+		return x.AppliedFilesSha256
 	}
 	return nil
 }
@@ -4104,8 +4146,13 @@ type TurnEnded struct {
 	TerminalTurnId *string `protobuf:"bytes,8,opt,name=terminal_turn_id,json=terminalTurnId,proto3,oneof" json:"terminal_turn_id,omitempty"`
 	// The last observed selection, retaining the first discrepancy when present.
 	ObservedSelection *v1.ModelObservedSelection `protobuf:"bytes,9,opt,name=observed_selection,json=observedSelection,proto3" json:"observed_selection,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// A project chat reports up to 256 screened worktree-relative paths (8,192
+	// bytes total) that changed during the turn. Concurrent edits can be included.
+	ProjectChatChangedPaths []string `protobuf:"bytes,10,rep,name=project_chat_changed_paths,json=projectChatChangedPaths,proto3" json:"project_chat_changed_paths,omitempty"`
+	// True when observation failed or the changed path list was truncated.
+	ProjectChatChangesIncomplete bool `protobuf:"varint,11,opt,name=project_chat_changes_incomplete,json=projectChatChangesIncomplete,proto3" json:"project_chat_changes_incomplete,omitempty"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
 }
 
 func (x *TurnEnded) Reset() {
@@ -4199,6 +4246,20 @@ func (x *TurnEnded) GetObservedSelection() *v1.ModelObservedSelection {
 		return x.ObservedSelection
 	}
 	return nil
+}
+
+func (x *TurnEnded) GetProjectChatChangedPaths() []string {
+	if x != nil {
+		return x.ProjectChatChangedPaths
+	}
+	return nil
+}
+
+func (x *TurnEnded) GetProjectChatChangesIncomplete() bool {
+	if x != nil {
+		return x.ProjectChatChangesIncomplete
+	}
+	return false
 }
 
 // AgentEnded confirms a natural end, a stop or cleanup after settlement only after the
@@ -4388,7 +4449,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xb2\f\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xa7\r\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4424,7 +4485,11 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\rfolder_target\x18\x1c \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12?\n" +
 	"\rlaunch_policy\x18\x1d \x01(\v2\x1a.lgtm.v1.ModelLaunchPolicyR\flaunchPolicy\x124\n" +
 	"\x16owner_account_revision\x18P \x01(\x04R\x14ownerAccountRevision\x124\n" +
-	"\x16restore_session_backup\x18Q \x01(\bR\x14restoreSessionBackupB\x0f\n" +
+	"\x16restore_session_backup\x18Q \x01(\bR\x14restoreSessionBackup\x12\x17\n" +
+	"\achat_id\x18R \x01(\tR\x06chatId\x12\x1f\n" +
+	"\vglobal_chat\x18S \x01(\bR\n" +
+	"globalChat\x129\n" +
+	"\x19promotion_source_agent_id\x18[ \x01(\tR\x16promotionSourceAgentIdB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
@@ -4564,7 +4629,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\flaunch_tiers\x18\a \x03(\x0e2\x18.lgtm.v1.ModelLaunchTierR\vlaunchTiers\x12J\n" +
 	"\x16fixed_effort_semantics\x18\b \x01(\x0e2\x14.lgtm.v1.ModelEffortR\x14fixedEffortSemanticsB\x12\n" +
 	"\x10_canonical_modelB\x11\n" +
-	"\x0f_model_provider\"\x95\x05\n" +
+	"\x0f_model_provider\"\xc7\x05\n" +
 	"\fAgentStarted\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4580,7 +4645,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	" \x01(\v2\x1c.lgtm.link.v1.RepositoryFileH\x05R\x0erepositoryFile\x88\x01\x01\x129\n" +
 	"\x19skipped_read_only_folders\x18\v \x03(\tR\x16skippedReadOnlyFolders\x12!\n" +
 	"\froot_commits\x18\f \x03(\tR\vrootCommits\x12N\n" +
-	"\x12observed_selection\x18\r \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelectionB\x15\n" +
+	"\x12observed_selection\x18\r \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\x120\n" +
+	"\x14applied_files_sha256\x18\x0e \x01(\fR\x12appliedFilesSha256B\x15\n" +
 	"\x13_checked_out_branchB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
@@ -4654,7 +4720,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1c.lgtm.link.v1.OutputNoteKindR\x04kind\x12\x1d\n" +
 	"\asubject\x18\x02 \x01(\tH\x00R\asubject\x88\x01\x01B\n" +
 	"\n" +
-	"\b_subject\"\x8e\x03\n" +
+	"\b_subject\"\x92\x04\n" +
 	"\tTurnEnded\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4664,7 +4730,10 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x05usage\x18\x06 \x03(\v2\x1c.lgtm.link.v1.TurnModelUsageR\x05usage\x12#\n" +
 	"\rerror_message\x18\a \x01(\tR\ferrorMessage\x12-\n" +
 	"\x10terminal_turn_id\x18\b \x01(\tH\x00R\x0eterminalTurnId\x88\x01\x01\x12N\n" +
-	"\x12observed_selection\x18\t \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelectionB\x13\n" +
+	"\x12observed_selection\x18\t \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\x12;\n" +
+	"\x1aproject_chat_changed_paths\x18\n" +
+	" \x03(\tR\x17projectChatChangedPaths\x12E\n" +
+	"\x1fproject_chat_changes_incomplete\x18\v \x01(\bR\x1cprojectChatChangesIncompleteB\x13\n" +
 	"\x11_terminal_turn_id\"\xc6\x02\n" +
 	"\n" +
 	"AgentEnded\x12\x19\n" +
@@ -4690,12 +4759,13 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x1cAGENT_TERMINAL_STATE_WORKING\x10\x02\x12\x1d\n" +
 	"\x19AGENT_TERMINAL_STATE_IDLE\x10\x03\x12\x1f\n" +
 	"\x1bAGENT_TERMINAL_STATE_EXITED\x10\x04\x12 \n" +
-	"\x1cAGENT_TERMINAL_STATE_WAITING\x10\x05*\x81\x01\n" +
+	"\x1cAGENT_TERMINAL_STATE_WAITING\x10\x05*\xa2\x01\n" +
 	"\fAgentToolSet\x12\x1e\n" +
 	"\x1aAGENT_TOOL_SET_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13AGENT_TOOL_SET_LEAD\x10\x01\x12\x19\n" +
 	"\x15AGENT_TOOL_SET_WORKER\x10\x02\x12\x1d\n" +
-	"\x19AGENT_TOOL_SET_REPOSITORY\x10\x03*f\n" +
+	"\x19AGENT_TOOL_SET_REPOSITORY\x10\x03\x12\x1f\n" +
+	"\x1bAGENT_TOOL_SET_PROJECT_CHAT\x10\x04*f\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x18\n" +

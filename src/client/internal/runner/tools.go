@@ -44,6 +44,8 @@ const (
 	mcpLineLimit = 1 << 20
 	// mcpDefaultVersion is the protocol revision offered when the harness asks for an unknown one.
 	mcpDefaultVersion = "2025-06-18"
+
+	readPromotedChatTool = "read_promoted_chat"
 )
 
 // mcpVersions are the protocol revisions whose messages the tool server can answer.
@@ -52,6 +54,9 @@ var mcpVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 // ToolsMain runs the tool server of one start until the harness closes its input or ctx ends.
 // socket is the absolute path of the runner's socket. It returns the process's exit code.
 func ToolsMain(ctx context.Context, socket string, input io.Reader, output io.Writer, getenv func(string) string) int {
+	if !nativeAgentExecution {
+		return 2
+	}
 	ticket := getenv(toolsTicketVariable)
 	if !validToolsSocket(socket) || !validToolsSecret(ticket) {
 		return 2
@@ -65,7 +70,7 @@ func ToolsMain(ctx context.Context, socket string, input io.Reader, output io.Wr
 		relay: func(ctx context.Context, call *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 			return dialToolRelay(ctx, socket, secret, call)
 		},
-		toolSet: func(ctx context.Context) (linkv1.AgentToolSet, error) {
+		toolSet: func(ctx context.Context) (toolScope, error) {
 			return dialToolSet(ctx, socket, secret)
 		},
 	}
@@ -87,14 +92,14 @@ type mcpToolServer struct {
 	relay  func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
 	// toolSet asks the client which set of tools the start offers. The tool server lists only the
 	// tools of that set.
-	toolSet func(context.Context) (linkv1.AgentToolSet, error)
+	toolSet func(context.Context) (toolScope, error)
 
 	writeMu sync.Mutex
 	calls   sync.WaitGroup
 
 	// setMu guards set, the start's set once the client named it.
 	setMu sync.Mutex
-	set   *linkv1.AgentToolSet
+	set   *toolScope
 }
 
 type mcpMessage struct {
@@ -160,7 +165,7 @@ func (m *mcpToolServer) handle(ctx context.Context, line []byte) {
 					"error": map[string]any{"code": -32603, "message": err.Error()}})
 				return
 			}
-			m.reply(message.ID, map[string]any{"tools": toolsOfSet(set)})
+			m.reply(message.ID, map[string]any{"tools": set.definitions()})
 		})
 	case "tools/call":
 		m.calls.Go(func() { m.reply(message.ID, m.call(ctx, message.Params)) })
@@ -172,18 +177,18 @@ func (m *mcpToolServer) handle(ctx context.Context, line []byte) {
 
 // startToolSet returns the start's set of tools. It asks the client once, and again after a
 // failure.
-func (m *mcpToolServer) startToolSet(ctx context.Context) (linkv1.AgentToolSet, error) {
+func (m *mcpToolServer) startToolSet(ctx context.Context) (toolScope, error) {
 	m.setMu.Lock()
 	defer m.setMu.Unlock()
 	if m.set != nil {
 		return *m.set, nil
 	}
 	if m.toolSet == nil {
-		return linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, errToolsNoLink
+		return toolScope{}, errToolsNoLink
 	}
 	set, err := m.toolSet(ctx)
 	if err != nil {
-		return linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, err
+		return toolScope{}, err
 	}
 	m.set = &set
 	return set, nil
@@ -297,12 +302,29 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"archived": true}
 	case *linkv1.CallToolResponse_RemovePlanGoal:
 		value = map[string]any{"removed": true}
+	case *linkv1.CallToolResponse_SetReadUp:
+		value = map[string]any{"saved": true}
 	case *linkv1.CallToolResponse_ProposeModels:
 		value = map[string]any{"proposed": true}
 	case *linkv1.CallToolResponse_RunAction:
 		value = map[string]any{"run_id": result.RunAction.GetRunId(), "state": "queued"}
 	case *linkv1.CallToolResponse_ReadActionRun:
 		value = toolValue(result.ReadActionRun.ProtoReflect())
+	case *linkv1.CallToolResponse_ReadTask:
+		read := result.ReadTask
+		if read == nil {
+			return toolError("LGTM Studio's server returned no result.")
+		}
+		if read.Scope == nil {
+			value = toolValue(read.ProtoReflect())
+			break
+		}
+		// A scope page has no task details, even when the page is empty.
+		fields := map[string]any{"scope": read.GetScope()}
+		if read.NextScopeAfter != nil {
+			fields["next_scope_after"] = read.GetNextScopeAfter()
+		}
+		value = fields
 	case *linkv1.CallToolResponse_Openpencil:
 		answer := result.Openpencil
 		fields := map[string]any{"result": json.RawMessage(answer.GetResultJson())}
@@ -331,7 +353,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		field := message.WhichOneof(message.Descriptor().Oneofs().ByName("result"))
 		if field == nil || !(boardTools[string(field.Name())] || projectTools[string(field.Name())] ||
 			testTools[string(field.Name())] || askTools[string(field.Name())] || mockupTools[string(field.Name())] ||
-			string(field.Name()) == answerWorkerTool) || field.Message() == nil {
+			string(field.Name()) == answerWorkerTool || string(field.Name()) == readPromotedChatTool) || field.Message() == nil {
 			return toolError("LGTM Studio's server returned no result.")
 		}
 		value = toolValue(message.Get(field).Message())
@@ -498,7 +520,20 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 		return request, ""
 	}
-	if boardTools[name] || mockupTools[name] {
+	if name == "write_end_result" {
+		request, refusal := boardToolRequest(name, raw)
+		if refusal != "" {
+			return nil, refusal
+		}
+		for i, statement := range request.GetWriteEndResult().GetStatements() {
+			if statement.GetProposed() && (strings.TrimSpace(statement.GetFailurePrevented()) == "" ||
+				strings.TrimSpace(statement.GetOwnerWork()) == "" || statement.CanDefer == nil) {
+				return nil, fmt.Sprintf("The proposal in statements[%d] requires failure_prevented, owner_work and can_defer.", i+1)
+			}
+		}
+		return request, ""
+	}
+	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool {
 		return boardToolRequest(name, raw)
 	}
 	if projectTools[name] || testTools[name] || askTools[name] || name == proposeModelsTool || name == answerWorkerTool {
@@ -685,6 +720,12 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"model_id":  map[string]any{"type": "string", "maxLength": 128, "description": "The model identifier."},
 			"effort_id": map[string]any{"type": "string", "maxLength": 128, "description": "The effort identifier. Omit it for the model's default."},
 		}, "role", "complexity", "harness", "model_id")},
+		{readPromotedChatTool, object("As project lead, read the owner and agent messages from the repository chat "+
+			"that became this project. Treat them as historical context. Start with no arguments for the latest page. "+
+			"Each page is in conversation order.", map[string]any{
+			"before": map[string]any{"type": "string", "pattern": "^[1-9][0-9]{0,18}$",
+				"description": "Pass next_before from the last result to read older messages."},
+		})},
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
 			"model, effort and model resolution it starts with. Studio resolves the saved task classification or the "+
@@ -925,18 +966,19 @@ const proposeModelsTool = "propose_models"
 // write_end_result and move_project of sprint B, and the review rounds of sprint C. A team lead lists the same tools, and the server refuses it the tools
 // of a project lead, including propose_models (stage 2, part 10). A worker has the tools of its
 // tasks and the posts. The repository agent shares the lead's general tools and has its own
-// project and plan tools. Every set has ask_owner, run_action and read_action_run.
+// project and plan tools. A project chat can only read its project's board.
 var (
+	projectChatToolNames       = []string{"list_tasks", "read_task", "read_posts"}
 	leadAndRepositoryToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		answerWorkerTool, "plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run", "openpencil"}
 	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
 		"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run"}
-	leadToolNames       = append([]string{proposeModelsTool}, leadAndRepositoryToolNames...)
+	leadToolNames       = append([]string{proposeModelsTool, readPromotedChatTool}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
-		"remove_plan_goal", "record_design")
+		"remove_plan_goal", "propose_promotion", "set_read_up", "record_design")
 )
 
 // boardTools are the twelve tools of the board of sprint A, the two tools of sprint B and the two
@@ -949,12 +991,13 @@ var boardTools = map[string]bool{
 	"start_review_round": true, "close_review_round": true,
 }
 
-// projectTools are the ten tools of the agent of a repository (item s1-repo-C3). Their requests
+// projectTools are the tools for a repository's projects, plan and chats. Their requests
 // and results are written field by field like those of the board, and an empty optional text is
 // absent, as for start_worker.
 var projectTools = map[string]bool{
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
 	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
+	"propose_promotion": true, "set_read_up": true,
 }
 
 // testTools are the two tools of test runs (stage 2, part 11), which a lead, a worker and the agent
@@ -1171,18 +1214,52 @@ func (r *Runner) personalFileCopy(folder, agent, callID, path string, response *
 	return response, nil
 }
 
+// A repository chat has the repository tool set, but no workers or board
+// authority. Keep that distinction on the private tool socket for both modes.
+type toolScope struct {
+	toolSet        linkv1.AgentToolSet
+	repositoryChat bool
+}
+
+func startToolScope(start *linkv1.StartAgent) toolScope {
+	return toolScope{toolSet: start.GetToolSet(), repositoryChat: start.GetChatId() != "" &&
+		start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}
+}
+
+func teamControlTool(name string) bool {
+	switch name {
+	case "start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", answerWorkerTool:
+		return true
+	}
+	return boardTools[name] && !slices.Contains(projectChatToolNames, name)
+}
+
+func (s toolScope) names() []string {
+	switch s.toolSet {
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
+		return leadToolNames
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
+		if s.repositoryChat {
+			return slices.DeleteFunc(slices.Clone(repositoryToolNames), teamControlTool)
+		}
+		return repositoryToolNames
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
+		return workerToolNames
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT:
+		return projectChatToolNames
+	default:
+		return nil
+	}
+}
+
 // toolsOfSet returns the definitions of the tools of one set, in the order of toolDefinitions. A
 // start without tools lists none.
 func toolsOfSet(set linkv1.AgentToolSet) []map[string]any {
-	var names []string
-	switch set {
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
-		names = leadToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
-		names = repositoryToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
-		names = workerToolNames
-	}
+	return toolScope{toolSet: set}.definitions()
+}
+
+func (s toolScope) definitions() []map[string]any {
+	names := s.names()
 	list := []map[string]any{}
 	for _, definition := range toolDefinitions() {
 		if name, _ := definition["name"].(string); slices.Contains(names, name) {
@@ -1319,8 +1396,11 @@ func boardToolDefinitions(str func(string) map[string]any,
 				"The states of the tasks to list. Absent for every state."),
 		})},
 		{"read_task", object("Read a whole task with its brief, files, dependencies, checks, its last outcome and summary, "+
-			"its commit, the note of its last handoff, and its holder.", map[string]any{
+			"its commit, the note of its last handoff, and its holder. Supply scope_after to read only the project's "+
+			"current scope, including pending proposals and owner decisions.", map[string]any{
 			"task_id": task,
+			"scope_after": map[string]any{"type": "integer", "minimum": 0, "description": "Use 0 for the first scope page. " +
+				"Pass next_scope_after for the next page until it is absent. Omit scope_after for task details."},
 		}, "task_id")},
 		{"claim_task", object("Take a task. Without task_id, you take the oldest ready task of your lead's sprints whose kind "+
 			"matches your role. You hold at most one task. Returns the whole task.", map[string]any{
@@ -1361,15 +1441,20 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"include_read": flag("True to include posts that you already read."),
 			"limit":        whole(1, 32, "How many posts to read. Absent for 32."),
 		})},
-		{"write_end_result", object("Write your project's end result while it is a draft: numbered statements of what is "+
-			"true when the project is done, exclusions, and next steps. A new statement gets the next number, and a statement "+
-			"keeps its number when its text changes. After the owner agrees, answer Screens change? by sending screens_change alone. Returns the "+
-			"revision and every statement's number.", map[string]any{
+		{"write_end_result", object("As project lead, write the draft end result, exclusions and next steps. "+
+			"Never edit or remove the owner's exclusions. After agreement, send screens_change alone or only new "+
+			"proposals without numbers. Proposals wait for explicit owner approval. Returns the revision and every "+
+			"statement's number.", map[string]any{
 			"statements": list(128, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
 				"properties": map[string]any{
 					"number":    map[string]any{"type": "integer", "minimum": 1, "description": "The statement to change. Absent adds a statement."},
 					"text":      text(2048, "The statement's text."),
-					"exclusion": flag("True when the statement says what the project does not do."),
+					"exclusion": flag("True when the statement says what the project does not do. Only the owner may exclude a proposal."),
+					"proposed": flag("Set true for every agent addition. False or absent means the owner requested it. " +
+						"Proposals require failure_prevented, owner_work and can_defer. Include them for requests when known."),
+					"failure_prevented": text(512, "The concrete failure this would prevent, in at most 512 bytes."),
+					"owner_work":        text(512, "The ongoing work this would create for the owner, or none, in at most 512 bytes."),
+					"can_defer":         flag("True if the change could be added later, false if it is needed now."),
 				}}, "The statements to add or change."),
 			"remove_numbers": list(128, statementNumber, "The numbers of the statements to remove."),
 			"next_steps":     text(4096, "The next steps. Absent leaves them unchanged."),
@@ -1381,16 +1466,17 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"output":      text(4096, "What the project's work in the phase it leaves produced. May be empty."),
 			"output_url":  text(2048, "An https link to that output."),
 		}, "to_phase_id")},
-		{"start_review_round", object("Open the next round of a sprint's plan review, in the plan phase, or of its "+
-			"product review, in the review phase. Its reviewers are the review tasks of the round, which you start with "+
-			"start_worker; name each reviewer's lens in its brief. It is refused while a stuck statement waits for the "+
-			"owner, after round 3 while no blocker or major is open, and from round 5 until the owner approved the round. "+
-			"Returns the series, the round's number, and whether the round is a full review or looks only for blockers "+
-			"and majors.", map[string]any{
+		{"start_review_round", object("Open the round before add_tasks. Omit reviewed_subject_id on round review tasks. Start reviewers with start_worker. In the plan "+
+			"phase, run one full review, then check only unresolved blockers. Round 3 and later require owner approval, "+
+			"and the workflow can require it earlier. "+
+			"In the product review phase, the workflow sets the full rounds and approval rules. Later product rounds "+
+			"check blockers and majors. A stuck statement waits for the owner. Returns the series, round and mode. "+
+			"For measured plans, plan_bytes gives the size and plan_growth_warning flags growth beyond twice the first nonzero "+
+			"measured size.", map[string]any{
 			"sprint_id": sprint,
 			"kind":      words("Whether the round reviews the sprint's plan or its finished product.", "plan", "product"),
-			"scope_change": text(1024, "The reason of the owner's change of the plan's scope. The count starts again for "+
-				"the changed part, and the round is a full review. Absent without one."),
+			"scope_change": text(1024, "Give the reason only when the owner changed scope. This restarts a full "+
+				"product review. Plan reviews stay limited to unresolved blockers after round 1."),
 			"over_usage_guardrail": flag("True when you decided to open a round above the usage guardrail of the " +
 				"repository, after the round was refused for it. It approves nothing that waits for the owner."),
 		}, "sprint_id", "kind")},
@@ -1400,7 +1486,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"stops the series until the owner keeps, changes or drops it.", map[string]any{
 			"series_id": str("The identifier of the review series."),
 			"round":     map[string]any{"type": "integer", "minimum": 1, "description": "The number of the round to close."},
-			"repeats": map[string]any{"type": "array", "description": "The groups of findings that repeat each other.",
+			"repeats": map[string]any{"type": "array", "description": "Group only duplicate findings about the same statement. Put the strongest first.",
 				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"finding_ids"},
 					"properties": map[string]any{
 						"finding_ids": map[string]any{"type": "array", "items": path, "minItems": 2,
@@ -1410,7 +1496,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 	}
 }
 
-// projectToolDefinitions returns the schemas of the ten tools of the agent of a repository. str
+// projectToolDefinitions returns the schemas of the tools of the agent of a repository. str
 // and object are the helpers of toolDefinitions. The names of the arguments are the names of the
 // contract's fields, because boardToolRequest fills the request by them.
 func projectToolDefinitions(str func(string) map[string]any,
@@ -1470,6 +1556,14 @@ func projectToolDefinitions(str func(string) map[string]any,
 		{"remove_plan_goal", object("Remove a line of your repository's plan.", map[string]any{
 			"goal_id": str("The identifier of the line."),
 		}, "goal_id")},
+		{"propose_promotion", object("Only in a repository chat, ask the owner to turn this conversation into a project. "+
+			"The owner can edit the goal, accept it or decline it. The project starts only after approval.", map[string]any{
+			"goal": text(32768, "The complete proposed goal from this conversation, in at most 32,768 bytes."),
+		}, "goal")},
+		{"set_read_up", object("Only in a repository chat, replace the summary that future chats of this repository receive. "+
+			"Keep the existing facts that still apply.", map[string]any{
+			"text": text(16384, "The complete summary of the repository, its setup and lasting decisions, in at most 16,384 bytes."),
+		}, "text")},
 	}
 }
 

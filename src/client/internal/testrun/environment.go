@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -102,9 +103,9 @@ var cacheVariables = [][2]string{
 }
 
 // partEnvironment builds the environment of a test process (rule 11): the client's base
-// variables, a home folder and a temporary folder of the part, the caches, the variables of the
-// suite, and the variable of its database.
-func partEnvironment(base []string, folders partFolders, caches string, suite *Suite, database string) []string {
+// variables, a private home, temporary folder and caches, and the suite's variables.
+// The runner adds the database variable after it starts the service.
+func partEnvironment(base []string, folders partFolders, suite *Suite) []string {
 	env := make([]string, 0, len(base)+len(cacheVariables)+len(suite.Env)+8)
 	for _, entry := range base {
 		name, _, _ := strings.Cut(entry, "=")
@@ -113,8 +114,11 @@ func partEnvironment(base []string, folders partFolders, caches string, suite *S
 		}
 	}
 	env = append(env, "HOME="+folders.home, "TMPDIR="+folders.tmp, "TMP="+folders.tmp, "TEMP="+folders.tmp)
+	if runtime.GOOS == "windows" {
+		env = append(env, "USERPROFILE="+folders.home, "LOCALAPPDATA="+folders.home, "APPDATA="+folders.home)
+	}
 	for _, cache := range cacheVariables {
-		env = append(env, cache[0]+"="+filepath.Join(caches, cache[1]))
+		env = append(env, cache[0]+"="+filepath.Join(folders.root, "caches", cache[1]))
 	}
 	names := make([]string, 0, len(suite.Env))
 	for name := range suite.Env {
@@ -122,17 +126,21 @@ func partEnvironment(base []string, folders partFolders, caches string, suite *S
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		if !refusedName(name) {
+		if !refusedName(name) && !(runtime.GOOS == "windows" && strings.EqualFold(name, "PATH")) {
 			env = setVariable(env, name, suite.Env[name])
 		}
-	}
-	if suite.Services != nil && suite.Services.Postgres != nil && database != "" {
-		env = setVariable(env, suite.Services.Postgres.Variable, database)
 	}
 	return env
 }
 
 func refusedName(name string) bool {
+	if runtime.GOOS == "windows" {
+		name = strings.ToUpper(name)
+		switch name {
+		case "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "HOME", "TMPDIR", "TMP", "TEMP":
+			return true
+		}
+	}
 	for _, prefix := range refusedPrefixes {
 		if strings.HasPrefix(name, prefix) {
 			return true

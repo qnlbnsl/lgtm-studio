@@ -18,6 +18,7 @@ import (
 )
 
 type workflowOptions struct {
+	WorkflowSHA256   string
 	RunName          string
 	ConcurrencyGroup string
 	CancelInProgress string
@@ -48,7 +49,7 @@ func fileOptions(file *linkv1.ActionFile) workflowOptions {
 	options := workflowOptions{
 		RunName: clip(file.GetRunName(), 1024), ConcurrencyGroup: clip(file.GetConcurrencyGroup(), 1024),
 		CancelInProgress: clip(file.GetCancelInProgress(), 1024), ManualEvent: clip(file.GetManualEvent(), 32),
-		DispatchDefaults: defaults,
+		DispatchDefaults: defaults, WorkflowSHA256: file.GetWorkflowSha256(),
 	}
 	for _, entry := range file.GetUnsupported() {
 		if len(options.Unsupported) == 32 {
@@ -404,9 +405,20 @@ FROM action_runs r WHERE r.id = $1`, run.id).Scan(&name, &attempt, &superseded);
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(files, func(file cachedFile) bool {
-		return workflowRunMatches(parseTriggers(file.triggerLines), name, run.branch)
-	}) {
+	var retry bool
+	for _, file := range files {
+		if !workflowRunMatches(parseTriggers(file.triggerLines), name, run.branch) {
+			continue
+		}
+		retry, err = approved(ctx, tx, run.repositoryID, file.path, file.options.WorkflowSHA256)
+		if err != nil {
+			return err
+		}
+		if retry {
+			break
+		}
+	}
+	if !retry {
 		return nil
 	}
 	id, err := store.NewID()
@@ -415,9 +427,9 @@ FROM action_runs r WHERE r.id = $1`, run.id).Scan(&name, &attempt, &superseded);
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO action_runs (id, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, attempt, retry_of)
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, attempt, retry_of, workflow_sha256)
 SELECT $2, project_id, repository_id, path, name, commit, branch, machine_id, checkout_path, role,
-    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, 2, id
+    starter, starter_agent_id, trigger, event_name, event_payload, workflow_name, concurrency_group, 2, id, workflow_sha256
 FROM action_runs WHERE id = $1`, run.id, id); err != nil {
 		return err
 	}

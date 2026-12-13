@@ -98,12 +98,16 @@ func checkOwnerLaunch(ctx context.Context, tx *store.Tx, machine, command string
 	}
 	var bound bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
- SELECT FROM agents a JOIN projects p ON p.id=a.project_id AND p.lead_agent_id=a.id
+ SELECT FROM agents a LEFT JOIN projects p ON p.id=a.project_id
  JOIN sign_ins s ON s.id=a.sign_in_id AND s.harness=a.harness
  WHERE a.id=$1 AND a.start_id=$2 AND a.machine_id=$3 AND a.sign_in_id=$4
  AND a.harness=$5 AND a.sign_in_revision=$6 AND s.document_revision=$6 AND s.enabled
- AND a.owner_harness_default AND a.permission_level=$7 AND a.state='starting')`,
-		start.AgentId, command, machine, start.GetSignInId(), start.Harness, start.OwnerAccountRevision, start.PermissionLevel).Scan(&bound)
+ AND a.owner_harness_default AND a.permission_level=$7 AND a.state='starting'
+ AND NOT a.chat_retired AND coalesce(a.chat_id,'')=$8 AND (a.role='global_chat')=$9
+ AND ((a.role='lead' AND p.lead_agent_id=a.id)
+   OR (a.role IN ('repository_chat','project_chat') AND p.lead_agent_id=a.started_by_agent_id AND NOT p.archived AND NOT p.deleted)
+   OR a.role='global_chat'))`,
+		start.AgentId, command, machine, start.GetSignInId(), start.Harness, start.OwnerAccountRevision, start.PermissionLevel, start.ChatId, start.GlobalChat).Scan(&bound)
 	if err != nil || !bound {
 		return false, err
 	}

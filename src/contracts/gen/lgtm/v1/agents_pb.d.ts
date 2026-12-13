@@ -381,6 +381,13 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: lgtm.v1.AgentModelSelection model_selection = 39;
    */
   modelSelection?: AgentModelSelection | undefined;
+
+  /**
+   * The chat this session belongs to. Empty for agents outside chats.
+   *
+   * @generated from field: string chat_id = 40;
+   */
+  chatId: string;
 };
 
 /**
@@ -718,6 +725,14 @@ export declare type ThreadItem = Message<"lgtm.v1.ThreadItem"> & {
    * @generated from field: optional string answered_request_id = 20;
    */
   answeredRequestId?: string | undefined;
+
+  /**
+   * When a queued message most recently opened its own turn. Its original
+   * began_at still records when it joined the thread. This is not a receipt.
+   *
+   * @generated from field: google.protobuf.Timestamp turn_opened_at = 21;
+   */
+  turnOpenedAt?: Timestamp | undefined;
 };
 
 /**
@@ -2562,6 +2577,13 @@ export enum ThreadNoteKind {
    * @generated from enum value: THREAD_NOTE_KIND_SIGN_IN_REMOVED = 30;
    */
   SIGN_IN_REMOVED = 30,
+
+  /**
+   * A project side chat observed changed paths during its turn. The subject lists them.
+   *
+   * @generated from enum value: THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES = 31;
+   */
+  PROJECT_CHAT_CHANGES = 31,
 }
 
 /**

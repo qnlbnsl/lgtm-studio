@@ -1,0 +1,36 @@
+name: Check a manual upload
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        type: choice
+        options: [preview, stable]
+        required: true
+      publish:
+        type: boolean
+        default: true
+      count:
+        type: number
+        default: 3
+jobs:
+  write:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload
+        env:
+          LABEL: ${{ inputs.label }}
+          COUNT: ${{ inputs.count }}
+          MODE: ${{ inputs.publish && 'publish' || 'dry' }}
+        run: |
+          set -eu
+          test -z "${FROM_CHECKOUT_RC:-}"
+          test "$LABEL:$COUNT:$MODE" = "preview:3:dry"
+          python3 artifact.py upload "$LABEL:$COUNT:$MODE"
+  read:
+    runs-on: self-hosted
+    needs: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download
+        run: python3 artifact.py download

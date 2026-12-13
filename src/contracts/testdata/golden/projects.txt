@@ -112,6 +112,8 @@ message lgtm.v1.CreateProjectRequest
   14 model_overrides lgtm.v1.ScopedModelOverrides
   15 owner_harness_default bool
   16 recover_agent_id string optional
+  17 recover_backup_id string
+  18 recover_disconnected_start_id string
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
@@ -348,10 +350,13 @@ message lgtm.v1.ListSessionBackupsRequest
   1 repository_id string
   2 sign_in_id string
   3 harness string
+  4 include_disconnected bool
 message lgtm.v1.SessionBackupSummary
   1 agent_id string
   2 project_name string
   3 machine_name string
   4 saved_at google.protobuf.Timestamp
+  5 backup_id string
+  6 disconnected_start_id string
 message lgtm.v1.ListSessionBackupsResponse
   1 backups lgtm.v1.SessionBackupSummary repeated

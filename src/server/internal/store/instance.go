@@ -29,8 +29,9 @@ var (
 // InstanceLock is the session advisory lock that makes one server the only user of a database.
 // It owns one unpooled connection. Its methods are serialized, because a connection runs one query at a time.
 type InstanceLock struct {
-	mu   sync.Mutex
-	conn *pgx.Conn
+	mu    sync.Mutex
+	conn  *pgx.Conn
+	local *sqliteLock
 }
 
 // AcquireServerInstance opens a dedicated session through the Store's validated connection settings
@@ -38,6 +39,9 @@ type InstanceLock struct {
 // It returns the context's error when ctx ends, ErrServerInstanceBusy only when the wait expires
 // during the lock query, and a fixed acquisition error for every other failure.
 func (s *Store) AcquireServerInstance(ctx context.Context, wait time.Duration) (*InstanceLock, error) {
+	if s.sqlite != nil {
+		return s.sqlite.acquire(ctx, wait)
+	}
 	admission, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 
@@ -107,6 +111,9 @@ func closeInstanceConn(conn *pgx.Conn, waitCleanup bool) {
 func (l *InstanceLock) Check(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.local != nil {
+		return l.local.check(ctx)
+	}
 	if l.conn == nil {
 		return errInstanceLost
 	}
@@ -124,6 +131,9 @@ func (l *InstanceLock) Check(ctx context.Context) error {
 func (l *InstanceLock) Close(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.local != nil {
+		return l.local.close()
+	}
 	if l.conn == nil {
 		return nil
 	}

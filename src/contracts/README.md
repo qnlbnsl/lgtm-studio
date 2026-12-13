@@ -21,6 +21,7 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 | `session.proto` | `SessionService` | What answers at an address, signing in and signing out |
 | `clients.proto` | `ClientService` | The clients of a server, and the tokens that let a client join |
 | `common.proto` | | The shape of a `Watch` reply and its position in the change feed |
+| `chats.proto` | `ChatService` | Independent conversations, repository summaries and requests to turn a chat into a project |
 | `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, scanning named folders for repositories, listing a folder's child folders, and adding a repository or attaching a folder |
 | `map.proto` | `MapService` | The codebase map of a project, or of a repository's main checkout: its state, a request to build it, and a short-lived address of its page |
 | `preview.proto` | `PreviewService` | The running product of a project, or of a repository's main checkout: its previews, a request to start or stop one, a short-lived address of its page, and a request to add, change or remove a preview |
@@ -134,6 +135,31 @@ On 2026-12-12, revision 4 gained `codex_external_sandbox` in `Isolation` and `Cl
 In every deployment mode, a working Seatbelt probe may report that it can isolate Codex at the requested permission level.
 When the field is absent or false, Codex still needs a nested sandbox below full access.
 
+On 2026-12-12, revision 4 gained the optional merge check in all deployment modes.
+A guarded local merge carries the tested branch and the expected commit.
+The ordinary branch field stays empty so older clients refuse the command.
+A successful merge can report the files changed since its first parent for test index proposals.
+
+## How Actions and test assignments are authorized
+
+On 2026-12-12, revision 4 gained workflow verification and owner approval in every deployment mode.
+The website requests the complete workflow through `ListActions.review_path`.
+The server checks the returned bytes against the listed Secure Hash Algorithm 256 (SHA-256) digest.
+`SetActionApproval` records one approved digest per repository and workflow path.
+The approval covers the workflow file across the repository's projects.
+It does not cover the other files in the selected commit.
+Withdrawing approval blocks new runs and pending deliveries.
+It does not cancel a run that the client already received.
+
+Only a client that advertises `Hello.verifies_action_workflow` may receive a `RunAction` command.
+The client compares the file from the requested commit with `RunAction.workflow_sha256` before requesting a token.
+A command without a digest cannot start a run.
+
+A machine that only runs tests can download the source of its assigned job.
+It cannot receive agent credentials or run a checkout's Actions workflow.
+Each reassignment gets a new job identifier, even when the same machine reconnects.
+Reports and source requests for the interrupted assignment cannot affect its replacement.
+
 ## What a server must do beyond the messages
 
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.
@@ -149,6 +175,9 @@ Most of the website's records are not in the contract yet. Issue 1613 lists them
 ## The staged Models contract
 
 On 2026-12-08, Models stage 1 added the shared model-policy records and additive transport fields.
+On 2026-12-12, revision 4 added the repository chat tools `propose_promotion` and `set_read_up` in all deployment modes.
+Only the owner can approve a proposal through `ChatService`.
+
 Revision 4 retains the existing development amendment baseline.
 Existing field numbers and names remain unchanged.
 Legacy direct choices are deprecated for governed requests.
@@ -170,3 +199,9 @@ Legacy model-row writes must translate into the new scope store after migration.
 They must not continue writing an independent preference.
 A matching request-key replay returns its original result after current disclosure-access checks.
 Atomic grant consumption, attention history, continuation validation and discrepancy recovery require later storage and enforcement work.
+
+On 2026-12-12, revision 4 gained proposal details on `write_end_result` and paged statement decisions on `read_task`.
+The website sends each pending decision with the revision the owner read.
+An older website can still agree a draft without pending proposals.
+Plan reviews gained a blockers-only mode and optional inline plan measurements.
+These additions apply in every deployment mode.

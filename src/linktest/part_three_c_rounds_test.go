@@ -1,24 +1,17 @@
 package linktest
 
 import (
-	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// The check LC1 of sprint C: rounds follow the build loop. Rounds 1 to 3 open as full reviews.
-// Round 4 is refused while no blocker or major is open, and opens for blockers and majors when one
-// is. Round 5 is refused until the owner approves it. The owner's "stop and go on" ends the series
-// as accepted, and the gate review_closed is met.
-//
-// The plan review of the sprint shows the refusal of round 4: its first three rounds have no
-// reviewer and close clean. The product review shows the rest: its third round has a reviewer with
-// a major, and one reviewer reviews rounds 3, 4 and 5. The case starts a server, a client, a lead
-// and a reviewer, so it takes longer than 20 seconds on a loaded host; it waits for no limit of the
-// product.
+// One clean plan round ends the plan review. A product defect still holds the
+// sprint until the product rounds and the owner's decisions are complete.
+// The reviewer reads the owner's exclusion from a new worker session.
 func TestPartThreeCRounds(t *testing.T) {
 	f := newPartThreeCFixture(t)
 	call := func(tool, result string) sprintSevenAction {
@@ -33,21 +26,23 @@ func TestPartThreeCRounds(t *testing.T) {
 					"statements": []any{
 						map[string]any{"text": "The lexer reads every token."},
 						map[string]any{"text": "The parser reads every statement."},
+						map[string]any{"text": "Approve every parse.", "proposed": true, "failure_prevented": "Unseen output.",
+							"owner_work": "Check each parse.", "can_defer": true},
 					}}}),
 				sevenWait(partThreeAAgreed),
+				stageTwoCompaction("after-agreement", "in_progress"),
+				stageTwoCompaction("after-agreement", "completed"),
 				partThreeANoScreenChanges(),
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Parser", "goal": "Parse the language."}}),
 			}
-			for round := 1; round <= 3; round++ {
-				turn = append(turn, call("start_review_round", fmt.Sprintf("p%d", round)),
-					call("close_review_round", fmt.Sprintf("p%d-closed", round)))
-			}
-			turn = append(turn, call("start_review_round", "p4"),
+			turn = append(turn, call("start_review_round", "p1"), call("close_review_round", "p1-closed"),
+				call("start_review_round", "p2"),
 				call("move_sprint", "built"), call("move_sprint", "verified"), call("move_sprint", "reviewed"),
 				call("start_review_round", "r1"), call("close_review_round", "r1-closed"),
 				call("start_review_round", "r2"), call("close_review_round", "r2-closed"),
-				call("start_review_round", "r3"), call("add_tasks", "r3-added"), call("start_worker", "r3-reviewer"),
+				call("start_review_round", "r3"), call("add_tasks", "r3-added"), call("read_task", "lead-scope"),
+				call("start_worker", "r3-reviewer"),
 				call("close_review_round", "r3-closed"),
 				call("move_sprint", "early"),
 				call("start_review_round", "r4"), call("add_tasks", "r4-added"), call("assign_task", "r4-assigned"),
@@ -63,7 +58,7 @@ func TestPartThreeCRounds(t *testing.T) {
 			// The reviewer reviews round 3 on its start, and rounds 4 and 5 when the lead gives it
 			// their review tasks.
 			config.Turns = [][]sprintSevenAction{
-				{call("finish_task", "r3-found"), sevenText("the reviewer reviewed round 3")},
+				{call("read_task", "scope"), call("finish_task", "r3-found"), sevenText("the reviewer reviewed round 3")},
 				{call("finish_task", "r4-found"), sevenText("the reviewer reviewed round 4")},
 				{call("finish_task", "r5-found"), sevenText("the reviewer reviewed round 5")},
 			}
@@ -74,7 +69,17 @@ func TestPartThreeCRounds(t *testing.T) {
 	if written := f.succeeded(t, leadStart, "written"); partThreeBNumber(written, "revision") != 1 {
 		t.Fatalf("write_end_result returned %v, want revision 1.", written)
 	}
-	f.agreeRevision(t, project, leadStart, 1)
+	reply, err := f.work.AgreeEndResult(t.Context(), partThreeBKeyed(&webv1.AgreeEndResultRequest{
+		ProjectId: project, Revision: 1, DropNumbers: []uint32{3},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements := reply.Msg.GetStage().GetEndResult().GetStatements()
+	if len(statements) != 3 || statements[0].GetExclusion() || !statements[2].GetDroppedByOwner() || !statements[2].GetExclusion() {
+		t.Fatalf("The owner decision returned %v.", statements)
+	}
+	f.release(t, leadStart, partThreeAAgreed)
 	sprintID := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
 
 	open := func(name, kind string, round int, mode string) string {
@@ -112,18 +117,10 @@ func TestPartThreeCRounds(t *testing.T) {
 		return moves[index]
 	}
 
-	// LC1. Rounds 1 to 3 of the plan review open as full reviews. With no blocker or major open
-	// after round 3, round 4 is refused.
 	plan := open("p1", "plan", 1, "full")
 	closeRound("p1-closed", plan, 1, "clean")
-	for round := 2; round <= 3; round++ {
-		if again := open(fmt.Sprintf("p%d", round), "plan", round, "full"); again != plan {
-			t.Fatalf("Round %d of the plan review opened in the series %s, want %s.", round, again, plan)
-		}
-		closeRound(fmt.Sprintf("p%d-closed", round), plan, round, "clean")
-	}
-	f.writeArguments(t, leadStart, "p4-args", map[string]any{"sprint_id": sprintID, "kind": "plan"})
-	f.refusedWith(t, leadStart, lead, "p4", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN,
+	f.writeArguments(t, leadStart, "p2-args", map[string]any{"sprint_id": sprintID, "kind": "plan", "scope_change": "Correct wording."})
+	f.refusedWith(t, leadStart, lead, "p2", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN,
 		isStart(linkv1.ReviewSeriesKind_REVIEW_SERIES_KIND_PLAN))
 
 	// The sprint moves to 6 Review, where its product review runs.
@@ -144,9 +141,20 @@ func TestPartThreeCRounds(t *testing.T) {
 	f.writeArguments(t, leadStart, "r3-added-args", map[string]any{"sprint_id": sprintID,
 		"tasks": []any{partThreeCReviewTask("correctness")}})
 	first := partThreeATaskIDs(t, f.succeeded(t, leadStart, "r3-added"))["1.1"]
+	f.waitThread(t, lead, "the lead's completed compaction", func(items []*webv1.ThreadItem) bool {
+		return len(stageTwoNotes(items, webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTED)) > 0
+	})
+	f.writeArguments(t, leadStart, "lead-scope-args", map[string]any{"task_id": first, "scope_after": 0})
+	if scope := partThreeAText(f.succeeded(t, leadStart, "lead-scope"), "scope"); !strings.Contains(scope, "E3 (excluded by owner)") {
+		t.Fatalf("After compaction the lead read %q.", scope)
+	}
 	f.writeArguments(t, leadStart, "r3-reviewer-args", partThreeCStartReviewer(first))
 	reviewer := partThreeAText(f.succeeded(t, leadStart, "r3-reviewer"), "worker_id")
 	reviewerStart, _ := f.startAgentOf(t, reviewer)
+	f.writeArguments(t, reviewerStart, "scope-args", map[string]any{"task_id": first, "scope_after": 0})
+	if scope := partThreeAText(f.succeeded(t, reviewerStart, "scope"), "scope"); !strings.Contains(scope, "E3 (excluded by owner)") {
+		t.Fatalf("The new reviewer read %q.", scope)
+	}
 	review := func(name, taskID string, finding map[string]any) {
 		t.Helper()
 		f.writeArguments(t, reviewerStart, name+"-args", map[string]any{"task_id": taskID, "outcome": "complete",

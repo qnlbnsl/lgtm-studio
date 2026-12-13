@@ -73,6 +73,13 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 		if again := runProjectCall(t.Context(), s.UpdateProject, &webv1.UpdateProjectRequest{ProjectId: id, Goal: proto.String("Export invoices as CSV.")}, "same-goal"); again.err != nil || len(notices) != 1 {
 			t.Errorf("An unchanged goal answered %v and sent %d notices.", again.err, len(notices))
 		}
+		const revised = "  Include the currency for each invoice in the monthly export.\nKeep the original order.  "
+		changed := runProjectCall(t.Context(), s.UpdateProject, &webv1.UpdateProjectRequest{ProjectId: id, Goal: proto.String(revised)}, "change-goal")
+		updated, ok := changed.reply.(*webv1.UpdateProjectResponse)
+		if changed.err != nil || !ok || updated.GetProject().GetName() != "Billing export" ||
+			updated.GetProject().GetGoal() != revised || updated.GetProject().GetBranch() != branch {
+			t.Fatalf("Changing only the goal must preserve the chosen name and branch, got %v and %v.", updated, changed.err)
+		}
 		for key, bad := range map[string]*webv1.UpdateProjectRequest{
 			"blank-name": {ProjectId: id, Name: proto.String("   ")},
 			"long-name":  {ProjectId: id, Name: proto.String(string(make([]byte, 81)))},

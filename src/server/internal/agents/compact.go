@@ -71,7 +71,7 @@ func (s *Service) compactAgent(ctx context.Context, tx *store.Tx, machineID stri
 	err := tx.QueryRow(ctx, `
 UPDATE agents SET last_item_number = last_item_number + 1, last_turn = last_item_number + 1,
     active_turn = last_item_number + 1, state = 'working', thread_revision = thread_revision + 1,
-    state_thread_revision = thread_revision + 1
+    chat_idle_since = NULL, state_thread_revision = thread_revision + 1
 WHERE id = $1 RETURNING last_turn, thread_revision`, lead.agentID).Scan(&turn, &revision)
 	if err != nil {
 		return 0, err

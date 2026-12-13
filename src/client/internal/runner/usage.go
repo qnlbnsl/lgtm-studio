@@ -28,7 +28,7 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -119,18 +119,16 @@ func loadUsageKey(stateDir string) ([]byte, error) {
 }
 
 func readUsageKey(path string) ([]byte, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	file, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
-		if errors.Is(err, unix.ENOENT) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, os.ErrNotExist
 		}
 		return nil, errUsageKey
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
-	var stat unix.Stat_t
-	if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o077 != 0 ||
-		int(stat.Uid) != os.Geteuid() || stat.Size != usageKeySize {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || !platform.Private(file, info) || info.Size() != usageKeySize {
 		return nil, errUsageKey
 	}
 	key := make([]byte, usageKeySize)
@@ -556,6 +554,24 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
 	}
 	d.harness = profileHarness(harness)
+	if request.GetGlobalChat() {
+		// The account probe uses a fresh directory and the same restricted file
+		// and environment policy as the agent it is checking.
+		d.start = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+			i := r.opts.Isolation
+			result, digest, ok := i.startIsolation(request)
+			if !ok {
+				return nil, errIsolationUnavailable
+			}
+			folder := spec.Directory.Name()
+			checked, err := i.attach(spec.Launch, result, digest, filepath.Base(folder), folder, "", nil, true)
+			if err != nil {
+				return nil, err
+			}
+			spec.Launch = checked
+			return r.opts.StartGuard(ctx, spec)
+		}
+	}
 	if signInHarness(harness) {
 		// The account of the start's sign-in, read in a new harness folder (harness_home.go).
 		launch.SignIn = r.accountSignIn(l)
@@ -839,12 +855,12 @@ func (u *runnerUsage) forget(start string) {
 // sparse report of the start's bound account, and a later event of the same window replaces one
 // that waits. A start without a binding reports nothing.
 func (r *Runner) limitSink(harness, account string) func(*linkv1.AccountLimitReading) {
-	return r.signInLimitSink(harness, account, "")
+	return r.signInLimitSink(harness, account, "", 0)
 }
 
 // signInLimitSink is limitSink for a start that runs with a sign-in, which names it in each report
 // (stage 2, part 6, rule 47).
-func (r *Runner) signInLimitSink(harness, account, signIn string) func(*linkv1.AccountLimitReading) {
+func (r *Runner) signInLimitSink(harness, account, signIn string, revision uint64) func(*linkv1.AccountLimitReading) {
 	if !validUsageAccountID(account) {
 		return nil
 	}
@@ -889,6 +905,7 @@ func (r *Runner) signInLimitSink(harness, account, signIn string) func(*linkv1.A
 				observed := usageObservation(harness, account, false, limits, nil, time.Now(), r.opts.Filter.SafeKey)
 				if signIn != "" {
 					observed.SignInId = proto.String(signIn)
+					observed.CredentialRevision = revision
 				}
 				if len(observed.GetLimits()) != 0 {
 					_, _ = r.emit(r.ctx, &linkv1.Event{
@@ -1002,6 +1019,9 @@ func (r *Runner) rereadUsage(binding usageBinding, signIn string) {
 		observed := usageObservation(binding.harness, binding.account, true, account.limits, account.ordinary, account.sampledAt, r.opts.Filter.SafeKey)
 		if signIn != "" {
 			observed.SignInId = proto.String(signIn)
+			if launch.SignIn != nil {
+				observed.CredentialRevision = launch.SignIn.CredentialRevision
+			}
 		}
 		_, _ = r.emit(ctx, &linkv1.Event{
 			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: observed},

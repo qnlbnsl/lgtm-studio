@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"golang.org/x/sys/unix"
 )
 
 func workingTreeClean(ctx context.Context, checkout checkoutPaths) (bool, error) {
@@ -131,7 +129,7 @@ func (v *checkoutView) statusEntries() ([]statusEntry, error) {
 		}
 		header, path, ok := strings.Cut(record[2:], "\t")
 		fields := strings.Split(header, " ")
-		if !ok || !filepath.IsLocal(path) || filepath.Clean(path) != path ||
+		if !ok || !filepath.IsLocal(path) || filepath.ToSlash(filepath.Clean(path)) != path ||
 			len(fields) != 3 || len(fields[2]) != 1 || fields[2][0] < '0' || fields[2][0] > '3' {
 			return nil, errFolderUnreadable
 		}
@@ -238,7 +236,7 @@ func (v *checkoutView) attributeTree(paths []string) (string, error) {
 				}
 				continue
 			}
-			_ = unix.Close(parent)
+			_ = closeHandle(parent)
 		}
 		data, err := v.source(source, maxMetadataBytes)
 		if err != nil {
@@ -317,9 +315,9 @@ func (v *checkoutView) absentOutsideSparseSelection(entries []statusEntry) (map[
 		path := relativeGitPath(v.snapshot.root, entry.path)
 		parent, name, err := openContainedParent(v.ctx, []string{v.snapshot.root}, path)
 		if err == nil {
-			var entryInfo unix.Stat_t
-			err = unix.Fstatat(parent, name, &entryInfo, unix.AT_SYMLINK_NOFOLLOW)
-			_ = unix.Close(parent)
+			var entryInfo folderStat
+			err = statAt(parent, name, &entryInfo, noFollow)
+			_ = closeHandle(parent)
 		}
 		if errors.Is(err, fs.ErrNotExist) {
 			absent[entry.path] = true
@@ -356,7 +354,7 @@ func (v *checkoutView) hasUntrackedFiles(entries []statusEntry) (bool, error) {
 	for _, entry := range entries {
 		path := key(entry.path)
 		tracked[path] = entry.mode
-		for parent := filepath.Dir(path); parent != "." && !directories[parent]; parent = filepath.Dir(parent) {
+		for parent := filepath.ToSlash(filepath.Dir(path)); parent != "." && !directories[parent]; parent = filepath.ToSlash(filepath.Dir(parent)) {
 			directories[parent] = true
 		}
 	}
@@ -429,7 +427,7 @@ func (v *checkoutView) scanUntrackedDirectory(folder *os.File, dir string, key f
 			if !kind.IsRegular() && kind != fs.ModeDir && kind != fs.ModeSymlink {
 				continue
 			}
-			path := filepath.Join(dir, name)
+			path := filepath.ToSlash(filepath.Join(dir, name))
 			mode, known := tracked[key(path)]
 			if mode == "160000" || known && !item.IsDir() {
 				continue
@@ -491,13 +489,13 @@ func submoduleClean(ctx context.Context, root string, entry statusEntry) (bool, 
 	if err != nil {
 		return false, errFolderUnreadable
 	}
-	var marker unix.Stat_t
-	err = unix.Fstatat(fd, ".git", &marker, unix.AT_SYMLINK_NOFOLLOW)
-	_ = unix.Close(fd)
+	var marker folderStat
+	err = statAt(fd, ".git", &marker, noFollow)
+	_ = closeHandle(fd)
 	if errors.Is(err, fs.ErrNotExist) {
 		return true, nil
 	}
-	if err != nil || marker.Mode&unix.S_IFMT != unix.S_IFDIR && marker.Mode&unix.S_IFMT != unix.S_IFREG {
+	if err != nil || marker.Mode&modeMask != directoryMode && marker.Mode&modeMask != regularMode {
 		return false, errFolderUnreadable
 	}
 	paths, refusal := checkoutDirectories(ctx, child)

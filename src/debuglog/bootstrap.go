@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 // Provision creates development-only material in a private directory beside the logs.
@@ -57,7 +59,7 @@ func Provision(dir, host string) (tls.Certificate, string, string, error) {
 	}
 	for _, p := range []string{keyPath, certPath} {
 		info, e := os.Lstat(p)
-		if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		if e != nil || !info.Mode().IsRegular() || !platform.PrivatePath(p, info) {
 			return tls.Certificate{}, "", "", errors.New("unsafe certificate file")
 		}
 	}
@@ -81,7 +83,7 @@ func Provision(dir, host string) (tls.Certificate, string, string, error) {
 	return cert, token, CertificatePin(leaf), e
 }
 func writePrivate(path string, data []byte) error {
-	f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|noFollow, 0600)
+	f, e := platform.Open(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if e != nil {
 		return e
 	}

@@ -50,6 +50,11 @@ type recordsFixture struct {
 
 func newRecordsFixture(t *testing.T) *recordsFixture {
 	t.Helper()
+	return newRecordsWithAccess(t, nil)
+}
+
+func newRecordsWithAccess(t *testing.T, access *machines.ClientAccess) *recordsFixture {
+	t.Helper()
 	s := migrated.NewStore(t, "machines_records", machines.Migrations(), auth.Migrations())
 	reg := machines.NewRegistry()
 	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
@@ -69,9 +74,14 @@ func newRecordsFixture(t *testing.T) *recordsFixture {
 	}
 	router := api.NewHandler(api.Options{
 		Origins: origins, Sessions: sessions,
-		Clients: machines.NewService(s, sessions, reg, tokens),
+		Clients: machines.NewService(s, sessions, reg, tokens).WithEnrollment(access, strings.Repeat("a", 64)),
 		Link:    link.NewService(s, tokens, key),
 	})
+	if access != nil {
+		if err := access.Start(t.Context(), api.LinkOnly(router)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	protocols := new(http.Protocols)
 	protocols.SetUnencryptedHTTP2(true)
 	server := httptest.NewUnstartedServer(router)
@@ -669,6 +679,8 @@ func (f recordRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 var recordProcedures = []string{
+	lgtmv1connect.ClientServiceGetClientEnrollmentProcedure,
+	lgtmv1connect.ClientServiceSetClientAccessProcedure,
 	lgtmv1connect.ClientServiceCreateClientTokenProcedure,
 	lgtmv1connect.ClientServiceRevokeClientTokenProcedure,
 	lgtmv1connect.ClientServiceApproveClientProcedure,

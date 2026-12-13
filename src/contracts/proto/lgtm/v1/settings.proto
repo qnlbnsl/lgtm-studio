@@ -26,6 +26,11 @@ service SettingsService {
   // SetServiceSettings replaces the settings. A base revision that is not the latest gets
   // `aborted`.
   rpc SetServiceSettings(SetServiceSettingsRequest) returns (SetServiceSettingsResponse);
+  // GetPortableSetup reads a snapshot of the allowlisted settings and setup hints.
+  rpc GetPortableSetup(GetPortableSetupRequest) returns (GetPortableSetupResponse);
+  // RestorePortableSetup saves reviewed hints and the browser check interval, or clears the hints.
+  // It never configures a connection, grants access, or schedules work.
+  rpc RestorePortableSetup(RestorePortableSetupRequest) returns (RestorePortableSetupResponse);
   // GetServerStatus reads the status of the server. It only reads.
   rpc GetServerStatus(GetServerStatusRequest) returns (GetServerStatusResponse);
   // CheckForUpdate asks whether a newer version exists. It only reads.
@@ -72,6 +77,8 @@ message ServiceSettings {
   optional uint32 site_check_interval_seconds = 16;
   // The saved model defaults. Older writes that omit this preserve it. Conflicting legacy Git-message writes are refused after migration.
   ModelDefaults model_defaults = 17;
+  // The inert checklist from the last restore. Only RestorePortableSetup can change it.
+  SetupChecklist setup_checklist = 18;
 }
 
 // GitMessagesModel is the model that writes commit messages.
@@ -196,6 +203,8 @@ message GetServerStatusResponse {
   string data_folder = 8;
   // The server's licence.
   string licence = 9;
+  // True for SQLite with operating system protected secrets, regardless of client count.
+  bool local_storage = 10;
 }
 
 // VaultState is the state of the vault.
@@ -238,3 +247,56 @@ message RestartServerRequest {}
 
 // RestartServerResponse is the empty receipt of a restart.
 message RestartServerResponse {}
+
+// PortableRepository identifies a repository by its code on the source server only.
+message PortableRepository {
+  // The two assigned uppercase letters or digits and any uppercase collision suffix.
+  string letters = 1;
+  // Whether the source tracked the repository by link. The link itself is excluded.
+  bool tracked = 2;
+}
+
+// SetupChecklist is a reminder to sign in again and link folders manually.
+message SetupChecklist {
+  // Unique built-in harness names, without any account information.
+  repeated string harnesses = 1;
+  // At most 1,024 distinct source repository codes with their tracking state.
+  repeated PortableRepository repositories = 2;
+}
+
+// PortableSetup is the complete allowlist for a versioned setup file.
+message PortableSetup {
+  // The only supported version is 1.
+  uint32 version = 1;
+  // The time between browser checks, from 5 to 120 seconds.
+  uint32 site_check_interval_seconds = 2;
+  // The checklist must be present, even when both lists are empty.
+  SetupChecklist checklist = 3;
+}
+
+// GetPortableSetupRequest asks for the current setup, excluding any imported checklist.
+message GetPortableSetupRequest {}
+
+// GetPortableSetupResponse returns only values suitable for the file.
+message GetPortableSetupResponse {
+  // The portable setup for this server.
+  PortableSetup setup = 1;
+}
+
+// RestorePortableSetupRequest carries one reviewed change.
+message RestorePortableSetupRequest {
+  // The service settings revision the owner reviewed.
+  uint64 base_revision = 1;
+  // The validated file contents. Absent only when clearing the checklist.
+  PortableSetup setup = 2;
+  // Explicit confirmation to replace an existing checklist.
+  bool replace_checklist = 3;
+  // Remove the checklist alone. This excludes setup and replace_checklist.
+  bool clear_checklist = 4;
+}
+
+// RestorePortableSetupResponse acknowledges the change. The settings watch sends the record.
+message RestorePortableSetupResponse {
+  // The new service settings revision.
+  uint64 revision = 1;
+}

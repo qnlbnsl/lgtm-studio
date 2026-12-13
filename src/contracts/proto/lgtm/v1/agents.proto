@@ -288,6 +288,8 @@ message Agent {
   bool has_usage_held_messages = 38;
   // The durable requested selection, observations and blocking discrepancy state.
   AgentModelSelection model_selection = 39;
+  // The chat this session belongs to. Empty for agents outside chats.
+  string chat_id = 40;
 }
 
 // ContextUse is the latest reading of how much of the context window a conversation uses.
@@ -482,6 +484,9 @@ message ThreadItem {
   ModelContinuationValidation continuation_validation = 19;
   // The request this user message answers. Present for an owner reply sent as a new message.
   optional string answered_request_id = 20;
+  // When a queued message most recently opened its own turn. Its original
+  // began_at still records when it joined the thread. This is not a receipt.
+  google.protobuf.Timestamp turn_opened_at = 21;
 }
 
 // PhaseSteps is the message with the steps of one phase of a project's workflow that a lead
@@ -685,6 +690,8 @@ enum ThreadNoteKind {
   THREAD_NOTE_KIND_SETUP_RENEWED = 29;
   // The agent stopped because its sign-in was removed. Stage 2, part 6.
   THREAD_NOTE_KIND_SIGN_IN_REMOVED = 30;
+  // A project side chat observed changed paths during its turn. The subject lists them.
+  THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES = 31;
 }
 
 // WatchHarnessChoicesRequest asks for the choices on every machine.

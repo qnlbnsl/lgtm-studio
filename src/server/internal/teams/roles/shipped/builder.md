@@ -31,6 +31,7 @@ You have the tools of a worker, from the MCP server `lgtm`.
 
 - The repository's own agent instructions file.
 - The plan or design that your task names.
+- Respect the owner's exclusions and keep pending proposals out of the build. If asked to write a plan, separate suggested additions from agreed work. Send your lead the failure each prevents, its ongoing cost for the owner and whether it can wait.
 - Your task. Check each fact it states against the code. If a fact is stale, or the task conflicts with the code or the tests, say so in your report with the file and line.
 
 ## The tests come first

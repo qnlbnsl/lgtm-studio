@@ -98,6 +98,69 @@ VALUES ($1, $2, 'describe_harness', $3, now(), now() + interval '5 minutes')`, c
 	}
 }
 
+func TestNamedProfileAfterTokenReplacement(t *testing.T) {
+	f := newUsageFixture(t, "named_profile_rotation")
+	machine := f.addMachine(t, "Studio", HarnessClaude)
+	id := f.add(t, HarnessClaude, "Personal", firstToken).GetId()
+	agentService := agents.NewService(f.store, nil, machines.NewRegistry(), &heldLink{}, nil, nil, t.Context())
+	agentService.SetSignIns(AgentHooks(nil))
+	usageService := usage.NewService(f.store, nil, nil, t.Context())
+	payload, err := proto.Marshal(&linkv1.Command{Action: &linkv1.Command_DescribeHarness{
+		DescribeHarness: &linkv1.DescribeHarness{Harness: HarnessClaude, SignInId: &id},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue := func() string {
+		t.Helper()
+		key, err := store.NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO link_commands (id,machine_id,action,payload,created_at,expires_at)
+				VALUES ($1,$2,'describe_harness',$3,clock_timestamp(),now()+interval '5 minutes')`, key, machine, payload)
+			return err
+		})
+		return key
+	}
+	reply := func(key, model, account string) {
+		t.Helper()
+		report := describedReport(key, account)
+		report.GetDescription().AdapterVersion = "fixture"
+		report.GetDescription().Modes = []*linkv1.HarnessOption{{Id: "auto", Label: "Auto"}}
+		report.GetDescription().Models = []*linkv1.HarnessModel{{Id: model, Label: model}}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if err := usageService.ApplyHarnessDescribed(ctx, tx, machine, report); err != nil {
+				return err
+			}
+			return agentService.ApplyHarnessDescribed(ctx, tx, machine, report)
+		})
+	}
+	old := queue()
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE sign_ins SET revision=revision+1,secret_changed_at=clock_timestamp() WHERE id=$1", id)
+		return err
+	})
+	current := strings.Repeat("2", 64)
+	reply(queue(), "claude-sonnet-5-5", current)
+	reply(old, "claude-opus-5-5", strings.Repeat("1", 64))
+	var data []byte
+	var account usage.Account
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		account, _, _, err = usage.ReadSignInAccount(ctx, tx, machine, id)
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT harness_description FROM sign_in_machines WHERE machine_id=$1 AND sign_in_id=$2", machine, id).Scan(&data)
+	})
+	var profile webv1.HarnessDescription
+	if proto.Unmarshal(data, &profile) != nil || len(profile.Models) != 1 || profile.Models[0].Id != "claude-sonnet-5-5" || account.AccountID != current {
+		t.Fatal("the new credential did not keep its own inventory and usage account")
+	}
+}
+
 func TestAntigravityChecksKeepChoicesByAccountAndMachine(t *testing.T) {
 	f := newUsageFixture(t, "antigravity_descriptions")
 	machine := f.addMachine(t, "Studio", HarnessAntigravity)
@@ -203,4 +266,73 @@ ON CONFLICT (machine_id, harness) DO UPDATE SET describe_command_id=$1, sign_in_
 			t.Errorf("%s account after signed-out profile discovery: got %q, want %q", tc.name, state, tc.want)
 		}
 	}
+}
+
+// The link observes usage before it applies the profile to the sign-in.
+// Both consumers must reject a late check, even when it names the same account.
+func TestRegistryUsageRequiresCurrentDelivery(t *testing.T) {
+	f := newUsageFixture(t, "registry_usage")
+	machine := f.addMachine(t, "Studio", HarnessClaude)
+	id := f.add(t, HarnessClaude, "Personal", firstToken).GetId()
+	svc := usage.NewService(f.store, nil, nil, t.Context())
+	agentService := agents.NewService(f.store, nil, machines.NewRegistry(), &heldLink{}, nil, nil, t.Context())
+	agentService.SetSignIns(AgentHooks(nil))
+	command := func(revision uint64) string {
+		cmd := describe(HarnessClaude, id)
+		cmd.GetDescribeHarness().AccountRevision = revision
+		return f.enqueue(t, machine, cmd, "describe_harness")
+	}
+	old, current := command(1), command(2)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE sign_ins SET registry_id='claude-acp',sync_session=true,document_revision=2 WHERE id=$1", id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,registry_check_id)
+			VALUES ($1,'claude',$2,'works',2,$3)`, id, machine, current)
+		return err
+	})
+	apply := func(report *linkv1.HarnessDescribed) {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if err := svc.ApplyHarnessDescribed(ctx, tx, machine, report); err != nil {
+				return err
+			}
+			return agentService.ApplyHarnessDescribed(ctx, tx, machine, report)
+		})
+	}
+	account := strings.Repeat("1", 64)
+	profile := describedReport(current, account)
+	profile.GetDescription().AdapterVersion = "fixture"
+	profile.GetDescription().Modes = []*linkv1.HarnessOption{{Id: "auto", Label: "Auto"}}
+	apply(profile)
+	observe := func(revision uint64, allowed bool) {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return svc.ApplyAccountUsageObserved(ctx, tx, machine, &linkv1.Event{
+				Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: &linkv1.AccountUsageObserved{
+					Harness: HarnessClaude, AccountId: account, SignInId: &id, CredentialRevision: revision,
+					OrdinaryUsageAllowed: &allowed, ObservedAt: timestamppb.Now(),
+				}},
+			})
+		})
+	}
+	observe(2, true)
+	observe(1, false)
+	observe(0, false)
+	observe(3, false)
+	apply(describedReport(old, strings.Repeat("2", 64)))
+	apply(&linkv1.HarnessDescribed{CommandId: old, Harness: HarnessClaude, Result: &linkv1.HarnessDescribed_Failure{Failure: linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT}})
+	if !f.machineState(t, id, machine).GetDescription().GetSignedIn() {
+		t.Fatal("A stale profile changed the current sign-in")
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		record, bound, found, err := usage.ReadSignInAccount(ctx, tx, machine, id)
+		if err != nil {
+			return err
+		}
+		if !found || bound != account || record.OrdinaryUsageAllowed == nil || !*record.OrdinaryUsageAllowed {
+			t.Fatal("A stale report changed the account binding or its usage decision")
+		}
+		return nil
+	})
 }

@@ -15,7 +15,8 @@ func TestCancelRepositoryActionStopsRunningJob(t *testing.T) {
 		return run.GetId() == slow.GetId() && len(run.GetJobs()) == 1 &&
 			run.GetJobs()[0].GetSteps()[0].GetState() == webv1.RunState_RUN_STATE_RUNNING
 	})
-	shell, child := f.pid(t, "actions-slow-shell"), f.pid(t, "actions-slow-child")
+	shell := f.waitForProcess(t, slow.GetId(), "shell")
+	child := f.waitForProcess(t, slow.GetId(), "child")
 
 	if _, err := f.actions.CancelActionRun(t.Context(), s1RepoKeyed(&webv1.CancelActionRunRequest{RunId: slow.GetId()})); err != nil {
 		t.Fatalf("CancelActionRun failed: %v", err)
@@ -24,6 +25,6 @@ func TestCancelRepositoryActionStopsRunningJob(t *testing.T) {
 	if ended.GetState() != webv1.RunState_RUN_STATE_CANCELLED || ended.GetJobs()[0].GetState() != webv1.RunState_RUN_STATE_CANCELLED {
 		t.Fatalf("The run and its running job should end cancelled, got %v.", ended)
 	}
-	restFGone(t, "the repository step's shell", shell)
-	restFGone(t, "the repository step's background process", child)
+	shell()
+	child()
 }

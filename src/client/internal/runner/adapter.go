@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 // adapterLaunch is what the guard executes and verifies.
@@ -256,19 +256,6 @@ func (c *adapterCache) archiveChecksum() string {
 	return hex.EncodeToString(digest[:])
 }
 
-func privateAdapterDirectory(path string) bool {
-	var stat unix.Stat_t
-	return unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
-		stat.Mode&0o077 == 0 && int(stat.Uid) == os.Geteuid()
-}
-
-// A published entry is a directory of the owner that only the owner can read and search.
-func publishedAdapterDirectory(path string) bool {
-	var stat unix.Stat_t
-	return unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
-		stat.Mode&0o7777 == 0o500 && int(stat.Uid) == os.Geteuid()
-}
-
 // readAdapterDirectory reads at most limit names of the entry, enough to see one name too many.
 func readAdapterDirectory(path string, limit int) ([]string, error) {
 	dir, err := os.Open(path)
@@ -277,37 +264,6 @@ func readAdapterDirectory(path string, limit int) ([]string, error) {
 	}
 	defer dir.Close()
 	return dir.Readdirnames(limit)
-}
-
-// verifyAdapterMember hashes one published member through a descriptor that matches its name.
-func verifyAdapterMember(path string, member adapterMember) (adapterFileIdentity, bool) {
-	var named unix.Stat_t
-	if unix.Lstat(path, &named) != nil || !publishedAdapterMember(named, member.size) {
-		return adapterFileIdentity{}, false
-	}
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return adapterFileIdentity{}, false
-	}
-	file := os.NewFile(uintptr(fd), path)
-	defer file.Close()
-	var opened unix.Stat_t
-	if unix.Fstat(fd, &opened) != nil || opened.Dev != named.Dev || opened.Ino != named.Ino ||
-		!publishedAdapterMember(opened, member.size) {
-		return adapterFileIdentity{}, false
-	}
-	hash := sha256.New()
-	n, err := io.Copy(hash, io.LimitReader(file, member.size+1))
-	if err != nil || n != member.size || [sha256.Size]byte(hash.Sum(nil)) != member.digest {
-		return adapterFileIdentity{}, false
-	}
-	return adapterFileIdentity{Device: uint64(opened.Dev), Inode: opened.Ino}, true
-}
-
-// A published member is a single-link regular file of the owner, readable and executable only by it.
-func publishedAdapterMember(stat unix.Stat_t, size int64) bool {
-	return stat.Mode&unix.S_IFMT == unix.S_IFREG && stat.Mode&0o7777 == 0o500 &&
-		int(stat.Uid) == os.Geteuid() && stat.Nlink == 1 && stat.Size == size
 }
 
 func (c *adapterCache) prepareRoot() error {
@@ -530,7 +486,7 @@ func (x *adapterExtraction) write(name string, regular bool, size int64, data io
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, 0o700)
+	file, err := platform.Open(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
 	if err != nil {
 		return err
 	}

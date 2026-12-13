@@ -64,6 +64,25 @@ func runMerge(t *testing.T, workspace string, command *linkv1.MergeBranch) Merge
 }
 
 func TestMergeBranch(t *testing.T) {
+	t.Run("a held full run pins the branch and its base", func(t *testing.T) {
+		f, root, first := mergeCheckout(t)
+		command := mergeCommand(root, first, "main", "work")
+		command.ExpectedHead = first
+		command.TestedBranch, command.Branch = command.Branch, ""
+		if got := runMerge(t, f.base, command); got.Done != nil || f.gitCommand(t, root, "rev-parse", "HEAD") != first {
+			t.Fatal("merged a project head that was not tested")
+		}
+		command.ExpectedHead = f.gitCommand(t, root, "rev-parse", "work")
+		f.commitFile(t, root, "another.txt", "other\n", "A newer base")
+		if got := runMerge(t, f.base, command); got.Done != nil {
+			t.Fatal("merged into a divergent base")
+		}
+		command.Target = "dev"
+		got := runMerge(t, f.base, command)
+		if !got.Done.GetChangedPathsKnown() || !slices.Equal(got.Done.GetChangedPaths(), []string{"work.txt"}) {
+			t.Fatalf("the tested merge should report the difference from its first parent, got %v", got.Done)
+		}
+	})
 	t.Run("into a branch that no checkout holds, in a temporary worktree", func(t *testing.T) {
 		f, root, first := mergeCheckout(t)
 		workspace := filepath.Join(f.base, "workspace")

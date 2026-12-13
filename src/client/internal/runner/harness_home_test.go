@@ -451,7 +451,7 @@ func TestUsageObservationNamesTheSignIn(t *testing.T) {
 	}
 	t.Cleanup(r.stop)
 	account := strings.Repeat("ab", 32)
-	sink := r.signInLimitSink(claudeHarness, account, signInTestID)
+	sink := r.signInLimitSink(claudeHarness, account, signInTestID, 7)
 	if sink == nil {
 		t.Fatal("a start with an account got no receiver of its readings")
 	}
@@ -460,6 +460,9 @@ func TestUsageObservationNamesTheSignIn(t *testing.T) {
 	case event := <-events:
 		if got := event.GetAccountUsageObserved().GetSignInId(); got != signInTestID {
 			t.Fatalf("the reading names the sign-in %q, want %q", got, signInTestID)
+		}
+		if event.GetAccountUsageObserved().CredentialRevision != 7 {
+			t.Fatal("the usage reading lost the launch credential revision")
 		}
 	case <-t.Context().Done():
 		t.Fatal("no reading was reported")

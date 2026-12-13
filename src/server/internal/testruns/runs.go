@@ -92,6 +92,10 @@ func (p *Part) RunTests(ctx context.Context, tx *store.Tx, machineID, agentID, s
 	if !link.ValidTestSource(source) || (req.Commit != nil && source.GetCommit() != req.GetCommit()) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errSourceNotHeld)
 	}
+	deleted, ok := deletedPaths(source)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("Invalid deletion positions in the test source."))
+	}
 	var size int64
 	var digest []byte
 	err := tx.QueryRow(ctx, `
@@ -175,12 +179,12 @@ INSERT INTO test_runs (id, repository_id, project_id, agent_id, agent_machine_id
 VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued')`,
 		runID, repositoryID, project, agentID, machineID, int32(scope), source.Commit, source.GetTreeId(),
 		source.GetWithChanges(), size, digest, effective.Text, effective.SHA256, differs,
-		scope == linkv1.TestScope_TEST_SCOPE_CHANGED && source.GetChangedPathsKnown(),
-		changedPathsForRun(scope, source))
+		source.GetChangedPathsKnown(),
+		changedPathsForRun(source))
 	if err != nil {
 		return nil, err
 	}
-	legs, err := p.makeLegs(ctx, tx, runID, repositoryID, suites)
+	legs, err := p.makeLegs(ctx, tx, runID, repositoryID, suites, deleted)
 	if err != nil {
 		return nil, err
 	}
@@ -194,8 +198,29 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 	return &linkv1.RunTestsResult{RunId: runID, Legs: legs}, nil
 }
 
-func changedPathsForRun(scope linkv1.TestScope, source *linkv1.TestSource) []string {
-	if scope != linkv1.TestScope_TEST_SCOPE_CHANGED || !source.GetChangedPathsKnown() {
+// Resolve positions against the original list before any selection or sorting.
+// An older client makes no deletion claims.
+func deletedPaths(source *linkv1.TestSource) (map[string]bool, bool) {
+	indices := source.GetDeletedPathIndices()
+	if len(indices) == 0 {
+		return nil, true
+	}
+	paths := source.GetChangedPaths()
+	if !source.GetChangedPathsKnown() || len(indices) > len(paths) || len(dedupe(paths)) != len(paths) {
+		return nil, false
+	}
+	deleted := make(map[string]bool, len(indices))
+	for i, index := range indices {
+		if index >= uint32(len(paths)) || (i > 0 && index <= indices[i-1]) {
+			return nil, false
+		}
+		deleted[paths[index]] = true
+	}
+	return deleted, true
+}
+
+func changedPathsForRun(source *linkv1.TestSource) []string {
+	if !source.GetChangedPathsKnown() {
 		return []string{}
 	}
 	return nonNil(source.GetChangedPaths())
@@ -217,11 +242,9 @@ func nonNil(values []string) []string {
 // makeLegs stores one leg for each suite and operating system. A leg that no approved runner fits
 // ends at once as "No machine fits" with its unmet needs (rule 38); every other leg waits for its
 // list job.
-func (p *Part) makeLegs(ctx context.Context, tx *store.Tx, runID, repositoryID string, suites []Suite) ([]*linkv1.TestLegStatus, error) {
-	var changedKnown bool
-	var changed []string
-	if err := tx.QueryRow(ctx, `SELECT scope = 1 AND changed_paths_known, changed_paths FROM test_runs WHERE id = $1`,
-		runID).Scan(&changedKnown, &changed); err != nil {
+func (p *Part) makeLegs(ctx context.Context, tx *store.Tx, runID, repositoryID string, suites []Suite, deleted map[string]bool) ([]*linkv1.TestLegStatus, error) {
+	selection, scoped, problem, err := selectRun(ctx, tx, runID, deleted)
+	if err != nil {
 		return nil, err
 	}
 	runners, err := p.readRunners(ctx, tx)
@@ -243,7 +266,10 @@ func (p *Part) makeLegs(ctx context.Context, tx *store.Tx, runID, repositoryID s
 		for _, os := range suite.OS {
 			unmet := closestUnmet(suite, os, runners)
 			state := legWaiting
-			if changedKnown && len(suite.MatchingPaths(changed)) == 0 {
+			_, affected := selection.Suites[suite.Key]
+			if problem != "" {
+				state, unmet = legErrored, nil
+			} else if scoped && !affected {
 				state, unmet = legNotAffected, nil
 			} else if len(unmet) > 0 {
 				state = legNoMachineFits
@@ -390,8 +416,10 @@ WHERE r.id = $1 GROUP BY r.id`, runID).Scan(&repositoryID, &class, &open, &packi
 	if err := summarizeResults(ctx, tx, runID); err != nil {
 		return err
 	}
-	if err := rememberItemTimes(ctx, tx, runID, repositoryID); err != nil {
-		return err
+	if class != "mutation" {
+		if err := rememberItemTimes(ctx, tx, runID, repositoryID); err != nil {
+			return err
+		}
 	}
 	tag, err := tx.Exec(ctx, `
 UPDATE test_legs l SET state = 'over_budget'
@@ -425,10 +453,22 @@ UPDATE test_runs SET state = $2, finished_at = clock_timestamp(), started_at = c
 WHERE id = $1`, runID, outcome, bell); err != nil {
 		return err
 	}
+	if err := p.finishMutations(ctx, tx, runID, class, outcome); err != nil {
+		return err
+	}
+	if class == "full" {
+		if err := recordFullOutcome(ctx, tx, runID, repositoryID, outcome); err != nil {
+			return err
+		}
+	}
 	if class == "full" && outcome == legPassed {
-		// A later passing run of the owner removes the failed runs of the repository from the bell.
+		if err := proposeFirstIndex(ctx, tx, runID, repositoryID); err != nil {
+			return err
+		}
+		// Only a complete pass on the same branch clears an earlier failure.
 		cleared, err := collectStrings(ctx, tx, `
 UPDATE test_runs SET bell = false WHERE repository_id = $1 AND bell
+  AND full_branch = (SELECT full_branch FROM test_runs WHERE id = $2 AND full_certified)
   AND (created_at, id) < (SELECT created_at, id FROM test_runs WHERE id = $2) RETURNING id`, repositoryID, runID)
 		if err != nil {
 			return err
@@ -492,9 +532,10 @@ func readRuns(ctx context.Context, q machines.Querier, filter runFilter) ([]*lgt
 	}
 	rows, err := q.Query(ctx, `
 SELECT r.id, r.repository_id, r.project_id, r.agent_id, r.scope, r.commit, r.tree_id, r.with_changes, r.state,
-       r.created_at, r.started_at, r.finished_at, r.definition_sha256, r.definition_differs, coalesce(r.failure, '')
+       r.created_at, r.started_at, r.finished_at, r.definition_sha256, r.definition_differs, coalesce(r.failure, ''),
+       r.mutation_state, r.mutation_findings, r.selection_error, coalesce(r.selection->'Uncovered', '[]')
 FROM test_runs r
-WHERE ($1 = '' OR r.repository_id = $1) AND ($2::text IS NULL OR r.project_id = $2) AND ($3 = '' OR r.id = $3)
+WHERE r.class <> 'mutation' AND ($1 = '' OR r.repository_id = $1) AND ($2::text IS NULL OR r.project_id = $2) AND ($3 = '' OR r.id = $3)
 ORDER BY r.created_at DESC, r.id DESC LIMIT $4`, filter.repositoryID, filter.projectID, filter.runID, filter.limit)
 	if err != nil {
 		return nil, err
@@ -512,12 +553,15 @@ ORDER BY r.created_at DESC, r.id DESC LIMIT $4`, filter.repositoryID, filter.pro
 	var runRows []runRow
 	for rows.Next() {
 		row := runRow{run: &lgtmv1.TestRun{}}
+		var proof, problem string
+		var findings, uncovered []string
 		if err := rows.Scan(&row.run.Id, &row.run.RepositoryId, &row.projectID, &row.agentID, &row.scope, &row.commitP,
 			&row.run.TreeId, &row.run.WithChanges, &row.state, &row.createdAt, &row.startedAt, &row.finishedAt,
-			&row.definitionSHA, &row.run.DefinitionDiffers, &row.failure); err != nil {
+			&row.definitionSHA, &row.run.DefinitionDiffers, &row.failure, &proof, &findings, &problem, &uncovered); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		row.run.ProofStatus = proofStatus(proof, findings, problem, uncovered)
 		runRows = append(runRows, row)
 	}
 	rows.Close()

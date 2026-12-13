@@ -5,7 +5,7 @@ import { harnessId, useRegistry } from './server/registry';
 // The rows and dialogs follow the mock's accounts in screens/service.tsx (`SubRow`, `AddSubscription`,
 // `HarnessSignIn`) and its sign-in terminal in live/signin.tsx. A sign-in belongs to a harness and may work on
 // several machines, so its row shows each machine's state, and the actions of one machine name that machine.
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentState } from '@lgtm/api/agents';
@@ -436,7 +436,9 @@ function useAttempt(scope: SessionScope | null, attempt: SignInAttempt | undefin
   const follow = useRef<AbortController | null>(null);
   const starting = useRef(false);
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; follow.current?.abort(); }, []);
+  // A start reply can arrive between removal of the dialog and passive cleanup.
+  // Stop accepting private output as part of the unmount itself.
+  useLayoutEffect(() => () => { mounted.current = false; follow.current?.abort(); }, []);
   const own = started && attempt?.id === started.id ? attempt : started;
   const current = own ?? (device && attempt && attemptOpen(attempt) ? attempt : undefined);
   const running = !!current && attemptOpen(current);

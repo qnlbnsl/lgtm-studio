@@ -205,7 +205,7 @@ ORDER BY id`, machineID, checkedAt)
 // stallSince is the moment from which a worker's silence counts: its last stored output, the
 // beginning of its active turn, or the beginning of its run, whichever is latest.
 const stallSince = `GREATEST(a.last_output_at, a.started_at,
-    (SELECT i.began_at FROM thread_items i WHERE i.agent_id = a.id AND i.number = a.active_turn))`
+    (SELECT coalesce(i.turn_opened_at, i.began_at) FROM thread_items i WHERE i.agent_id = a.id AND i.number = a.active_turn))`
 
 // WorkerStall returns how long a working worker may store no output in a turn before it counts as
 // stalled: the worker time of the latest sweep, which the text of a worker's notice names.
@@ -432,7 +432,7 @@ SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE lead_id = $1) OR EXISTS (
 // noticeWaits reports whether DeliverMessage refused a notice only for now. Each of these
 // refusals comes before DeliverMessage writes anything, so the write continues.
 func noticeWaits(err error) bool {
-	for _, wait := range []error{errActionEnded, errActionStopping, errActionStarting, errActionMessagesWaiting, errActionInternal, errModeChanging, errUsageHeld} {
+	for _, wait := range []error{errChatPromoting, errActionEnded, errActionStopping, errActionStarting, errActionMessagesWaiting, errActionInternal, errModeChanging, errUsageHeld} {
 		if errors.Is(err, wait) {
 			return true
 		}

@@ -41,6 +41,12 @@ const (
 	// ClientServiceWatchClientsProcedure is the fully-qualified name of the ClientService's
 	// WatchClients RPC.
 	ClientServiceWatchClientsProcedure = "/lgtm.v1.ClientService/WatchClients"
+	// ClientServiceGetClientEnrollmentProcedure is the fully-qualified name of the ClientService's
+	// GetClientEnrollment RPC.
+	ClientServiceGetClientEnrollmentProcedure = "/lgtm.v1.ClientService/GetClientEnrollment"
+	// ClientServiceSetClientAccessProcedure is the fully-qualified name of the ClientService's
+	// SetClientAccess RPC.
+	ClientServiceSetClientAccessProcedure = "/lgtm.v1.ClientService/SetClientAccess"
 	// ClientServiceCreateClientTokenProcedure is the fully-qualified name of the ClientService's
 	// CreateClientToken RPC.
 	ClientServiceCreateClientTokenProcedure = "/lgtm.v1.ClientService/CreateClientToken"
@@ -84,6 +90,10 @@ type ClientServiceClient interface {
 	// Storing a command of a different kind after the failure leaves the entry visible.
 	// Removing the machine clears its entries through the existing removed_id arm.
 	WatchClients(context.Context, *connect.Request[v1.WatchClientsRequest]) (*connect.ServerStreamForClient[v1.WatchClientsResponse], error)
+	// GetClientEnrollment lists the addresses that the owner can confirm before issuing a token.
+	GetClientEnrollment(context.Context, *connect.Request[v1.GetClientEnrollmentRequest]) (*connect.Response[v1.GetClientEnrollmentResponse], error)
+	// SetClientAccess opens or closes the local server's separate listener for clients.
+	SetClientAccess(context.Context, *connect.Request[v1.SetClientAccessRequest]) (*connect.Response[v1.SetClientAccessResponse], error)
 	// CreateClientToken makes a token that one new client uses once to join this server.
 	// The server's own command `lgtm-server join-token` makes the same kind of token.
 	// A call that carries `Lgtm-Request-Key` is refused with `invalid_argument` before any token is
@@ -126,6 +136,18 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+ClientServiceWatchClientsProcedure,
 			connect.WithSchema(clientServiceMethods.ByName("WatchClients")),
+			connect.WithClientOptions(opts...),
+		),
+		getClientEnrollment: connect.NewClient[v1.GetClientEnrollmentRequest, v1.GetClientEnrollmentResponse](
+			httpClient,
+			baseURL+ClientServiceGetClientEnrollmentProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("GetClientEnrollment")),
+			connect.WithClientOptions(opts...),
+		),
+		setClientAccess: connect.NewClient[v1.SetClientAccessRequest, v1.SetClientAccessResponse](
+			httpClient,
+			baseURL+ClientServiceSetClientAccessProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("SetClientAccess")),
 			connect.WithClientOptions(opts...),
 		),
 		createClientToken: connect.NewClient[v1.CreateClientTokenRequest, v1.CreateClientTokenResponse](
@@ -188,6 +210,8 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 // clientServiceClient implements ClientServiceClient.
 type clientServiceClient struct {
 	watchClients        *connect.Client[v1.WatchClientsRequest, v1.WatchClientsResponse]
+	getClientEnrollment *connect.Client[v1.GetClientEnrollmentRequest, v1.GetClientEnrollmentResponse]
+	setClientAccess     *connect.Client[v1.SetClientAccessRequest, v1.SetClientAccessResponse]
 	createClientToken   *connect.Client[v1.CreateClientTokenRequest, v1.CreateClientTokenResponse]
 	revokeClientToken   *connect.Client[v1.RevokeClientTokenRequest, v1.RevokeClientTokenResponse]
 	approveClient       *connect.Client[v1.ApproveClientRequest, v1.ApproveClientResponse]
@@ -202,6 +226,16 @@ type clientServiceClient struct {
 // WatchClients calls lgtm.v1.ClientService.WatchClients.
 func (c *clientServiceClient) WatchClients(ctx context.Context, req *connect.Request[v1.WatchClientsRequest]) (*connect.ServerStreamForClient[v1.WatchClientsResponse], error) {
 	return c.watchClients.CallServerStream(ctx, req)
+}
+
+// GetClientEnrollment calls lgtm.v1.ClientService.GetClientEnrollment.
+func (c *clientServiceClient) GetClientEnrollment(ctx context.Context, req *connect.Request[v1.GetClientEnrollmentRequest]) (*connect.Response[v1.GetClientEnrollmentResponse], error) {
+	return c.getClientEnrollment.CallUnary(ctx, req)
+}
+
+// SetClientAccess calls lgtm.v1.ClientService.SetClientAccess.
+func (c *clientServiceClient) SetClientAccess(ctx context.Context, req *connect.Request[v1.SetClientAccessRequest]) (*connect.Response[v1.SetClientAccessResponse], error) {
+	return c.setClientAccess.CallUnary(ctx, req)
 }
 
 // CreateClientToken calls lgtm.v1.ClientService.CreateClientToken.
@@ -263,6 +297,10 @@ type ClientServiceHandler interface {
 	// Storing a command of a different kind after the failure leaves the entry visible.
 	// Removing the machine clears its entries through the existing removed_id arm.
 	WatchClients(context.Context, *connect.Request[v1.WatchClientsRequest], *connect.ServerStream[v1.WatchClientsResponse]) error
+	// GetClientEnrollment lists the addresses that the owner can confirm before issuing a token.
+	GetClientEnrollment(context.Context, *connect.Request[v1.GetClientEnrollmentRequest]) (*connect.Response[v1.GetClientEnrollmentResponse], error)
+	// SetClientAccess opens or closes the local server's separate listener for clients.
+	SetClientAccess(context.Context, *connect.Request[v1.SetClientAccessRequest]) (*connect.Response[v1.SetClientAccessResponse], error)
 	// CreateClientToken makes a token that one new client uses once to join this server.
 	// The server's own command `lgtm-server join-token` makes the same kind of token.
 	// A call that carries `Lgtm-Request-Key` is refused with `invalid_argument` before any token is
@@ -301,6 +339,18 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		ClientServiceWatchClientsProcedure,
 		svc.WatchClients,
 		connect.WithSchema(clientServiceMethods.ByName("WatchClients")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceGetClientEnrollmentHandler := connect.NewUnaryHandler(
+		ClientServiceGetClientEnrollmentProcedure,
+		svc.GetClientEnrollment,
+		connect.WithSchema(clientServiceMethods.ByName("GetClientEnrollment")),
+		connect.WithHandlerOptions(opts...),
+	)
+	clientServiceSetClientAccessHandler := connect.NewUnaryHandler(
+		ClientServiceSetClientAccessProcedure,
+		svc.SetClientAccess,
+		connect.WithSchema(clientServiceMethods.ByName("SetClientAccess")),
 		connect.WithHandlerOptions(opts...),
 	)
 	clientServiceCreateClientTokenHandler := connect.NewUnaryHandler(
@@ -361,6 +411,10 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		switch r.URL.Path {
 		case ClientServiceWatchClientsProcedure:
 			clientServiceWatchClientsHandler.ServeHTTP(w, r)
+		case ClientServiceGetClientEnrollmentProcedure:
+			clientServiceGetClientEnrollmentHandler.ServeHTTP(w, r)
+		case ClientServiceSetClientAccessProcedure:
+			clientServiceSetClientAccessHandler.ServeHTTP(w, r)
 		case ClientServiceCreateClientTokenProcedure:
 			clientServiceCreateClientTokenHandler.ServeHTTP(w, r)
 		case ClientServiceRevokeClientTokenProcedure:
@@ -390,6 +444,14 @@ type UnimplementedClientServiceHandler struct{}
 
 func (UnimplementedClientServiceHandler) WatchClients(context.Context, *connect.Request[v1.WatchClientsRequest], *connect.ServerStream[v1.WatchClientsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ClientService.WatchClients is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) GetClientEnrollment(context.Context, *connect.Request[v1.GetClientEnrollmentRequest]) (*connect.Response[v1.GetClientEnrollmentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ClientService.GetClientEnrollment is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) SetClientAccess(context.Context, *connect.Request[v1.SetClientAccessRequest]) (*connect.Response[v1.SetClientAccessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ClientService.SetClientAccess is not implemented"))
 }
 
 func (UnimplementedClientServiceHandler) CreateClientToken(context.Context, *connect.Request[v1.CreateClientTokenRequest]) (*connect.Response[v1.CreateClientTokenResponse], error) {

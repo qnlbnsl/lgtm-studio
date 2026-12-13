@@ -141,6 +141,8 @@ message MachineCall {
     GitRemote git_remote = 43;
     // Read or fence an earlier governed generation without executing its prompt.
     GenerationOutcome generation_outcome = 44;
+    // Copy verified repository chat edits into the new lead's worktree.
+    StageChatPromotion stage_chat_promotion = 45;
   }
 }
 
@@ -220,6 +222,8 @@ message CallReply {
     OwnSettings read_own_settings = 42;
     // The result of the remote operation.
     GitRemoteResult git_remote = 43;
+    // The source checkout is unchanged until the committed lead start arrives.
+    StageChatPromotionReply stage_chat_promotion = 45;
   }
 }
 
@@ -955,6 +959,8 @@ message ActionFile {
   bytes dispatch_defaults = 10;
   // The declared workflow_dispatch inputs, in workflow order.
   repeated DispatchInput dispatch_inputs = 11;
+  // The lowercase SHA-256 digest of the exact workflow bytes that were listed.
+  string workflow_sha256 = 12;
 }
 
 // DispatchInput describes a value the owner can give when starting a workflow.
@@ -1214,4 +1220,28 @@ message GenerationOutcome {
   string original_call_id = 1;
   // The exact original request, including its saved launch policy.
   GenerateText original_request = 2;
+}
+
+// Only the client holds the edit evidence and the native session files.
+message StageChatPromotion {
+  // The agent whose private record proves edit ownership.
+  string source_agent_id = 1;
+  // The new lead whose worktree receives those edits.
+  string lead_agent_id = 2;
+  // The attached repository identified by the call's checkout path.
+  FolderTarget folder_target = 3;
+  // The fresh project branch.
+  string branch = 4;
+  // The local merge target of the project.
+  string start_point = 5;
+  // The selected harness and an optional session eligible for local continuation.
+  string harness = 6;
+  // An empty value requests a fresh session.
+  string session_id = 7;
+}
+
+// A successful staging preserves all changes in the source checkout.
+message StageChatPromotionReply {
+  // True only after the named session is available in the lead's private home.
+  bool session_ready = 1;
 }

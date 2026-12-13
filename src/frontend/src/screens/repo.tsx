@@ -1,3 +1,6 @@
+import { ChatScope } from '@lgtm/api/chats';
+import { chatsOffered } from '../server/chats';
+import { ChatsPage } from './scoped-chat';
 import { ModelsPage } from './model-defaults';
 import { settingsOffered } from '../server/settings';
 // A repository's own view. A repository has a main checkout on its base branch, and a
@@ -62,6 +65,8 @@ const REPO_TABS: TabItem[] = [
 
 function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean {
   switch (child) {
+    case 'chats':
+      return parts.length <= 4 && chatsOffered();
     case 'center':
     case 'terminal':
       return parts.length <= 3;
@@ -104,9 +109,10 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const testsTab = s.server.repositoryMode && testsOffered();
   const agentFiles = s.server.repositoryMode && agentFilesOffered();
   const actionsTab = s.server.repositoryMode && actionsOffered();
-  const repoTabs = [...REPO_TABS, ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...((s.server.repositoryMode || s.server.sample) ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
+  const chats = s.server.agentMode && chatsOffered() && repositoryAgentOf(s, repoId);
+  const repoTabs = [REPO_TABS[0]!, ...(chats ? [{ id: 'chats', label: t('chats.tab') }] : []), ...REPO_TABS.slice(1), ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...((s.server.repositoryMode || s.server.sample) ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
   const tab = terminal || repoTabs.some(({ id }) => id === child) ? child : 'center';
-  const title = terminal ? t('repo.repo_view.terminal') : tab === 'settings' ? t('agent_files.settings_tab') : TITLES[tab];
+  const title = tab === 'chats' ? t('chats.tab') : terminal ? t('repo.repo_view.terminal') : tab === 'settings' ? t('agent_files.settings_tab') : TITLES[tab];
   useEffect(() => { if (!r) return undefined; document.title = t('repo.document_title.repository', { title, repo: r.name }); return () => { document.title = t('repo.document_title.default'); }; }, [title, r?.name]);
   const row = useRef<HTMLElement>(null);
   if (!r) return <div class="view-body"><div class="page"><div class="empty" data-empty><strong>{t('repo.repo_view.this_repository_is_not_known')}</strong><span><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></span></div></div></div>;
@@ -155,6 +161,12 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
         <Tabs tabs={repoTabs.filter(({ id }) => id === 'settings')} current={tab} base={`/r/${r.id}/`} />
       </nav>
       <div class="view-body">{settingsBody ?? unavailable}</div>
+    </div></div>;
+    if (tab === 'chats' && chats) return <div class="workspace"><div class="view">
+      <nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>{tabLinks}</nav>
+      <div class="view-body" style="overflow:hidden;display:flex;flex-direction:column">
+        {withTerm(<ChatsPage key={r.id} s={s} lead={chats} parent={{ scope: ChatScope.REPOSITORY, repositoryId: r.id }} route={route} />)}
+      </div>
     </div></div>;
     // Actions lists workflows from the same first main checkout as the server.
     const actionFolder = folders.reduce((first, folder) => folder.id < first.id ? folder : first);

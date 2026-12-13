@@ -177,9 +177,11 @@ service ProjectService {
   //
   // The decoded request body limit is 262,144 bytes. The goal is limited to 32,768
   // decoded bytes and must contain nonblank text without a zero byte. The server
-  // preserves the goal verbatim. The name uses the goal's first sentence with leading filler
-  // removed and spaces normalized, capped at 128 bytes at a character boundary. A blank line
-  // ends the first sentence as a sentence mark does.
+  // preserves the goal verbatim. The server suggests a short work project name from the
+  // goal's first sentence with leading filler removed and spaces normalized. It prefers
+  // a complete phrase of at most seven words and 42 Unicode code points. The name is
+  // capped at 128 bytes at a character boundary. A repository project uses the repository
+  // name. Editing the goal keeps the saved name.
   //
   // After connectivity, the server checks inventory readiness, folder eligibility,
   // reservation, reported capacity and harness choices, in that order. For the machine
@@ -764,6 +766,10 @@ message CreateProjectRequest {
   bool owner_harness_default = 15;
   // Continue a saved native session in a new work project of the same repository and account.
   optional string recover_agent_id = 16;
+  // Pin the displayed checkpoint. Required when the source is still running offline.
+  string recover_backup_id = 17;
+  // The owner selected an offline source and accepted stopping it on reconnect.
+  string recover_disconnected_start_id = 18;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -1144,11 +1150,16 @@ message ListSessionBackupsRequest {
   string repository_id = 1;
   string sign_in_id = 2;
   string harness = 3;
+  // Include disconnected agents that require an explicit takeover.
+  bool include_disconnected = 4;
 }
 message SessionBackupSummary {
   string agent_id = 1;
   string project_name = 2;
   string machine_name = 3;
   google.protobuf.Timestamp saved_at = 4;
+  string backup_id = 5;
+  // A disconnected source might still be working in its original checkout.
+  string disconnected_start_id = 6;
 }
 message ListSessionBackupsResponse { repeated SessionBackupSummary backups = 1; }

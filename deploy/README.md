@@ -1,5 +1,62 @@
 # Run the LGTM Studio stack
 
+## Choose where the server runs
+
+For the dedicated Linux download, follow [the setup and recovery guide](server-setup.md).
+It uses the versioned images in the archive.
+The existing checkout-based stack keeps its original storage, configuration and startup commands.
+
+A desktop running SQLite can also coordinate other computers.
+In **Machines**, select **Add client**, **This computer**, and **Keep SQLite**.
+Select a private address on a trusted network.
+Confirm **Enable client access** to open port 18879 on that address.
+The listener uses Transport Layer Security (TLS) for every remote client connection and installer download.
+The website stays on the local computer.
+The desktop and its own client can still connect over loopback.
+These settings leave dedicated servers and their proxies unchanged.
+
+The installation creates a certificate for the selected address.
+The command from **Machines** supplies the public certificate and a fingerprint of its key to curl.
+Every download must match the certificate, the host, the key fingerprint and the expected checksum.
+Copy the command directly from the local website.
+Do not bypass a failed check or add the certificate to the system trust store.
+The invitation pins the same public key for enrollment, account synchronization and subsequent connections.
+A client from the earlier unencrypted preview needs a new enrollment.
+
+Keep the private file `client-access.pem` in the server data folder with the rest of the installation.
+Never share it with the client.
+The certificate survives a restart.
+Studio renews it with the same key when it starts within 30 days of expiry or when you select a different address.
+A client still needs a new invitation to change its saved address.
+If the file is damaged, remote access stops.
+Restore the original file from a private backup before retrying.
+
+Check the firewall and network route from the client computer before sharing the invitation.
+The server remembers the address across restarts.
+It never selects a replacement if that address disappears.
+Use **Disable client access** to disconnect remote clients and forget the address.
+Approved identities remain in the workspace.
+
+For a different server, use **Another computer**.
+Connecting opens a separate workspace.
+It leaves the local database and keys in place.
+
+## Assemble a dedicated release
+
+On an isolated Linux build host, run the following command from the selected Git revision.
+Replace the example version with the release version.
+The output archive must be a new file.
+
+```bash
+deploy/package-server.sh v1.2.3 "$(git rev-parse HEAD)" LGTM-Studio-server-linux-amd64.tar.gz
+```
+
+The command builds the committed source tree and downloads the pinned dependencies.
+It saves five images and the matching setup guide.
+It never publishes a release.
+Run `deploy/test/package-server.sh` for an offline fixture check with the Compose parser.
+Verify the real archive on a clean host before publication.
+
 ## Run this repository's checks by hand
 
 Open **Actions** in LGTM Studio, select a workflow and a machine, and start

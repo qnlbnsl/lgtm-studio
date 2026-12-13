@@ -187,6 +187,26 @@ func (b *Board) UpdateSprint(ctx context.Context, tx *store.Tx, callerID string,
 	if err := checkSprintStatements(ctx, tx, p.ID, req.GetStatements().GetNumbers()); err != nil {
 		return nil, err
 	}
+	// Adding newly approved scope to an existing sprint needs the same
+	// screen decision as planning a new sprint for it.
+	if numbers := req.GetStatements().GetNumbers(); len(numbers) > 0 {
+		var addsProposal bool
+		if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM sprints s JOIN end_result_statements e ON e.project_id = s.project_id
+    WHERE s.id = $1 AND e.proposed AND e.number = ANY($2) AND NOT (e.number = ANY(s.statements)))`,
+			sprint.ID, statementNumbers(numbers)).Scan(&addsProposal); err != nil {
+			return nil, err
+		}
+		if addsProposal {
+			effective, err := b.workflows.ForProject(ctx, tx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := b.checkPlanning(ctx, tx, p, effective.Workflow.GetSettings().GetMockupApprovalBeforePlanning()); err != nil {
+				return nil, err
+			}
+		}
+	}
 	_, err = tx.Exec(ctx, `
 UPDATE sprints SET
     name = coalesce($2, name), goal = coalesce($3, goal),
@@ -404,6 +424,13 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if err := checkLeadGate(move, facts); err != nil {
 		return nil, err
 	}
+	if evidenceMove(w, sprint.PhaseID, move.GetToPhaseId()) {
+		if reason, err := sprintEvidence(ctx, tx, w, sprint.ID); err != nil {
+			return nil, err
+		} else if reason != "" {
+			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, reason)
+		}
+	}
 	phase := workflow.Phase(w, move.GetToPhaseId())
 	if b.mergeFixSprint != nil && move.GetGate() == workflow.GateFixUsersCannotSee &&
 		phase.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE {
@@ -507,6 +534,13 @@ func (b *Board) ownerMoveSprint(ctx context.Context, tx *store.Tx, sprintID, toP
 		return "", errOwnerNoMove
 	case !met && !override:
 		return "", ownerError{code: codeFailedPrecondition, sentence: sentence}
+	}
+	if evidenceMove(w, sprint.PhaseID, toPhaseID) {
+		if reason, err := sprintEvidence(ctx, tx, w, sprint.ID); err != nil {
+			return "", err
+		} else if reason != "" {
+			return "", ownerError{code: codeFailedPrecondition, sentence: reason}
+		}
 	}
 	from, to := workflow.Phase(w, sprint.PhaseID), workflow.Phase(w, toPhaseID)
 	heading := "The owner moved sprint " + sprint.label() + ", " + sprint.Name + ", from " + phaseName(from, sprint.PhaseID) +
@@ -673,6 +707,17 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 			ProductReviewOpen:    holds[s.Id].productOpen,
 			StuckWaiting:         holds[s.Id].stuck,
 		})
+		if s.GetLane() != webv1.SprintLane_SPRINT_LANE_DONE && counts.GetDone() > 0 {
+			reason, err := sprintEvidence(ctx, q, w, s.Id)
+			if err != nil {
+				return nil, err
+			}
+			for _, move := range s.NextMoves {
+				if reason != "" && move.Met && evidenceMove(w, s.PhaseId, move.GetToPhaseId()) {
+					move.Met, move.Sentence = false, reason
+				}
+			}
+		}
 	}
 	rows, err = q.Query(ctx, `
 SELECT sprint_id, phase_id, text, url, at, by_owner, gate_overridden FROM sprint_outputs WHERE sprint_id = ANY($1)

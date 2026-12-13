@@ -121,6 +121,23 @@ WHERE id = $1 AND start_mode = $3 AND NOT writer_closed AND session_id IS DISTIN
 	if err != nil {
 		return err
 	}
+	if c.sessionID == nil && lead.signInID != nil {
+		source, session, err := pendingRestore(ctx, tx, report.AgentId)
+		if err != nil {
+			return err
+		}
+		if source != "" && session != report.SessionId {
+			return s.failSettledLead(ctx, tx, machineID, settlementTarget{
+				agentID: report.AgentId, startID: report.StartId, kind: link.CommandStartAgent,
+			}, "session_missing", lead.holdsFolder, false)
+		}
+		if source != "" {
+			if _, err := tx.Exec(ctx, `UPDATE native_session_backups SET transferred=true
+				WHERE id=(SELECT backup_id FROM native_session_restores WHERE agent_id=$1)`, report.AgentId); err != nil {
+				return err
+			}
+		}
+	}
 	if (c.replacement || c.startMode == modeInteractive) && c.sessionID != nil && *c.sessionID != report.SessionId {
 		if c.replacement {
 			// The start of the change opened another session: it stops, and its release fails the
@@ -139,13 +156,17 @@ WHERE id = $1 AND start_mode = $3 AND NOT writer_closed AND session_id IS DISTIN
 	// back from its terminal: an ACP session reports its own, and a terminal is read again.
 	var opened *int64
 	err = tx.QueryRow(ctx, `
-UPDATE agents SET run_id = $2, session_id = $3, model_id = $4, effort_id = $5, mode_id = $6,
+UPDATE agents SET run_id = $2, session_id = $3, mode_id = $6,
+    -- A harness may omit its model report. Keep the chat's inherited choice for resume.
+    model_id = coalesce($4, CASE WHEN chat_id IS NOT NULL THEN model_id END),
+    effort_id = coalesce($5, CASE WHEN chat_id IS NOT NULL THEN effort_id END),
     observed_model_id = NULL, observed_effort_id = NULL, started_at = clock_timestamp(),
     context_used_tokens = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_used_tokens END,
     context_window_tokens = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_window_tokens END,
     context_observed_at = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_observed_at END,
     context_event_number = CASE WHEN session_id IS DISTINCT FROM $3 THEN NULL ELSE context_event_number END,
     state = CASE WHEN start_without_turn THEN 'idle' ELSE 'working' END,
+    chat_idle_since = CASE WHEN chat_id IS NOT NULL AND start_without_turn THEN clock_timestamp() END,
     active_turn = CASE WHEN start_without_turn THEN NULL ELSE start_turn END,
     start_without_turn = false, state_thread_revision = thread_revision,
     -- A worker with a branch keeps the worktree that its first start made; a resume reports none.
@@ -250,6 +271,9 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		return err
 	}
 	if retryResolution != "" {
+		if source, _, err := pendingRestore(ctx, tx, report.AgentId); err != nil || source != "" {
+			return err
+		}
 		r, err := s.modelPolicy.RetryAttempt(ctx, tx, retryResolution)
 		if errors.Is(err, modelpolicy.ErrAssignment) {
 			return nil
@@ -261,6 +285,11 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return nil
 		}
 		_, err = s.resumeLocked(ctx, tx, machineID, report.AgentId, resumeRequest{modelRetry: r})
+		if errors.Is(err, errResumeSessionChanged) {
+			// A chat cannot take a retry on a different model or account.
+			// Keep the definitive failure and slot release from the old start.
+			return s.modelPolicy.EndAttempt(ctx, tx, r.Id)
+		}
 		return err
 	}
 	if reason == "signed_out" {
@@ -345,6 +374,9 @@ func (s *Service) ApplyTurnEnded(ctx context.Context, tx *store.Tx, machineID st
 		if _, err := tx.Exec(ctx, "UPDATE agents SET last_answer_turn = $2 WHERE id = $1", report.AgentId, *lead.activeTurn); err != nil {
 			return err
 		}
+	}
+	if err := recordProjectChatChanges(ctx, tx, report); err != nil {
+		return err
 	}
 	// The requests of the ended turn stop waiting before a waiting message begins the next turn.
 	if err := s.requestTurnEnded(ctx, tx, report.AgentId, report.StartId, *lead.activeTurn); err != nil {
@@ -475,6 +507,9 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 		if err != nil {
 			return err
 		}
+		if err := refreshRestoreSource(ctx, tx, agentID); err != nil {
+			return err
+		}
 		return recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID)
 	}
 
@@ -569,6 +604,18 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held, keepWaiting bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
+	if marked {
+		// A direct prompt to an idle agent has no waiting row. Keep an
+		// interrupted owner answer only while its receipt is still missing.
+		if _, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
+SELECT a.id, t.number, a.start_id, true, 1 FROM agents a
+JOIN thread_items t ON t.agent_id = a.id AND t.number = a.active_turn AND t.start_id = a.start_id
+WHERE a.id = $1 AND t.answered_request_id IS NOT NULL AND t.delivery = 'sent'
+ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
+			return err
+		}
+	}
 	if state == "failed" || state == "stopped" {
 		var terminalID *string
 		if err := tx.QueryRow(ctx, "SELECT terminal_id FROM agents WHERE id = $1", agentID).Scan(&terminalID); err != nil {
@@ -602,6 +649,7 @@ func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason s
 	// The mark reads the active turn as it was before this write.
 	_, err := tx.Exec(ctx, `
 UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_start = $4,
+    chat_idle_since = CASE WHEN chat_id IS NOT NULL AND $2 = 'idle' THEN clock_timestamp() END,
     holds_folder = $5, active_turn = NULL, state_thread_revision = thread_revision,
     start_without_turn = false,
     run_mode_change = CASE WHEN $2 IN ('failed', 'stopped') AND handoff_mode IS NOT NULL AND run_mode_change = 2 THEN 1 ELSE run_mode_change END,
@@ -621,6 +669,11 @@ UPDATE agents SET state = $2, failure_reason = NULLIF($3, ''), failure_before_st
 WHERE id = $1`, agentID, state, reason, beforeStart, held, marked)
 	if err != nil {
 		return err
+	}
+	if !held && (state == "failed" || state == "stopped") {
+		if err := refreshRestoreSource(ctx, tx, agentID); err != nil {
+			return err
+		}
 	}
 	return recordLeadReference(tx, refresh, "agents", "", agentID)
 }

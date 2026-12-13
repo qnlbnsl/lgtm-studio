@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
@@ -39,6 +40,15 @@ func ScriptedLaunch(adapter string, digest [32]byte, scripts string) func(contex
 			Program: adapter, Args: []string{filepath.Join(scripts, start+".json")},
 			Version: "scripted", Members: map[string][32]byte{adapter: digest}, Harness: harness,
 		}
+		if request.GetGlobalChat() || filepath.Dir(scripts) == filepath.Dir(adapter) {
+			// Isolated fixtures place scripts beside the adapter. Make only this
+			// scripted start's instructions a checked, read-only runtime file.
+			body, err := os.ReadFile(launch.Args[0])
+			if err != nil {
+				return adapterLaunch{}, errGuardAdapter
+			}
+			launch.Members[launch.Args[0]] = sha256.Sum256(body)
+		}
 		if harness == antigravityHarness {
 			launch.AntigravityAuth = antigravityGoogleFiles | antigravityGoogleTerminal | antigravityGeminiKey | antigravityEnterpriseADC
 		}
@@ -71,6 +81,11 @@ func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.Descri
 	defer cancel()
 	detach := context.AfterFunc(r.ctx, cancel)
 	defer detach()
+	if !nativeAgentExecution {
+		// Refuse before resolving an adapter or fetching credentials from the server.
+		return &linkv1.HarnessDescribed{CommandId: id, Harness: request.GetHarness(),
+			Result: &linkv1.HarnessDescribed_Failure{Failure: linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER}}, nil
+	}
 	if request.GetRegistryId() != "" {
 		return r.describeRegistry(ctx, id, request)
 	}

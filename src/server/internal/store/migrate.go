@@ -32,10 +32,15 @@ var (
 type MigrationError struct {
 	Part, File string
 	cause      *Error
+	recovery   string // Fixed guidance only. Never include driver text or database contents.
 }
 
 func (e *MigrationError) Error() string {
-	return "The migration " + e.File + " of the part " + e.Part + " failed."
+	message := "The migration " + e.File + " of the part " + e.Part + " failed."
+	if e.recovery != "" {
+		message += " " + e.recovery
+	}
+	return message
 }
 
 func (e *MigrationError) Unwrap() error { return e.cause }
@@ -68,6 +73,9 @@ func (s *Store) Migrate(ctx context.Context, parts ...Migrations) error {
 	manifest, err := loadMigrations(parts)
 	if err != nil {
 		return err
+	}
+	if s.sqlite != nil {
+		return s.sqlite.migrate(ctx, manifest)
 	}
 	return withTransaction(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite},
 		func(ctx context.Context, tx pgx.Tx) error {
@@ -126,7 +134,7 @@ func loadMigrations(parts []Migrations) (map[string][]migrationFile, error) {
 	return manifest, nil
 }
 
-func applyMigrations(ctx context.Context, tx pgx.Tx, manifest map[string][]migrationFile) error {
+func applyMigrations(ctx context.Context, tx transaction, manifest map[string][]migrationFile) error {
 	rows, err := tx.Query(ctx, "SELECT part, version FROM schema_migrations")
 	if err != nil {
 		return err
@@ -158,10 +166,23 @@ func applyMigrations(ctx context.Context, tx pgx.Tx, manifest map[string][]migra
 	}
 	slices.Sort(order[1:])
 
+	local, sqlite := tx.(*sqliteTx)
 	for _, part := range order {
 		files := manifest[part]
-		for i := versions[part]; i < len(files); i++ {
-			if _, err := tx.Exec(ctx, files[i].sql, pgx.QueryExecModeSimpleProtocol); err != nil {
+		start := versions[part]
+		if sqlite {
+			start, err = prepareSQLiteMigrations(part, files, start)
+			if err != nil {
+				return err
+			}
+		}
+		for i := start; i < len(files); i++ {
+			if sqlite {
+				_, err = local.tx.ExecContext(ctx, files[i].sql)
+			} else {
+				_, err = tx.Exec(ctx, files[i].sql, pgx.QueryExecModeSimpleProtocol)
+			}
+			if err != nil {
 				return &migrationFailure{part: part, file: files[i].name, err: err}
 			}
 			if _, err := tx.Exec(ctx, `

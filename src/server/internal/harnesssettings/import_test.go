@@ -43,6 +43,14 @@ func TestRemoveOwnValues(t *testing.T) {
 
 type ownSettingsMachine func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 
+func TestAntigravityImportListsIgnoredSettings(t *testing.T) {
+	table := map[string]any{"theme": "dark", "colorScheme": "dark", "agentMode": "plan", "vimMode": true}
+	got := removeOwnValues("antigravity", table, agentfiles.ImportDocuments{}.ReservedKey)
+	if !reflect.DeepEqual(got, []string{"agentMode", "theme"}) || !reflect.DeepEqual(table, map[string]any{"colorScheme": "dark", "vimMode": true}) {
+		t.Fatalf("the import left out %v and kept %v", got, table)
+	}
+}
+
 func (call ownSettingsMachine) Call(ctx context.Context, machineID string, req machinecalls.Request) (machinecalls.Result, error) {
 	return call(ctx, machineID, req)
 }

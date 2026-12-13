@@ -126,6 +126,9 @@ message TestSource {
   optional string definition = 6;
   // The markers that the source holds.
   repeated string markers = 7;
+  // Zero-based positions in changed_paths that Git reports as deleted, in
+  // increasing order. An absent entry gives no evidence of deletion.
+  repeated uint32 deleted_path_indices = 8;
 }
 
 // TestScope is which tests a run runs.

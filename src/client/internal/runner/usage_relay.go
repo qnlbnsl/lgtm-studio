@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,9 +17,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -67,6 +67,9 @@ type usageRelaySetup struct {
 
 // UsageRelayMain runs the relay with the folder of its script and Codex's arguments.
 func UsageRelayMain(dir string, args []string) int {
+	if !nativeAgentExecution {
+		return 1
+	}
 	return runUsageRelay(dir, args, os.Stdin, os.Stdout)
 }
 
@@ -111,7 +114,7 @@ func runUsageRelay(dir string, args []string, stdin io.Reader, stdout io.Writer)
 		}()
 	}
 	signals := make(chan os.Signal, 4)
-	signal.Notify(signals, unix.SIGTERM, unix.SIGINT, unix.SIGHUP)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer signal.Stop(signals)
 	go func() {
 		for sig := range signals {
@@ -139,15 +142,13 @@ func readUsageRelaySetup(dir string) (usageRelaySetup, bool) {
 		return setup, false
 	}
 	path := filepath.Join(dir, usageRelayConfig)
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	file, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
 		return setup, false
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
-	var stat unix.Stat_t
-	if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o077 != 0 ||
-		int(stat.Uid) != os.Geteuid() || stat.Size > 16<<10 {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || !platform.Private(file, info) || info.Size() > 16<<10 {
 		return setup, false
 	}
 	data, err := io.ReadAll(io.LimitReader(file, 16<<10))
@@ -155,37 +156,6 @@ func readUsageRelaySetup(dir string) (usageRelaySetup, bool) {
 		return setup, false
 	}
 	return setup, true
-}
-
-// openVerifiedProgram opens a program whose bytes match digest, and keeps it open while it runs,
-// so that a replacement of the same name is another file.
-func openVerifiedProgram(path, digest string) (*os.File, bool) {
-	want, err := hex.DecodeString(digest)
-	if err != nil || len(want) != sha256.Size {
-		return nil, false
-	}
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
-	if err != nil {
-		return nil, false
-	}
-	file := os.NewFile(uintptr(fd), path)
-	var stat unix.Stat_t
-	if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o022 != 0 ||
-		(stat.Uid != 0 && int(stat.Uid) != os.Geteuid()) {
-		_ = file.Close()
-		return nil, false
-	}
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil || subtle.ConstantTimeCompare(hash.Sum(nil), want) != 1 {
-		_ = file.Close()
-		return nil, false
-	}
-	var named unix.Stat_t
-	if unix.Lstat(path, &named) != nil || named.Dev != stat.Dev || named.Ino != stat.Ino {
-		_ = file.Close()
-		return nil, false
-	}
-	return file, true
 }
 
 // forwardUsageRelay copies every byte of from to to as it arrives, and gives observe each complete
@@ -367,6 +337,9 @@ func (r *Runner) prepareCodexRelay(launch *adapterLaunch, limits func(*linkv1.Ac
 		members[configPath] = sha256.Sum256(setup)
 		box := *launch.Sandbox
 		box.RelaySocket = socket
+		if box.GlobalChat {
+			box.ClientProgram = r.opts.HelperExecutable
+		}
 		launch.Sandbox = &box
 	}
 	launch.Members, launch.CodexOverride = members, scriptPath

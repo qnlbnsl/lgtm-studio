@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -139,11 +139,10 @@ func writeCodexSessionRecord(folder string, record codexSessionRecord) error {
 
 // readPrivateFile reads a regular file of at most limit bytes without following a link.
 func readPrivateFile(path string, limit int64) ([]byte, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	file, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, err
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
@@ -191,7 +190,7 @@ func writeCodexSession(folder string, document []byte, revision uint64) error {
 }
 
 func writeProfileCodexSession(folder string, document []byte, revision uint64, registry bool) error {
-	lock, err := os.OpenFile(filepath.Join(folder, codexLockName), os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0o600)
+	lock, err := platform.Open(filepath.Join(folder, codexLockName), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return errCodexSession
 	}
@@ -255,6 +254,11 @@ func cacheCodexSession(stateDir, signInID string, response *linkv1.GetSignInResp
 		return "", acpSetupFailed
 	}
 	record, recorded := readCodexSessionRecord(folder)
+	// A newer delivery may have won the lock while this response was in
+	// flight. Do not attach its credentials to a stale registry launch.
+	if registry && recorded && response.GetRevision() < record.revision {
+		return "", acpSetupFailed
+	}
 	_, fileErr := readPrivateFile(filepath.Join(folder, codexAuthName), codexSessionLimit)
 	if recorded && fileErr == nil && response.GetRevision() <= record.revision {
 		return folder, nil

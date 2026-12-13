@@ -83,11 +83,26 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 interface Recorded<T> { body: T; key: string | null }
 async function peer(pageOrigin: string) {
-  const agents = controlledAgentWatch(AgentService.method.watchAgents);
+  const agentWatches = new Set<AbortSignal>();
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const signIns = controlledWatch<MessageInitShape<typeof WatchSignInsResponseSchema>>();
+  // A new connection starts with the current snapshot, even if the previous
+  // stream disconnected while the test was publishing a change.
+  let accounts: SignInInit[] | undefined;
+  const snapshot = () => {
+    if (accounts) signIns.attempts.at(-1)!.send({ change: { case: 'all', value: { signIns: accounts } } });
+  };
+  const replace = (list: SignInInit[]) => { accounts = list; snapshot(); };
+  const save = (account: SignInInit) => {
+    accounts = [...(accounts ?? []).filter(row => row.id !== account.id), account];
+    signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: account } });
+  };
   const output = controlledWatch<{ offset: bigint; data: Uint8Array; authorizationUrl?: string; authMethods?: string[] }>();
-  const replies = { update: Promise.resolve(), start: Promise.resolve(), studioSignIn: false, registry: false };
+  const replies = {
+    agents: [] as Agent[], update: Promise.resolve(), studioSignIn: false, registry: false,
+    backups: Promise.resolve(),
+    checkpoint: { agentId: 'source', backupId: 'checkpoint', disconnectedStartId: 'offline-start', projectName: 'Earlier work', machineName: 'Travel laptop', savedAt: ts(NOW) },
+  };
   const calls = {
     add: [] as Recorded<AddSignInRequest>[], update: [] as Recorded<unknown>[], remove: [] as Recorded<unknown>[],
     preferred: [] as Recorded<unknown>[], start: [] as Recorded<StartMachineSignInRequest>[], input: [] as Recorded<SendSignInInputRequest>[],
@@ -116,9 +131,22 @@ async function peer(pageOrigin: string) {
         yield { change: { case: 'all', value: { choices: [description(desk.id, replies.studioSignIn), description(laptop.id, replies.studioSignIn)] } } };
         await untilAborted(signal);
       });
-      for (const endpoint of [agents, thread]) endpoint.register(router);
+      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+        agentWatches.add(signal);
+        try {
+          yield { change: { case: 'all', value: { agents: replies.agents } } };
+          await untilAborted(signal);
+        } finally {
+          agentWatches.delete(signal);
+        }
+      });
+      thread.register(router);
       router.rpc(SignInService.method.listRegistryAgents, () => ({agents: replies.registry ? [{id:"example-acp",name:"Example harness",version:"1"}] : []}));
-      router.rpc(SignInService.method.watchSignIns, (_, { signal }) => signIns.read(signal));
+      router.rpc(SignInService.method.watchSignIns, (_, { signal }) => {
+        const stream = signIns.read(signal);
+        snapshot();
+        return stream;
+      });
       router.rpc(SignInService.method.addSignIn, (body, context) => {
         calls.add.push({ body, key: key(context.requestHeader) });
         return { signIn: { id: '44444444-4444-4444-8444-444444444444', harness: body.harness, name: body.name, enabled: true, position: 3 } };
@@ -131,9 +159,8 @@ async function peer(pageOrigin: string) {
       router.rpc(SignInService.method.removeSignIn, (body, context) => { calls.remove.push({ body, key: key(context.requestHeader) }); return {}; });
       router.rpc(SignInService.method.checkSignIn, (body, context) => { calls.check.push({ body, key: key(context.requestHeader) }); return {}; });
       router.rpc(SignInService.method.setMachinePreferred, (body, context) => { calls.preferred.push({ body, key: key(context.requestHeader) }); return {}; });
-      router.rpc(SignInService.method.startMachineSignIn, async (body, context) => {
+      router.rpc(SignInService.method.startMachineSignIn, (body, context) => {
         calls.start.push({ body, key: key(context.requestHeader) });
-        await replies.start;
         return { attempt: { id: 'attempt-' + calls.start.length, clientId: body.clientId, state: SignInAttemptState.STARTING, expiresAt: ts(NOW + 15 * MIN) } };
       });
       router.rpc(SignInService.method.followSignInOutput, (_, { signal }) => output.read(signal));
@@ -145,13 +172,18 @@ async function peer(pageOrigin: string) {
         calls.cancel.push({ body, key: key(context.requestHeader) });
         return {};
       });
+      router.rpc(ProjectService.method.listSessionBackups, async (body) => {
+        await replies.backups;
+        return { backups: body.repositoryId === repository.id && body.signInId === MAX && body.harness === 'claude' && body.includeDisconnected
+          ? [replies.checkpoint] : [] };
+      });
       router.rpc(ProjectService.method.createProject, (body, context) => {
         calls.project.push({ body, key: key(context.requestHeader) });
         throw new ConnectError('The fixture keeps no project.', Code.FailedPrecondition);
       });
     },
   });
-  return { origin: server.origin, close: server.stop, agents, thread, signIns, output, calls, replies };
+  return { origin: server.origin, close: server.stop, agentWatches, thread, signIns, replace, save, output, calls, replies };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { websiteOrigin: string };
@@ -177,15 +209,14 @@ const signInTest = test.extend<{ rig: Rig }>({
 signInTest.use({ ignoreHTTPSErrors: true });
 
 async function enter(page: Page, rig: Rig, path: string, agents: Agent[] = [lead], list: SignInInit[] | null = [max, team, spare]) {
+  rig.replies.agents = agents;
   await page.goto(`${rig.websiteOrigin}/#${path}`);
-  // The website is built and started for each test, which takes longer than the default poll on a loaded machine.
-  await expect.poll(() => rig.agents.attempts.length, { timeout: 20_000 }).toBe(1);
-  rig.agents.attempts[0]!.send({ change: { case: 'all', value: { agents } } });
+  await expect.poll(() => rig.agentWatches.size, { timeout: 20_000 }).toBe(1);
   if (list) await answerSignIns(rig, list);
 }
 async function answerSignIns(rig: Rig, list: SignInInit[]) {
   await expect.poll(() => rig.signIns.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
-  rig.signIns.attempts.at(-1)!.send({ change: { case: 'all', value: { signIns: list } } });
+  rig.replace(list);
 }
 async function recorded<T>(list: readonly T[], index: number, label: string): Promise<T> {
   await expect.poll(() => list.length, { message: label }).toBeGreaterThan(index);
@@ -239,11 +270,17 @@ signInTest('a late account list updates the suggested name and preserves an edit
   await expect(name).toHaveValue('Personal');
   await expect(terminal).toBeDisabled();
   await expect(terminal).toHaveAccessibleDescription('Loading accounts…');
+  // Publish while the first watch is disconnecting. The next watch needs a snapshot.
+  await recorded(rig.signIns.attempts, 0, 'The account watch opened.');
+  const before = rig.signIns.attempts.length;
+  rig.signIns.attempts.at(-1)!.send(Code.Unavailable);
   await answerSignIns(rig, [{ ...max, name: 'Personal' }]);
   await expect(name).toHaveValue('Personal 2');
+  expect(rig.signIns.attempts.length).toBeGreaterThan(before);
   await expect(terminal).toBeEnabled();
   await name.fill('My account');
   await answerSignIns(rig, [{ ...max, name: 'Personal' }, { ...team, name: 'Personal 2' }]);
+  await expect(page.locator('#sign-in-' + TEAM)).toHaveAttribute('aria-label', 'Personal 2');
   await expect(name).toHaveValue('My account');
 });
 
@@ -339,7 +376,7 @@ signInTest('the Harnesses page lists each sign-in with its machines, and a paste
 
   const home: SignInInit = { id: '44444444-4444-4444-8444-444444444444', harness: 'claude', name: 'Home', enabled: true, position: 3,
     machines: [{ clientId: desk.id, state: SignInMachineState.WORKS }, { clientId: laptop.id, state: SignInMachineState.WORKS }] };
-  rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: home } });
+  rig.save(home);
   await expect(row(page, 'Home')).toContainText('Desk machine · Works');
   await expect(page.getByText(token)).toHaveCount(0);
   expect(await page.content(), 'The page holds no form of the token.').not.toContain(token);
@@ -439,33 +476,47 @@ signInTest('Claude Code has two sign-in steps and submits a pasted code once', a
   await expect(dialog).toHaveCount(0);
   expect(rig.calls.cancel, 'Closing the dialog keeps the terminal sign-in running.').toHaveLength(0);
 
-  rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+  rig.save({
     ...team, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS, account: 'owner@example.com' }],
     attempt: { id: 'attempt-1', clientId: desk.id, state: SignInAttemptState.SIGNED_IN, expiresAt: ts(NOW + 15 * MIN) },
-  } } });
+  });
   await expect(row(page, 'Team')).toContainText('Signed in');
 });
 
 signInTest('closing Claude Code while its start is slow keeps the late attempt and its outcome', async ({ page, rig }) => {
-  let release = () => {};
-  rig.replies.start = new Promise<void>((done) => { release = done; });
   await enter(page, rig, '/harnesses');
   await row(page, 'Team').getByRole('button', { name: 'Sign in', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
-  await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
-  await recorded(rig.calls.start, 0, 'The slow start reached the server.');
-  await expect(dialog.getByText('Starting sign-in…', exact)).toBeVisible();
+  // Hold the completed reply outside the shared watch connection. A network
+  // change must not turn a deliberately slow start into a failed request.
+  const start = rig.origin + '/lgtm.v1.SignInService/StartMachineSignIn';
+  let release!: () => void;
+  const held = new Promise<void>(done => { release = done; });
+  await page.route(start, async route => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  const reply = page.waitForResponse(start);
+  try {
+    await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
+    await recorded(rig.calls.start, 0, 'The slow start reached the server.');
+    await expect(dialog.getByText('Starting sign-in…', exact)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Done', ...exact }).click();
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    release();
+  }
+  const response = await reply;
+  expect(response.ok()).toBe(true);
+  expect(await response.finished()).toBeNull();
 
-  await dialog.getByRole('button', { name: 'Done', ...exact }).click();
-  await expect(dialog).toHaveCount(0);
-  release();
-  await page.waitForTimeout(100);
-
-  rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+  rig.save({
     ...team,
     attempt: { id: 'attempt-1', clientId: desk.id, state: SignInAttemptState.SIGNED_IN, expiresAt: ts(NOW + 15 * MIN) },
-  } } });
+  });
   await expect(row(page, 'Team')).toContainText('Signed in');
+  expect(rig.output.attempts, 'The closed dialog never followed private terminal output.').toHaveLength(0);
   expect(rig.calls.cancel, 'The late reply did not cancel the attempt after the dialog closed.').toHaveLength(0);
 });
 
@@ -565,9 +616,9 @@ signInTest('an errored sign-in shows the screened cause and can be retried', asy
   const dialog = page.getByRole('dialog', { name: 'Sign in · Team', ...exact });
   await dialog.getByRole('button', { name: 'Sign in here', ...exact }).click();
   await recorded(rig.calls.start, 0, 'The first sign-in starts.');
-  rig.signIns.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+  rig.save({
     ...team, attempt: { id: 'attempt-1', clientId: desk.id, state: SignInAttemptState.FAILED, expiresAt: ts(NOW + MIN), errorMessage: message },
-  } } });
+  });
   const error = dialog.getByRole('alert');
   await expect(error).toContainText(message);
   await error.getByRole('button', { name: 'Try again', ...exact }).click();
@@ -624,3 +675,73 @@ signInTest('a registry-only harness can start a second account on a client with 
   await expect(mask).toHaveCount(0);
   await expect(dialog.getByText('Pasted. Press Enter to submit.')).toHaveCount(0);
 });
+
+signInTest('New project pins the offline checkpoint and clears it when the account changes', async ({ page, rig }) => {
+  rig.replies.studioSignIn = true;
+  await enter(page, rig, '/harnesses');
+  await page.evaluate((opener) => (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog(opener),
+    { type: 'new-project', machine: desk.id, repo: repository.id });
+  const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
+  const conversation = dialog.getByRole('combobox', { name: 'Conversation', ...exact });
+  await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Continue from the saved turn.');
+  await conversation.selectOption('source');
+  await expect(dialog.getByRole('alert')).toContainText('Travel laptop is offline');
+  const account = dialog.getByRole('button', { name: /\(Account\)$/ });
+  await account.click();
+  await page.getByRole('menuitemradio', { name: 'Spare', ...exact }).click();
+  await expect(dialog.getByText(/No checkpoint is ready/)).toBeVisible();
+  await account.click();
+  await page.getByRole('menuitemradio', { name: 'Max', ...exact }).click();
+  await expect(conversation).toHaveValue('');
+  await conversation.selectOption('source');
+  await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
+  const request = await recorded(rig.calls.project, 0, 'The selected checkpoint reached the project service.');
+  expect(request.body).toMatchObject({ signInId: MAX, recoverAgentId: 'source', recoverBackupId: 'checkpoint', recoverDisconnectedStartId: 'offline-start' });
+});
+
+for (const [scenario, change] of [
+  ['keeps a checkpoint when the machine is renamed', { machineName: 'Renamed laptop' }],
+  ['rejects a newer checkpoint', { backupId: 'later' }],
+  ['rejects a different source', { agentId: 'another' }],
+  ['rejects a different offline start', { disconnectedStartId: 'different' }],
+  ['rejects a change from offline to released', { disconnectedStartId: '' }],
+] as const) {
+  signInTest(`New project ${scenario} after account verification returns`, async ({ page, rig }) => {
+    rig.replies.studioSignIn = true;
+    const checking = { ...max, machines: [{ clientId: desk.id, state: SignInMachineState.NOT_CHECKED, preferred: true }] };
+    await enter(page, rig, '/harnesses', [lead], [max]);
+    await page.evaluate((opener) => (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog(opener),
+      { type: 'new-project', machine: desk.id, repo: repository.id });
+    const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
+    const conversation = dialog.getByRole('combobox', { name: 'Conversation', ...exact });
+    const create = dialog.getByRole('button', { name: 'Create project', ...exact });
+    await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Keep this checkpoint.');
+    await conversation.selectOption('source');
+    await expect(create).toBeEnabled();
+
+    rig.save(checking);
+    await expect(dialog.getByText(/Verify the same account/)).toBeVisible();
+    await expect(create).toBeDisabled();
+    Object.assign(rig.replies.checkpoint, change);
+    let release!: () => void;
+    rig.replies.backups = new Promise<void>((done) => { release = done; });
+    try {
+      rig.save(max);
+      await expect(dialog.getByText(/Checking for saved conversations/)).toBeVisible();
+      await expect(create).toBeDisabled();
+    } finally {
+      release();
+    }
+    if (!('machineName' in change)) {
+      await expect(dialog.getByRole('alert')).toContainText('no longer available');
+      await expect(create).toBeDisabled();
+      expect(rig.calls.project).toHaveLength(0);
+      return;
+    }
+    await expect(dialog.getByRole('alert')).toContainText('Renamed laptop is offline');
+    await expect(conversation).toHaveValue('source');
+    await create.click();
+    const request = await recorded(rig.calls.project, 0, 'The original checkpoint was submitted.');
+    expect(request.body).toMatchObject({ signInId: MAX, recoverAgentId: 'source', recoverBackupId: 'checkpoint', recoverDisconnectedStartId: 'offline-start' });
+  });
+}

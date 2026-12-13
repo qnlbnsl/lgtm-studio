@@ -144,7 +144,7 @@ func TestToolTicketRedemption(t *testing.T) {
 		second.secret != "" || !errors.Is(second.err, errToolsEnded) {
 		t.Fatal("Concurrent redemption must issue one fresh relay secret.")
 	}
-	if got, err := dialToolSet(t.Context(), socket, first.secret); err != nil || got != set {
+	if got, err := dialToolSet(t.Context(), socket, first.secret); err != nil || got != (toolScope{toolSet: set}) {
 		t.Fatalf("The redeemed secret returned tool set %v and error %v.", got, err)
 	}
 

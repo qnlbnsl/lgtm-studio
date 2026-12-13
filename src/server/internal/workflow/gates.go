@@ -261,8 +261,13 @@ func settingsWords(s *webv1.WorkflowSettings) string {
 	words = append(words,
 		fmt.Sprintf("A statement is stuck at %d points and %d%% of a round, or after a major or a blocker in %d rounds.",
 			s.GetStuckPoints(), s.GetStuckSharePercent(), s.GetStuckRounds()),
-		fmt.Sprintf("Rounds 1 to %d are full reviews, and from round %d each round waits for the owner's approval.",
-			s.GetFullRounds(), s.GetApprovalFromRound()))
+		fmt.Sprintf("Product review has %d full rounds.", s.GetFullRounds()))
+	if s.GetApprovalFromRound() > 0 {
+		words = append(words, fmt.Sprintf("Both reviews require owner approval from round %d onward.", s.GetApprovalFromRound()))
+	}
+	if s.GetPlanReview() {
+		words = append(words, "Plan review allows one full round. Later rounds check only unresolved blockers, even after a scope note. Get owner approval before round 3 and each later round, or earlier if required.")
+	}
 	return strings.Join(words, " ")
 }
 

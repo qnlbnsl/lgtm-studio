@@ -2,11 +2,11 @@
 // website shows in a frame. It is part 9 of stage 2, sprint G, in
 // docs/specs/2026-12-02-rest-of-the-website-design.md, "Previews".
 //
-// RunPreview starts a preview's command with /bin/sh -c in a process group of its own, with the
+// RunPreview starts a preview's command with the system shell in its own process tree, with the
 // agents' environment and PORT. The preview is running when a connection to 127.0.0.1 on its port
 // succeeds within 120 seconds; otherwise, or when its process ends, it has failed, with the last
-// 2 KiB of its output as the error. StopPreviewCommand sends the group a termination signal, and a
-// kill after 10 seconds. A client restart stops its previews, and the next client reports each one
+// 2 KiB of its output as the error. StopPreviewCommand ends the tree through a Windows
+// job or a Unix process group. A client restart stops its previews, and the next client reports each one
 // as stopped.
 package previews
 
@@ -23,7 +23,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -109,14 +108,15 @@ type record struct {
 
 // preview is one preview that this client started.
 type preview struct {
-	id      string
-	port    uint32
-	group   int
-	output  *ring
-	state   linkv1.PreviewRunState
-	stopped chan struct{}
-	stopOne sync.Once
-	exited  chan struct{}
+	id       string
+	port     uint32
+	group    int
+	stopTree func(time.Duration)
+	output   *ring
+	state    linkv1.PreviewRunState
+	stopped  chan struct{}
+	stopOne  sync.Once
+	exited   chan struct{}
 }
 
 // New makes a runner. It stops the process groups that an earlier client of the state folder left
@@ -141,20 +141,7 @@ func New(opts Options) (*Runner, error) {
 	if err != nil {
 		logger.Warn("previews_state_unreadable", "message", err.Error())
 	}
-	for _, line := range earlier {
-		// A client that ended without its stop left the group running. Only a group that is still
-		// the preview's is stopped.
-		if ownGroup(line) {
-			r.wait.Add(1)
-			go func() {
-				defer r.wait.Done()
-				signalGroup(line.Group, syscall.SIGTERM)
-				if !groupGone(line.Group, opts.StopGrace) {
-					signalGroup(line.Group, syscall.SIGKILL)
-				}
-			}()
-		}
-	}
+	r.recoverGroups(earlier)
 	r.earlier = earlier
 	return r, nil
 }
@@ -230,10 +217,13 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 		r.mu.Unlock()
 		return fail(detailPortTaken)
 	}
-	cmd := exec.Command("/bin/sh", "-c", request.GetCommand())
+	cmd, err := previewCommand(request.GetCommand())
+	if err != nil {
+		r.mu.Unlock()
+		return fail(detailNoStart)
+	}
 	cmd.Dir = dir
 	cmd.Env = previewEnvironment(r.opts.Env, port)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	read, write, err := os.Pipe()
 	if err != nil {
 		r.mu.Unlock()
@@ -241,7 +231,8 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 	}
 	cmd.Stdin = nil
 	cmd.Stdout, cmd.Stderr = write, write
-	if err := cmd.Start(); err != nil {
+	stop, err := startTree(cmd)
+	if err != nil {
 		r.mu.Unlock()
 		_ = read.Close()
 		_ = write.Close()
@@ -250,12 +241,12 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 	// The pipe's write end now belongs to the group alone, so the reader ends when the last of it does.
 	_ = write.Close()
 	p := &preview{
-		id: id, port: port, group: cmd.Process.Pid, output: newRing(outputKept),
+		id: id, port: port, group: cmd.Process.Pid, stopTree: stop, output: newRing(outputKept),
 		state: linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, stopped: make(chan struct{}), exited: make(chan struct{}),
 	}
 	r.previews[id] = p
 	r.mu.Unlock()
-	if err := r.remember(record{ID: id, Group: p.group, Start: processStart(p.group)}); err != nil {
+	if err := r.remember(p.runningRecord()); err != nil {
 		r.logger.Warn("previews_state_unwritable", "preview_id", id, "message", err.Error())
 	}
 	drained := make(chan struct{})
@@ -345,12 +336,9 @@ func (r *Runner) waitReady(p *preview) bool {
 	}
 }
 
-// endGroup ends the preview's process group: a termination signal, and a kill after the grace.
+// endGroup waits for the preview leader after stopping its process tree.
 func (r *Runner) endGroup(p *preview) {
-	signalGroup(p.group, syscall.SIGTERM)
-	if !groupGone(p.group, r.opts.StopGrace) {
-		signalGroup(p.group, syscall.SIGKILL)
-	}
+	p.stopTree(r.opts.StopGrace)
 	<-p.exited
 }
 
@@ -450,44 +438,6 @@ func answers(port uint32) bool {
 	}
 	_ = conn.Close()
 	return true
-}
-
-// signalGroup sends a signal to a process group. A group that is gone is not an error.
-func signalGroup(group int, signal syscall.Signal) {
-	if group > 1 {
-		_ = syscall.Kill(-group, signal)
-	}
-}
-
-// groupGone waits until no process of the group is left, for at most limit.
-func groupGone(group int, limit time.Duration) bool {
-	deadline := time.Now().Add(limit)
-	for {
-		if err := syscall.Kill(-group, 0); errors.Is(err, syscall.ESRCH) {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// ownGroup says whether the group of a line of the state file is still the preview's. A group whose
-// leader runs is the preview's only when the leader's start time is the recorded one. A group
-// whose leader is gone keeps its number until its last process ends, so it is still the preview's.
-func ownGroup(line record) bool {
-	if line.Group <= 1 {
-		return false
-	}
-	if err := syscall.Kill(-line.Group, 0); err != nil {
-		return false
-	}
-	if err := syscall.Kill(line.Group, 0); errors.Is(err, syscall.ESRCH) {
-		return true
-	}
-	start := processStart(line.Group)
-	return start != 0 && start == line.Start
 }
 
 // readState reads the previews that run, from the state file.

@@ -49,8 +49,7 @@ jobs:
 	gitCommand(t, repo, "add", file)
 	gitCommand(t, repo, "commit", "--quiet", "-m", "isolation fixture")
 	rec := newRecorder()
-	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: testRunID, CheckoutPath: repo,
-		Commit: gitCommand(t, repo, "rev-parse", "HEAD"), File: file}
+	req := approvedRun(t, testRunID, repo, gitCommand(t, repo, "rev-parse", "HEAD"), file)
 	if got := r.Run(req, rec.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %v", got)
 	}
@@ -72,8 +71,8 @@ func TestActionRequiresSandbox(t *testing.T) {
 		return "", nil
 	}
 	rec := newRecorder()
-	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: testRunID, CheckoutPath: repo,
-		Commit: commit, File: ".github/workflows/check.yml", FolderId: testRunID}
+	req := approvedRun(t, testRunID, repo, commit, ".github/workflows/check.yml")
+	req.FolderId = testRunID
 	if got := r.Run(req, rec.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %v", got)
 	}

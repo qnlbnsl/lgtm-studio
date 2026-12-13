@@ -143,14 +143,14 @@ WHERE series_id = $1 AND statement = $2 AND round = $3`, s.ID, statement, round,
 		if err != nil {
 			return "", err
 		}
-		state, err := stateAfter(ctx, tx, s.ID, last, settings)
+		state, err := stateAfter(ctx, tx, s, last, settings)
 		if err != nil {
 			return "", err
 		}
 		if err := setState(ctx, tx, &s, state); err != nil {
 			return "", err
 		}
-		message += " " + nextSentence(state, last+1)
+		message += " " + nextSentence(s.Kind, state, last+1)
 	} else if waiting == 1 {
 		message += " 1 more stuck statement of this review waits for the owner."
 	} else {
@@ -166,13 +166,16 @@ WHERE series_id = $1 AND statement = $2 AND round = $3`, s.ID, statement, round,
 }
 
 // nextSentence tells the lead what comes after a series reached a state.
-func nextSentence(state int32, next int) string {
+func nextSentence(kind, state int32, next int) string {
 	switch state {
 	case stateOpen:
 		return fmt.Sprintf("The review goes on with round %d.", next)
 	case stateWaiting:
 		return fmt.Sprintf("Round %d waits for the owner's approval.", next)
 	default:
+		if kind == kindPlan {
+			return "The plan review has no blocker open."
+		}
 		return "The review has no blocker or major open."
 	}
 }

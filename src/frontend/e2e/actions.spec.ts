@@ -30,7 +30,7 @@ const checkPath = '.github/workflows/check.yml';
 const fullPath = '.github/workflows/full-run.yml';
 const checkText = 'name: Check\non:\n  push:\n    branches-ignore: [main]\njobs:\n  check:\n    runs-on: self-hosted\n    steps:\n      - uses: actions/checkout@v4\n      - run: pnpm test\n';
 const actionFiles = [
-  { path: checkPath, name: 'Check', triggerLines: ['push:', '  branches-ignore: [main]'], unsupported: [],
+  { path: checkPath, approved: true, workflowSha256: 'a'.repeat(64), name: 'Check', triggerLines: ['push:', '  branches-ignore: [main]'], unsupported: [],
     jobs: [{ id: 'check', name: 'Check', needs: [], steps: [{ name: 'Check out', uses: 'actions/checkout@v4', supported: true }, { name: 'Run the tests', run: 'pnpm test', supported: true }] }] },
   { path: fullPath, name: 'Full run', triggerLines: ['pull_request:', '  branches: [main]'], unsupported: ['services'],
     jobs: [

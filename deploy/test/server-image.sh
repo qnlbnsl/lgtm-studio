@@ -27,7 +27,7 @@ cleanup() {
     done
     rm -rf -- "$work"
 }
-trap cleanup EXIT
+trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -41,8 +41,36 @@ server_image_context_is_allow_listed() {
     local actual
     actual=$(sed -E '/^[[:space:]]*(#|$)/d' "$web_root/$dockerfile.dockerignore") || return 1
     # The client and its installer are built and copied into the image (issue 1661).
-    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/contracts/gen/go/**\n!src/contracts/registryhome/**\n!src/contracts/sessionbackup/**\n!src/contracts/clientupdate/**\n!src/contracts/agentcapacity/**\n!src/client/**\n!src/screening/**\n!src/debuglog/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n!deploy/act.sha256\n**/*_test.go\n!third_party/acp_registry/**' ]]
+    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/internal/platform/**\n!src/contracts/gen/go/**\n!src/contracts/registryhome/**\n!src/contracts/sessionbackup/**\n!src/contracts/clientupdate/**\n!src/contracts/agentcapacity/**\n!src/contracts/commandrole/**\n!src/contracts/managedfiles/**\n!src/client/**\n!src/screening/**\n!src/debuglog/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n!deploy/act.sha256\n**/*_test.go\n!third_party/acp_registry/**' ]]
 }
+
+# The exact allow-list above protects the build from extra inputs. Independently
+# verify that every local Go dependency of every shipped binary is included.
+server_image_includes_dependencies() (
+    cd "$web_root" || exit 1
+    export CGO_ENABLED=0 GOMAXPROCS=4
+    local platform dir rule prefix included
+    local -a targets
+    for platform in linux/amd64 linux/arm64 darwin/arm64; do
+        targets=(./src/client/cmd/lgtm-client)
+        if [[ $platform == linux/amd64 ]]; then targets+=(./src/server/cmd/lgtm-server); fi
+        GOOS=${platform%/*} GOARCH=${platform#*/} go list -buildvcs=false -deps \
+            -f '{{if and .Module .Module.Main}}{{.Dir}}{{end}}' "${targets[@]}" >"$work/dependencies" || exit 1
+        while IFS= read -r dir; do
+            dir=${dir#"$web_root/"}
+            included=false
+            while IFS= read -r rule; do
+                [[ $rule == '!'*'/**' ]] || continue
+                prefix=${rule:1:-3}
+                if [[ $dir == "$prefix" || $dir == "$prefix/"* ]]; then included=true; break; fi
+            done <"$dockerfile.dockerignore"
+            if [[ $included != true ]]; then
+                printf 'The %s image context excludes %s.\n' "$platform" "$dir" >&2
+                exit 1
+            fi
+        done <"$work/dependencies"
+    done
+)
 
 build_images() {
     [[ -f $web_root/$dockerfile && -f $web_root/$dockerfile.dockerignore ]] || return 1
@@ -187,6 +215,9 @@ server_image_refuses_without_password() {
 
 web_check server_image_bases_are_pinned
 web_check server_image_context_is_allow_listed
+web_check server_image_includes_dependencies
+if [[ ${1:-} == --context-only ]]; then web_finish; exit $?; fi
+trap cleanup EXIT
 built=0
 if build_images; then
     built=1

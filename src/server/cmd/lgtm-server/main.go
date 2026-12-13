@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -75,8 +76,19 @@ func serve(ctx context.Context, lookup func(string) (string, bool), stdout, stde
 	}
 	cfg, err := config.Load(lookup)
 	if err != nil {
+		// A partial local configuration must never reach startup.
+		if cfg.Profile != config.Dedicated || errors.Is(err, config.ErrStopOnEOF) {
+			fmt.Fprintln(stderr, err)
+			return exitFailed
+		}
 		// The application reports the database settings, after it has handled the password.
 		cfg.Postgres = nil
+	}
+	if cfg.StopOnStdinEOF {
+		child, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go stopOnEOF(os.Stdin, cancel)
+		ctx = child
 	}
 	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{AddSource: false}))
 	server, err := app.Start(ctx, cfg, log)
@@ -91,6 +103,13 @@ func serve(ctx context.Context, lookup func(string) (string, bool), stdout, stde
 		return exitFailed
 	}
 	return exitOK
+}
+
+// The desktop keeps its pipe open until the local client has reported its final state.
+// A broken pipe also ends this child when the parent disappears.
+func stopOnEOF(input io.Reader, cancel context.CancelFunc) {
+	_, _ = io.Copy(io.Discard, input)
+	cancel()
 }
 
 // health sends one GET /healthz to the local listener and succeeds only on 204.

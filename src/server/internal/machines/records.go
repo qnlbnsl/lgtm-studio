@@ -15,7 +15,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -27,8 +26,7 @@ func (s *Service) CreateClientToken(ctx context.Context, req *connect.Request[lg
 	if _, present := req.Header()[http.CanonicalHeaderKey(store.RequestKeyHeader)]; present {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("This call does not accept a request key."))
 	}
-	page, _ := api.PlainPageOrigin(ctx)
-	token, err := s.tokens.Create(ctx, TokenOptions{PageAddress: page})
+	token, err := s.createInvitation(ctx, req.Msg.ConfirmedAddress, req.Msg.SameHost)
 	if err != nil {
 		return nil, recordError(err)
 	}
@@ -204,6 +202,7 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
 				return errHoldsAgentWork
 			}
 		}
+		rolesChanged := machine.RunsAgents != msg.GetRunsAgents() || machine.RunsTests != msg.GetRunsTests()
 		changed, err := s.registry.SetRoles(ctx, tx, id, msg.GetRunsAgents(), msg.GetRunsTests(), msg.GetTestSlots())
 		if err != nil || !changed || machine.Approval != ApprovalApproved {
 			return err
@@ -212,7 +211,20 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
 		if err != nil {
 			return err
 		}
-		return s.enqueueStanding(ctx, tx, machine)
+		if err := s.enqueueStanding(ctx, tx, machine); err != nil {
+			return err
+		}
+		// A new connection scans automatically. On a live connection, queue
+		// the scan after the standing so it probes only the newly enabled roles.
+		if !rolesChanged || s.commands == nil || s.link == nil {
+			return nil
+		}
+		presence, err := s.link.Presence(ctx, tx, []string{id})
+		if err != nil || !presence[id].Held {
+			return err
+		}
+		scan := &linkv1.Command{Action: &linkv1.Command_ScanHarnesses{ScanHarnesses: &linkv1.ScanHarnesses{}}}
+		return s.commands.Enqueue(ctx, tx, id, scan, 2*time.Minute)
 	})
 	if err != nil {
 		return nil, err
@@ -225,6 +237,10 @@ SELECT EXISTS (SELECT FROM repository_folders WHERE machine_id = $1)
 func withRoles(machine Machine, client *lgtmv1.Client) *lgtmv1.Client {
 	client.RunsAgents = machine.RunsAgents
 	client.RunsTests = machine.RunsTests
+	if !machine.RunsAgents {
+		// A previous scan can outlive a role change, especially while offline.
+		client.Harnesses = nil
+	}
 	client.TestSlots = machine.TestSlots
 	var facts linkv1.Facts
 	if proto.Unmarshal(machine.Facts, &facts) == nil && facts.Arch != nil {
@@ -287,7 +303,7 @@ func recordError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case ErrInvalidName, store.ErrInvalidRequestKey, store.ErrInvalidRequest, ErrNoRole, errTooManySlots:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case ErrInvalidAddress, ErrNoCertificatePin:
+	case ErrInvalidAddress, ErrNoCertificatePin, errConfirmAddress:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errInvalidServerKey:
 		return connect.NewError(connect.CodeInternal, err)

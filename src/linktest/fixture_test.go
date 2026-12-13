@@ -225,6 +225,11 @@ func issueToken(t *testing.T, clients lgtmv1connect.ClientServiceClient, address
 	if address == result.Msg.GetAddress() {
 		return token
 	}
+	return relayToken(t, token, address)
+}
+
+func relayToken(t *testing.T, token, address string) string {
+	t.Helper()
 	// The relay listens on a different loopback port. Keep the issued secret and key pin.
 	const prefix = "lgtm1_"
 	wire, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(token, prefix))
@@ -242,7 +247,11 @@ func issueToken(t *testing.T, clients lgtmv1connect.ClientServiceClient, address
 
 func join(t *testing.T, clients lgtmv1connect.ClientServiceClient, opts clienttest.Options, address string) string {
 	t.Helper()
-	token := issueToken(t, clients, address)
+	return joinWithToken(t, opts, address, issueToken(t, clients, address))
+}
+
+func joinWithToken(t *testing.T, opts clienttest.Options, address, token string) string {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	if clienttest.Join(ctx, opts, address, token) != nil {

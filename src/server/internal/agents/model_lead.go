@@ -115,7 +115,7 @@ func (s *Service) syncModelSelection(ctx context.Context, tx *store.Tx, agent, s
 	if err != nil {
 		return err
 	}
-	if err = s.retireGovernedWaiting(ctx, tx, agent); err != nil {
+	if err = s.retireGovernedWaiting(ctx, tx, agent, false); err != nil {
 		return err
 	}
 	return s.stopForSignIn(ctx, tx, machine, a, "model_discrepancy")

@@ -28,20 +28,22 @@ type Limits struct {
 // Service handles calls about repositories and their folders.
 type Service struct {
 	lgtmv1connect.UnimplementedProjectServiceHandler
-	store         *store.Store
-	sessions      *auth.Sessions
-	registry      *machines.Registry
-	commands      CommandLink
-	agents        AgentLifecycle
-	follower      *store.Follower
-	watchShutdown context.Context
-	limits        Limits
+	store           *store.Store
+	sessions        *auth.Sessions
+	registry        *machines.Registry
+	commands        CommandLink
+	agents          AgentLifecycle
+	promotionClient promotionClient
+	follower        *store.Follower
+	watchShutdown   context.Context
+	limits          Limits
 	// projectRuleRemovals publishes standing rule removals in a project deletion write.
 	projectRuleRemovals func(context.Context, *store.Tx, string) error
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
 	// mergeNotices tells the repository agent of each change of a merge. Without it there is none.
 	mergeNotices      MergeNotices
+	mergeTests        MergeTests
 	mergeGitHub       mergeGitHub
 	mergeHead         func(context.Context, string) (string, error)
 	mergeDeliveryBell func(context.Context, *store.Tx, string) error

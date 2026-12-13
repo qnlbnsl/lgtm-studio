@@ -66,6 +66,7 @@ function fixture() {
     effective: 'https://127.0.0.1:8443',
     updates: [UpdateCheck.NO_SOURCE, UpdateCheck.NEWER],
     restartReply: Promise.resolve(),
+    localStorage: false,
     restartRefused: false,
     generateRefused: false,
     projects: new Map<string, ProjectRow>([
@@ -133,6 +134,7 @@ function fixture() {
         return { settings: state.settings };
       },
       getServerStatus: () => ({
+        localStorage: state.localStorage,
         version: '0.9.0', contract: 1, startedAt: timestampFromMs(Date.parse('2026-12-02T08:00:00Z')), databaseOk: true, vault: VaultState.READY,
         machinesOnline: 1, machines: 2, dataFolder: '~/.local/share/lgtm', licence: 'Apache License 2.0',
       }),
@@ -275,13 +277,22 @@ settingsTest('Defaults, Remote access, Git messages and Connections read and wri
   await expect(page.getByRole('combobox', { name: 'Model', ...exact })).toHaveCount(0);
 });
 
+settingsTest('About shows local storage even with a second client', async ({ page, site }) => {
+  site.server.state.localStorage = true;
+  await page.goto(`${site.origin}/#/settings?section=about`);
+  const pane = page.locator('.svc-pane');
+  await expect(pane.locator('.svc-row', { hasText: 'SQLite' })).toContainText('Answers');
+  await expect(pane.locator('.svc-row', { hasText: 'Local secret storage' })).toContainText('Ready');
+  await expect(pane).not.toContainText('OpenBao');
+});
+
 settingsTest('About shows the server, checks for an update and restarts the server', async ({ page, site }) => {
   await page.goto(`${site.origin}/#/settings?section=about`);
   const pane = page.locator('.svc-pane');
   await expect(pane).toContainText('LGTM Studio 0.9.0');
   await expect(pane.locator('.svc-row', { hasText: 'Data folder' })).toContainText('~/.local/share/lgtm');
-  await expect(pane.locator('.svc-row', { hasText: 'Database' })).toContainText('Answers');
-  await expect(pane.locator('.svc-row', { hasText: 'Vault' })).toContainText('Ready');
+  await expect(pane.locator('.svc-row', { hasText: 'PostgreSQL' })).toContainText('Answers');
+  await expect(pane.locator('.svc-row', { hasText: 'OpenBao' })).toContainText('Ready');
   await expect(pane.locator('.svc-row', { hasText: 'Machines' })).toContainText('1 of 2 online');
   await expect(pane.locator('.svc-row', { hasText: 'Licence' })).toContainText('Apache License 2.0');
   await page.getByRole('button', { name: 'Check for an update', ...exact }).click();
@@ -333,6 +344,26 @@ settingsTest('a machine’s agent limit is set and cleared on Machines', async (
   await page.getByRole('button', { name: 'Use the machine\'s own', ...exact }).click();
   await expect(toast(page)).toContainText('Studio host uses its own agent limit.');
   expect(site.server.callsOf('setClientAgentLimit').map((c) => c.body)).toEqual([{ id: machine.id, limit: 126 }, { id: machine.id, limit: 1 }, { id: machine.id, limit: 0 }]);
+});
+
+settingsTest('composing a project name keeps the draft until the owner confirms the rename', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#/p/st-project/settings`);
+  const name = page.getByRole('textbox', { name: 'Name', ...exact });
+  await name.fill('設定');
+  for (const key of ['Enter', 'Escape']) {
+    await name.dispatchEvent('keydown', { key, isComposing: true, bubbles: true });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('設定');
+  }
+  expect(site.server.callsOf('updateProject')).toHaveLength(0);
+
+  await name.fill('設定の同期');
+  await name.press('Enter');
+  await expect(toast(page)).toContainText('Renamed to 設定の同期');
+  expect(site.server.callsOf('updateProject').map((c) => c.body)).toEqual([
+    { projectId: 'st-project', name: '設定の同期', goal: undefined, mergeTarget: '' },
+  ]);
+  await expect(page.getByRole('textbox', { name: 'Goal', ...exact })).toHaveValue('Make the settings real.');
 });
 
 settingsTest('a project is renamed, its goal changed, its account chosen, and an archived project restored and deleted', async ({ page, site }) => {

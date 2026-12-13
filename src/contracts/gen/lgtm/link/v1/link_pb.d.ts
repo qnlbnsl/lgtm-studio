@@ -780,6 +780,13 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: bytes client_digest = 11;
    */
   clientDigest: Uint8Array;
+
+  /**
+   * True when the runner verifies the approved workflow digest before executing an action.
+   *
+   * @generated from field: bool verifies_action_workflow = 12;
+   */
+  verifiesActionWorkflow: boolean;
 };
 
 /**
@@ -987,6 +994,20 @@ export declare type SessionBackupTarget = Message<"lgtm.link.v1.SessionBackupTar
    * @generated from field: bytes previous_sha256 = 4;
    */
   previousSha256: Uint8Array;
+
+  /**
+   * An upload is valid only for the same start and account that were listed.
+   *
+   * @generated from field: string start_id = 5;
+   */
+  startId: string;
+
+  /**
+   * The verified account that owns the session on this machine.
+   *
+   * @generated from field: string sign_in_id = 6;
+   */
+  signInId: string;
 };
 
 /**

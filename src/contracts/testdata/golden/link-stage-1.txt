@@ -3,6 +3,7 @@ enum lgtm.link.v1.AgentToolSet
   1 AGENT_TOOL_SET_LEAD
   2 AGENT_TOOL_SET_WORKER
   3 AGENT_TOOL_SET_REPOSITORY
+  4 AGENT_TOOL_SET_PROJECT_CHAT
 message lgtm.link.v1.CloneRepository
   1 operation_id string
   2 clone_link string
@@ -26,6 +27,8 @@ message lgtm.link.v1.MergeBranch
   8 identity lgtm.link.v1.GitIdentity optional
   9 github_sync lgtm.link.v1.GitHubMergeSync
   10 folder_target lgtm.link.v1.FolderTarget
+  11 expected_head string
+  12 tested_branch string
 message lgtm.link.v1.GitHubMergeSync
   1 folder_id string
   2 commit string
@@ -42,6 +45,8 @@ message lgtm.link.v1.MergeDone
   1 merge_commit string
   2 branch_head string
   3 already_merged bool
+  4 changed_paths string repeated
+  5 changed_paths_known bool
 message lgtm.link.v1.ReadBranchLog
   1 operation_id string
   2 resolved_path string
@@ -310,6 +315,7 @@ message lgtm.link.v1.TaskSummary
   reserved points
 message lgtm.link.v1.ReadTaskRequest
   1 task_id string
+  2 scope_after uint32 optional
 message lgtm.link.v1.ReadTaskResult
   1 task lgtm.link.v1.TaskSummary
   2 sprint_label string
@@ -322,6 +328,8 @@ message lgtm.link.v1.ReadTaskResult
   9 summary string
   10 commit string optional
   11 handoff_note string
+  12 scope string optional
+  13 next_scope_after uint32 optional
 message lgtm.link.v1.ClaimTaskRequest
   1 task_id string optional
 message lgtm.link.v1.ClaimTaskResult
@@ -385,6 +393,10 @@ message lgtm.link.v1.StatementSpec
   1 number uint32 optional
   2 text string
   3 exclusion bool
+  4 proposed bool
+  5 failure_prevented string
+  6 owner_work string
+  7 can_defer bool optional
 message lgtm.link.v1.WriteEndResultResult
   1 revision uint32
   2 numbers uint32 repeated
@@ -403,6 +415,8 @@ message lgtm.link.v1.StartReviewRoundResult
   1 series_id string
   2 round uint32
   3 mode lgtm.link.v1.ReviewRoundMode
+  4 plan_bytes uint32 optional
+  5 plan_growth_warning bool optional
 message lgtm.link.v1.CloseReviewRoundRequest
   1 series_id string
   2 round uint32
@@ -563,6 +577,7 @@ enum lgtm.link.v1.ReviewRoundMode
   0 REVIEW_ROUND_MODE_UNSPECIFIED
   1 REVIEW_ROUND_MODE_FULL
   2 REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS
+  3 REVIEW_ROUND_MODE_BLOCKERS_ONLY
 enum lgtm.link.v1.ReviewSeriesState
   0 REVIEW_SERIES_STATE_UNSPECIFIED
   1 REVIEW_SERIES_STATE_OPEN
@@ -599,6 +614,7 @@ message lgtm.link.v1.AccountUsageObserved
   5 ordinary_usage_allowed bool optional
   6 observed_at google.protobuf.Timestamp
   7 sign_in_id string optional
+  8 credential_revision uint64
 message lgtm.link.v1.AccountLimitReading
   1 key string
   2 model_id string optional

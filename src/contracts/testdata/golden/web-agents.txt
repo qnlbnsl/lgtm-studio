@@ -54,6 +54,7 @@ message lgtm.v1.Agent
   37 terminal_dialog_since google.protobuf.Timestamp
   38 has_usage_held_messages bool
   39 model_selection lgtm.v1.AgentModelSelection
+  40 chat_id string
   reserved 32-32
   reserved 33-33
   reserved control
@@ -136,6 +137,7 @@ message lgtm.v1.ThreadItem
   18 model_resolution lgtm.v1.ModelResolution
   19 continuation_validation lgtm.v1.ModelContinuationValidation
   20 answered_request_id string optional
+  21 turn_opened_at google.protobuf.Timestamp
 message lgtm.v1.PhaseSteps
   1 phase_name string
   2 text string
@@ -190,6 +192,7 @@ enum lgtm.v1.ThreadNoteKind
   28 THREAD_NOTE_KIND_COMPACTION_FAILED
   29 THREAD_NOTE_KIND_SETUP_RENEWED
   30 THREAD_NOTE_KIND_SIGN_IN_REMOVED
+  31 THREAD_NOTE_KIND_PROJECT_CHAT_CHANGES
 message lgtm.v1.WatchHarnessChoicesRequest
 message lgtm.v1.WatchHarnessChoicesResponse
   1 all lgtm.v1.HarnessChoiceList oneof=change

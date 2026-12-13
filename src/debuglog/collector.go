@@ -19,6 +19,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+
 	debugv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/debug/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -248,12 +250,12 @@ func privateDirectory(path string) error {
 	if e != nil {
 		return e
 	}
-	cur := string(os.PathSeparator)
-	for _, part := range strings.Split(strings.TrimPrefix(absolute, string(os.PathSeparator)), string(os.PathSeparator)) {
+	cur := filepath.VolumeName(absolute) + string(os.PathSeparator)
+	for _, part := range strings.Split(strings.TrimPrefix(absolute, cur), string(os.PathSeparator)) {
 		cur = filepath.Join(cur, part)
 		info, e := os.Lstat(cur)
 		if os.IsNotExist(e) {
-			if e = os.Mkdir(cur, 0700); e != nil {
+			if e = platform.Mkdir(cur); e != nil {
 				return e
 			}
 			continue
@@ -269,7 +271,7 @@ func privateDirectory(path string) error {
 	if e != nil {
 		return e
 	}
-	if info.Mode().Perm()&0077 != 0 || !privateOwner(info) {
+	if !platform.PrivatePath(absolute, info) {
 		return errors.New("directory must be owner-only")
 	}
 	return nil
@@ -553,7 +555,7 @@ func (c *Collector) admitSession(s string) error {
 	}
 	for _, path := range []string{filepath.Dir(s), s} {
 		if info, e := c.root.Lstat(path); e == nil {
-			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !platform.PrivatePath(filepath.Join(c.dir, path), info) {
 				return errors.New("unsafe directory")
 			}
 		} else if os.IsNotExist(e) {

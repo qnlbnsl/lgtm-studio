@@ -1098,6 +1098,8 @@ const (
 	ReviewRoundMode_REVIEW_ROUND_MODE_FULL ReviewRoundMode = 1
 	// Only the open blockers and majors.
 	ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS ReviewRoundMode = 2
+	// Only unresolved blockers from the preceding plan round.
+	ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_ONLY ReviewRoundMode = 3
 )
 
 // Enum value maps for ReviewRoundMode.
@@ -1106,11 +1108,13 @@ var (
 		0: "REVIEW_ROUND_MODE_UNSPECIFIED",
 		1: "REVIEW_ROUND_MODE_FULL",
 		2: "REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS",
+		3: "REVIEW_ROUND_MODE_BLOCKERS_ONLY",
 	}
 	ReviewRoundMode_value = map[string]int32{
 		"REVIEW_ROUND_MODE_UNSPECIFIED":         0,
 		"REVIEW_ROUND_MODE_FULL":                1,
 		"REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS": 2,
+		"REVIEW_ROUND_MODE_BLOCKERS_ONLY":       3,
 	}
 )
 
@@ -6203,9 +6207,21 @@ type Statement struct {
 	// True when the statement was removed.
 	Removed bool `protobuf:"varint,4,opt,name=removed,proto3" json:"removed,omitempty"`
 	// The earlier wordings, at most 16, newest first.
-	Earlier       []*EarlierWording `protobuf:"bytes,5,rep,name=earlier,proto3" json:"earlier,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Earlier []*EarlierWording `protobuf:"bytes,5,rep,name=earlier,proto3" json:"earlier,omitempty"`
+	// True for an agent addition. False names an owner request.
+	Proposed bool `protobuf:"varint,6,opt,name=proposed,proto3" json:"proposed,omitempty"`
+	// The failure this prevents, at most 512 bytes. Required for an addition.
+	FailurePrevented string `protobuf:"bytes,7,opt,name=failure_prevented,json=failurePrevented,proto3" json:"failure_prevented,omitempty"`
+	// The work this creates for the owner, at most 512 bytes. Required for an addition.
+	OwnerWork string `protobuf:"bytes,8,opt,name=owner_work,json=ownerWork,proto3" json:"owner_work,omitempty"`
+	// Whether the change could wait. Required for an addition.
+	CanDefer *bool `protobuf:"varint,9,opt,name=can_defer,json=canDefer,proto3,oneof" json:"can_defer,omitempty"`
+	// The addition is outside the agreed scope until the owner decides it.
+	Pending bool `protobuf:"varint,10,opt,name=pending,proto3" json:"pending,omitempty"`
+	// The owner excluded this statement. A lead cannot change or remove it.
+	DroppedByOwner bool `protobuf:"varint,11,opt,name=dropped_by_owner,json=droppedByOwner,proto3" json:"dropped_by_owner,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Statement) Reset() {
@@ -6273,6 +6289,48 @@ func (x *Statement) GetEarlier() []*EarlierWording {
 	return nil
 }
 
+func (x *Statement) GetProposed() bool {
+	if x != nil {
+		return x.Proposed
+	}
+	return false
+}
+
+func (x *Statement) GetFailurePrevented() string {
+	if x != nil {
+		return x.FailurePrevented
+	}
+	return ""
+}
+
+func (x *Statement) GetOwnerWork() string {
+	if x != nil {
+		return x.OwnerWork
+	}
+	return ""
+}
+
+func (x *Statement) GetCanDefer() bool {
+	if x != nil && x.CanDefer != nil {
+		return *x.CanDefer
+	}
+	return false
+}
+
+func (x *Statement) GetPending() bool {
+	if x != nil {
+		return x.Pending
+	}
+	return false
+}
+
+func (x *Statement) GetDroppedByOwner() bool {
+	if x != nil {
+		return x.DroppedByOwner
+	}
+	return false
+}
+
 // EarlierWording is an earlier text of a statement.
 type EarlierWording struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -6337,13 +6395,17 @@ func (x *EarlierWording) GetUntil() *timestamppb.Timestamp {
 	return nil
 }
 
-// AgreeEndResultRequest agrees one revision of an end result.
+// AgreeEndResultRequest agrees a draft or decides additions to an agreed revision.
 type AgreeEndResultRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The identifier of the project.
 	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// The revision that the owner read. It must be the newest.
-	Revision      uint32 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	Revision uint32 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	// The owner must accept or drop each pending proposal exactly once.
+	AcceptNumbers []uint32 `protobuf:"varint,3,rep,packed,name=accept_numbers,json=acceptNumbers,proto3" json:"accept_numbers,omitempty"`
+	// These proposals become lasting exclusions.
+	DropNumbers   []uint32 `protobuf:"varint,4,rep,packed,name=drop_numbers,json=dropNumbers,proto3" json:"drop_numbers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6390,6 +6452,20 @@ func (x *AgreeEndResultRequest) GetRevision() uint32 {
 		return x.Revision
 	}
 	return 0
+}
+
+func (x *AgreeEndResultRequest) GetAcceptNumbers() []uint32 {
+	if x != nil {
+		return x.AcceptNumbers
+	}
+	return nil
+}
+
+func (x *AgreeEndResultRequest) GetDropNumbers() []uint32 {
+	if x != nil {
+		return x.DropNumbers
+	}
+	return nil
 }
 
 // AgreeEndResultResponse returns the project's stage as it is now.
@@ -6941,7 +7017,7 @@ type ReviewRound struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The number of the round, from 1.
 	Number uint32 `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
-	// Whether the round is a full review or looks only for blockers and majors.
+	// Which findings this round reviews.
 	Mode ReviewRoundMode `protobuf:"varint,2,opt,name=mode,proto3,enum=lgtm.v1.ReviewRoundMode" json:"mode,omitempty"`
 	// True when the owner approved the round.
 	ApprovedByOwner bool `protobuf:"varint,3,opt,name=approved_by_owner,json=approvedByOwner,proto3" json:"approved_by_owner,omitempty"`
@@ -6954,9 +7030,13 @@ type ReviewRound struct {
 	// The server time at which the round opened.
 	OpenedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=opened_at,json=openedAt,proto3" json:"opened_at,omitempty"`
 	// The server time at which the round closed. Absent while it is open.
-	ClosedAt      *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=closed_at,json=closedAt,proto3,oneof" json:"closed_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ClosedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=closed_at,json=closedAt,proto3,oneof" json:"closed_at,omitempty"`
+	// The inline plan size when the round opened. Absent for file plans and products.
+	PlanBytes *uint32 `protobuf:"varint,9,opt,name=plan_bytes,json=planBytes,proto3,oneof" json:"plan_bytes,omitempty"`
+	// The plan more than doubled from the first positive inline measurement.
+	PlanGrowthWarning bool `protobuf:"varint,10,opt,name=plan_growth_warning,json=planGrowthWarning,proto3" json:"plan_growth_warning,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ReviewRound) Reset() {
@@ -7043,6 +7123,20 @@ func (x *ReviewRound) GetClosedAt() *timestamppb.Timestamp {
 		return x.ClosedAt
 	}
 	return nil
+}
+
+func (x *ReviewRound) GetPlanBytes() uint32 {
+	if x != nil && x.PlanBytes != nil {
+		return *x.PlanBytes
+	}
+	return 0
+}
+
+func (x *ReviewRound) GetPlanGrowthWarning() bool {
+	if x != nil {
+		return x.PlanGrowthWarning
+	}
+	return false
 }
 
 // FindingRecord is one stored finding.
@@ -8082,21 +8176,33 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"next_steps\x18\a \x01(\tR\tnextStepsB\x12\n" +
 	"\x10_agreed_revisionB\f\n" +
 	"\n" +
-	"_agreed_at\"\xa2\x01\n" +
+	"_agreed_at\"\xfe\x02\n" +
 	"\tStatement\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1c\n" +
 	"\texclusion\x18\x03 \x01(\bR\texclusion\x12\x18\n" +
 	"\aremoved\x18\x04 \x01(\bR\aremoved\x121\n" +
-	"\aearlier\x18\x05 \x03(\v2\x17.lgtm.v1.EarlierWordingR\aearlier\"r\n" +
+	"\aearlier\x18\x05 \x03(\v2\x17.lgtm.v1.EarlierWordingR\aearlier\x12\x1a\n" +
+	"\bproposed\x18\x06 \x01(\bR\bproposed\x12+\n" +
+	"\x11failure_prevented\x18\a \x01(\tR\x10failurePrevented\x12\x1d\n" +
+	"\n" +
+	"owner_work\x18\b \x01(\tR\townerWork\x12 \n" +
+	"\tcan_defer\x18\t \x01(\bH\x00R\bcanDefer\x88\x01\x01\x12\x18\n" +
+	"\apending\x18\n" +
+	" \x01(\bR\apending\x12(\n" +
+	"\x10dropped_by_owner\x18\v \x01(\bR\x0edroppedByOwnerB\f\n" +
+	"\n" +
+	"_can_defer\"r\n" +
 	"\x0eEarlierWording\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\rR\brevision\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x120\n" +
-	"\x05until\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"R\n" +
+	"\x05until\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"\x9c\x01\n" +
 	"\x15AgreeEndResultRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1a\n" +
-	"\brevision\x18\x02 \x01(\rR\brevision\"E\n" +
+	"\brevision\x18\x02 \x01(\rR\brevision\x12%\n" +
+	"\x0eaccept_numbers\x18\x03 \x03(\rR\racceptNumbers\x12!\n" +
+	"\fdrop_numbers\x18\x04 \x03(\rR\vdropNumbers\"E\n" +
 	"\x16AgreeEndResultResponse\x12+\n" +
 	"\x05stage\x18\x01 \x01(\v2\x15.lgtm.v1.ProjectStageR\x05stage\"7\n" +
 	"\x16ReopenEndResultRequest\x12\x1d\n" +
@@ -8130,7 +8236,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x04kind\x18\x04 \x01(\x0e2\x19.lgtm.v1.ReviewSeriesKindR\x04kind\x120\n" +
 	"\x05state\x18\x05 \x01(\x0e2\x1a.lgtm.v1.ReviewSeriesStateR\x05state\x12,\n" +
 	"\x06rounds\x18\x06 \x03(\v2\x14.lgtm.v1.ReviewRoundR\x06rounds\x12-\n" +
-	"\x05stuck\x18\a \x03(\v2\x17.lgtm.v1.StuckStatementR\x05stuck\"\xa2\x03\n" +
+	"\x05stuck\x18\a \x03(\v2\x17.lgtm.v1.StuckStatementR\x05stuck\"\x85\x04\n" +
 	"\vReviewRound\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\x12,\n" +
 	"\x04mode\x18\x02 \x01(\x0e2\x18.lgtm.v1.ReviewRoundModeR\x04mode\x12*\n" +
@@ -8139,10 +8245,15 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\bfindings\x18\x05 \x03(\v2\x16.lgtm.v1.FindingRecordR\bfindings\x12/\n" +
 	"\x06scores\x18\x06 \x03(\v2\x17.lgtm.v1.StatementScoreR\x06scores\x127\n" +
 	"\topened_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bopenedAt\x12<\n" +
-	"\tclosed_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampH\x01R\bclosedAt\x88\x01\x01B\x0f\n" +
+	"\tclosed_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampH\x01R\bclosedAt\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"plan_bytes\x18\t \x01(\rH\x02R\tplanBytes\x88\x01\x01\x12.\n" +
+	"\x13plan_growth_warning\x18\n" +
+	" \x01(\bR\x11planGrowthWarningB\x0f\n" +
 	"\r_scope_changeB\f\n" +
 	"\n" +
-	"_closed_at\"\xef\x01\n" +
+	"_closed_atB\r\n" +
+	"\v_plan_bytes\"\xef\x01\n" +
 	"\rFindingRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12$\n" +
 	"\x0ereview_task_id\x18\x02 \x01(\tR\freviewTaskId\x12*\n" +
@@ -8298,11 +8409,12 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x10ReviewSeriesKind\x12\"\n" +
 	"\x1eREVIEW_SERIES_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17REVIEW_SERIES_KIND_PLAN\x10\x01\x12\x1e\n" +
-	"\x1aREVIEW_SERIES_KIND_PRODUCT\x10\x02*{\n" +
+	"\x1aREVIEW_SERIES_KIND_PRODUCT\x10\x02*\xa0\x01\n" +
 	"\x0fReviewRoundMode\x12!\n" +
 	"\x1dREVIEW_ROUND_MODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REVIEW_ROUND_MODE_FULL\x10\x01\x12)\n" +
-	"%REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS\x10\x02*\xe4\x01\n" +
+	"%REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS\x10\x02\x12#\n" +
+	"\x1fREVIEW_ROUND_MODE_BLOCKERS_ONLY\x10\x03*\xe4\x01\n" +
 	"\x11ReviewSeriesState\x12#\n" +
 	"\x1fREVIEW_SERIES_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18REVIEW_SERIES_STATE_OPEN\x10\x01\x12\x1d\n" +
@@ -8693,6 +8805,7 @@ func file_lgtm_v1_work_proto_init() {
 		(*WatchProjectStagesResponse_RemovedId)(nil),
 	}
 	file_lgtm_v1_work_proto_msgTypes[57].OneofWrappers = []any{}
+	file_lgtm_v1_work_proto_msgTypes[58].OneofWrappers = []any{}
 	file_lgtm_v1_work_proto_msgTypes[67].OneofWrappers = []any{
 		(*WatchReviewsResponse_All)(nil),
 		(*WatchReviewsResponse_Saved)(nil),

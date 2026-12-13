@@ -26,6 +26,10 @@ service ClientService {
   // Storing a command of a different kind after the failure leaves the entry visible.
   // Removing the machine clears its entries through the existing removed_id arm.
   rpc WatchClients(WatchClientsRequest) returns (stream WatchClientsResponse);
+  // GetClientEnrollment lists the addresses that the owner can confirm before issuing a token.
+  rpc GetClientEnrollment(GetClientEnrollmentRequest) returns (GetClientEnrollmentResponse);
+  // SetClientAccess opens or closes the local server's separate listener for clients.
+  rpc SetClientAccess(SetClientAccessRequest) returns (SetClientAccessResponse);
   // CreateClientToken makes a token that one new client uses once to join this server.
   // The server's own command `lgtm-server join-token` makes the same kind of token.
   // A call that carries `Lgtm-Request-Key` is refused with `invalid_argument` before any token is
@@ -230,7 +234,45 @@ message ClientList {
   repeated Client clients = 1;
 }
 
-message CreateClientTokenRequest {}
+// GetClientEnrollmentRequest asks for choices without opening a listener or issuing a token.
+message GetClientEnrollmentRequest {}
+
+// GetClientEnrollmentResponse describes this server and the installer it can supply.
+message GetClientEnrollmentResponse {
+  // A local installation can accept clients without moving the workspace.
+  bool local = 1;
+  // Local private interfaces, or the dedicated server's configured or page address.
+  repeated string addresses = 2;
+  // The address currently listening for remote clients on a local installation.
+  string active_address = 3;
+  // The lowercase SHA-256 digest of the complete installer, or empty when it is unavailable.
+  string installer_sha256 = 4;
+  // The last confirmed local address, including when its interface or port is unavailable.
+  string configured_address = 5;
+  // The dedicated server's loopback endpoint, only for installation on the server computer.
+  string host_address = 6;
+  // Public TLS certificate for the active local listener, for verified installer downloads.
+  string certificate_pem = 7;
+  // Standard base64 SHA-256 digest of the same public key pinned in local invitations.
+  string public_key_pin = 8;
+}
+
+// SetClientAccessRequest records the owner's choice for this local installation.
+message SetClientAccessRequest {
+  // One of the listed local addresses. An explicit empty value turns off remote access.
+  optional string address = 1;
+}
+
+// SetClientAccessResponse confirms that the listener and saved choice were updated.
+message SetClientAccessResponse {}
+
+// CreateClientTokenRequest confirms exactly where the client will connect.
+message CreateClientTokenRequest {
+  // Required for local remote access. Older dedicated websites omit this field.
+  optional string confirmed_address = 1;
+  // Confirm the host-only endpoint. This never grants the trusted hosts_server flag.
+  bool same_host = 2;
+}
 
 message CreateClientTokenResponse {
   // The token's id. It is safe to show and to store.

@@ -30,7 +30,22 @@ func run(args []string, stdout, stderr io.Writer, input ...io.Reader) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if code, handled := credentialHelper(args, stdin, stdout); handled {
+		return code
+	}
+	if code, handled := worker(ctx, args, stdin, stdout, stderr); handled {
+		return code
+	}
+	if len(args) > 0 && args[0] == "run" && os.Getenv("LGTM_STOP_ON_STDIN_EOF") == "true" {
+		watchDesktop(stdin, stop)
+	}
 	return runContext(ctx, args, stdin, stdout, stderr)
+}
+
+// Only the long-running service gives its input to the desktop. Enrollment
+// and private helper roles have their own standard input protocols.
+func watchDesktop(input io.Reader, stop context.CancelFunc) {
+	go func() { _, _ = io.Copy(io.Discard, input); stop() }()
 }
 
 func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {

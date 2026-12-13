@@ -48,11 +48,12 @@ func shortFolder(folder string) string {
 // answers, the state of the vault, the machines, the data folder and the licence.
 func (s *Service) GetServerStatus(ctx context.Context, _ *connect.Request[lgtmv1.GetServerStatusRequest]) (*connect.Response[lgtmv1.GetServerStatusResponse], error) {
 	status := &lgtmv1.GetServerStatusResponse{
-		Version:    api.Version,
-		Contract:   api.ContractRevision,
-		DataFolder: shortFolder(s.options.DataFolder),
-		Licence:    Licence,
-		Vault:      lgtmv1.VaultState_VAULT_STATE_UNREACHABLE,
+		LocalStorage: s.options.LocalStorage,
+		Version:      api.Version,
+		Contract:     api.ContractRevision,
+		DataFolder:   shortFolder(s.options.DataFolder),
+		Licence:      Licence,
+		Vault:        lgtmv1.VaultState_VAULT_STATE_UNREACHABLE,
 	}
 	if !s.options.StartedAt.IsZero() {
 		status.StartedAt = timestamppb.New(s.options.StartedAt)

@@ -64,6 +64,13 @@ reject() {
     if "$@" > "$root/output" 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi
 }
 stage "$app"
+for module in src/desktop/*.mjs; do
+    if [[ $module == *.test.mjs ]]; then
+        [[ ! -e "$app/$module" ]]
+    else
+        cmp "$module" "$app/$module"
+    fi
+done
 reject stage "$app"
 reject bash deploy/stage-desktop.sh "$root/bad" '../invalid' editor-2
 [[ ! -e "$app/deploy/.state" && ! -e "$app/src/desktop/local.json" ]]

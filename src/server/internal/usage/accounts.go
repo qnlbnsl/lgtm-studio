@@ -227,7 +227,7 @@ func unsigned(value *int32) *uint32 {
 // that sign-in's account.
 func (s *Service) ApplyHarnessDescribed(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.HarnessDescribed) error {
 	harness := report.GetHarness()
-	if !supportedHarness(harness) {
+	if !supportedHarness(harness) || report.GetRegistryAccount() != nil {
 		return nil
 	}
 	// The newest description of the pair may run with a sign-in of the server, whose account row
@@ -240,12 +240,6 @@ WHERE machine_id = $1 AND harness = $2 AND describe_command_id = $3 AND present`
 	if errors.Is(err, pgx.ErrNoRows) {
 		command, err := link.PendingHarnessDescription(ctx, tx, machineID, harness, report.GetCommandId())
 		if err != nil || command.GetSignInId() == "" {
-			return err
-		}
-		var exists bool
-		err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM sign_ins WHERE id = $1 AND harness = $2)",
-			command.GetSignInId(), harness).Scan(&exists)
-		if err != nil || !exists {
 			return err
 		}
 		return applySignInDescribed(ctx, tx, machineID, harness, command.GetSignInId(), report)
@@ -309,6 +303,22 @@ func (s *Service) ApplyAccountUsageObserved(ctx context.Context, tx *store.Tx, m
 		return nil
 	}
 	if reading.SignInId != nil {
+		// A standalone reading has no command or start identifier. Hold the
+		// account revision until its usage write completes. Older clients can
+		// still supply a registry reading through a bound profile description.
+		var current bool
+		err := tx.QueryRow(ctx, `SELECT true FROM sign_ins s
+JOIN machines host ON host.id=$2 AND host.approval='approved' AND host.runs_agents
+LEFT JOIN sign_in_machines m ON m.sign_in_id=s.id AND m.machine_id=host.id
+WHERE s.id=$1 AND s.harness=$3 AND s.enabled AND (s.registry_id='' OR
+    (s.document_revision=$4 AND $4>0 AND m.session_revision=$4 AND m.state='works'))
+FOR SHARE OF s`, reading.GetSignInId(), machineID, reading.Harness, reading.CredentialRevision).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		return applySignInReading(ctx, tx, machineID, reading.GetSignInId(), reading)
 	}
 	return applyReading(ctx, tx, machineID, reading)
@@ -320,6 +330,25 @@ func (s *Service) ApplyAccountUsageObserved(ctx context.Context, tx *store.Tx, m
 // signed out forgets the machine's account of the sign-in, and the row keeps the readings of the
 // other machines.
 func applySignInDescribed(ctx context.Context, tx *store.Tx, machineID, harness, signInID string, report *linkv1.HarnessDescribed) error {
+	var registry bool
+	err := tx.QueryRow(ctx, "SELECT registry_id<>'' FROM sign_ins WHERE id=$1 AND harness=$2", signInID, harness).Scan(&registry)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if registry {
+		// Usage observes reports before Agents records their sign-in outcome.
+		// Generic discovery cannot establish the revision of a registry login.
+		cmd, err := link.PendingHarnessDescription(ctx, tx, machineID, harness, report.CommandId)
+		if err != nil || cmd.GetAccountRevision() == 0 || cmd.GetSignInId() != signInID {
+			return err
+		}
+		if current, err := link.CurrentRegistryCheck(ctx, tx, machineID, report.CommandId, cmd, cmd.AccountRevision); err != nil || !current {
+			return err
+		}
+	}
 	if err := RemoveMachineHarnessAccount(ctx, tx, machineID, harness); err != nil {
 		return err
 	}

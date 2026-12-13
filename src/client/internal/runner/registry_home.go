@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
-	"golang.org/x/sys/unix"
 )
 
 // allowed distinguishes directories (true) from files (false). A nil map admits
@@ -110,16 +109,16 @@ func collectRegistryFiles(folder string, account registryhome.Document, allowed 
 		if info.Mode().Perm()&0111 != 0 {
 			return nil
 		}
-		f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+		f, err := openRunnerData(root, name)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
-		var st unix.Stat_t
-		if err := unix.Fstat(int(f.Fd()), &st); err != nil {
+		size, valid, err := registryDataFile(f)
+		if err != nil {
 			return err
 		}
-		if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != os.Geteuid() || st.Mode&0111 != 0 {
+		if !valid {
 			// An installed helper is not account data. Leave it out of the restored home.
 			return nil
 		}
@@ -131,7 +130,7 @@ func collectRegistryFiles(folder string, account registryhome.Document, allowed 
 			return err
 		}
 		if int64(len(data)) > remaining {
-			return &registryLimitError{"account-file-bytes", registryhome.FileBytes - remaining + max(st.Size, int64(len(data))), registryhome.FileBytes}
+			return &registryLimitError{"account-file-bytes", registryhome.FileBytes - remaining + max(size, int64(len(data))), registryhome.FileBytes}
 		}
 		doc.Files[name] = data
 		remaining -= int64(len(data))

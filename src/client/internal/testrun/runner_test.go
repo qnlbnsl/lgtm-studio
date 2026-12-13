@@ -23,6 +23,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv/devtest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -219,7 +220,7 @@ func fixtureRunner(t *testing.T, state string, source *testSource, rec *recorder
 	t.Helper()
 	r := testRunner(t, state, source, rec, change)
 	cache, _ := exec.Command("go", "env", "GOCACHE").Output()
-	r.isolate = func(context.Context, Options, partFolders, *database) (wrapProcess, error) {
+	r.isolate = func(context.Context, Options, partFolders, *database, []string) (wrapProcess, error) {
 		return func(p process) (process, error) {
 			if path := strings.TrimSpace(string(cache)); filepath.IsAbs(path) {
 				p.env = setVariable(slices.Clone(p.env), "GOCACHE", path)
@@ -373,6 +374,29 @@ func TestBusyRunnerAndStop(t *testing.T) {
 	third, _ := partCommand(source, definition, "slow", "", "slow")
 	if got := r.Begin(third, 1); got != outcomeDone {
 		t.Fatalf("after the stop, a job was answered %v", got)
+	}
+}
+
+func TestStopAllCancelsListAndWaitingPart(t *testing.T) {
+	rec := newRecorder()
+	r := testRunner(t, t.TempDir(), nil, rec, nil)
+	// Hold the list after its last report, before release can start the part.
+	list := newJob(r, jobSpec{id: newID(), list: true}, 1)
+	list.started = true
+	list.listed.Store(true)
+	list.handover = newPrepared(r, list.spec)
+	r.job = list
+	part, id := partCommand(&testSource{}, "{}", "unit", list.id, "item")
+	if r.Begin(part, 1) != outcomeDone {
+		t.Fatal("The part did not queue behind the list.")
+	}
+	r.StopAll()
+	r.release(list)
+	if !list.stopped.Load() || list.ctx.Err() == nil || r.Busy() || r.kept != nil {
+		t.Fatal("The runner retained work after losing the Tests role.")
+	}
+	if got := rec.ended(t, id, 5*time.Second); got.GetFault() != faultStopped {
+		t.Fatalf("The waiting part ended with %v.", got)
 	}
 }
 
@@ -570,13 +594,13 @@ func TestUnpackStaysInside(t *testing.T) {
 
 // The tools scan reports what it finds on the search path, with a version read by a bounded probe.
 func TestScanToolsReadsVersions(t *testing.T) {
-	bin := t.TempDir()
+	bin := devtest.ToolDir(t)
 	write := func(name, script string) {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write("node", "echo v22.11.0\n")
+	write("node", `test "$PWD" = / && test "$COREPACK_ENABLE_NETWORK" = 0 && echo v22.11.0`)
 	write("git", "echo git version 2.47.1\n")
 	write("pnpm", "sleep 10\n")
 	write("initdb", "echo 'initdb (PostgreSQL) 16.4'\n")

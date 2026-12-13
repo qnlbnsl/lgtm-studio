@@ -39,8 +39,8 @@ var (
 // with another request gets already_exists. A rule that the agent broke is a refusal in the reply,
 // which is stored as the call's receipt like any other reply.
 func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
-	// A read observes fresh progress on each call. Its log bytes must not enter a receipt.
-	if req.GetReadActionRun() != nil {
+	// Keep logs and conversation text out of receipts. Check the caller on each read.
+	if req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil {
 		return p.call(ctx, tx, machineID, req)
 	}
 	hash, err := requestHash(req)
@@ -146,10 +146,13 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 			Kind: testsRefusal.Kind, Sentence: testsRefusal.Sentence,
 		}}}, nil
 	}
-	if err == nil && reply != nil && p.work() != nil {
+	if err == nil && reply != nil && req.GetReadPromotedChat() == nil && p.work() != nil {
 		ids := []string{req.AgentId}
 		var parent *string
-		if e := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", req.AgentId).Scan(&parent); e != nil {
+		// A chat shares a checkout with its parent but has no authority to
+		// continue the parent's assignment.
+		if e := tx.QueryRow(ctx, `SELECT CASE WHEN role NOT IN ('repository_chat', 'project_chat', 'global_chat')
+    THEN started_by_agent_id END FROM agents WHERE id=$1`, req.AgentId).Scan(&parent); e != nil {
 			return nil, e
 		}
 		if parent != nil {
@@ -187,6 +190,8 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
 	switch req.GetTool().(type) {
+	case *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
+		return p.runRepositoryChat(ctx, tx, machineID, req)
 	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
 		if record := p.parts().mockups; record != nil {
 			return record(ctx, tx, machineID, req)
@@ -226,6 +231,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return nil, err
 	}
 	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_ReadPromotedChat:
+		return readPromotedChat(ctx, tx, machineID, req)
+
 	case *linkv1.CallToolRequest_StartWorker:
 		request := tool.StartWorker
 		// The project's grant to plan or to start work. Stage 2, part 9, sprint I.
@@ -493,6 +501,7 @@ type withParts struct {
 	work         *board.Board
 	reviews      *reviews.Reviews
 	repositories Repositories
+	chats        RepositoryChats
 	tests        *testruns.Part
 	actions      *actions.Part
 	mockups      mockupTool
@@ -604,7 +613,7 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 	if work == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errBoardMissing)
 	}
-	role, err := agents.CheckToolAgent(ctx, tx, machineID, callerID)
+	role, err := agents.CheckBoardAgent(ctx, tx, machineID, req)
 	if err != nil {
 		return nil, err
 	}
@@ -744,6 +753,15 @@ func (p *Part) runBoard(ctx context.Context, tx *store.Tx, machineID, callerID s
 			return nil, connect.NewError(connect.CodeUnimplemented, errReviewsMissing)
 		}
 		result, err := rounds.StartRound(ctx, tx, callerID, tool.StartReviewRound)
+		// Waiting for approval is a recorded decision. Return its refusal
+		// inside the savepoint so the owner can see and answer the request.
+		var waiting *board.Refusal
+		if errors.As(err, &waiting) && waiting.Kind == linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL {
+			reply.Result = &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
+				Kind: waiting.Kind, Sentence: waiting.Sentence,
+			}}
+			return reply, nil
+		}
 		if err != nil {
 			return nil, err
 		}

@@ -1,0 +1,124 @@
+package teams_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+type chatWrites struct {
+	chat, goal, repository, text string
+	calls                        int
+	err                          error
+}
+
+func (w *chatWrites) ProposeAgentPromotion(_ context.Context, _ *store.Tx, chatID, goal string) (string, error) {
+	w.calls++
+	w.chat, w.goal = chatID, goal
+	return "proposal", w.err
+}
+
+func (w *chatWrites) SetAgentReadUp(_ context.Context, _ *store.Tx, repositoryID, text string) error {
+	w.calls++
+	w.repository, w.text = repositoryID, text
+	return w.err
+}
+
+func TestRepositoryChatTools(t *testing.T) {
+	f := newToolsFixture(t, "teams_chat_tools", &fakeWorkers{})
+	writes := &chatWrites{}
+	f.part.SetRepositoryChats(writes)
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+CREATE TABLE repositories (id text PRIMARY KEY, removed boolean);
+CREATE TABLE agents (id text PRIMARY KEY, machine_id text, state text);
+CREATE TABLE chats (id text PRIMARY KEY, agent_id text UNIQUE, scope text, repository_id text, promoted_project_id text);
+INSERT INTO repositories VALUES ('books', false), ('gone', true);
+INSERT INTO agents VALUES
+    ('own', 'machine-1', 'working'), ('canonical', 'machine-1', 'working'),
+    ('global', 'machine-1', 'working'), ('lead', 'machine-1', 'working'),
+    ('promoted', 'machine-1', 'working'), ('removed', 'machine-1', 'working'),
+    ('away', 'machine-2', 'working'), ('idle', 'machine-1', 'idle');
+INSERT INTO chats VALUES
+    ('conversation', 'own', 'repository', 'books', NULL),
+    ('overall', 'global', 'global', NULL, NULL),
+    ('side', 'lead', 'project', 'books', NULL),
+    ('old', 'promoted', 'repository', 'books', 'project'),
+    ('removed', 'removed', 'repository', 'gone', NULL),
+    ('remote', 'away', 'repository', 'books', NULL),
+    ('other', 'idle', 'repository', 'books', NULL)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	propose := func(agent, id, goal string) *linkv1.CallToolRequest {
+		return &linkv1.CallToolRequest{AgentId: agent, StartId: testStart, RunId: testRun, CallId: id,
+			Tool: &linkv1.CallToolRequest_ProposePromotion{ProposePromotion: &linkv1.ProposePromotionRequest{Goal: goal}}}
+	}
+	save := func(agent, id, text string) *linkv1.CallToolRequest {
+		return &linkv1.CallToolRequest{AgentId: agent, StartId: testStart, RunId: testRun, CallId: id,
+			Tool: &linkv1.CallToolRequest_SetReadUp{SetReadUp: &linkv1.SetReadUpRequest{Text: text}}}
+	}
+	refused := func(req *linkv1.CallToolRequest, want linkv1.ToolRefusalKind) {
+		t.Helper()
+		reply, err := f.call(t, req)
+		if err != nil || reply.GetRefusal().GetKind() != want || reply.GetRefusal().GetSentence() == "" {
+			t.Fatalf("%s of %s returned %v, %v, want %v.", req.CallId, req.AgentId, reply, err, want)
+		}
+	}
+	for _, agent := range []string{"canonical", "global", "lead", "promoted", "removed", "away", "idle"} {
+		want := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT
+		if agent == "idle" {
+			want = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING
+		}
+		refused(propose(agent, "propose", "Index books"), want)
+		refused(save(agent, "save", "The index is local."), want)
+	}
+	invalid := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST
+	refused(propose("own", "blank", " "), invalid)
+	refused(propose("own", "long", strings.Repeat("a", 32_769)), invalid)
+	refused(save("own", "zero", "a\x00b"), invalid)
+	refused(save("own", "oversize", strings.Repeat("é", 8_193)), invalid)
+	if writes.calls != 0 {
+		t.Fatal("A caller or argument that failed validation reached the chat service.")
+	}
+
+	// A lost reply must never create a second proposal or overwrite a later edit.
+	for range 2 {
+		reply, err := f.call(t, propose("own", "propose", "Index books"))
+		if err != nil || reply.GetProposePromotion().GetPromotionId() != "proposal" {
+			t.Fatalf("propose_promotion returned %v, %v.", reply, err)
+		}
+		reply, err = f.call(t, save("own", "save", "The index is local."))
+		if err != nil || reply.GetSetReadUp() == nil {
+			t.Fatalf("set_read_up returned %v, %v.", reply, err)
+		}
+	}
+	if writes.calls != 2 || writes.chat != "conversation" || writes.goal != "Index books" ||
+		writes.repository != "books" || writes.text != "The index is local." {
+		t.Fatalf("Unexpected chat writes %+v.", writes)
+	}
+	writes.err = connect.NewError(connect.CodeFailedPrecondition, errors.New("A proposal is already waiting."))
+	refused(propose("own", "pending", "Another goal"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
+	writes.err = connect.NewError(connect.CodeInvalidArgument, errors.New("Invalid summary."))
+	refused(save("own", "bad", "Invalid"), invalid)
+	writes.err = connect.NewError(connect.CodeNotFound, errors.New("The repository is unavailable."))
+	refused(save("own", "missing", "Unavailable"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
+
+	writes.err = connect.NewError(connect.CodeUnavailable, errors.New("Try again."))
+	retry := save("own", "retry", "Try again.")
+	if _, err := f.call(t, retry); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Fatalf("Expected a retryable call, got %v.", err)
+	}
+	writes.err = nil
+	if reply, err := f.call(t, retry); err != nil || reply.GetSetReadUp() == nil {
+		t.Fatalf("A retry after an unavailable service returned %v, %v.", reply, err)
+	}
+}

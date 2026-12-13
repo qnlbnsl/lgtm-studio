@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/publish"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -192,6 +193,11 @@ func (h *commandHandler) applyState(state *linkv1.MachineState) {
 	case state.GetRevision() > h.state.GetRevision():
 		h.state = proto.CloneOf(state)
 		h.storeRoles()
+		if h.tests != nil && (!state.GetRunsTests() || state.GetApproval() != linkv1.Approval_APPROVAL_APPROVED) {
+			// A new standing can arrive before the server's stop command,
+			// including in the welcome after reconnecting.
+			h.tests.StopAll()
+		}
 		if h.runner.agentLimit != nil {
 			h.runner.agentLimit(h.state.AgentLimit)
 		}
@@ -316,6 +322,15 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 		}
 	}
 
+	// Preserve completed receipts, but check the current standing before any
+	// new work, including handing an inherited command back to its keeper.
+	if decision == DecisionRun || decision == DecisionAdopted {
+		agents, tests, _ := h.machineRoles()
+		if !commandrole.Allowed(msg, agents, tests) {
+			unlock()
+			return false, h.finishCommand(ctx, attempt, outcomeUnsupported)
+		}
+	}
 	switch decision {
 	case DecisionReplay, DecisionInterrupted:
 		unlock()
@@ -343,13 +358,6 @@ func (h *commandHandler) handle(ctx context.Context, msg *linkv1.Command) (resta
 			h.active = &activeScan{attempt: attempt}
 			h.startScan(ctx, h.active, clock, admission, cmd.ExpiresAt)
 			return false, nil
-		}
-		if agents, _, _ := h.machineRoles(); !agents &&
-			(isFolder || pushing || operationKind != 0 || onboardingKind != 0 || kind != 0 && kind != runnerDeleteSignInCredentials) {
-			// A machine without the role Agents answers every agent and folder command, and
-			// DescribeHarness, as unsupported (stage 2, part 11, rule 5).
-			unlock()
-			return false, h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}
 		if testCommand {
 			unlock()
@@ -785,17 +793,19 @@ func (h *commandHandler) testKeysUnsafe(msg *linkv1.Command) bool {
 	return false
 }
 
-// runTestCommand hands a test command to the runner. A machine without the role Tests, or without
-// a runner, answers it as unsupported (rule 6). A job is done when the runner recorded it, and
-// failed when the runner holds another job.
+// A stop can still arrive after the machine lost Tests. Only listing or
+// starting a part requires the role. The caller already checked approval.
 func (h *commandHandler) runTestCommand(msg *linkv1.Command) linkv1.CommandOutcome {
-	_, tests, slots := h.machineRoles()
-	if !tests || h.tests == nil {
+	if h.tests == nil {
 		return outcomeUnsupported
 	}
 	if stop := msg.GetStopTestJob(); stop != nil {
 		h.tests.Stop(stop.GetJobId())
 		return outcomeDone
+	}
+	_, tests, slots := h.machineRoles()
+	if !tests {
+		return outcomeUnsupported
 	}
 	return h.tests.Begin(msg, slots)
 }

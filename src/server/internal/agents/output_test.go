@@ -343,7 +343,8 @@ WHERE id = $1 RETURNING last_item_number, thread_revision`, f.agentID).Scan(&num
 		if err != nil {
 			return err
 		}
-		return insertUserItem(ctx, tx, f.agentID, number, revision, "A later prompt", nil)
+		// A follow-up belongs to the running start, just as in promptIdleAgent.
+		return insertMessageItem(ctx, tx, f.agentID, f.startID, number, number, revision, ownerMessage, "A later prompt")
 	})
 	requireRecordsWrite(t, err, "The fixture could not open the later turn.")
 	return number

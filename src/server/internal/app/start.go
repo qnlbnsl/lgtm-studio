@@ -26,6 +26,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientinstall"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
@@ -132,6 +133,8 @@ type phaseBudgets struct {
 
 // LinkSeams lets tests observe handshake, event and command phases.
 type LinkSeams struct {
+	// LocalKeys lets a test use disposable keys without opening a real user's key store.
+	LocalKeys                  vault.UserKeys
 	AfterProof, AfterAdmission func(context.Context, string)
 	BeforeEventAck             func(context.Context, string, uint64)
 	BeforeEventCommit          func(context.Context, string, uint64) error
@@ -222,7 +225,8 @@ type startup struct {
 	requests sync.RWMutex
 	stopping bool
 	log      *slog.Logger
-	vault    *vault.Client
+	vault    vault.Backend
+	local    bool
 	// restarter ends the process with status 75 after the owner's restart. Stage 2, part 9,
 	// sprint B.
 	restarter *settings.Restarter
@@ -230,9 +234,6 @@ type startup struct {
 
 // errRestart is the cause of the lifetime context when the owner restarts the server.
 var errRestart = errors.New("The owner restarted the server.")
-
-// vaultProbe is the secret that the status of the server reads to learn whether OpenBao answers.
-const vaultProbe = "settings/status-probe"
 
 func start(ctx context.Context, cfg config.Config, log *slog.Logger, budgets phaseBudgets) (*Server, error) {
 	return startWithLinkSeams(ctx, cfg, log, budgets, LinkSeams{})
@@ -260,15 +261,35 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if cfg.PrivateStackInvalid {
 		return nil, st.unreconciled(linePrivateStack)
 	}
-	if cfg.Postgres == nil {
-		return nil, st.unreconciled(lineDatabaseConfig)
-	}
-	s, err := store.Open(st.ctx, cfg.Postgres, store.ConnectionPolicy{AllowPrivateStackPostgres: cfg.AllowPrivateStack})
-	if errors.Is(err, store.ErrPoolSize) {
+	if err := cfg.ValidateProfile(); err != nil {
 		return nil, st.unreconciled(err.Error())
 	}
-	if err != nil {
-		return nil, st.unreconciled(st.interrupted(nil, lineDatabaseOpen))
+	st.local = cfg.Profile == config.Local
+	var s *store.Store
+	var err error
+	if st.local {
+		// Reject an invalid desktop launch before creating the workspace.
+		if !validListenAddr(cfg.ListenAddr, false) {
+			return nil, st.unreconciled(lineListenAddr)
+		}
+		if _, err := auth.NewOriginPolicy(cfg.PublicURL, cfg.AllowedOrigins); err != nil {
+			return nil, st.unreconciled(err.Error())
+		}
+		s, err = openLocalStore(st.ctx, cfg.DataFolder, true)
+		if err != nil {
+			return nil, st.unreconciled(st.interrupted(nil, err.Error()))
+		}
+	} else {
+		if cfg.Postgres == nil {
+			return nil, st.unreconciled(lineDatabaseConfig)
+		}
+		s, err = store.Open(st.ctx, cfg.Postgres, store.ConnectionPolicy{AllowPrivateStackPostgres: cfg.AllowPrivateStack})
+		if errors.Is(err, store.ErrPoolSize) {
+			return nil, st.unreconciled(err.Error())
+		}
+		if err != nil {
+			return nil, st.unreconciled(st.interrupted(nil, lineDatabaseOpen))
+		}
 	}
 	st.store = s
 
@@ -287,7 +308,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations())
 	if err == nil {
 		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
 	}
@@ -302,10 +323,14 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	cancelMigration()
 	if err != nil {
-		line := st.interrupted(migration, lineMigrate)
+		failure := lineMigrate
+		if st.local {
+			failure = "The server could not migrate its SQLite database."
+		}
+		line := st.interrupted(migration, failure)
 		// The failed file's name comes from the embedded manifest, so it can be shown.
 		var failed *store.MigrationError
-		if line == lineMigrate && errors.As(err, &failed) {
+		if line == failure && errors.As(err, &failed) {
 			return nil, st.unreconciled(line, failed.Error())
 		}
 		return nil, st.unreconciled(line)
@@ -339,22 +364,33 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	} else if origins, err = auth.NewOriginPolicy(cfg.PublicURL, cfg.AllowedOrigins); err != nil {
 		lines = append(lines, lineOrigins)
 	}
-	client, err := vault.Open(cfg.OpenBaoAddr, cfg.OpenBaoCredentialFile, cfg.AllowPrivateStack)
-	if err != nil {
-		lines = append(lines, vaultLine(err))
-	}
-	st.vault = client
-	if lines != nil {
-		return nil, lines
-	}
-
-	identity, err := vault.LoadLinkIdentity(prerequisites, s, client, true)
-	if err != nil {
-		if interrupted := st.interrupted(prerequisites, ""); interrupted != "" {
-			return nil, []string{interrupted}
+	var identity vault.LinkIdentity
+	source := "openbao"
+	if st.local {
+		source = "local"
+		local, id, loadErr := localIdentity(prerequisites, s, cfg.DataFolder, seams.LocalKeys, true)
+		if loadErr != nil {
+			return nil, []string{st.interrupted(prerequisites, localVaultLine(loadErr))}
 		}
-		return nil, []string{vaultLine(err)}
+		st.vault, identity = local, id
+	} else {
+		bao, openErr := vault.Open(cfg.OpenBaoAddr, cfg.OpenBaoCredentialFile, cfg.AllowPrivateStack)
+		if openErr != nil {
+			lines = append(lines, vaultLine(openErr))
+		} else {
+			st.vault = bao
+		}
+		if lines != nil {
+			return nil, lines
+		}
+		identity, err = vault.LoadLinkIdentity(prerequisites, s, bao, true)
+		if err != nil {
+			return nil, []string{st.interrupted(prerequisites, vaultLine(err))}
+		}
 	}
+	// NewStreamingService retains its own copy. Discard this one on every exit.
+	defer clear(identity.SigningKey)
+	client := st.vault
 
 	registry := machines.NewRegistry()
 	hub := link.NewHub()
@@ -394,7 +430,15 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
 	agentService.SetModelPolicy(modelPolicy)
-	state.SetCommandPolicy(agentService.CheckCommandModel)
+	state.SetCommandPolicy(func(ctx context.Context, tx *store.Tx, machineID string, command *linkv1.Command) (bool, error) {
+		if allowed, err := agentService.CheckCommandModel(ctx, tx, machineID, command); err != nil || !allowed {
+			return false, err
+		}
+		if command.GetRunAction() != nil {
+			return actions.CheckCommandWorkflow(ctx, tx, machineID, command.GetRunAction())
+		}
+		return testruns.CheckCommandJob(ctx, tx, machineID, command)
+	})
 	projectService.SetAgentLifecycle(agentService)
 	// A lead hears of every change of its workers in a notice, stored in the write of the change.
 	// The Board part hears of each change too, so a task shows whether its holder ended.
@@ -454,6 +498,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools := teams.New(agentService)
 	// The repository agent's tools of projects and of the plan reach the Projects part.
 	tools.SetRepositories(teams.NewRepositories(projectService, agentService))
+	chatService := chats.New(s, agentService, projectService)
+	tools.SetRepositoryChats(chatService)
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -516,7 +562,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return usage.ReviewRoundLimit(ctx, tx, repositoryID, usage.ReviewStep(kind))
 	})
 	reviewService := reviews.NewService(rounds, sessions, follower, st.life)
-	// The Connections part keeps the owner's GitHub accounts, with each token in OpenBao.
+	// The Connections part keeps the owner's GitHub accounts, with each token in the selected vault.
 	// The person's device sign-in to the shared LGTM Studio GitHub App, or to the App that
 	// LGTM_GITHUB_APP_CLIENT_ID and LGTM_GITHUB_APP_SLUG name, belongs to the website session that
 	// started it. The guided first run of 2026-12-07.
@@ -601,7 +647,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetRequests(requestService)
 	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)
-	// The Sign-ins part keeps the harness sign-ins with their secrets in OpenBao, hands them to
+	// The Sign-ins part keeps the harness sign-ins with their secrets in the selected vault, hands them to
 	// machines through the two calls beside the stream, and deletes a removed machine's sessions.
 	// It also runs the attempts of a sign-in on a machine: the settlement of BeginSignIn, the
 	// relayed output, the code of a device sign-in and the end of an attempt, and the end of the
@@ -638,6 +684,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
 	})
 	tools.SetTests(testService)
+	projectService.SetMergeTests(testService)
 	// Stage 2, part 9, sprint G: the previews of projects and repositories run on their machines,
 	// and the codebase map is built by a message to the project's lead. Each shows in a frame on a
 	// display port of its own.
@@ -723,7 +770,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	tools.SetPersonalFiles(labelService)
 	// The agent files: the levels of guardrail texts, documents and skills, the secrets of tool
-	// servers in OpenBao, the role texts, the repository files that AgentStarted names, and the
+	// servers in the selected vault, the role texts, the repository files that AgentStarted names, and the
 	// two calls beside the stream of a start's files and secrets. "Restart changed agents" takes
 	// the renewal after a turn of the Agents part. Stage 2, part 10.
 	agentFilesService := agentfiles.NewService(agentfiles.Options{
@@ -854,6 +901,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return connections.SignInIdentity(ctx, q, choice)
 	}
 	projectService.SetGitChoice(gitChoice)
+	projectService.SetPromotionClient(machineCalls)
 	agentService.SetStartGit(gitChoice)
 	checkoutService.SetGitSettings(gitChoice, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)
@@ -889,6 +937,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	// Install launch authority and all agent sweep dependencies before the sweep can read them.
 	// release waits for this worker before it closes the follower and the Store.
+	st.workers.Go(func() { chatService.RunSweep(st.life, report) })
 	st.workers.Go(func() {
 		agentService.RunSweep(st.life, report)
 		if agentSeams.afterAgentSweep != nil {
@@ -896,6 +945,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 	})
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
+		LocalStorage:     st.local,
 		ModelDefaults:    modelPolicy,
 		FallbackAddress:  cfg.PublicURL,
 		WebsiteAddress:   cfg.WebsiteAddress,
@@ -905,7 +955,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		DataFolder:       cfg.DataFolder,
 		StartedAt:        time.Now(),
 		Vault: func(ctx context.Context) lgtmv1.VaultState {
-			if _, _, err := st.vault.ReadSecret(ctx, vaultProbe); err != nil {
+			if err := st.vault.Probe(ctx); err != nil {
 				return lgtmv1.VaultState_VAULT_STATE_UNREACHABLE
 			}
 			return lgtmv1.VaultState_VAULT_STATE_READY
@@ -952,7 +1002,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	actionService.SetNightlyNotification(notificationService.RecordNightlyRun)
 	st.workers.Go(func() { actionService.RunLoop(st.life) })
 	st.workers.Go(func() { notificationService.Run(st.life) })
+	var clientAccess *machines.ClientAccess
+	if cfg.Profile == "local" {
+		clientAccess = machines.NewClientAccess(cfg.DataFolder)
+	}
 	clients := machines.NewService(s, sessions, registry, tokens).
+		WithEnrollment(clientAccess, installer.Digest()).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
 	harnessSettingsService := harnesssettings.New(harnesssettings.Options{
 		ModelPolicy: modelPolicy,
@@ -974,6 +1029,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Link:        streamService,
 		Projects:    projectService,
 		Agents:      agentService,
+		Chats:       chatService,
 		Usage:       usageService,
 		Work:        workService,
 		Reviews:     reviewService,
@@ -1053,6 +1109,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			st.requests.RLock()
 			defer st.requests.RUnlock()
 			if !st.stopping {
+				if st.local && r.URL.Path == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+					if st.life.Err() != nil || st.vault.Probe(r.Context()) != nil {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+				}
 				handler.ServeHTTP(w, r)
 			}
 		}),
@@ -1062,6 +1124,15 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
+	if clientAccess != nil {
+		clientsOnly := api.LinkOnly(httpServer.Handler)
+		if installer != nil {
+			clientsOnly = installer.Wrap(clientsOnly)
+		}
+		if err := clientAccess.Start(requestContext, clientsOnly); err != nil {
+			log.Warn("client_access_unavailable", "message", err.Error())
+		}
+	}
 	server := &Server{
 		addr:      listener.Addr(),
 		publicKey: append(ed25519.PublicKey(nil), public...),
@@ -1069,19 +1140,19 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		done:      make(chan struct{}),
 	}
 	log.Info(readyMessage,
-		"source", "openbao",
+		"source", source,
 		"fingerprint", identity.Fingerprint,
 		"vault_version", identity.VaultVersion,
 		"adopted", identity.Adopted())
 
 	served := make(chan error, 1)
 	go func() { served <- httpServer.Serve(listener) }()
-	go st.serve(server, httpServer, served, cancelRequests)
+	go st.serve(server, httpServer, clientAccess, served, cancelRequests)
 	return server, nil
 }
 
 // serve waits for the end of the lifetime, then drains requests and releases the workers, the lock and the Store.
-func (st *startup) serve(server *Server, httpServer *http.Server, served <-chan error, cancelRequests context.CancelFunc) {
+func (st *startup) serve(server *Server, httpServer *http.Server, clientAccess *machines.ClientAccess, served <-chan error, cancelRequests context.CancelFunc) {
 	var failure error
 	stopped := false
 	select {
@@ -1095,12 +1166,25 @@ func (st *startup) serve(server *Server, httpServer *http.Server, served <-chan 
 	if errors.Is(context.Cause(st.life), errLockLost) {
 		// Another server may take the lock at once, so this one stops answering at once.
 		failure = errLockLost
+		if st.local {
+			failure = errLocalLockLost
+		}
 	} else {
 		drain, cancel := context.WithTimeout(context.Background(), drainTimeout)
+		// Stop accepting on both listeners together. A slow upload has the
+		// same budget whether it arrived over loopback or encrypted client access.
+		var clients sync.WaitGroup
+		if clientAccess != nil {
+			clients.Go(func() { _ = clientAccess.Shutdown(drain) })
+		}
 		_ = httpServer.Shutdown(drain)
+		clients.Wait()
 		cancel()
 	}
 	cancelRequests()
+	if clientAccess != nil {
+		clientAccess.Close()
+	}
 	_ = httpServer.Close()
 	if !stopped {
 		<-served
@@ -1183,6 +1267,9 @@ func (st *startup) watchLock() {
 func (st *startup) interrupted(phase context.Context, fallback string) string {
 	switch {
 	case errors.Is(context.Cause(st.life), errLockLost):
+		if st.local {
+			return errLocalLockLost.Error()
+		}
 		return lineInstanceLost
 	case errors.Is(st.ctx.Err(), context.Canceled):
 		return lineCanceled
@@ -1190,6 +1277,16 @@ func (st *startup) interrupted(phase context.Context, fallback string) string {
 		return lineDeadline
 	case phase != nil && errors.Is(phase.Err(), context.DeadlineExceeded):
 		return lineDeadline
+	}
+	if st.local {
+		switch fallback {
+		case lineInstanceAcquire:
+			return "The server could not acquire its local database lock."
+		case lineInstanceLost:
+			return errLocalLockLost.Error()
+		case lineFeed:
+			return "The server could not follow its SQLite change feed."
+		}
 	}
 	return fallback
 }

@@ -149,6 +149,12 @@ message CallToolRequest {
     OpenPencilRequest openpencil = 52;
     // Allow or deny a waiting permission request of one of the caller's workers. A lead. Issue 1904.
     AnswerWorkerRequest answer_worker = 53;
+    // Only the running repository chat can act on its own conversation.
+    ProposePromotionRequest propose_promotion = 54;
+    // Replace this repository's read-up.
+    SetReadUpRequest set_read_up = 55;
+    // Read the conversation that became the caller's project. Only its lead can read it.
+    ReadPromotedChatRequest read_promoted_chat = 56;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -247,6 +253,12 @@ message CallToolResponse {
     OpenPencilResult openpencil = 52;
     // The request that the lead answered.
     AnswerWorkerResult answer_worker = 53;
+    // Only the running repository chat can act on its own conversation.
+    ProposePromotionResult propose_promotion = 54;
+    // The read-up was saved.
+    SetReadUpResult set_read_up = 55;
+    // The earlier messages of the lead's repository chat.
+    ReadPromotedChatResult read_promoted_chat = 56;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -1012,6 +1024,8 @@ message TaskSummary {
 message ReadTaskRequest {
   // The identifier of the task.
   string task_id = 1;
+  // If present, return only the scope page following this statement. Begin at zero.
+  optional uint32 scope_after = 2;
 }
 
 // ReadTaskResult is the whole task.
@@ -1038,6 +1052,10 @@ message ReadTaskResult {
   optional string commit = 10;
   // The summary of the last handoff, cut to 4,096 bytes.
   string handoff_note = 11;
+  // A page of numbered statements and their current decisions for this task's project.
+  optional string scope = 12;
+  // Pass this as scope_after to continue. Absent on the last page.
+  optional uint32 next_scope_after = 13;
 }
 
 // ClaimTaskRequest takes a task for the calling worker.
@@ -1168,7 +1186,8 @@ message PostView {
   repeated lgtm.v1.ModelWakeOutcome wake_outcomes = 13;
 }
 
-// WriteEndResultRequest edits a draft end result or records the screen decision of an agreed one.
+// WriteEndResultRequest edits a draft or records the screen decision of an agreed end result.
+// After agreement, a write may also submit new proposals alone for the owner to decide.
 // A new statement gets the next number, and a statement keeps its number when its text changes.
 message WriteEndResultRequest {
   // The statements to add or change, at most 128.
@@ -1189,6 +1208,14 @@ message StatementSpec {
   string text = 2;
   // True when the statement is an exclusion.
   bool exclusion = 3;
+  // True for an agent addition. False names an owner request.
+  bool proposed = 4;
+  // The failure this prevents, at most 512 bytes. Required for an addition.
+  string failure_prevented = 5;
+  // The work this creates for the owner, at most 512 bytes. Required for an addition.
+  string owner_work = 6;
+  // Whether the change could wait. Required for an addition.
+  optional bool can_defer = 7;
 }
 
 // WriteEndResultResult names the current revision and every statement's number.
@@ -1222,8 +1249,8 @@ message StartReviewRoundRequest {
   string sprint_id = 1;
   // Whether the series reviews the plan or the product.
   ReviewSeriesKind kind = 2;
-  // The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
-  // the changed part, and the round is a full review. Absent without one.
+  // A scope note of at most 1,024 bytes. It cannot restart a plan review.
+  // In a product review it opens a full round and restarts the stuck count.
   optional string scope_change = 3;
   // True when the lead decided to open a round above the usage guardrail of the sprint's
   // repository. The guardrail asks the lead to decide; the decision approves nothing, so a round
@@ -1237,8 +1264,12 @@ message StartReviewRoundResult {
   string series_id = 1;
   // The number of the round, from 1.
   uint32 round = 2;
-  // Whether the round is a full review or looks only for blockers and majors.
+  // Which findings this round reviews.
   ReviewRoundMode mode = 3;
+  // The inline plan size when the round opened. Absent for file plans and products.
+  optional uint32 plan_bytes = 4;
+  // The plan more than doubled from the first positive inline measurement.
+  optional bool plan_growth_warning = 5;
 }
 
 // CloseReviewRoundRequest closes a round, naming the findings that repeat another.
@@ -1252,6 +1283,7 @@ message CloseReviewRoundRequest {
 }
 
 // FindingGroup is a group of findings of which the first is kept and the others repeat it.
+// In a plan review, name the same nonempty statement and keep the strongest finding first.
 message FindingGroup {
   // The identifiers of the findings, the kept one first.
   repeated string finding_ids = 1;
@@ -1416,6 +1448,8 @@ enum ReviewRoundMode {
   REVIEW_ROUND_MODE_FULL = 1;
   // Only the open blockers and majors.
   REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS = 2;
+  // Only unresolved blockers from the preceding plan round.
+  REVIEW_ROUND_MODE_BLOCKERS_ONLY = 3;
 }
 
 // ReviewSeriesState is the state of a review series.
@@ -2115,4 +2149,59 @@ enum LeadGrantKind {
   LEAD_GRANT_KIND_PLAN = 1;
   // Start the workers.
   LEAD_GRANT_KIND_START_WORK = 2;
+}
+
+// The server derives both the chat and the repository from the authenticated agent.
+message ProposePromotionRequest {
+  // The complete goal for the owner to approve, up to 32,768 bytes.
+  string goal = 1;
+}
+
+// The owner can now answer the proposal from the conversation.
+message ProposePromotionResult {
+  // The saved request identifier.
+  string promotion_id = 1;
+}
+
+// A repository chat can maintain the summary that opens later sessions.
+message SetReadUpRequest {
+  // The complete replacement text, up to 16,384 bytes.
+  string text = 1;
+}
+
+// The summary was saved.
+message SetReadUpResult {}
+// The server selects the conversation from the authenticated lead's own thread.
+message ReadPromotedChatRequest {
+  // The exclusive decimal item number from next_before. Omit it for the newest page.
+  optional string before = 1;
+}
+
+// One bounded page of the lead's imported conversation.
+message ReadPromotedChatResult {
+  // Up to 16 messages in chronological order, with at most 32,768 bytes of text.
+  repeated PromotedChatMessage messages = 1;
+  // Pass this as before to read the previous page. Absent at the beginning.
+  optional string next_before = 2;
+}
+
+// Only owner messages and agent replies appear in the handover.
+message PromotedChatMessage {
+  // Decimal strings keep the thread numbers exact in the tool's JSON response.
+  string number = 1;
+  // The original turn number.
+  string turn = 2;
+  // Who wrote the message.
+  PromotedChatAuthor author = 3;
+  // The original message text.
+  string text = 4;
+}
+
+// The writer in the original conversation.
+enum PromotedChatAuthor {
+  PROMOTED_CHAT_AUTHOR_UNSPECIFIED = 0;
+  // The owner sent the message.
+  PROMOTED_CHAT_AUTHOR_OWNER = 1;
+  // The chat agent wrote the reply.
+  PROMOTED_CHAT_AUTHOR_AGENT = 2;
 }

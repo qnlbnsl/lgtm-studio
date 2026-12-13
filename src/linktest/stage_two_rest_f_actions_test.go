@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/structpb"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
@@ -93,8 +95,8 @@ func TestStageTwoRestF2RunProgressesAndEnds(t *testing.T) {
 	}
 	runs := f.watchRuns(t, &webv1.WatchActionRunsRequest{ProjectId: project})
 
-	release := f.hold(t)
-	asked := f.run(t, &webv1.RunActionRequest{ProjectId: project, Path: restFCheck})
+	asked := f.run(t, &webv1.RunActionRequest{ProjectId: project, Path: restFCheck,
+		Inputs: map[string]*structpb.Value{"hold": structpb.NewBoolValue(true)}})
 	if asked.GetCommit() != head || asked.GetBranch() != branch || asked.GetRole() != webv1.ActionRole_ACTION_ROLE_CHECK ||
 		asked.GetName() != "Check" || asked.GetClientId() != f.id || asked.GetCreatedAt() == nil {
 		t.Errorf("RunAction returned the run %v, want Check on %s of %s as the check, on the lead's machine.", asked, head, branch)
@@ -117,8 +119,8 @@ func TestStageTwoRestF2RunProgressesAndEnds(t *testing.T) {
 	if info, err := os.Stat(temporary); err != nil || !info.IsDir() {
 		t.Errorf("The run's temporary worktree %s is not there while it runs (%v).", temporary, err)
 	}
-	if list := sprintSevenGit(t, worktree, "worktree", "list", "--porcelain"); !strings.Contains(list, "worktree "+temporary+"\n") {
-		t.Errorf("Git does not list the run's temporary worktree %s: %s", temporary, list)
+	if list := sprintSevenGit(t, worktree, "worktree", "list", "--porcelain"); strings.Contains(list, "worktree "+temporary+"\n") {
+		t.Errorf("The private checkout shares the source Git directory at %s: %s", temporary, list)
 	}
 	if _, err := os.Stat(filepath.Join(temporary, "uncommitted.txt")); err == nil {
 		t.Error("The run's worktree holds a change that the lead did not commit.")
@@ -128,7 +130,7 @@ func TestStageTwoRestF2RunProgressesAndEnds(t *testing.T) {
 		t.Errorf("The log of the held step already shows its second line: %q", early)
 	}
 
-	release()
+	f.release(t, asked.GetId())
 	ended := runs.ended(t, asked.GetId())
 	if ended.GetState() != webv1.RunState_RUN_STATE_PASSED || ended.GetCommit() != head || ended.GetBranch() != branch ||
 		ended.GetPath() != restFCheck || ended.GetRole() != webv1.ActionRole_ACTION_ROLE_CHECK {
@@ -226,7 +228,8 @@ func TestStageTwoRestF3FailuresRefusalsAndCancellation(t *testing.T) {
 		return run.GetId() == slow.GetId() && len(run.GetJobs()) == 1 &&
 			run.GetJobs()[0].GetSteps()[0].GetState() == webv1.RunState_RUN_STATE_RUNNING
 	})
-	child, shell := f.pid(t, "actions-slow-child"), f.pid(t, "actions-slow-shell")
+	child := f.waitForProcess(t, slow.GetId(), "child")
+	shell := f.waitForProcess(t, slow.GetId(), "shell")
 	queued := f.run(t, &webv1.RunActionRequest{ProjectId: project, Path: restFCheck})
 	time.Sleep(2 * time.Second)
 	if now := runs.wait(t, "the second run in the watch", func(run *webv1.ActionRun) bool { return run.GetId() == queued.GetId() }); now.GetState() != webv1.RunState_RUN_STATE_QUEUED ||
@@ -239,8 +242,8 @@ func TestStageTwoRestF3FailuresRefusalsAndCancellation(t *testing.T) {
 	if cancelled := runs.ended(t, slow.GetId()); cancelled.GetState() != webv1.RunState_RUN_STATE_CANCELLED {
 		t.Errorf("The cancelled run ended as %v, want cancelled.", cancelled)
 	}
-	restFGone(t, "the step's shell", shell)
-	restFGone(t, "the step's background process", child)
+	shell()
+	child()
 	if next := runs.ended(t, queued.GetId()); next.GetState() != webv1.RunState_RUN_STATE_PASSED {
 		t.Errorf("The queued run ended as %v after the cancellation, want passed.", next)
 	}
@@ -291,8 +294,8 @@ func TestStageTwoRestF3TriggersAndAgents(t *testing.T) {
 	runs := f.watchRuns(t, &webv1.WatchActionRunsRequest{ProjectId: project})
 
 	// Keep the machine busy so the agent must receive its receipt before its run starts.
-	release := f.hold(t)
-	blocking := f.run(t, &webv1.RunActionRequest{ProjectId: project, Path: restFCheck})
+	blocking := f.run(t, &webv1.RunActionRequest{ProjectId: project, Path: restFCheck,
+		Inputs: map[string]*structpb.Value{"hold": structpb.NewBoolValue(true)}})
 	runs.wait(t, "the owner's held check to start", func(run *webv1.ActionRun) bool {
 		return run.GetId() == blocking.GetId() && run.GetState() == webv1.RunState_RUN_STATE_RUNNING
 	})
@@ -308,7 +311,7 @@ func TestStageTwoRestF3TriggersAndAgents(t *testing.T) {
 	if queued.GetState() != webv1.RunState_RUN_STATE_QUEUED || queued.GetStartedAt() != nil {
 		t.Fatalf("The receipt names %v, want a queued run with no start time.", queued)
 	}
-	release()
+	f.release(t, blocking.GetId())
 	ran := runs.ended(t, runID)
 	if ran.GetState() != webv1.RunState_RUN_STATE_PASSED || ran.GetCommit() != head || ran.GetBranch() != branch || ran.GetPath() != restFCheck {
 		t.Errorf("The agent's run ended as %v, want check.yml passed on %s of %s.", ran, head, branch)
@@ -439,6 +442,7 @@ func TestStageTwoRestF5MergeEvidence(t *testing.T) {
 	const repositoryGoal, leadGoal = "Merge the reviewed project.", "Build and review the feature."
 	restFRequireRunner(t)
 	f := newRestFFixture(t, true)
+	f.approveWorkflow(t, "", f.repositoryID, restFFull)
 	call := func(tool, result string) sprintSevenAction {
 		return sevenCall(sprintSevenCall{Tool: tool, Result: result, ArgumentsFile: result + "-args"})
 	}

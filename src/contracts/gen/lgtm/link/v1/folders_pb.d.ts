@@ -560,6 +560,21 @@ export declare type MergeBranch = Message<"lgtm.link.v1.MergeBranch"> & {
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 10;
    */
   folderTarget?: FolderTarget | undefined;
+
+  /**
+   * When set, refuse a local merge if the project branch no longer points to this tested commit.
+   *
+   * @generated from field: string expected_head = 11;
+   */
+  expectedHead: string;
+
+  /**
+   * A guarded command carries the project branch only here. The ordinary branch
+   * field stays empty so a client that cannot check expected_head refuses it.
+   *
+   * @generated from field: string tested_branch = 12;
+   */
+  testedBranch: string;
 };
 
 /**
@@ -701,6 +716,20 @@ export declare type MergeDone = Message<"lgtm.link.v1.MergeDone"> & {
    * @generated from field: bool already_merged = 3;
    */
   alreadyMerged: boolean;
+
+  /**
+   * File names from the difference against the first parent. A report can omit names.
+   *
+   * @generated from field: repeated string changed_paths = 4;
+   */
+  changedPaths: string[];
+
+  /**
+   * True only when changed_paths contains every name.
+   *
+   * @generated from field: bool changed_paths_known = 5;
+   */
+  changedPathsKnown: boolean;
 };
 
 /**

@@ -574,6 +574,8 @@ message Hello {
   string client_artifact = 10;
   // The SHA-256 of the client binary running at this managed installation.
   bytes client_digest = 11;
+  // True when the runner verifies the approved workflow digest before executing an action.
+  bool verifies_action_workflow = 12;
 }
 
 // Challenge proves the server and gives the machine a value to sign.
@@ -646,6 +648,10 @@ message SessionBackupTarget {
   string harness = 3;
   // The digest of the current snapshot, or empty when none exists.
   bytes previous_sha256 = 4;
+  // An upload is valid only for the same start and account that were listed.
+  string start_id = 5;
+  // The verified account that owns the session on this machine.
+  string sign_in_id = 6;
 }
 // Requests the next page of agent sessions on this machine.
 message ListSessionBackupTargetsRequest {

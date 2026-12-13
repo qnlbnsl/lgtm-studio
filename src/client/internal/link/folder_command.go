@@ -202,8 +202,16 @@ func folderOperationKind(msg *linkv1.Command) (runnerKind, error) {
 		merge := action.MergeBranch
 		if action == nil || merge == nil || !validLinkCommandID(merge.GetOperationId()) ||
 			!commandString(merge.GetResolvedPath(), resolvedPathLimit) || !optionalCommandString(merge.FirstCommit, commitLimit) ||
-			!commandString(merge.GetTarget(), worktreeBranchMax) || !commandString(merge.GetBranch(), worktreeBranchMax) ||
+			!commandString(merge.GetTarget(), worktreeBranchMax) ||
 			!validReportString(merge.GetMessage(), mergeMessageLimit) {
+			return 0, ErrInvalidCommand
+		}
+		if merge.ExpectedHead != "" || merge.TestedBranch != "" {
+			if merge.GithubSync != nil || merge.Branch != "" || !commandString(merge.ExpectedHead, commitLimit) ||
+				!commandString(merge.TestedBranch, worktreeBranchMax) {
+				return 0, ErrInvalidCommand
+			}
+		} else if !commandString(merge.Branch, worktreeBranchMax) {
 			return 0, ErrInvalidCommand
 		}
 		return folderMerge, nil
@@ -408,7 +416,9 @@ func (h *commandHandler) mergeOrSync(ctx context.Context, id string, request *li
 	if refusal != linkv1.MergeRefusal_MERGE_REFUSAL_UNSPECIFIED {
 		return folders.MergeResult{Refusal: refusal}, nil
 	}
-	return folders.MergeResult{Done: &linkv1.MergeDone{MergeCommit: sync.GetCommit(), BranchHead: sync.GetCommit()}}, nil
+	done := &linkv1.MergeDone{MergeCommit: sync.GetCommit(), BranchHead: sync.GetCommit()}
+	folders.IncludeMergePaths(ctx, folders.FindGit(), checkout.Path, done, opts.SafeKey)
+	return folders.MergeResult{Done: done}, nil
 }
 
 // conflictedPaths keeps at most 50 paths within the budget of one event, and says when it cut.
@@ -646,6 +656,17 @@ func (f *OutgoingFilter) screenFolderOperation(event *linkv1.Event) (bool, error
 			kept = append(kept, path)
 		}
 		merged.ConflictedPaths = kept
+		if done := merged.GetMerged(); done != nil {
+			kept := done.ChangedPaths[:0]
+			for _, path := range done.ChangedPaths {
+				if f.containsSecret(path) || !validReportText(path) {
+					done.ChangedPathsKnown = false
+					continue
+				}
+				kept = append(kept, path)
+			}
+			done.ChangedPaths = kept
+		}
 	case *linkv1.Event_BranchLogSeen:
 		seen := report.BranchLogSeen
 		if seen == nil {

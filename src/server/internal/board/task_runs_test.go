@@ -1,6 +1,7 @@
 package board
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
@@ -39,5 +40,64 @@ func TestRunCoverageBelongsToTask(t *testing.T) {
 				t.Errorf("The run covered the task = %t, want %t.", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestTestsFirstRequiresTheRelatedItem(t *testing.T) {
+	d, err := testdefinition.Parse(`{"suites":[{"key":"unit","kind":"go","index":[
+		{"paths":["a.go"],"items":["pkg TestA"]},
+		{"paths":["b.go"],"items":["pkg TestB"]}]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"a.go", "b.go"}
+	selected, err := d.Select(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := runCoverage{known: true, diff: true, selected: selected, changed: paths, failed: []string{"unit/linux"},
+		hashes: map[string]string{"a.go": strings.Repeat("a", 64), "b.go": strings.Repeat("b", 64)},
+		items:  map[string]map[string]int32{"unit/linux": {"pkg TestA": 1, "pkg TestB": 2}}}
+	if run.covers(d, paths[:1], paths[:1]) || !run.covers(d, paths[1:], paths[1:]) {
+		t.Fatal("The gate credited the wrong failure in the same suite.")
+	}
+}
+
+func TestLegacyTaskCoverage(t *testing.T) {
+	d, err := testdefinition.Parse(`{"suites":[{"key":"api","kind":"command","paths":["api"],"command":{"whole":"check"}}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"api/entry", "prior/Makefile"}
+	selected, err := d.Select(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := runCoverage{known: true, diff: true, changed: paths, selected: selected, passed: []string{"api/linux"}}
+	if run.covers(d, paths[:1], paths[:1]) {
+		t.Error("A report hid an uncovered change.")
+	}
+	if run.covers(d, nil, paths) || run.covers(d, paths, paths[:1]) || run.covers(d, nil, nil) {
+		t.Error("The task evaded required coverage.")
+	}
+	// A full run predating saved selections still carries its client diff.
+	run.known = false
+	run.selected = testdefinition.Selection{}
+	if run.covers(d, paths[:1], paths[:1]) {
+		t.Error("A report hid an uncovered change from a full run.")
+	}
+	run.known = true
+	run.changed = paths[:1]
+	if !run.covers(d, paths[:1], paths[:1]) {
+		t.Error("A covered legacy change was refused.")
+	}
+	run.passed = nil
+	if run.covers(d, paths[:1], paths[:1]) {
+		t.Error("A required suite did not run.")
+	}
+	run.changed = paths[1:]
+	run.selected, _ = d.Select(run.changed, nil)
+	if run.covers(d, nil, paths[1:]) {
+		t.Error("An uncovered change counted as exempt.")
 	}
 }

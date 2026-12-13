@@ -3,14 +3,11 @@ package runner
 import (
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-
-	"golang.org/x/sys/unix"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -25,57 +22,8 @@ const (
 // delayed fetch can never re-create a removed revision.
 var platformCredentialsMu sync.Mutex
 
-func readCredentialCache(dir *os.File, name string, limit int64) ([]byte, error) {
-	fd, err := unix.Openat(int(dir.Fd()), name, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	file := os.NewFile(uintptr(fd), name)
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() > limit {
-		return nil, errHarnessHome
-	}
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if int64(len(data)) > limit {
-		return nil, errHarnessHome
-	}
-	return data, err
-}
-
-func writeCredentialCache(dir *os.File, name string, data []byte) error {
-	parent := int(dir.Fd())
-	temp := "." + name + ".tmp"
-	if err := unix.Unlinkat(parent, temp, 0); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	fd, err := unix.Openat(parent, temp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0o600)
-	if err != nil {
-		return err
-	}
-	defer unix.Unlinkat(parent, temp, 0)
-	file := os.NewFile(uintptr(fd), temp)
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Chmod(0o600)
-	}
-	if err == nil {
-		err = file.Sync()
-	}
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	if err := unix.Renameat(parent, temp, parent, name); err != nil {
-		return err
-	}
-	return dir.Sync()
-}
-
-func revokedCredentialRevision(dir *os.File) (uint64, error) {
-	data, err := readCredentialCache(dir, revokedThrough, 20)
+func revokedCredentialRevision(dir credentialDirectory) (uint64, error) {
+	data, err := dir.read(revokedThrough, 20)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -104,10 +52,10 @@ func cachePlatformCredentials(state, id string, revision uint64, data []byte) (s
 		return "", nil
 	}
 	name := credentialPrefix + strconv.FormatUint(revision, 10) + credentialSuffix
-	switch current, err := readCredentialCache(dir, name, platformFileLimit); {
+	switch current, err := dir.read(name, platformFileLimit); {
 	case err == nil && bytes.Equal(current, data):
 	case errors.Is(err, os.ErrNotExist):
-		if writeCredentialCache(dir, name, data) != nil {
+		if dir.write(name, data) != nil {
 			return "", acpSetupFailed
 		}
 	default:
@@ -144,7 +92,7 @@ func deletePlatformCredentials(state, id string, through uint64) error {
 		return err
 	}
 	if through > revoked {
-		if err := writeCredentialCache(dir, revokedThrough, []byte(strconv.FormatUint(through, 10))); err != nil {
+		if err := dir.write(revokedThrough, []byte(strconv.FormatUint(through, 10))); err != nil {
 			return err
 		}
 	}
@@ -166,7 +114,7 @@ func deletePlatformCredentials(state, id string, through uint64) error {
 		if !ok || err != nil || revision > max(through, revoked) {
 			continue
 		}
-		if err := unix.Unlinkat(int(dir.Fd()), entry.Name(), 0); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := dir.remove(entry.Name()); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}

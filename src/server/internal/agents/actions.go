@@ -33,6 +33,7 @@ const (
 )
 
 type actionLead struct {
+	globalChat bool
 	agentID    string
 	startID    *string
 	state      string
@@ -66,6 +67,9 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[webv1.Se
 	response := new(webv1.SendMessageResponse)
 	err = s.writeAgentAction(ctx, req.Header(), lgtmv1connect.AgentServiceSendMessageProcedure, agentID, response,
 		func(ctx context.Context, tx *store.Tx, machine machines.Machine, lead actionLead) error {
+			if lead.globalChat && (len(attachmentIDs) > 0 || len(refs) > 0) {
+				return errGlobalChatAction
+			}
 			text, err := referencedText(ctx, tx, agentID, body, refs)
 			if err != nil {
 				return err
@@ -229,12 +233,12 @@ WHERE t.id = $1`, id, agentID).Scan(&sprint, &number, &title, &state, &holder)
 
 func statementReferenceLine(ctx context.Context, q machines.Querier, agentID string, number uint32) (string, error) {
 	var text string
-	var exclusion, removed bool
+	var exclusion, removed, pending, dropped bool
 	err := q.QueryRow(ctx, `
-SELECT st.text, st.exclusion, st.removed
+SELECT st.text, st.exclusion, st.removed, st.pending, st.dropped_by_owner
 FROM end_result_statements st
 JOIN agents a ON a.id = $2 AND a.project_id = st.project_id
-WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed)
+WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed, &pending, &dropped)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errReferenceUnknown
 	}
@@ -245,6 +249,10 @@ WHERE st.number = $1`, int32(number), agentID).Scan(&text, &exclusion, &removed)
 	switch {
 	case removed:
 		line += ", removed"
+	case dropped:
+		line += ", excluded by the owner"
+	case pending:
+		line += ", a proposal awaiting owner approval"
 	case exclusion:
 		line += ", an exclusion"
 	}
@@ -425,13 +433,21 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 		}
 
 		lead := actionLead{agentID: agentID}
-		err = tx.QueryRow(ctx, "SELECT start_id, state, active_turn FROM agents WHERE id = $1 AND machine_id = $2",
-			agentID, machineID).Scan(&lead.startID, &lead.state, &lead.activeTurn)
+		var role string
+		err = tx.QueryRow(ctx, "SELECT start_id, state, active_turn, role FROM agents WHERE id = $1 AND machine_id = $2 AND NOT chat_retired",
+			agentID, machineID).Scan(&lead.startID, &lead.state, &lead.activeTurn, &role)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errActionNoAgent
 		}
 		if err != nil {
 			return nil, err
+		}
+		if err := checkChatChange(ctx, tx, agentID, role); err != nil {
+			return nil, err
+		}
+		lead.globalChat = role == roleGlobalChat
+		if isModeChange && lead.globalChat {
+			return nil, errGlobalChatAction
 		}
 		// A historical lead can outlive its machine. Its final state still answers StopAgent.
 		if lockErr != nil && !lead.final() {

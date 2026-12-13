@@ -162,6 +162,89 @@ func TestAgentSetupShowsTheStartAndItsChange(t *testing.T) {
 	requireCode(t, err, connect.CodeNotFound)
 }
 
+func TestManagedFilesReceiptMatchesOnlyTheCurrentStart(t *testing.T) {
+	f := newFixture(t, "agentfiles_setup_delivery")
+	for _, harness := range Harnesses {
+		t.Run(harness, func(t *testing.T) {
+			p := f.addProject(t, "", harness)
+			plan := f.plan(t, p.id, harness)
+			hash := f.saveStart(t, p, plan)
+			check := func(want bool) {
+				t.Helper()
+				got, err := f.service.GetAgentSetup(t.Context(), request(f, &lgtmv1.GetAgentSetupRequest{AgentId: p.agent}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Msg.MachineId != f.machine || got.Msg.StartId != p.start || !bytes.Equal(got.Msg.FilesSha256, hash) || got.Msg.FilesApplied != want {
+					t.Fatalf("Unexpected setup for %s, applied = %v, want %v", got.Msg.StartId, got.Msg.FilesApplied, want)
+				}
+			}
+			run := p.run
+			report := func(machine, start string, digest []byte) {
+				t.Helper()
+				event := &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
+					AgentId: p.agent, StartId: start, RunId: run, AppliedFilesSha256: digest,
+				}}}
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					return f.service.ObserveAgentStarted(ctx, tx, machine, event)
+				})
+			}
+			check(false)
+			report(newID(t), p.start, hash)
+			report(f.machine, newID(t), hash)
+			report(f.machine, p.start, make([]byte, sha256.Size))
+			report(f.machine, p.start, hash[:4])
+			report(f.machine, p.start, nil)
+			run = newID(t)
+			report(f.machine, p.start, hash)
+			run = p.run
+			check(false)
+			report(f.machine, p.start, hash)
+			report(f.machine, p.start, hash)
+			report(f.machine, p.start, nil)
+			check(true)
+
+			// A second start needs its own receipt even for the same revision.
+			previous := p.start
+			p.start = newID(t)
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, "UPDATE agents SET start_id = $1 WHERE id = $2", p.start, p.agent)
+				return err
+			})
+			f.saveStart(t, p, plan)
+			report(f.machine, previous, hash)
+			check(false)
+			report(f.machine, p.start, hash)
+			check(true)
+		})
+	}
+}
+
+func TestAntigravitySetupOnlyShowsInstallableSettings(t *testing.T) {
+	f := newFixture(t, "agentfiles_antigravity_settings")
+	p := f.addProject(t, "", HarnessAntigravity)
+	_, err := f.service.SaveDocument(t.Context(), request(f, &lgtmv1.SaveDocumentRequest{
+		Harness: HarnessAntigravity, Text: `{"theme":"dark"}`,
+	}))
+	requireCode(t, err, connect.CodeInvalidArgument)
+	_, err = f.service.SaveDocument(t.Context(), request(f, &lgtmv1.SaveDocumentRequest{
+		Harness: HarnessAntigravity, Text: `{"colorScheme":"dark"}`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := f.plan(t, p.id, HarnessAntigravity)
+	// A historical level containing an ignored key produces exactly the same launch.
+	historical, err := combine(level("", 0, doc(HarnessAntigravity, `{"colorScheme":"dark","theme":"light"}`, 0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, _ := historical.files(HarnessAntigravity)
+	if !bytes.Equal(plan.filesHash, FilesHash(files)) || !bytes.Contains(files[0].Content, []byte("dark")) {
+		t.Fatal("the file revision does not match the installed Antigravity owner settings")
+	}
+}
+
 // A repository file that a start names waits for the owner once per content; an approved
 // content goes with every later start of the repository, and a refusal withdraws it (rules 34 to
 // 34e).
@@ -172,7 +255,7 @@ func TestRepositoryFileWaitsForTheOwner(t *testing.T) {
 	text := "# Rules\nRun the tests.\n"
 	sum := sha256.Sum256([]byte(text))
 	event := &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
-		AgentId: p.agent, StartId: p.start,
+		AgentId: p.agent, StartId: p.start, RunId: p.run,
 		RepositoryFile: &linkv1.RepositoryFile{Name: "CLAUDE.md", Size: uint64(len(text)), Sha256: sum[:], Text: &text},
 	}}}
 	for range 2 {

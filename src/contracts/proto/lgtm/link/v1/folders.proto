@@ -307,6 +307,11 @@ message MergeBranch {
   // The attached folder at resolved_path. The client checks it before the merge and before a
   // GitHub sync asks for credentials, and refuses the merge as failed otherwise. Issue 1718.
   FolderTarget folder_target = 10;
+  // When set, refuse a local merge if the project branch no longer points to this tested commit.
+  string expected_head = 11;
+  // A guarded command carries the project branch only here. The ordinary branch
+  // field stays empty so a client that cannot check expected_head refuses it.
+  string tested_branch = 12;
 }
 
 // GitHubMergeSync names the exact remote commit that the local target may fast-forward to.
@@ -350,6 +355,10 @@ message MergeDone {
   string branch_head = 2;
   // True when the branch's head was already in the target and nothing was merged.
   bool already_merged = 3;
+  // File names from the difference against the first parent. A report can omit names.
+  repeated string changed_paths = 4;
+  // True only when changed_paths contains every name.
+  bool changed_paths_known = 5;
 }
 
 // MergeRefusal gives the server a reason to choose a fixed display sentence.

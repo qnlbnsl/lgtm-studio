@@ -6,12 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -21,6 +19,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -28,6 +27,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -140,6 +140,10 @@ func (s *Service) CreateProject(ctx context.Context, req *connect.Request[webv1.
 		!validProjectKindChoices(msg) || (msg.SignInId != nil && !leadSignInID.MatchString(msg.GetSignInId())) ||
 		(msg.RunMode != nil && msg.GetRunMode() != webv1.RunMode_RUN_MODE_ACP && msg.GetRunMode() != webv1.RunMode_RUN_MODE_INTERACTIVE) {
 		return nil, projectError(connect.CodeInvalidArgument, "The identifier, turn, or agent choice is invalid.")
+	}
+	if msg.RecoverBackupId != "" && (msg.RecoverAgentId == nil || !projectID.MatchString(msg.RecoverBackupId)) ||
+		msg.RecoverDisconnectedStartId != "" && (msg.RecoverBackupId == "" || !projectID.MatchString(msg.RecoverDisconnectedStartId)) {
+		return nil, projectError(connect.CodeInvalidArgument, "Select a valid session checkpoint.")
 	}
 	if msg.RecoverAgentId != nil {
 		_, automated := AgentStart(ctx)
@@ -290,7 +294,31 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 }
 
 func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel) ([]byte, error) {
+	return s.startProjectFrom(ctx, tx, msg, permission, nil)
+}
+
+func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel, promotion *chatPromotion) ([]byte, error) {
+	// Lock both machines in identifier order, before any repository locks.
+	// The source cannot reconnect between the offline check and the transfer.
+	var sourceMachine string
+	if msg.RecoverDisconnectedStartId != "" {
+		err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id=$1 AND start_id=$2", msg.GetRecoverAgentId(), msg.RecoverDisconnectedStartId).Scan(&sourceMachine)
+		if errors.Is(err, pgx.ErrNoRows) || sourceMachine == msg.ClientId {
+			return nil, sessionrecovery.ErrUnavailable
+		}
+		if err != nil {
+			return nil, err
+		}
+		if sourceMachine < msg.ClientId {
+			if _, err := s.registry.Lock(ctx, tx, sourceMachine); err != nil {
+				return nil, err
+			}
+		}
+	}
 	machine, err := s.registry.Lock(ctx, tx, msg.ClientId)
+	if err == nil && sourceMachine > msg.ClientId {
+		_, err = s.registry.Lock(ctx, tx, sourceMachine)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -350,6 +378,15 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if err != nil {
 		return nil, err
 	}
+	if promotion != nil {
+		if folder.id != promotion.folder {
+			return nil, errProjectFolderUnusable
+		}
+		// The chat stop precedes the lead start on the same machine.
+		if promotion.replaceLive && held > 0 {
+			held--
+		}
+	}
 	if held >= facts.GetAgentLimit() {
 		return nil, errProjectAgentLimit
 	}
@@ -371,7 +408,7 @@ func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.Cre
 	if !machine.IsolationWorks() {
 		return nil, isolationUnavailable(machine.Name)
 	}
-	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine)
+	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine, promotion)
 }
 
 func projectHarness(harness string) bool {
@@ -445,7 +482,7 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 	}
 	resolved := folder.resolvedPath
 	if len(resolved) > maxResolvedPathBytes || !validFolderFactText(resolved) ||
-		!path.IsAbs(resolved) || path.Clean(resolved) != resolved ||
+		!clientpath.CleanAbsolute(resolved) ||
 		!validOptionalProjectText(folder.firstCommit, 128) {
 		return projectFolder{}, errProjectFolderUnusable
 	}
@@ -460,21 +497,40 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 // branch, made from the merge target's head. A repository project carries the repository's name,
 // and its lead, the repository agent, reserves the folder and works in it.
 func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest,
-	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine) ([]byte, error) {
-	id, err := store.NewID()
-	if err != nil {
-		return nil, err
+	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, promotion *chatPromotion) ([]byte, error) {
+	var id, leadID string
+	var err error
+	if promotion != nil {
+		id, leadID = promotion.stage.ProjectID, promotion.stage.LeadID
+	} else {
+		id, err = store.NewID()
+		if err != nil {
+			return nil, err
+		}
+		leadID, err = store.NewID()
+		if err != nil {
+			return nil, err
+		}
 	}
-	leadID, err := store.NewID()
-	if err != nil {
-		return nil, err
-	}
-	name, leadName, toolSet := nameFromProjectGoal(msg.Goal), projectLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	var name string
+	leadName, toolSet := projectLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	var branch, mergeTarget *string
 	if kind == projectKindRepository {
 		name, leadName, toolSet = projectNameText(repository.name), repositoryLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
 	} else {
-		branch = new(projectBranch(name, id))
+		name = nameFromProjectGoal(msg.Goal)
+		branchName := name
+		if promotion != nil {
+			if strings.TrimSpace(promotion.title) != "" {
+				name = projectNameText(promotion.title)
+				branchName = name
+			} else {
+				// The approved goal can change on retry. Use the immutable
+				// proposal for the branch of a chat without a usable title.
+				branchName = nameFromProjectGoal(promotion.proposal)
+			}
+		}
+		branch = new(projectBranch(branchName, id))
 		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
 		// The default target is the main branch from the folder's facts, which the reports check
 		// only as text. It is the start point of the lead's worktree too.
@@ -567,7 +623,21 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
 	}
 	if msg.RecoverAgentId != nil {
-		session, err := sessionrecovery.Claim(ctx, tx, msg.GetRecoverAgentId(), msg.RepositoryId, lead.GetSignInId(), lead.Harness, leadID)
+		if lead.GetSignInId() != msg.GetSignInId() || lead.Harness != msg.Harness || lead.RunMode == webv1.RunMode_RUN_MODE_INTERACTIVE {
+			return nil, sessionrecovery.ErrUnavailable
+		}
+		var verified bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_in_machines m JOIN sign_ins s ON s.id=m.sign_in_id
+            WHERE m.machine_id=$1 AND m.sign_in_id=$2 AND m.state='works' AND s.harness=$3 AND s.enabled
+            AND (s.registry_id='' OR (s.document_revision>0 AND m.session_revision=s.document_revision AND m.description_revision=s.document_revision)))`,
+			machine.ID, lead.GetSignInId(), lead.Harness).Scan(&verified); err != nil {
+			return nil, err
+		}
+		if !verified {
+			return nil, ErrLeadSignInUnavailable
+		}
+		stopper, _ := s.agents.(sessionrecovery.SourceStopper)
+		session, err := sessionrecovery.ClaimSelected(ctx, tx, msg.GetRecoverAgentId(), msg.RepositoryId, lead.GetSignInId(), lead.Harness, leadID, msg.RecoverBackupId, msg.RecoverDisconnectedStartId, stopper)
 		if err != nil {
 			return nil, err
 		}
@@ -629,6 +699,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			return nil, err
 		}
 	}
+	if promotion != nil {
+		if err := bindChatPromotion(ctx, tx, msg, promotion, start); err != nil {
+			return nil, err
+		}
+	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, s.limits.ProjectStart)
 	if errors.Is(err, link.ErrAgentStartsNotReady) {
@@ -677,53 +752,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	return proto.Marshal(&webv1.CreateProjectResponse{ProjectId: id, LeadAgentId: leadID, ModelResolution: lead.GetModelSelection().GetRequested()})
 }
 
-var projectGoalParagraphBreak = regexp.MustCompile(`\r?\n[\t ]*\r?\n`)
-
+// Only new work projects receive a suggestion. Editing the goal keeps the saved name.
 func nameFromProjectGoal(goal string) string {
-	// A blank line ends the first sentence, as a sentence mark does.
-	goal = strings.TrimSpace(goal)
-	if at := projectGoalParagraphBreak.FindStringIndex(goal); at != nil {
-		goal = goal[:at[0]]
-	}
-	name := strings.Join(strings.Fields(goal), " ")
-	for i, r := range name {
-		if strings.ContainsRune(".!?。！？", r) &&
-			(r != '.' || i+1 == len(name) || name[i+1] == ' ') {
-			name = strings.TrimSpace(name[:i])
-			break
-		}
-	}
-	if name == "" {
-		return projectNameText(strings.Join(strings.Fields(goal), " "))
-	}
-	trimmed := name
-	for {
-		start := trimmed
-		for _, filler := range []string{
-			"please", "i would like to", "i'd like to", "we would like to", "we'd like to",
-			"i want to", "we want to", "i need to", "we need to",
-			"could you", "can you", "could we", "can we", "let's",
-		} {
-			if len(trimmed) > len(filler) && strings.EqualFold(trimmed[:len(filler)], filler) {
-				rest := trimmed[len(filler):]
-				if strings.ContainsRune(" ,", rune(rest[0])) {
-					trimmed = strings.TrimLeft(rest, " ,")
-					break
-				}
-			}
-		}
-		if trimmed == start || trimmed == "" {
-			break
-		}
-	}
-	if trimmed == "" {
-		trimmed = name
-	}
-	if trimmed != name {
-		first, size := utf8.DecodeRuneInString(trimmed)
-		trimmed = string(unicode.ToUpper(first)) + trimmed[size:]
-	}
-	return projectNameText(trimmed)
+	return titles.FromText(goal)
 }
 
 // projectNameText caps a project's name at 128 bytes, at a character boundary.

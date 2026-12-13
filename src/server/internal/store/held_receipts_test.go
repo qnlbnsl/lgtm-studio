@@ -112,7 +112,7 @@ RETURNING held`).Scan(&defaultHold); err != nil || defaultHold {
 		t.Fatal("the legacy insert probe could not be rolled back")
 	}
 
-	err = s.withMaintenance(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.withMaintenance(ctx, func(ctx context.Context, tx transaction) error {
 		return applyMigrations(ctx, tx, map[string][]migrationFile{"store": {{name: "0001_store.sql", sql: string(v1)}}})
 	})
 	if !errors.Is(err, errLedger) {

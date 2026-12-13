@@ -13,13 +13,28 @@ import (
 // supplies no tool to an agent, as it supplies none to the version probe. When no folder passes,
 // the trusted system folders take their place.
 func AgentSearchPath(list, home string) string {
-	return agentSearchPath(list, servicePolicy(runtime.GOOS, home, loadAccounts()), trustedSystemFolders)
+	return agentSearchPath(list, toolPolicy(home), trustedSystemFolders)
+}
+
+func toolPolicy(home string) trustPolicy {
+	if runtime.GOOS == "windows" {
+		// Windows checks the access list on every component. Unix package
+		// manager exemptions and account lookups do not apply.
+		return trustPolicy{}
+	}
+	return servicePolicy(runtime.GOOS, home, loadAccounts())
 }
 
 func agentSearchPath(list string, policy trustPolicy, system func() []string) string {
 	var dirs []string
 	for _, dir := range cleanSearchPath(filepath.SplitList(list)) {
-		if info, err := os.Stat(dir); err == nil && info.IsDir() && walkTrusted(dir, policy) {
+		// A quoted Windows PATH entry may contain a separator. Rejoining it
+		// unquoted would add an unchecked directory. Check trust before Stat
+		// so a remote path cannot trigger a network lookup.
+		if strings.ContainsRune(dir, os.PathListSeparator) || !walkTrusted(dir, policy) {
+			continue
+		}
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
 			dirs = append(dirs, dir)
 		}
 	}
@@ -27,4 +42,11 @@ func agentSearchPath(list string, policy trustPolicy, system func() []string) st
 		dirs = system()
 	}
 	return strings.Join(dirs, string(os.PathListSeparator))
+}
+
+// ToolCheck returns the scan's trust check for installed programs. Reuse the
+// account lookup for all the candidates of a single development tool scan.
+func ToolCheck(home string) func(string) bool {
+	policy := toolPolicy(home)
+	return func(path string) bool { return walkTrusted(path, policy) }
 }

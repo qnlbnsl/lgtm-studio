@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"path"
 	"strings"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -278,7 +278,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 // of at most 4,096 bytes that is absolute or starts at the client user's home.
 func validTypedFolderPath(typedPath string) bool {
 	return validReportText(typedPath, 4096) &&
-		(path.IsAbs(typedPath) || typedPath == "~" || strings.HasPrefix(typedPath, "~/"))
+		(clientpath.Absolute(typedPath) || typedPath == "~" || strings.HasPrefix(typedPath, "~/"))
 }
 
 func commandWithinBudget(command *linkv1.Command, id string, expiresAt time.Time) bool {

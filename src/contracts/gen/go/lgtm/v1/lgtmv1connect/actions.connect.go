@@ -38,6 +38,9 @@ const (
 	// ActionServiceListActionsProcedure is the fully-qualified name of the ActionService's ListActions
 	// RPC.
 	ActionServiceListActionsProcedure = "/lgtm.v1.ActionService/ListActions"
+	// ActionServiceSetActionApprovalProcedure is the fully-qualified name of the ActionService's
+	// SetActionApproval RPC.
+	ActionServiceSetActionApprovalProcedure = "/lgtm.v1.ActionService/SetActionApproval"
 	// ActionServiceRunActionProcedure is the fully-qualified name of the ActionService's RunAction RPC.
 	ActionServiceRunActionProcedure = "/lgtm.v1.ActionService/RunAction"
 	// ActionServiceCancelActionRunProcedure is the fully-qualified name of the ActionService's
@@ -61,6 +64,8 @@ const (
 type ActionServiceClient interface {
 	// ListActions lists the action files of a project or a repository.
 	ListActions(context.Context, *connect.Request[v1.ListActionsRequest]) (*connect.Response[v1.ListActionsResponse], error)
+	// SetActionApproval approves or withdraws approval for one revision of a repository workflow.
+	SetActionApproval(context.Context, *connect.Request[v1.SetActionApprovalRequest]) (*connect.Response[v1.SetActionApprovalResponse], error)
 	// RunAction runs one action file.
 	RunAction(context.Context, *connect.Request[v1.RunActionRequest]) (*connect.Response[v1.RunActionResponse], error)
 	// CancelActionRun stops a run.
@@ -90,6 +95,12 @@ func NewActionServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+ActionServiceListActionsProcedure,
 			connect.WithSchema(actionServiceMethods.ByName("ListActions")),
+			connect.WithClientOptions(opts...),
+		),
+		setActionApproval: connect.NewClient[v1.SetActionApprovalRequest, v1.SetActionApprovalResponse](
+			httpClient,
+			baseURL+ActionServiceSetActionApprovalProcedure,
+			connect.WithSchema(actionServiceMethods.ByName("SetActionApproval")),
 			connect.WithClientOptions(opts...),
 		),
 		runAction: connect.NewClient[v1.RunActionRequest, v1.RunActionResponse](
@@ -134,6 +145,7 @@ func NewActionServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 // actionServiceClient implements ActionServiceClient.
 type actionServiceClient struct {
 	listActions               *connect.Client[v1.ListActionsRequest, v1.ListActionsResponse]
+	setActionApproval         *connect.Client[v1.SetActionApprovalRequest, v1.SetActionApprovalResponse]
 	runAction                 *connect.Client[v1.RunActionRequest, v1.RunActionResponse]
 	cancelActionRun           *connect.Client[v1.CancelActionRunRequest, v1.CancelActionRunResponse]
 	watchActionRuns           *connect.Client[v1.WatchActionRunsRequest, v1.WatchActionRunsResponse]
@@ -145,6 +157,11 @@ type actionServiceClient struct {
 // ListActions calls lgtm.v1.ActionService.ListActions.
 func (c *actionServiceClient) ListActions(ctx context.Context, req *connect.Request[v1.ListActionsRequest]) (*connect.Response[v1.ListActionsResponse], error) {
 	return c.listActions.CallUnary(ctx, req)
+}
+
+// SetActionApproval calls lgtm.v1.ActionService.SetActionApproval.
+func (c *actionServiceClient) SetActionApproval(ctx context.Context, req *connect.Request[v1.SetActionApprovalRequest]) (*connect.Response[v1.SetActionApprovalResponse], error) {
+	return c.setActionApproval.CallUnary(ctx, req)
 }
 
 // RunAction calls lgtm.v1.ActionService.RunAction.
@@ -181,6 +198,8 @@ func (c *actionServiceClient) GetRepositoryFullRunTrend(ctx context.Context, req
 type ActionServiceHandler interface {
 	// ListActions lists the action files of a project or a repository.
 	ListActions(context.Context, *connect.Request[v1.ListActionsRequest]) (*connect.Response[v1.ListActionsResponse], error)
+	// SetActionApproval approves or withdraws approval for one revision of a repository workflow.
+	SetActionApproval(context.Context, *connect.Request[v1.SetActionApprovalRequest]) (*connect.Response[v1.SetActionApprovalResponse], error)
 	// RunAction runs one action file.
 	RunAction(context.Context, *connect.Request[v1.RunActionRequest]) (*connect.Response[v1.RunActionResponse], error)
 	// CancelActionRun stops a run.
@@ -206,6 +225,12 @@ func NewActionServiceHandler(svc ActionServiceHandler, opts ...connect.HandlerOp
 		ActionServiceListActionsProcedure,
 		svc.ListActions,
 		connect.WithSchema(actionServiceMethods.ByName("ListActions")),
+		connect.WithHandlerOptions(opts...),
+	)
+	actionServiceSetActionApprovalHandler := connect.NewUnaryHandler(
+		ActionServiceSetActionApprovalProcedure,
+		svc.SetActionApproval,
+		connect.WithSchema(actionServiceMethods.ByName("SetActionApproval")),
 		connect.WithHandlerOptions(opts...),
 	)
 	actionServiceRunActionHandler := connect.NewUnaryHandler(
@@ -248,6 +273,8 @@ func NewActionServiceHandler(svc ActionServiceHandler, opts ...connect.HandlerOp
 		switch r.URL.Path {
 		case ActionServiceListActionsProcedure:
 			actionServiceListActionsHandler.ServeHTTP(w, r)
+		case ActionServiceSetActionApprovalProcedure:
+			actionServiceSetActionApprovalHandler.ServeHTTP(w, r)
 		case ActionServiceRunActionProcedure:
 			actionServiceRunActionHandler.ServeHTTP(w, r)
 		case ActionServiceCancelActionRunProcedure:
@@ -271,6 +298,10 @@ type UnimplementedActionServiceHandler struct{}
 
 func (UnimplementedActionServiceHandler) ListActions(context.Context, *connect.Request[v1.ListActionsRequest]) (*connect.Response[v1.ListActionsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ActionService.ListActions is not implemented"))
+}
+
+func (UnimplementedActionServiceHandler) SetActionApproval(context.Context, *connect.Request[v1.SetActionApprovalRequest]) (*connect.Response[v1.SetActionApprovalResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ActionService.SetActionApproval is not implemented"))
 }
 
 func (UnimplementedActionServiceHandler) RunAction(context.Context, *connect.Request[v1.RunActionRequest]) (*connect.Response[v1.RunActionResponse], error) {

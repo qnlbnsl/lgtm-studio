@@ -99,6 +99,13 @@ export declare type RunAction = Message<"lgtm.link.v1.RunAction"> & {
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 11;
    */
   folderTarget?: FolderTarget | undefined;
+
+  /**
+   * The approved workflow digest. Verify the exact bytes before running the workflow.
+   *
+   * @generated from field: string workflow_sha256 = 12;
+   */
+  workflowSha256: string;
 };
 
 /**

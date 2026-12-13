@@ -123,12 +123,12 @@ func TestCIIsolationTools(t *testing.T) {
 		SandboxProgram: func(context.Context) (string, error) { return program, nil },
 		StateDir:       state, Env: testEnv(t), SystemEnv: append(testEnv(t), "HOME="+os.Getenv("HOME")),
 	}
-	wrap, err := jobSandbox(t.Context(), opts, folders, nil)
+	wrap, err := jobSandbox(t.Context(), opts, folders, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	launch := launcher{wrap: wrap}
-	env := partEnvironment(opts.Env, folders, filepath.Join(folders.root, "caches"), &Suite{}, "")
+	env := partEnvironment(opts.Env, folders, &Suite{})
 	for _, tool := range toolProbes {
 		switch tool.name {
 		case "go", "node", "pnpm", "git", "python3":

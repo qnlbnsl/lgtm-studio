@@ -18,6 +18,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 const redactedText = "[redacted]"
@@ -505,6 +506,14 @@ func (f *OutgoingFilter) filterReport(event *linkv1.Event) (*linkv1.Event, error
 		}
 	case *linkv1.Event_TurnEnded:
 		if report.TurnEnded != nil {
+			ended := report.TurnEnded
+			ended.ProjectChatChangedPaths = slices.DeleteFunc(ended.ProjectChatChangedPaths, func(name string) bool {
+				if !f.safeKey(name, 4096) {
+					ended.ProjectChatChangesIncomplete = true
+					return true
+				}
+				return false
+			})
 			report.TurnEnded.Usage = f.screenTurnUsage(report.TurnEnded.Usage)
 			report.TurnEnded.ErrorMessage = f.diagnostic(report.TurnEnded.GetErrorMessage())
 		}
@@ -860,7 +869,8 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
 		switch {
 		case field.IsMap():
-			safe = false
+			action, ok := message.Interface().(*linkv1.RunActionRequest)
+			safe = ok && field.FullName() == actionInputField && f.actionInputsSafe(action.GetInputs())
 		case field.IsList():
 			list := value.List()
 			switch field.Kind() {
@@ -883,6 +893,8 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 			safe = f.reportTextSafe(value.Message())
 		case field.Kind() == protoreflect.StringKind:
 			safe = !f.containsSecret(value.String())
+		case field.FullName() == appliedFilesSHA256:
+			safe = len(value.Bytes()) == sha256.Size
 		case field.FullName() == testSourcePackedSHA256, field.FullName() == testSourceHeaderSHA256,
 			field.FullName() == repositoryFileSHA256:
 			// The digest of a packed source is the hash of the repository's files, and the digest of a
@@ -900,6 +912,28 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 	return safe
 }
 
+var actionInputField = (&linkv1.RunActionRequest{}).ProtoReflect().Descriptor().Fields().ByName("inputs").FullName()
+
+// Workflow inputs are the only supported map. Screen names and values, and
+// reject unknown or compound values even if the tool parser missed them.
+func (f *OutgoingFilter) actionInputsSafe(inputs map[string]*structpb.Value) bool {
+	for name, input := range inputs {
+		if input == nil || f.containsSecret(name) || len(input.ProtoReflect().GetUnknown()) != 0 {
+			return false
+		}
+		switch input.GetKind().(type) {
+		case *structpb.Value_StringValue:
+			if f.containsSecret(input.GetStringValue()) {
+				return false
+			}
+		case *structpb.Value_NumberValue, *structpb.Value_BoolValue:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // testSourcePackedSHA256 names the digest of TestSourcePacked, which reportTextSafe lets pass.
 var testSourcePackedSHA256 = (&linkv1.TestSourcePacked{}).ProtoReflect().Descriptor().Fields().ByName("sha256").FullName()
 
@@ -909,6 +943,9 @@ var testSourceHeaderSHA256 = (&linkv1.TestSourceHeader{}).ProtoReflect().Descrip
 
 // repositoryFileSHA256 names the digest of a repository file, which reportTextSafe lets pass.
 var repositoryFileSHA256 = (&linkv1.RepositoryFile{}).ProtoReflect().Descriptor().Fields().ByName("sha256").FullName()
+
+// The receipt identifies the managed files before any secret values are fetched.
+var appliedFilesSHA256 = (&linkv1.AgentStarted{}).ProtoReflect().Descriptor().Fields().ByName("applied_files_sha256").FullName()
 
 // repositoryFileTextLimit is the largest text of a repository file that AgentStarted carries (stage
 // 2, part 10, rule 34b).

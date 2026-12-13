@@ -114,14 +114,24 @@ func TestTestingPoolMovesOfflinePart(t *testing.T) {
 	definition := f.commitSuites(t, f.suiteOf("move", map[string][]testingStep{
 		"01-complete": {{Print: "This item was completed before disconnecting."}},
 		"02-move":     {{Wait: "finish-move"}},
-	}, nil))
-	_, start, _ := f.lead(t, "Move unfinished tests", append(testingPropose(), testingRun("move", nil)))
+	}, map[string]any{
+		"command": map[string]string{
+			"list": "test-suite list suites/move.json",
+			// Each runner must receive the same uncommitted change and a clean environment.
+			"run": `test "$(cat pending.txt)" = "only in the working tree" && test -z "${OPENAI_API_KEY:-}${ANTHROPIC_API_KEY:-}" && test-suite run suites/move.json {item}`,
+		},
+	}))
+	_, start, _ := f.lead(t, "Move unfinished tests", append(testingPropose(),
+		nineWriteFile("pending.txt", "only in the working tree\n"), testingRun("move", map[string]any{"scope": "changed"})))
 	f.approveFirst(t, start, definition)
 	runID := f.runID(t, start, "move")
 	f.report(t, "02-move", func(report testingReport) bool { return report.Ended.IsZero() })
 	running := f.waitRun(t, runID, "one item result to be committed", func(run *webv1.TestRun) bool {
 		return run.GetItemsDone() == 1
 	})
+	if !running.GetRun().GetWithChanges() {
+		t.Fatal("The run did not carry the pending change.")
+	}
 	part := testingLeg(running.GetRun(), "move", "linux").GetParts()[0]
 	backup := f.startRunner(t, "Replacement runner", testingRunnerOptions{})
 	setTestingPoolSlots(t, f, backup, 1)
@@ -155,6 +165,42 @@ func TestTestingPoolMovesOfflinePart(t *testing.T) {
 		testingResult(results, "move", "01-complete").GetClientId() != f.runner.id ||
 		testingResult(results, "move", "02-move").GetClientId() != backup.id {
 		t.Fatalf("The original and replacement runners did not report one result each. Got %v.", results)
+	}
+}
+
+// Hold the old job open until the runner demonstrably stops it. Only then
+// release the replacement. Both clients stay connected throughout the move.
+func TestTestingPoolStopsRunnerAfterRoleWithdrawal(t *testing.T) {
+	f := newTestingFixture(t)
+	setTestingPoolSlots(t, f, f.runner, 1)
+	definition := f.commitSuites(t, f.suiteOf("move", map[string][]testingStep{
+		"held": {{Wait: "finish-replacement"}},
+	}, nil))
+	_, start, _ := f.lead(t, "Stop a runner without disconnecting", append(testingPropose(), testingRun("move", nil)))
+	f.approveFirst(t, start, definition)
+	runID := f.runID(t, start, "move")
+	old := f.report(t, "held", func(r testingReport) bool { return r.Ended.IsZero() })
+	job := scalar[string](t, f.db, "SELECT id FROM test_jobs WHERE run_id=$1 AND machine_id=$2 AND kind='part' AND state='sent'", runID, f.runner.id)
+	marker := filepath.Join(f.runner.opts.StateDir, "tests", "jobs", job)
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal(err)
+	}
+	backup := f.startRunner(t, "Replacement runner", testingRunnerOptions{})
+	setTestingPoolSlots(t, f, backup, 1)
+	if _, err := f.page.SetClientRoles(t.Context(), keyed(&webv1.SetClientRolesRequest{Id: f.runner.id, RunsAgents: true})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, testingWait, "the old client to acknowledge the stop and release its job", func() bool {
+		_, err := os.Stat(marker)
+		return errors.Is(err, os.ErrNotExist) && scalar[bool](t, f.db, `SELECT EXISTS (
+			SELECT FROM link_commands WHERE machine_id=$1 AND action='stop_test_job' AND outcome='done')`, f.runner.id)
+	})
+	f.report(t, "held", func(r testingReport) bool { return r.Folder != old.Folder && r.Ended.IsZero() })
+	f.releaseItem(t, "finish-replacement")
+	requireRunState(t, f.ended(t, runID), poolPassed)
+	results := testingPoolResults(t, f, runID)
+	if len(results) != 1 || results[0].GetClientId() != backup.id {
+		t.Fatalf("Only the replacement should have finished the item. Got %v.", results)
 	}
 }
 

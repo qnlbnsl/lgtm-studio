@@ -65,6 +65,7 @@ const reviewer: Agent = { ...lead, id: 'pool-reviewer', name: 'Reviewer 1', role
 
 // A full run of the owner whose one leg ran in three parts. One part moved after its runner went away.
 const fullRun: Run = {
+  proofStatus: 'The test plugin could not prove that the selected tests can fail.',
   id: FULL_RUN, repositoryId: REPO, projectId: PROJECT, scope: TestScope.ALL, commit: 'c0ffee1234567', treeId: 'e'.repeat(40),
   withChanges: false, state: TestRunState.FAILED, createdAt: ts(NOW - 10 * MIN), finishedAt: ts(NOW - 8 * MIN),
   items: 60, itemsDone: 60, itemsFailed: 1, testMilliseconds: 95_000n, wallMilliseconds: 34_000n,
@@ -79,6 +80,7 @@ const fullRun: Run = {
 };
 const fullRunPage: MessageInitShape<typeof GetTestRunResponseSchema> = {
   run: fullRun,
+  gaps: { items: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock' }], merges: ['8f1d513126cd'], paths: ['store/lock.go'] },
   failed: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock', outcome: TestResultOutcome.FAILS_BESIDE_OTHERS, durationMilliseconds: 2_100, output: 'lock is held', clientId: runnerA.id }],
   overBudget: [],
   slowest: [{ suiteKey: 'go', os: 'linux', item: 'example.com/pool/store TestSharedLock', outcome: TestResultOutcome.FAILS_BESIDE_OTHERS, durationMilliseconds: 2_100, clientId: runnerA.id }],
@@ -96,6 +98,7 @@ const newRun: Run = {
 
 const budgetGo = { suiteKey: 'go', testBudgetSeconds: 20, exceptions: [{ item: 'example.com/pool/web TestSlowPage', budgetSeconds: 45 }] };
 const proposedSettings: Settings = {
+  fullRun: 'scheduled', intervalHours: 12, mergesSincePass: 1,
   definition: '{"suites":[{"key":"go","kind":"go"},{"key":"web","kind":"command","command":{"whole":"pnpm test"}}]}',
   source: TestDefinitionSource.FILE, definitionSha256: 'a'.repeat(64), proposals: [],
   budgets: [
@@ -154,8 +157,6 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 async function peer(pageOrigin: string) {
-  const agents = controlledAgentWatch(AgentService.method.watchAgents);
-  const clients = controlledWatch<{ change: { case: 'all'; value: { clients: ClientInit[] } } }>();
   const runs = controlledWatch<MessageInitShape<typeof WatchTestRunsResponseSchema>>();
   const stages = controlledAgentWatch(WorkService.method.watchProjectStages);
   const sprints = controlledAgentWatch(WorkService.method.watchSprints);
@@ -174,7 +175,10 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: 1, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, TestService.typeName, WorkService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, (_, { signal }) => clients.read(signal));
+      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { clients: [desk, runnerA, runnerB, runnerC] } } };
+        await untilAborted(signal);
+      });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [repository] } } };
         await untilAborted(signal);
@@ -183,10 +187,14 @@ async function peer(pageOrigin: string) {
         yield { change: { case: 'all', value: { projects: [project] } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
       });
-      agents.register(router);
+      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { agents: [lead, reviewer] } } };
+        await untilAborted(signal);
+      });
       router.rpc(WorkService.method.getWorkflow, () => ({ workflow }));
       for (const endpoint of [stages, sprints, taskWatch, reviews]) endpoint.register(router);
       router.rpc(TestService.method.watchTestRuns, (_, { signal }) => runs.read(signal));
@@ -208,7 +216,7 @@ async function peer(pageOrigin: string) {
       });
     },
   });
-  return { origin: server.origin, close: server.stop, agents, clients, runs, stages, sprints, tasks: taskWatch, reviews, calls };
+  return { origin: server.origin, close: server.stop, runs, stages, sprints, tasks: taskWatch, reviews, calls };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { websiteOrigin: string };
@@ -235,11 +243,6 @@ poolTest.use({ ignoreHTTPSErrors: true });
 
 async function enter(page: Page, rig: Rig, path: string) {
   await page.goto(`${rig.websiteOrigin}/#${path}`);
-  // The website is built and started for each test, which takes longer than the default poll on a loaded machine.
-  await expect.poll(() => rig.clients.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
-  rig.clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [desk, runnerA, runnerB, runnerC] } } });
-  await expect.poll(() => rig.agents.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
-  rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [lead, reviewer] } } });
 }
 async function recorded<T>(list: readonly T[], index: number, label: string): Promise<T> {
   await expect.poll(() => list.length, { message: label }).toBeGreaterThan(index);
@@ -281,6 +284,12 @@ poolTest('the Tests view runs all tests, shows the trend of each suite, and acce
   await enter(page, rig, `/r/${REPO}/tests`);
   await sendRuns(rig, { change: { case: 'all', value: { runs: [fullRun] } } });
   const view = page.locator('[data-main]').filter({ hasText: 'Test definition' });
+  await expect(view).toContainText('Full tests every 12 hours');
+  await expect(view).toContainText('1 merge since the last passing full run');
+  await expect(view).toContainText('The test plugin could not prove');
+  await expect(view).toContainText('Failing tests missed by scoped runs');
+  await expect(view).toContainText('8f1d513126cd');
+  await expect(view).toContainText('store/lock.go');
 
   // The proposal stands beside the suite's budget, with the run it came from. The other suite has none.
   const budgets = view.getByRole('region', { name: 'Budgets', ...exact });

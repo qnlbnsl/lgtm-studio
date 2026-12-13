@@ -395,7 +395,7 @@ func (b *Board) AddTasks(ctx context.Context, tx *store.Tx, callerID string, req
 	checked := make([]taskSpec, len(specs))
 	for i, spec := range specs {
 		if b.modelPolicy != nil {
-			if err := validateTaskClassification(spec); err != nil {
+			if err := validateTaskClassification(ctx, tx, sprint.ID, "", spec); err != nil {
 				return nil, err
 			}
 		}
@@ -549,7 +549,7 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 		return nil, invalid("The task classification changed. Read it again.")
 	}
 	if b.modelPolicy != nil {
-		if err := validateTaskClassification(spec); err != nil {
+		if err := validateTaskClassification(ctx, tx, task.SprintID, task.ID, spec); err != nil {
 			return nil, err
 		}
 	}
@@ -664,6 +664,9 @@ func (b *Board) ReadTask(ctx context.Context, tx *store.Tx, callerID string, req
 	}
 	if !found {
 		return nil, errTaskUnknown
+	}
+	if req.ScopeAfter != nil {
+		return scopePage(ctx, tx, task.ProjectID, req.GetScopeAfter())
 	}
 	return readTaskResult(ctx, tx, task)
 }
@@ -972,7 +975,7 @@ func (b *Board) checkAssignWorker(ctx context.Context, tx *store.Tx, leadID stri
 	}
 	worker, err := ReadAgent(ctx, tx, req.GetWorkerId())
 	var refusal *Refusal
-	if errors.As(err, &refusal) || err == nil && worker.LeadID != lead.ID {
+	if errors.As(err, &refusal) || err == nil && (worker.LeadID != lead.ID || worker.isChat()) {
 		return assignment{}, Agent{}, unknown
 	}
 	if err != nil {
@@ -1053,6 +1056,18 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 	b.WriteString("Sprint " + strconv.Itoa(task.SprintNumber) + ": " + task.SprintName + "\n")
 	b.WriteString("Kind: " + kindWord(task.Kind) + "\n")
 	b.WriteString("Task identifier: " + task.ID + "\n")
+	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+		page, err := scopePage(ctx, q, task.ProjectID, 0)
+		if err != nil {
+			return "", err
+		}
+		if page.GetScope() != "" {
+			b.WriteString("\nProject scope. Respect exclusions and leave pending additions out.\n" + page.GetScope())
+			if page.NextScopeAfter != nil {
+				b.WriteString("Read the remaining decisions with read_task and scope_after " + strconv.Itoa(int(page.GetNextScopeAfter())) + ".\n")
+			}
+		}
+	}
 	if len(task.Files) > 0 {
 		b.WriteString("\nFiles you may edit:\n")
 		for _, file := range task.Files {
@@ -1167,8 +1182,14 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	var tested *taskTestEvidence
 	if state == stateDone {
 		// Tool refusals commit. Check the run before giving the assignment completion credit.
+		if err := checkReviewEvidence(ctx, tx, task, worker.ID, req); err != nil {
+			return nil, err
+		}
 		tested, err = taskRun(ctx, tx, task, req)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkPropertyAdmission(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}
 		if b.modelPolicy != nil {
@@ -1180,7 +1201,7 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 		if err != nil {
 			return nil, err
 		}
-		if review {
+		if review || (task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && tested != nil && len(tested.ChangedTests) > 0) {
 			state = stateReview
 		}
 	}
@@ -1222,7 +1243,7 @@ WHERE id = $1`, task.ID, state, holder, int32(req.GetOutcome()), req.GetSummary(
 		if _, err := tx.Exec(ctx, `
 INSERT INTO test_task_runs (task_id, run_id, test_ms, wall_ms) VALUES ($1, $2, $3, $4)
 ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
-    test_ms = EXCLUDED.test_ms, wall_ms = EXCLUDED.wall_ms`,
+    test_ms = EXCLUDED.test_ms, wall_ms = EXCLUDED.wall_ms, admitted_at = clock_timestamp()`,
 			task.ID, tested.RunID, tested.TestMS, tested.WallMS); err != nil {
 			return nil, err
 		}
@@ -1241,6 +1262,11 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 	}
 	if task.SubjectID != nil && verdict != nil {
 		if err := b.settleSubject(ctx, tx, task, worker, req); err != nil {
+			return nil, err
+		}
+	}
+	if req.GetOutcome() == linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE {
+		if err := recordTaskProperties(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}
 	}
@@ -1487,9 +1513,23 @@ func capabilityNumbers(caps []webv1.ModelCapability) []int32 {
 	}
 	return out
 }
-func validateTaskClassification(spec *linkv1.TaskSpec) error {
+func validateTaskClassification(ctx context.Context, q querier, sprintID, taskID string, spec *linkv1.TaskSpec) error {
 	if spec.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && spec.ReviewedSubjectId == "" {
-		return invalid("A review needs its exact saved subject.")
+		// A round review checks a saved sprint round. A task review checks
+		// a specific task and still needs its own subject and verdict.
+		var bound bool
+		err := q.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT 1 FROM review_series s JOIN review_rounds r ON r.series_id = s.id
+    WHERE s.sprint_id = $1 AND r.closed_at IS NULL AND r.author_assignment_id IS NOT NULL
+      AND ($2 = '' OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = $2 AND t.series_id = s.id AND t.round = r.number))
+)`, sprintID, taskID).Scan(&bound)
+		if err != nil {
+			return err
+		}
+		if !bound {
+			return invalid("A review needs its exact saved subject or an open review round with a saved lead assignment.")
+		}
 	}
 	if spec.ReadOnlyBoundary && (len(spec.Files) > 0 || spec.Kind != linkv1.TaskKind_TASK_KIND_BUILD || !slices.Contains(spec.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING) || slices.Contains(spec.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE)) {
 		return invalid("A read-only boundary must forbid editable files and production code changes.")

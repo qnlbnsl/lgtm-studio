@@ -438,6 +438,30 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: AnswerWorkerRequest;
     case: "answerWorker";
+  } | {
+    /**
+     * Only the running repository chat can act on its own conversation.
+     *
+     * @generated from field: lgtm.link.v1.ProposePromotionRequest propose_promotion = 54;
+     */
+    value: ProposePromotionRequest;
+    case: "proposePromotion";
+  } | {
+    /**
+     * Replace this repository's read-up.
+     *
+     * @generated from field: lgtm.link.v1.SetReadUpRequest set_read_up = 55;
+     */
+    value: SetReadUpRequest;
+    case: "setReadUp";
+  } | {
+    /**
+     * Read the conversation that became the caller's project. Only its lead can read it.
+     *
+     * @generated from field: lgtm.link.v1.ReadPromotedChatRequest read_promoted_chat = 56;
+     */
+    value: ReadPromotedChatRequest;
+    case: "readPromotedChat";
   } | { case: undefined; value?: undefined };
 };
 
@@ -810,6 +834,30 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: AnswerWorkerResult;
     case: "answerWorker";
+  } | {
+    /**
+     * Only the running repository chat can act on its own conversation.
+     *
+     * @generated from field: lgtm.link.v1.ProposePromotionResult propose_promotion = 54;
+     */
+    value: ProposePromotionResult;
+    case: "proposePromotion";
+  } | {
+    /**
+     * The read-up was saved.
+     *
+     * @generated from field: lgtm.link.v1.SetReadUpResult set_read_up = 55;
+     */
+    value: SetReadUpResult;
+    case: "setReadUp";
+  } | {
+    /**
+     * The earlier messages of the lead's repository chat.
+     *
+     * @generated from field: lgtm.link.v1.ReadPromotedChatResult read_promoted_chat = 56;
+     */
+    value: ReadPromotedChatResult;
+    case: "readPromotedChat";
   } | {
     /**
      * The server refused the call.
@@ -2634,6 +2682,13 @@ export declare type ReadTaskRequest = Message<"lgtm.link.v1.ReadTaskRequest"> & 
    * @generated from field: string task_id = 1;
    */
   taskId: string;
+
+  /**
+   * If present, return only the scope page following this statement. Begin at zero.
+   *
+   * @generated from field: optional uint32 scope_after = 2;
+   */
+  scopeAfter?: number | undefined;
 };
 
 /**
@@ -2724,6 +2779,20 @@ export declare type ReadTaskResult = Message<"lgtm.link.v1.ReadTaskResult"> & {
    * @generated from field: string handoff_note = 11;
    */
   handoffNote: string;
+
+  /**
+   * A page of numbered statements and their current decisions for this task's project.
+   *
+   * @generated from field: optional string scope = 12;
+   */
+  scope?: string | undefined;
+
+  /**
+   * Pass this as scope_after to continue. Absent on the last page.
+   *
+   * @generated from field: optional uint32 next_scope_after = 13;
+   */
+  nextScopeAfter?: number | undefined;
 };
 
 /**
@@ -3167,7 +3236,8 @@ export declare type PostView = Message<"lgtm.link.v1.PostView"> & {
 export declare const PostViewSchema: GenMessage<PostView>;
 
 /**
- * WriteEndResultRequest edits a draft end result or records the screen decision of an agreed one.
+ * WriteEndResultRequest edits a draft or records the screen decision of an agreed end result.
+ * After agreement, a write may also submit new proposals alone for the owner to decide.
  * A new statement gets the next number, and a statement keeps its number when its text changes.
  *
  * @generated from message lgtm.link.v1.WriteEndResultRequest
@@ -3234,6 +3304,34 @@ export declare type StatementSpec = Message<"lgtm.link.v1.StatementSpec"> & {
    * @generated from field: bool exclusion = 3;
    */
   exclusion: boolean;
+
+  /**
+   * True for an agent addition. False names an owner request.
+   *
+   * @generated from field: bool proposed = 4;
+   */
+  proposed: boolean;
+
+  /**
+   * The failure this prevents, at most 512 bytes. Required for an addition.
+   *
+   * @generated from field: string failure_prevented = 5;
+   */
+  failurePrevented: string;
+
+  /**
+   * The work this creates for the owner, at most 512 bytes. Required for an addition.
+   *
+   * @generated from field: string owner_work = 6;
+   */
+  ownerWork: string;
+
+  /**
+   * Whether the change could wait. Required for an addition.
+   *
+   * @generated from field: optional bool can_defer = 7;
+   */
+  canDefer?: boolean | undefined;
 };
 
 /**
@@ -3345,8 +3443,8 @@ export declare type StartReviewRoundRequest = Message<"lgtm.link.v1.StartReviewR
   kind: ReviewSeriesKind;
 
   /**
-   * The reason of a change of the plan's scope, at most 1,024 bytes. It starts the count again for
-   * the changed part, and the round is a full review. Absent without one.
+   * A scope note of at most 1,024 bytes. It cannot restart a plan review.
+   * In a product review it opens a full round and restarts the stuck count.
    *
    * @generated from field: optional string scope_change = 3;
    */
@@ -3389,11 +3487,25 @@ export declare type StartReviewRoundResult = Message<"lgtm.link.v1.StartReviewRo
   round: number;
 
   /**
-   * Whether the round is a full review or looks only for blockers and majors.
+   * Which findings this round reviews.
    *
    * @generated from field: lgtm.link.v1.ReviewRoundMode mode = 3;
    */
   mode: ReviewRoundMode;
+
+  /**
+   * The inline plan size when the round opened. Absent for file plans and products.
+   *
+   * @generated from field: optional uint32 plan_bytes = 4;
+   */
+  planBytes?: number | undefined;
+
+  /**
+   * The plan more than doubled from the first positive inline measurement.
+   *
+   * @generated from field: optional bool plan_growth_warning = 5;
+   */
+  planGrowthWarning?: boolean | undefined;
 };
 
 /**
@@ -3438,6 +3550,7 @@ export declare const CloseReviewRoundRequestSchema: GenMessage<CloseReviewRoundR
 
 /**
  * FindingGroup is a group of findings of which the first is kept and the others repeat it.
+ * In a plan review, name the same nonempty statement and keep the strongest finding first.
  *
  * @generated from message lgtm.link.v1.FindingGroup
  */
@@ -5540,6 +5653,168 @@ export declare type AskOwnerResult = Message<"lgtm.link.v1.AskOwnerResult"> & {
 export declare const AskOwnerResultSchema: GenMessage<AskOwnerResult>;
 
 /**
+ * The server derives both the chat and the repository from the authenticated agent.
+ *
+ * @generated from message lgtm.link.v1.ProposePromotionRequest
+ */
+export declare type ProposePromotionRequest = Message<"lgtm.link.v1.ProposePromotionRequest"> & {
+  /**
+   * The complete goal for the owner to approve, up to 32,768 bytes.
+   *
+   * @generated from field: string goal = 1;
+   */
+  goal: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposePromotionRequest.
+ * Use `create(ProposePromotionRequestSchema)` to create a new message.
+ */
+export declare const ProposePromotionRequestSchema: GenMessage<ProposePromotionRequest>;
+
+/**
+ * The owner can now answer the proposal from the conversation.
+ *
+ * @generated from message lgtm.link.v1.ProposePromotionResult
+ */
+export declare type ProposePromotionResult = Message<"lgtm.link.v1.ProposePromotionResult"> & {
+  /**
+   * The saved request identifier.
+   *
+   * @generated from field: string promotion_id = 1;
+   */
+  promotionId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ProposePromotionResult.
+ * Use `create(ProposePromotionResultSchema)` to create a new message.
+ */
+export declare const ProposePromotionResultSchema: GenMessage<ProposePromotionResult>;
+
+/**
+ * A repository chat can maintain the summary that opens later sessions.
+ *
+ * @generated from message lgtm.link.v1.SetReadUpRequest
+ */
+export declare type SetReadUpRequest = Message<"lgtm.link.v1.SetReadUpRequest"> & {
+  /**
+   * The complete replacement text, up to 16,384 bytes.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SetReadUpRequest.
+ * Use `create(SetReadUpRequestSchema)` to create a new message.
+ */
+export declare const SetReadUpRequestSchema: GenMessage<SetReadUpRequest>;
+
+/**
+ * The summary was saved.
+ *
+ * @generated from message lgtm.link.v1.SetReadUpResult
+ */
+export declare type SetReadUpResult = Message<"lgtm.link.v1.SetReadUpResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.SetReadUpResult.
+ * Use `create(SetReadUpResultSchema)` to create a new message.
+ */
+export declare const SetReadUpResultSchema: GenMessage<SetReadUpResult>;
+
+/**
+ * The server selects the conversation from the authenticated lead's own thread.
+ *
+ * @generated from message lgtm.link.v1.ReadPromotedChatRequest
+ */
+export declare type ReadPromotedChatRequest = Message<"lgtm.link.v1.ReadPromotedChatRequest"> & {
+  /**
+   * The exclusive decimal item number from next_before. Omit it for the newest page.
+   *
+   * @generated from field: optional string before = 1;
+   */
+  before?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadPromotedChatRequest.
+ * Use `create(ReadPromotedChatRequestSchema)` to create a new message.
+ */
+export declare const ReadPromotedChatRequestSchema: GenMessage<ReadPromotedChatRequest>;
+
+/**
+ * One bounded page of the lead's imported conversation.
+ *
+ * @generated from message lgtm.link.v1.ReadPromotedChatResult
+ */
+export declare type ReadPromotedChatResult = Message<"lgtm.link.v1.ReadPromotedChatResult"> & {
+  /**
+   * Up to 16 messages in chronological order, with at most 32,768 bytes of text.
+   *
+   * @generated from field: repeated lgtm.link.v1.PromotedChatMessage messages = 1;
+   */
+  messages: PromotedChatMessage[];
+
+  /**
+   * Pass this as before to read the previous page. Absent at the beginning.
+   *
+   * @generated from field: optional string next_before = 2;
+   */
+  nextBefore?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadPromotedChatResult.
+ * Use `create(ReadPromotedChatResultSchema)` to create a new message.
+ */
+export declare const ReadPromotedChatResultSchema: GenMessage<ReadPromotedChatResult>;
+
+/**
+ * Only owner messages and agent replies appear in the handover.
+ *
+ * @generated from message lgtm.link.v1.PromotedChatMessage
+ */
+export declare type PromotedChatMessage = Message<"lgtm.link.v1.PromotedChatMessage"> & {
+  /**
+   * Decimal strings keep the thread numbers exact in the tool's JSON response.
+   *
+   * @generated from field: string number = 1;
+   */
+  number: string;
+
+  /**
+   * The original turn number.
+   *
+   * @generated from field: string turn = 2;
+   */
+  turn: string;
+
+  /**
+   * Who wrote the message.
+   *
+   * @generated from field: lgtm.link.v1.PromotedChatAuthor author = 3;
+   */
+  author: PromotedChatAuthor;
+
+  /**
+   * The original message text.
+   *
+   * @generated from field: string text = 4;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.PromotedChatMessage.
+ * Use `create(PromotedChatMessageSchema)` to create a new message.
+ */
+export declare const PromotedChatMessageSchema: GenMessage<PromotedChatMessage>;
+
+/**
  * MessageWorkerDelivery is how the server sent a message to a worker.
  *
  * @generated from enum lgtm.link.v1.MessageWorkerDelivery
@@ -6614,6 +6889,13 @@ export enum ReviewRoundMode {
    * @generated from enum value: REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS = 2;
    */
   BLOCKERS_AND_MAJORS = 2,
+
+  /**
+   * Only unresolved blockers from the preceding plan round.
+   *
+   * @generated from enum value: REVIEW_ROUND_MODE_BLOCKERS_ONLY = 3;
+   */
+  BLOCKERS_ONLY = 3,
 }
 
 /**
@@ -7000,4 +7282,35 @@ export enum LeadGrantKind {
  * Describes the enum lgtm.link.v1.LeadGrantKind.
  */
 export declare const LeadGrantKindSchema: GenEnum<LeadGrantKind>;
+
+/**
+ * The writer in the original conversation.
+ *
+ * @generated from enum lgtm.link.v1.PromotedChatAuthor
+ */
+export enum PromotedChatAuthor {
+  /**
+   * @generated from enum value: PROMOTED_CHAT_AUTHOR_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The owner sent the message.
+   *
+   * @generated from enum value: PROMOTED_CHAT_AUTHOR_OWNER = 1;
+   */
+  OWNER = 1,
+
+  /**
+   * The chat agent wrote the reply.
+   *
+   * @generated from enum value: PROMOTED_CHAT_AUTHOR_AGENT = 2;
+   */
+  AGENT = 2,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.PromotedChatAuthor.
+ */
+export declare const PromotedChatAuthorSchema: GenEnum<PromotedChatAuthor>;
 

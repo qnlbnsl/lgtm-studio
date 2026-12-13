@@ -18,6 +18,7 @@ func (p *Part) RunSweep(ctx context.Context) {
 	ticker := time.NewTicker(p.limits.Tick)
 	defer ticker.Stop()
 	nextSweep := time.Now()
+	var nextSchedule time.Time
 	for {
 		if err := p.pass(ctx); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "A pass of the test runs failed.", "error", err)
@@ -27,6 +28,12 @@ func (p *Part) RunSweep(ctx context.Context) {
 				slog.WarnContext(ctx, "The sweep of test sources failed.", "error", err)
 			}
 			nextSweep = time.Now().Add(p.limits.Sweep)
+		}
+		if !time.Now().Before(nextSchedule) {
+			if err := p.scheduleFullRuns(ctx); err != nil && ctx.Err() == nil {
+				slog.WarnContext(ctx, "Checking for full test runs failed.", "error", err)
+			}
+			nextSchedule = time.Now().Add(15 * time.Second)
 		}
 		select {
 		case <-ctx.Done():

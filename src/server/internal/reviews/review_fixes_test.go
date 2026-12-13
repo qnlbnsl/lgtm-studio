@@ -93,12 +93,17 @@ func TestKeepLeavesTheFindingsOpen(t *testing.T) {
 func TestApprovedRoundAfterScopeChangeOpens(t *testing.T) {
 	f := newFixture(t)
 	sprintID := f.plan()
+	for _, to := range []string{"build", "verify", "review"} {
+		if err := f.moveSprint(sprintID, to); err != nil {
+			t.Fatalf("The move to %s was refused: %v", to, err)
+		}
+	}
 	var seriesID string
 	for round := uint32(1); round <= 4; round++ {
-		opened := f.start(sprintID, planK)
+		opened := f.start(sprintID, prodK)
 		seriesID = opened.GetSeriesId()
 		if round == 3 {
-			f.round(sprintID, []*linkv1.Finding{plan("E1", major)})
+			f.round(sprintID, []*linkv1.Finding{product("E1", 200)})
 		}
 		f.close(seriesID, round)
 	}
@@ -106,9 +111,9 @@ func TestApprovedRoundAfterScopeChangeOpens(t *testing.T) {
 		t.Fatalf("After round 4 the series is %s, want clean.", state)
 	}
 	scope := "The owner moved the archive into this sprint."
-	f.startRefused(sprintID, planK, &scope, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, "round 5 with a change of scope")
+	f.startRefused(sprintID, prodK, &scope, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, "round 5 with a change of scope")
 	f.approveRound(seriesID, 5)
-	fifth := f.start(sprintID, planK)
+	fifth := f.start(sprintID, prodK)
 	if fifth.GetRound() != 5 || fifth.GetMode() != linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL {
 		t.Fatalf("The approved round opened as %v, want a full round 5.", fifth)
 	}
@@ -155,13 +160,32 @@ func TestUsageHooks(t *testing.T) {
 	var asked []string
 	f.reviews.SetRoundLimit(func(_ context.Context, _ *store.Tx, repositoryID string, kind linkv1.ReviewSeriesKind) (uint32, bool, error) {
 		asked = append(asked, repositoryID+" "+kind.String())
-		return 2, kind == planK, nil
+		return 1, kind == planK, nil
 	})
 	sprintID := f.plan()
 	first := f.start(sprintID, planK)
 	seriesID := first.GetSeriesId()
+	f.round(sprintID, []*linkv1.Finding{plan("E1", blocker)})
 	f.close(seriesID, 1)
-	f.start(sprintID, planK)
+
+	sentence := f.startRefused(sprintID, planK, nil, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, "round 2 above the guardrail")
+	if !strings.Contains(sentence, "usage guardrail") || !strings.Contains(sentence, "1 automated round") ||
+		!strings.Contains(sentence, "round 2") {
+		t.Errorf("The refusal reads %q, want the guardrail, its 1 round and round 2 named.", sentence)
+	}
+	if !strings.Contains(strings.Join(asked, ","), "r1 REVIEW_SERIES_KIND_PLAN") {
+		t.Errorf("The guardrail was asked about %v, want repository r1 and the plan review.", asked)
+	}
+	record := f.series(seriesID)
+	if record.GetState() != webv1.ReviewSeriesState_REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL || len(record.GetRounds()) != 1 {
+		t.Fatalf("Above the guardrail the series is %s with %d rounds, want waiting with 1.", record.GetState(), len(record.GetRounds()))
+	}
+	f.approveRound(seriesID, 2)
+	second := f.start(sprintID, planK)
+	if second.GetRound() != 2 || second.GetMode() != linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_ONLY ||
+		!f.series(seriesID).GetRounds()[1].GetApprovedByOwner() {
+		t.Fatalf("The approved round 2 opened as %v.", second)
+	}
 
 	// A failed usage write fails the close, which leaves the round open.
 	failClose = true
@@ -177,26 +201,6 @@ func TestUsageHooks(t *testing.T) {
 	if len(closed) != 2 || closed[0] != seriesID || closed[1] != seriesID {
 		t.Fatalf("The usage hook saw the closes %v, want the series twice.", closed)
 	}
-
-	sentence := f.startRefused(sprintID, planK, nil, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_ROUND_NEEDS_APPROVAL, "round 3 above the guardrail")
-	if !strings.Contains(sentence, "usage guardrail") || !strings.Contains(sentence, "2 automated rounds") ||
-		!strings.Contains(sentence, "round 3") {
-		t.Errorf("The refusal reads %q, want the guardrail, its 2 rounds and round 3 named.", sentence)
-	}
-	if !strings.Contains(strings.Join(asked, ","), "r1 REVIEW_SERIES_KIND_PLAN") {
-		t.Errorf("The guardrail was asked about %v, want repository r1 and the plan review.", asked)
-	}
-	record := f.series(seriesID)
-	if record.GetState() != webv1.ReviewSeriesState_REVIEW_SERIES_STATE_WAITING_FOR_APPROVAL || len(record.GetRounds()) != 2 {
-		t.Fatalf("Above the guardrail the series is %s with %d rounds, want waiting with 2.", record.GetState(), len(record.GetRounds()))
-	}
-	f.approveRound(seriesID, 3)
-	third := f.start(sprintID, planK)
-	if third.GetRound() != 3 || third.GetMode() != linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_FULL ||
-		!f.series(seriesID).GetRounds()[2].GetApprovedByOwner() {
-		t.Fatalf("The approved round 3 opened as %v.", third)
-	}
-	f.close(seriesID, 3)
 
 	// The product review has no rule, so its rounds do not wait.
 	for _, to := range []string{"build", "verify", "review"} {

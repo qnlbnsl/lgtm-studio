@@ -11,7 +11,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+
 	"unicode"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -26,6 +28,9 @@ var (
 
 // Config is the server's settings.
 type Config struct {
+	// Profile selects the storage pair. The zero value preserves dedicated deployments.
+	Profile               string
+	StopOnStdinEOF        bool
 	ListenAddr            string
 	PublicURL             string
 	AllowedOrigins        []string
@@ -87,6 +92,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg := Config{
+		Profile:               withDefault("LGTM_SERVER_PROFILE", Dedicated),
 		ListenAddr:            withDefault("LGTM_LISTEN_ADDR", "127.0.0.1:8080"),
 		PublicURL:             value("LGTM_PUBLIC_URL"),
 		WebsiteAdminDigest:    value("LGTM_WEBSITE_ADMIN_DIGEST"),
@@ -100,6 +106,18 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		ClientDownloads:       value("LGTM_CLIENT_DOWNLOADS"),
 		GitHubAppClientID:     value("LGTM_GITHUB_APP_CLIENT_ID"),
 		GitHubAppSlug:         value("LGTM_GITHUB_APP_SLUG"),
+	}
+	switch cfg.Profile {
+	case Local, Dedicated:
+	default:
+		return cfg, ErrProfile
+	}
+	switch withDefault("LGTM_STOP_ON_STDIN_EOF", "false") {
+	case "true":
+		cfg.StopOnStdinEOF = true
+	case "false":
+	default:
+		return cfg, ErrStopOnEOF
 	}
 	if cfg.WebsiteAddress == "" {
 		if host, _, err := net.SplitHostPort(cfg.ListenAddr); err == nil {
@@ -167,6 +185,15 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	default:
 		cfg.PrivateStackInvalid = true
 		return cfg, errors.New("LGTM_ALLOW_PRIVATE_STACK must be true or false")
+	}
+
+	if cfg.Profile == Local {
+		for _, name := range []string{"LGTM_POSTGRES_HOST", "LGTM_POSTGRES_PORT", "LGTM_POSTGRES_DATABASE", "LGTM_POSTGRES_USER", "LGTM_POSTGRES_PASSWORD_FILE"} {
+			if value(name) != "" {
+				return cfg, ErrMixedProfile
+			}
+		}
+		return cfg, cfg.ValidateProfile()
 	}
 
 	host := withDefault("LGTM_POSTGRES_HOST", "127.0.0.1")
@@ -272,18 +299,14 @@ const maxPasswordFileBytes = 4096
 
 func readPostgresPassword(path string, privateStack bool) (string, error) {
 	invalidFile := errors.New("LGTM_POSTGRES_PASSWORD_FILE must point to a protected regular password file")
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
 		return "", invalidFile
 	}
 	defer f.Close()
 
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o027 != 0 {
-		return "", invalidFile
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || (stat.Uid != uint32(os.Geteuid()) && stat.Gid != uint32(os.Getegid())) {
+	if err != nil || !info.Mode().IsRegular() || !protectedPassword(f, info) {
 		return "", invalidFile
 	}
 	// A password line is short, so a longer file is refused without reading it whole.

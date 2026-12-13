@@ -41,7 +41,9 @@ type Options struct {
 	DataFolder string
 	// StartedAt is when the server started.
 	StartedAt time.Time
-	// Vault reports the state of OpenBao. Nil reports it unreachable.
+	// LocalStorage describes the server profile even when remote clients are connected.
+	LocalStorage bool
+	// Vault reports the state of the active secret store. Nil reports it unreachable.
 	Vault func(context.Context) lgtmv1.VaultState
 	// Online reports whether a machine is connected. Nil counts none.
 	Online func(machineID string) bool

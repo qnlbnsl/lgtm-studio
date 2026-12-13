@@ -20,7 +20,7 @@ import (
 
 var errMainCheckoutOffline = store.NewDomainError("The repository's main checkout must be online to run all tests.")
 
-// StartTestRun queues a run and asks the main checkout to pack its base branch.
+// StartTestRun packs the base branch or retries a pending project's full run.
 func (p *Part) StartTestRun(ctx context.Context, req *connect.Request[lgtmv1.StartTestRunRequest]) (*connect.Response[lgtmv1.StartTestRunResponse], error) {
 	key, err := requestKey(req.Header())
 	if err != nil {
@@ -41,15 +41,22 @@ func (p *Part) StartTestRun(ctx context.Context, req *connect.Request[lgtmv1.Sta
 	}
 	suites = dedupe(suites)
 	fields := append([]string{repositoryID}, suites...)
+	projectID := req.Msg.GetProjectId()
+	if req.Msg.ProjectId != nil {
+		if !lowerUUID.MatchString(projectID) || len(suites) != 0 {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+		}
+		fields = append(fields, "merge", projectID)
+	}
 	result, err := p.store.WriteOnce(ctx, receipt(key, lgtmv1connect.TestServiceStartTestRunProcedure, fields...),
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-			run, err := p.queueOwnerRun(ctx, tx, repositoryID, suites)
+			run, err := p.queueOwnerRun(ctx, tx, repositoryID, suites, projectID, false)
 			if err != nil {
 				return nil, err
 			}
 			return proto.Marshal(&lgtmv1.StartTestRunResponse{Run: run})
 		})
-	if errors.Is(err, errMainCheckoutOffline) {
+	if errors.Is(err, errMainCheckoutOffline) || errors.Is(err, errNoFullRunDue) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	if err != nil {
@@ -62,7 +69,7 @@ func (p *Part) StartTestRun(ctx context.Context, req *connect.Request[lgtmv1.Sta
 	return connect.NewResponse(response), nil
 }
 
-func (p *Part) queueOwnerRun(ctx context.Context, tx *store.Tx, repositoryID string, suites []string) (*lgtmv1.TestRun, error) {
+func (p *Part) queueOwnerRun(ctx context.Context, tx *store.Tx, repositoryID string, suites []string, projectID string, automatic bool) (*lgtmv1.TestRun, error) {
 	if err := checkRepository(ctx, tx, repositoryID); err != nil {
 		return nil, err
 	}
@@ -104,15 +111,25 @@ WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, reposi
 	if !found {
 		approved.SHA256 = make([]byte, 32)
 	}
+	// Check again under the checkout machine lock. Several servers can see
+	// the same due run, or the owner may have just queued it manually.
+	if automatic || projectID != "" {
+		branch, err := dueBranch(ctx, tx, repositoryID, projectID, pack.Branch, approved, automatic)
+		if err != nil {
+			return nil, err
+		}
+		pack.Branch = branch
+	}
 	pack.RunId, err = store.NewID()
 	if err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO test_runs (id, repository_id, class, scope, tree_id, with_changes, source_bytes,
-    source_sha256, definition, definition_sha256, definition_differs, state, packing_machine_id, requested_suites)
-VALUES ($1, $2, 'full', 2, '', false, 0, '', $3, $4, false, 'queued', $5, $6)`,
-		pack.RunId, repositoryID, approved.Text, approved.SHA256, machineID, nonNil(suites)); err != nil {
+    source_sha256, definition, definition_sha256, definition_differs, state, packing_machine_id, requested_suites,
+    full_branch, project_id)
+VALUES ($1, $2, 'full', 2, '', false, 0, '', $3, $4, false, 'queued', $5, $6, $7, nullif($8, ''))`,
+		pack.RunId, repositoryID, approved.Text, approved.SHA256, machineID, nonNil(suites), pack.Branch, projectID); err != nil {
 		return nil, err
 	}
 	if _, err := p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{
@@ -211,7 +228,7 @@ UPDATE test_runs SET packing_machine_id = NULL, commit = $2, definition_differs 
 WHERE id = $1`, runID, source.GetCommit(), differs, effective.Text, effective.SHA256); err != nil {
 		return err
 	}
-	if _, err := p.makeLegs(ctx, tx, runID, repositoryID, suites); err != nil {
+	if _, err := p.makeLegs(ctx, tx, runID, repositoryID, suites, nil); err != nil {
 		return err
 	}
 	p.kick()

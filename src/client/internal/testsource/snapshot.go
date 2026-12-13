@@ -17,10 +17,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -83,6 +83,8 @@ type Source struct {
 	// of paths, the changed paths are unknown.
 	ChangedPathsKnown bool
 	ChangedPaths      []string
+	// DeletedPathIndices names Git deletions in the sorted ChangedPaths list.
+	DeletedPathIndices []uint32
 }
 
 // Remove deletes the source's archive.
@@ -101,7 +103,8 @@ func (s *Source) Message() *linkv1.TestSource {
 		Markers: append([]string(nil), s.Markers...), ChangedPathsKnown: s.ChangedPathsKnown,
 	}
 	if s.ChangedPathsKnown {
-		message.ChangedPaths = append([]string(nil), s.ChangedPaths...)
+		message.ChangedPaths = slices.Clone(s.ChangedPaths)
+		message.DeletedPathIndices = slices.Clone(s.DeletedPathIndices)
 	}
 	if s.Commit != "" {
 		message.Commit = &s.Commit
@@ -137,10 +140,11 @@ func Snapshot(ctx context.Context, folder, commit string, opts Options) (*Source
 	if source.Markers, err = readMarkers(ctx, git, folder, source.TreeID); err != nil {
 		return nil, err
 	}
-	if source.ChangedPaths, source.ChangedPathsKnown, err = changedSinceBase(ctx, git, folder, source.TreeID); err != nil {
+	if err := pack(ctx, git, folder, opts, source); err != nil {
 		return nil, err
 	}
-	if err := pack(ctx, git, folder, opts, source); err != nil {
+	if source.ChangedPaths, source.DeletedPathIndices, source.ChangedPathsKnown, err = changedSinceBase(ctx, git, folder, source.TreeID); err != nil {
+		source.Remove()
 		return nil, err
 	}
 	return source, nil
@@ -253,39 +257,57 @@ func gitDir(ctx context.Context, git, folder string) (string, error) {
 }
 
 // changedSinceBase returns the paths that differ between the recorded base of folder and tree,
-// sorted, and whether they are known. A folder without a base, a base that the folder no longer
-// holds, and a change of more than 500 paths or 24 KiB of paths are unknown, not an error.
-func changedSinceBase(ctx context.Context, git, folder, tree string) ([]string, bool, error) {
+// sorted, the positions of deletions, and whether the diff is known. A missing base
+// or a change of more than 500 paths or 24 KiB of paths makes the diff unknown.
+func changedSinceBase(ctx context.Context, git, folder, tree string) ([]string, []uint32, bool, error) {
 	dir, err := gitDir(ctx, git, folder)
 	if err != nil {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	data, err := os.ReadFile(filepath.Join(dir, baseFile))
 	base := strings.TrimSpace(string(data))
 	if err != nil || !validObject(base) {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	if held, err := resolve(ctx, git, folder, nil, base+"^{commit}"); err != nil || held == "" {
-		return nil, false, ctx.Err()
+		return nil, nil, false, ctx.Err()
 	}
-	out, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-only", base, tree)
+	out, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, tree)
 	if err != nil {
-		return nil, false, ctx.Err()
+		return nil, nil, false, ctx.Err()
 	}
 	var paths []string
+	deleted := make(map[string]bool)
 	total := 0
-	for path := range strings.SplitSeq(out, "\x00") {
-		if path == "" {
-			continue
+	for out != "" {
+		status, rest, ok := strings.Cut(out, "\x00")
+		if !ok {
+			return nil, nil, false, nil
+		}
+		path, rest, ok := strings.Cut(rest, "\x00")
+		if !ok || path == "" {
+			return nil, nil, false, nil
+		}
+		out = rest
+		if status == "D" {
+			deleted[path] = true
 		}
 		total += len(path)
 		if len(paths) == ChangedPathsMax || total > ChangedPathsBytes || !validPath(path) {
-			return nil, false, nil
+			return nil, nil, false, nil
 		}
 		paths = append(paths, path)
 	}
+	// Git archive can omit changed files with export-ignore. Only a D in
+	// the tree diff establishes deletion. Resolve indices after sorting.
 	slices.Sort(paths)
-	return paths, true, nil
+	var indices []uint32
+	for i, path := range paths {
+		if deleted[path] {
+			indices = append(indices, uint32(i))
+		}
+	}
+	return paths, indices, true, nil
 }
 
 // validPath says whether a changed path can travel as text: valid UTF-8 of at most 4 KiB without
@@ -366,7 +388,7 @@ func pack(ctx context.Context, git, folder string, opts Options, source *Source)
 	defer cancel()
 	cmd := gitCommand(ctx, git, folder, nil, "archive", "--format=tar.gz", source.TreeID)
 	cmd.Stdout = out
-	err = cmd.Run()
+	err = executeGit(cmd)
 	switch {
 	case out.over:
 		return ErrTooLarge
@@ -433,7 +455,7 @@ func resolve(ctx context.Context, git, folder string, env []string, name string)
 	cmd := gitCommand(ctx, git, folder, env, "rev-parse", "--verify", "--quiet", "--end-of-options", name)
 	var out bytes.Buffer
 	cmd.Stdout = &limitedWriter{writer: &out, limit: gitOutputLimit}
-	err := cmd.Run()
+	err := executeGit(cmd)
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
@@ -458,7 +480,7 @@ func runGit(ctx context.Context, git, folder string, env []string, stdin io.Read
 	var out bytes.Buffer
 	limited := &limitedWriter{writer: &out, limit: gitOutputLimit}
 	cmd.Stdout = limited
-	err := cmd.Run()
+	err := executeGit(cmd)
 	switch {
 	case ctx.Err() != nil:
 		return "", ctx.Err()
@@ -479,15 +501,17 @@ func gitCommand(ctx context.Context, git, folder string, env []string, args ...s
 	cmd := exec.CommandContext(ctx, git, append(prefix, args...)...)
 	cmd.Dir = folder
 	cmd.Env = gitEnvironment(env)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error {
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-			return os.ErrProcessDone
-		}
-		return nil
-	}
 	cmd.WaitDelay = time.Second
 	return cmd
+}
+
+func executeGit(cmd *exec.Cmd) error {
+	release, err := startGit(cmd)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return cmd.Wait()
 }
 
 // gitEnvironment returns the client's environment without any variable of Git or of an askpass
@@ -496,6 +520,9 @@ func gitEnvironment(extra []string) []string {
 	env := make([]string, 0, 40)
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
+		if runtime.GOOS == "windows" {
+			name = strings.ToUpper(name)
+		}
 		switch {
 		case strings.HasPrefix(name, "GIT_"), name == "SSH_ASKPASS", name == "SSH_ASKPASS_REQUIRE",
 			name == "LC_ALL", name == "DISPLAY", name == "WAYLAND_DISPLAY":
@@ -547,4 +574,67 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	n, err := w.writer.Write(p)
 	w.written += uint64(n)
 	return n, err
+}
+
+// UnreportedChanges returns the paths of a worker who reported neither a
+// commit nor files at completion. Only managed checkouts have a recorded base.
+// Include untracked work and staged deletions. The server still requires a
+// commit and a real held run before accepting changes when tests are enabled.
+func UnreportedChanges(ctx context.Context, folder string, opts Options) ([]string, error) {
+	git, err := opts.git()
+	if err != nil {
+		return nil, err
+	}
+	dir, err := gitDir(ctx, git, folder)
+	if err != nil {
+		return nil, nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, baseFile))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	base := strings.TrimSpace(string(data))
+	if err != nil || !validObject(base) {
+		return nil, ErrUnreadable
+	}
+	committed, err := runGit(ctx, git, folder, nil, nil, "diff-tree", "-r", "--no-renames", "--name-only", "-z", base, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	// Compare HEAD to the base separately. A local edit that happens to
+	// restore the base must not hide a committed change, or vice versa.
+	status, err := runGit(ctx, git, folder, []string{"GIT_OPTIONAL_LOCKS=0"}, nil,
+		"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return nil, err
+	}
+	paths := strings.Split(committed, "\x00")
+	for row := range strings.SplitSeq(status, "\x00") {
+		if row == "" {
+			continue
+		}
+		if len(row) < 4 || row[2] != ' ' {
+			return nil, ErrUnreadable
+		}
+		paths = append(paths, row[3:])
+	}
+	slices.Sort(paths)
+	var files []string
+	total := 0
+	for _, name := range slices.Compact(paths) {
+		if name == "" {
+			continue
+		}
+		// Fit the finish request. Even one observed path removes the
+		// no-change exemption. The held run independently covers the diff.
+		if !validPath(name) || len(name) > 1024 || strings.TrimSpace(name) == "" {
+			return nil, ErrUnreadable
+		}
+		if len(files) == 256 || total+len(name) > 8192 {
+			break
+		}
+		files = append(files, name)
+		total += len(name)
+	}
+	return files, nil
 }

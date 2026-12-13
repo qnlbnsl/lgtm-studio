@@ -176,9 +176,15 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 	if err != nil {
 		return err
 	}
+	if role == roleGlobalChat {
+		return errGlobalChatAction
+	}
 	machine, lockErr := s.registry.Lock(ctx, tx, machineID)
 	if lockErr != nil && !errors.Is(lockErr, machines.ErrNoMachine) {
 		return lockErr
+	}
+	if err := checkChatChange(ctx, tx, agentID, role); err != nil {
+		return err
 	}
 	agent, err := scanLevelAgent(tx.QueryRow(ctx, `SELECT `+levelAgentColumns+` FROM agents WHERE id = $1 FOR UPDATE`, agentID))
 	if err != nil {

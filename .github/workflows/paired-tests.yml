@@ -73,7 +73,7 @@ jobs:
           VITE_LGTM_SERVER: /
         run: pnpm --filter @lgtm/frontend build
       - name: Run paired tests with disposable PostgreSQL
-        shell: bash
+        shell: bash scripts/ci-shell.sh {0}
         env:
           CHECKS: ${{ inputs.checks }}
         run: |

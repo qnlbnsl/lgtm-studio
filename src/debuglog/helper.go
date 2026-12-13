@@ -15,19 +15,21 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+
 	debugv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/debug/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // ReadCredential accepts only a private regular file, never a symlink or an argument value.
 func ReadCredential(path string) (string, error) {
-	file, e := os.OpenFile(path, os.O_RDONLY|noFollow|noBlock, 0)
+	file, e := platform.Open(path, os.O_RDONLY, 0)
 	if e != nil {
 		return "", errors.New("credential file unavailable")
 	}
 	defer file.Close()
 	info, e := file.Stat()
-	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 16384 || !privateOwner(info) {
+	if e != nil || !info.Mode().IsRegular() || info.Size() > 16384 || !platform.Private(file, info) {
 		return "", errors.New("credential file must be a private regular file")
 	}
 	b, e := io.ReadAll(io.LimitReader(file, 16385))
@@ -46,7 +48,7 @@ func ReadCredential(path string) (string, error) {
 // ReadCredential it accepts any owner and group-readable modes, because the value is
 // never sent anywhere; it still refuses links, devices and oversized files.
 func ReadMaskValue(path string) (string, error) {
-	file, e := os.OpenFile(path, os.O_RDONLY|noFollow|noBlock, 0)
+	file, e := platform.Open(path, os.O_RDONLY, 0)
 	if e != nil {
 		return "", errors.New("screening file unavailable")
 	}

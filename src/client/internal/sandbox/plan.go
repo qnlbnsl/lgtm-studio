@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 )
@@ -17,6 +15,8 @@ import (
 // its spelling from the host, so that a transcript, a tool result and the server's records name
 // the same paths inside and outside.
 type Spec struct {
+	// GlobalChat confines the runtime to an empty directory and its own sign-in.
+	GlobalChat bool
 	// ReadOnlyCheckout includes the common Git folder of a linked worktree.
 	ReadOnlyCheckout bool
 	// ModelProxyPort confines outbound IP to the model service relay on macOS.
@@ -39,6 +39,8 @@ type Spec struct {
 	GitFolder string
 	// SearchPath is the agent's search path. Its folders inside Home are shown read-only.
 	SearchPath string
+	// ToolFolders are required installations selected by the client for this checkout.
+	ToolFolders []string
 	// Members are the files of the launch: the adapter, Node, the harness program and its companions.
 	Members []string
 	// ClientProgram is the client program, which the harness starts as the tool server.
@@ -124,6 +126,7 @@ type Plan struct {
 	Hidden    []string
 	Protected []string
 
+	globalChat     bool
 	modelProxyPort int
 	mainCheckout   string
 	opened         []*os.File
@@ -146,6 +149,9 @@ var tempVariables = []string{"TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp"}
 // descriptors of the agent's folder and of the read-only folders. The caller closes the plan after
 // the sandbox started.
 func NewPlan(spec Spec) (*Plan, error) {
+	if platformKind == KindNone {
+		return nil, ErrMissing
+	}
 	for _, path := range []string{spec.StateFolder, spec.Home, spec.AgentFolder} {
 		if !cleanAbsolute(path) {
 			return nil, errors.New("sandbox: not a clean absolute path: " + path)
@@ -156,6 +162,11 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}
 	if spec.GitFolder != "" && !cleanAbsolute(spec.GitFolder) {
 		return nil, errors.New("sandbox: not a clean absolute path: " + spec.GitFolder)
+	}
+	if spec.GlobalChat {
+		if err := checkGlobalChat(spec); err != nil {
+			return nil, err
+		}
 	}
 	realHome, realState := resolvePath(spec.Home), resolvePath(spec.StateFolder)
 	checkouts := linkedMainCheckoutPaths(spec)
@@ -169,6 +180,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 		}
 	}
 	plan := &Plan{
+		globalChat:     spec.GlobalChat,
 		modelProxyPort: spec.ModelProxyPort,
 		Dir:            spec.AgentFolder, TempFolder: TempFolder(spec.StateFolder, spec.StartID),
 		Env: append([]string(nil), tempVariables...), interactive: spec.HookSocket != "",
@@ -206,7 +218,11 @@ func NewPlan(spec Spec) (*Plan, error) {
 			return nil, err
 		}
 	}
-	for _, path := range systemPaths {
+	paths := systemPaths
+	if spec.GlobalChat {
+		paths = chatSystemPaths
+	}
+	for _, path := range paths {
 		plan.addHostPath(path)
 	}
 	plan.Rows = append(plan.Rows,
@@ -226,15 +242,25 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}
 	// The read-only folders come right after the agent home, so that every later row lies over
 	// them: a read-only folder that holds the agent's folder still shows that folder writable.
-	plan.addReadOnlyFolders(spec, realHome, realState, checkouts)
-	if exists(GitConfigFile(spec.StateFolder)) {
-		plan.bind(filepath.Join(spec.Home, ".gitconfig"), GitConfigFile(spec.StateFolder), false)
+	if !spec.GlobalChat {
+		// A missing tool mount could silently fall back to the wrong version.
+		// Fail closed, keeping these separate from optional project folders.
+		tools := spec
+		tools.ReadOnlyFolders = spec.ToolFolders
+		plan.addReadOnlyFolders(tools, realHome, realState, checkouts)
+		if len(plan.Refused)+len(plan.Skipped) > 0 {
+			return nil, errors.New("sandbox: required development tool folder is unavailable")
+		}
+		plan.addReadOnlyFolders(spec, realHome, realState, checkouts)
+		if exists(GitConfigFile(spec.StateFolder)) {
+			plan.bind(filepath.Join(spec.Home, ".gitconfig"), GitConfigFile(spec.StateFolder), false)
+		}
+		if knownHosts := filepath.Join(spec.Home, ".ssh", "known_hosts"); regularFile(knownHosts) &&
+			!checkoutOverlap(checkouts, knownHosts, resolvePath(knownHosts)) {
+			plan.bind(knownHosts, knownHosts, false)
+		}
+		plan.addSearchPath(spec, realHome, realState, checkouts)
 	}
-	if knownHosts := filepath.Join(spec.Home, ".ssh", "known_hosts"); regularFile(knownHosts) &&
-		!checkoutOverlap(checkouts, knownHosts, resolvePath(knownHosts)) {
-		plan.bind(knownHosts, knownHosts, false)
-	}
-	plan.addSearchPath(spec, realHome, realState, checkouts)
 	for _, member := range spec.Members {
 		if !cleanAbsolute(member) {
 			return nil, errors.New("sandbox: a member of the launch is not a clean absolute path: " + member)
@@ -290,8 +316,10 @@ func NewPlan(spec Spec) (*Plan, error) {
 			}
 		}
 	}
-	if err := plan.addPersonalPaths(spec); err != nil {
-		return nil, err
+	if !spec.GlobalChat {
+		if err := plan.addPersonalPaths(spec); err != nil {
+			return nil, err
+		}
 	}
 	if spec.AntigravityPathFilter {
 		if err := plan.addAntigravityPathFilter(spec); err != nil {
@@ -626,15 +654,6 @@ func firstLine(path string) (string, error) {
 		return strings.TrimSpace(scanner.Text()), nil
 	}
 	return "", scanner.Err()
-}
-
-// openFolder opens a folder for a mount from its descriptor. The last component must not be a link.
-func openFolder(path string) (*os.File, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, &os.PathError{Op: "open", Path: path, Err: err}
-	}
-	return os.NewFile(uintptr(fd), path), nil
 }
 
 func cleanAbsolute(path string) bool {

@@ -329,8 +329,11 @@ func machineState(r record, row machineRow, found, hasSessions bool) lgtmv1.Sign
 	}
 }
 
-// usableOn reports whether a sign-in can serve a start on a machine: a token serves every
-// machine, and a session serves its own.
+// Keep the preference check in step with choiceColumns. Receiving a registry
+// document only establishes which revision this machine can check.
 func usableOn(r record, row machineRow, found bool) bool {
+	if r.registryID != "" {
+		return found && r.documentRevision > 0 && row.state == "works" && row.sessionRevision == r.documentRevision
+	}
 	return r.hasToken || (found && row.hasSession)
 }

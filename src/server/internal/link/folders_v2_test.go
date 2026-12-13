@@ -854,7 +854,7 @@ func testEnqueueFolderBudget(t *testing.T) {
 		t.Error("Enqueue did not commit exactly one machine outbox wake.")
 	}
 
-	for _, home := range []string{"~", "~/workspace", "/"} {
+	for _, home := range []string{"~", "~/workspace", "/", "C:\\workspace"} {
 		if id, err := enqueueFolderAction(t, f, m.ID, folderAction(operation, home)); err != nil || id == "" {
 			t.Error("Enqueue rejected a valid absolute path or home form.")
 		}
@@ -866,7 +866,7 @@ func testEnqueueFolderBudget(t *testing.T) {
 		{"Empty", operation, ""},
 		{"Relative", operation, "workspace/repository"},
 		{"NamedHome", operation, "~someone/workspace"},
-		{"WindowsDrive", operation, "C:\\workspace"},
+		{"WindowsDriveRelative", operation, "C:workspace"},
 		{"SpaceBeforePath", operation, " /workspace"},
 		{"InvalidText", operation, "/work\xff"},
 		{"ZeroByte", operation, "/work\x00space"},

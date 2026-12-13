@@ -358,6 +358,7 @@ message lgtm.link.v1.MachineCall
   42 read_own_settings lgtm.link.v1.ReadOwnSettings oneof=kind
   43 git_remote lgtm.link.v1.GitRemote oneof=kind
   44 generation_outcome lgtm.link.v1.GenerationOutcome oneof=kind
+  45 stage_chat_promotion lgtm.link.v1.StageChatPromotion oneof=kind
 message lgtm.link.v1.CallReply
   1 call_id string
   2 error lgtm.link.v1.CallError oneof=result
@@ -395,6 +396,7 @@ message lgtm.link.v1.CallReply
   41 restore_archived lgtm.link.v1.EntryDone oneof=result
   42 read_own_settings lgtm.link.v1.OwnSettings oneof=result
   43 git_remote lgtm.link.v1.GitRemoteResult oneof=result
+  45 stage_chat_promotion lgtm.link.v1.StageChatPromotionReply oneof=result
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string
@@ -653,6 +655,7 @@ message lgtm.link.v1.ActionFile
   9 manual_event string
   10 dispatch_defaults bytes
   11 dispatch_inputs lgtm.link.v1.DispatchInput repeated
+  12 workflow_sha256 string
 message lgtm.link.v1.DispatchInput
   1 name string
   2 type string
@@ -797,6 +800,7 @@ message lgtm.link.v1.RunAction
   9 attempt uint32
   10 repository string
   11 folder_target lgtm.link.v1.FolderTarget
+  12 workflow_sha256 string
 message lgtm.link.v1.CancelActionRun
   1 run_id string
 message lgtm.link.v1.RunActionRequest
@@ -939,6 +943,7 @@ message lgtm.link.v1.TestSource
   5 changed_paths string repeated
   6 definition string optional
   7 markers string repeated
+  8 deleted_path_indices uint32 repeated
 message lgtm.link.v1.ListTests
   1 run_id string
   2 job_id string
@@ -1062,6 +1067,8 @@ message lgtm.link.v1.SessionBackupTarget
   2 session_id string
   3 harness string
   4 previous_sha256 bytes
+  5 start_id string
+  6 sign_in_id string
 message lgtm.link.v1.ListSessionBackupTargetsRequest
   1 after_agent_id string
 message lgtm.link.v1.ListSessionBackupTargetsResponse
@@ -1080,3 +1087,13 @@ message lgtm.link.v1.GetSessionBackupRequest
 message lgtm.link.v1.GetSessionBackupResponse
   1 header lgtm.link.v1.SessionBackupHeader oneof=part
   2 data bytes oneof=part
+message lgtm.link.v1.StageChatPromotion
+  1 source_agent_id string
+  2 lead_agent_id string
+  3 folder_target lgtm.link.v1.FolderTarget
+  4 branch string
+  5 start_point string
+  6 harness string
+  7 session_id string
+message lgtm.link.v1.StageChatPromotionReply
+  1 session_ready bool

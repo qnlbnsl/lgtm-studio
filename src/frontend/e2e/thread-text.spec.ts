@@ -43,6 +43,8 @@ async function servePeer(pageOrigin: string) {
   const projects = controlledAgentWatch(ProjectService.method.watchProjects);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
+  const history = controlledAgentUnary(AgentService.method.listThreadItems);
+  const output = controlledAgentUnary(AgentService.method.getToolOutput);
   const send = controlledAgentUnary(AgentService.method.sendMessage);
   let choicesClosed = 0;
   const server = await serveAgentServer({
@@ -51,14 +53,14 @@ async function servePeer(pageOrigin: string) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
-      for (const endpoint of [clients, repositories, projects, agents, thread, send]) endpoint.register(router);
+      for (const endpoint of [clients, repositories, projects, agents, thread, send, history, output]) endpoint.register(router);
       router.rpc(AgentService.method.watchHarnessChoices, async function* () {
         yield { change: { case: 'all', value: { choices: [] } } };
         choicesClosed++;
       });
     },
   });
-  return { origin: server.origin, close: server.stop, clients, repositories, projects, agents, thread, choicesClosed: () => choicesClosed };
+  return { origin: server.origin, close: server.stop, clients, repositories, projects, agents, thread, history, output, choicesClosed: () => choicesClosed };
 }
 
 type Peer = Awaited<ReturnType<typeof servePeer>> & { bookmark: string };
@@ -89,7 +91,7 @@ const region = (page: Page) => page.getByRole('region', { name: lead.name, ...ex
 const toggle = (page: Page) => page.getByRole('button', { name: /^(Show|Hide) the conversation with the project lead$/i });
 const prose = (page: Page) => region(page).locator('.mc-msg:not(.mine) .mc-prose');
 
-async function openLead(page: Page, rig: { web: string; freshPeer(): Promise<Peer> }, agent: Agent, items: Item[], revision: bigint) {
+async function openLead(page: Page, rig: { web: string; freshPeer(): Promise<Peer> }, agent: Agent, items: Item[], revision: bigint, hasOlderItems = false) {
   await page.goto(rig.web);
   const peer = await rig.freshPeer();
   await page.goto(peer.bookmark);
@@ -105,7 +107,7 @@ async function openLead(page: Page, rig: { web: string; freshPeer(): Promise<Pee
   if (await toggle(page).getAttribute('aria-pressed') === 'false') await toggle(page).click();
   await expect(region(page)).toBeVisible();
   await expect.poll(() => peer.thread.calls.length).toBe(1);
-  peer.thread.attempts[0]!.send({ change: { case: 'all', value: { threadRevision: revision, items, hasOlderItems: false } }, position: { value: 1n } });
+  peer.thread.attempts[0]!.send({ change: { case: 'all', value: { threadRevision: revision, items, hasOlderItems } }, position: { value: 1n } });
   return peer;
 }
 
@@ -326,4 +328,110 @@ textTest('a quiet tool gains an elapsed time without another chat event and lose
     change: { case: 'saved', value: tool(ToolStatus.FAILED, 3n) }, position: { value: 3n },
   });
   await expect(status).toHaveText('Working');
+});
+
+textTest('a late tool result updates its own row and leaves the current turn alone', async ({ page, rig }) => {
+  const tool = (number: bigint, turn: bigint, title: string, status: ToolStatus, threadRevision = number): Item => ({
+    number, turn, threadRevision, beganAt: timestampFromMs(Date.now() - 390_000),
+    kind: ThreadItemKind.TOOLS, content: { case: 'tool', value: { title, kind: ToolKind.EXECUTE, status, preview: 'Running a check' } },
+  });
+  const peer = await openLead(page, rig, { ...working(5n), activeTurn: 3n }, [
+    goal, tool(2n, 1n, 'Earlier check', ToolStatus.IN_PROGRESS),
+    { ...goal, number: 3n, turn: 3n, threadRevision: 3n },
+    tool(4n, 3n, 'Current check', ToolStatus.PENDING), tool(5n, 3n, 'Other check', ToolStatus.COMPLETED),
+  ], 5n);
+  const chat = region(page);
+  await expect(chat.getByText('No result reported', exact)).toBeVisible();
+  const save = (value: Item) => peer.thread.attempts[0]!.send({
+    change: { case: 'saved', value }, position: { value: value.threadRevision! },
+  });
+  save(tool(2n, 1n, 'Earlier check', ToolStatus.FAILED, 6n));
+  await expect(chat.getByText('Errored', exact)).toBeVisible();
+  await expect(chat.locator('.mc-working')).toHaveText('Waiting for command result · 6 min elapsed');
+  await chat.getByRole('button', { name: 'Show pending tool' }).click();
+  await expect(chat.locator('li').filter({ hasText: 'Current check' }).locator('pre')).toBeVisible();
+  peer.agents.attempts[0]!.send({ change: { case: 'saved', value: idle(6n) } });
+  await expect(chat.locator('.mc-working')).toHaveCount(0);
+  await expect(chat.getByText('No result reported', exact)).toBeVisible();
+  await expect(chat.getByRole('button', { name: 'Show unconfirmed tool' })).toBeVisible();
+  save(tool(4n, 3n, 'Current check', ToolStatus.COMPLETED, 7n));
+  await expect(chat.getByText('No result reported', exact)).toHaveCount(0);
+  await expect(chat.getByRole('button', { name: 'Show unconfirmed tool' })).toHaveCount(0);
+  await expect(chat.getByText('Idle', exact)).toBeVisible();
+});
+
+textTest('a quiet turn counts from its own start, ignores follow-ups and clears on fresh progress', async ({ page, rig }) => {
+  const time = Date.now();
+  await page.clock.install({ time });
+  const agent = { ...working(4n), activeTurn: 3n, lastOutputAt: timestampFromMs(time - 90 * 60_000) };
+  const peer = await openLead(page, rig, agent, [
+    goal, answer(2n, 'I finished everything.', 2n),
+    { ...goal, number: 3n, turn: 3n, threadRevision: 3n, beganAt: timestampFromMs(time - 21 * 60_000) },
+    { ...goal, number: 4n, turn: 3n, threadRevision: 4n, beganAt: timestampFromMs(time) },
+  ], 4n);
+  const status = region(page).locator('.mc-working');
+  await expect(status).toContainText('No output for 21 min');
+  await page.clock.fastForward(60_000);
+  await expect(status).toContainText('No output for 22 min');
+  await region(page).getByRole('button', { name: 'Show the message that started this turn' }).click();
+  await expect(region(page).locator('[data-message-item="3"]')).toBeFocused();
+  peer.agents.attempts[0]!.send({ change: { case: 'saved', value: { ...agent, lastOutputAt: timestampFromMs(time + 60_000) } } });
+  await expect(status).toHaveText('Working');
+  peer.agents.attempts[0]!.send({ change: { case: 'saved', value: { ...agent, stopping: true } } });
+  await expect(status).toHaveText('Stopping');
+});
+
+textTest('an idle agent with a usage hold shows that messages are queued', async ({ page, rig }) => {
+  await openLead(page, rig, { ...idle(1n), hasUsageHeldMessages: true }, [goal], 1n);
+  await expect(region(page).getByText('Messages queued until usage resets', exact)).toBeVisible();
+});
+
+textTest('a tool loaded from history updates the open output once when its result arrives', async ({ page, rig }) => {
+  const tool = (status: ToolStatus, threadRevision: bigint, outputBytes: bigint): Item => ({
+    number: 2n, turn: 1n, threadRevision, kind: ThreadItemKind.TOOLS,
+    content: { case: 'tool', value: { title: 'Background check', kind: ToolKind.EXECUTE, status, outputBytes } },
+  });
+  const peer = await openLead(page, rig, working(3n), [answer(3n, 'Still working.', 3n)], 3n, true);
+  await expect.poll(() => peer.history.calls.length).toBe(1);
+  peer.history.calls[0]!.reply({ items: [goal, tool(ToolStatus.IN_PROGRESS, 2n, 5n)] });
+  const chat = region(page);
+  await chat.getByText('Background check', exact).click();
+  await chat.getByRole('button', { name: 'Open whole output' }).click();
+  await expect.poll(() => peer.output.calls.length).toBe(1);
+  peer.output.calls[0]!.reply({ text: 'start' });
+  const panel = page.getByRole('dialog', { name: 'Whole output' });
+  await expect(panel.locator('pre')).toHaveText('start');
+  peer.thread.attempts[0]!.send({ change: { case: 'saved', value: tool(ToolStatus.IN_PROGRESS, 4n, 9n) }, position: { value: 2n } });
+  peer.thread.attempts[0]!.send({ change: { case: 'saved', value: tool(ToolStatus.FAILED, 5n, 9n) }, position: { value: 3n } });
+  await expect.poll(() => peer.output.calls.length).toBe(2);
+  expect(peer.output.calls[1]!.body).toMatchObject({ agentId: lead.id, item: 2n });
+  peer.output.calls[1]!.reply({ text: 'start\nerr' });
+  await expect(panel.locator('pre')).toHaveText('start\nerr');
+  await page.keyboard.press('Escape');
+  await expect(chat.getByText('Errored', exact)).toBeVisible();
+});
+
+textTest('each pending tool keeps its own timer through concurrent results', async ({ page, rig }) => {
+  const tool = (number: bigint, elapsed: number, status: ToolStatus, threadRevision = number): Item => ({
+    number, turn: 1n, threadRevision, beganAt: timestampFromMs(Date.now() - elapsed),
+    kind: ThreadItemKind.TOOLS, content: { case: 'tool', value: { title: 'Check', kind: ToolKind.READ, status } },
+  });
+  const peer = await openLead(page, rig, working(3n), [goal, tool(2n, 390_000, ToolStatus.PENDING), tool(3n, 150_000, ToolStatus.IN_PROGRESS)], 3n);
+  const status = region(page).locator('.mc-working');
+  await expect(status).toHaveText('Waiting for 2 tool results · 6 min elapsed');
+  peer.thread.attempts[0]!.send({ change: { case: 'saved', value: tool(2n, 390_000, ToolStatus.COMPLETED, 4n) }, position: { value: 2n } });
+  await expect(status).toHaveText('Waiting for tool result · 2 min elapsed');
+});
+
+textTest('time spent queued is excluded from silence even when an earlier message opens a later turn', async ({ page, rig }) => {
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  const queued = { ...goal, number: 2n, turn: 2n, threadRevision: 4n,
+    beganAt: timestampFromMs(now - 70 * 60_000), turnOpenedAt: timestampFromMs(now - 60_000) };
+  const later = { ...goal, number: 3n, turn: 3n, threadRevision: 3n, beganAt: timestampFromMs(now - 30 * 60_000) };
+  await openLead(page, rig, { ...working(4n), activeTurn: 2n, lastOutputAt: timestampFromMs(now - 25 * 60_000) }, [goal, queued, later], 4n);
+  const status = region(page).locator('.mc-working');
+  await expect(status).toHaveText('Working');
+  await page.clock.fastForward(20 * 60_000);
+  await expect(status).toContainText('No output for 21 min');
 });

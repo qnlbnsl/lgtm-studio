@@ -269,14 +269,12 @@ func planNative(launch adapterLaunch, request *linkv1.StartAgent, checkout, guid
 //   - Hooks given with --settings report the session, each prompt and the end of each turn, also
 //     with --setting-sources "" and --strict-mcp-config. Each hook runs the client program by its
 //     full path, which reaches the keeper over the hook socket (native_gate.go, rule 25).
-//   - --setting-sources "" is what the adapter's SDK passes for the empty settingSources of an ACP
-//     session. The SDK's documentation says that no CLAUDE.md is loaded then, so the program reads
-//     no instruction file of the repository. The approved repository file travels in
-//     --append-system-prompt, as it travels in an ACP session's system prompt (rule 29).
+//   - As in an ACP session, only a managed profile enables the user source. Project and local
+//     settings stay disabled. The approved repository file travels in --append-system-prompt.
 //
 // A start that the server offers tools to gets the MCP server lgtm through --mcp-config, as an ACP
-// start gets it in session/new (issue 1905). --strict-mcp-config stays, so the program loads that
-// server and no other. The server names the single-use launch ticket by reference, and the guard puts
+// start gets it in session/new (issue 1905). --strict-mcp-config keeps discovery limited to
+// the start's explicit servers. The server names the single-use launch ticket by reference, and the guard puts
 // the ticket into the program's environment (launch.Tools). --allowedTools allows every tool of the
 // server lgtm, as the ACP start's allowedTools does.
 func prepareClaudeNative(plan *nativePlan) error {
@@ -310,13 +308,43 @@ func prepareClaudeNative(plan *nativePlan) error {
 	if plan.resume {
 		opening = "--resume"
 	}
-	args := []string{opening, plan.session, "--setting-sources", "", "--strict-mcp-config", "--settings", string(settings)}
-	if tools := plan.launch.Tools; tools != nil {
-		config, err := json.Marshal(claudeNativeServers(tools))
+	sources := ""
+	if len(plan.launch.SignIn.AppliedFilesSHA256) == sha256.Size {
+		sources = strings.Join(claudeAgentSettingSources, ",")
+	}
+	args := []string{opening, plan.session, "--setting-sources", sources, "--strict-mcp-config", "--settings", string(settings)}
+	tools := plan.launch.Tools
+	if sources != "" && len(plan.launch.SignIn.Servers) != 0 {
+		// Keep the owner's configuration off the command line. Only the private file that
+		// passed this start's digest check may supply additional servers.
+		path := filepath.Join(plan.home, "mcp.json")
+		if tools != nil {
+			data, err := readPrivateFile(path, maxAgentFilesPage)
+			var document struct {
+				Servers map[string]json.RawMessage `json:"mcpServers"`
+			}
+			if err != nil || json.Unmarshal(data, &document) != nil || document.Servers == nil {
+				return errInstructionsMissing
+			}
+			document.Servers[toolsServerName], err = json.Marshal(claudeNativeServer(tools))
+			if err != nil {
+				return acpSetupFailed
+			}
+			data, err = json.Marshal(document)
+			if err != nil || writePrivateFile(plan.home, "mcp.json", data) != nil {
+				return acpSetupFailed
+			}
+		}
+		args = append(args, "--mcp-config", path)
+	} else if tools != nil {
+		config, err := json.Marshal(map[string]any{"mcpServers": map[string]any{toolsServerName: claudeNativeServer(tools)}})
 		if err != nil {
 			return acpSetupFailed
 		}
-		args = append(args, "--mcp-config", string(config), "--allowedTools", toolsAllowRule)
+		args = append(args, "--mcp-config", string(config))
+	}
+	if tools != nil {
+		args = append(args, "--allowedTools", toolsAllowRule)
 	}
 	if model := plan.request.GetModelId(); model != "" {
 		args = append(args, "--model", model)
@@ -352,16 +380,16 @@ func claudeCompanion(launch adapterLaunch) string {
 	return ""
 }
 
-// claudeNativeServers returns the value of --mcp-config: the server lgtm alone, in the form of
+// claudeNativeServer returns the server lgtm in the form of
 // Claude Code's mcpServers. The ticket stays in the environment, and the program expands the
 // reference when it starts the server.
-func claudeNativeServers(tools *acpToolServer) map[string]any {
-	return map[string]any{"mcpServers": map[string]any{toolsServerName: map[string]any{
+func claudeNativeServer(tools *acpToolServer) map[string]any {
+	return map[string]any{
 		"type":    "stdio",
 		"command": tools.Command,
 		"args":    append([]string{}, tools.Args...),
 		"env":     map[string]string{toolsTicketVariable: "${" + toolsTicketVariable + "}"},
-	}}}
+	}
 }
 
 // claudeNativeHooks are the hooks of the program: those that report its state, the hook that runs
@@ -397,7 +425,7 @@ func claudeNativeSettings(hook nativeHookCommand, status string, apiKey, removeC
 		table[event] = []map[string]any{matched}
 	}
 	settings := map[string]any{
-		"hooks": table, "statusLine": nativeTranscriptStatusSetting(status), "disableRemoteControl": true, "remoteControlAtStartup": false,
+		"hooks": table, "disableAllHooks": false, "statusLine": nativeTranscriptStatusSetting(status), "disableRemoteControl": true, "remoteControlAtStartup": false,
 		"disableClaudeAiConnectors": true, "autoMemoryEnabled": false,
 	}
 	if apiKey {
@@ -414,8 +442,8 @@ func claudeNativeSettings(hook nativeHookCommand, status string, apiKey, removeC
 func seedClaudeProfile(home, checkout string) error {
 	path := filepath.Join(home, ".claude.json")
 	profile := map[string]any{}
-	if data, err := os.ReadFile(path); err == nil {
-		if json.Unmarshal(data, &profile) != nil {
+	if data, err := readPrivateFile(path, maxAgentFilesBytes); err == nil {
+		if json.Unmarshal(data, &profile) != nil || profile == nil {
 			profile = map[string]any{}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -440,9 +468,7 @@ func seedClaudeProfile(home, checkout string) error {
 	if err != nil {
 		return errHarnessHome
 	}
-	temporary := path + ".new"
-	if os.WriteFile(temporary, data, 0o600) != nil || os.Rename(temporary, path) != nil {
-		_ = os.Remove(temporary)
+	if writePrivateFile(home, ".claude.json", data) != nil {
 		return errHarnessHome
 	}
 	return nil
@@ -698,21 +724,41 @@ func (r *Runner) acceptFence(agent string, fence uint64) error {
 	return nil
 }
 
-// closeFenced ends the earlier starts of the agent whose writer fence is lower than the start's, as
-// a stop ends them, and waits until each is released. The conversation then has one writer.
+// closeFenced ends earlier writers and the source of a promotion, and waits
+// until each is released. The conversation then has one writer.
 func (r *Runner) closeFenced(ctx context.Context, l *lead) error {
+	var pending []<-chan struct{}
 	r.mu.Lock()
 	fenced := l.fenced
 	l.fenced = nil
 	for _, earlier := range fenced {
+		keptChat := earlier.agent != l.agent && earlier.keeper != nil
 		if earlier.endReason == 0 && !earlier.interrupted {
 			r.signalEndLocked(earlier, reasonStopped, true)
-			if !earlier.preparing {
+			if !earlier.preparing && !keptChat {
 				r.startReleaseLocked(earlier, releaseEvidence{Reason: reasonStopped})
 			}
 		}
+		if keptChat && earlier.release == nil {
+			// HandedOver closes the old connection's gone channel before
+			// the reader has finished the handover. Only the release job
+			// can prove the chat stopped, including any replacement keeper.
+			if earlier.promotionRelease == nil {
+				earlier.promotionRelease = make(chan struct{})
+			}
+			pending = append(pending, earlier.promotionRelease)
+		}
 	}
 	r.mu.Unlock()
+	for _, ready := range pending {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-r.ctx.Done():
+			return r.ctx.Err()
+		}
+	}
 	for _, earlier := range fenced {
 		if err := r.waitLeadRelease(ctx, earlier); err != nil {
 			return err

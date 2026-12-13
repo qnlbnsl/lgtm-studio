@@ -69,8 +69,8 @@ const (
 	signInTokenA     = "sk-ant-oat01-SignInCheckTokenA_0123456789abcdefghijklmnopqrstuv"
 	signInTokenB     = "sk-ant-oat01-SignInCheckTokenB_0123456789abcdefghijklmnopqrstuv"
 	signInOwnerToken = "sk-ant-oat01-OwnersOwnMachineToken_0123456789abcdefghijklmnop"
-	// signInModel is the second model of the stand-in's session, which no start names by default.
-	signInModel = "fixture-model"
+	// signInModel is the second model of the stand-in's session, which the harness does not select by default.
+	signInModel = accountUsageOpus
 )
 
 // signInDigest is the SHA-256 digest of a token in lowercase hexadecimal, as the stand-in reports
@@ -98,6 +98,7 @@ type signInStandInPart struct {
 	Accept []string `json:"accept"`
 	Report string   `json:"report,omitempty"`
 	Home   bool     `json:"home"`
+	Native bool     `json:"native,omitempty"`
 }
 
 // signInSeen is what the stand-in of a start reports.
@@ -121,7 +122,9 @@ type signInFixture struct {
 	log       *lifecycleAgentLog
 	tools     itemSevenRunner
 
-	mu sync.Mutex
+	bubblewrap string
+	modelsOnce sync.Once
+	mu         sync.Mutex
 	// accept are the digests of the tokens that every stand-in accepts from now on.
 	accept []string
 	// plan gives the turns of a start, or nil for the default answer to each prompt.
@@ -145,21 +148,29 @@ type signInMachine struct {
 	starts   []string
 	commands map[string]*linkv1.StartAgent
 	failed   bool
+	native   bool
 }
 
 // newSignInFixture starts the server and builds the real client and the stand-in once.
 func newSignInFixture(t *testing.T) *signInFixture {
 	t.Helper()
 	requirePostgres(t)
+	return startSignInFixture(t, false)
+}
+
+func startSignInFixture(t *testing.T, local bool) *signInFixture {
+	t.Helper()
 	f := &signInFixture{t: t, serverLog: &rawLog{next: new(diagnostics)}}
-	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword, Log: f.serverLog})
+	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword, Log: f.serverLog, Local: local})
 	f.page = f.server.Clients(t)
 	f.projects = projectService(f.server)
 	httpClient := copyProjectHTTPClient(f.server.HTTPClient)
 	f.agents = lgtmv1connect.NewAgentServiceClient(httpClient, f.server.URL)
 	f.signIns = lgtmv1connect.NewSignInServiceClient(httpClient, f.server.URL)
 	f.usage = lgtmv1connect.NewUsageServiceClient(httpClient, f.server.URL)
-	f.db = openObserver(t, f.server)
+	if !local {
+		f.db = openObserver(t, f.server)
+	}
 	f.log = startLifecycleAgentLog(t, f.agents)
 	f.tools = sprintSixTools(t, t.TempDir(), nil)
 	return f
@@ -194,6 +205,10 @@ func (f *signInFixture) addMachine(t *testing.T, name string, companion bool) *s
 	m.root = filepath.Join(m.home, "repositories")
 	m.scripts = filepath.Join(m.home, "scripts")
 	m.markers = filepath.Join(m.home, "markers")
+	if f.bubblewrap != "" {
+		// A sibling folder gives the isolated adapter its own checked scenarios.
+		m.scripts = filepath.Join(filepath.Dir(f.tools.AdapterPath), newPairedID())
+	}
 	for _, dir := range []string{m.root, m.scripts, m.markers} {
 		if os.Mkdir(dir, 0o700) != nil {
 			t.Fatal("Could not create a folder of the machine's home.")
@@ -210,11 +225,17 @@ func (f *signInFixture) addMachine(t *testing.T, name string, companion bool) *s
 	m.writeDescription(t)
 	joinOptions := m.opts
 	joinOptions.Stderr = m.log.next
-	m.id = join(t, f.page, joinOptions, m.relay.address)
+	if f.server.Environment()["LGTM_SERVER_PROFILE"] == "local" {
+		token := relayToken(t, f.server.LocalJoinToken(t), m.relay.address)
+		m.id = joinWithToken(t, joinOptions, m.relay.address, token)
+	} else {
+		m.id = join(t, f.page, joinOptions, m.relay.address)
+	}
 	writeItemSevenSettings(t, m.opts.StateDir, m.root, 8)
 	tools := f.tools
 	tools.ScriptDirectory = m.scripts
 	attachSprintFiveRunner(&m.opts, tools)
+	m.opts.Runner.Bubblewrap = f.bubblewrap
 	approve(t, f.page, m.id, name)
 	m.run = startClient(t, m.opts)
 	waitForClient(t, f.page, m.id, webv1.ClientState_CLIENT_STATE_ONLINE)
@@ -280,20 +301,40 @@ func (m *signInMachine) beforeReply(_ context.Context, frame *linkv1.OpenRespons
 	return true
 }
 
+// The scan and the actual launch must offer the same governed Claude models.
+// The harness defaults to Sonnet. The governed lead and the account select Opus.
+func signInSession() itemSevenSession {
+	session := modelPolicySession()
+	session.models = []itemSevenOption{session.models[1], session.models[0]}
+	return session
+}
+
 // config is the configuration of a start: a session of its own in the harness folder, steering,
 // resume and load, and the turns of the fixture's plan.
 func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
-	session := itemSevenSmallSession()
+	session := signInSession()
 	config := signInStandIn{SignIns: signInStandInPart{Accept: m.f.accepted(), Report: m.marker(id, "sign-in.json"), Home: true}}
 	config.Version = session.version
 	config.Journal, config.Marks = m.marker(id, "journal"), m.marker(id, "")
 	config.Steering, config.Resume, config.Load = true, true, true
+	if start.GetGlobalChat() || m.f.bubblewrap != "" {
+		// An isolated adapter cannot write markers outside its allowed folders.
+		config.Journal, config.Marks, config.SignIns.Report = "", "", ""
+	}
 	config.SessionID = "sign-in-session-" + id
+	if m.native {
+		config.SignIns.Native = true
+		config.SessionID = id
+	}
 	model := start.GetModelId()
 	if model == "" {
 		model = session.models[0].id
 	}
-	config.Options = session.config(session.modes[0].id, model, session.efforts[0].id, session.efforts)
+	effort := start.GetEffortId()
+	if effort == "" {
+		effort = "medium"
+	}
+	config.Options = session.config(session.modes[0].id, model, effort, session.efforts)
 	m.f.mu.Lock()
 	plan := m.f.plan
 	m.f.mu.Unlock()
@@ -311,11 +352,11 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 // stand-in accepts now.
 func (m *signInMachine) writeDescription(t *testing.T) {
 	t.Helper()
-	session := itemSevenSmallSession()
+	session := signInSession()
 	config := signInStandIn{SignIns: signInStandInPart{Accept: m.f.accepted()}}
 	config.Version, config.SessionID = session.version, "sign-in-describe"
 	config.Steering, config.Resume, config.Load = true, true, true
-	config.Options = session.config(session.modes[0].id, session.models[0].id, session.efforts[0].id, session.efforts)
+	config.Options = session.config(session.modes[0].id, session.models[0].id, "medium", session.efforts)
 	body, err := json.Marshal(config)
 	if err != nil || writeLifecycleFile(filepath.Join(m.scripts, "describe.json"), body) != nil {
 		t.Fatal("Could not write the description configuration.")
@@ -342,11 +383,17 @@ func (m *signInMachine) waitMarker(t *testing.T, startID, name string) {
 	waitFor(t, signInWait, "the stand-in to write "+name, func() bool {
 		m.mu.Lock()
 		failed := m.failed
+		start := m.commands[startID]
 		m.mu.Unlock()
 		if failed {
 			t.Fatal("The fixture could not write a start's configuration.")
 		}
 		_, err := os.Stat(m.marker(startID, name))
+		if err != nil && name == "sign-in.json" && start != nil {
+			if agent := m.f.log.latest(start.AgentId); agent.GetState() == webv1.AgentState_AGENT_STATE_FAILED {
+				t.Fatalf("The agent failed before the sign-in marker was written (%s).", agent.GetFailure().GetReason())
+			}
+		}
 		return err == nil
 	})
 }
@@ -469,6 +516,7 @@ func (m *signInMachine) hasMachineUsage(t *testing.T) bool {
 // lead.
 func (m *signInMachine) createLead(t *testing.T, repositoryID, goal string, signInID *string) string {
 	t.Helper()
+	m.f.modelsOnce.Do(func() { m.f.server.KeepModelDefaults(t, newPairedID()) })
 	var lead string
 	waitFor(t, signInWait, "the machine to accept the project", func() bool {
 		reply, err := m.f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{

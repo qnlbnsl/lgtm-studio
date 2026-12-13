@@ -20,7 +20,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -180,7 +179,8 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var machine machines.Machine
 	var savedMode webv1.RunMode
 	var writerRevision int64
-	var savedSignIn string
+	var savedSignIn, savedStart, role, chatID, chatOpening, name string
+	var retired bool
 	var ownerDefault bool
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
@@ -188,14 +188,29 @@ SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_be
        coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
-       run_mode, writer_fence, coalesce(sign_in_id, ''),owner_harness_default
+       run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, role,
+       coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, '')
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault); err != nil {
+		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &role,
+		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
 		return 0, err
 	}
 	handoff := req.handoffMode != nil
+	if retired {
+		return 0, errResumeTransferred
+	}
+	if err := checkChatChange(ctx, tx, agentID, role); err != nil {
+		return 0, err
+	}
+	var targetSignIn string
+	if chatID != "" {
+		if role == roleGlobalChat && (handoff || savedMode == modeInteractive || lead.permission != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY || savedSignIn == "") {
+			return 0, errGlobalChatAction
+		}
+		targetSignIn = savedSignIn
+	}
 	if !handoff && lead.state != "stopped" && lead.state != "failed" {
 		return 0, errResumeAgentLive
 	}
@@ -207,13 +222,20 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		return 0, errResumeCleaningUp
 	}
 
+	if chatID != "" && !handoff {
+		m, err := s.registry.Lock(ctx, tx, machineID)
+		if err != nil {
+			return 0, err
+		}
+		if err = s.checkChatMachine(ctx, tx, m, lead.harness, lead.permission); err != nil {
+			return 0, err
+		}
+	}
 	// A recovery can be queued by a different machine. Check after taking
 	// the agent lock so a simultaneous handoff and resume cannot both win.
 	if lead.sessionID != nil && (lead.harness == "claude" || lead.harness == "codex") {
-		var moved bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (
-            SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
-            WHERE h.agent_id=$1 AND b.session_id=$2 AND `+sessionrecovery.Claimed+`)`, agentID, *lead.sessionID).Scan(&moved); err != nil {
+		moved, err := sessionClaimed(ctx, tx, agentID, *lead.sessionID)
+		if err != nil {
 			return 0, err
 		}
 		if moved {
@@ -221,6 +243,16 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 	}
 
+	// An unattended restart cannot accept a fresh conversation or switch the
+	// account of a saved session, even when a turn was in progress.
+	if req.automatic && lead.sessionID == nil {
+		if source, _, err := pendingRestore(ctx, tx, agentID); err != nil {
+			return 0, err
+		} else if source != "" {
+			return 0, errResumeSessionChanged
+		}
+	}
+	recovering := req.automatic && lead.sessionID != nil
 	mode := savedMode
 	if handoff {
 		if lead.sessionID == nil {
@@ -231,13 +263,22 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	var resolution *webv1.ModelResolution
 	if s.modelPolicy != nil && !ownerDefault {
 		var err error
-		previous, err := s.modelPolicy.Selection(ctx, tx, agentID, "")
+		previous, err := s.resumeSelection(ctx, tx, agentID, savedStart, chatID != "")
 		if err != nil {
 			return 0, err
 		}
+		// Local logins have no Studio sign-in on the agent row. The original
+		// placement still identifies the exact machine and harness to resolve.
+		localChat := chatID != "" && savedSignIn == "" &&
+			previous.GetRequested().GetPlacement().GetSignInId() == "local:"+machineID+":"+lead.harness
 		resolution = req.modelRetry
 		if resolution == nil {
-			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode)
+			if localChat {
+				targetSignIn = previous.Requested.Placement.SignInId
+			} else if recovering {
+				targetSignIn = savedSignIn
+			}
+			resolution, err = s.resolveResumeModels(ctx, tx, machineID, agentID, lead.projectID, mode, targetSignIn, previous)
 		}
 		if err != nil {
 			return 0, err
@@ -257,17 +298,28 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			priorPlacement.RunMode = resolution.Placement.RunMode
 			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 		}
-		// An idle restart revalidates the placement above. A newer credential for
+		// An automatic restart revalidates the placement above. A newer credential for
 		// the same Studio sign-in and an updated inventory can keep that session.
 		// Mode switches still require the exact credential revision.
-		if req.automatic && req.withoutTurn && !handoff && priorPlacement != nil &&
+		if (chatID != "" || recovering || req.automatic && req.withoutTurn) && !handoff && priorPlacement != nil &&
 			savedSignIn != "" && savedSignIn == priorPlacement.SignInId && machineID == priorPlacement.MachineId &&
 			priorPlacement.CredentialRevision > 0 && resolution.Placement.GetCredentialRevision() >= priorPlacement.CredentialRevision {
 			priorPlacement.CredentialRevision = resolution.Placement.CredentialRevision
 			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 		}
+		// Inventory revisions cover every machine and usage window. A local
+		// credential revision is a digest, so it must still match exactly.
+		if localChat {
+			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
+		}
 		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(priorPlacement, resolution.Placement))
+		if chatID != "" && !proto.Equal(previous.GetRequested().GetSelection(), c) {
+			return 0, errResumeSessionChanged
+		}
 		if changedAuthority || c.Harness != lead.harness || c.ModelId != valueOrBlank(lead.modelID) || c.EffortId != valueOrBlank(lead.effortID) {
+			if chatID != "" {
+				return 0, errResumeSessionChanged
+			}
 			if handoff {
 				return 0, errModeSession
 			}
@@ -298,9 +350,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 		terminalID = &id
 	}
-	// An idle restart must never fall back to a new conversation with the
+	// A restart of a saved session must never fall back to a new conversation with the
 	// original goal. Leave the saved session and its history for the owner.
-	if req.automatic && req.withoutTurn && lead.resumeOpensNewSession() {
+	if (recovering || req.automatic && req.withoutTurn) && lead.resumeOpensNewSession() {
 		return 0, errResumeSessionChanged
 	}
 	// The writer fence grows with each start of a change and with each start of an agent that has
@@ -317,28 +369,48 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	modeStart(start, mode, writerRevision, terminalID)
 	// The start of a change keeps the checkout that the earlier start left (rule 5).
 	start.KeepCheckout = handoff
-	// The folder of a worker and the holds that a lead shares with its workers are in workers.go.
-	folder, err := s.resumeFolder(ctx, tx, agentID, machineID, start)
-	if err != nil {
-		return 0, err
-	}
-	// A resume carries the project's read-only folders as they are now. Stage 2, part 12, rule 51d.
-	if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
-		return 0, err
-	}
-	if start.GitIdentity, start.RemoveCredits, err = s.startGit(ctx, tx, lead.projectID); err != nil {
-		return 0, err
-	}
-	folderID, originalGoal = folder.id, folder.goal
-	// A resumed agent keeps the tool set of its first start. The repository agent has the tools of
-	// a lead and the tools for projects and the plan, and a worker has the tools of a worker.
-	switch {
-	case folder.repository:
-		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
-	case folder.worker:
-		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
-	default:
-		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	var folder resumedFolder
+	var err error
+	if chatID != "" {
+		start.ChatId, start.GlobalChat = chatID, role == roleGlobalChat
+		folder, err = s.chatFolder(ctx, tx, machineID, lead.projectID, role, start)
+		if err != nil {
+			return 0, err
+		}
+		folderID, originalGoal = folder.id, chatOpening
+	} else {
+		// The folder of a worker and the holds that a lead shares with its workers are in workers.go.
+		folder, err = s.resumeFolder(ctx, tx, agentID, machineID, start)
+		if err != nil {
+			return 0, err
+		}
+		// A resume carries the project's read-only folders as they are now. Stage 2, part 12, rule 51d.
+		if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
+			return 0, err
+		}
+		if start.GitIdentity, start.RemoveCredits, err = s.startGit(ctx, tx, lead.projectID); err != nil {
+			return 0, err
+		}
+		folderID, originalGoal = folder.id, folder.goal
+		// A resumed agent keeps the tool set of its first start. The repository agent has the tools of
+		// a lead and the tools for projects and the plan, and a worker has the tools of a worker.
+		switch {
+		case folder.repository:
+			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
+		case folder.worker:
+			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+		default:
+			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+			// A failed first launch may still owe the source checkout its cleanup.
+			if lead.sessionID == nil && start.WorktreeBranch != nil {
+				if err := tx.QueryRow(ctx, "SELECT coalesce(promotion_source_agent_id, '') FROM agents WHERE id=$1", agentID).Scan(&start.PromotionSourceAgentId); err != nil {
+					return 0, err
+				}
+				if start.PromotionSourceAgentId != "" {
+					start.KeepCheckout = true
+				}
+			}
+		}
 	}
 	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
 	// the preferred sign-in, which the agent's record then names (rule 45). Stage 2, part 6.
@@ -371,7 +443,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	}
 
 	start.SignInId = startSignInID(signIn)
-	if req.automatic && req.withoutTurn && start.GetSignInId() != savedSignIn {
+	if (chatID != "" || recovering || req.automatic && req.withoutTurn) && start.GetSignInId() != savedSignIn {
 		return 0, errResumeSessionChanged
 	}
 	if (handoff || mode == modeInteractive && lead.sessionID != nil) && start.GetSignInId() != savedSignIn {
@@ -380,6 +452,8 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	readDescription := readStartHarnessDescription
 	if ownerDefault {
 		readDescription = readOwnerHarnessDescription
+	} else if resolution != nil {
+		readDescription = readResolvedHarnessDescription
 	}
 	description, err := readDescription(ctx, tx, machineID, lead.harness, start.GetSignInId())
 	if err != nil {
@@ -422,23 +496,34 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	var opening string
 	var openingSteps *webv1.PhaseSteps
 	if resolution != nil {
-		if err := s.retireGovernedWaiting(ctx, tx, agentID); err != nil {
+		if err := s.retireGovernedWaiting(ctx, tx, agentID, (req.automatic || handoff) && !lead.resumeOpensNewSession()); err != nil {
 			return 0, err
 		}
 	}
 	start.Goal = message
 	switch {
 	case !handoff && lead.resumeOpensNewSession():
+		if req.automatic {
+			if err := s.closeRestartQuestions(ctx, tx, agentID); err != nil {
+				return 0, err
+			}
+		}
 		// A start that never began, or whose session is gone, opens a new session with the
 		// original goal, also when it resumes by itself. A project lead hears the steps of the
 		// phase that its project is in now after its goal, in the same input (issue 1894).
 		start.Goal = originalGoal
-		if !folder.worker && !folder.repository {
+		if chatID == "" && !folder.worker && !folder.repository {
 			if openingSteps, err = s.leadOpeningSteps(ctx, tx, agentID); err != nil {
 				return 0, err
 			}
 		}
 		opening = originalGoal
+		if chatID != "" {
+			// Restore only the original owner text to the thread. The brief belongs on the wire.
+			if err = tx.QueryRow(ctx, "SELECT text FROM thread_items WHERE agent_id=$1 AND number=1", agentID).Scan(&opening); err != nil {
+				return 0, err
+			}
+		}
 		if openingSteps != nil {
 			start.Goal += "\n\n" + openingSteps.GetText()
 		}
@@ -461,9 +546,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		// message while they fit, and then each as a message of its own.
 		start.ResumeSessionId = lead.sessionID
 		message = restartMessage
-		if resolution == nil {
-			carried, resent, err = readCarriedMessages(ctx, tx, agentID)
-		}
+		carried, resent, err = readCarriedMessages(ctx, tx, agentID)
 		if err != nil {
 			return 0, err
 		}
@@ -480,6 +563,13 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if message == "" {
 			start.Goal = carryOnMessage
 		}
+	}
+	if start.GetPromotionSourceAgentId() != "" && !withoutTurn {
+		handover, err := chatHandover(ctx, tx, start.PromotionSourceAgentId)
+		if err != nil {
+			return 0, err
+		}
+		start.Goal = projects.PromotionPrompt(start.Goal, handover, "")
 	}
 	if !withoutTurn && !validMessageText(start.Goal) {
 		return 0, errMessageInvalid
@@ -503,7 +593,13 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 
 	// A resume composes the instructions, the guardrail text and the agent files as they are now,
 	// so a change since the earlier start reaches it. Stage 2, part 10, rule 36.
-	instructions, plan, err := s.composeResumeInstructions(ctx, tx, agentID, lead.projectID, lead.harness, start)
+	var instructions roles.Instructions
+	var plan roles.StartPlan
+	if chatID != "" {
+		instructions, plan, err = s.chatInstructions(ctx, tx, lead.projectID, name, start)
+	} else {
+		instructions, plan, err = s.composeResumeInstructions(ctx, tx, agentID, lead.projectID, lead.harness, start)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -539,14 +635,16 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			return 0, err
 		}
 	}
-	if err := s.saveStartSetup(ctx, tx, instructions, plan, machineID, agentID, startID); err != nil {
-		return 0, err
-	}
-	if err := folder.reserve(ctx, tx, agentID, startID); err != nil {
-		return 0, err
-	}
-	if err := recordFolderNeighbours(ctx, tx, folderID, agentID); err != nil {
-		return 0, err
+	if !start.GlobalChat {
+		if err := s.saveStartSetup(ctx, tx, instructions, plan, machineID, agentID, startID); err != nil {
+			return 0, err
+		}
+		if err := folder.reserve(ctx, tx, agentID, startID); err != nil {
+			return 0, err
+		}
+		if err := recordFolderNeighbours(ctx, tx, folderID, agentID); err != nil {
+			return 0, err
+		}
 	}
 	if !handoff {
 		if err := appendLeadNote(ctx, tx, agentID, lead.lastTurn, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED, false); err != nil {
@@ -567,7 +665,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	// session forgets the old one. A start without a turn keeps the agent's turns as they are.
 	var turn, revision int64
 	err = tx.QueryRow(ctx, `
-UPDATE agents SET state = 'starting', start_id = $2, run_id = NULL,
+UPDATE agents SET state = 'starting', chat_idle_since=NULL, start_id = $2, run_id = NULL,
     session_id = CASE WHEN $3 THEN NULL ELSE session_id END, mode_id = NULL,
     failure_reason = NULL, failure_before_start = false, holds_folder = true, lost_at = NULL,
     resume_mark = NULL, start_without_turn = $4, model_id = $5, effort_id = $6,
@@ -622,7 +720,7 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	return turn, recordLeadReference(tx, false, "agents", "", agentID)
 }
 
-// readCarriedMessages reads the messages of an agent that never reported their delivery, in the
+// readCarriedMessages selects the messages of an agent that never reported their delivery, in the
 // order of their items. A message that waits for its account's reset is not carried: it stays
 // held, and the resume moves it to the new start (issue 134). A message whose Prompt or Steer was
 // queued may have reached the agent, so it starts with the line that says it may be a repeat. A
@@ -643,6 +741,19 @@ WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) AND w.sends < 
 	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[carriedMessage])
 	if err != nil {
 		return nil, nil, err
+	}
+	// An answer needs a receipt on its own thread item. Keep it and the
+	// messages behind it in order for rebindWaitingMessages. The next prompt
+	// retains the send count and warns about any possible earlier delivery.
+	if i := slices.IndexFunc(waiting, func(m carriedMessage) bool { return m.AnsweredRequestID != nil }); i >= 0 {
+		for _, m := range waiting[i:] {
+			if _, err := tx.Exec(ctx, `
+UPDATE agent_waiting_messages SET dispatched = false, sends = CASE WHEN $3 THEN greatest(sends, 1) ELSE sends END
+WHERE agent_id = $1 AND item = $2`, agentID, m.Item, m.Sent); err != nil {
+				return nil, nil, err
+			}
+		}
+		waiting = waiting[:i]
 	}
 	waiting = markedRepeats(waiting)
 	size := len(restartMessage)
@@ -705,7 +816,7 @@ func markedRepeats(waiting []carriedMessage) []carriedMessage {
 
 // settleCarriedMessages ends the wait of the messages that an automatic resume carried. They keep
 // their delivery, because the resumed start sends them again, which is one more send of each
-// message's budget (messageSendLimit); readCarriedMessages left out a message whose budget is spent. A message that did not fit into the
+// message's budget (messageSendLimit). A message that did not fit into the
 // opening message waits in the queue of notices with its origin, in the order of its item. The
 // server sends it as a message of its own once the resumed agent can receive it, which is first
 // when AgentStarted is applied.
@@ -798,9 +909,11 @@ ORDER BY role <> 'lead', id`, machineID)
 // the owner's Resume, rather than fail the write.
 func automaticResumeRefused(err error) bool {
 	for _, refusal := range []error{
-		errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
+		errChatParent, errChatMachine, errChatCapacity, errChatIsolation, errGlobalChatAction, errChatPromoting, errChoiceUnavailable,
+		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
 		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,
+		modelpolicy.ErrAssignment, projects.ErrLeadChoiceUnavailable, projects.ErrLeadSignInUnavailable,
 	} {
 		if errors.Is(err, refusal) {
 			return true
@@ -832,6 +945,9 @@ RETURNING failure_reason, last_turn`, agentID, levelReason).Scan(&reason, &lastT
 		return err
 	}
 	if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+		return err
+	}
+	if err := s.closeRestartQuestions(ctx, tx, agentID); err != nil {
 		return err
 	}
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {
@@ -880,6 +996,7 @@ func resumeWriteError(err error) error {
 	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive), errors.Is(err, errResumeTransferred),
 		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),
 		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived),
+		errors.Is(err, modelpolicy.ErrAssignment), errors.Is(err, projects.ErrLeadChoiceUnavailable), errors.Is(err, ErrLeadSignInUnavailable),
 		errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, errResumeNotReady):

@@ -64,16 +64,26 @@ func (c *run) event(workflow *Workflow) (string, []byte, []string, error) {
 			}
 		}
 	case "workflow_dispatch":
+		if workflow.File.GetManualEvent() != event {
+			return "", nil, nil, errors.New("undeclared dispatch event")
+		}
 		dispatch := mapValue(mapValue(workflow.root.Content[0], "on"), "workflow_dispatch")
 		spec := mapValue(dispatch, "inputs")
 		values := dispatchDefaults(spec)
-		if given, ok := payload["inputs"].(map[string]any); ok {
-			for key, value := range given {
-				if !validDispatchInput(mapValue(spec, key), value) {
-					return "", nil, nil, errors.New("invalid dispatch input")
-				}
-				values[key] = value
+		given, ok := payload["inputs"].(map[string]any)
+		if _, present := payload["inputs"]; present && !ok {
+			return "", nil, nil, errors.New("invalid dispatch inputs")
+		}
+		for _, field := range workflow.File.GetDispatchInputs() {
+			if _, present := given[field.GetName()]; !present && field.GetRequired() && field.GetDefaultValue() == nil {
+				return "", nil, nil, errors.New("missing required dispatch input")
 			}
+		}
+		for key, value := range given {
+			if !validDispatchInput(mapValue(spec, key), value) {
+				return "", nil, nil, errors.New("invalid dispatch input")
+			}
+			values[key] = value
 		}
 		keys := make([]string, 0, len(values))
 		for key := range values {
@@ -96,6 +106,9 @@ func (c *run) event(workflow *Workflow) (string, []byte, []string, error) {
 					return "", nil, nil, err
 				}
 				cliValue = string(data)
+			}
+			if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(cliValue, 0) {
+				return "", nil, nil, errors.New("invalid dispatch argument")
 			}
 			args = append(args, "--input", key+"="+cliValue)
 		}

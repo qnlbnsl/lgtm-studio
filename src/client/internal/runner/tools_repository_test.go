@@ -16,13 +16,13 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
-// The ten tools of the agent of a repository, in the order of the tool server's list (item
+// The tools of the agent of a repository, in the order of the tool server's list (item
 // s1-repo-C3).
 var wantProjectTools = []string{"start_project", "list_projects", "read_project", "message_project", "stop_project",
-	"merge_project", "archive_project", "list_plan", "set_plan_goal", "remove_plan_goal"}
+	"merge_project", "archive_project", "list_plan", "set_plan_goal", "remove_plan_goal", "propose_promotion", "set_read_up"}
 
 // TestRepositoryToolSet checks that the agent of a repository lists the tools of a lead and the
-// ten tools of projects and of the plan, and that no other set lists the ten.
+// tools for projects, the plan and chats. No other set lists these tools.
 func TestRepositoryToolSet(t *testing.T) {
 	names := func(set linkv1.AgentToolSet) []string {
 		list := []string{}
@@ -44,7 +44,7 @@ func TestRepositoryToolSet(t *testing.T) {
 	}
 }
 
-// TestRepositoryToolRequests checks that the ten tools turn their arguments into the typed
+// TestRepositoryToolRequests checks that the repository tools turn their arguments into the typed
 // requests of the contract, that an empty optional text is absent, and that a wrong argument is
 // refused before it reaches the server.
 func TestRepositoryToolRequests(t *testing.T) {
@@ -91,6 +91,10 @@ func TestRepositoryToolRequests(t *testing.T) {
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_SetPlanGoal{SetPlanGoal: &linkv1.SetPlanGoalRequest{Title: "Import the data"}}}},
 		{"remove_plan_goal", `{"goal_id":"g-1"}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RemovePlanGoal{RemovePlanGoal: &linkv1.RemovePlanGoalRequest{GoalId: "g-1"}}}},
+		{"propose_promotion", `{"goal":"Import the data."}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ProposePromotion{ProposePromotion: &linkv1.ProposePromotionRequest{Goal: "Import the data."}}}},
+		{"set_read_up", `{"text":"The importer reads CSV files."}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_SetReadUp{SetReadUp: &linkv1.SetReadUpRequest{Text: "The importer reads CSV files."}}}},
 	}
 	for _, tc := range cases {
 		request, refusal := toolRequest(tc.name, json.RawMessage(tc.arguments))
@@ -115,6 +119,10 @@ func TestRepositoryToolRequests(t *testing.T) {
 		{"set_plan_goal", `{"title":"x","state":"closed"}`},
 		{"set_plan_goal", `{"title":"x","project_id":"p-1"}`}, // A line's project is linked by start_project.
 		{"remove_plan_goal", `[]`},
+		{"propose_promotion", `{"goal":"Import","chat_id":"other"}`},
+		{"propose_promotion", `{"goal":"Import","accept":true}`},
+		{"set_read_up", `{"text":"Update","repository_id":"other"}`},
+		{"set_read_up", `{"text":true}`},
 	}
 	for _, tc := range refused {
 		if request, refusal := toolRequest(tc.name, json.RawMessage(tc.arguments)); refusal == "" {
@@ -123,7 +131,7 @@ func TestRepositoryToolRequests(t *testing.T) {
 	}
 }
 
-// TestRepositoryToolSchemas checks that every argument of the ten schemas names a field of its
+// TestRepositoryToolSchemas checks that every argument of the repository schemas names a field of its
 // request, every word names a value of its enumeration, the required arguments are those of the
 // design, and the limits are the contract's.
 func TestRepositoryToolSchemas(t *testing.T) {
@@ -132,9 +140,10 @@ func TestRepositoryToolSchemas(t *testing.T) {
 		"start_project": {"goal"}, "list_projects": nil, "read_project": {"project_id"},
 		"message_project": {"project_id", "text"}, "stop_project": {"project_id"}, "merge_project": {"project_id"},
 		"archive_project": {"project_id"}, "list_plan": nil, "set_plan_goal": {"title"}, "remove_plan_goal": {"goal_id"},
+		"propose_promotion": {"goal"}, "set_read_up": {"text"},
 	}
 	limits := map[string]int{"start_project.goal": 32768, "message_project.text": 32768, "merge_project.message": 4096,
-		"set_plan_goal.title": 256, "set_plan_goal.note": 512}
+		"set_plan_goal.title": 256, "set_plan_goal.note": 512, "propose_promotion.goal": 32768, "set_read_up.text": 16384}
 	found := 0
 	for _, definition := range toolDefinitions() {
 		name, _ := definition["name"].(string)
@@ -195,11 +204,11 @@ func TestRepositoryToolSchemas(t *testing.T) {
 		}
 	}
 	if found != len(required) {
-		t.Fatalf("the tool server defines %d of the ten tools of a repository", found)
+		t.Fatalf("the tool server defines %d of the expected repository tools", found)
 	}
 }
 
-// TestRepositoryToolResults checks that the results of the ten tools reach the agent as JSON with
+// TestRepositoryToolResults checks that the results of the repository tools reach the agent as JSON with
 // words for enumerations and without absent optional fields, and that an empty result says what
 // happened.
 func TestRepositoryToolResults(t *testing.T) {
@@ -246,6 +255,10 @@ func TestRepositoryToolResults(t *testing.T) {
 			`{"goal_id":"g-3"}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RemovePlanGoal{RemovePlanGoal: &linkv1.RemovePlanGoalResult{}}},
 			`{"removed":true}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ProposePromotion{ProposePromotion: &linkv1.ProposePromotionResult{PromotionId: "proposal"}}},
+			`{"promotion_id":"proposal"}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SetReadUp{SetReadUp: &linkv1.SetReadUpResult{}}},
+			`{"saved":true}`},
 	}
 	for _, tc := range cases {
 		result := toolResult(tc.response)
@@ -256,22 +269,24 @@ func TestRepositoryToolResults(t *testing.T) {
 	}
 }
 
-// TestRepositoryToolRelay checks the ten tools end to end inside the client: the tool server of
+// TestRepositoryToolRelay checks the repository tools end to end inside the client: the tool server of
 // the agent of a repository relays each call over the runner's socket, and the runner sends it to
 // the link as its typed arm with the start's agent, start and run.
 func TestRepositoryToolRelay(t *testing.T) {
 	const agent, start = "agent-repository", "start-repository"
 	calls := map[string]map[string]any{
-		"start_project":    {"goal": "Import the data.", "harness": "claude", "complexity": "medium"},
-		"list_projects":    {},
-		"read_project":     {"project_id": "p-1"},
-		"message_project":  {"project_id": "p-1", "text": "Continue."},
-		"stop_project":     {"project_id": "p-1"},
-		"merge_project":    {"project_id": "p-1"},
-		"archive_project":  {"project_id": "p-1"},
-		"list_plan":        {},
-		"set_plan_goal":    {"title": "Import the data"},
-		"remove_plan_goal": {"goal_id": "g-1"},
+		"start_project":     {"goal": "Import the data.", "harness": "claude", "complexity": "medium"},
+		"list_projects":     {},
+		"read_project":      {"project_id": "p-1"},
+		"message_project":   {"project_id": "p-1", "text": "Continue."},
+		"stop_project":      {"project_id": "p-1"},
+		"merge_project":     {"project_id": "p-1"},
+		"archive_project":   {"project_id": "p-1"},
+		"list_plan":         {},
+		"set_plan_goal":     {"title": "Import the data"},
+		"remove_plan_goal":  {"goal_id": "g-1"},
+		"propose_promotion": {"goal": "Import the data."},
+		"set_read_up":       {"text": "The importer reads CSV files."},
 	}
 	replies := []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_StartProject{StartProject: &linkv1.StartProjectResult{ProjectId: "p-1", LeadId: "a-1"}}},
@@ -285,6 +300,8 @@ func TestRepositoryToolRelay(t *testing.T) {
 		{Result: &linkv1.CallToolResponse_ListPlan{ListPlan: &linkv1.ListPlanResult{}}},
 		{Result: &linkv1.CallToolResponse_SetPlanGoal{SetPlanGoal: &linkv1.SetPlanGoalResult{GoalId: "g-1"}}},
 		{Result: &linkv1.CallToolResponse_RemovePlanGoal{RemovePlanGoal: &linkv1.RemovePlanGoalResult{}}},
+		{Result: &linkv1.CallToolResponse_ProposePromotion{ProposePromotion: &linkv1.ProposePromotionResult{PromotionId: "proposal"}}},
+		{Result: &linkv1.CallToolResponse_SetReadUp{SetReadUp: &linkv1.SetReadUpResult{}}},
 	}
 	caller := &fakeToolCaller{replies: replies}
 	r, err := New(t.Context(), Options{

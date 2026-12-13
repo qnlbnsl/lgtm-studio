@@ -21,13 +21,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-
-	"github.com/creack/pty"
-	"golang.org/x/sys/unix"
 )
 
 // The rules of a terminal.
@@ -136,22 +133,15 @@ func ShellEnv(env []string) []string {
 	out := make([]string, 0, len(env)+2)
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
+		if runtime.GOOS == "windows" {
+			name = strings.ToUpper(name)
+		}
 		if strings.HasPrefix(name, "LGTM_") || name == "TERM" || name == "COLORTERM" {
 			continue
 		}
 		out = append(out, entry)
 	}
 	return append(out, "TERM=xterm-256color", "COLORTERM=truecolor")
-}
-
-// shellPath is the shell named by SHELL, or /bin/sh.
-func shellPath(env []string) string {
-	for i := len(env) - 1; i >= 0; i-- {
-		if value, ok := strings.CutPrefix(env[i], "SHELL="); ok && filepath.IsAbs(value) {
-			return value
-		}
-	}
-	return "/bin/sh"
 }
 
 // record names a keeper. It is the file <id>.json of the folder terminals of the state folder.
@@ -256,12 +246,6 @@ func readRecord(path string) (record, error) {
 		return rec, ErrNotFound
 	}
 	return rec, nil
-}
-
-// alive says whether a process runs.
-func alive(pid int) bool {
-	err := unix.Kill(pid, 0)
-	return err == nil || errors.Is(err, unix.EPERM)
 }
 
 // validSocket accepts only the socket of a keeper's own folder.
@@ -375,10 +359,7 @@ func (m *Manager) spawn(ctx context.Context, id, folder string, cols, rows uint1
 	}
 	cmd := exec.Command(helper, KeeperRole)
 	cmd.Env = env
-	cmd.Dir = "/"
-	// The keeper leads a session of its own, so that neither the client's end nor a signal to the
-	// client's process group reaches it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detachKeeper(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return record{}, ErrStart
@@ -645,12 +626,7 @@ func KeeperMain() int {
 	}
 	_, _ = os.Stdout.Write([]byte{keeperReady})
 	// The keeper writes nothing after its ready byte, and holds no descriptor of the client.
-	if null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0); err == nil {
-		for _, fd := range []int{0, 1, 2} {
-			_ = unix.Dup2(int(null.Fd()), fd)
-		}
-		_ = null.Close()
-	}
+	releaseHandoff()
 	return k.serve()
 }
 
@@ -659,9 +635,9 @@ func KeeperMain() int {
 type keeper struct {
 	h        handoff
 	secret   []byte
-	cmd      *exec.Cmd
+	shell    *shellProcess
 	agent    *agentTerminal
-	master   *os.File
+	master   io.ReadWriteCloser
 	metadata *os.File
 	listener net.Listener
 	socket   string
@@ -700,42 +676,26 @@ func (a *attached) write(kind byte, payload []byte) error {
 const takenLimit = time.Second
 
 func startKeeper(h handoff, secret []byte) (*keeper, error) {
-	cmd := exec.Command(h.Shell)
-	// A login shell, as a terminal program starts one.
-	cmd.Args = []string{"-" + filepath.Base(h.Shell)}
-	cmd.Env = h.Env
-	cmd.Dir = h.Cwd
 	dir, err := os.MkdirTemp(h.SocketBase, socketPrefix)
 	if err != nil {
 		return nil, ErrStart
 	}
 	socket := filepath.Join(dir, socketName)
-	metadata, writer, err := configureMetadata(cmd, dir)
+	shell, metadata, err := startShell(h, dir)
 	if err != nil {
-		removeSocket(socket)
-		return nil, ErrStart
-	}
-	if writer != nil {
-		defer writer.Close()
-	}
-	master, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: h.Cols, Rows: h.Rows})
-	if err != nil {
-		if metadata != nil {
-			_ = metadata.Close()
-		}
 		removeSocket(socket)
 		return nil, err
 	}
 	k := &keeper{
-		h: h, secret: secret, cmd: cmd, master: master, metadata: metadata, socket: socket,
+		h: h, secret: secret, shell: shell, master: shell, metadata: metadata, socket: socket,
 		ring: NewRing(RingBytes), lastSeen: time.Now(),
 		context: ShellContext{Sequence: 1, Directory: directoryLabel(h.Cwd), StartingDirectory: true},
 	}
 	k.cond = sync.NewCond(&k.mu)
 	fail := func() (*keeper, error) {
-		_ = unix.Kill(-cmd.Process.Pid, unix.SIGKILL)
-		_ = master.Close()
 		k.cleanup()
+		_ = shell.Close()
+		shell.wait()
 		return nil, ErrStart
 	}
 	if k.listener, err = net.Listen("unix", k.socket); err != nil {
@@ -818,8 +778,8 @@ func (k *keeper) cleanup() {
 	if k.socket != "" {
 		removeSocket(k.socket)
 	}
-	if k.cmd != nil && k.cmd.Process != nil {
-		_ = unix.Kill(-k.cmd.Process.Pid, unix.SIGKILL)
+	if k.shell != nil {
+		k.shell.kill()
 	}
 	k.mu.Lock()
 	if k.current != nil {
@@ -854,11 +814,7 @@ func (k *keeper) readOutput(done chan<- struct{}) {
 
 // wait records the end of the shell, after the output that it wrote before its end.
 func (k *keeper) wait(readerDone <-chan struct{}) {
-	_ = k.cmd.Wait()
-	code := int32(k.cmd.ProcessState.ExitCode())
-	if status, ok := k.cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		code = 128 + int32(status.Signal())
-	}
+	code := k.shell.wait()
 	// A program that the shell left in the background may hold the pseudo-terminal open.
 	select {
 	case <-readerDone:
@@ -882,17 +838,7 @@ func (k *keeper) hangupLocked() {
 		return
 	}
 	k.closing = true
-	pid := k.cmd.Process.Pid
-	_ = unix.Kill(-pid, unix.SIGHUP)
-	_ = unix.Kill(pid, unix.SIGHUP)
-	time.AfterFunc(hangupGrace, func() {
-		k.mu.Lock()
-		ended := k.ended
-		k.mu.Unlock()
-		if !ended {
-			_ = unix.Kill(-pid, unix.SIGKILL)
-		}
-	})
+	k.hangupShell()
 }
 
 func (k *keeper) accept() {
@@ -1059,7 +1005,7 @@ func (k *keeper) apply(kind byte, payload []byte) {
 				if k.agent != nil {
 					_ = k.resizeAgent(cols, rows)
 				} else {
-					_ = pty.Setsize(k.master, &pty.Winsize{Cols: cols, Rows: rows})
+					_ = k.shell.resize(cols, rows)
 				}
 			}
 		}

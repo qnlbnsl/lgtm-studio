@@ -2,21 +2,53 @@ package agents
 
 import (
 	"context"
+	"slices"
+	"strings"
+
 	"github.com/jackc/pgx/v5"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"strings"
 )
 
-func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode) (*v1.ModelResolution, error) {
-	if err := modelpolicy.CheckClient(ctx, tx, machine, false); err != nil {
-		return nil, err
+// A governed chat has an assignment for every start, even if that start
+// failed. A cancelled quota attempt still identifies the saved conversation.
+// Only owner-selected harness defaults resume outside this policy path.
+func (s *Service) resumeSelection(ctx context.Context, tx *store.Tx, agent, start string, chat bool) (*v1.AgentModelSelection, error) {
+	if !chat {
+		return s.modelPolicy.Selection(ctx, tx, agent, "")
 	}
-	selection, err := s.modelPolicy.Selection(ctx, tx, agent, "")
+	// An empty start asks for the latest selection, which may belong to an
+	// earlier process. It cannot establish this chat's identity.
+	if start == "" {
+		return nil, errResumeSessionChanged
+	}
+	previous, err := s.modelPolicy.Selection(ctx, tx, agent, start)
 	if err != nil {
 		return nil, err
 	}
+	r := previous.GetRequested()
+	if r.GetSelection() == nil || r.GetPlacement() == nil {
+		return nil, errResumeSessionChanged
+	}
+	var bound bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS (
+        SELECT 1 FROM model_policy_assignments
+        WHERE id=$1 AND agent_id=$2 AND start_id=$3 AND resolution_id=$4
+    )`, r.AssignmentId, agent, start, r.Id).Scan(&bound); err != nil {
+		return nil, err
+	}
+	if !bound {
+		return nil, errResumeSessionChanged
+	}
+	return previous, nil
+}
+
+func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection) (*v1.ModelResolution, error) {
+	if err := modelpolicy.CheckClient(ctx, tx, machine, false); err != nil {
+		return nil, err
+	}
+	var err error
 	var r modelpolicy.ResolveRequest
 	if selection != nil {
 		r, err = s.modelPolicy.OriginalRequest(ctx, tx, selection.Requested.Id)
@@ -53,7 +85,7 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 	r.Request.ReviewException = nil
 	r.Request.ProjectID = project
 	r.Request.TargetMachine = machine
-	r.Request.TargetSignIn = ""
+	r.Request.TargetSignIn = targetSignIn
 	r.Request.UseConfiguredRunModes = false
 	r.Request.RunMode = "acp"
 	if mode == modeInteractive {
@@ -70,10 +102,36 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 		return nil, err
 	}
 	if out.Selection == nil {
-		return nil, s.modelPolicy.RefusedStart(ctx, tx, out, modelpolicy.ErrAssignment)
+		account := selection.GetRequested().GetPlacement().GetSignInId()
+		cause := resumeModelRefusal(out, machine, account)
+		if targetSignIn != "" && cause == modelpolicy.ErrAssignment {
+			// Pinning the saved account can exclude the only available
+			// placement. Keep the same refusal as a changed placement.
+			cause = errResumeSessionChanged
+		}
+		return nil, s.modelPolicy.RefusedStart(ctx, tx, out, cause)
 	}
 	return out, nil
 }
+
+// A saved ladder can supply the only evidence that the original account is
+// signed out. The last ladder may have filtered out its suggestions already.
+func resumeModelRefusal(out *v1.ModelResolution, machine, account string) error {
+	signedOut := func(r *v1.ModelRungRejection) bool {
+		return account != "" && r.MachineId == machine && r.SignInId == account &&
+			r.Code == v1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_SIGN_IN
+	}
+	if slices.ContainsFunc(out.Rejections, signedOut) || slices.ContainsFunc(out.UnavailableShippedSuggestions, signedOut) {
+		return errResumeSignedOut
+	}
+	for _, scope := range out.ScopeFallbacks {
+		if slices.ContainsFunc(scope.Rejections, signedOut) {
+			return errResumeSignedOut
+		}
+	}
+	return modelpolicy.ErrAssignment
+}
+
 func resolvedSignIn(r *v1.ModelResolution) *SignInChoice {
 	if r == nil || strings.HasPrefix(r.Placement.SignInId, "local:") {
 		return nil
@@ -81,8 +139,13 @@ func resolvedSignIn(r *v1.ModelResolution) *SignInChoice {
 	return &SignInChoice{ID: r.Placement.SignInId, Revision: int64(r.Placement.CredentialRevision)}
 }
 
-func (s *Service) retireGovernedWaiting(ctx context.Context, tx *store.Tx, agent string) error {
-	rows, err := tx.Query(ctx, "SELECT item,start_id FROM agent_waiting_messages WHERE agent_id=$1", agent)
+func (s *Service) retireGovernedWaiting(ctx context.Context, tx *store.Tx, agent string, keepAnswers bool) error {
+	// An owner's answer has no assignment binding. It can follow its original
+	// conversation when that session resumes under a new assignment.
+	rows, err := tx.Query(ctx, `
+SELECT w.item, w.start_id FROM agent_waiting_messages w
+JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
+WHERE w.agent_id = $1 AND (NOT $2 OR t.answered_request_id IS NULL)`, agent, keepAnswers)
 	if err != nil {
 		return err
 	}

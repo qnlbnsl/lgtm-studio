@@ -257,6 +257,13 @@ export declare type TestRun = Message<"lgtm.v1.TestRun"> & {
    * @generated from field: lgtm.v1.TestRunFailure failure = 20;
    */
   failure: TestRunFailure;
+
+  /**
+   * The server's explanation of its proof that the selected tests can fail.
+   *
+   * @generated from field: string proof_status = 21;
+   */
+  proofStatus: string;
 };
 
 /**
@@ -490,6 +497,13 @@ export declare type GetTestRunResponse = Message<"lgtm.v1.GetTestRunResponse"> &
    * @generated from field: repeated lgtm.v1.TestResult slowest = 4;
    */
   slowest: TestResult[];
+
+  /**
+   * A failed full run can reveal tests missed by the scoped runs.
+   *
+   * @generated from field: lgtm.v1.TestIndexGaps gaps = 5;
+   */
+  gaps?: TestIndexGaps | undefined;
 };
 
 /**
@@ -497,6 +511,75 @@ export declare type GetTestRunResponse = Message<"lgtm.v1.GetTestRunResponse"> &
  * Use `create(GetTestRunResponseSchema)` to create a new message.
  */
 export declare const GetTestRunResponseSchema: GenMessage<GetTestRunResponse>;
+
+/**
+ * TestIndexGaps relates missed tests to the merges covered by this run.
+ *
+ * @generated from message lgtm.v1.TestIndexGaps
+ */
+export declare type TestIndexGaps = Message<"lgtm.v1.TestIndexGaps"> & {
+  /**
+   * The failing items that no scoped run required.
+   *
+   * @generated from field: repeated lgtm.v1.TestIndexGap items = 1;
+   */
+  items: TestIndexGap[];
+
+  /**
+   * The commits merged into the base branch since the last passing full run.
+   *
+   * @generated from field: repeated string merges = 2;
+   */
+  merges: string[];
+
+  /**
+   * The changed files to consider for each item's index entry.
+   *
+   * @generated from field: repeated string paths = 3;
+   */
+  paths: string[];
+
+  /**
+   * Some paths, commits or items could not be included.
+   *
+   * @generated from field: bool incomplete = 4;
+   */
+  incomplete: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.TestIndexGaps.
+ * Use `create(TestIndexGapsSchema)` to create a new message.
+ */
+export declare const TestIndexGapsSchema: GenMessage<TestIndexGaps>;
+
+/**
+ * TestIndexGap identifies an individual test and the platform where it failed.
+ *
+ * @generated from message lgtm.v1.TestIndexGap
+ */
+export declare type TestIndexGap = Message<"lgtm.v1.TestIndexGap"> & {
+  /**
+   * @generated from field: string suite_key = 1;
+   */
+  suiteKey: string;
+
+  /**
+   * @generated from field: string os = 2;
+   */
+  os: string;
+
+  /**
+   * @generated from field: string item = 3;
+   */
+  item: string;
+};
+
+/**
+ * Describes the message lgtm.v1.TestIndexGap.
+ * Use `create(TestIndexGapSchema)` to create a new message.
+ */
+export declare const TestIndexGapSchema: GenMessage<TestIndexGap>;
 
 /**
  * TestResult is the result of one item.
@@ -775,6 +858,13 @@ export declare type StartTestRunRequest = Message<"lgtm.v1.StartTestRunRequest">
    * @generated from field: repeated string suites = 2;
    */
   suites: string[];
+
+  /**
+   * When present, rerun every suite on a pending merge of this project into the base branch.
+   *
+   * @generated from field: optional string project_id = 3;
+   */
+  projectId?: string | undefined;
 };
 
 /**
@@ -897,6 +987,27 @@ export declare type GetTestSettingsResponse = Message<"lgtm.v1.GetTestSettingsRe
    * @generated from field: repeated lgtm.v1.TestBudget budgets = 5;
    */
   budgets: TestBudget[];
+
+  /**
+   * The approved policy is request, before_merge or scheduled.
+   *
+   * @generated from field: string full_run = 6;
+   */
+  fullRun: string;
+
+  /**
+   * The number of hours between scheduled runs.
+   *
+   * @generated from field: uint32 interval_hours = 7;
+   */
+  intervalHours: number;
+
+  /**
+   * The number of base merges since the last passing full run.
+   *
+   * @generated from field: uint32 merges_since_pass = 8;
+   */
+  mergesSincePass: number;
 };
 
 /**

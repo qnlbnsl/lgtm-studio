@@ -15,6 +15,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -55,7 +56,7 @@ type Options struct {
 
 // Runner runs the test jobs of one machine. It is safe for concurrent use.
 type Runner struct {
-	isolate func(context.Context, Options, partFolders, *database) (wrapProcess, error)
+	isolate func(context.Context, Options, partFolders, *database, []string) (wrapProcess, error)
 	opts    Options
 	logger  *slog.Logger
 	// reportedOS is the system that the options named, or empty.
@@ -88,6 +89,9 @@ func New(opts Options) (*Runner, error) {
 		opts.SandboxProgram = systemSandbox
 	}
 	reportedOS := opts.OS
+	if runtime.GOOS == "windows" && opts.OS != "" && opts.OS != hostOS() {
+		return nil, errors.New("testrun: Windows cannot run jobs for another operating system")
+	}
 	if opts.OS == "" {
 		opts.OS = hostOS()
 	}
@@ -122,7 +126,7 @@ func hostOS() string {
 	if runtime.GOOS == "darwin" {
 		return osMacOS
 	}
-	return osLinux
+	return runtime.GOOS
 }
 
 func (r *Runner) folder(parts ...string) string {
@@ -181,7 +185,9 @@ func (r *Runner) current(id string) bool {
 // clearLeftovers removes what an interrupted job left: its database and its part folder.
 func (r *Runner) clearLeftovers(id string) {
 	ctx := context.WithoutCancel(r.ctx)
-	removeJobContainers(ctx, r.opts.SystemEnv, id)
+	if runtime.GOOS != "windows" {
+		removeJobContainers(ctx, r.opts.SystemEnv, id)
+	}
 	if dir := leftMemoryFolder(memoryFolderOf + id); dir != "" {
 		stopPrograms(ctx, r.opts.SystemEnv, filepath.Join(dir, "data"))
 		releaseLeftMemoryFolder(ctx, r.opts.SystemEnv, dir)
@@ -192,6 +198,25 @@ func (r *Runner) clearLeftovers(id string) {
 // ScanTools looks for the test tools and whether the runner can cap memory, and returns the
 // report TestToolsFound (rule 7).
 func (r *Runner) ScanTools(ctx context.Context) *linkv1.TestToolsFound {
+	tools, capOK := r.scanDefaults(ctx)
+	// The server matches minimum versions before it sends the checkout. Report
+	// additional installed versions after the defaults so it can match them.
+	// Each job still checks what its checkout will actually run.
+	available := devenv.Available(ctx, r.opts.SystemEnv)
+	for _, tool := range tools {
+		if compareVersions(available[tool.Name], tool.Version) <= 0 {
+			delete(available, tool.Name)
+		}
+	}
+	for _, probe := range toolProbes {
+		if version := available[probe.name]; version != "" {
+			tools = append(tools, Tool{Name: probe.name, Version: version})
+		}
+	}
+	return toolsFoundReport(tools, capOK)
+}
+
+func (r *Runner) scanDefaults(ctx context.Context) ([]Tool, bool) {
 	tools := ScanTools(ctx, r.opts.SystemEnv)
 	capOK := !r.opts.NoMemoryCap && memoryCapSupported(ctx, r.opts.SystemEnv)
 	found := make(map[string]string, len(tools))
@@ -201,7 +226,7 @@ func (r *Runner) ScanTools(ctx context.Context) *linkv1.TestToolsFound {
 	r.mu.Lock()
 	r.tools, r.capOK, r.capKnown = found, capOK, true
 	r.mu.Unlock()
-	return toolsFoundReport(tools, capOK)
+	return tools, capOK
 }
 
 // knownTools returns the tools of the last scan, scanning when none ran yet.
@@ -210,7 +235,7 @@ func (r *Runner) knownTools(ctx context.Context) (map[string]string, bool) {
 	tools, capOK, known := r.tools, r.capOK, r.capKnown
 	r.mu.Unlock()
 	if !known {
-		r.ScanTools(ctx)
+		r.scanDefaults(ctx)
 		r.mu.Lock()
 		tools, capOK = r.tools, r.capOK
 		r.mu.Unlock()
@@ -222,6 +247,11 @@ func (r *Runner) knownTools(ctx context.Context) (map[string]string, bool) {
 // job, and FAILED when the runner holds another job or cannot record it. A part that the server
 // sends in several pages starts when its last page arrives.
 func (r *Runner) Begin(cmd *linkv1.Command, slots uint32) linkv1.CommandOutcome {
+	// Refuse before fetching source or starting a database on a platform
+	// without a native job sandbox.
+	if runtime.GOOS == "windows" {
+		return linkv1.CommandOutcome_COMMAND_OUTCOME_UNSUPPORTED
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ctx.Err() != nil || r.emit == nil {
@@ -301,6 +331,12 @@ func (r *Runner) release(j *job) {
 	defer r.mu.Unlock()
 	if r.job == j {
 		r.job = nil
+	}
+	if kept != nil && j.stopped.Load() {
+		// Revocation raced the last page of a list. Its prepared database
+		// and checkout must not be handed to a later part.
+		r.keeps.Go(kept.release)
+		kept = nil
 	}
 	if kept != nil {
 		r.kept = kept
@@ -409,36 +445,49 @@ func (r *Runner) expire(kept *prepared) {
 // Stop stops a job. A job that the runner does not hold is already gone, and nothing happens.
 func (r *Runner) Stop(jobID string) {
 	r.mu.Lock()
-	j := r.job
+	defer r.mu.Unlock()
 	if r.next != nil && r.next.id == jobID {
-		j = r.next
+		r.stopLocked(r.next)
+	} else if r.job != nil && r.job.id == jobID {
+		r.stopLocked(r.job)
 	}
-	if j == nil || j.id != jobID {
-		r.mu.Unlock()
-		return
+}
+
+// StopAll withdraws test work without shutting down the runner. Cancel the
+// waiting part under the same lock as its list so it cannot start in between.
+func (r *Runner) StopAll() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.next != nil {
+		r.stopLocked(r.next)
 	}
-	if !j.started {
-		// A part that waits for its pages, or for the end of its list, ends without running.
-		j.started = true
-		if r.next == j {
-			r.next = nil
-		}
-		r.mu.Unlock()
-		r.jobs.Go(func() {
-			reported := j.end(linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED, "", time.Now())
-			r.mu.Lock()
-			if r.job == j {
-				r.job = nil
-			}
-			r.mu.Unlock()
-			if reported {
-				_ = os.Remove(r.folder("jobs", j.id))
-			}
-		})
-		return
+	if r.job != nil {
+		r.stopLocked(r.job)
 	}
-	r.mu.Unlock()
+	if kept := r.kept; kept != nil {
+		r.kept = nil
+		close(kept.taken)
+		r.keeps.Go(kept.release)
+	}
+}
+
+func (r *Runner) stopLocked(j *job) {
 	j.stop()
+	if j.started {
+		return
+	}
+	// A part waiting for pages or for the end of its list has no goroutine
+	// to report its end. Detach it before accepting another command.
+	if r.next == j {
+		r.next = nil
+	} else {
+		r.job = nil
+	}
+	r.jobs.Go(func() {
+		if j.end(faultStopped, "", time.Now()) {
+			_ = os.Remove(r.folder("jobs", j.id))
+		}
+	})
 }
 
 // Shutdown ends every job without a report and waits for their processes and databases. Their

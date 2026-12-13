@@ -17,9 +17,16 @@ func TestShippedReviewInstructions(t *testing.T) {
 		webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD: {
 			"| `write_end_result` |", "| `move_project` |", "after the owner agreed the end result",
 			"team lead", "same_vendor", "tests task",
+			"`proposed`", "`failure_prevented`", "`owner_work`", "`can_defer`",
+			"owner's exclusions", "new proposals", "explicit approval",
 		},
-		webv1.AgentRole_AGENT_ROLE_BUILDER:  {"goes to review", "asks for changes"},
-		webv1.AgentRole_AGENT_ROLE_REVIEWER: {"`pass`", "`changes`", "grade", "flags", "unverified_claim"},
+		webv1.AgentRole_AGENT_ROLE_BUILDER:     {"goes to review", "asks for changes", "pending proposals"},
+		webv1.AgentRole_AGENT_ROLE_TEST_WRITER: {"owner's exclusions", "pending proposals"},
+		webv1.AgentRole_AGENT_ROLE_REVIEWER: {
+			"`pass`", "`changes`", "grade", "flags", "unverified_claim",
+			"could be removed", "owner's exclusions", "`blockers_only`", "`risk_score`",
+			"`scope_after`", "`next_scope_after`",
+		},
 	}
 	for role, parts := range want {
 		got, err := library.Compose(role, "Worker 1")

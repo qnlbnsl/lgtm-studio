@@ -136,6 +136,13 @@ export declare type ServiceSettings = Message<"lgtm.v1.ServiceSettings"> & {
    * @generated from field: lgtm.v1.ModelDefaults model_defaults = 17;
    */
   modelDefaults?: ModelDefaults | undefined;
+
+  /**
+   * The inert checklist from the last restore. Only RestorePortableSetup can change it.
+   *
+   * @generated from field: lgtm.v1.SetupChecklist setup_checklist = 18;
+   */
+  setupChecklist?: SetupChecklist | undefined;
 };
 
 /**
@@ -530,6 +537,13 @@ export declare type GetServerStatusResponse = Message<"lgtm.v1.GetServerStatusRe
    * @generated from field: string licence = 9;
    */
   licence: string;
+
+  /**
+   * True for SQLite with operating system protected secrets, regardless of client count.
+   *
+   * @generated from field: bool local_storage = 10;
+   */
+  localStorage: boolean;
 };
 
 /**
@@ -606,6 +620,189 @@ export declare type RestartServerResponse = Message<"lgtm.v1.RestartServerRespon
  * Use `create(RestartServerResponseSchema)` to create a new message.
  */
 export declare const RestartServerResponseSchema: GenMessage<RestartServerResponse>;
+
+/**
+ * PortableRepository identifies a repository by its code on the source server only.
+ *
+ * @generated from message lgtm.v1.PortableRepository
+ */
+export declare type PortableRepository = Message<"lgtm.v1.PortableRepository"> & {
+  /**
+   * The two assigned uppercase letters or digits and any uppercase collision suffix.
+   *
+   * @generated from field: string letters = 1;
+   */
+  letters: string;
+
+  /**
+   * Whether the source tracked the repository by link. The link itself is excluded.
+   *
+   * @generated from field: bool tracked = 2;
+   */
+  tracked: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.PortableRepository.
+ * Use `create(PortableRepositorySchema)` to create a new message.
+ */
+export declare const PortableRepositorySchema: GenMessage<PortableRepository>;
+
+/**
+ * SetupChecklist is a reminder to sign in again and link folders manually.
+ *
+ * @generated from message lgtm.v1.SetupChecklist
+ */
+export declare type SetupChecklist = Message<"lgtm.v1.SetupChecklist"> & {
+  /**
+   * Unique built-in harness names, without any account information.
+   *
+   * @generated from field: repeated string harnesses = 1;
+   */
+  harnesses: string[];
+
+  /**
+   * At most 1,024 distinct source repository codes with their tracking state.
+   *
+   * @generated from field: repeated lgtm.v1.PortableRepository repositories = 2;
+   */
+  repositories: PortableRepository[];
+};
+
+/**
+ * Describes the message lgtm.v1.SetupChecklist.
+ * Use `create(SetupChecklistSchema)` to create a new message.
+ */
+export declare const SetupChecklistSchema: GenMessage<SetupChecklist>;
+
+/**
+ * PortableSetup is the complete allowlist for a versioned setup file.
+ *
+ * @generated from message lgtm.v1.PortableSetup
+ */
+export declare type PortableSetup = Message<"lgtm.v1.PortableSetup"> & {
+  /**
+   * The only supported version is 1.
+   *
+   * @generated from field: uint32 version = 1;
+   */
+  version: number;
+
+  /**
+   * The time between browser checks, from 5 to 120 seconds.
+   *
+   * @generated from field: uint32 site_check_interval_seconds = 2;
+   */
+  siteCheckIntervalSeconds: number;
+
+  /**
+   * The checklist must be present, even when both lists are empty.
+   *
+   * @generated from field: lgtm.v1.SetupChecklist checklist = 3;
+   */
+  checklist?: SetupChecklist | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.PortableSetup.
+ * Use `create(PortableSetupSchema)` to create a new message.
+ */
+export declare const PortableSetupSchema: GenMessage<PortableSetup>;
+
+/**
+ * GetPortableSetupRequest asks for the current setup, excluding any imported checklist.
+ *
+ * @generated from message lgtm.v1.GetPortableSetupRequest
+ */
+export declare type GetPortableSetupRequest = Message<"lgtm.v1.GetPortableSetupRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.GetPortableSetupRequest.
+ * Use `create(GetPortableSetupRequestSchema)` to create a new message.
+ */
+export declare const GetPortableSetupRequestSchema: GenMessage<GetPortableSetupRequest>;
+
+/**
+ * GetPortableSetupResponse returns only values suitable for the file.
+ *
+ * @generated from message lgtm.v1.GetPortableSetupResponse
+ */
+export declare type GetPortableSetupResponse = Message<"lgtm.v1.GetPortableSetupResponse"> & {
+  /**
+   * The portable setup for this server.
+   *
+   * @generated from field: lgtm.v1.PortableSetup setup = 1;
+   */
+  setup?: PortableSetup | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.GetPortableSetupResponse.
+ * Use `create(GetPortableSetupResponseSchema)` to create a new message.
+ */
+export declare const GetPortableSetupResponseSchema: GenMessage<GetPortableSetupResponse>;
+
+/**
+ * RestorePortableSetupRequest carries one reviewed change.
+ *
+ * @generated from message lgtm.v1.RestorePortableSetupRequest
+ */
+export declare type RestorePortableSetupRequest = Message<"lgtm.v1.RestorePortableSetupRequest"> & {
+  /**
+   * The service settings revision the owner reviewed.
+   *
+   * @generated from field: uint64 base_revision = 1;
+   */
+  baseRevision: bigint;
+
+  /**
+   * The validated file contents. Absent only when clearing the checklist.
+   *
+   * @generated from field: lgtm.v1.PortableSetup setup = 2;
+   */
+  setup?: PortableSetup | undefined;
+
+  /**
+   * Explicit confirmation to replace an existing checklist.
+   *
+   * @generated from field: bool replace_checklist = 3;
+   */
+  replaceChecklist: boolean;
+
+  /**
+   * Remove the checklist alone. This excludes setup and replace_checklist.
+   *
+   * @generated from field: bool clear_checklist = 4;
+   */
+  clearChecklist: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.RestorePortableSetupRequest.
+ * Use `create(RestorePortableSetupRequestSchema)` to create a new message.
+ */
+export declare const RestorePortableSetupRequestSchema: GenMessage<RestorePortableSetupRequest>;
+
+/**
+ * RestorePortableSetupResponse acknowledges the change. The settings watch sends the record.
+ *
+ * @generated from message lgtm.v1.RestorePortableSetupResponse
+ */
+export declare type RestorePortableSetupResponse = Message<"lgtm.v1.RestorePortableSetupResponse"> & {
+  /**
+   * The new service settings revision.
+   *
+   * @generated from field: uint64 revision = 1;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message lgtm.v1.RestorePortableSetupResponse.
+ * Use `create(RestorePortableSetupResponseSchema)` to create a new message.
+ */
+export declare const RestorePortableSetupResponseSchema: GenMessage<RestorePortableSetupResponse>;
 
 /**
  * SiteApplyState reports the deployment host's progress for the requested website settings.
@@ -776,6 +973,27 @@ export declare const SettingsService: GenService<{
     methodKind: "unary";
     input: typeof SetServiceSettingsRequestSchema;
     output: typeof SetServiceSettingsResponseSchema;
+  },
+  /**
+   * GetPortableSetup reads a snapshot of the allowlisted settings and setup hints.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.GetPortableSetup
+   */
+  getPortableSetup: {
+    methodKind: "unary";
+    input: typeof GetPortableSetupRequestSchema;
+    output: typeof GetPortableSetupResponseSchema;
+  },
+  /**
+   * RestorePortableSetup saves reviewed hints and the browser check interval, or clears the hints.
+   * It never configures a connection, grants access, or schedules work.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.RestorePortableSetup
+   */
+  restorePortableSetup: {
+    methodKind: "unary";
+    input: typeof RestorePortableSetupRequestSchema;
+    output: typeof RestorePortableSetupResponseSchema;
   },
   /**
    * GetServerStatus reads the status of the server. It only reads.

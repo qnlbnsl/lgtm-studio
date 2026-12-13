@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/managedfiles"
 )
 
 const (
@@ -86,19 +87,6 @@ func prepareAntigravityDirectories(home string) error {
 	return err
 }
 
-func antigravityToolNames(set linkv1.AgentToolSet) []string {
-	switch set {
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
-		return leadToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
-		return workerToolNames
-	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
-		return repositoryToolNames
-	default:
-		return nil
-	}
-}
-
 func writeAntigravitySettings(home, workspace, server string, level linkv1.PermissionLevel, signIn *harnessSignIn, toolNames []string) error {
 	mode := harnessPermissionMode(antigravityHarness, level)
 	if mode == "" || !filepath.IsAbs(workspace) {
@@ -145,9 +133,7 @@ func writeAntigravitySettings(home, workspace, server string, level linkv1.Permi
 	}
 	// Owner settings can customize presentation. Launch policy and discovery sources belong to the client.
 	for key := range settings {
-		switch key {
-		case "colorScheme", "altScreenMode", "notifications", "vimMode", "screenReaderMode":
-		default:
+		if !managedfiles.AntigravitySetting(key) {
 			delete(settings, key)
 		}
 	}

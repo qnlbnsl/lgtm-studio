@@ -58,7 +58,7 @@ type fixture struct {
 
 // project is a stored repository with one project and the project's lead.
 type project struct {
-	repository, id, agent, start string
+	repository, id, agent, start, run string
 }
 
 func newFixture(t *testing.T, schema string) *fixture {
@@ -100,7 +100,7 @@ func (f *fixture) write(t *testing.T, write func(context.Context, *store.Tx) err
 // addProject stores a repository, or uses the given one, with a project and its working lead.
 func (f *fixture) addProject(t *testing.T, repository, harness string) project {
 	t.Helper()
-	p := project{repository: repository, id: newID(t), agent: newID(t), start: newID(t)}
+	p := project{repository: repository, id: newID(t), agent: newID(t), start: newID(t), run: newID(t)}
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		if p.repository == "" {
 			p.repository = newID(t)
@@ -118,7 +118,7 @@ VALUES ($1, $2, $3, $4, $5, 'Project', 'goal')`, p.id, p.repository, newID(t), f
 INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, start_id, run_id,
     active_turn, last_turn, holds_folder, last_item_number, thread_revision, state_thread_revision)
 VALUES ($1, $2, $3, 'Project lead', $4, 3, 'working', $5, $6, 1, 1, true, 1, 1, 1)`,
-			p.agent, p.id, f.machine, harness, p.start, newID(t))
+			p.agent, p.id, f.machine, harness, p.start, p.run)
 		if err != nil {
 			return err
 		}

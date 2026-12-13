@@ -5,7 +5,8 @@
 # Usage: scripts/go-test-pool.sh [-p processes] [-race] [-times file] <package pattern ...> [-- flag of the test binary ...]
 set -euo pipefail
 
-pool=$(nproc)
+capacity=$(nproc)
+pool=$capacity
 race=()
 times=
 while [[ $# -gt 0 ]]; do
@@ -25,6 +26,9 @@ if [[ ${#patterns[@]} -eq 0 || ! $pool =~ ^[1-9][0-9]*$ ]]; then
     exit 2
 fi
 
+(( pool <= capacity )) || pool=$capacity
+compilers=$(( pool < 8 ? pool : 8 ))
+
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -- "$work/bin" "$work/out"
@@ -39,7 +43,7 @@ grep . "$work/listed" | nl -w1 -s' ' > "$work/packages" || { echo 'ok	no package
 # xargs puts the words of a line after the fixed words, so the flags travel in the environment. A flag holds no space.
 export GO_TEST_POOL_WORK=$work GO_TEST_POOL_RACE=${race[*]:-} GO_TEST_POOL_FLAGS=$*
 # Compile each package once, and list its tests as "number folder test".
-xargs -a "$work/packages" -P 8 -L 1 bash -c '
+xargs -a "$work/packages" -P "$compilers" -L 1 bash -c '
     cd -- "$2"
     go test $GO_TEST_POOL_RACE -c -o "$GO_TEST_POOL_WORK/bin/$1.test" . > "$GO_TEST_POOL_WORK/out/build-$1.log" 2>&1 || {
         printf "FAIL\t%s\t[build failed]\n" "$3"; cat -- "$GO_TEST_POOL_WORK/out/build-$1.log"; exit 1; }

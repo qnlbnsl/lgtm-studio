@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 // Prefix starts the path of every file that the server hands out.
@@ -58,6 +60,7 @@ func (f served) content() *io.SectionReader { return io.NewSectionReader(f.file,
 // Installer serves the installer and the files it downloads from one folder.
 type Installer struct {
 	script  []byte
+	digest  string
 	modTime time.Time
 	files   map[string]served
 }
@@ -132,6 +135,8 @@ func Load(folder string, log *slog.Logger) (*Installer, error) {
 	}
 	line := "served_sha256='" + strings.Join(pairs, " ") + "'\n"
 	installer.script = bytes.Replace(script, []byte(marker), []byte(line), 1)
+	digest := sha256.Sum256(installer.script)
+	installer.digest = hex.EncodeToString(digest[:])
 	installer.modTime = source.modTime
 	return installer, nil
 }
@@ -139,7 +144,7 @@ func Load(folder string, log *slog.Logger) (*Installer, error) {
 // openSnapshot opens a regular file without following a link and computes its SHA-256 from the
 // open file.
 func openSnapshot(path string) (served, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := platform.Open(path, os.O_RDONLY, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return served{}, errLink
 	}
@@ -175,6 +180,15 @@ func (i *Installer) Sum(name string) (string, bool) {
 	return file.sum, ok
 }
 
+// Digest identifies the exact script with the program and service checksums filled in.
+// A server without a complete installer has no version to offer.
+func (i *Installer) Digest() string {
+	if i == nil {
+		return ""
+	}
+	return i.digest
+}
+
 // Wrap serves the paths under Prefix and passes every other request on to next.
 func (i *Installer) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -192,6 +206,9 @@ func (i *Installer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if !ok || req.URL.RawPath != "" {
 		http.NotFound(w, req)
 		return
+	}
+	if i.digest != "" && name == i.digest+"/"+ScriptName {
+		name = ScriptName
 	}
 	file, known := i.files[name]
 	if name != ScriptName && !known {

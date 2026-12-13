@@ -10,10 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 const (
@@ -79,7 +76,7 @@ func copyActionTree(dest, source string) error {
 // The index lock protects eviction and the lifetime of each lock file. Entry locks cover downloads
 // and copies. A process never waits for an entry lock while it holds the index lock.
 func (c actionCache) lockIndex() (*os.File, error) {
-	return lockActionCacheFile(filepath.Join(c.root, "index.lock"), unix.LOCK_EX)
+	return lockActionCacheFile(filepath.Join(c.root, "index.lock"), false)
 }
 
 func (c actionCache) lockEntry(ctx context.Context, key string) (*os.File, error) {
@@ -89,9 +86,9 @@ func (c actionCache) lockEntry(ctx context.Context, key string) (*os.File, error
 		if err != nil {
 			return nil, err
 		}
-		entry, err := lockActionCacheFile(path, unix.LOCK_EX|unix.LOCK_NB)
+		entry, err := lockActionCacheFile(path, true)
 		_ = index.Close()
-		if !errors.Is(err, unix.EWOULDBLOCK) {
+		if !errors.Is(err, lockBusy) {
 			return entry, err
 		}
 		select {
@@ -104,8 +101,8 @@ func (c actionCache) lockEntry(ctx context.Context, key string) (*os.File, error
 }
 
 func (c actionCache) releaseEntry(lock *os.File, entry string) {
-	defer lock.Close()
 	index, err := c.lockIndex()
+	_ = lock.Close()
 	if err != nil {
 		return
 	}
@@ -115,17 +112,12 @@ func (c actionCache) releaseEntry(lock *os.File, entry string) {
 	}
 }
 
-func lockActionCacheFile(path string, mode int) (*os.File, error) {
+func lockActionCacheFile(path string, try bool) (*os.File, error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	for {
-		err = unix.Flock(int(file.Fd()), mode)
-		if !errors.Is(err, unix.EINTR) {
-			break
-		}
-	}
+	err = lockFile(file, try)
 	if err != nil {
 		_ = file.Close()
 		return nil, err
@@ -183,18 +175,18 @@ func (c actionCache) publish(ctx context.Context, stage, dest string) error {
 			return err
 		}
 		path := entry.path + ".lock"
-		lock, err := lockActionCacheFile(path, unix.LOCK_EX|unix.LOCK_NB)
-		if errors.Is(err, unix.EWOULDBLOCK) {
+		lock, err := lockActionCacheFile(path, true)
+		if errors.Is(err, lockBusy) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
 		err = os.RemoveAll(entry.path)
+		_ = lock.Close()
 		if err == nil {
 			err = os.Remove(path)
 		}
-		_ = lock.Close()
 		if err != nil {
 			return err
 		}
@@ -219,10 +211,7 @@ func actionTreeSize(root string) (int64, error) {
 		}
 		info, err := entry.Info()
 		if err == nil {
-			size += info.Size()
-			if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-				size += max(0, stat.Blocks*512-info.Size())
-			}
+			size += storedSize(info)
 		}
 		return err
 	})

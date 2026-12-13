@@ -550,6 +550,9 @@ func registryEnvironment(source []string, launch adapterLaunch) ([]string, bool)
 		path = filepath.Dir(launch.Program) + ":" + path
 	}
 	env = append(env, "PATH="+path)
+	if box := launch.Sandbox; box != nil {
+		env = box.Development.Apply(env)
+	}
 	return env, true
 }
 

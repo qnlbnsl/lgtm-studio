@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 const heicConversionLimit = 30 * time.Second
@@ -115,11 +115,10 @@ func convertAttachmentHEIC(ctx context.Context, source string) {
 }
 
 func heicConverterDigest(path string) ([32]byte, bool) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	file, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
 		return [32]byte{}, false
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
@@ -132,11 +131,10 @@ func heicConverterDigest(path string) ([32]byte, bool) {
 
 // openAttachmentJPEG checks the converter output with the same type sniff as the original.
 func openAttachmentJPEG(path string) (*os.File, int64, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	file, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, 0, err
 	}
-	file := os.NewFile(uintptr(fd), path)
 	info, err := file.Stat()
 	if err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= attachmentFileLimit {
 		var head [attachmentSniffBytes]byte

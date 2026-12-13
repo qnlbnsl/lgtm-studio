@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -94,14 +95,15 @@ type toolSocketRequest struct {
 
 // toolSocketReply returns the credential for a redemption, the tool set, a call reply, or an error.
 type toolSocketReply struct {
-	Secret   string          `json:"secret,omitempty"`
-	Response json.RawMessage `json:"response,omitempty"`
-	ToolSet  string          `json:"tool_set,omitempty"`
-	Error    string          `json:"error,omitempty"`
+	Secret         string          `json:"secret,omitempty"`
+	Response       json.RawMessage `json:"response,omitempty"`
+	ToolSet        string          `json:"tool_set,omitempty"`
+	RepositoryChat bool            `json:"repository_chat,omitempty"`
+	Error          string          `json:"error,omitempty"`
 }
 
 func validToolsSocket(path string) bool {
-	return filepath.IsAbs(path) && filepath.Clean(path) == path && len(path) <= 1024
+	return nativeAgentExecution && filepath.IsAbs(path) && filepath.Clean(path) == path && len(path) <= 1024
 }
 
 func validToolsSecret(secret string) bool {
@@ -190,6 +192,9 @@ func (r *Runner) redeemToolTicket(ticket string) (string, error) {
 
 // openToolSocket listens on the runner's socket once and serves it until the runner stops.
 func (r *Runner) openToolSocket() (string, error) {
+	if !nativeAgentExecution {
+		return "", errIsolationUnavailable
+	}
 	r.tools.mu.Lock()
 	defer r.tools.mu.Unlock()
 	if r.tools.listener != nil {
@@ -282,7 +287,8 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 		if set, err := r.toolSetOf(request.Secret); err != nil {
 			reply.Error = err.Error()
 		} else {
-			reply.ToolSet = set.String()
+			reply.ToolSet = set.toolSet.String()
+			reply.RepositoryChat = set.repositoryChat
 		}
 	} else if !read || protojson.Unmarshal(request.Call, call) != nil {
 		reply.Error = "The tool call could not be read."
@@ -315,14 +321,14 @@ func (r *Runner) liveToolLeadLocked(secret string) *lead {
 }
 
 // toolSetOf returns the set of tools that the start of a secret offers.
-func (r *Runner) toolSetOf(secret string) (linkv1.AgentToolSet, error) {
+func (r *Runner) toolSetOf(secret string) (toolScope, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := r.liveToolLeadLocked(secret)
 	if l == nil {
-		return linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, errToolsEnded
+		return toolScope{}, errToolsEnded
 	}
-	return l.toolSet, nil
+	return l.toolScope, nil
 }
 
 // relayTool sends one call of a start's tool server to the server. The start, its agent and its
@@ -331,7 +337,9 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	r.mu.Lock()
 	l := r.liveToolLeadLocked(secret)
 	var agent, start, run, folder string
+	var scope toolScope
 	if l != nil {
+		scope = l.toolScope
 		agent, start, run = l.agent, l.id, l.run
 		if l.checkout != nil {
 			folder = l.checkout.Path
@@ -340,6 +348,15 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	r.mu.Unlock()
 	if l == nil {
 		return nil, errToolsEnded
+	}
+	// Refuse unlisted calls before performing local work such as packing and
+	// sending a checkout for run_tests. The server checks the stored role too.
+	if scope.repositoryChat || scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT {
+		msg := call.ProtoReflect()
+		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
+		if field == nil || !slices.Contains(scope.names(), string(field.Name())) {
+			return nil, errToolsRefused
+		}
 	}
 	if r.opts.Tools == nil {
 		return nil, errToolsNoLink
@@ -350,7 +367,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = tool
 	case *linkv1.CallToolRequest_MessageWorker:
 		request.Tool = tool
-	case *linkv1.CallToolRequest_ReadWorker:
+	case *linkv1.CallToolRequest_ReadWorker, *linkv1.CallToolRequest_ReadPromotedChat:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_StopWorker:
 		request.Tool = tool
@@ -370,15 +387,16 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	case *linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
 		*linkv1.CallToolRequest_MessageProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
 		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
-		*linkv1.CallToolRequest_RemovePlanGoal:
-		// The tools of the agent of a repository (item s1-repo-C3). The server refuses them to any
-		// other caller with NOT_A_REPOSITORY_AGENT.
+		*linkv1.CallToolRequest_RemovePlanGoal, *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
+		// The server verifies the repository and, for the chat tools, the caller's own chat.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_FinishTask:
 		// The client names the tree of the finish's commit, for the gate of rule 57 of the testing
 		// client. A commit that the checkout does not hold has no tree, and the server decides.
 		finish := proto.CloneOf(tool.FinishTask)
-		finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
+		if err := observeFinish(ctx, folder, finish); err != nil {
+			return toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
+		}
 		request.Tool = &linkv1.CallToolRequest_FinishTask{FinishTask: finish}
 	case *linkv1.CallToolRequest_RunTests:
 		// The client packs the source of the agent's checkout before the call leaves, by rules 15
@@ -431,6 +449,24 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 }
 
+// Observe the worktree even if the agent left out both optional fields.
+// A keeper without Git forwards the request to the client for this check.
+func observeFinish(ctx context.Context, folder string, finish *linkv1.FinishTaskRequest) error {
+	finish.TreeId = finishTree(ctx, folder, finish.GetCommit())
+	if folder == "" || finish.GetOutcome() != linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||
+		finish.GetCommit() != "" || len(finish.FilesChanged) > 0 || finish.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES {
+		return nil
+	}
+	if git := findWorktreeGit(); git != "" {
+		files, err := testsource.UnreportedChanges(ctx, folder, testsource.Options{Git: git})
+		if err != nil {
+			return err
+		}
+		finish.FilesChanged = files
+	}
+	return nil
+}
+
 // finishTree returns the tree of a finish's commit, which the server's gate looks up among the
 // passing test runs (rule 57 of the testing client). The client names a tree only when the commit
 // is the head of the worker's checkout, so that a task finishes with the tested head of its branch
@@ -443,6 +479,12 @@ func finishTree(ctx context.Context, folder, commit string) *string {
 	}
 	head, err := worktreeGitOutput(ctx, git, folder, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil || head != commit {
+		return nil
+	}
+	// A tested commit ceases to describe the checkout after even an unstaged
+	// edit. Include new files as well as staged and tracked changes.
+	status, err := worktreeGitOutput(ctx, git, folder, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
+	if err != nil || status != "" {
 		return nil
 	}
 	tree, err := testsource.TreeOf(ctx, folder, commit, testsource.Options{Git: git})
@@ -566,10 +608,10 @@ func dialToolRelay(ctx context.Context, socket, secret string, call *linkv1.Call
 
 // dialToolSet asks the client which set of tools the start of secret offers. A connection that
 // fails is tried again until toolsSetBudget ends.
-func dialToolSet(ctx context.Context, socket, secret string) (linkv1.AgentToolSet, error) {
+func dialToolSet(ctx context.Context, socket, secret string) (toolScope, error) {
 	frame, err := json.Marshal(toolSocketRequest{Secret: secret, ToolSet: true})
 	if err != nil {
-		return 0, errToolsRefused
+		return toolScope{}, errToolsRefused
 	}
 	frame = append(frame, '\n')
 	ctx, cancel := context.WithTimeout(ctx, toolsSetBudget)
@@ -579,19 +621,19 @@ func dialToolSet(ctx context.Context, socket, secret string) (linkv1.AgentToolSe
 		reply, _, err := toolRelayOnce(ctx, socket, frame)
 		if err == nil {
 			if reply.Error != "" {
-				return 0, errors.New(reply.Error)
+				return toolScope{}, errors.New(reply.Error)
 			}
 			set, known := linkv1.AgentToolSet_value[reply.ToolSet]
 			if !known {
-				return 0, errToolsRefused
+				return toolScope{}, errToolsRefused
 			}
-			return linkv1.AgentToolSet(set), nil
+			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat}, nil
 		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return 0, errToolsUnreachable
+			return toolScope{}, errToolsUnreachable
 		case <-timer.C:
 		}
 		delay = min(2*delay, 2*time.Second)

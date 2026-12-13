@@ -8,8 +8,9 @@ import (
 
 // The names of the operating systems, as the contract spells them.
 const (
-	OSLinux = "Linux"
-	OSMacOS = "macOS"
+	OSWindows = "Windows"
+	OSLinux   = "Linux"
+	OSMacOS   = "macOS"
 )
 
 // Facts are the values that rarely change on a machine.

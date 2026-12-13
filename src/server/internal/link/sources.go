@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"regexp"
 	"strings"
@@ -14,7 +13,6 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -76,11 +74,11 @@ func (s *Service) HasTestSource(ctx context.Context, req *connect.Request[linkv1
 // PutTestSource receives a packed source: one header, then data parts of at most 32 KiB in order.
 // The part stores it when the byte count and the digest match the header.
 func (s *Service) PutTestSource(ctx context.Context, stream *connect.ClientStream[linkv1.PutTestSourceRequest]) (*connect.Response[linkv1.PutTestSourceResponse], error) {
-	machineID, state, err := s.linkCaller(ctx, stream.RequestHeader().Values(linkTokenHeader))
+	handle, err := s.linkCaller(ctx, stream.RequestHeader().Values(linkTokenHeader), agentCaller)
 	if err != nil {
 		return nil, err
 	}
-	sources := state.testSources()
+	sources := s.streaming.state.testSources()
 	if sources == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errNoTestSources)
 	}
@@ -104,7 +102,7 @@ func (s *Service) PutTestSource(ctx context.Context, stream *connect.ClientStrea
 		}
 		return data, true, nil
 	}
-	stored, err := sources.StoreTestSource(ctx, machineID, header, next)
+	stored, err := sources.StoreTestSource(ctx, handle.machineID, header, next)
 	if err != nil {
 		return nil, linkCallError(err)
 	}
@@ -113,7 +111,7 @@ func (s *Service) PutTestSource(ctx context.Context, stream *connect.ClientStrea
 
 // GetTestSource sends the packed source of a job, header first, to the runner that holds the job.
 func (s *Service) GetTestSource(ctx context.Context, req *connect.Request[linkv1.GetTestSourceRequest], stream *connect.ServerStream[linkv1.GetTestSourceResponse]) error {
-	machineID, state, err := s.linkCaller(ctx, req.Header().Values(linkTokenHeader))
+	handle, err := s.linkCaller(ctx, req.Header().Values(linkTokenHeader), testCaller)
 	if err != nil {
 		return err
 	}
@@ -121,52 +119,11 @@ func (s *Service) GetTestSource(ctx context.Context, req *connect.Request[linkv1
 	if !runUUID.MatchString(msg.GetJobId()) || !TestTreeID.MatchString(msg.GetTreeId()) {
 		return connect.NewError(connect.CodeInvalidArgument, ErrInvalidMessage)
 	}
-	sources := state.testSources()
+	sources := s.streaming.state.testSources()
 	if sources == nil {
 		return connect.NewError(connect.CodeUnimplemented, errNoTestSources)
 	}
-	return linkCallError(sources.SendTestSource(ctx, machineID, msg.GetJobId(), msg.GetTreeId(), stream.Send))
-}
-
-// linkCaller authenticates a call beside the stream that is not unary: its token names the current
-// connection of an approved machine.
-func (s *Service) linkCaller(ctx context.Context, tokens []string) (string, *State, error) {
-	if s.streaming == nil || len(tokens) != 1 || len(tokens[0]) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
-		return "", nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
-	}
-	hub, state := s.streaming.hub, s.streaming.state
-	hash := sha256.Sum256([]byte(tokens[0]))
-	handle := hub.connectionForToken(hash)
-	if handle == nil {
-		return "", nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
-	}
-	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		machine, err := state.registry.Get(ctx, tx, handle.machineID)
-		if errors.Is(err, machines.ErrNoMachine) {
-			return errUnauthenticatedLink
-		}
-		if err != nil {
-			return err
-		}
-		var current bool
-		if err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT FROM link_machines m JOIN link_connections c USING (machine_id)
-               WHERE m.machine_id = $1 AND c.stream_id = $2)`, handle.machineID, handle.streamID).Scan(&current); err != nil {
-			return err
-		}
-		if !current || machine.Approval != machines.ApprovalApproved || hub.connectionForToken(hash) != handle {
-			return errUnauthenticatedLink
-		}
-		return nil
-	})
-	switch {
-	case err == nil:
-		return handle.machineID, state, nil
-	case errors.Is(err, errUnauthenticatedLink):
-		return "", nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
-	default:
-		return "", nil, linkCallError(err)
-	}
+	return linkCallError(sources.SendTestSource(ctx, handle.machineID, msg.GetJobId(), msg.GetTreeId(), stream.Send))
 }
 
 // linkCallError keeps a part's explicit refusal and answers every other failure with a fixed code.

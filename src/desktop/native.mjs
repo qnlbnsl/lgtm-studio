@@ -1,0 +1,303 @@
+// Desktop owns the native children and both loopback listeners. The Go server
+// alone opens the database and its separate store of protected account secrets.
+import { execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, watchFile, unwatchFile } from 'node:fs';
+import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { startHosting } from './hosting.mjs';
+import { localSessions } from './local-sessions.mjs';
+import { watch } from './work.mjs';
+import { prepareWorker } from './windows-worker.mjs';
+
+async function privateFile(path, limit) {
+  const info = await lstat(path);
+  if (!info.isFile() || info.size > limit ||
+      (process.platform !== 'win32' && (info.uid !== process.getuid() || (info.mode & 0o077)))) {
+    throw new Error('Studio needs a private file owned by this user.');
+  }
+  return readFile(path);
+}
+
+async function passwordFor(data, safeStorage) {
+  const file = join(data, 'website.encrypted');
+  try {
+    if (!await safeStorage.isAsyncEncryptionAvailable() ||
+        (process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend()))) {
+      throw new Error();
+    }
+    let encrypted;
+    try { encrypted = await privateFile(file, 16384); } catch (error) {
+      if (error.code !== 'ENOENT' || existsSync(join(data, 'server'))) throw error;
+    }
+    if (encrypted) {
+      const { result } = await safeStorage.decryptStringAsync(encrypted);
+      if (!/^[a-f0-9]{64}$/.test(result)) throw new Error();
+      return result;
+    }
+    const password = randomBytes(32).toString('hex');
+    const temp = file + '.' + randomBytes(8).toString('hex');
+    await writeFile(temp, await safeStorage.encryptStringAsync(password), { flag: 'wx', mode: 0o600 });
+    await rename(temp, file);
+    return password;
+  } catch {
+    throw new Error('Unlock the system key store to open the local Studio website. Restore its encrypted password if the file is missing or damaged.');
+  }
+}
+
+// Never attach a helper's raw stderr, command arguments or token to a diagnostic.
+function command(program, args, signal, failure, input = '', timeout = 30000) {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const child = execFile(program.file, [...program.prefix, ...args], { ...program.options, signal, timeout, killSignal: 'SIGKILL',
+      maxBuffer: 65536 }, (error, output) => error ? reject(new Error(failure)) : resolve(output.trim()));
+    child.stdin.on('error', () => {}); // The helper may exit before reading the pipe.
+    child.stdin.end(input);
+  });
+}
+
+// Only these complete, fixed server diagnostics are safe to show verbatim.
+const localDiagnostics = new Set([
+  'The server could not access or verify its local secrets. Check permissions and restore the original protected data if needed.',
+  'The protected signing key does not match this workspace. Restore its original local secrets before restarting.',
+  'The server could not read or write the signing key fingerprint in SQLite.',
+  'The server has not established its signing key yet.',
+  "Unlock the operating system's secret store for this user and retry opening the local server secrets.",
+  "To open local server secrets, install secret-tool and unlock the original user's Secret Service keyring, then retry.",
+  "To open local server secrets, unlock the original user's login Keychain and retry.",
+  'To open local server secrets, sign in with the original Windows account on this computer and retry.',
+  'Use a private local data folder owned by the current user.',
+]);
+
+// A previously running listener must never be mistaken for the child we just
+// launched. Wait for the child's own post-bind record before probing its port.
+function launch(kind, program, onExit) {
+  const server = kind === 'server';
+  const { file, prefix, options } = program;
+  const child = spawn(file, server ? [] : [...prefix, 'run'], {
+    ...options, env: { ...options.env, LGTM_STOP_ON_STDIN_EOF: 'true' }, stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  child.stdin.on('error', () => {});
+  let diagnostic = 'The local ' + kind + ' could not start. Check the installation and saved profile.';
+  let stopping = false;
+  let ready = false;
+  const started = Promise.withResolvers();
+  const log = createInterface({ input: server ? child.stdout : child.stderr });
+  log.on('line', line => {
+    if (ready) return;
+    try {
+      if (JSON.parse(line).msg !== (server ? 'link_signing_key_loaded' : 'client_starting')) return;
+      ready = true;
+      started.resolve();
+    } catch { /* Unrecognized output is private. */ }
+  });
+  if (server) {
+    createInterface({ input: child.stderr }).on('line', line => {
+      if (localDiagnostics.has(line)) diagnostic = line;
+      else if (localDiagnostics.has(diagnostic)) return;
+      else if (/LGTM_CLIENT_DOWNLOADS/i.test(line)) {
+        diagnostic = 'Studio is missing client installation files. Reinstall the complete desktop package.';
+      } else if (/listen|already using/i.test(line)) {
+        diagnostic = 'Another process is using the local Studio address or workspace.';
+      }
+    });
+  } else child.stdout.resume();
+  child.once('error', () => { diagnostic = 'The packaged Studio ' + kind + ' could not be launched.'; });
+  let exited = false;
+  child.once('exit', () => {
+    exited = true;
+    if (ready && !stopping) onExit('The local ' + kind + ' stopped unexpectedly.');
+  });
+  const closed = new Promise(resolve => child.once('close', code => {
+    if (!ready) started.reject(new Error(diagnostic));
+    resolve(code);
+  }));
+  return {
+    started: started.promise,
+    get ready() { return ready && !exited && !stopping; },
+    // The Go server drains this pipe until EOF. Check it after each TCP
+    // connection, before giving the HTTP client a socket to write to.
+    verify() {
+      return new Promise((resolve, reject) => {
+        if (!ready || exited || stopping || !child.stdin.writable) return reject(new Error('Server unavailable.'));
+        child.stdin.write(' ', error => error ? reject(error) : resolve());
+      });
+    },
+    async stop() {
+      stopping = true;
+      child.stdin.end();
+      const timer = setTimeout(() => child.kill('SIGKILL'), 20000);
+      try { return await closed === 0; } finally { clearTimeout(timer); }
+    },
+  };
+}
+
+async function enroll(settings, client, server, request, signal, worker) {
+  const { clientDir } = settings;
+  const identity = join(clientDir, 'identity.json');
+  const pending = join(clientDir, 'approve-local');
+  const address = server ? settings.serverURL.origin : settings.clientURL;
+  if (worker ? !worker.enrolled : !existsSync(identity)) {
+    const failure = 'Studio could not enroll this client. Check the server and invitation, then retry.';
+    let token;
+    if (server) {
+      if (!existsSync(pending)) await writeFile(pending, '', { mode: 0o600, flag: 'wx' });
+      token = await command(server, ['join-token', '--hosts-server'], signal, failure);
+    } else {
+      if (!settings.tokenFile) throw new Error('Choose an enrolled client folder or provide a private Studio invitation file.');
+      token = (await privateFile(settings.tokenFile, 4098)).toString().trim();
+    }
+    if (!/^lgtm1_[A-Za-z0-9_-]+$/.test(token) || token.length > 4096) throw new Error(failure);
+    await command(client, ['join', address, '-'], signal,
+      worker ? 'The Linux worker could not enroll. Check Windows 11 mirrored networking and retry.' : failure,
+      token + '\n', worker ? 120000 : 30000);
+  }
+  let saved;
+  if (worker) saved = await worker.identity();
+  else {
+    try { saved = JSON.parse(await privateFile(identity, 4096)); } catch { /* Preserve a damaged identity. */ }
+  }
+  if (!saved?.machineId || saved.address !== address) {
+    throw new Error('This client enrollment does not match the chosen server. Choose its original profile or enroll a separate client.');
+  }
+  // A crash after join, including one after the server committed approval, is retryable.
+  if (server && existsSync(pending)) {
+    const response = await request('/lgtm.v1.ClientService/ApproveClient', {
+      method: 'POST', signal, headers: { 'content-type': 'application/json', 'connect-protocol-version': '1',
+        'Lgtm-Request-Key': 'desktop-local-' + saved.machineId },
+      body: JSON.stringify({ id: saved.machineId, name: 'This computer', runsAgents: true, runsTests: true }),
+    });
+    if (!response.ok) throw new Error('Studio could not approve its local client. Reopen Studio to retry.');
+    await response.json();
+    await unlink(pending);
+  }
+  return saved.machineId;
+}
+
+async function waitForClient(request, id, signal) {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    const { all } = await watch(request, '/lgtm.v1.ClientService/WatchClients', {}, signal);
+    if (all.clients?.some(client => client.id === id && client.state === 'CLIENT_STATE_ONLINE')) return;
+    await sleep(250, undefined, { signal });
+  }
+  throw new Error('The local client did not connect to Studio. Check the saved enrollment.');
+}
+
+export async function startNative({ settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
+  progress = () => {}, onExit = () => {}, setRole = () => {} }) {
+  const { resources, data, clientDir, url, serverURL } = settings;
+  const local = settings.profile === 'local';
+  if (!local && settings.profile !== 'client') throw new Error('Expected a native Studio profile.');
+  const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !/^LGTM_/i.test(key)));
+  const windowsWorker = local && platform === 'win32' && settings.role !== 'server';
+  const program = (name, vars, prefix = []) => ({
+    file: join(resources, 'bin', 'lgtm-' + name + (platform === 'win32' ? '.exe' : '')), prefix,
+    options: { cwd: local ? data : clientDir, windowsHide: true, env: { ...clean, ...vars } },
+  });
+  const client = program('client', { LGTM_CLIENT_STATE_DIR: clientDir }, windowsWorker ? ['linux-worker'] : []);
+  let role = settings.role;
+  let worker, workerId;
+  const failure = new AbortController();
+  const startup = AbortSignal.any([failure.signal, AbortSignal.timeout((windowsWorker ? 30 : 8) * 60_000), ...(signal ? [signal] : [])]);
+  let host, server, sessions, request, serverProcess, clientProcess, accessFile, closing, running = false;
+  function exited(message) {
+    if (!running) failure.abort(new Error(message));
+    else if (!closing) onExit(message);
+  }
+  async function shutdown() {
+    let ok = true;
+    if (accessFile) unwatchFile(accessFile);
+    if (clientProcess) {
+      if (running) {
+        try {
+          await command(client, ['end-agents'], undefined, 'Studio could not stop some agents.');
+        } catch { ok = false; }
+      }
+      if (!await clientProcess.stop()) ok = false;
+    }
+    if (sessions && !await sessions.stop()) ok = false;
+    host?.disconnect();
+    if (serverProcess && !await serverProcess.stop()) ok = false;
+    await host?.close();
+    if (running && !ok) throw new Error('Studio could not confirm a clean shutdown.');
+  }
+  const stop = () => closing ??= shutdown();
+  try {
+    startup.throwIfAborted();
+    if (local) {
+      progress('Opening the protected local workspace…');
+      await mkdir(data, { recursive: true, mode: 0o700 });
+      const password = await passwordFor(data, safeStorage);
+      startup.throwIfAborted();
+      const localAuth = localSessions({ url, data, password, cookies });
+      host = await startHosting({ resources, serverURL, webPort: Number(url.port),
+        ready: () => serverProcess?.ready, verify: () => serverProcess.verify(), authorize: localAuth.authorize });
+      sessions = localAuth;
+      const folder = join(data, 'server');
+      server = program('server', { LGTM_SERVER_PROFILE: 'local', LGTM_DATA_FOLDER: folder,
+        LGTM_LISTEN_ADDR: serverURL.host, LGTM_PUBLIC_URL: url.origin, LGTM_WEB_PASSWORD: password,
+        LGTM_OPENPENCIL_URL: host.editorURL.origin, LGTM_CLIENT_DOWNLOADS: join(resources, 'client-downloads'),
+        LGTM_DISPLAY_PORTS: '18890-18909' });
+      progress('Starting the local server…');
+      startup.throwIfAborted();
+      serverProcess = launch('server', server, message => {
+        host.disconnect();
+        sessions.disconnected();
+        exited(message);
+      });
+      await waitStarted(serverProcess, startup);
+      const health = await fetch(new URL('/healthz', url), { redirect: 'error', signal: startup });
+      if (health.status !== 204) throw new Error('The local Studio server is unavailable.');
+      progress('Signing in to the local website…');
+      await sessions.start(startup);
+      request = sessions.request;
+      if (windowsWorker) {
+        const run = (args, message) => {
+          const setup = args[0] === 'setup' || args[0] === 'upgrade';
+          // Once consented, let Windows finish the import or update before honoring Quit.
+          startup.throwIfAborted();
+          return command(client, args, setup ? undefined : startup, message, '', setup ? 15 * 60_000 : 120000);
+        };
+        worker = await prepareWorker({ settings, prompt: promptWorker, run, progress, signal: startup });
+        if (!worker) {
+          role = 'server';
+          setRole(role);
+        }
+      }
+      if (role === 'single') {
+        accessFile = join(folder, 'client-access');
+        const refresh = () => setRole(existsSync(accessFile) ? 'both' : 'single');
+        watchFile(accessFile, { interval: 1000, persistent: false }, refresh);
+        refresh();
+      }
+    }
+    if (role !== 'server') {
+      progress('Connecting this computer to Studio…');
+      await mkdir(clientDir, { recursive: true, mode: 0o700 });
+      const id = await enroll(settings, client, server, request, startup, worker);
+      if (worker) workerId = id;
+      startup.throwIfAborted();
+      clientProcess = launch('client', client, exited);
+      await waitStarted(clientProcess, startup);
+      if (local) await waitForClient(request, id, startup);
+    }
+    startup.throwIfAborted();
+    running = true;
+    return { stop, fetch: request, signIn: sessions?.signIn, role, workerId };
+  } catch (error) {
+    await stop();
+    if (startup.aborted) throw startup.reason;
+    if (error.code === 'EADDRINUSE') throw new Error('The local Studio website port is busy. Stop the other installation before trying again.');
+    throw error;
+  }
+}
+
+async function waitStarted(child, signal) {
+  const abort = Promise.withResolvers();
+  const fail = () => abort.reject(signal.reason);
+  signal.addEventListener('abort', fail, { once: true });
+  try { await Promise.race([child.started, abort.promise]); }
+  finally { signal.removeEventListener('abort', fail); }
+}

@@ -22,7 +22,7 @@ var (
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file"}
-	wantLeadTools   = slices.Concat([]string{"propose_models"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "reply_on_mockup", "openpencil", "run_action", "read_action_run"})
+	wantLeadTools   = slices.Concat([]string{"propose_models", "read_promoted_chat"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "reply_on_mockup", "openpencil", "run_action", "read_action_run"})
 	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
 		"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run"}
 	wantRepositoryTools = slices.Concat(wantLeadToolsBeforeMockups, wantProjectTools, []string{"record_mocks", "reply_on_mockup", "record_design", "openpencil", "run_action", "read_action_run"})
@@ -207,6 +207,7 @@ func TestToolSetLists(t *testing.T) {
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, wantLeadTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, wantWorkerTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, wantRepositoryTools},
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, []string{"list_tasks", "read_task", "read_posts"}},
 	}
 	for i, tc := range cases {
 		start := "start-" + string(rune('a'+i))
@@ -230,6 +231,83 @@ func TestToolSetLists(t *testing.T) {
 			if _, err := dialToolTicket(t.Context(), server.Args[1], server.Ticket); err == nil {
 				t.Fatal("A start that ended still accepts its old ticket.")
 			}
+		}
+	}
+}
+
+func TestProjectChatToolRelay(t *testing.T) {
+	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
+		{Result: &linkv1.CallToolResponse_ListTasks{ListTasks: &linkv1.ListTasksResult{}}},
+	}}
+	r, err := New(t.Context(), Options{
+		StateDir: t.TempDir(), RunID: "run-1", Limit: 1, Tools: caller, toolsSocket: shortRunnerSocket(t),
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		r.stop()
+		r.workers.Wait()
+	}()
+	l := newLead("chat", "start", "run-1")
+	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT
+	r.mu.Lock()
+	r.leads[l.id] = l
+	r.mu.Unlock()
+	server, err := r.grantTools(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := dialToolTicket(t.Context(), server.Args[1], server.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RunTests{RunTests: &linkv1.RunTestsRequest{}}}
+	if _, err := r.relayTool(t.Context(), secret, bad); err != errToolsRefused || len(caller.recorded()) != 0 {
+		t.Fatalf("The relay did not refuse a test run locally: %v", err)
+	}
+	read := &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{}}}
+	if result, err := r.relayTool(t.Context(), secret, read); err != nil || result.GetListTasks() == nil {
+		t.Fatalf("The relay failed to read project tasks: %v", err)
+	}
+}
+
+func TestRepositoryChatToolSet(t *testing.T) {
+	r, err := New(t.Context(), Options{
+		StateDir: t.TempDir(), RunID: "run-1", Limit: 1, Tools: &fakeToolCaller{}, toolsSocket: shortRunnerSocket(t),
+		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		r.stop()
+		r.workers.Wait()
+	}()
+	l := newLead("chat", "start", "run-1")
+	l.toolScope = startToolScope(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY})
+	r.mu.Lock()
+	r.leads[l.id] = l
+	r.mu.Unlock()
+	server, err := r.grantTools(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, failure := listToolNames(t, server)
+	if failure != "" {
+		t.Fatal(failure)
+	}
+	for _, name := range wantRepositoryTools {
+		want := true
+		switch name {
+		case "start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
+			"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
+			"post", "write_end_result", "move_project", "start_review_round", "close_review_round":
+			want = false
+		}
+		if slices.Contains(names, name) != want {
+			t.Errorf("The chat should list %q = %t, got %v", name, want, names)
 		}
 	}
 }
@@ -273,6 +351,10 @@ func TestBoardToolRequests(t *testing.T) {
 				States: []linkv1.TaskState{linkv1.TaskState_TASK_STATE_QUEUED, linkv1.TaskState_TASK_STATE_CLAIMED}}}}},
 		{"list_tasks", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{}}}},
 		{"read_task", `{"task_id":"t-1"}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1"}}}},
+		{"read_task", `{"task_id":"t-1","scope_after":0}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1", ScopeAfter: proto.Uint32(0)}}}},
+		{"read_task", `{"task_id":"t-1","scope_after":4}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadTask{ReadTask: &linkv1.ReadTaskRequest{TaskId: "t-1", ScopeAfter: proto.Uint32(4)}}}},
 		{"claim_task", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ClaimTask{ClaimTask: &linkv1.ClaimTaskRequest{}}}},
 		{"claim_task", `{"task_id":"t-1"}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ClaimTask{ClaimTask: &linkv1.ClaimTaskRequest{TaskId: optional("t-1")}}}},
 		{"finish_task", `{"task_id":"t-1","outcome":"handoff","summary":"Half done.","commit":"0123456789abcdef0123456789abcdef01234567","files_changed":["lex.go"]}`,
@@ -309,6 +391,7 @@ func TestBoardToolRequests(t *testing.T) {
 		{"read_posts", `{"limit":-1}`},
 		{"read_posts", `{"limit":1.5}`},
 		{"read_posts", `{"limit":"8"}`},
+		{"read_task", `{"task_id":"t-1","scope_after":-1}`},
 		{"post", `{"text":"a\u0000b","kind":"note"}`},
 		{"post", `{"to_lead":"yes","kind":"note","text":"x"}`},
 		{"list_tasks", `[]`},
@@ -416,6 +499,12 @@ func TestBoardToolResults(t *testing.T) {
 			`{"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
 				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"classification_revision":0,"complexity":"medium","complexity_reason":"","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
 				`"label":"1.1","paired_assignment_id":"","read_only_boundary":false,"required_capabilities":[],"reviewed_subject_id":"","state":"claimed","task_id":"t-1","title":"Lexer","whole_flow_review":false,"work_area":"unspecified"}}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{
+			Scope: proto.String("E4 excluded by the owner."), NextScopeAfter: proto.Uint32(4)}}},
+			`{"next_scope_after":4,"scope":"E4 excluded by the owner."}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{
+			Scope: proto.String("")}}},
+			`{"scope":""}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MoveSprint{MoveSprint: &linkv1.MoveSprintResult{
 			PhaseId: "build", Lane: linkv1.SprintLane_SPRINT_LANE_IN_PROGRESS}}},
 			`{"lane":"in_progress","phase_id":"build"}`},

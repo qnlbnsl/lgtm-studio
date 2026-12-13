@@ -2047,7 +2047,13 @@ type GetAgentSetupResponse struct {
 	// When the start's setup was composed.
 	ComposedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=composed_at,json=composedAt,proto3" json:"composed_at,omitempty"`
 	// LGTM Studio's own keys as the start passed them.
-	Fixed         []*StartFile `protobuf:"bytes,7,rep,name=fixed,proto3" json:"fixed,omitempty"`
+	Fixed []*StartFile `protobuf:"bytes,7,rep,name=fixed,proto3" json:"fixed,omitempty"`
+	// The 32-byte SHA-256 digest of the managed files prepared for this start.
+	FilesSha256 []byte `protobuf:"bytes,8,opt,name=files_sha256,json=filesSha256,proto3" json:"files_sha256,omitempty"`
+	// True when this machine reported installing the matching files for this start.
+	FilesApplied bool `protobuf:"varint,9,opt,name=files_applied,json=filesApplied,proto3" json:"files_applied,omitempty"`
+	// The client selected for this start.
+	MachineId     string `protobuf:"bytes,10,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2129,6 +2135,27 @@ func (x *GetAgentSetupResponse) GetFixed() []*StartFile {
 		return x.Fixed
 	}
 	return nil
+}
+
+func (x *GetAgentSetupResponse) GetFilesSha256() []byte {
+	if x != nil {
+		return x.FilesSha256
+	}
+	return nil
+}
+
+func (x *GetAgentSetupResponse) GetFilesApplied() bool {
+	if x != nil {
+		return x.FilesApplied
+	}
+	return false
+}
+
+func (x *GetAgentSetupResponse) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
 }
 
 // StartFile is one file that a start received.
@@ -3253,7 +3280,7 @@ const file_lgtm_v1_agent_files_proto_rawDesc = "" +
 	"\x14SaveRoleTextResponse\x12%\n" +
 	"\x04role\x18\x01 \x01(\v2\x11.lgtm.v1.RoleTextR\x04role\"1\n" +
 	"\x14GetAgentSetupRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\xe7\x02\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\xce\x03\n" +
 	"\x15GetAgentSetupResponse\x12\x19\n" +
 	"\bstart_id\x18\x01 \x01(\tR\astartId\x12\"\n" +
 	"\finstructions\x18\x02 \x01(\tR\finstructions\x12(\n" +
@@ -3262,7 +3289,12 @@ const file_lgtm_v1_agent_files_proto_rawDesc = "" +
 	"\rchanged_since\x18\x05 \x01(\bR\fchangedSince\x12;\n" +
 	"\vcomposed_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"composedAt\x12(\n" +
-	"\x05fixed\x18\a \x03(\v2\x12.lgtm.v1.StartFileR\x05fixedB\x12\n" +
+	"\x05fixed\x18\a \x03(\v2\x12.lgtm.v1.StartFileR\x05fixed\x12!\n" +
+	"\ffiles_sha256\x18\b \x01(\fR\vfilesSha256\x12#\n" +
+	"\rfiles_applied\x18\t \x01(\bR\ffilesApplied\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\n" +
+	" \x01(\tR\tmachineIdB\x12\n" +
 	"\x10_repository_file\"3\n" +
 	"\tStartFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +

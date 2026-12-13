@@ -3642,15 +3642,58 @@ The timer clears when the tool finishes or the turn ends.
 
 ## 2207. A project title can repeat a long goal
 
-Reported on 2026-12-12. State: open.
-The [project title function](../src/server/internal/projects/create_project.go#L682) shortens the first sentence to a byte limit.
-A repository agent can still create a project whose name contains twenty words.
-A short editable title must preserve the full goal, including when a chat becomes a project.
+The server used to shorten the first sentence to a byte limit.
+That could leave twenty words in the sidebar.
+On 2026-12-12, the [title helper](../src/server/internal/titles/titles.go) began suggesting up to seven words for a new project or chat.
+The complete goal or opening message stays available.
+An explicit name takes precedence.
+The change leaves existing names in place in every deployment mode.
 
 ## 2208. A repository can need a different development environment from the selected machine
 
-Reported on 2026-12-12. State: open.
-A repository agent and a project agent both found Node.js 24.14.0 where the [project](../package.json) requires at least 26.13 and less than 27.
+On 2026-12-12, a repository agent and a project agent both found Node.js 24.14.0 where the [project](../package.json) requires at least 26.13 and less than 27.
 The package manager also failed to resolve Corepack metadata inside the agent environment.
 The user shell reported pnpm 12.16.1 successfully.
-Verify version selection and dependency availability inside the agent and the test runner independently.
+The [client](../src/client/internal/devenv/resolve.go) now selects installed tools for each checkout.
+Each machine needs its own compatible installations.
+The Linux sandbox check alternated between two versions in an agent and a test job.
+It left the default version unchanged.
+The original macOS environment still needs verification.
+
+## 2209. A simulated account could pass verification and fail to start a project
+
+On 2026-12-12, the two-client sign-in test failed when it requested a project.
+The simulated harness advertised a choice outside the server's model policy.
+The test also skipped the onboarding step that saves model choices.
+The [fixture](../src/linktest/sign_ins_fixture_test.go) now uses the same policy as a new installation.
+The [test adapter](../src/linktest/sprint_six_fixture_test.go) also gets private permissions on machines that create group-writable files by default.
+The guard still rejects a writable adapter.
+The [local restart test](../src/linktest/local_profile_test.go) exercises a second client that joins after the server restarts.
+The test uses a simulated account and an in-memory replacement for the operating system key store.
+
+## 2210. A repository chat could refuse promotion even on a clean checkout
+
+On 2026-12-12, a [paired test](../src/linktest/chat_history_test.go) reproduced a refusal on both server profiles.
+The background process saved the record of chat edits inside its own temporary directory.
+The client looked for the record in its permanent state directory.
+The [client](../src/client/internal/runner/promotion_ledger.go) now gives the background process a persistent location for that record.
+The test checks that the original question reaches the new lead.
+It also retries the same acceptance and checks that the server returns the same project.
+A missing record from an older installation cannot prove which edits belong to a chat.
+Save those edits separately before creating another project.
+The same restriction applies on local and remote clients.
+
+## 2211. The server image build could wait indefinitely for an Actions runner
+
+On 2026-12-12, a download stopped making progress during a dedicated server build.
+The [server build](../deploy/server.Dockerfile) now names each archive and limits each download to three attempts of at most ninety seconds.
+The archive still has to match its recorded checksum.
+A fresh local desktop starts without building this image.
+
+## 2212. A changed symbolic link could hold a tested task open
+
+On 2026-12-12, a [task completion test](../src/server/internal/testruns/selection_test.go) reproduced a hold on a symbolic link in a path covered by an approved test.
+The server now records a separate digest of the link text.
+It does not follow the link or count it as a deletion.
+A link cannot stand in for previous test evidence about the contents of a regular file.
+The same checks apply when the client that runs tests is on another machine.

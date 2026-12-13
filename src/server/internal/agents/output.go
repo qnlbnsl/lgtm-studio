@@ -49,6 +49,44 @@ type savedOutput struct {
 	noteSubject  *string
 }
 
+type transcriptWriter struct {
+	lastNumber   int64
+	lastOutputAt *time.Time
+	mode         webv1.RunMode
+	activeTurn   *int64
+}
+
+// lockTranscriptWriter serializes the report with recovery on another machine. A delayed
+// piece can complete an earlier turn of the same start, even after a disconnect. Once a
+// destination claims the session, no buffered piece may change the source conversation.
+func lockTranscriptWriter(ctx context.Context, tx *store.Tx, machine, agent, start, run string, turn int64) (*transcriptWriter, error) {
+	var writer transcriptWriter
+	var session *string
+	// A manual compaction opens its active turn with a note, which has no start identifier.
+	err := tx.QueryRow(ctx, `
+SELECT a.last_item_number, a.last_output_at, a.start_mode, a.active_turn,
+       CASE WHEN a.state IN ('failed', 'stopped') THEN a.session_id END
+FROM agents a
+WHERE a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND a.run_id = $4 AND NOT a.writer_closed
+    AND ($5::bigint = 0 OR EXISTS (
+        SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.user_turn = $5 AND $5 > coalesce(a.promotion_source_last_item, 0)
+            AND (i.start_id = a.start_id OR (i.kind = 'note' AND a.active_turn = $5))))
+FOR UPDATE OF a`, agent, machine, start, run, turn).Scan(&writer.lastNumber, &writer.lastOutputAt, &writer.mode, &writer.activeTurn, &session)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if session != nil {
+		claimed, err := sessionClaimed(ctx, tx, agent, *session)
+		if err != nil || claimed {
+			return nil, err
+		}
+	}
+	return &writer, nil
+}
+
 // ApplyThreadOutput saves output for the bound start, run and turn under the caller's machine lock.
 func (s *Service) ApplyThreadOutput(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.ThreadOutput) error {
 	if !validLeadReportIDs(report.GetAgentId(), report.GetStartId(), report.GetRunId()) ||
@@ -56,11 +94,26 @@ func (s *Service) ApplyThreadOutput(ctx context.Context, tx *store.Tx, machineID
 		report.TerminalTurnId != nil && (report.GetTurn() != 0 || !threadIDPattern.MatchString(report.GetTerminalTurnId())) {
 		return nil
 	}
+	agentID, startID, runID, turn := report.GetAgentId(), report.GetStartId(), report.GetRunId(), int64(report.GetTurn())
+	writer, err := lockTranscriptWriter(ctx, tx, machineID, agentID, startID, runID, turn)
+	if err != nil || writer == nil || turn == 0 && writer.mode != modeInteractive {
+		return err
+	}
 	if text := report.GetOwnerPrompt(); text != "" {
 		if report.TerminalTurnId == nil || !validMessageText(text) {
 			return nil
 		}
 		return s.openTerminalTurn(ctx, tx, machineID, report)
+	}
+	if report.TerminalTurnId != nil {
+		turn, err = terminalThreadTurn(ctx, tx, machineID, agentID, startID, runID, report.TerminalTurnId)
+		if err != nil || turn == 0 {
+			return err
+		}
+	}
+	if report.GetInteractiveProgress() && (writer.mode != modeInteractive ||
+		turn != 0 && (writer.activeTurn == nil || *writer.activeTurn != turn)) {
+		return nil
 	}
 	if report.ObservedSelection != nil || report.ObservedModelId != nil || report.ObservedEffortId != nil {
 		if err := s.observeModelReport(ctx, tx, machineID, report.AgentId, report.StartId, report.RunId, report.ObservedSelection); err != nil {
@@ -68,39 +121,18 @@ func (s *Service) ApplyThreadOutput(ctx context.Context, tx *store.Tx, machineID
 		}
 	}
 	if report.GetInteractiveProgress() {
-		return applyTerminalProgress(ctx, tx, machineID, report)
+		return applyTerminalProgress(ctx, tx, machineID, report, turn)
 	}
 	kind := validOutputKind(report)
 	if kind == "" {
 		return nil
 	}
 	toolPiece := report.GetToolOutput()
-	agentID, startID, runID, turn := report.GetAgentId(), report.GetStartId(), report.GetRunId(), int64(report.GetTurn())
 	standalone := turn == 0 && report.TerminalTurnId == nil && report.GetNote().GetKind() == linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_COMPACTED
-	if report.TerminalTurnId != nil {
-		var err error
-		turn, err = terminalThreadTurn(ctx, tx, machineID, agentID, startID, runID, report.TerminalTurnId)
-		if err != nil || turn == 0 {
-			return err
-		}
-	}
 	if turn == 0 && !standalone {
 		return nil
 	}
-	var lastNumber int64
-	var lastOutputAt *time.Time
-	err := tx.QueryRow(ctx, `
-SELECT a.last_item_number, a.last_output_at
-FROM agents AS a
-WHERE a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND a.run_id = $4
-    AND (($5 = 0 AND a.start_mode = $6) OR EXISTS (SELECT FROM thread_items WHERE agent_id = a.id AND user_turn = $5))
-FOR UPDATE OF a`, agentID, machineID, startID, runID, turn, modeInteractive).Scan(&lastNumber, &lastOutputAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
+	lastNumber := writer.lastNumber
 
 	var item savedOutput
 	var boundKind, boundStart, boundRun string
@@ -190,7 +222,7 @@ UPDATE thread_output_items SET output_gap = true WHERE agent_id = $1 AND item_id
 		item = savedOutput{number: lastNumber, noteKind: &noteKind}
 		kind = "note"
 	}
-	return saveThreadOutput(ctx, tx, agentID, turn, lastNumber, lastOutputAt, kind, item)
+	return saveThreadOutput(ctx, tx, agentID, turn, lastNumber, writer.lastOutputAt, kind, item)
 }
 
 // nextItemNumber reserves the number after last, and refuses before the counter would wrap.
@@ -268,6 +300,15 @@ func (item *savedOutput) applyTool(ctx context.Context, tool *linkv1.OutputTool)
 		}
 		return false
 	}
+	// A later revision can correct a completion to a failure. A stale
+	// in-progress update cannot reopen the call or erase a failure.
+	if item.toolStatus != nil {
+		previous, next := linkv1.ToolStatus(*item.toolStatus), tool.GetStatus()
+		if previous == linkv1.ToolStatus_TOOL_STATUS_FAILED && next != previous ||
+			previous == linkv1.ToolStatus_TOOL_STATUS_COMPLETED && next != previous && next != linkv1.ToolStatus_TOOL_STATUS_FAILED {
+			return false
+		}
+	}
 	item.toolRevision, item.toolTitle, item.toolStatus = &revision, &title, &status
 	// The public byte count comes from the accepted pieces.
 	item.toolKind, item.toolPreview, item.toolCut = kind, preview, cut
@@ -336,12 +377,15 @@ func (item *savedOutput) applyNote(ctx context.Context, note *linkv1.OutputNote)
 
 func saveThreadOutput(ctx context.Context, tx *store.Tx, agentID string, turn, lastNumber int64, lastOutputAt *time.Time, kind string, item savedOutput) error {
 	var revision int64
-	var savedAt time.Time
+	// A late result still belongs in history. Only the active turn can advance
+	// its silence clock. While idle, record the time of any stored output.
+	var progressAt *time.Time
 	err := tx.QueryRow(ctx, `
 UPDATE agents
-SET last_item_number = $2, thread_revision = thread_revision + 1, last_output_at = clock_timestamp()
+SET last_item_number = $2, thread_revision = thread_revision + 1,
+    last_output_at = CASE WHEN active_turn IS NULL OR active_turn = $3 THEN clock_timestamp() ELSE last_output_at END
 WHERE id = $1
-RETURNING thread_revision, last_output_at`, agentID, lastNumber).Scan(&revision, &savedAt)
+RETURNING thread_revision, last_output_at`, agentID, lastNumber, turn).Scan(&revision, &progressAt)
 	if err != nil {
 		return err
 	}
@@ -350,14 +394,14 @@ RETURNING thread_revision, last_output_at`, agentID, lastNumber).Scan(&revision,
 INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind,
     text, tool_title, tool_status, tool_revision, note_kind, note_subject,
     tool_kind, tool_preview, tool_output_bytes, tool_output_cut)
-VALUES ($1, $2, $3, coalesce($4, $5::timestamptz), $6, $7, $8, $9, $10, $11, $12, $13,
-    $14, $15, $16, $17)
+VALUES ($1, $2, $3, coalesce($4, clock_timestamp()), $5, $6, $7, $8, $9, $10, $11, $12,
+    $13, $14, $15, $16)
 ON CONFLICT (agent_id, number) DO UPDATE SET
     revision = EXCLUDED.revision, text = EXCLUDED.text, tool_title = EXCLUDED.tool_title,
     tool_status = EXCLUDED.tool_status, tool_revision = EXCLUDED.tool_revision,
     tool_kind = EXCLUDED.tool_kind, tool_preview = EXCLUDED.tool_preview,
     tool_output_bytes = EXCLUDED.tool_output_bytes, tool_output_cut = EXCLUDED.tool_output_cut`,
-		agentID, item.number, turn, item.beganAt, savedAt, revision, kind, item.text, item.toolTitle,
+		agentID, item.number, turn, item.beganAt, revision, kind, item.text, item.toolTitle,
 		item.toolStatus, item.toolRevision, item.noteKind, item.noteSubject,
 		item.toolKind, item.toolPreview, item.toolBytes, item.toolCut)
 	if err != nil {
@@ -374,7 +418,7 @@ ON CONFLICT (agent_id, number) DO UPDATE SET
 	if err := tx.RecordOnce(threadChange); err != nil {
 		return err
 	}
-	if lastOutputAt == nil || !savedAt.Equal(*lastOutputAt) {
+	if progressAt != nil && (lastOutputAt == nil || !progressAt.Equal(*lastOutputAt)) {
 		return tx.RecordOnce(agentChange)
 	}
 	return nil
@@ -395,14 +439,14 @@ func (s *Service) openTerminalTurn(ctx context.Context, tx *store.Tx, machineID 
 WITH held AS (SELECT id, active_turn FROM agents WHERE id = $1 FOR UPDATE)
 UPDATE agents AS a SET last_item_number = last_item_number + 1, last_turn = last_item_number + 1,
     active_turn = last_item_number + 1, state = 'working', thread_revision = thread_revision + 1,
-    state_thread_revision = thread_revision + 1, last_output_at = clock_timestamp()
+    chat_idle_since = NULL, state_thread_revision = thread_revision + 1, last_output_at = clock_timestamp()
 FROM held
 WHERE a.id = held.id AND a.id = $1 AND a.machine_id = $2 AND a.start_id = $3 AND a.run_id = $4
     AND a.start_mode = $5 AND a.state IN ('idle', 'working')
     AND NOT EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.start_id = a.start_id AND i.terminal_turn_id = $6)
     AND (a.active_turn IS NULL OR NOT EXISTS (
         SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.active_turn
-            AND (i.terminal_turn_id IS NOT NULL OR i.kind IN ('agent', 'tools'))))
+            AND (i.terminal_turn_id IS NOT NULL OR i.kind IN ('agent', 'tools') OR i.delivery = 'began_turn')))
 RETURNING a.last_turn, a.thread_revision, held.active_turn`, report.GetAgentId(), machineID, report.GetStartId(), report.GetRunId(),
 		modeInteractive, report.GetTerminalTurnId()).Scan(&turn, &revision, &displaced)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -485,16 +529,8 @@ func ResolveTerminalTurnEnded(ctx context.Context, tx *store.Tx, machineID strin
 // value when the description of the agent's harness offers it, as SetAgentChoices requires of a
 // choice, so that it survives a change to the ACP mode. The mode of the program is saved as it
 // is, because no start carries it.
-func applyTerminalProgress(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.ThreadOutput) error {
+func applyTerminalProgress(ctx context.Context, tx *store.Tx, machineID string, report *linkv1.ThreadOutput, turn int64) error {
 	agent, start, run := report.GetAgentId(), report.GetStartId(), report.GetRunId()
-	turn := int64(report.GetTurn())
-	if report.TerminalTurnId != nil {
-		var err error
-		turn, err = terminalThreadTurn(ctx, tx, machineID, agent, start, run, report.TerminalTurnId)
-		if err != nil || turn == 0 {
-			return err
-		}
-	}
 	for _, value := range []*string{report.ObservedModelId, report.ObservedEffortId, report.ObservedModeId} {
 		if !validOptionalLeadReportText(value, 128) {
 			return nil

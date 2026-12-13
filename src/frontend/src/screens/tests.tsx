@@ -6,11 +6,12 @@
 // The run views keep the classes of the mock's Actions view, so a run reads as the mock's run does.
 import { useEffect, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
+import { ProjectMergeState } from '@lgtm/api/projects';
 import { Icon, ago, cx, go, href, swap, useNow } from '../lib';
 import * as act from '../actions';
 import type { Machine, Project, Repo, Route, State } from '../types';
 import { t as tx } from '../texts';
-import { captureSession, reason, setClientRoles, type ClientRoles } from '../server/sync';
+import { captureSession, projectRecord, reason, setClientRoles, type ClientRoles } from '../server/sync';
 import * as tests from '../server/tests';
 import type { GetTestRunResponse, GetTestSettingsResponse, TestLeg, TestResult, TestRun } from '../server/tests';
 import '../css/tests.css';
@@ -115,13 +116,14 @@ export function waitingWord(agent: { id: string; state: string }): string | null
 // ---- runs ----------------------------------------------------------------------------------------
 const commitOf = (run: TestRun) => (run.commit ?? run.treeId).slice(0, 7);
 const timeOf = (run: TestRun) => (run.createdAt ? timestampMs(run.createdAt) : 0);
-const legKey = (leg: TestLeg) => leg.suiteKey + '/' + leg.os;
+const legKey = (leg: Pick<TestLeg, 'suiteKey' | 'os'>) => leg.suiteKey + '/' + leg.os;
 const legName = (leg: Pick<TestLeg, 'suiteKey' | 'os'>) => tx('tests.runs.leg', { suite: leg.suiteKey, os: tests.osWord(leg.os) });
 const StateIcon = ({ tone }: { tone: string }) => <span class={cx('wf-res', tone)}>
   <Icon name={({ run: 'loader-circle', skip: 'minus', exp: 'circle-dot', fail: 'circle-x', pass: 'circle-check' } as Record<string, string>)[tone]!} size={14} class={tone === 'run' ? 'wf-spin' : ''} />
 </span>;
 
 function runTitle(s: State, run: TestRun): string {
+  if (!run.agentId && run.projectId) return tx('tests.runs.before_merge', { project: s.projects.find((p) => p.id === run.projectId)?.name ?? run.projectId });
   if (!run.agentId) return tx('tests.runs.full_run');
   const agent = s.agents.find((a) => a.id === run.agentId);
   return tx('tests.runs.check_of', { agent: agent?.name ?? tx('tests.runs.ended_agent') });
@@ -198,6 +200,7 @@ function RunDetail({ s, run }: { s: State; run: TestRun }) {
       {run.withChanges && <span class="muted">{tx('tests.runs.with_changes')}</span>}
       {!open && <span class="muted num">{tx('tests.runs.test_time', { time: tests.duration(run.testMilliseconds) })}</span>}
       {!open && <span class="muted num">{tx('tests.runs.wall_time', { time: tests.duration(run.wallMilliseconds) })}</span>}
+      {run.proofStatus && <span>{run.proofStatus}</span>}
     </div>
     <div class="wf-jobs">
       <nav class="wf-joblist" aria-label={tx('tests.runs.suites')}>
@@ -213,6 +216,13 @@ function RunDetail({ s, run }: { s: State; run: TestRun }) {
       </div>
     </div>
     {page && <div class="ts-results">
+      {page.gaps && <details open>
+        <summary>{tx('tests.runs.index_gaps')}</summary>
+        <ul>{page.gaps.items.map((item) => <li key={legKey(item) + item.item}>{legName(item)} · <code>{item.item}</code></li>)}</ul>
+        {page.gaps.merges.length > 0 && <p>{tx('tests.runs.gap_merges', { commits: page.gaps.merges.map((commit) => commit.slice(0, 12)).join(', ') })}</p>}
+        {page.gaps.paths.length > 0 && <pre class="wf-log">{page.gaps.paths.join('\n')}</pre>}
+        {page.gaps.incomplete && <p class="muted">{tx('tests.runs.gaps_incomplete')}</p>}
+      </details>}
       <Results label={tx('tests.runs.failed_tests')} rows={page.failed} output />
       <Results label={tx('tests.runs.over_budget')} rows={page.overBudget} budget />
       <Results label={tx('tests.runs.slowest_tests')} rows={page.slowest} ordered />
@@ -322,13 +332,20 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
   // A new proposal reaches the bell, so the view reads the settings again when the repository's proposals change there.
   const proposalsOnBell = bell.filter((x) => x.repositoryId === repo.id && x.entry.case === 'proposal').map(tests.bellId).sort().join();
   const [reads, setReads] = useState(0);
+  const fullRunsEnded = runs.filter((run) => run.scope === tests.TestScope.ALL && !tests.runOpen(run)).map((run) => run.id).sort().join();
+  const projects = s.projects.filter((p) => p.repo === repo.id);
+  const merges = projects.filter((p) => {
+    const merge = projectRecord(p.id)?.merge;
+    return merge?.state === ProjectMergeState.WAITING_FOR_OWNER && !merge.approved;
+  });
+  const merged = projects.map((p) => projectRecord(p.id)?.merge?.mergeCommit).filter(Boolean).sort().join();
   useEffect(() => {
     if (!scope) return undefined;
     let gone = false;
     void tests.getTestSettings(scope, repo.id).then((reply) => { if (!gone) { setSettings(reply); setArrivals((n) => n + 1); setFailed(''); } },
       (e) => { if (!gone) setFailed(reason(e)); });
     return () => { gone = true; };
-  }, [scope, repo.id, proposalsOnBell, reads]);
+  }, [scope, repo.id, proposalsOnBell, reads, fullRunsEnded, merged]);
   const decide = (id: string, approve: boolean) => {
     if (!scope?.isCurrent() || busy) return;
     setBusy(id);
@@ -341,22 +358,30 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
   const presets = usesPreset ? shippedSuites(settings?.definition) : [];
   const source = usesPreset ? tx(presets.length === 1 ? presets[0].label : 'tests.view.shipped_settings') : tx('tests.view.from_the_file');
   const [starting, setStarting] = useState(false);
-  const runAll = () => {
+  const runAll = (projectId?: string) => {
     if (!scope?.isCurrent() || starting) return;
     setStarting(true);
-    void tests.startTestRun(scope, repo.id).then((run) => {
+    void tests.startTestRun(scope, repo.id, projectId).then((run) => {
       setStarting(false);
       if (run) { const q = new URLSearchParams(route.query); q.set('run', run.id); swap(`/r/${repo.id}/tests?${q}`); }
     }, (e) => { if (scope.isCurrent()) { setStarting(false); said(e); } });
   };
-  // The trend is read again when a full run ends.
-  const fullRunsEnded = runs.filter((run) => run.scope === tests.TestScope.ALL && !tests.runOpen(run)).map((run) => run.id).sort().join();
   return <div class="wf ts-scroll" data-main>
     <div class="wf-body wf-wide ts-view">
       <div class="wf-bar">
+        {settings && <span class="muted">
+          {settings.fullRun === 'scheduled' ? tx('tests.view.scheduled', { count: settings.intervalHours })
+            : tx(settings.fullRun === 'before_merge' ? 'tests.view.before_merge' : 'tests.view.request_only')}
+          {' · '}{tx('tests.view.merges_since_pass', { count: settings.mergesSincePass })}
+        </span>}
         <span class="grow" />
-        <button type="button" class="btn" disabled={starting} onClick={runAll}><Icon name="play" size={13} />{tx('tests.view.run_all_tests')}</button>
+        <button type="button" class="btn" disabled={starting} onClick={() => runAll()}><Icon name="play" size={13} />{tx('tests.view.run_all_tests')}</button>
       </div>
+      {settings?.fullRun === 'before_merge' && merges.map((p) =>
+        <button key={p.id} type="button" class="btn sm" onClick={() => runAll(p.id)}
+          disabled={starting || runs.some((run) => run.projectId === p.id && !run.agentId && tests.runOpen(run))}>
+          {tx('tests.view.rerun_branch', { branch: p.branch })}
+        </button>)}
       <RunsView s={s} runs={runs} ready={ready} base={`/r/${repo.id}/tests`} route={route} empty={tx('tests.runs.no_runs')} />
       {failed && <p class="error-text" role="alert">{failed}</p>}
       <section class="svc-section" aria-label={tx('tests.view.definition')} style="max-width:none">

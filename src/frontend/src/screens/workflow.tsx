@@ -16,6 +16,7 @@ import { ProjectMergeState } from '@lgtm/api/projects';
 import * as work from '../server/work-records';
 import { MoveActor, PhaseScope, SprintLane, type OwnerMove, type PhaseOutput, type WireSprint } from '../server/work-records';
 import * as actions from '../server/actions';
+import { ActionApproval } from './action-approval';
 import { dispatchDefault, dispatchValues, type DispatchValues } from '../server/action-inputs';
 import { stripActionLogEscapes } from '../server/action-log';
 import * as checkouts from '../server/checkouts';
@@ -942,7 +943,7 @@ export function useFailedFullRun(project: Project, on: boolean): boolean {
 // lists the action files of the project's checkout. The chosen action and the open run are in the address.
 const runTone = (state: actions.RunState) => actions.tone(state);
 /** The action files of a project, read when a page that shows them opens. */
-function useActionFiles(place: actions.Place): { files: actions.ActionFile[] | null; error: string } {
+function useActionFiles(place: actions.Place, revision = 0): { files: actions.ActionFile[] | null; error: string } {
   const scope = captureSession();
   const key = checkouts.placeKey(place);
   const [got, setGot] = useState<{ files: actions.ActionFile[] | null; error: string }>({ files: null, error: '' });
@@ -952,7 +953,7 @@ function useActionFiles(place: actions.Place): { files: actions.ActionFile[] | n
     actions.listActions(scope, place).then((files) => { if (current) setGot({ files, error: '' }); },
       (e: unknown) => { if (current) setGot((g) => ({ files: g.files, error: reason(e) })); });
     return () => { current = false; };
-  }, [scope, key]);
+  }, [scope, key, revision]);
   return got;
 }
 type ServerActionsProps = {
@@ -971,7 +972,8 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
   const scope = captureSession();
   const now = useNow(5000);
   const { runs, ready } = actions.useActionRuns(scope, place);
-  const { files, error } = useActionFiles(place);
+  const [revision, refresh] = useState(0);
+  const { files, error } = useActionFiles(place, revision);
   const [starting, setStarting] = useState(false);
   const [dispatch, setDispatch] = useState<actions.ActionFile>();
   const chosen = route.query.get('action'); const rid = route.query.get('run');
@@ -988,12 +990,12 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
     to: href(base + '/actions?' + new URLSearchParams(chosen ? { action: chosen, run: original.id } : { run: original.id })),
     name: original.name || name(original.path),
   };
-  const runnable = (files ?? []).filter((f) => f.unsupported.length === 0);
+  const runnable = (files ?? []).filter((f) => f.approved && f.workflowSha256 && f.unsupported.length === 0);
   const start = async (f: actions.ActionFile, values?: DispatchValues) => {
     if (!scope || starting) return;
     setStarting(true);
     try {
-      const run = await actions.runAction(scope, place, f.path, values);
+      const run = await actions.runAction(scope, place, f, values);
       if (scope.isCurrent()) {
         setDispatch(undefined);
         if (run) show({ run: run.id });
@@ -1068,6 +1070,7 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
             <button type="button" class="ac-def-name" aria-pressed={on} data-tip={a.triggerLines.join('\n') || null} data-tip-side="left" onClick={() => show(on ? {} : { action: slug })}>{actions.nameOf(a)}</button>
             <a class="link mono ac-def-file" href={href(openFile(a.path))} aria-label={tx('workflow.runs.open_action_path', { action_path: a.path })}>{a.path.split('/').pop()}</a>
             {a.unsupported.length > 0 && <small class="warn-text">{tx('action_runs.not_run_here', { keys: a.unsupported.join(', ') })}</small>}
+            <ActionApproval file={a} place={place} refresh={() => refresh((n) => n + 1)} />
             {on && <ActionOutline a={a} />}
           </div>; })}
       </aside>
@@ -1441,8 +1444,7 @@ export function ServerOverview({ s, p }: { s: State; p: Project }) {
   const open = sprints.filter((sp) => sp.lane !== SprintLane.DONE);
   const done = sprints.length - open.length;
   const fixes = sprints.filter((sp) => sp.fix);
-  const statements = (stage?.endResult?.statements ?? []).filter((x) => !x.removed && !x.exclusion);
-  const holds = statements.filter((x) => work.statementDelivery(work.sprintsOfStatement(p.id, x.number)) === 'holds').length;
+  const { holds, count, pending } = work.statementProgress(p.id);
   const moves = work.projectMoves(p.id);
   const choose = (sp: WireSprint, move: OwnerMove) => { if (move.met) void work.moveSprint(sp.id, move.to); else setConfirm({ sp, move }); };
   const override = async () => { if (confirm && await work.moveSprint(confirm.sp.id, confirm.move.to, true)) setConfirm(null); };
@@ -1460,7 +1462,8 @@ export function ServerOverview({ s, p }: { s: State; p: Project }) {
     <p class="wf-status">
       {stage && <span>{entered != null ? tx('board.status.in_phase_for', { phase: work.phaseName(p.id, stage.phaseId), ago: ago(entered, now) }) : work.phaseName(p.id, stage.phaseId)}</span>}
       <span>{sprints.length ? tx('board.status.sprints_done', { done, count: sprints.length }) : tx('workflow.overview.no_sprints')}</span>
-      {statements.length > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.status.statements_hold', { holds, count: statements.length })}</a>}
+      {count > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.status.statements_hold', { holds, count })}</a>}
+      {pending > 0 && <a class="link" href={href(`/p/${p.id}/end-result`)}>{tx('board.end_result.pending', { count: pending })}</a>}
     </p>
     <section class="wf-detail wf-open" aria-label={tx('board.status.the_project')}>
       <dl class="wf-parts">
@@ -1610,7 +1613,7 @@ export function ServerFinished({ s, p }: { s: State; p: Project }) {
   const latestProduct = reviews.filter((series) => series.kind === work.ReviewSeriesKind.PRODUCT && series.rounds.length > 0)
     .sort((a, b) => (timeOf(b.rounds.at(-1)?.openedAt) ?? 0) - (timeOf(a.rounds.at(-1)?.openedAt) ?? 0))[0];
   const round = latestProduct?.rounds.at(-1);
-  const statements = (work.projectStage(p.id)?.endResult?.statements ?? []).filter((statement) => !statement.removed && !statement.exclusion);
+  const statements = (work.projectStage(p.id)?.endResult?.statements ?? []).filter((statement) => !statement.removed && !statement.exclusion && !statement.pending);
   const stuck = reviews.flatMap((series) => work.stuckWaiting(series).map((item) => ({ series, item })));
   const unresolved = statements.filter((statement) => work.statementDelivery(work.sprintsOfStatement(p.id, statement.number)) !== 'holds' ||
     stuck.some(({ item }) => item.statement === `E${statement.number}`));
@@ -1730,6 +1733,40 @@ function StatementRef({ p, statement }: { p: Project; statement: string }) {
   return n === undefined ? <span class="mono">{statement}</span> : <a class="link mono" href={href(`/p/${p.id}/end-result`)} title={text}>{statement}</a>;
 }
 
+function reviewMode(mode: work.ReviewRoundMode): string {
+  if (mode === work.ReviewRoundMode.BLOCKERS_ONLY) return tx('board.reviews.mode.blockers_only');
+  if (mode === work.ReviewRoundMode.BLOCKERS_AND_MAJORS) return tx('board.reviews.mode.blockers');
+  return tx('board.reviews.mode.full');
+}
+
+/** Keep the round and the server's duplicate mark with every report about the same end result. */
+function PlanFindings({ series, select }: { series: work.WireReviewSeries; select: (round: number) => void }) {
+  const groups = new Map<string, { round: number; record: work.FindingRecord }[]>();
+  for (const round of series.rounds) {
+    for (const record of round.findings) {
+      const statement = record.finding?.statement ?? '';
+      if (endResultNumber(statement) === undefined) continue;
+      const group = groups.get(statement) ?? [];
+      group.push({ round: round.number, record });
+      groups.set(statement, group);
+    }
+  }
+  const repeated = [...groups].filter(([, findings]) => findings.length > 1);
+  if (!repeated.length) return null;
+  return <section class="wf-plan-findings" aria-label={tx('board.reviews.by_result')}>
+    <h2>{tx('board.reviews.by_result')}</h2>
+    {repeated.map(([statement, findings]) => <details key={statement}>
+      <summary>{tx('board.reviews.reports', { statement, count: findings.length })}</summary>
+      <ul>{findings.map(({ round, record }) => <li key={record.id}>
+        <button type="button" class="link" onClick={() => select(round)}>{tx('workflow.review.round_k', { k: round })}</button>
+        {' · '}{SEVERITY_WORD[record.settled]?.[1]}
+        {record.repeatsFindingId && <> · <span class="muted">{tx('board.reviews.outcome.repeats')}</span></>}
+        <p>{record.finding?.text}</p>
+      </li>)}</ul>
+    </details>)}
+  </section>;
+}
+
 /** One stuck statement that waits for the owner: its text, its points, and keep, change and drop. */
 function StuckChoice({ series, x }: { series: work.WireReviewSeries; x: work.WireStuckStatement }) {
   const [editing, setEditing] = useState(false);
@@ -1791,13 +1828,13 @@ function ServerStuckCard({ series, all = false }: { series: work.WireReviewSerie
   </section>;
 }
 
-/** The open blockers and majors of a series' last round, in words. */
+/** A plan can continue for blockers. A product review can also continue for majors. */
 function openAfter(series: work.WireReviewSeries): string {
   const last = series.rounds.filter((r) => r.closedAt).at(-1);
   if (!last) return '';
   const counted = last.findings.filter((f) => !f.repeatsFindingId);
   const blockers = counted.filter((f) => f.settled === work.FindingSeverity.BLOCKER).length;
-  const majors = counted.filter((f) => f.settled === work.FindingSeverity.MAJOR).length;
+  const majors = series.kind === work.ReviewSeriesKind.PLAN ? 0 : counted.filter((f) => f.settled === work.FindingSeverity.MAJOR).length;
   const parts = [blockers && tx('board.reviews.approval.blockers', { count: blockers }), majors && tx('board.reviews.approval.majors', { count: majors })].filter(Boolean);
   return parts.length ? tx('board.reviews.approval.open_after', { open: parts.join(', '), round: last.number }) : tx('board.reviews.approval.closed', { round: last.number });
 }
@@ -1808,6 +1845,7 @@ function ServerApprovalCard({ series }: { series: work.WireReviewSeries }) {
   const round = work.roundWaiting(series);
   if (round === undefined) return null;
   const busy = work.workBusy('approve:' + series.id);
+  const last = series.rounds.at(-1);
   const title = tx('board.reviews.approval.title', { round, kind: KIND_LOWER[series.kind] ?? '', sprint: sprintWords(series.sprintId) });
   return <section class="req wf-stuck" aria-label={title}>
     <div class="req-head">
@@ -1815,6 +1853,7 @@ function ServerApprovalCard({ series }: { series: work.WireReviewSeries }) {
       <span class="tag">{title}</span>
     </div>
     <p>{openAfter(series)}</p>
+    {series.kind === work.ReviewSeriesKind.PLAN && last?.planGrowthWarning && <p class="warn-text">{tx('board.reviews.plan_growth', { round: last.number })}</p>}
     <textarea class="textarea" rows={1} aria-label={tx('board.reviews.approval.note')} value={note} onInput={(e) => setNote(e.currentTarget.value)} />
     <div class="row" style="gap:8px;flex-wrap:wrap">
       <button type="button" class="btn primary" disabled={busy} onClick={() => void work.approveReviewRound(series.id, round, true, note.trim())}>
@@ -1888,6 +1927,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
     </>}
   </div>;
   const series = all.find((x) => x.id === sid) ?? all[0]!;
+  const plan = series.kind === work.ReviewSeriesKind.PLAN;
   const sprint = work.wireSprint(series.sprintId);
   const last = series.rounds.at(-1);
   const n = Math.min(Number(rq) || last?.number || 0, last?.number ?? 0);
@@ -1914,7 +1954,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
           {sprint && <>{' '}<a class="link" href={href(`/p/${p.id}/sprint/${sprint.id}`)}>{sprint.name}</a></>}
         </h2>
         <p class="muted">
-          {last ? tx('board.reviews.round_of', { round: last.number, mode: last.mode === work.ReviewRoundMode.BLOCKERS_AND_MAJORS ? tx('board.reviews.mode.blockers') : tx('board.reviews.mode.full') }) : tx('board.reviews.no_rounds')}
+          {last ? tx('board.reviews.round_of', { round: last.number, mode: reviewMode(last.mode) }) : tx('board.reviews.no_rounds')}
         </p>
       </div>
       <span class={cx('badge', state[0])}>{state[1]}</span>
@@ -1930,13 +1970,20 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
           <b>{tx('workflow.review.round_k', { k: r.number })}</b>
           <span class="num">{pts === 0 ? tx('workflow.review.clean') : tx('workflow.review.count_points', { count: pts })}</span>
           <span class="muted">
-            {r.mode === work.ReviewRoundMode.BLOCKERS_AND_MAJORS ? tx('board.reviews.mode.blockers') : tx('board.reviews.mode.full')}
+            {reviewMode(r.mode)}
             {r.approvedByOwner && ' · ' + tx('board.reviews.approved_by_you')}
             {!r.closedAt && ' · ' + tx('board.reviews.round_open')}
           </span>
+          {plan && <span class="wf-plan-size">
+            {r.planBytes === undefined ? tx('board.reviews.unmeasured') : tx('board.reviews.plan_bytes', { count: r.planBytes })}
+            {r.planGrowthWarning && <b class="warn-text">{tx('board.reviews.doubled')}</b>}
+          </span>}
         </button>; })}
     </div>}
+    {plan && round?.planGrowthWarning && (round !== last || work.roundWaiting(series) === undefined) &&
+      <p class="warn-text">{tx('board.reviews.plan_growth', { round: round.number })}</p>}
     {round?.scopeChange && <p class="muted">{tx('board.reviews.scope_change', { reason: round.scopeChange })}</p>}
+    {plan && <PlanFindings key={series.id} series={series} select={(number) => setRq(String(number))} />}
     <div class="section-head wf-sec"><h2>{tx('board.reviews.points_title')}</h2><span class="count">{statements.length}</span></div>
     <div class="table-wrap">
       <table class="table" aria-label={tx('board.reviews.points_title')}>

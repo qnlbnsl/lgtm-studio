@@ -13,10 +13,17 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 # that deploy/act.sha256 pins for deploy/install-client.sh too (issue 1661).
 COPY deploy/act.sha256 deploy/act.sha256
 RUN mkdir -p /out/client /tmp/act && cd /tmp/act && \
+    fetch() { \
+        for attempt in 1 2 3; do \
+            echo "Downloading $1 (attempt $attempt)" && \
+            timeout 90 wget -q -T 45 -O "$1" "https://github.com/nektos/act/releases/download/$1" && return 0; \
+        done; \
+        return 1; \
+    }; \
     for pair in Linux_x86_64:linux-amd64 Linux_arm64:linux-arm64 Darwin_arm64:darwin-arm64; do \
         pin=$(grep "/act_${pair%%:*}.tar.gz\$" /src/deploy/act.sha256) && path=${pin##* } && \
         mkdir -p "${path%/*}" && \
-        wget -q -O "$path" "https://github.com/nektos/act/releases/download/$path" && \
+        fetch "$path" && \
         printf '%s\n' "$pin" | sha256sum -c - && \
         tar -xzOf "$path" act >"/out/client/lgtm-act-${pair#*:}" && \
         chmod 0755 "/out/client/lgtm-act-${pair#*:}" || exit 1; \

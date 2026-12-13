@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
@@ -45,7 +43,7 @@ var errHarnessHome = errors.New("runner: the harness folder could not be made")
 // of Codex reaches the shared session.
 //
 // The agent files of a start (agent_files.go, stage 2, part 10) add the rest of the launch that the
-// client gives a start's harness: AgentFiles says that the client wrote the start's files into Home,
+// client gives a start's harness: AppliedFilesSHA256 identifies the files written into Home,
 // Servers are the tool servers of its mcp.json in the form of session/new, Skills the names of its
 // skills, which the start report may list, and Secrets the values of its secret references, which
 // the guard passes in the harness's environment (start_secrets.go). The values live as the token
@@ -64,7 +62,7 @@ type harnessSignIn struct {
 	APIKey              string         `json:",omitempty"`
 	CloudEnv            []string       `json:",omitempty"`
 	CloudFile           string         `json:",omitempty"`
-	AgentFiles          bool           `json:",omitempty"`
+	AppliedFilesSHA256  []byte         `json:",omitempty"`
 	Servers             []acpMCPServer `json:",omitempty"`
 	Skills              []string       `json:",omitempty"`
 	Secrets             []startSecret  `json:",omitempty"`
@@ -127,12 +125,6 @@ func privateHarnessFolder(path string) (string, error) {
 		return "", errHarnessHome
 	}
 	return path, nil
-}
-
-func isPrivateHarnessFolder(path string) bool {
-	var stat unix.Stat_t
-	return unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
-		stat.Mode&0o777 == 0o700 && int(stat.Uid) == os.Geteuid()
 }
 
 // hasManagedCodexHome keeps a Codex launch from falling back to the user's own home.
@@ -235,7 +227,11 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 	if held != nil {
 		return *held, nil
 	}
-	home, err := agentHarnessHome(r.opts.StateDir, request.GetAgentId())
+	homeID := request.GetAgentId()
+	if request.GetGlobalChat() {
+		homeID = globalChatKey(homeID, request.GetChatId())
+	}
+	home, err := agentHarnessHome(r.opts.StateDir, homeID)
 	if err != nil {
 		return harnessSignIn{}, acpSetupFailed
 	}
@@ -284,19 +280,27 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 
 // signInLaunch adds the start's sign-in to its launch. A launch inside a keeper already holds it.
 func (r *Runner) signInLaunch(ctx context.Context, l *lead, request *linkv1.StartAgent, launch adapterLaunch) (adapterLaunch, error) {
-	if r.opts.keeperCheckout != nil || !signInHarness(request.GetHarness()) {
-		return launch, nil
+	if r.opts.keeperCheckout == nil && signInHarness(request.GetHarness()) {
+		signIn, err := r.leadSignIn(ctx, l, request)
+		if err != nil {
+			return adapterLaunch{}, err
+		}
+		if err := validatePolicyCredentials(request, &signIn); err != nil {
+			return adapterLaunch{}, err
+		}
+		launch.SignIn = &signIn
+		if launch.Harness == antigravityHarness && !launch.AntigravityAuth.allows(launch.SignIn) {
+			return adapterLaunch{}, errAntigravityNotAdmitted
+		}
 	}
-	signIn, err := r.leadSignIn(ctx, l, request)
-	if err != nil {
-		return adapterLaunch{}, err
+	// The keeper reuses the prepared home without fetching files. Never acknowledge an
+	// unprepared launch or a handoff that carries another revision.
+	var applied []byte
+	if launch.SignIn != nil && launch.SignIn.Home != "" {
+		applied = launch.SignIn.AppliedFilesSHA256
 	}
-	if err := validatePolicyCredentials(request, &signIn); err != nil {
-		return adapterLaunch{}, err
-	}
-	launch.SignIn = &signIn
-	if launch.Harness == antigravityHarness && !launch.AntigravityAuth.allows(launch.SignIn) {
-		return adapterLaunch{}, errAntigravityNotAdmitted
+	if !bytes.Equal(applied, request.GetFilesSha256()) {
+		return adapterLaunch{}, errInstructionsMissing
 	}
 	return launch, nil
 }

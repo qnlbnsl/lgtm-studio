@@ -84,7 +84,8 @@ func runCompatibility(t *testing.T, program, workspace, checkout, commit string)
 	t.Helper()
 	runner := newTestRunner(t, program, workspace, time.Minute)
 	recorded := newRecorder()
-	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: compatibilityRun, CheckoutPath: checkout, File: compatibilityFile, Commit: commit, Branch: "main"}
+	req := approvedRun(t, compatibilityRun, checkout, commit, compatibilityFile)
+	req.Branch = "main"
 	if got := runner.Run(req, recorded.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %s", got)
 	}
@@ -174,8 +175,8 @@ exit 1
 		return "fixture-token", nil
 	}
 	recorded := newRecorder()
-	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: compatibilityRun, CheckoutPath: checkout, File: compatibilityFile,
-		Commit: commit, Branch: "main", FolderId: folder, EventName: "push"}
+	req := approvedRun(t, compatibilityRun, checkout, commit, compatibilityFile)
+	req.Branch, req.FolderId, req.EventName = "main", folder, "push"
 	if got := runner.Run(req, recorded.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %s", got)
 	}

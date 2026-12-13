@@ -369,7 +369,9 @@ WHERE id = $1`, id)
 	if err := projects.RemoveFolderHold(ctx, tx, id, startID); err != nil {
 		return true, err
 	}
-	if err := s.requestStartEnded(ctx, tx, id, startID, "agent_ended"); err != nil {
+	// Both the replacement and a fallback to the earlier mode resume this session.
+	// If neither can start, the final agent failure closes its remaining questions.
+	if err := s.requestStartEnded(ctx, tx, id, startID, StartEndedForModeChange); err != nil {
 		return true, err
 	}
 	if intent != nil {
@@ -378,7 +380,7 @@ WHERE id = $1`, id)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE agents SET writer_closed = true, state = 'idle', active_turn = NULL, holds_folder = false, `+clearTerminalDialog+`,
+UPDATE agents SET writer_closed = true, state = 'idle', active_turn = NULL, chat_idle_since = NULL, holds_folder = false, `+clearTerminalDialog+`,
     handoff_stop_id = NULL, handoff_release_start = NULL, handoff_release_by = NULL, handoff_release_stops = 0, handoff_closing = false, state_thread_revision = thread_revision WHERE id = $1`, id); err != nil {
 		return true, err
 	}

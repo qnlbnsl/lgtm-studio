@@ -373,6 +373,12 @@ message lgtm.v1.Statement
   3 exclusion bool
   4 removed bool
   5 earlier lgtm.v1.EarlierWording repeated
+  6 proposed bool
+  7 failure_prevented string
+  8 owner_work string
+  9 can_defer bool optional
+  10 pending bool
+  11 dropped_by_owner bool
 message lgtm.v1.EarlierWording
   1 revision uint32
   2 text string
@@ -380,6 +386,8 @@ message lgtm.v1.EarlierWording
 message lgtm.v1.AgreeEndResultRequest
   1 project_id string
   2 revision uint32
+  3 accept_numbers uint32 repeated
+  4 drop_numbers uint32 repeated
 message lgtm.v1.AgreeEndResultResponse
   1 stage lgtm.v1.ProjectStage
 message lgtm.v1.ReopenEndResultRequest
@@ -417,6 +425,8 @@ message lgtm.v1.ReviewRound
   6 scores lgtm.v1.StatementScore repeated
   7 opened_at google.protobuf.Timestamp
   8 closed_at google.protobuf.Timestamp optional
+  9 plan_bytes uint32 optional
+  10 plan_growth_warning bool
 message lgtm.v1.FindingRecord
   1 id string
   2 review_task_id string
@@ -565,6 +575,7 @@ enum lgtm.v1.ReviewRoundMode
   0 REVIEW_ROUND_MODE_UNSPECIFIED
   1 REVIEW_ROUND_MODE_FULL
   2 REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS
+  3 REVIEW_ROUND_MODE_BLOCKERS_ONLY
 enum lgtm.v1.ReviewSeriesState
   0 REVIEW_SERIES_STATE_UNSPECIFIED
   1 REVIEW_SERIES_STATE_OPEN

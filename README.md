@@ -56,7 +56,7 @@ The project lead's conversation stays beside every view of a project.
 LGTM Studio is three parts that meet only through one contract.
 
 - **The website** is what the pictures above show. It is a static build in Preact, Vite and TypeScript, in `src/frontend/`.
-- **The server** keeps the projects, the board and the agents. It is written in Go, in `src/server/`. It runs in a Docker Compose stack beside PostgreSQL and the OpenBao vault.
+- **The server** keeps the projects, the board and the agents. It is written in Go, in `src/server/`. The local desktop uses SQLite and protected local storage. The dedicated server uses PostgreSQL and the OpenBao vault.
 - **The client** runs on each machine that agents work on. It starts the agents and reports back. It is written in Go, in `src/client/`, and it runs on Linux and macOS.
 
 The contract is written in Protocol Buffers, in [`src/contracts/`](src/contracts/README.md).
@@ -109,7 +109,22 @@ to do, are not part of LGTM Studio. They live elsewhere and are loaded into it.
 
 ## Run LGTM Studio
 
-The stack guide, [deploy/README.md](deploy/README.md), describes every step.
+### Start on one computer
+
+The [packaged desktop](src/desktop/README.md) starts its own server and client without Docker.
+On Linux, it needs an unlocked Secret Service keyring.
+Closing the window leaves the service running.
+Use the desktop icon to reopen it or quit.
+To add a second computer, enable client access in Machines while the host remains online.
+
+The [release guide](scripts/release/README.md) describes how to build the desktop and server packages.
+For a checkout, follow the [desktop development instructions](src/desktop/README.md#run-the-desktop-from-a-checkout).
+An existing Compose workspace keeps its original storage.
+The local profile starts a separate workspace.
+
+### Run a dedicated server
+
+The [stack guide](deploy/README.md) describes every step.
 
 - The server, the website, PostgreSQL and OpenBao run as one Docker Compose stack on Linux.
 - On Linux, `deploy/stack-service.sh install` installs the stack as a service of your user.

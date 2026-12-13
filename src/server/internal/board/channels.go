@@ -97,7 +97,7 @@ func leadOf(a Agent) string {
 // reaches reports whether an agent may address another one: an agent of its own team, or, for a
 // lead, another lead of the project, through the Leads channel.
 func reaches(from, to Agent) bool {
-	return to.ProjectID == from.ProjectID && (teamOf(to) == teamOf(from) || from.IsLead() && to.IsLead())
+	return !to.isChat() && to.ProjectID == from.ProjectID && (teamOf(to) == teamOf(from) || from.IsLead() && to.IsLead())
 }
 
 // toOtherLeads reports whether a lead's post goes to other leads only, so that it belongs in the
@@ -246,7 +246,7 @@ WHERE a.project_id = $1 AND a.role IN ('lead', 'team_lead') ORDER BY a.role <> '
 		return members, nil
 	}
 	rows, err := q.Query(ctx, `
-SELECT id FROM agents WHERE id = $1 OR (started_by_agent_id = $1 AND role NOT IN ('lead', 'team_lead'))
+SELECT id FROM agents WHERE id = $1 OR (started_by_agent_id = $1 AND role IN ('builder', 'test_writer', 'reviewer'))
 ORDER BY id <> $1, id`, c.LeadID)
 	if err != nil {
 		return nil, err
@@ -306,7 +306,7 @@ SELECT c.id, c.project_id, c.kind, c.name, c.lead_agent_id, c.last_post_at, c.ar
     (SELECT count(*) FROM posts p WHERE p.channel_id = c.id AND p.status = 2),
     CASE WHEN c.kind = 1 THEN ARRAY(
         SELECT a.id FROM agents a
-        WHERE a.id = c.lead_agent_id OR (a.started_by_agent_id = c.lead_agent_id AND a.role NOT IN ('lead', 'team_lead'))
+        WHERE a.id = c.lead_agent_id OR (a.started_by_agent_id = c.lead_agent_id AND a.role IN ('builder', 'test_writer', 'reviewer'))
         ORDER BY a.id <> c.lead_agent_id, a.id)
     WHEN c.kind = 3 THEN ARRAY(
         SELECT a.id FROM agents a WHERE a.project_id = c.project_id AND a.role IN ('lead', 'team_lead')

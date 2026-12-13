@@ -57,7 +57,7 @@ const (
 	sentenceCheckingAgents    = "The machine is checking its running agents."
 	sentenceHarnessCannotLead = "This harness cannot start a lead yet."
 	sentenceChoiceUnavailable = "The selected agent choice is not available on this machine."
-	// revisionThreeProbeHarness is well formed and is never a lead harness in sprint 5.
+	// The readiness probe requests a well-formed harness absent from its inventory.
 	revisionThreeProbeHarness = "codex"
 	sentenceLinkMessageBroken = "The link message broke a rule of the contract."
 )
@@ -330,6 +330,77 @@ func revisionThreeFacts(os string, root *string) *linkv1.Event {
 	}}}
 }
 
+// A lead needs an eligible model as well as an installed harness. The
+// frame-size and readiness probes below use separate, incomplete inventories.
+const revisionThreeLeadHarness = "codex"
+
+// The generic machine signs the handshake but advertises no launch policy.
+// Only peers that implement the governed start exchange opt in here.
+func revisionThreeLeadLink(server *servertest.Server) linkv1connect.LinkServiceClient {
+	return revisionThreeLink(server, connect.WithInterceptors(leadPolicyInterceptor{}))
+}
+
+type leadPolicyInterceptor struct{}
+
+func (leadPolicyInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc { return next }
+func (leadPolicyInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return next
+}
+func (leadPolicyInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
+		return leadPolicyConn{next(ctx, spec)}
+	}
+}
+
+type leadPolicyConn struct{ connect.StreamingClientConn }
+
+func (c leadPolicyConn) Send(msg any) error {
+	if frame, ok := msg.(*linkv1.OpenRequest); ok && frame.GetHello() != nil {
+		frame.GetHello().StartAgentModelPolicyVersion = 2
+	}
+	return c.StreamingClientConn.Send(msg)
+}
+
+func leadObservation(t *testing.T, start *linkv1.Command) *webv1.ModelObservedSelection {
+	t.Helper()
+	policy := start.GetStartAgent().GetLaunchPolicy()
+	if policy.GetResolutionId() == "" || policy.GetApprovedModel().GetModel().GetHarness() != revisionThreeLeadHarness || policy.GetPlacement() == nil {
+		t.Fatal("The lead start did not carry the approved model and placement.")
+	}
+	return &webv1.ModelObservedSelection{
+		ResolutionId: policy.GetResolutionId(), Selection: proto.CloneOf(policy.GetApprovedModel().GetModel()),
+		Placement: proto.CloneOf(policy.GetPlacement()),
+	}
+}
+
+func (p *revisionThreePeer) qualifyLead(t *testing.T, os string, root *string) {
+	t.Helper()
+	facts := revisionThreeFacts(os, root)
+	facts.GetFacts().Isolation.NestedHarnesses = []string{revisionThreeLeadHarness}
+	p.event(t, facts)
+	p.awaitAck(t, p.sendEvent(t, &linkv1.Event{Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
+		Harnesses: []*linkv1.Harness{{Name: revisionThreeLeadHarness, Version: proto.String("fixture-harness")}},
+	}}}))
+	describe := p.awaitCommand(t, "the description command", func(command *linkv1.Command) bool {
+		return command.GetDescribeHarness().GetHarness() == revisionThreeLeadHarness
+	})
+	const model = "gpt-6.1-sol"
+	p.event(t, &linkv1.Event{Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: &linkv1.HarnessDescribed{
+		CommandId: describe.GetId(), Harness: revisionThreeLeadHarness,
+		Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{
+			AdapterVersion: revisionThreeAdapter, SignedIn: true,
+			Models: []*linkv1.HarnessModel{{
+				Id: model, Label: "Sol", CanonicalModel: proto.String(model),
+				LaunchTiers: []webv1.ModelLaunchTier{webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD},
+				Efforts:     []*linkv1.HarnessOption{{Id: "medium", Label: "Medium"}, {Id: "high", Label: "High"}},
+			}},
+			Modes: []*linkv1.HarnessOption{{Id: "agent", Label: "Automatic review"}},
+		}},
+	}}})
+	p.result(t, describe, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, p.written)
+	p.event(t, revisionThreeInventory())
+}
+
 func revisionThreeInventory(entries ...*linkv1.HeldAgentStart) *linkv1.Event {
 	return &linkv1.Event{Report: &linkv1.Event_AgentStarts{AgentStarts: &linkv1.AgentStarts{Starts: entries}}}
 }
@@ -446,6 +517,30 @@ func revisionThreeFeedHead(t *testing.T, observer *pgx.Conn) int64 {
 func TestServerLinkRevisionThreeWiring(t *testing.T) {
 	t.Run("SignedWelcome", testRevisionThreeSignedWelcome)
 	t.Run("CleanupDeferredCreationAndRestart", testRevisionThreeAssembledInventory)
+}
+
+func TestServerLinkRevisionThreeRequiresLeadPolicy(t *testing.T) {
+	server := servertest.Start(t, servertest.Options{Password: revisionThreePassword})
+	machine, clients := joinFixtureWiringMachine(t, server)
+	approveFixtureWiringMachine(t, clients, machine.ID)
+	observer := fixtureLinkObserver(t, server)
+	projects := lgtmv1connect.NewProjectServiceClient(revisionThreeWebClient(t, server), server.URL)
+
+	// A complete inventory and a working nested sandbox cannot substitute
+	// for a client that supports the launch policy in its signed handshake.
+	peer := connectRevisionThree(t, server.Link(), machine, 0)
+	root := revisionThreeRoot
+	peer.qualifyLead(t, "Legacy peer", &root)
+	repository := createProbeRepository(t, peer, projects, machine.ID, root, "legacy-peer")
+	_, err := projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
+		ClientId: machine.ID, RepositoryId: repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
+		Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
+	}, "fixture-legacy-lead"))
+	requireRevisionThreeStatus(t, err, connect.CodeFailedPrecondition, sentenceChoiceUnavailable, "The unsupported launch")
+	if storetest.Scalar[bool](t, observer, `SELECT EXISTS (SELECT FROM projects) OR EXISTS (SELECT FROM agents)
+		OR EXISTS (SELECT FROM link_commands WHERE action='start_agent')`) {
+		t.Fatal("A client without launch policy support received partial launch work.")
+	}
 }
 
 // testRevisionThreeSignedWelcome runs today. It is red at the base only because the server speaks revision 2.
@@ -1099,23 +1194,8 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	projects := lgtmv1connect.NewProjectServiceClient(web, server.URL)
 	agents := lgtmv1connect.NewAgentServiceClient(web, server.URL)
 	root := revisionThreeRoot
-	peer := connectRevisionThree(t, server.Link(), machine, 0)
-	peer.event(t, revisionThreeFacts("Feed budget", &root))
-	version := "fixture-harness"
-	peer.awaitAck(t, peer.sendEvent(t, &linkv1.Event{Report: &linkv1.Event_HarnessesFound{HarnessesFound: &linkv1.HarnessesFound{
-		Harnesses: []*linkv1.Harness{{Name: revisionThreeHarness, Version: &version}},
-	}}}))
-	describe := peer.awaitCommand(t, "the description command", func(command *linkv1.Command) bool {
-		return command.GetDescribeHarness().GetHarness() == revisionThreeHarness
-	})
-	peer.event(t, &linkv1.Event{Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: &linkv1.HarnessDescribed{
-		CommandId: describe.GetId(), Harness: revisionThreeHarness,
-		Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{
-			AdapterVersion: revisionThreeAdapter, SignedIn: true, Modes: []*linkv1.HarnessOption{{Id: "auto", Label: "Auto"}},
-		}},
-	}}})
-	peer.result(t, describe, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.written)
-	peer.event(t, revisionThreeInventory())
+	peer := connectRevisionThree(t, revisionThreeLeadLink(server), machine, 0)
+	peer.qualifyLead(t, "Feed budget", &root)
 
 	leads := make([]revisionThreeLead, revisionThreeLeads)
 	for i := range leads {
@@ -1141,11 +1221,11 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	for i := range leads {
 		peer.heartbeat(t)
 		reply, err := projects.CreateProject(t.Context(), keyedRequest(&webv1.CreateProjectRequest{
-			ClientId: machine.ID, RepositoryId: leads[i].repository, Goal: revisionThreeGoal, Harness: revisionThreeHarness,
+			ClientId: machine.ID, RepositoryId: leads[i].repository, Goal: revisionThreeGoal, Harness: revisionThreeLeadHarness,
 			Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 		}, fmt.Sprintf("fixture-backlog-project-%02d", i)))
 		if err != nil {
-			t.Fatalf("A backlog project was not created. Received code %s.", connect.CodeOf(err))
+			t.Fatalf("A backlog project was not created: %v", err)
 		}
 		leads[i].project, leads[i].agent = reply.Msg.GetProjectId(), reply.Msg.GetLeadAgentId()
 		start := peer.awaitCommand(t, "a backlog start", func(command *linkv1.Command) bool {
@@ -1154,6 +1234,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 		leads[i].start = start.GetId()
 		peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
 			AgentId: leads[i].agent, StartId: leads[i].start, RunId: machine.RunID, SessionId: fmt.Sprintf("backlog-session-%02d", i),
+			ObservedSelection: leadObservation(t, start),
 		}}})
 		peer.result(t, start, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.written)
 	}
@@ -1176,7 +1257,7 @@ func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
 	}
 	mark := revisionThreeMark(t, observer, machine.ID)
 	machine.AcknowledgedEventNumber, machine.LastEventNumber = mark, mark
-	peer = connectRevisionThree(t, server.Link(), machine, mark)
+	peer = connectRevisionThree(t, revisionThreeLeadLink(server), machine, mark)
 	inventoryNumber := mark + 1
 	stops := make([]string, 0, revisionThreeLeads)
 	for range leads {

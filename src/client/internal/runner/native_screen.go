@@ -10,7 +10,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
@@ -565,15 +564,6 @@ func (s *nativeSession) failNativeCancel(turn *nativeTurn) (linkv1.CommandOutcom
 	s.finishNativeTurn(turn, linkv1.TurnOutcome_TURN_OUTCOME_FAILED, "The program did not confirm the interruption.")
 	s.flushQueue()
 	return actionFailed, nil
-}
-
-func guardProcessAttrs(handoff guardHandoff) *unix.SysProcAttr {
-	if handoff.Leader && handoff.Terminal && handoff.Launch.Native != nil {
-		// A size change signals the terminal's foreground group, which is the guarded
-		// group. No signal is sent to a saved process identifier.
-		return &unix.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-	}
-	return &unix.SysProcAttr{Setpgid: true}
 }
 
 // screenDialog screens the whole text of a dialog before it cuts it to the report's size, so that a

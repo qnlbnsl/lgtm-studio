@@ -59,6 +59,7 @@ type Options struct {
 	Clients     lgtmv1connect.ClientServiceHandler
 	Projects    lgtmv1connect.ProjectServiceHandler
 	Agents      lgtmv1connect.AgentServiceHandler
+	Chats       lgtmv1connect.ChatServiceHandler
 	Link        linkv1connect.LinkServiceHandler
 	// Work is the board of each project: sprints, tasks, posts and the workflow. GetServer lists it
 	// when it is mounted.
@@ -214,6 +215,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.SessionServiceSignOutProcedure:   true,
 
 	lgtmv1connect.ClientServiceWatchClientsProcedure:        true,
+	lgtmv1connect.ClientServiceGetClientEnrollmentProcedure: true,
+	lgtmv1connect.ClientServiceSetClientAccessProcedure:     true,
 	lgtmv1connect.ClientServiceCreateClientTokenProcedure:   true,
 	lgtmv1connect.ClientServiceRevokeClientTokenProcedure:   true,
 	lgtmv1connect.ClientServiceApproveClientProcedure:       true,
@@ -254,6 +257,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.SettingsServiceSetModelDefaultsProcedure:     true,
 	lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure: true,
 	lgtmv1connect.SettingsServiceSetServiceSettingsProcedure:   true,
+	lgtmv1connect.SettingsServiceGetPortableSetupProcedure:     true,
+	lgtmv1connect.SettingsServiceRestorePortableSetupProcedure: true,
 	lgtmv1connect.SettingsServiceGetServerStatusProcedure:      true,
 	lgtmv1connect.SettingsServiceCheckForUpdateProcedure:       true,
 	lgtmv1connect.SettingsServiceRestartServerProcedure:        true,
@@ -265,6 +270,14 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.NotificationServiceWatchNotificationsProcedure:        true,
 	lgtmv1connect.NotificationServiceRetryNotificationProcedure:         true,
 	lgtmv1connect.NotificationServiceMarkNotificationsReadProcedure:     true,
+
+	lgtmv1connect.ChatServiceListChatsProcedure:        true,
+	lgtmv1connect.ChatServiceCreateChatProcedure:       true,
+	lgtmv1connect.ChatServiceRenameChatProcedure:       true,
+	lgtmv1connect.ChatServiceGetReadUpProcedure:        true,
+	lgtmv1connect.ChatServiceSetReadUpProcedure:        true,
+	lgtmv1connect.ChatServiceProposePromotionProcedure: true,
+	lgtmv1connect.ChatServiceAnswerPromotionProcedure:  true,
 
 	lgtmv1connect.AgentServiceCreateModelProjectIntentProcedure: true,
 	lgtmv1connect.AgentServiceGrantModelOverrideProcedure:       true,
@@ -311,6 +324,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.PreviewServiceRemovePreviewProcedure:  true,
 
 	lgtmv1connect.ActionServiceListActionsProcedure:               true,
+	lgtmv1connect.ActionServiceSetActionApprovalProcedure:         true,
 	lgtmv1connect.ActionServiceRunActionProcedure:                 true,
 	lgtmv1connect.ActionServiceCancelActionRunProcedure:           true,
 	lgtmv1connect.ActionServiceWatchActionRunsProcedure:           true,
@@ -580,6 +594,8 @@ func NewHandler(options Options) http.Handler {
 			protocol, guard, readLimit, redactMalformedJSON(messageMalformed))
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.ClientServiceWatchClientsProcedure,
+			lgtmv1connect.ClientServiceGetClientEnrollmentProcedure,
+			lgtmv1connect.ClientServiceSetClientAccessProcedure,
 			lgtmv1connect.ClientServiceCreateClientTokenProcedure,
 			lgtmv1connect.ClientServiceRevokeClientTokenProcedure,
 			lgtmv1connect.ClientServiceApproveClientProcedure,
@@ -632,6 +648,17 @@ func NewHandler(options Options) http.Handler {
 			// The guided first run of 2026-12-07: the folder scan and the folder tree.
 			lgtmv1connect.ProjectServiceScanFoldersProcedure,
 			lgtmv1connect.ProjectServiceListFoldersProcedure)
+	}
+	if options.Chats != nil {
+		_, handler := lgtmv1connect.NewChatServiceHandler(options.Chats, protocol, guard, readLimit, webDecoding)
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.ChatServiceListChatsProcedure,
+			lgtmv1connect.ChatServiceCreateChatProcedure,
+			lgtmv1connect.ChatServiceRenameChatProcedure,
+			lgtmv1connect.ChatServiceGetReadUpProcedure,
+			lgtmv1connect.ChatServiceSetReadUpProcedure,
+			lgtmv1connect.ChatServiceProposePromotionProcedure,
+			lgtmv1connect.ChatServiceAnswerPromotionProcedure)
 	}
 	if options.Agents != nil {
 		_, handler := lgtmv1connect.NewAgentServiceHandler(redactingAgentService{options.Agents},
@@ -694,6 +721,8 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.SettingsServiceSetModelDefaultsProcedure,
 			lgtmv1connect.SettingsServiceWatchServiceSettingsProcedure,
 			lgtmv1connect.SettingsServiceSetServiceSettingsProcedure,
+			lgtmv1connect.SettingsServiceGetPortableSetupProcedure,
+			lgtmv1connect.SettingsServiceRestorePortableSetupProcedure,
 			lgtmv1connect.SettingsServiceGetServerStatusProcedure,
 			lgtmv1connect.SettingsServiceCheckForUpdateProcedure,
 			lgtmv1connect.SettingsServiceRestartServerProcedure)
@@ -801,6 +830,7 @@ func NewHandler(options Options) http.Handler {
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.ActionServiceListActionsProcedure,
+			lgtmv1connect.ActionServiceSetActionApprovalProcedure,
 			lgtmv1connect.ActionServiceRunActionProcedure,
 			lgtmv1connect.ActionServiceCancelActionRunProcedure,
 			lgtmv1connect.ActionServiceWatchActionRunsProcedure,
@@ -1144,6 +1174,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.ProjectServiceWatchRepositoriesProcedure] != nil {
 			services = append(services, lgtmv1connect.ProjectServiceName)
 		}
+		if r.web[lgtmv1connect.ChatServiceListChatsProcedure] != nil {
+			services = append(services, lgtmv1connect.ChatServiceName)
+		}
 		if r.web[lgtmv1connect.AgentServiceWatchAgentsProcedure] != nil {
 			services = append(services, lgtmv1connect.AgentServiceName)
 		}
@@ -1237,7 +1270,11 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 // A task, a post, a project and a message carry long text, so the calls that write them read more.
 func webReadMaxBytes(procedure string) int {
 	switch procedure {
-	case lgtmv1connect.ProjectServiceCreateProjectProcedure,
+	case lgtmv1connect.ChatServiceCreateChatProcedure,
+		lgtmv1connect.ChatServiceSetReadUpProcedure,
+		lgtmv1connect.ChatServiceProposePromotionProcedure,
+		lgtmv1connect.ChatServiceAnswerPromotionProcedure,
+		lgtmv1connect.ProjectServiceCreateProjectProcedure,
 		lgtmv1connect.AgentServiceCreateModelProjectIntentProcedure,
 		lgtmv1connect.AgentServiceSendMessageProcedure,
 		lgtmv1connect.AgentServiceResumeAgentProcedure,
@@ -1431,4 +1468,16 @@ func (s redactingRequestService) WatchRules(ctx context.Context, req *connect.Re
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(messageMalformed))
 	}
 	return s.RequestServiceHandler.WatchRules(ctx, req, stream)
+}
+
+// LinkOnly limits the local installation's second listener to registered client
+// procedures. The website, sign-in, settings, callbacks and health check stay local.
+func LinkOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.RawPath != "" || !linkProcedures[req.URL.Path] {
+			http.NotFound(w, req)
+			return
+		}
+		next.ServeHTTP(w, req)
+	})
 }

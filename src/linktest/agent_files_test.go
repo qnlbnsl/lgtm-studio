@@ -432,9 +432,13 @@ func TestAgentFilesSetupShowsWhatTheStartReceived(t *testing.T) {
 		&webv1.SkillFile{Path: "references/notes.md", Content: []byte("Notes of the skill.\n")})
 	repository, _ := m.addRepository(t, nil)
 	_, lead := m.createProject(t, repository, "setup goal", "claude")
-	start, _ := m.latestStart(t, lead, 0)
+	start, command := m.latestStart(t, lead, 0)
 	opening, report := m.opening(t, start), m.report(t, start)
+	f.idle(t, lead, "the lead")
 	setup := f.waitSetup(t, lead, start)
+	if !setup.GetFilesApplied() || setup.GetMachineId() != m.id || !slices.Equal(setup.GetFilesSha256(), command.GetFilesSha256()) {
+		t.Error("Setup did not confirm the managed files installed for this start on the selected machine.")
+	}
 	if opening.SystemPrompt != setup.GetInstructions() {
 		t.Error("The instructions in Setup differ from the system prompt that the stand-in received.")
 	}
@@ -456,8 +460,6 @@ func TestAgentFilesSetupShowsWhatTheStartReceived(t *testing.T) {
 	if !slices.ContainsFunc(setup.GetFixed(), func(file *webv1.StartFile) bool { return file.GetText() != "" }) {
 		t.Error("Setup does not show LGTM Studio's own keys.")
 	}
-	f.idle(t, lead, "the lead")
-
 	// The server loses the record of the start's files before the client asks for them.
 	observer := openObserver(t, f.server)
 	var observerMu sync.Mutex
@@ -480,6 +482,9 @@ func TestAgentFilesSetupShowsWhatTheStartReceived(t *testing.T) {
 	})
 	if reason := failed.GetFailure().GetReason(); reason != webv1.AgentFailureReason_AGENT_FAILURE_REASON_INSTRUCTIONS_MISSING {
 		t.Errorf("The start whose files the server cannot serve failed with %s, want instructions missing.", reason)
+	}
+	if f.setup(t, failing).GetFilesApplied() {
+		t.Error("Setup confirmed delivery for a start that never received its files.")
 	}
 }
 

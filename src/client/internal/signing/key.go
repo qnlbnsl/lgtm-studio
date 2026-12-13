@@ -7,11 +7,12 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -55,11 +56,10 @@ func ReadyKey(stateDir string) string {
 // mode 0600 or less.
 func privateFile(path string) bool {
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && stat.Uid == uint32(os.Geteuid())
+	return platform.PrivatePath(path, info)
 }
 
 // MakeKey returns the public half of the machine's signing key in the OpenSSH form
@@ -80,19 +80,19 @@ func MakeKey(ctx context.Context, stateDir string) (string, linkv1.SigningKeyRef
 	if !filepath.IsAbs(stateDir) {
 		return "", failed
 	}
-	keygen, err := exec.LookPath("ssh-keygen")
+	keygen, err := keygenPath()
 	if err != nil {
 		return "", failed
 	}
 	makeKey.Lock()
 	defer makeKey.Unlock()
 	folder := filepath.Join(stateDir, keyFolder)
-	if err := os.Mkdir(folder, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := platform.Mkdir(folder); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", notWritable
 	}
 	if info, err := os.Lstat(folder); err != nil || !info.IsDir() {
 		return "", notWritable
-	} else if info.Mode().Perm() != 0o700 && os.Chmod(folder, 0o700) != nil {
+	} else if !secureKeyFolder(folder, info) {
 		return "", notWritable
 	}
 	path := KeyPath(stateDir)
@@ -168,6 +168,6 @@ func runKeygen(ctx context.Context, keygen string, args ...string) ([]byte, erro
 	cmd.Env = append(env, "SSH_ASKPASS_REQUIRE=never")
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	err := cmd.Run()
+	err := runDetached(cmd)
 	return stdout.Bytes(), err
 }

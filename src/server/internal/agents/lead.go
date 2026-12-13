@@ -45,10 +45,22 @@ func WithSelectedLeadChoice(ctx context.Context) context.Context {
 // it is set, and otherwise in the saved run mode of the harness (rule 7 of the interactive parity
 // design). The interactive mode needs a machine that proves it (rule 8).
 func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps) error {
+	return s.createConversation(ctx, tx, lead, goal, steps, conversation{role: "lead", ownerDefault: projects.OwnerHarnessDefault(ctx)})
+}
+
+type conversation struct {
+	role                    string
+	chatID, opening, parent *string
+	ownerDefault            bool
+}
+
+// A chat shares start validation and accounting with a lead. It has its own
+// identity from the first insert, so the unique project lead never changes.
+func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps, c conversation) error {
 	var err error
 	var signInRevision *int64
 	var mode webv1.RunMode
-	if projects.OwnerHarnessDefault(ctx) {
+	if c.ownerDefault {
 		account, err := s.chooseLeadSignIn(ctx, tx, lead.ClientId, lead.Harness, lead.SignInId)
 		if err != nil {
 			return err
@@ -151,11 +163,11 @@ func (s *Service) CreateLead(ctx context.Context, tx *store.Tx, lead *webv1.Agen
 INSERT INTO agents (
     id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision, branch,
-    sign_in_id, sign_in_revision, owner_harness_default
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14)`,
+    sign_in_id, sign_in_revision, owner_harness_default, role, chat_id, chat_opening, started_by_agent_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		lead.GetId(), lead.GetProjectId(), lead.GetClientId(), lead.GetName(), lead.GetHarness(),
 		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision, lead.Branch,
-		lead.SignInId, signInRevision, projects.OwnerHarnessDefault(ctx))
+		lead.SignInId, signInRevision, c.ownerDefault, c.role, c.chatID, c.opening, c.parent)
 	if err != nil {
 		return err
 	}
@@ -213,10 +225,10 @@ WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
 			}
 		}
 	}
-	// The goal that opens the agent's first turn belongs to its first start, as every later message
-	// belongs to the start that it was sent to, so that only that start's receipt marks it as begun.
+	// A promoted lead opens after the repository chat. Only its new goal belongs to this start.
 	_, err = tx.Exec(ctx, `
-UPDATE thread_items SET start_id = $2 WHERE agent_id = $1 AND number = 1 AND kind = 'user' AND start_id IS NULL`, agentID, startID)
+UPDATE thread_items SET start_id = $2 WHERE agent_id = $1 AND kind = 'user' AND start_id IS NULL
+    AND number = (SELECT start_turn FROM agents WHERE id = $1)`, agentID, startID)
 	return err
 }
 
@@ -244,6 +256,24 @@ func readStartHarnessDescription(ctx context.Context, q machines.Querier, machin
 	if harness != "antigravity" || signInID == "" {
 		return readLeadHarnessDescription(ctx, q, machineID, harness)
 	}
+	return readAccountHarnessDescription(ctx, q, machineID, harness, signInID)
+}
+
+// Use the same account inventory as the model resolver. A different
+// account's machine-wide description may even report that it is signed out.
+func readResolvedHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness, signInID string) (*webv1.HarnessDescription, error) {
+	if signInID != "" {
+		desc, err := readAccountHarnessDescription(ctx, q, machineID, harness, signInID)
+		if err != nil || desc != nil || harness == "antigravity" {
+			return desc, err
+		}
+	}
+	// A local login or an older machine-wide check can supply the choice
+	// only if the resolver has already approved that placement.
+	return readStartHarnessDescription(ctx, q, machineID, harness, signInID)
+}
+
+func readAccountHarnessDescription(ctx context.Context, q machines.Querier, machineID, harness, signInID string) (*webv1.HarnessDescription, error) {
 	var data []byte
 	err := q.QueryRow(ctx, `
 SELECT harness_description FROM sign_in_machines

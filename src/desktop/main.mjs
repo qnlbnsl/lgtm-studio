@@ -1,44 +1,26 @@
-// A fresh desktop starts a private local stack. A configured website opens in the same window
-// and can be hosted on a different machine, including by the frontend development server.
-//
-// The window signs in with the server's password from a file, so the owner types no password. The
-// sign-in runs in an isolated world of the window: the request carries the website's origin, so the
-// server sets the cookie that the website uses, and the website's own code never sees the password.
-//
-// The settings come from environment variables, or from local.json beside this file:
-//   LGTM_DESKTOP_URL            the website's address, such as https://studio.example:4179
-//   LGTM_DESKTOP_CERTIFICATE    the SHA-256 fingerprint of the website's own certificate, as
-//                               "sha256/<base64>"; the window trusts that certificate only
-//   LGTM_DESKTOP_PASSWORD_FILE  a file that holds the server's password
-import { app, BrowserWindow, dialog, session, shell } from 'electron';
+// Electron keeps one background owner of the configured services. Windows can
+// be hidden, reopened or recreated without launching a second set of children.
+import { app, BrowserWindow, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
 import { installDebugShipping } from './debug-shipping.mjs';
-import { desktopURL, startSingleNode } from './single-node.mjs';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { startNative } from './native.mjs';
+import { limitLocalCookie } from './local-sessions.mjs';
+import { WorkerCancelled } from './windows-worker.mjs';
+import { readSettings } from './settings.mjs';
+import { startSingleNode } from './single-node.mjs';
+import { installTray } from './tray.mjs';
+import { describeWork, stopLocalWork } from './work.mjs';
+import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-
-/** The settings: the environment first, then local.json. */
-function readSettings() {
-  const file = join(here, 'local.json');
-  const local = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-  const url = process.env.LGTM_DESKTOP_URL || local.url;
-  const data = join(app.getPath('userData'), 'single-node');
-  return {
-    data, singleNode: !url, url: desktopURL(url),
-    certificate: process.env.LGTM_DESKTOP_CERTIFICATE || local.certificate || '',
-    passwordFile: url ? process.env.LGTM_DESKTOP_PASSWORD_FILE || local.passwordFile || '' : join(data, 'website.password'),
-  };
-}
-
-const settings = readSettings();
-installDebugShipping({ app, BrowserWindow, session, settings });
-const origin = settings.url.origin;
+const stopping = new AbortController();
+let settings, tray, primary, loading, service, ready = false;
+let startup;
 
 /** True for an address of the website itself. */
 const ownAddress = (address) => {
-  try { return new URL(address).origin === origin; } catch { return false; }
+  try { return new URL(address).origin === settings.url.origin; } catch { return false; }
 };
 
 /** The address of a link that leaves the website opens in the owner's browser, when it is a web address. */
@@ -59,7 +41,7 @@ function trustOwnCertificate(ses, verifyLocal) {
       void verifyLocal(request.certificate).then(ok => callback(ok ? 0 : -2), () => callback(-2));
       return;
     }
-    const own = request.hostname === settings.url.hostname && settings.certificate !== ''
+    const own = request.hostname === settings.url.hostname && Boolean(settings.certificate)
       && request.certificate.fingerprint === settings.certificate;
     callback(own ? 0 : -3);
   });
@@ -103,11 +85,13 @@ async function signIn(contents) {
   }
 }
 
-function createWindow() {
+function createWindow(show) {
   const win = new BrowserWindow({
     width: 1440, height: 900, title: 'LGTM Studio', show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  primary = win;
+  tray.track(win);
   const contents = win.webContents;
   // A link to another site opens in the browser, and the window stays on the website.
   contents.setWindowOpenHandler(({ url }) => {
@@ -116,6 +100,11 @@ function createWindow() {
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
+    if (url === 'about:blank#retry' && contents.getURL().startsWith('data:')) {
+      event.preventDefault();
+      loadStudio(win);
+      return;
+    }
     if (ownAddress(url)) return;
     event.preventDefault();
     openOutside(url);
@@ -124,50 +113,134 @@ function createWindow() {
   // the website starts with its session; a second sign-in in a row is not attempted, so a refused password cannot loop.
   let justSignedIn = false;
   contents.on('did-finish-load', async () => {
+    if (settings.profile === 'local') return;
     if (justSignedIn) { justSignedIn = false; return; }
     const outcome = await signIn(contents);
     if (outcome !== 'already signed in') console.log(`LGTM Studio desktop: ${outcome}.`);
     if (outcome === 'signed in') { justSignedIn = true; contents.reload(); }
   });
-  contents.on('did-fail-load', (_event, code, description, address) => {
-    console.log(`LGTM Studio desktop: ${address} did not load (${code} ${description}).`);
-  });
-  win.once('ready-to-show', () => win.show());
-  void win.loadURL(settings.url.href);
+  if (show) win.once('ready-to-show', () => win.show());
+  loadStudio(win);
 }
 
-const stopping = new AbortController();
-app.on('before-quit', () => stopping.abort());
-if (settings.singleNode && !app.requestSingleInstanceLock()) app.quit();
-else app.whenReady().then(async () => {
-  // In development the Vite server renames its prepared modules when its settings change, and a cached copy of the
-  // old ones leaves the window blank. The app starts with an empty cache; the session cookie is kept.
-  await session.defaultSession.clearCache();
+function loadStudio(win) {
+  void win.loadURL(settings.url.href).catch(() => {
+    if (win.isDestroyed() || stopping.signal.aborted) return;
+    const offline = '<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px">' +
+      '<h2>Studio could not reach the website</h2><p>Check the server and your connection.</p>' +
+      '<button onclick="location.href=\'about:blank#retry\'">Try again</button></main>';
+    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(offline)).catch(() => {});
+  });
+}
+
+function open() {
+  const win = ready ? primary : loading;
+  if (!win || win.isDestroyed()) {
+    if (ready) createWindow(true);
+    return;
+  }
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  if (ready && win.webContents.getURL().startsWith('data:')) loadStudio(win);
+}
+
+// Only an explicit native menu choice can resume a signed-out local window.
+async function signInLocal() {
+  if (!ready || stopping.signal.aborted) return;
+  try {
+    const changed = await service.signIn();
+    if (stopping.signal.aborted) return;
+    if (changed && primary && !primary.isDestroyed()) loadStudio(primary);
+    open();
+  } catch {
+    if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', 'Studio could not sign in. Check the local server and try again.');
+  }
+}
+
+function progress(status) {
+  if (loading && !loading.isDestroyed()) {
+    void loading.webContents.executeJavaScript(
+      `document.getElementById('status').textContent = ${JSON.stringify(status)}`
+    ).catch(() => {});
+  }
+}
+
+function onExit(message) {
+  if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', message + ' Quit and restart Studio to reconnect.');
+}
+
+function work() {
+  return {
+    role: settings.profile === 'compose' ? 'client' : service?.role ?? settings.role,
+    workerId: service?.workerId,
+    clientDir: settings.clientDir,
+    fetch: settings.profile === 'local' ? service.fetch : ((path, init) => session.defaultSession.fetch(new URL(path, settings.url).href,
+      { ...init, credentials: 'include', redirect: 'error' })),
+  };
+}
+
+async function stop() {
+  // A confirmation during startup cancels enrollment and waits for rollback.
+  if (!ready) stopping.abort();
+  await startup.catch(() => {});
+  if (ready) {
+    try { await stopLocalWork(work()); }
+    catch { dialog.showErrorBox('LGTM Studio', 'Studio could not verify every interruption. Check the work status when you reconnect.'); }
+  }
+  stopping.abort();
+  await service?.stop();
+}
+
+async function start() {
+  const ses = session.defaultSession;
+  tray = installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, role: settings.role, profile: settings.profile,
+    signIn: signInLocal,
+    open, describeWork: () => ready ? describeWork(work()) : 'Studio is still starting.', stop });
+  // A renderer with unsaved changes must not leave a half-stopped desktop after confirmation.
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-prevent-unload', event => { if (stopping.signal.aborted) event.preventDefault(); });
+  });
+  await ses.clearCache();
+  if (settings.profile === 'local') limitLocalCookie(ses.webRequest, settings.url);
   let verifyLocal;
-  let loading;
-  if (settings.singleNode) {
+  if (settings.role !== 'viewer') {
     loading = new BrowserWindow({ title: 'LGTM Studio', width: 540, height: 210,
       webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
+    tray.track(loading);
     await loading.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px"><h2>Starting LGTM Studio</h2><p id="status" role="status">Preparing local services…</p></main>'));
-    loading.on('closed', () => { if (!verifyLocal) app.quit(); });
-    verifyLocal = await startSingleNode(here, settings.data, stopping.signal, message => {
-      if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', message + ' Reopen Studio to reconnect it.');
-    }, process.env, status => {
-      if (!loading.isDestroyed()) {
-        void loading.webContents.executeJavaScript(
-          `document.getElementById('status').textContent = ${JSON.stringify(status)}`
-        ).catch(() => {});
-      }
-    });
+    stopping.signal.throwIfAborted();
+    if (settings.profile === 'compose') {
+      verifyLocal = await startSingleNode(here, settings.data, stopping.signal, onExit, process.env, progress);
+    } else {
+      service = await startNative({ settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
+        promptWorker: options => dialog.showMessageBox(options), onExit, setRole: tray.setRole });
+    }
   }
-  trustOwnCertificate(session.defaultSession, verifyLocal);
-  limitPermissions(session.defaultSession);
-  createWindow();
-  loading?.close();
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-}).catch(error => {
-  if (!stopping.signal.aborted) dialog.showErrorBox('LGTM Studio', error.message);
-  app.quit();
-});
+  stopping.signal.throwIfAborted();
+  trustOwnCertificate(ses, verifyLocal);
+  limitPermissions(ses);
+  ready = true;
+  createWindow(!loading || loading.isVisible());
+  loading?.destroy();
+}
 
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+async function launch() {
+  if (!app.requestSingleInstanceLock()) return app.exit(0);
+  try {
+    settings = readSettings({ here, userData: app.getPath('userData'), resources: process.resourcesPath, packaged: app.isPackaged });
+    installDebugShipping({ app, BrowserWindow, session, settings });
+    await app.whenReady();
+    startup = start();
+    await startup;
+  } catch (error) {
+    if (stopping.signal.aborted) return;
+    stopping.abort();
+    await service?.stop().catch(() => {});
+    if (error instanceof WorkerCancelled) return app.exit(0);
+    dialog.showErrorBox('LGTM Studio', error.message);
+    app.exit(1);
+  }
+}
+
+void launch();

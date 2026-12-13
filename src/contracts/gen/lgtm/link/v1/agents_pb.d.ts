@@ -467,6 +467,28 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: bool restore_session_backup = 81;
    */
   restoreSessionBackup: boolean;
+
+  /**
+   * The stable conversation identifier on a chat's initial start and every resume.
+   *
+   * @generated from field: string chat_id = 82;
+   */
+  chatId: string;
+
+  /**
+   * A global chat uses an isolated, client-created scratch directory. There is no
+   * resolved path, folder target, shared claim, repository setup or Studio tool.
+   *
+   * @generated from field: bool global_chat = 83;
+   */
+  globalChat: boolean;
+
+  /**
+   * The repository chat whose edits the client staged for this new project's lead.
+   *
+   * @generated from field: string promotion_source_agent_id = 91;
+   */
+  promotionSourceAgentId: string;
 };
 
 /**
@@ -1553,6 +1575,14 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 13;
    */
   observedSelection?: ModelObservedSelection | undefined;
+
+  /**
+   * The 32-byte StartAgent.files_sha256 verified and installed in this start's private
+   * profile, before the client adds its own launch settings. Empty without a receipt.
+   *
+   * @generated from field: bytes applied_files_sha256 = 14;
+   */
+  appliedFilesSha256: Uint8Array;
 };
 
 /**
@@ -2080,6 +2110,21 @@ export declare type TurnEnded = Message<"lgtm.link.v1.TurnEnded"> & {
    * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 9;
    */
   observedSelection?: ModelObservedSelection | undefined;
+
+  /**
+   * A project chat reports up to 256 screened worktree-relative paths (8,192
+   * bytes total) that changed during the turn. Concurrent edits can be included.
+   *
+   * @generated from field: repeated string project_chat_changed_paths = 10;
+   */
+  projectChatChangedPaths: string[];
+
+  /**
+   * True when observation failed or the changed path list was truncated.
+   *
+   * @generated from field: bool project_chat_changes_incomplete = 11;
+   */
+  projectChatChangesIncomplete: boolean;
 };
 
 /**
@@ -2319,6 +2364,13 @@ export enum AgentToolSet {
    * @generated from enum value: AGENT_TOOL_SET_REPOSITORY = 3;
    */
   REPOSITORY = 3,
+
+  /**
+   * A side conversation may read project records without directing the team.
+   *
+   * @generated from enum value: AGENT_TOOL_SET_PROJECT_CHAT = 4;
+   */
+  PROJECT_CHAT = 4,
 }
 
 /**

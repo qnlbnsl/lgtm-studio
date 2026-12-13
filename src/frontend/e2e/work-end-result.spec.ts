@@ -15,7 +15,8 @@ import {
   type ProjectStageSchema, type SprintSchema, type TaskSchema, type WorkflowSchema,
 } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
-import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
+import { planningWatches } from './support/planning-watch';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
@@ -57,7 +58,7 @@ const task: MessageInitShape<typeof TaskSchema> = {
 };
 
 type StageInit = MessageInitShape<typeof ProjectStageSchema>;
-const draft: StageInit = {
+const draft = {
   id: project.id, phaseId: 'define', phaseEnteredAt: timestampFromMs(now - 90 * minute),
   endResult: {
     goal: 'Show the work of every sprint on one board.', revision: 2, agreed: false,
@@ -69,11 +70,11 @@ const draft: StageInit = {
     ],
     nextSteps: 'Plan the first sprint.',
   },
-};
-const agreedStage: StageInit = {
+} satisfies StageInit;
+const agreedStage = {
   ...draft, phaseId: 'design',
   endResult: { ...draft.endResult, agreed: true, agreedRevision: 2, agreedAt: timestampFromMs(Date.now()) },
-};
+} satisfies StageInit;
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
@@ -81,12 +82,10 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 async function peer(pageOrigin: string) {
-  const stages = controlledAgentWatch(WorkService.method.watchProjectStages);
-  const sprints = controlledAgentWatch(WorkService.method.watchSprints);
-  const tasks = controlledAgentWatch(WorkService.method.watchTasks);
+  const { stages, sprints, tasks } = planningWatches();
   const agree = controlledAgentUnary(WorkService.method.agreeEndResult);
   const reopen = controlledAgentUnary(WorkService.method.reopenEndResult);
-  const thread = controlledAgentWatch(AgentService.method.watchThread);
+  const threadRequests: string[] = [];
   const send = controlledAgentUnary(AgentService.method.sendMessage);
   // The page holds several watches, so the fixture speaks HTTP/2 as the stack does.
   const server = await serveAgentServer({
@@ -114,11 +113,18 @@ async function peer(pageOrigin: string) {
       router.rpc(AgentService.method.watchHarnessChoices, async function* () {
         yield { change: { case: 'all', value: { choices: [] } } };
       });
+      // The phone closes the conversation while the owner reads the document.
+      // Opening it again starts a new thread watch.
+      router.rpc(AgentService.method.watchThread, async function* ({ agentId }, { signal }) {
+        threadRequests.push(agentId);
+        if (agentId === lead.id) yield { change: { case: 'all', value: { threadRevision: lead.threadRevision, items: [] } } };
+        await untilAborted(signal);
+      });
       router.rpc(WorkService.method.getWorkflow, () => ({ workflow }));
-      for (const endpoint of [stages, sprints, tasks, agree, reopen, thread, send]) endpoint.register(router);
+      for (const endpoint of [stages, sprints, tasks, agree, reopen, send]) endpoint.register(router);
     },
   });
-  return { origin: server.origin, close: server.stop, stages, sprints, tasks, agree, reopen, thread, send };
+  return { origin: server.origin, close: server.stop, stages, sprints, tasks, agree, reopen, threadRequests, send };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { site: string };
@@ -146,15 +152,16 @@ endResultTest.use({ ignoreHTTPSErrors: true });
 async function openEndResult(page: Page, rig: Rig) {
   await page.goto(`${rig.site}/#${root}/end-result`);
   await expect.poll(() => rig.stages.attempts.length).toBe(1);
-  expect(rig.stages.calls[0]!.body.projectId).toBe(project.id);
-  rig.stages.attempts[0]!.send({ change: { case: 'all', value: { stages: [draft] } } });
+  expect(rig.stages.calls[0]!.projectId).toBe(project.id);
+  rig.stages.start([draft]);
   await expect.poll(() => rig.sprints.attempts.length).toBeGreaterThan(0);
-  rig.sprints.attempts.at(-1)!.send({ change: { case: 'all', value: { sprints: [sprint] } } });
+  rig.sprints.start([sprint]);
+  // Define opens the lead's conversation on narrow screens. Switch to the document.
+  if (page.viewportSize()!.width <= 1100) await page.getByRole('button', { name: 'Hide the conversation with the project lead', ...exact }).click();
   return page.getByRole('complementary', { name: 'End result', ...exact });
 }
 
-endResultTest('the owner reads the draft, agrees it and reopens it', async ({ page, rig }, info) => {
-  endResultTest.skip(info.project.name === 'phone', 'The phone shows the same view in one column; the desktop run covers the records and the calls.');
+endResultTest('the owner reads the draft, agrees it and reopens it', async ({ page, rig }) => {
   const view = await openEndResult(page, rig);
 
   // The draft: its revision, its goal, its statements with their sprints, its exclusions and its next steps.
@@ -183,7 +190,7 @@ endResultTest('the owner reads the draft, agrees it and reopens it', async ({ pa
   await expect.poll(() => rig.agree.calls.length).toBe(1);
   expect(rig.agree.calls[0]!.requestKey).toBeTruthy();
   expect(rig.agree.calls[0]!.body).toMatchObject({ projectId: project.id, revision: 2 });
-  rig.agree.calls[0]!.reply({ stage: agreedStage });
+  rig.agree.calls[0]!.reply({ stage: rig.stages.remember(agreedStage) });
   await expect(view.locator('.mc-doc-head .badge')).toHaveText('Agreed');
   // An agreed statement says how far its sprints delivered it.
   await expect(first.locator('.mc-st-state')).toHaveText('Being built');
@@ -193,29 +200,98 @@ endResultTest('the owner reads the draft, agrees it and reopens it', async ({ pa
   await view.getByRole('button', { name: 'Reopen', ...exact }).click();
   await expect.poll(() => rig.reopen.calls.length).toBe(1);
   expect(rig.reopen.calls[0]!.body.projectId).toBe(project.id);
-  rig.reopen.calls[0]!.reply({ stage: { ...draft, phaseId: 'design' } });
+  rig.reopen.calls[0]!.reply({ stage: rig.stages.remember({ ...draft, phaseId: 'design' }) });
   await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 2');
-  rig.stages.attempts[0]!.send({ change: { case: 'saved', value: { ...draft, endResult: { ...draft.endResult, revision: 3 } } } });
+  rig.stages.save({ ...draft, endResult: { ...draft.endResult, revision: 3 } });
   await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 3');
   await expect(view.getByRole('button', { name: 'Agree and enter 2 Design and teams', ...exact })).toBeEnabled();
 });
 
-endResultTest('a message to the lead names statements of the end result', async ({ page, rig }, info) => {
-  endResultTest.skip(info.project.name === 'phone', 'The composer is the same on a phone; the desktop run covers the call.');
+endResultTest('an owner decides every proposal on the revision they read and sees later additions separately', async ({ page, rig }) => {
+  const view = await openEndResult(page, rig);
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 2');
+  const requested = { number: 1, text: 'Show the board.' };
+  const approval = { number: 2, text: 'Require approval to move each card.', proposed: true, pending: true,
+    failurePrevented: 'A card could move by mistake.', ownerWork: 'Review every move.', canDefer: true };
+  const undo = { number: 3, text: 'Allow an undo.', proposed: true, pending: true,
+    failurePrevented: 'A move may be irreversible.', ownerWork: 'None.', canDefer: false };
+  const propose = (revision: number) => rig.stages.save({
+    ...draft, endResult: { ...draft.endResult, revision, statements: [requested, approval, undo] },
+  });
+  propose(3);
+  const byNumber = (number: number) => view.locator(`#mc-st-${project.id}-${number}`);
+  const choose = (number: number, name: string) => view.getByRole('radiogroup', { name: 'Proposal ' + number, ...exact }).getByRole('radio', { name, ...exact });
+  const agree = view.getByRole('button', { name: 'Agree and enter 2 Design and teams', ...exact });
+  await expect(byNumber(1)).toContainText('Requested by you');
+  await expect(byNumber(1).getByRole('radio')).toHaveCount(0);
+  await expect(byNumber(2)).toContainText('Proposed by an agent');
+  await expect(byNumber(2).locator('dd')).toHaveText([approval.failurePrevented, approval.ownerWork, 'Yes']);
+  await expect(byNumber(3).locator('dd')).toHaveText([undo.failurePrevented, undo.ownerWork, 'No']);
+  await expect(view.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(agree).toBeDisabled();
+  await choose(2, 'Accept').check();
+  await expect(agree).toBeDisabled();
+  await choose(3, 'Accept').check();
+  await expect(agree).toBeEnabled();
+  propose(4);
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 4');
+  await expect(view.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(agree).toBeDisabled();
+  await choose(2, 'Drop').check();
+  await choose(3, 'Accept').check();
+  await agree.click();
+  await expect.poll(() => rig.agree.calls.length).toBe(1);
+  expect(rig.agree.calls[0]!.body).toMatchObject({ revision: 4, acceptNumbers: [3], dropNumbers: [2] });
+  await expect(choose(2, 'Accept')).toBeDisabled();
+  const decided = [requested, { ...approval, pending: false, exclusion: true, droppedByOwner: true }, { ...undo, pending: false }];
+  const agreed = { ...agreedStage.endResult, revision: 4, agreedRevision: 4, statements: decided };
+  rig.agree.calls[0]!.reply({ stage: rig.stages.remember({ ...agreedStage, endResult: agreed }) });
+  await expect(view.getByRole('radio')).toHaveCount(0);
+  const exclusions = view.locator('section').filter({ has: page.getByRole('heading', { name: 'Out of scope', ...exact }) });
+  await expect(exclusions).toContainText(approval.text);
+  await expect(exclusions).toContainText(approval.ownerWork);
+  await expect(exclusions).toContainText('Dropped by you');
+  await expect(byNumber(3)).toContainText('Accepted by you');
+
+  const later = { ...approval, number: 4, text: 'Add a weekly audit.', ownerWork: 'Read the report every week.' };
+  rig.stages.save({ ...agreedStage, endResult: { ...agreed, revision: 5, statements: [...decided, later] } });
+  const save = view.getByRole('button', { name: 'Save decisions', ...exact });
+  await expect(save).toBeDisabled();
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Proposals in revision 5');
+  // A replacement watch needs the full revision before the owner can decide.
+  const opened = rig.stages.attempts.length;
+  rig.stages.attempts.at(-1)!.send('end');
+  await expect.poll(() => rig.stages.attempts.length).toBeGreaterThan(opened);
+  expect(rig.stages.calls.at(-1)!.projectId).toBe(project.id);
+  await expect(save).toBeDisabled();
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Proposals in revision 5');
+  await expect(view.locator('.mc-tally')).toContainText('1 not started');
+  await expect(byNumber(4)).toContainText(later.ownerWork);
+  await choose(4, 'Drop').check();
+  await save.click();
+  await expect.poll(() => rig.agree.calls.length).toBe(2);
+  expect(rig.agree.calls[1]!.body).toMatchObject({ revision: 5, acceptNumbers: [], dropNumbers: [4] });
+  expect(rig.agree.calls[1]!.requestKey).not.toBe(rig.agree.calls[0]!.requestKey);
+  rig.agree.calls[1]!.reply({ stage: rig.stages.remember({ ...agreedStage, endResult: { ...agreed, revision: 5, agreedRevision: 5,
+    statements: [...decided, { ...later, pending: false, exclusion: true, droppedByOwner: true }] } }) });
+  await expect(exclusions).toContainText(later.text);
+  await expect(exclusions).toContainText(approval.text);
+  expect(rig.reopen.calls).toHaveLength(0);
+});
+
+endResultTest('a message to the lead names statements of the end result', async ({ page, rig }) => {
   const view = await openEndResult(page, rig);
 
   // A statement's button puts it into the lead's composer as a chip.
   await view.locator(`#mc-st-${project.id}-2`).getByRole('button', { name: 'Write to the lead', ...exact }).click();
-  await expect.poll(() => rig.thread.calls.some(({ body }) => body.agentId === lead.id)).toBe(true);
-  rig.thread.attempts[rig.thread.calls.findIndex(({ body }) => body.agentId === lead.id)]!
-    .send({ change: { case: 'all', value: { threadRevision: 1n, items: [] } } });
+  await expect.poll(() => rig.threadRequests).toContain(lead.id);
   const box = page.locator('.mc-talk');
   await expect(box.locator('.ctx .chip')).toHaveText(['2. A phone shows one lane at a time.']);
 
   // The picker of a lead's composer offers statements beside tasks.
   await box.getByRole('button', { name: 'Add a task or a statement', ...exact }).click();
   await expect.poll(() => rig.tasks.attempts.length).toBeGreaterThan(0);
-  rig.tasks.attempts.at(-1)!.send({ change: { case: 'all', value: { tasks: [task] } } });
+  rig.tasks.start([task]);
   await expect(box.getByRole('button', { name: '4. A dropped line.', ...exact })).toHaveCount(0);
   await box.getByRole('button', { name: '1. A card shows its points and its phase.', ...exact }).click();
   await box.getByRole('button', { name: 'Add a task or a statement', ...exact }).click();
@@ -236,14 +312,13 @@ endResultTest('a message to the lead names statements of the end result', async 
   await expect(box.locator('.ctx .chip')).toHaveCount(0);
 });
 
-endResultTest('a late reply to Agree does not replace the newer stage that the watch delivered', async ({ page, rig }, info) => {
-  endResultTest.skip(info.project.name === 'phone', 'The records are the same on a phone.');
+endResultTest('a late reply to Agree does not replace the newer stage that the watch delivered', async ({ page, rig }) => {
   const view = await openEndResult(page, rig);
   await view.getByRole('button', { name: 'Agree and enter 2 Design and teams', ...exact }).click();
   await expect.poll(() => rig.agree.calls.length).toBe(1);
   // Before the reply arrives, the lead writes the next steps of the agreed end result, and the watch delivers them.
   const newer: StageInit = { ...agreedStage, endResult: { ...agreedStage.endResult, nextSteps: 'Form the teams.' } };
-  rig.stages.attempts[0]!.send({ change: { case: 'saved', value: newer } });
+  rig.stages.save(newer);
   await expect(view.getByText('Form the teams.', exact)).toBeVisible();
   const reopen = view.getByRole('button', { name: 'Reopen', ...exact });
   await expect(reopen).toBeDisabled();
@@ -254,14 +329,14 @@ endResultTest('a late reply to Agree does not replace the newer stage that the w
 });
 
 endResultTest('a project past Define opens on its Command center from a page that holds no stage', async ({ page, rig }, info) => {
-  endResultTest.skip(info.project.name === 'phone', 'The phone hides the project tree; the desktop run covers the address.');
   await page.goto(`${rig.site}/#/machines`);
+  if (info.project.name === 'phone') await page.getByRole('button', { name: 'Open navigation', ...exact }).click();
   await page.getByRole('button', { name: `Expand ${repository.name}`, ...exact }).click();
   const row = page.locator('.tree-row.project').filter({ hasText: project.name }).getByRole('link').first();
   await expect(row).toBeVisible();
   expect(rig.stages.attempts).toHaveLength(0);
   await row.click();
   await expect.poll(() => rig.stages.attempts.length).toBe(1);
-  rig.stages.attempts[0]!.send({ change: { case: 'all', value: { stages: [agreedStage] } } });
+  rig.stages.start([agreedStage]);
   await expect.poll(() => new URL(page.url()).hash).toBe(`#${root}/center`);
 });

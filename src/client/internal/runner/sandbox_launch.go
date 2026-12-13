@@ -15,8 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sys/unix"
-
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
@@ -31,6 +30,8 @@ import (
 // sandboxLaunch is the sandbox of one launch. The client fills it, and the guard's leader builds the
 // plan of the start from it, with the agent's folder from the descriptor that the start checked.
 type sandboxLaunch struct {
+	// GlobalChat uses only the verified runtime and this chat's managed sign-in.
+	GlobalChat bool `json:",omitempty"`
 	// ExternalCodex is the fixed checkout policy of a verified Seatbelt launch.
 	ExternalCodex  string `json:",omitempty"`
 	ModelProxyPort int    `json:",omitempty"`
@@ -56,6 +57,8 @@ type sandboxLaunch struct {
 	RelaySocket string `json:",omitempty"`
 	// HookSocket is the keeper's socket of the hooks of an interactive start (native_gate.go).
 	HookSocket string `json:",omitempty"`
+	// Development contains only local tool paths and versions, never credentials.
+	Development devenv.Selection `json:",omitzero"`
 	// ReadOnlyFolders are the read-only folders of the agent's project (rules 51a to 51d).
 	ReadOnlyFolders []string `json:",omitempty"`
 	// AttachmentsFolder is the agent's folder of attached files in the state folder, which every
@@ -195,6 +198,11 @@ func (i *Isolation) Probe(ctx context.Context) sandbox.Result {
 }
 
 func (i *Isolation) probe(ctx context.Context) sandbox.Result {
+	if !nativeAgentExecution {
+		result := sandbox.Result{Kind: sandbox.KindNone, State: sandbox.StateMissing}
+		i.record(result)
+		return result
+	}
 	if i.opts.StandIn {
 		// The stand-in confines nothing, so Codex's own sandbox starts as it would without one, and
 		// the report names Codex as nested. The server then holds no harness back (rule 28), as
@@ -314,21 +322,40 @@ func (i *Isolation) runningStarts() int {
 // commands have no verified sandbox (rule 27). A nil isolation and the stand-in of a
 // test return the launch as it is.
 func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, toolSocket string, request *linkv1.StartAgent) (adapterLaunch, error) {
+	if !nativeAgentExecution {
+		return adapterLaunch{}, errIsolationUnavailable
+	}
 	if i == nil || i.opts.StandIn {
+		if request.GetGlobalChat() {
+			return adapterLaunch{}, errIsolationUnavailable
+		}
 		return launch, nil
 	}
 	result, digest, ok := i.startIsolation(request)
 	if !ok {
 		return adapterLaunch{}, errIsolationUnavailable
 	}
-	launch, err := i.attach(launch, result, digest, startID, agentFolder, toolSocket, request.GetReadOnlyFolders())
+	launch, err := i.attach(launch, result, digest, startID, agentFolder, toolSocket, request.GetReadOnlyFolders(), request.GetGlobalChat())
 	if err != nil {
 		return adapterLaunch{}, err
 	}
-	launch.Sandbox.AgentID = request.GetAgentId()
+	if !request.GetGlobalChat() {
+		development, err := devenv.Resolve(context.Background(), agentFolder, []string{"HOME=" + i.opts.Home, "PATH=" + i.opts.SearchPath})
+		if err != nil {
+			return adapterLaunch{}, acpDiagnostic{acpStartError: acpSetupFailed, message: err.Error()}
+		}
+		launch.Sandbox.Development = development
+	}
 	if externalCodex(result, request) {
 		launch.Sandbox.ExternalCodex = codexSeatbeltPolicy(request.GetPermissionLevel())
 	}
+	if request.GetGlobalChat() {
+		if !validGlobalLaunch(launch, request, startID, agentFolder) {
+			return adapterLaunch{}, errIsolationUnavailable
+		}
+		return launch, nil
+	}
+	launch.Sandbox.AgentID = request.GetAgentId()
 	// The session opens after the adapter started, so the folder of the agent's files is made now.
 	if folder, err := privateAttachmentFolders(AttachmentsRoot(i.opts.StateFolder), request.GetAgentId()); err == nil {
 		launch.Sandbox.AttachmentsFolder = folder
@@ -339,7 +366,7 @@ func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, tool
 // startIsolation checks rules 27 and 37 against the same probe that a launch will use.
 func (i *Isolation) startIsolation(request *linkv1.StartAgent) (sandbox.Result, [32]byte, bool) {
 	if i == nil || i.opts.StandIn {
-		return sandbox.Result{}, [32]byte{}, true
+		return sandbox.Result{}, [32]byte{}, nativeAgentExecution && !request.GetGlobalChat()
 	}
 	result, digest, ok := i.working()
 	allowsCodex := request.GetHarness() != codexHarness ||
@@ -351,6 +378,9 @@ func (i *Isolation) startIsolation(request *linkv1.StartAgent) (sandbox.Result, 
 // otherLaunch returns the launch of a description, an account read or a sign-in with its sandbox,
 // whose agent's folder is the work's own temporary folder (rule 2).
 func (i *Isolation) otherLaunch(launch adapterLaunch, startID, agentFolder string) (adapterLaunch, error) {
+	if !nativeAgentExecution {
+		return adapterLaunch{}, errIsolationUnavailable
+	}
 	if i == nil || i.opts.StandIn {
 		return launch, nil
 	}
@@ -358,7 +388,7 @@ func (i *Isolation) otherLaunch(launch adapterLaunch, startID, agentFolder strin
 	if !ok {
 		return adapterLaunch{}, errIsolationUnavailable
 	}
-	return i.attach(launch, result, digest, startID, agentFolder, "", nil)
+	return i.attach(launch, result, digest, startID, agentFolder, "", nil, false)
 }
 
 func (i *Isolation) working() (sandbox.Result, [32]byte, bool) {
@@ -367,7 +397,7 @@ func (i *Isolation) working() (sandbox.Result, [32]byte, bool) {
 	return i.result, i.digest, i.probed && i.result.State == sandbox.StateWorks && i.result.Program != ""
 }
 
-func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [32]byte, startID, agentFolder, toolSocket string, readOnly []string) (adapterLaunch, error) {
+func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [32]byte, startID, agentFolder, toolSocket string, readOnly []string, globalChat bool) (adapterLaunch, error) {
 	if startID == "" || !cleanSandboxPath(agentFolder) || len(readOnly) > sandboxReadOnlyLimit {
 		return adapterLaunch{}, errIsolationUnavailable
 	}
@@ -379,8 +409,8 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 	launch.Members = members
 	box := &sandboxLaunch{
 		Program: result.Program, StateFolder: i.opts.StateFolder, Home: i.opts.Home, StartID: startID,
-		AgentFolder: agentFolder, GitFolder: trustedGitFolder(agentFolder, i.opts.StateFolder, i.opts.Home),
-		ClientProgram: i.opts.ClientProgram, ToolSocket: toolSocket, ReadOnlyFolders: slices.Clone(readOnly),
+		AgentFolder: agentFolder, GlobalChat: globalChat,
+		ToolSocket: toolSocket, ReadOnlyFolders: slices.Clone(readOnly),
 	}
 	if result.Limits != nil && i.limiter != nil {
 		if prefix := i.limiter.Wrap(sandbox.Command{}).Args; len(prefix) > 0 {
@@ -396,6 +426,11 @@ func (i *Isolation) attach(launch adapterLaunch, result sandbox.Result, digest [
 		}
 	}
 	launch.Sandbox = box
+	if globalChat {
+		return launch, nil
+	}
+	box.ClientProgram = i.opts.ClientProgram
+	box.GitFolder = trustedGitFolder(agentFolder, i.opts.StateFolder, i.opts.Home)
 	// The sandbox shows this file as ~/.gitconfig. A start without it shows no Git settings.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -489,6 +524,11 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	if box == nil {
 		return true
 	}
+	if box.GlobalChat && (launch.Native != nil || launch.Registry || launch.Tools != nil ||
+		box.ExternalCodex == "workspaceWrite" || box.AgentID != "" || box.GitFolder != "" ||
+		box.ToolSocket != "" || box.HookSocket != "" || box.AttachmentsFolder != "" || len(box.ReadOnlyFolders) > 0) {
+		return false
+	}
 	if box.ExternalCodex != "" || box.ModelProxyPort != 0 {
 		if runtime.GOOS != "darwin" || launch.Harness != codexHarness || launch.Registry ||
 			(box.ExternalCodex != "readOnly" && box.ExternalCodex != "workspaceWrite") ||
@@ -511,6 +551,14 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	}
 	if box.StartID == "" || len(box.ReadOnlyFolders) > sandboxReadOnlyLimit {
 		return false
+	}
+	if len(box.Development.Bins) > 3 || len(box.Development.ReadOnly) > 6 {
+		return false
+	}
+	for _, path := range slices.Concat(box.Development.Bins, box.Development.ReadOnly) {
+		if !cleanSandboxPath(path) || path == "/" || strings.ContainsRune(path, os.PathListSeparator) {
+			return false
+		}
 	}
 	for _, folder := range box.ReadOnlyFolders {
 		if len(folder) > 1024 || strings.ContainsRune(folder, 0) {
@@ -563,9 +611,9 @@ func sandboxEnvironment(env []string) []string {
 // mounted from dir, the folder that the start checked.
 func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd, *sandbox.Plan, error) {
 	box := launch.Sandbox
-	var named, opened unix.Stat_t
-	if unix.Stat(box.AgentFolder, &named) != nil || unix.Fstat(int(dir.Fd()), &opened) != nil ||
-		named.Dev != opened.Dev || named.Ino != opened.Ino {
+	named, nameErr := os.Stat(box.AgentFolder)
+	opened, openErr := dir.Stat()
+	if nameErr != nil || openErr != nil || !opened.IsDir() || !os.SameFile(named, opened) {
 		return nil, nil, errors.New("runner: the agent's folder changed")
 	}
 	var members []string
@@ -582,10 +630,10 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	}
 	slices.Sort(members)
 	spec := sandbox.Spec{
-		ReadOnlyCheckout: box.ExternalCodex == "readOnly", ModelProxyPort: box.ModelProxyPort,
+		GlobalChat: box.GlobalChat, ReadOnlyCheckout: box.GlobalChat || box.ExternalCodex == "readOnly", ModelProxyPort: box.ModelProxyPort,
 		StateFolder: box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
-		SearchPath: environmentValue(env, "PATH"), Members: members,
+		SearchPath: environmentValue(env, "PATH"), Members: members, ToolFolders: box.Development.ReadOnly,
 		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,
 		AttachmentsFolder: box.AttachmentsFolder, RelaySocket: box.RelaySocket, HookSocket: box.HookSocket,
 		AntigravityPathFilter: launch.Harness == antigravityHarness,
@@ -629,6 +677,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	if runtime.GOOS == "darwin" && launch.Harness == cursorHarness && !launch.Registry {
 		plan.NativeModuleDirs = nativeModuleDirectories(box.StateFolder, launch)
 	}
+	// Keep the normal guard allowlist. Apply only the verified local
+	// installation paths and fixed tool settings after filtering.
+	env = box.Development.Apply(env)
 	argv := append([]string{launch.Program}, launch.Args...)
 	if launch.Registry {
 		argv, err = registryArgv(launch, argv)

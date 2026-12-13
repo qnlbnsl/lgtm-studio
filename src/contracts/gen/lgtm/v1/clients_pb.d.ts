@@ -465,9 +465,141 @@ export declare type ClientList = Message<"lgtm.v1.ClientList"> & {
 export declare const ClientListSchema: GenMessage<ClientList>;
 
 /**
+ * GetClientEnrollmentRequest asks for choices without opening a listener or issuing a token.
+ *
+ * @generated from message lgtm.v1.GetClientEnrollmentRequest
+ */
+export declare type GetClientEnrollmentRequest = Message<"lgtm.v1.GetClientEnrollmentRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.GetClientEnrollmentRequest.
+ * Use `create(GetClientEnrollmentRequestSchema)` to create a new message.
+ */
+export declare const GetClientEnrollmentRequestSchema: GenMessage<GetClientEnrollmentRequest>;
+
+/**
+ * GetClientEnrollmentResponse describes this server and the installer it can supply.
+ *
+ * @generated from message lgtm.v1.GetClientEnrollmentResponse
+ */
+export declare type GetClientEnrollmentResponse = Message<"lgtm.v1.GetClientEnrollmentResponse"> & {
+  /**
+   * A local installation can accept clients without moving the workspace.
+   *
+   * @generated from field: bool local = 1;
+   */
+  local: boolean;
+
+  /**
+   * Local private interfaces, or the dedicated server's configured or page address.
+   *
+   * @generated from field: repeated string addresses = 2;
+   */
+  addresses: string[];
+
+  /**
+   * The address currently listening for remote clients on a local installation.
+   *
+   * @generated from field: string active_address = 3;
+   */
+  activeAddress: string;
+
+  /**
+   * The lowercase SHA-256 digest of the complete installer, or empty when it is unavailable.
+   *
+   * @generated from field: string installer_sha256 = 4;
+   */
+  installerSha256: string;
+
+  /**
+   * The last confirmed local address, including when its interface or port is unavailable.
+   *
+   * @generated from field: string configured_address = 5;
+   */
+  configuredAddress: string;
+
+  /**
+   * The dedicated server's loopback endpoint, only for installation on the server computer.
+   *
+   * @generated from field: string host_address = 6;
+   */
+  hostAddress: string;
+
+  /**
+   * Public TLS certificate for the active local listener, for verified installer downloads.
+   *
+   * @generated from field: string certificate_pem = 7;
+   */
+  certificatePem: string;
+
+  /**
+   * Standard base64 SHA-256 digest of the same public key pinned in local invitations.
+   *
+   * @generated from field: string public_key_pin = 8;
+   */
+  publicKeyPin: string;
+};
+
+/**
+ * Describes the message lgtm.v1.GetClientEnrollmentResponse.
+ * Use `create(GetClientEnrollmentResponseSchema)` to create a new message.
+ */
+export declare const GetClientEnrollmentResponseSchema: GenMessage<GetClientEnrollmentResponse>;
+
+/**
+ * SetClientAccessRequest records the owner's choice for this local installation.
+ *
+ * @generated from message lgtm.v1.SetClientAccessRequest
+ */
+export declare type SetClientAccessRequest = Message<"lgtm.v1.SetClientAccessRequest"> & {
+  /**
+   * One of the listed local addresses. An explicit empty value turns off remote access.
+   *
+   * @generated from field: optional string address = 1;
+   */
+  address?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.SetClientAccessRequest.
+ * Use `create(SetClientAccessRequestSchema)` to create a new message.
+ */
+export declare const SetClientAccessRequestSchema: GenMessage<SetClientAccessRequest>;
+
+/**
+ * SetClientAccessResponse confirms that the listener and saved choice were updated.
+ *
+ * @generated from message lgtm.v1.SetClientAccessResponse
+ */
+export declare type SetClientAccessResponse = Message<"lgtm.v1.SetClientAccessResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.SetClientAccessResponse.
+ * Use `create(SetClientAccessResponseSchema)` to create a new message.
+ */
+export declare const SetClientAccessResponseSchema: GenMessage<SetClientAccessResponse>;
+
+/**
+ * CreateClientTokenRequest confirms exactly where the client will connect.
+ *
  * @generated from message lgtm.v1.CreateClientTokenRequest
  */
 export declare type CreateClientTokenRequest = Message<"lgtm.v1.CreateClientTokenRequest"> & {
+  /**
+   * Required for local remote access. Older dedicated websites omit this field.
+   *
+   * @generated from field: optional string confirmed_address = 1;
+   */
+  confirmedAddress?: string | undefined;
+
+  /**
+   * Confirm the host-only endpoint. This never grants the trusted hosts_server flag.
+   *
+   * @generated from field: bool same_host = 2;
+   */
+  sameHost: boolean;
 };
 
 /**
@@ -980,6 +1112,26 @@ export declare const ClientService: GenService<{
     methodKind: "server_streaming";
     input: typeof WatchClientsRequestSchema;
     output: typeof WatchClientsResponseSchema;
+  },
+  /**
+   * GetClientEnrollment lists the addresses that the owner can confirm before issuing a token.
+   *
+   * @generated from rpc lgtm.v1.ClientService.GetClientEnrollment
+   */
+  getClientEnrollment: {
+    methodKind: "unary";
+    input: typeof GetClientEnrollmentRequestSchema;
+    output: typeof GetClientEnrollmentResponseSchema;
+  },
+  /**
+   * SetClientAccess opens or closes the local server's separate listener for clients.
+   *
+   * @generated from rpc lgtm.v1.ClientService.SetClientAccess
+   */
+  setClientAccess: {
+    methodKind: "unary";
+    input: typeof SetClientAccessRequestSchema;
+    output: typeof SetClientAccessResponseSchema;
   },
   /**
    * CreateClientToken makes a token that one new client uses once to join this server.

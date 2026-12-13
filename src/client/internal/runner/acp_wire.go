@@ -47,7 +47,8 @@ func acpHeader(ctx context.Context, reader *bufio.Reader) (string, string, error
 	}
 	// The full frame parser validates the header and can read beyond the preview.
 	var method, session string
-	_ = acpReadFields(&d, 0, func(key string) (bool, error) {
+	var updateBeforeMethod bool
+	err := acpReadFields(&d, 0, func(key string) (bool, error) {
 		switch key {
 		case "method":
 			value, err := d.boundedString(128, false)
@@ -60,23 +61,36 @@ func acpHeader(ctx context.Context, reader *bufio.Reader) (string, string, error
 			}
 			return true, nil
 		case "params":
-			if method == "session/update" {
-				_ = acpReadFields(&d, 1, func(key string) (bool, error) {
-					if key != "sessionId" {
-						return false, nil
-					}
-					if value, err := d.boundedString(256, false); err == nil {
-						session = value
-					}
+			// A registry adapter can serialize params before method. Continue
+			// previewing that envelope instead of routing its update as a reply.
+			return true, acpReadFields(&d, 1, func(key string) (bool, error) {
+				if key == "update" && method == "" {
+					updateBeforeMethod = true
+				}
+				if key != "sessionId" {
+					return false, nil
+				}
+				value, err := d.boundedString(256, false)
+				if err != nil {
+					return true, err
+				}
+				session = value
+				if method == "session/update" {
 					return true, errACPHeaderComplete
-				})
-			}
-			return true, errACPHeaderComplete
+				}
+				return true, nil
+			})
 		case "result", "error":
 			return true, errACPHeaderComplete
 		}
 		return false, nil
 	})
+	if err == bufio.ErrBufferFull && method == "" && updateBeforeMethod {
+		// The method lies beyond the preview. Let the bounded output decoder
+		// verify the method and session before releasing any deferred text.
+		// Leave the session blank to avoid acting on a speculative mode update.
+		return "session/update", "", nil
+	}
 	return method, session, nil
 }
 
@@ -1063,7 +1077,7 @@ func (s *acpSession) readPermission(ctx context.Context, reader *bufio.Reader, p
 // that it refuses by itself, which leaves the note "permission refused" in the thread. A request
 // outside an active proven turn is answered with the outcome cancelled.
 func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, id json.RawMessage, request acpPermission) error {
-	if !s.allowsTool(pending, request) && s.holdPermission(ctx, pending, id, &request) {
+	if !s.setup.globalChat && !s.allowsTool(pending, request) && s.holdPermission(ctx, pending, id, &request) {
 		return nil
 	}
 	if pending.needsProof() || pending == nil || pending.output == nil {
@@ -1079,7 +1093,9 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 	s.mu.Unlock()
 	note := active && !unproved
 	option := request.option
-	if s.allowsTool(pending, request) {
+	if s.setup.globalChat {
+		option = ""
+	} else if s.allowsTool(pending, request) {
 		option = request.allow
 	}
 	err := s.readerWrite(ctx, func() any {
@@ -1136,7 +1152,7 @@ func newACPTurnOutput(opts OutputOptions) *acpTurnOutput {
 		readCtx:  readCtx,
 		filter:   opts.Filter,
 		cancel:   cancel,
-		sink:     &outputSink{ctx: ctx, requests: make(chan outputRequest), filter: opts.Filter, checkoutPath: opts.checkoutPath},
+		sink:     &outputSink{ctx: ctx, requests: make(chan outputRequest), filter: opts.Filter, checkoutPath: opts.checkoutPath, promotion: opts.promotion},
 		finished: make(chan error, 1), done: make(chan struct{}),
 	}
 	// The turn ledger includes the session reader and bounds both control

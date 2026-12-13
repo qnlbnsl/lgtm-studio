@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -47,7 +48,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        -- shares the folder only with its group: a lead with its own workers, a worker with its lead
        -- and their workers. The lead of a project that the repository agent started is in no
        -- group of the repository agent.
-       (a.branch IS NOT NULL OR EXISTS (
+       (a.role='global_chat' OR a.branch IS NOT NULL OR EXISTS (
            SELECT 1 FROM agents AS l WHERE a.role <> 'lead' AND l.id = a.started_by_agent_id AND l.branch IS NOT NULL
        ) OR EXISTS (
            SELECT 1 FROM projects AS p JOIN repository_folders AS f
@@ -65,6 +66,9 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
            SELECT 1 FROM link_connections AS c WHERE c.machine_id = a.machine_id AND NOT c.agent_starts_received
        ) AND NOT EXISTS (
            SELECT 1 FROM agent_stop_intents AS u WHERE u.machine_id = a.machine_id AND u.unknown_start
+       ) AND NOT EXISTS (
+           SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
+           WHERE h.agent_id=a.id AND b.session_id=a.session_id AND ` + sessionrecovery.Claimed + `
        ),
        a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, a.lost_at,
        -- The lead of a repository project is the repository agent. The agents of an archived
@@ -74,7 +78,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        a.requested_level,
        -- A lead leads its own team, and a worker belongs to the team of the lead that started it.
        -- An agent without the record of its project has no team.
-       CASE WHEN pk.id IS NULL THEN NULL WHEN a.role IN ('lead', 'team_lead') THEN a.id ELSE a.started_by_agent_id END,
+       CASE WHEN pk.id IS NULL OR a.chat_id IS NOT NULL THEN NULL WHEN a.role IN ('lead', 'team_lead') THEN a.id ELSE a.started_by_agent_id END,
        a.requested_model_id, a.requested_effort_id, a.context_used_tokens, a.context_window_tokens,
        a.context_observed_at, a.sign_in_id, m.isolation, a.run_mode, a.run_mode_change, a.run_mode_change_cause, a.writer_fence, m.harnesses,
        -- The dialog at which an interactive agent waits, once it counts (issue 1931).
@@ -83,8 +87,8 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
        a.state = 'idle' AND a.active_turn IS NULL AND EXISTS (
            SELECT FROM agent_waiting_messages w
            WHERE w.agent_id = a.id AND w.start_id = a.start_id AND w.usage_held AND NOT w.dispatched
-       ), a.model_selection
-FROM (SELECT a.* FROM agents a WHERE NOT EXISTS (
+       ), a.model_selection, coalesce(a.chat_id,'')
+FROM (SELECT a.* FROM agents a WHERE NOT a.chat_retired AND NOT EXISTS (
     SELECT FROM projects p WHERE p.id = a.project_id AND p.deleted
 )) AS a
 LEFT JOIN projects AS pk ON pk.id = a.project_id
@@ -199,7 +203,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
-		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection)
+		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId)
 	if err != nil {
 		return nil, err
 	}
@@ -222,6 +226,9 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 			ObservedAt: timestamppb.New(*contextAt)}
 	}
 	agent.Role = agentRoles[role]
+	if agent.ChatId != "" {
+		agent.StartedByAgentId = nil
+	}
 	if role == "lead" && repositoryProject {
 		agent.Role = webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT
 	}

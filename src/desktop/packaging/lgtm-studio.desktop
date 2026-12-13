@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LGTM Studio
+Comment=Manage repositories and teams of coding agents
+Exec=/opt/lgtm-studio/lgtm-studio
+Icon=applications-development
+Terminal=false
+Categories=Development;
