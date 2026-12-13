@@ -20,7 +20,9 @@ func TestGlobalChatHistory(t *testing.T) {
 			if !local {
 				requirePostgres(t)
 			}
+			program := isolationBubblewrap(t)
 			f := startSignInFixture(t, local)
+			f.bubblewrap = program
 			m := f.addMachine(t, "Desktop", false)
 			m.waitChoice(t, false)
 			f.setAccepted(t, signInTokenA)

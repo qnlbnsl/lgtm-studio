@@ -121,6 +121,7 @@ type signInFixture struct {
 	log       *lifecycleAgentLog
 	tools     itemSevenRunner
 
+	bubblewrap string
 	modelsOnce sync.Once
 	mu         sync.Mutex
 	// accept are the digests of the tokens that every stand-in accepts from now on.
@@ -202,6 +203,12 @@ func (f *signInFixture) addMachine(t *testing.T, name string, companion bool) *s
 	m.root = filepath.Join(m.home, "repositories")
 	m.scripts = filepath.Join(m.home, "scripts")
 	m.markers = filepath.Join(m.home, "markers")
+	if f.bubblewrap != "" {
+		m.scripts = filepath.Join(m.opts.StateDir, "sandbox", "home", "scripts")
+		if err := os.MkdirAll(filepath.Dir(m.scripts), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, dir := range []string{m.root, m.scripts, m.markers} {
 		if os.Mkdir(dir, 0o700) != nil {
 			t.Fatal("Could not create a folder of the machine's home.")
@@ -223,6 +230,7 @@ func (f *signInFixture) addMachine(t *testing.T, name string, companion bool) *s
 	tools := f.tools
 	tools.ScriptDirectory = m.scripts
 	attachSprintFiveRunner(&m.opts, tools)
+	m.opts.Runner.Bubblewrap = f.bubblewrap
 	approve(t, f.page, m.id, name)
 	m.run = startClient(t, m.opts)
 	waitForClient(t, f.page, m.id, webv1.ClientState_CLIENT_STATE_ONLINE)
@@ -304,6 +312,10 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 	config.Version = session.version
 	config.Journal, config.Marks = m.marker(id, "journal"), m.marker(id, "")
 	config.Steering, config.Resume, config.Load = true, true, true
+	if start.GetGlobalChat() {
+		// Even test agents cannot write markers outside their own global scratch area.
+		config.Journal, config.Marks, config.SignIns.Report = "", "", ""
+	}
 	config.SessionID = "sign-in-session-" + id
 	model := start.GetModelId()
 	if model == "" {

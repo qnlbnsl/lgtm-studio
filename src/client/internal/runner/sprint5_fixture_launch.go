@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
@@ -38,6 +39,15 @@ func ScriptedLaunch(adapter string, digest [32]byte, scripts string) func(contex
 		launch := adapterLaunch{
 			Program: adapter, Args: []string{filepath.Join(scripts, start+".json")},
 			Version: "scripted", Members: map[string][32]byte{adapter: digest}, Harness: harness,
+		}
+		if request.GetGlobalChat() {
+			// Global isolation excludes the test user's folders. Make only this
+			// scripted start's instructions a checked, read-only runtime file.
+			body, err := os.ReadFile(launch.Args[0])
+			if err != nil {
+				return adapterLaunch{}, errGuardAdapter
+			}
+			launch.Members[launch.Args[0]] = sha256.Sum256(body)
 		}
 		if harness == antigravityHarness {
 			launch.AntigravityAuth = antigravityGoogleFiles | antigravityGoogleTerminal | antigravityGeminiKey | antigravityEnterpriseADC
