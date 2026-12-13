@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -55,6 +56,36 @@ func sqliteCheck(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A damaged database must stop startup with useful guidance even when
+// the affected table is empty. The user should never see a raw SQL error.
+func TestSQLitePropertyRecoveryGuidance(t *testing.T) {
+	cfg, keys := localConfig(t), new(testUserKeys)
+	closeApp(t, startLocal(t, cfg, keys))
+	db, err := openLocalStore(t.Context(), cfg.DataFolder, false)
+	sqliteCheck(t, err)
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "ALTER TABLE test_statement_properties DROP COLUMN byte_offset")
+		return err
+	})
+	db.Close()
+	sqliteCheck(t, err)
+
+	server, err := StartWithLinkSeams(t.Context(), cfg, nil, LinkSeams{LocalKeys: keys})
+	if err == nil {
+		closeApp(t, server)
+		t.Fatal("server started without the required edit fields")
+	}
+	message := err.Error()
+	for _, text := range []string{"0009_properties.sql", "test evidence", "copy the entire data folder", "Restore a known-good backup"} {
+		if !strings.Contains(message, text) {
+			t.Fatalf("startup omitted %q: %v", text, err)
+		}
+	}
+	if strings.Contains(message, cfg.DataFolder) || strings.Contains(message, cfg.Password) {
+		t.Fatal("startup included private workspace details")
 	}
 }
 

@@ -213,6 +213,10 @@ FROM test_runs r JOIN test_legs l ON l.run_id=r.id`).Scan(&outcomes)
 		t.Fatalf("test outcomes: %v, %v", outcomes, err)
 	}
 	exec("DELETE FROM test_runs WHERE id='run'")
+	// A complete snapshot remains valid on restart after run details expire.
+	if err := db.Migrate(ctx, sqliteParts(t)...); err != nil {
+		t.Fatal(err)
+	}
 	var valid bool
 	err = db.Write(ctx, func(ctx context.Context, tx *Tx) error {
 		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM test_statement_properties

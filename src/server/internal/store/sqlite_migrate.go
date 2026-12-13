@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 		if err := applyMigrations(ctx, tx, manifest); err != nil {
 			return err
 		}
+		if len(manifest["testruns"]) >= 9 {
+			if err := tx.(*sqliteTx).checkPropertySnapshots(ctx); err != nil {
+				return err
+			}
+		}
 		// Each part can also be installed independently.
 		if manifest["projects"] != nil && manifest["machines"] != nil {
 			_, err := tx.(*sqliteTx).tx.ExecContext(ctx, sqliteMachineRemoval)
@@ -45,36 +50,29 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 	})
 }
 
-// The first integrated build could record version 9 without the four edit
-// fields. Recover only from the exact mutation behind the accepted proof.
-// If the detail has expired, SET NOT NULL fails and the migration rolls
-// back, preserving the snapshot without inventing evidence.
-func (tx *sqliteTx) repairPropertySnapshots(ctx context.Context) error {
-	var present int
+// The first board writer already required all four edit fields. There is
+// no earlier snapshot format to upgrade. Reconstructing an accepted edit
+// from current run details would change the evidence we are meant to retain.
+func (tx *sqliteTx) checkPropertySnapshots(ctx context.Context) error {
+	var fields int
 	if err := tx.tx.QueryRowContext(ctx, `
 SELECT count(*) FROM pragma_table_info('test_statement_properties')
-WHERE name IN ('byte_offset','line_number','original','replacement')`).Scan(&present); err != nil {
-		return err
+WHERE "notnull" AND (
+    (name IN ('byte_offset','line_number') AND type IN ('INT','INTEGER'))
+    OR (name IN ('original','replacement') AND type='TEXT')
+)`).Scan(&fields); err != nil {
+		return &migrationFailure{part: "testruns", file: "0009_properties.sql", err: err}
 	}
-	if present == 4 {
-		return nil
+	if fields != 4 {
+		return &MigrationError{
+			Part: "testruns", File: "0009_properties.sql",
+			cause: databaseError("", "", OutcomeRolledBack),
+			recovery: "The SQLite test evidence table lacks required edit fields. " +
+				"Keep the server stopped and copy the entire data folder to a safe location. " +
+				"Restore a known-good backup for this installation. If none exists, preserve the original for recovery.",
+		}
 	}
-	_, err := tx.tx.ExecContext(ctx, `
-ALTER TABLE test_statement_properties ADD COLUMN byte_offset INTEGER CHECK (byte_offset >= 0);
-ALTER TABLE test_statement_properties ADD COLUMN line_number INTEGER CHECK (line_number > 0);
-ALTER TABLE test_statement_properties ADD COLUMN original TEXT;
-ALTER TABLE test_statement_properties ADD COLUMN replacement TEXT;
-UPDATE test_statement_properties AS p
-SET byte_offset=m.byte_offset, line_number=m.line_number, original=m.original, replacement=m.replacement
-FROM test_mutations m
-WHERE m.run_id=p.mutation_run_id AND m.parent_id=p.run_id
-  AND m.source_path=p.source_path AND lower(hex(m.source_sha256))=p.source_sha256
-  AND m.state='caught' AND m.caught_by=p.caught_by;
-ALTER TABLE test_statement_properties ALTER COLUMN byte_offset SET NOT NULL;
-ALTER TABLE test_statement_properties ALTER COLUMN line_number SET NOT NULL;
-ALTER TABLE test_statement_properties ALTER COLUMN original SET NOT NULL;
-ALTER TABLE test_statement_properties ALTER COLUMN replacement SET NOT NULL;`)
-	return err
+	return nil
 }
 
 func prepareSQLiteMigrations(part string, files []migrationFile, version int) (int, error) {
