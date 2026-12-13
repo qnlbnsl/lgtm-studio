@@ -537,7 +537,7 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
         },
         async getClientEnrollment(_request, context) {
           await record('enrollment', context.requestHeader, context.signal);
-          const { certificatePem, publicKeyPin, ...info } = enrollment;
+          const { $typeName, certificatePem, publicKeyPin, ...info } = enrollment;
           return { ...info, activeAddress, configuredAddress,
             ...(info.local && activeAddress && { certificatePem, publicKeyPin }) };
         },
