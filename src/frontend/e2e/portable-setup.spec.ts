@@ -155,6 +155,47 @@ setupTest('Review and cancel a download, then confirm a restore and a replacemen
   expect(site.requests).toEqual(Array(2).fill('/' + SettingsService.typeName + '/RestorePortableSetup'));
 });
 
+for (const lost of [false, true]) {
+  setupTest(`The settings watch arrives before a ${lost ? 'lost' : 'successful'} restore reply`, async ({ page, site }) => {
+    const pane = page.locator('.portable-backup');
+    const restore = pane.getByRole('button', { name: 'Restore setup', ...exact });
+    const alert = pane.getByRole('alert');
+    const status = pane.getByRole('status');
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/lgtm.v1.SettingsService/RestorePortableSetup', async route => {
+      const response = await route.fetch();
+      await held;
+      if (lost) await route.abort('connectionfailed');
+      else await route.fulfill({ response });
+    }, { times: 1 });
+
+    try {
+      await pane.getByLabel('Choose backup', exact).setInputFiles(file(Buffer.from(JSON.stringify(backup))));
+      await restore.click();
+      // Seeing the saved checklist proves the watch advanced while the reply is held.
+      await expect(pane.getByRole('heading', { name: 'Setup checklist', ...exact })).toBeVisible();
+      await expect(restore).toBeDisabled();
+      expect.soft(await alert.allTextContents()).toEqual([]);
+      await expect(status).toHaveCount(0);
+    } finally {
+      release();
+    }
+
+    if (lost) {
+      await expect(alert).toContainText('Studio could not confirm the change.');
+      await expect(status).toHaveCount(0);
+      await expect(restore).toBeDisabled();
+      await expect(pane.getByRole('button', { name: 'Cancel', ...exact })).toBeEnabled();
+    } else {
+      await expect(status).toHaveText('Studio saved the browser interval and setup checklist.');
+      await expect(alert).toHaveCount(0);
+      await expect(restore).toBeHidden();
+    }
+    expect(site.restores).toHaveLength(1);
+  });
+}
+
 setupTest('Invalid backups never leave the browser or expose their contents', async ({ page, site }) => {
   const valid = JSON.stringify(backup);
   const input = page.getByLabel('Choose backup', exact);
@@ -193,7 +234,7 @@ setupTest('A change during review requires a new review, and clearing the checkl
   await input.setInputFiles(file(bytes));
   await expect(restore).toBeEnabled();
   site.changeInterval();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Settings changed during review.');
   await expect(restore).toBeDisabled();
   await cancel.click();
   await input.setInputFiles(file(bytes));

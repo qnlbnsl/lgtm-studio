@@ -33,7 +33,8 @@ function Inventory({ list }: { list: SetupFile['checklist'] }) {
 
 export function PortableBackup() {
   const [review, setReview] = useState<Review>();
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<'download' | 'preview' | 'confirm'>();
+  const busy = operation !== undefined;
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const scope = captureSession();
@@ -43,6 +44,9 @@ export function PortableBackup() {
   const localRepos = currentRepositorySnapshot()?.repos;
   const pending = review?.scope === scope ? review : undefined;
   const stale = pending && pending.revision !== current?.revision;
+  // The watch can publish our own write before its reply. Keep the revision
+  // guard active, but let the reply (or its loss) determine the feedback.
+  const feedback = error || (stale && operation !== 'confirm' ? t('backup.changed') : '');
 
   const reset = () => {
     setError('');
@@ -50,7 +54,7 @@ export function PortableBackup() {
     setReview(undefined);
   };
   const download = async () => {
-    setBusy(true);
+    setOperation('download');
     setError('');
     setNotice('');
     try {
@@ -59,23 +63,23 @@ export function PortableBackup() {
       if (scope.isCurrent()) downloadSetup(setup);
     } catch (e) {
       if (!expireSession(scope, e)) setError(t('backup.download_failed'));
-    } finally { setBusy(false); }
+    } finally { setOperation(undefined); }
   };
   const preview = async (file?: File) => {
     reset();
     if (!current) return;
-    setBusy(true);
+    setOperation('preview');
     try {
       const setup = file ? await readSetup(file) : undefined;
       if (scope.isCurrent()) setReview({ scope, setup, key: requestKey(), revision: current.revision,
         interval: current.siteCheckIntervalSeconds ?? 15, replace: !!checklist });
     } catch {
       setError(t('backup.invalid'));
-    } finally { setBusy(false); }
+    } finally { setOperation(undefined); }
   };
   const confirm = async () => {
     if (!pending || busy || stale || !scope.isCurrent()) return;
-    setBusy(true);
+    setOperation('confirm');
     setError('');
     try {
       await scope.clients.settings.restorePortableSetup({
@@ -88,7 +92,7 @@ export function PortableBackup() {
       }
     } catch (e) {
       if (!expireSession(scope, e)) setError(t(e instanceof ConnectError && e.code === Code.Aborted ? 'backup.changed' : 'backup.failed'));
-    } finally { setBusy(false); }
+    } finally { setOperation(undefined); }
   };
 
   return <div class="portable-backup" aria-busy={busy}>
@@ -118,7 +122,7 @@ export function PortableBackup() {
         }} />
     </section>
     {notice && <p role="status" class="success-text">{notice}</p>}
-    {(error || stale) && <p role="alert" class="error-text">{stale ? t('backup.changed') : error}</p>}
+    {feedback && <p role="alert" class="error-text">{feedback}</p>}
     {pending && <section class="svc-card svc-card-defaults">
       {pending.setup ? <>
         <h2>{t('backup.review')}</h2>
