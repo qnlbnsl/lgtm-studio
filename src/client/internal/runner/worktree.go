@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -609,7 +608,7 @@ func validWorktreeFolderName(name string) bool {
 
 func folderWithinWorktree(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // worktreeFailure keeps the end of the start's limit apart from a refusal.
@@ -651,27 +650,19 @@ func worktreeGitOutput(ctx context.Context, git, dir string, args ...string) (st
 // worktreeGitOutputLimit is worktreeGitOutput with limit bytes of output at most.
 func worktreeGitOutputLimit(ctx context.Context, git, dir string, limit int, args ...string) (string, error) {
 	prefix := []string{"--no-optional-locks",
-		"-c", "protocol.allow=never", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull,
+		"-c", "protocol.allow=never", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + worktreeGitNull,
 		"-c", "core.untrackedCache=false", "-c", "core.commitGraph=false"}
 	cmd := exec.CommandContext(ctx, git, append(prefix, args...)...)
 	cmd.Dir = dir
 	cmd.Env = []string{
-		"PATH=" + filepath.Dir(git), "HOME=" + os.DevNull, "XDG_CONFIG_HOME=" + os.DevNull, "LC_ALL=C",
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM=" + os.DevNull, "GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"PATH=" + filepath.Dir(git), "HOME=" + worktreeGitNull, "XDG_CONFIG_HOME=" + worktreeGitNull, "LC_ALL=C",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM=" + worktreeGitNull, "GIT_CONFIG_GLOBAL=" + worktreeGitNull,
 		"GIT_ATTR_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0",
 	}
 	stdout, stderr := limitedWorktreeOutput{limit: limit}, limitedWorktreeOutput{limit: maxWorktreeGitOutput}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-			return os.ErrProcessDone
-		}
-		return nil
-	}
-	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	err := runWorktreeGit(cmd)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
@@ -695,22 +686,4 @@ func (out *limitedWorktreeOutput) Write(p []byte) (int, error) {
 		return 0, errWorktreeRefused
 	}
 	return out.Buffer.Write(p)
-}
-
-// findWorktreeGit returns the resolved absolute path of the Git program on the client's search
-// path, or an empty string.
-func findWorktreeGit() string {
-	path, err := exec.LookPath("git")
-	if err != nil || !filepath.IsAbs(path) {
-		return ""
-	}
-	path, err = filepath.EvalSymlinks(path)
-	if err != nil {
-		return ""
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return ""
-	}
-	return path
 }

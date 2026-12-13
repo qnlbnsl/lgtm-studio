@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -564,7 +563,7 @@ func (s *nativeSession) readTranscriptStatus() {
 		return
 	}
 	defer root.Close()
-	file, err := root.OpenFile(filepath.Base(t.status), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	file, err := openRunnerData(root, filepath.Base(t.status))
 	if err != nil {
 		return
 	}

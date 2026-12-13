@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 )
 
@@ -89,7 +91,7 @@ func LoadVerified(path string, public ed25519.PublicKey, register func(...string
 }
 
 func load(path string, public ed25519.PublicKey, register func(...string)) (*Credential, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ELOOP) {
 			return nil, ErrKeyNotRegular
@@ -112,11 +114,11 @@ func load(path string, public ed25519.PublicKey, register func(...string)) (*Cre
 	if !info.Mode().IsRegular() {
 		return nil, ErrKeyNotRegular
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, ErrKeyExposed
-	}
-	if info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+	if !platform.Owned(f, info) {
 		return nil, ErrKeyNotOwned
+	}
+	if !platform.Private(f, info) {
+		return nil, ErrKeyExposed
 	}
 
 	data, err := io.ReadAll(io.LimitReader(f, maxKeySize+1))

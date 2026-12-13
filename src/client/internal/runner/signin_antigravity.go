@@ -14,11 +14,12 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 const (
@@ -135,35 +136,13 @@ func AntigravitySessionSecrets(document []byte) ([]string, bool) {
 	return append(append([]string{string(document)}, antigravityFileSecrets(pair.token)...), antigravityFileSecrets(pair.scope)...), true
 }
 
-// openAntigravityPath traverses each component with links disabled, including the final
-// credential folder. Both the terminal capture and the explicit import use this path.
-func openAntigravityPath(path string) (*os.File, error) {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return nil, errHarnessHome
-	}
-	const flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
-	fd, err := unix.Open("/", flags, 0)
-	if err != nil {
-		return nil, err
-	}
-	for _, part := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
-		next, err := unix.Openat(fd, part, flags, 0)
-		_ = unix.Close(fd)
-		if err != nil {
-			return nil, err
-		}
-		fd = next
-	}
-	return os.NewFile(uintptr(fd), path), nil
-}
-
 func readAntigravityFile(path string) ([]byte, error) {
 	dir, err := openAntigravityPath(filepath.Dir(path))
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
-	return readCredentialCache(dir, filepath.Base(path), antigravityPairLimit)
+	return dir.read(filepath.Base(path), antigravityPairLimit)
 }
 
 func antigravityConfigHome(home string) string {
@@ -214,7 +193,7 @@ func restoreAntigravityPair(home string, pair antigravityPair) error {
 		if err != nil {
 			return err
 		}
-		err = writeCredentialCache(dir, filepath.Base(item.path), item.data)
+		err = dir.write(filepath.Base(item.path), item.data)
 		dir.Close()
 		if err != nil {
 			return err
@@ -244,7 +223,7 @@ func lockAntigravityRevisions(ctx context.Context, state string) (func(), error)
 			return nil, err
 		}
 	}
-	file, err := os.OpenFile(filepath.Join(folder, ".lock"), os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0o600)
+	file, err := platform.Open(filepath.Join(folder, ".lock"), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +257,7 @@ func writeAntigravityRevision(state, home string, record antigravityRevision) er
 		return err
 	}
 	defer dir.Close()
-	return writeCredentialCache(dir, filepath.Base(home), data)
+	return dir.write(filepath.Base(home), data)
 }
 
 // prepareAntigravityHome restores a server revision into the given profile. An old pending
@@ -466,10 +445,10 @@ func AntigravityProfileSecrets(state string) ([]string, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	if errors.Is(err, unix.ENOTDIR) {
+	if errors.Is(err, syscall.ENOTDIR) {
 		// An unusable state path cannot hold profiles. Leave its diagnosis to state.Open.
 		info, stateErr := os.Stat(filepath.Dir(root))
-		if errors.Is(stateErr, unix.ENOTDIR) || stateErr == nil && !info.IsDir() {
+		if errors.Is(stateErr, syscall.ENOTDIR) || stateErr == nil && !info.IsDir() {
 			return nil, nil
 		}
 	}

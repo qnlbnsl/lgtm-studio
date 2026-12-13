@@ -3,7 +3,6 @@ package projects
 import (
 	"context"
 	"errors"
-	"path"
 	"strings"
 	"unicode/utf8"
 
@@ -12,6 +11,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -160,9 +160,8 @@ func translateFolderFacts(facts *linkv1.FolderFacts) (*webv1.FolderFacts, []stri
 		return nil, nil
 	}
 	resolved := facts.GetResolvedPath()
-	if len(resolved) > maxResolvedPathBytes || !path.IsAbs(resolved) ||
-		path.Clean(resolved) != resolved || !validFolderFactText(resolved) ||
-		facts.GetName() != path.Base(resolved) || !validFolderFactText(facts.GetMainBranch()) ||
+	if len(resolved) > maxResolvedPathBytes || !clientpath.CleanAbsolute(resolved) || !validFolderFactText(resolved) ||
+		facts.GetName() != clientpath.Base(resolved) || !validFolderFactText(facts.GetMainBranch()) ||
 		(facts.CheckedOutBranch != nil && !validFolderFactText(*facts.CheckedOutBranch)) ||
 		(facts.FirstCommit != nil && !validFolderFactText(*facts.FirstCommit)) ||
 		(facts.CurrentCommit != nil && !validFolderFactText(*facts.CurrentCommit)) {

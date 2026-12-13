@@ -12,7 +12,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 const (
@@ -149,9 +149,8 @@ func (r guardJournal) hasProcessIdentity() bool {
 }
 
 func (r guardJournal) matchesDirectory(dir *os.File) bool {
-	var stat unix.Stat_t
-	return dir != nil && unix.Fstat(int(dir.Fd()), &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
-		r.Device == uint64(stat.Dev) && r.Inode == stat.Ino
+	device, inode, ok := runnerDirectoryID(dir)
+	return ok && r.Device == device && r.Inode == inode
 }
 
 // matchesCheckout is matchesDirectory for a release after a restart of the client. After a
@@ -161,9 +160,8 @@ func (r guardJournal) matchesCheckout(dir *os.File) bool {
 	if r.devicesKept() {
 		return r.matchesDirectory(dir)
 	}
-	var stat unix.Stat_t
-	return dir != nil && unix.Fstat(int(dir.Fd()), &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
-		r.Inode == stat.Ino
+	_, inode, ok := runnerDirectoryID(dir)
+	return ok && r.Inode == inode
 }
 
 // devicesKept says whether the recorded device numbers still hold: the machine has not restarted
@@ -180,13 +178,11 @@ func openGuardLease(path string, createDir bool) (*os.File, error) {
 		return nil, errGuardJournal
 	}
 	if createDir {
-		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		if err := platform.Mkdir(dir); err != nil && !errors.Is(err, os.ErrExist) {
 			return nil, errGuardJournal
 		}
 	}
-	var stat unix.Stat_t
-	if unix.Lstat(dir, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR ||
-		stat.Mode&0o777 != 0o700 || int(stat.Uid) != os.Geteuid() {
+	if !isPrivateHarnessFolder(dir) {
 		return nil, errGuardJournal
 	}
 	// An account that can change a folder above could move the journal's folder and put another in
@@ -194,7 +190,7 @@ func openGuardLease(path string, createDir bool) (*os.File, error) {
 	if state.CheckParents(filepath.Dir(dir)) != nil {
 		return nil, errGuardJournal
 	}
-	return openGuardPrivateFile(path+".lease", unix.O_RDWR|unix.O_CREAT)
+	return openGuardPrivateFile(path+".lease", os.O_RDWR|os.O_CREATE)
 }
 
 // lockGuardLease takes the exclusive lock of a lease that no live guard is meant to hold.
@@ -210,15 +206,15 @@ func lockGuardLease(ctx context.Context, lease *os.File) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		err := unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		err := platform.Lock(lease)
 		if err == nil {
 			if err := ctx.Err(); err != nil {
-				_ = unix.Flock(int(lease.Fd()), unix.LOCK_UN)
+				_ = platform.Unlock(lease)
 				return err
 			}
 			return nil
 		}
-		if !errors.Is(err, unix.EWOULDBLOCK) {
+		if !errors.Is(err, platform.ErrLocked) {
 			return errGuardJournal
 		}
 		retry := time.NewTimer(guardLeaseRetry)
@@ -229,57 +225,6 @@ func lockGuardLease(ctx context.Context, lease *os.File) error {
 		case <-retry.C:
 		}
 	}
-}
-
-func openGuardPrivateFile(path string, flags int) (*os.File, error) {
-	fd, err := unix.Open(path, flags|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if guardFileOpened != nil {
-		guardFileOpened(path)
-	}
-	// One observation of the file decides both answers. A second one could
-	// meet a rename that the first one did not.
-	var stat unix.Stat_t
-	err = unix.Fstat(fd, &stat)
-	if err != nil || !guardPrivateFileStat(stat) {
-		_ = unix.Close(fd)
-		if err == nil && stat.Nlink == 0 {
-			return nil, errGuardFileReplaced
-		}
-		return nil, errGuardJournal
-	}
-	return os.NewFile(uintptr(fd), path), nil
-}
-
-// guardFileOpened runs between the open of a private file and its check. Only tests set it, to
-// replace the file at that moment.
-var guardFileOpened func(path string)
-
-func isGuardPrivateFile(fd int) bool {
-	var stat unix.Stat_t
-	return unix.Fstat(fd, &stat) == nil && guardPrivateFileStat(stat)
-}
-
-func guardPrivateFileStat(stat unix.Stat_t) bool {
-	return stat.Mode&unix.S_IFMT == unix.S_IFREG && stat.Mode&0o777 == 0o600 && stat.Nlink == 1 &&
-		int(stat.Uid) == os.Geteuid()
-}
-
-func validGuardLease(path string, lease *os.File) bool {
-	other, err := openGuardPrivateFile(path+".lease", unix.O_RDWR)
-	if err != nil {
-		return false
-	}
-	defer other.Close()
-	held, err := lease.Stat()
-	named, namedErr := other.Stat()
-	if err != nil || namedErr != nil || !os.SameFile(held, named) {
-		return false
-	}
-	err = unix.Flock(int(other.Fd()), unix.LOCK_EX|unix.LOCK_NB)
-	return errors.Is(err, unix.EWOULDBLOCK) && unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil
 }
 
 // guardJournalReplacedWait bounds how long a read opens the journal's name again while newer
@@ -296,10 +241,10 @@ func readGuardJournal(path string) (guardJournal, error) {
 	// supervisor writes the guarded record, often on macOS. On a loaded host
 	// many reads in a row can meet a rename (issue 1903), so the read pauses
 	// between its tries and stops only at a bound of time, not of tries.
-	file, err := openGuardPrivateFile(path, unix.O_RDONLY)
+	file, err := openGuardPrivateFile(path, os.O_RDONLY)
 	for deadline := time.Now().Add(guardJournalReplacedWait); errors.Is(err, errGuardFileReplaced) && time.Now().Before(deadline); {
 		time.Sleep(guardLeaseRetry)
-		file, err = openGuardPrivateFile(path, unix.O_RDONLY)
+		file, err = openGuardPrivateFile(path, os.O_RDONLY)
 	}
 	if err != nil {
 		return record, err
@@ -325,12 +270,12 @@ func prepareGuardJournal(path string, dir *os.File) error {
 	record, err := readGuardJournal(path)
 	if errors.Is(err, os.ErrNotExist) {
 		// Descriptions can run with an ephemeral record and no agent identifiers.
-		var stat unix.Stat_t
-		if dir == nil || unix.Fstat(int(dir.Fd()), &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR {
+		device, inode, ok := runnerDirectoryID(dir)
+		if !ok {
 			return errGuardJournal
 		}
 		record = guardJournal{
-			Phase: guardPendingLaunch, CheckoutPath: dir.Name(), Device: uint64(stat.Dev), Inode: stat.Ino,
+			Phase: guardPendingLaunch, CheckoutPath: dir.Name(), Device: device, Inode: inode,
 		}
 		return writeGuardJournal(path, record)
 	}
@@ -354,11 +299,11 @@ func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdenti
 	ticker := time.NewTicker(guardPollInterval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		err = unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		err = platform.Lock(lease)
 		if err == nil {
 			return recoverGuardUnderLease(ctx, path, lease, probe)
 		}
-		if !errors.Is(err, unix.EWOULDBLOCK) {
+		if !errors.Is(err, platform.ErrLocked) {
 			return errGuardJournal
 		}
 		// A record may be visible before its directory sync completes. Wait for
@@ -368,7 +313,7 @@ func recoverGuard(ctx context.Context, path string, probe func(int) (guardIdenti
 			if err != nil || supervisor.StartTime != record.SupervisorStartTime || supervisor.BootIdentity != record.BootIdentity {
 				// The supervisor may have exited between observing the lock and
 				// probing its identity. Retry once under the lease.
-				if unix.Flock(int(lease.Fd()), unix.LOCK_EX|unix.LOCK_NB) == nil {
+				if platform.Lock(lease) == nil {
 					return recoverGuardUnderLease(ctx, path, lease, probe)
 				}
 				// The supervisor is gone, and the guard that shares its lease still holds it.
@@ -390,6 +335,10 @@ func recoverGuardUnderLease(ctx context.Context, path string, lease *os.File, pr
 	record, err := readGuardJournal(path)
 	if err != nil {
 		return errGuardJournal
+	}
+	if !nativeAgentExecution && (record.kept() || record.hasProcessIdentity()) {
+		// A native client cannot prove the exit of a Unix worker's processes.
+		return errGuardUnproved
 	}
 	if record.pendingWithoutLaunch() {
 		return nil

@@ -150,15 +150,15 @@ func (r *Runner) fetchAction(ctx context.Context, dir string, ref actionRef) err
 		{"fetch", "--quiet", "--depth=1", "--no-tags", "--", url, refspec},
 		{"checkout", "--quiet", "--detach", "FETCH_HEAD"},
 	} {
-		full := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always"}, args...)
+		full := append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "protocol.allow=never", "-c", "protocol.https.allow=always"}, args...)
 		cmd := exec.CommandContext(ctx, r.git(), full...)
 		cmd.Dir = dir
 		for _, env := range os.Environ() {
-			if !strings.HasPrefix(env, "GIT_") {
+			if !gitVariable(env) {
 				cmd.Env = append(cmd.Env, env)
 			}
 		}
-		cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0")
+		cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0")
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("Git %s: %w", args[0], err)
 		}

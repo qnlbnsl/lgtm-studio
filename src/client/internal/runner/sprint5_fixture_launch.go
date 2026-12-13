@@ -71,6 +71,11 @@ func (r *Runner) Describe(ctx context.Context, id string, request *linkv1.Descri
 	defer cancel()
 	detach := context.AfterFunc(r.ctx, cancel)
 	defer detach()
+	if !nativeAgentExecution {
+		// Refuse before resolving an adapter or fetching credentials from the server.
+		return &linkv1.HarnessDescribed{CommandId: id, Harness: request.GetHarness(),
+			Result: &linkv1.HarnessDescribed_Failure{Failure: linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER}}, nil
+	}
 	if request.GetRegistryId() != "" {
 		return r.describeRegistry(ctx, id, request)
 	}

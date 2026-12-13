@@ -10,7 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 	"time"
 )
 
@@ -39,13 +40,13 @@ func (t *nativeTranscriptTail) scan(visit func(nativeTranscriptRecord) bool) {
 	var file *os.File
 	var err error
 	if t.home == "" {
-		file, err = os.OpenFile(t.path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		file, err = os.OpenFile(t.path, os.O_RDONLY|platform.Nonblock, 0)
 	} else {
 		var root *os.Root
 		root, err = os.OpenRoot(t.home)
 		if err == nil {
 			defer root.Close()
-			file, err = root.OpenFile(t.path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+			file, err = openRunnerData(root, t.path)
 		}
 	}
 	if err != nil {

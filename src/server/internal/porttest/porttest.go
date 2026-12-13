@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package porttest gives tests a loopback port that no other process can take while the test uses it.
 package porttest
 

@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
@@ -127,12 +125,6 @@ func privateHarnessFolder(path string) (string, error) {
 		return "", errHarnessHome
 	}
 	return path, nil
-}
-
-func isPrivateHarnessFolder(path string) bool {
-	var stat unix.Stat_t
-	return unix.Lstat(path, &stat) == nil && stat.Mode&unix.S_IFMT == unix.S_IFDIR &&
-		stat.Mode&0o777 == 0o700 && int(stat.Uid) == os.Geteuid()
 }
 
 // hasManagedCodexHome keeps a Codex launch from falling back to the user's own home.

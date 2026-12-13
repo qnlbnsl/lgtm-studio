@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -57,15 +56,6 @@ func stampOutsideFile(t *testing.T, path string) {
 	if err := os.Chtimes(path, outsideAccessStamp, outsideModifyStamp); err != nil {
 		t.Fatal("could not set the fixed access time of an outside file")
 	}
-}
-
-func outsideAccessTime(t *testing.T, path string) time.Time {
-	t.Helper()
-	var stat unix.Stat_t
-	if err := unix.Stat(path, &stat); err != nil {
-		t.Fatal("could not read the access time of an outside file")
-	}
-	return time.Unix(stat.Atim.Unix())
 }
 
 // watch stamps a file after the fixture's own Git commands, which may read it, are done.

@@ -247,7 +247,7 @@ func TestPinnedActCancellation(t *testing.T) {
 	rec := newRecorder()
 	const id = "31111111-2222-4333-8444-555555555555"
 	r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/slow.yml"}, rec.emit)
-	waitFor(t, func() bool { return len(runProcesses(id)) >= 3 }, "the step's processes did not start")
+	waitFor(t, func() bool { return len(r.runProcesses(id)) >= 3 }, "the step's processes did not start")
 	if outcome := r.Cancel(&linkv1.CancelActionRun{RunId: id}); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("cancel = %v", outcome)
 	}
@@ -255,7 +255,7 @@ func TestPinnedActCancellation(t *testing.T) {
 	if ended.GetOutcome() != linkv1.RunState_RUN_STATE_CANCELLED {
 		t.Fatalf("end = %v, want cancelled", ended)
 	}
-	waitFor(t, func() bool { return len(runProcesses(id)) == 0 }, "a process of the run outlived the cancellation")
+	waitFor(t, func() bool { return len(r.runProcesses(id)) == 0 }, "a process of the run outlived the cancellation")
 	steps := rec.steps()
 	if steps[[2]uint32{0, 0}].GetState() != linkv1.RunState_RUN_STATE_CANCELLED || steps[[2]uint32{0, 1}].GetState() != linkv1.RunState_RUN_STATE_SKIPPED {
 		t.Errorf("steps = %v", steps)
@@ -280,7 +280,7 @@ func TestPinnedActTimeLimit(t *testing.T) {
 	if elapsed := time.Since(begun); elapsed > 20*time.Second {
 		t.Errorf("the run took %s", elapsed)
 	}
-	waitFor(t, func() bool { return len(runProcesses(id)) == 0 }, "a process of the run outlived its time limit")
+	waitFor(t, func() bool { return len(r.runProcesses(id)) == 0 }, "a process of the run outlived its time limit")
 }
 
 // TestRunRefusesWithoutThePinnedRunner checks that a machine without the pinned release refuses a

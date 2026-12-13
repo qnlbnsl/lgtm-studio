@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"golang.org/x/sys/unix"
 )
 
 // The limits of ScanFolder and ListChildren, from the contract of 2026-12-07.
@@ -204,16 +203,13 @@ func (w *scanWalk) visit(dir *os.File, path string, depth int) {
 		if strings.HasPrefix(name, ".") || scanSkippedFolders[name] || !utf8.ValidString(name) {
 			continue
 		}
-		// O_NOFOLLOW refuses a link, so the walk stays inside the named folder.
-		fd, err := unix.Openat(int(dir.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		// Do not follow a link below the named folder.
+		fd, err := openContainedDirectory(w.ctx, int(dir.Fd()), name)
 		if err != nil {
 			continue
 		}
 		child := os.NewFile(uintptr(fd), name)
-		childPath := path + "/" + name
-		if path == "/" {
-			childPath = "/" + name
-		}
+		childPath := filepath.Join(path, name)
 		w.visit(child, childPath, depth+1)
 		_ = child.Close()
 	}
@@ -235,11 +231,11 @@ const (
 // without following it. Any .git entry makes the folder a repository, as before, unless the entry
 // is a file that marks a linked worktree.
 func scanGitEntry(ctx context.Context, dir *os.File, path string) gitEntry {
-	var stat unix.Stat_t
-	if unix.Fstatat(int(dir.Fd()), ".git", &stat, unix.AT_SYMLINK_NOFOLLOW) != nil {
+	var stat folderStat
+	if statAt(int(dir.Fd()), ".git", &stat, noFollow) != nil {
 		return gitEntryNone
 	}
-	if stat.Mode&unix.S_IFMT == unix.S_IFREG && linkedWorktreeFile(ctx, dir, path) {
+	if stat.Mode&modeMask == regularMode && linkedWorktreeFile(ctx, dir, path) {
 		return gitEntryWorktree
 	}
 	return gitEntryRepository
@@ -255,7 +251,7 @@ func scanGitEntry(ctx context.Context, dir *os.File, path string) gitEntry {
 // for a repository. A file that cannot be read or resolved is not a worktree, so the folder is
 // left to scanRepository, as before.
 func linkedWorktreeFile(ctx context.Context, dir *os.File, path string) bool {
-	file, err := openRegularAt(int(dir.Fd()), ".git", unix.AT_SYMLINK_NOFOLLOW)
+	file, err := openRegularAt(int(dir.Fd()), ".git", noFollow)
 	if err != nil {
 		return false
 	}
@@ -272,9 +268,9 @@ func linkedWorktreeFile(ctx context.Context, dir *os.File, path string) bool {
 	if filepath.Base(filepath.Dir(gitDir)) != "worktrees" {
 		return false
 	}
-	var common unix.Stat_t
-	return unix.Fstatat(int(gitFolder.Fd()), "commondir", &common, unix.AT_SYMLINK_NOFOLLOW) == nil &&
-		common.Mode&unix.S_IFMT == unix.S_IFREG
+	var common folderStat
+	return statAt(int(gitFolder.Fd()), "commondir", &common, noFollow) == nil &&
+		common.Mode&modeMask == regularMode
 }
 
 // scanRepository reads the facts that a scan reports, from local evidence alone, or returns nil.
@@ -341,17 +337,17 @@ func ListChildren(ctx context.Context, path, home string, most int) (ListResult,
 		if len(name) > 255 || !utf8.ValidString(name) {
 			continue
 		}
-		var stat unix.Stat_t
+		var stat folderStat
 		// Without AT_SYMLINK_NOFOLLOW a link to a folder counts as a folder.
-		if unix.Fstatat(fd, name, &stat, 0) != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR {
+		if statAt(fd, name, &stat, 0) != nil || stat.Mode&modeMask != directoryMode {
 			continue
 		}
 		if len(result.Folders) == most {
 			result.Cut = true
 			break
 		}
-		var marker unix.Stat_t
-		repository := unix.Fstatat(fd, name+"/.git", &marker, unix.AT_SYMLINK_NOFOLLOW) == nil
+		var marker folderStat
+		repository := statAt(fd, name+"/.git", &marker, noFollow) == nil
 		result.Folders = append(result.Folders, &linkv1.ChildFolder{Name: name, IsRepository: repository})
 	}
 	return result, folderOK

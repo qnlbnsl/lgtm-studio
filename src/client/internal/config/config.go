@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -50,6 +51,13 @@ var refusedAgentEnvironmentPrefixes = []string{"LGTM_", "CLAUDE_", "CODEX_", "AN
 // authentication request. A name
 // is also refused when it starts with a refused prefix or is not a portable variable name.
 func RefusedAgentEnvironmentName(name string) bool {
+	if runtime.GOOS == "windows" {
+		name = strings.ToUpper(name)
+		switch name {
+		case "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "WSLENV":
+			return true
+		}
+	}
 	if name == "" || name == "PATH" || name == "HOME" || name == "DBUS_SESSION_BUS_ADDRESS" || name == "DEFAULT_AUTH_REQUEST" {
 		return true
 	}
@@ -104,6 +112,12 @@ func StateDir(getenv func(string) string) (string, error) {
 			return "", fmt.Errorf("%w: %s must be an absolute path", ErrNoStateDir, StateDirVariable)
 		}
 		return dir, nil
+	}
+	if runtime.GOOS == "windows" {
+		if dir := getenv("LOCALAPPDATA"); filepath.IsAbs(dir) {
+			return filepath.Join(dir, "LGTM Studio", "client"), nil
+		}
+		return "", ErrNoStateDir
 	}
 	home := getenv("HOME")
 	if !filepath.IsAbs(home) {

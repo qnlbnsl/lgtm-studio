@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,7 +17,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 
 	"github.com/creack/pty"
-	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -126,7 +124,7 @@ func (r *Runner) BeginSignIn(request *linkv1.BeginSignIn, emit SignInEmitter) li
 	if !validSignInBegin(request) {
 		return actionFailed
 	}
-	if r.opts.SignInStore == nil || emit == nil {
+	if !nativeAgentExecution || r.opts.SignInStore == nil || emit == nil {
 		r.logSignInOutcome(request, linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER, signInRefusalUnavailable, time.Since(started))
 		return actionFailed
 	}
@@ -622,12 +620,7 @@ func (c *signInConversation) resize(cols, rows uint32) {
 	if c.claudeScreen != nil {
 		c.claudeScreen.resize(int(cols), int(rows))
 	}
-	conn, err := c.master.SyscallConn()
-	if err == nil {
-		_ = conn.Control(func(fd uintptr) {
-			_ = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, &unix.Winsize{Col: uint16(cols), Row: uint16(rows)})
-		})
-	}
+	resizeSignInTerminal(c.master, cols, rows)
 }
 
 // store stores the token as the sign-in's token, with the attempt that produced it.
@@ -749,27 +742,6 @@ func signInProgramLaunch(env []string) (adapterLaunch, bool) {
 		}, true
 	}
 	return adapterLaunch{}, false
-}
-
-// signInProgramDigest hashes an executable regular file that only its owner, this user or the
-// system, can change. The guard refuses any other.
-func signInProgramDigest(path string) ([32]byte, bool) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return [32]byte{}, false
-	}
-	file := os.NewFile(uintptr(fd), path)
-	defer file.Close()
-	var stat unix.Stat_t
-	if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o111 == 0 ||
-		stat.Mode&0o022 != 0 || stat.Uid != 0 && int(stat.Uid) != os.Geteuid() {
-		return [32]byte{}, false
-	}
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return [32]byte{}, false
-	}
-	return [32]byte(hash.Sum(nil)), true
 }
 
 // folderSignIn takes the sign-in that a login folder holds: the owner's `.claude` in the home

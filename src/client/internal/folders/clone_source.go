@@ -16,7 +16,6 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"golang.org/x/sys/unix"
 )
 
 // lender gives one Git command a credential before it starts, and returns the release that the
@@ -57,7 +56,7 @@ func openCloneParent(ctx context.Context, parent, home string) (string, *os.File
 		_ = dir.Close()
 		return "", nil, "", pathRefuse
 	}
-	if unix.Faccessat(int(dir.Fd()), ".", unix.W_OK|unix.X_OK, unix.AT_EACCESS) != nil {
+	if accessDirectory(dir, true) != nil {
 		_ = dir.Close()
 		return "", nil, "", notWritable
 	}
@@ -77,7 +76,7 @@ func expandFolderPath(path, home string) (string, bool) {
 		}
 		path = home + path[1:]
 	}
-	if !filepath.IsAbs(path) || !utf8.ValidString(path) || strings.ContainsRune(path, 0) {
+	if !utf8.ValidString(path) || strings.ContainsRune(path, 0) || !usableTypedPath(path) {
 		return "", false
 	}
 	return path, true

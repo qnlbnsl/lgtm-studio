@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/sys/unix"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -322,11 +322,10 @@ func attachmentTypeMatches(head []byte, file *linkv1.MessageAttachment) bool {
 // checkAttachmentFile checks a written file against its record: a regular file, not a link, of the
 // message's size, digest and type. With keep it returns the file's bytes.
 func checkAttachmentFile(path string, file *linkv1.MessageAttachment, keep bool) ([]byte, error) {
-	descriptor, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	f, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, errAttachmentMismatch
 	}
-	f := os.NewFile(uintptr(descriptor), path)
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || uint64(info.Size()) != file.GetSize() {

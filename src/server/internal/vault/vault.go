@@ -18,7 +18,9 @@ import (
 	"net/url"
 	"os"
 	"sync"
-	"syscall"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+
 	"time"
 )
 
@@ -142,7 +144,7 @@ func readCredential(path string) (string, string, error) {
 	if path == "" {
 		return "", "", ErrCredential
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := platform.Open(path, os.O_RDONLY, 0)
 	if err != nil {
 		return "", "", ErrCredential
 	}
@@ -151,12 +153,7 @@ func readCredential(path string) (string, string, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", "", ErrCredential
 	}
-	if mode := info.Mode(); mode&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 ||
-		(mode.Perm() != 0o400 && mode.Perm() != 0o600) {
-		return "", "", ErrCredential
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != uint32(os.Geteuid()) {
+	if !validCredentialFile(f, info) {
 		return "", "", ErrCredential
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxCredentialBytes+1))

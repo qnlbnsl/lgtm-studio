@@ -18,6 +18,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -226,8 +227,7 @@ func prepareRepositoryRootFacts(facts *linkv1.Facts, approval machines.Approval,
 
 // validRepositoryRoot accepts a nonempty clean absolute path of valid text within 8,192 bytes.
 func validRepositoryRoot(root *string) bool {
-	return root != nil && *root != "" && path.IsAbs(*root) && path.Clean(*root) == *root &&
-		validReportText(*root, 8192)
+	return root != nil && validResolvedPath(*root)
 }
 
 // permittedReportKind classifies the shape even when replay skips the report's effect.
@@ -545,7 +545,8 @@ func actionCommandAction(command *linkv1.Command) (string, *linkv1.Command, bool
 		run := action.RunAction
 		if run == nil || !runUUID.MatchString(run.GetRunId()) || !validResolvedPath(run.GetCheckoutPath()) ||
 			!actionCommit.MatchString(run.GetCommit()) || !validRequiredReportText(run.GetFile(), actionFileLimit) ||
-			path.IsAbs(run.GetFile()) || !validReportText(run.GetBranch(), actionNameLimit) ||
+			path.IsAbs(run.GetFile()) || clientpath.Windows(run.GetCheckoutPath()) && !validWindowsRepositoryFile(run.GetFile()) ||
+			!validReportText(run.GetBranch(), actionNameLimit) ||
 			!validReportText(run.GetEventName(), 32) || len(run.GetEventPayload()) > 16<<10 || run.GetAttempt() > 2 ||
 			(run.GetFolderId() != "" && !runUUID.MatchString(run.GetFolderId())) || !validRunRepository(run.GetRepository()) {
 			return "", nil, false
@@ -868,7 +869,7 @@ func validFolderFacts(facts *linkv1.FolderFacts) bool {
 		return false
 	}
 	resolved := facts.GetResolvedPath()
-	return path.IsAbs(resolved) && validReportText(resolved, 8192) && facts.GetName() == path.Base(resolved) &&
+	return clientpath.Absolute(resolved) && validReportText(resolved, 8192) && facts.GetName() == clientpath.Base(resolved) &&
 		facts.GetMainBranch() != "" && validReportText(facts.GetMainBranch(), commandEventLimit) &&
 		validOptionalReportText(facts.CheckedOutBranch, commandEventLimit) &&
 		validOptionalReportText(facts.FirstCommit, commandEventLimit) &&
@@ -1123,7 +1124,7 @@ func validRequestFiles(files *linkv1.RequestFiles) bool {
 		return false
 	}
 	for _, resolved := range files.Paths {
-		if !validReportText(resolved, requestPathLimit) || !path.IsAbs(resolved) || path.Clean(resolved) != resolved {
+		if !validReportText(resolved, requestPathLimit) || !clientpath.CleanAbsolute(resolved) {
 			return false
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,8 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 )
@@ -48,7 +47,7 @@ type AgentOptions struct {
 	Records string
 	// Master is the master side of the program's pseudo-terminal. The terminal reads the program's
 	// output from it and writes input to it. The caller keeps it open until Done.
-	Master *os.File
+	Master io.ReadWriteCloser
 	// Folder is the agent's worktree, the terminal's starting folder.
 	Folder string
 	// Observe, when set, sees every piece of the program's output after the terminal kept it.
@@ -110,14 +109,10 @@ func ServeAgent(opts AgentOptions) (*AgentHost, error) {
 	if err != nil {
 		return nil, ErrAgentTerminal
 	}
-	cols, rows := 80, 24
-	if fd, err := opts.Master.SyscallConn(); err == nil {
-		_ = fd.Control(func(raw uintptr) {
-			size, err := unix.IoctlGetWinsize(int(raw), unix.TIOCGWINSZ)
-			if err == nil && ValidSize(uint32(size.Col), uint32(size.Row)) {
-				cols, rows = int(size.Col), int(size.Row)
-			}
-		})
+	cols, rows, err := agentSize(opts.Master)
+	if err != nil {
+		_ = os.Remove(dir)
+		return nil, err
 	}
 	k := &keeper{
 		h:      handoff{ID: opts.ID, Cwd: opts.Folder, Records: opts.Records, Secret: hex.EncodeToString(secret)},

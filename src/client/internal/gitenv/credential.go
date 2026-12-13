@@ -1,11 +1,12 @@
 package gitenv
 
 import (
+	"bufio"
+	"crypto/sha256"
 	"errors"
+	"io"
 	"net/url"
-	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 )
 
@@ -21,19 +22,9 @@ var (
 	errHost  = errors.New("gitenv: the address is not a usable HTTPS or HTTP address")
 )
 
-// LendToken gives a token to one Git command, cmd, for the host of address only. It writes the token
-// into a new pipe and closes the pipe's writing end, so the command inherits only the reading end
-// as one more descriptor. A credential helper that the command's environment names, through
-// AppendConfig, answers Git's question for that host with the token it reads from the pipe. The
-// token is never in an argument, a file, the remote's address, the command's environment or a log.
-//
-// The helper first empties Git's list of credential helpers, so the user's own helpers neither
-// answer nor store the token, and it answers nothing for another host or protocol. The pipe holds
-// the token once: a second question of Git finds it empty. core.askPass is emptied, so Git never
-// asks a question when the token is refused.
-//
-// The caller calls release after the command ended, which closes the reading end in the client.
-// The command's own copy closes when the command ends.
+// LendToken gives a token to a single Git command for one protocol and host.
+// The helper receives it through a pipe. Git's own helpers cannot store or
+// supply it. The caller must release the pipe after Git exits or fails to start.
 func LendToken(cmd *exec.Cmd, address, token string) (release func(), err error) {
 	if token == "" || len(token) > MaxTokenBytes ||
 		strings.ContainsFunc(token, func(r rune) bool { return r < '!' || r > '~' }) {
@@ -43,39 +34,7 @@ func LendToken(cmd *exec.Cmd, address, token string) (release func(), err error)
 	if !ok {
 		return nil, errHost
 	}
-	read, write, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	// The token is far smaller than the buffer of a pipe, so the write never waits for a reader.
-	_, err = write.WriteString(token)
-	if closeErr := write.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		_ = read.Close()
-		return nil, err
-	}
-	fd := 3 + len(cmd.ExtraFiles)
-	cmd.ExtraFiles = append(cmd.ExtraFiles, read)
-	cmd.Env = AppendConfig(cmd.Env,
-		Setting{"credential.helper", ""},
-		Setting{"credential.helper", helperScript(protocol, host, fd)},
-		Setting{"core.askPass", ""},
-	)
-	return func() { _ = read.Close() }, nil
-}
-
-// helperScript returns the credential helper. Git runs it with the shell and appends the action;
-// only "get" answers. The helper reads Git's question up to the blank line and compares the
-// protocol and the host, which tokenHost limited to characters that need no quoting.
-func helperScript(protocol, host string, fd int) string {
-	n := strconv.Itoa(fd)
-	return "!f() { test \"$1\" = get || return 0; p=; h=; " +
-		"while IFS= read -r l && test -n \"$l\"; do case \"$l\" in " +
-		"protocol=*) p=\"${l#protocol=}\";; host=*) h=\"${l#host=}\";; esac; done; " +
-		"test \"$p\" = '" + protocol + "' && test \"$h\" = '" + host + "' || return 0; " +
-		"printf 'username=" + TokenUser + "\\npassword='; cat <&" + n + "; printf '\\n'; }; f"
+	return lendToken(cmd, protocol, host, token)
 }
 
 // tokenHost returns the protocol and the host, with its port when the address names one, as Git
@@ -102,4 +61,35 @@ func tokenHost(address string) (string, string, bool) {
 		}
 	}
 	return parsed.Scheme, parsed.Host, true
+}
+
+// credentialQuestion binds a single well-formed Git request to its origin.
+func credentialQuestion(input io.Reader) ([sha256.Size]byte, bool) {
+	limit := &io.LimitedReader{R: input, N: 64 << 10}
+	scan := bufio.NewScanner(limit)
+	var protocol, host string
+	for scan.Scan() {
+		line := scan.Text()
+		if line == "" {
+			break
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || strings.ContainsAny(line, "\r\x00") {
+			return [sha256.Size]byte{}, false
+		}
+		switch key {
+		case "protocol":
+			if protocol != "" || value == "" {
+				return [sha256.Size]byte{}, false
+			}
+			protocol = value
+		case "host":
+			if host != "" || value == "" {
+				return [sha256.Size]byte{}, false
+			}
+			host = value
+		}
+	}
+	// Git may close the question at EOF instead of sending a blank line.
+	return sha256.Sum256([]byte(protocol + "\x00" + host)), scan.Err() == nil && limit.N > 0 && protocol != "" && host != ""
 }

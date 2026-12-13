@@ -1,5 +1,5 @@
 // Package gitenv composes the environment of one Git command: settings through GIT_CONFIG_COUNT,
-// and a token that a credential helper reads from an inherited pipe for that command only.
+// and a token that a credential helper reads from a private pipe for that command only.
 package gitenv
 
 import (

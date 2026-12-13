@@ -18,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"golang.org/x/sys/unix"
 )
 
 const (
@@ -54,16 +53,8 @@ type statusSnapshot struct {
 }
 
 func readCheckout(ctx context.Context, path, home string) (checkoutPaths, *linkv1.FolderFacts, linkv1.FolderRefusal) {
-	switch {
-	case !validFolderPath(path, maxTypedFolderBytes):
-		return checkoutPaths{}, nil, folderPathNotUsable
-	case path == "~" || strings.HasPrefix(path, "~/"):
-		if !filepath.IsAbs(home) {
-			return checkoutPaths{}, nil, folderPathNotUsable
-		}
-		path = home + path[1:]
-	}
-	if !filepath.IsAbs(path) || !utf8.ValidString(path) || strings.ContainsRune(path, 0) {
+	path, ok := expandFolderPath(path, home)
+	if !ok {
 		return checkoutPaths{}, nil, folderPathNotUsable
 	}
 	dir, physical, err := openFolderDirectory(ctx, path)
@@ -146,100 +137,6 @@ func openFolderDirectory(ctx context.Context, path string) (*os.File, string, er
 	return openFolderDirectoryAt(ctx, nil, "", path)
 }
 
-// openFolderDirectoryAt resolves an absolute path from the root and a relative path from the
-// open base directory, whose physical path is baseCanonical. The base stays open.
-func openFolderDirectoryAt(ctx context.Context, base *os.File, baseCanonical, path string) (*os.File, string, error) {
-	var fd int
-	var err error
-	var physical []string
-	switch {
-	case filepath.IsAbs(path):
-		fd, err = unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	case base == nil || !filepath.IsAbs(baseCanonical):
-		return nil, "", syscall.EINVAL
-	default:
-		fd, err = unix.FcntlInt(base.Fd(), unix.F_DUPFD_CLOEXEC, 0)
-		if baseCanonical != "/" {
-			physical = strings.Split(strings.TrimPrefix(baseCanonical, "/"), "/")
-		}
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	defer func() {
-		if fd >= 0 {
-			_ = unix.Close(fd)
-		}
-	}()
-
-	pending := strings.Split(path, "/")
-	links := 0
-	for len(pending) > 0 {
-		if err := ctx.Err(); err != nil {
-			return nil, "", err
-		}
-		part := pending[0]
-		pending = pending[1:]
-		if part == "" || part == "." {
-			continue
-		}
-		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR) {
-			var target [maxResolvedFolderBytes + 1]byte
-			n, linkErr := unix.Readlinkat(fd, part, target[:])
-			if linkErr == nil {
-				links++
-				if links > 40 {
-					return nil, "", syscall.ELOOP
-				}
-				if n >= len(target) {
-					return nil, "", syscall.ENAMETOOLONG
-				}
-				if target[0] == '/' {
-					next, err = unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-					if err != nil {
-						return nil, "", err
-					}
-					_ = unix.Close(fd)
-					fd, physical = next, nil
-				}
-				pending = append(strings.Split(string(target[:n]), "/"), pending...)
-				continue
-			}
-		}
-		if err != nil {
-			return nil, "", err
-		}
-		_ = unix.Close(fd)
-		fd = next
-		if part != ".." {
-			physical = append(physical, part)
-		} else if len(physical) > 0 {
-			physical = physical[:len(physical)-1]
-		}
-	}
-
-	if err := unix.Faccessat(fd, ".", unix.R_OK|unix.X_OK, unix.AT_EACCESS); err != nil {
-		return nil, "", err
-	}
-	canonical := "/" + strings.Join(physical, "/")
-	file := os.NewFile(uintptr(fd), canonical)
-	fd = -1
-	return file, canonical, nil
-}
-
-func folderWithin(parent, path string) bool {
-	return path == parent || strings.HasPrefix(path, strings.TrimSuffix(parent, "/")+"/")
-}
-
-// relativeGitPath joins a Git path without folding a parent component before resolution.
-func relativeGitPath(parent, path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return strings.TrimSuffix(parent, "/") + "/" + path
-}
-
 func locateCheckout(ctx context.Context, dir *os.File, physical string) (checkoutPaths, linkv1.FolderRefusal) {
 	association, refusal := locateCheckoutAssociation(ctx, dir, physical)
 	return association.checkoutPaths, refusal
@@ -250,23 +147,23 @@ func locateCheckout(ctx context.Context, dir *os.File, physical string) (checkou
 func locateCheckoutAssociation(ctx context.Context, dir *os.File, physical string) (checkoutAssociation, linkv1.FolderRefusal) {
 	defer func() { _ = dir.Close() }()
 	for root := physical; ; root = filepath.Dir(root) {
-		var gitMarker unix.Stat_t
-		err := unix.Fstatat(int(dir.Fd()), ".git", &gitMarker, unix.AT_SYMLINK_NOFOLLOW)
+		var gitMarker folderStat
+		err := statAt(int(dir.Fd()), ".git", &gitMarker, noFollow)
 		if err == nil {
 			association, refusal := checkoutAssociationAt(ctx, dir, root)
 			if refusal != folderNotRepository {
 				return association, refusal
 			}
-		} else if err != syscall.ENOENT {
+		} else if !errors.Is(err, fs.ErrNotExist) {
 			return checkoutAssociation{}, folderNotReadable
 		}
-		if root == "/" || hasGitDirectoryLayout(dir) {
+		if root == filepath.Dir(root) || hasGitDirectoryLayout(dir) {
 			return checkoutAssociation{}, folderNotRepository
 		}
-		parent, err := unix.Openat(int(dir.Fd()), "..", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		parent, err := parentDirectory(ctx, dir, root)
 		if err != nil || ctx.Err() != nil {
 			if err == nil {
-				_ = unix.Close(parent)
+				_ = closeHandle(parent)
 			}
 			return checkoutAssociation{}, folderNotReadable
 		}
@@ -276,11 +173,11 @@ func locateCheckoutAssociation(ctx context.Context, dir *os.File, physical strin
 }
 
 func hasGitDirectoryLayout(dir *os.File) bool {
-	var head, objects, common unix.Stat_t
+	var head, objects, common folderStat
 	fd := int(dir.Fd())
-	return unix.Fstatat(fd, "HEAD", &head, 0) == nil &&
-		(unix.Fstatat(fd, "objects", &objects, 0) == nil && objects.Mode&unix.S_IFMT == unix.S_IFDIR ||
-			unix.Fstatat(fd, "commondir", &common, 0) == nil)
+	return statAt(fd, "HEAD", &head, 0) == nil &&
+		(statAt(fd, "objects", &objects, 0) == nil && objects.Mode&modeMask == directoryMode ||
+			statAt(fd, "commondir", &common, 0) == nil)
 }
 
 func checkoutDirectories(ctx context.Context, root string) (checkoutPaths, linkv1.FolderRefusal) {
@@ -298,21 +195,21 @@ func checkoutDirectories(ctx context.Context, root string) (checkoutPaths, linkv
 // in the working directory, and the identities of the Git folder and the common folder.
 type checkoutAssociation struct {
 	checkoutPaths
-	marker              unix.Stat_t
-	gitInfo, commonInfo fs.FileInfo
+	marker              folderStat
+	gitInfo, commonInfo FileIdentity
 }
 
 // sameAssociation says whether two resolutions found the same entry and the same folders.
 func (m checkoutAssociation) sameAssociation(other checkoutAssociation) bool {
-	return m.gitInfo != nil && other.gitInfo != nil && m.commonInfo != nil && other.commonInfo != nil &&
+	return m.gitInfo.Mode == directoryMode && m.commonInfo.Mode == directoryMode &&
 		m.checkoutPaths == other.checkoutPaths && sameGitMarker(&m.marker, &other.marker) &&
-		os.SameFile(m.gitInfo, other.gitInfo) && os.SameFile(m.commonInfo, other.commonInfo)
+		m.gitInfo == other.gitInfo && m.commonInfo == other.commonInfo
 }
 
 // sameGitMarker compares a .git folder by its identity alone, because Git writes into it.
 // A .git file or link must be the same file with the same contents.
-func sameGitMarker(a, b *unix.Stat_t) bool {
-	if a.Mode&unix.S_IFMT == unix.S_IFDIR && b.Mode&unix.S_IFMT == unix.S_IFDIR {
+func sameGitMarker(a, b *folderStat) bool {
+	if a.Mode&modeMask == directoryMode && b.Mode&modeMask == directoryMode {
 		return a.Dev == b.Dev && a.Ino == b.Ino
 	}
 	return sameFolderFile(a, b)
@@ -323,15 +220,15 @@ func sameGitMarker(a, b *unix.Stat_t) bool {
 // descriptor, not from the path. The descriptor stays open.
 func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (checkoutAssociation, linkv1.FolderRefusal) {
 	rootFD := int(rootDir.Fd())
-	var marker unix.Stat_t
-	if err := unix.Fstatat(rootFD, ".git", &marker, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+	var marker folderStat
+	if err := statAt(rootFD, ".git", &marker, noFollow); err != nil {
 		return checkoutAssociation{}, folderNotReadable
 	}
 	var dir *os.File
 	var gitDir string
 	var err error
-	if marker.Mode&unix.S_IFMT == unix.S_IFREG {
-		file, openErr := openRegularAt(rootFD, ".git", unix.AT_SYMLINK_NOFOLLOW)
+	if marker.Mode&modeMask == regularMode {
+		file, openErr := openRegularAt(rootFD, ".git", noFollow)
 		if openErr != nil {
 			return checkoutAssociation{}, folderNotReadable
 		}
@@ -349,21 +246,21 @@ func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (
 	}
 	defer dir.Close()
 	gitFD := int(dir.Fd())
-	var head unix.Stat_t
-	err = unix.Fstatat(gitFD, "HEAD", &head, unix.AT_SYMLINK_NOFOLLOW)
+	var head folderStat
+	err = statAt(gitFD, "HEAD", &head, noFollow)
 	if errors.Is(err, fs.ErrNotExist) {
 		return checkoutAssociation{}, folderNotRepository
 	}
 	if err != nil {
 		return checkoutAssociation{}, folderNotReadable
 	}
-	gitInfo, err := dir.Stat()
+	gitInfo, err := directoryIdentity(dir)
 	if err != nil {
 		return checkoutAssociation{}, folderNotReadable
 	}
 
 	commonDir, commonInfo := gitDir, gitInfo
-	commonFile, err := openRegularAt(gitFD, "commondir", unix.AT_SYMLINK_NOFOLLOW)
+	commonFile, err := openRegularAt(gitFD, "commondir", noFollow)
 	if err == nil {
 		common, _, readErr := readOpenedFile(ctx, commonFile, maxConfigBytes)
 		target := strings.TrimRight(string(common), "\r\n")
@@ -376,7 +273,7 @@ func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (
 		}
 		defer commonFolder.Close()
 		commonDir = resolved
-		info, statErr := commonFolder.Stat()
+		info, statErr := directoryIdentity(commonFolder)
 		if statErr != nil || !linkedWorktree(ctx, root, dir, gitDir, commonDir) {
 			return checkoutAssociation{}, folderNotReadable
 		}
@@ -386,8 +283,8 @@ func checkoutAssociationAt(ctx context.Context, rootDir *os.File, root string) (
 	}
 
 	// The entry must still be the one whose target was resolved.
-	var current unix.Stat_t
-	if unix.Fstatat(rootFD, ".git", &current, unix.AT_SYMLINK_NOFOLLOW) != nil || !sameGitMarker(&marker, &current) ||
+	var current folderStat
+	if statAt(rootFD, ".git", &current, noFollow) != nil || !sameGitMarker(&marker, &current) ||
 		ctx.Err() != nil {
 		return checkoutAssociation{}, folderNotReadable
 	}
@@ -403,7 +300,7 @@ func linkedWorktree(ctx context.Context, root string, gitFolder *os.File, gitDir
 	if filepath.Dir(gitDir) != relativeGitPath(commonDir, "worktrees") {
 		return false
 	}
-	file, err := openRegularAt(int(gitFolder.Fd()), "gitdir", unix.AT_SYMLINK_NOFOLLOW)
+	file, err := openRegularAt(int(gitFolder.Fd()), "gitdir", noFollow)
 	if err != nil {
 		return false
 	}
@@ -412,7 +309,7 @@ func linkedWorktree(ctx context.Context, root string, gitFolder *os.File, gitDir
 	if err != nil || !validGitPath(target) {
 		return false
 	}
-	parent, ok := strings.CutSuffix(relativeGitPath(gitDir, target), "/.git")
+	parent, ok := strings.CutSuffix(relativeGitPath(gitDir, target), string(filepath.Separator)+".git")
 	if !ok {
 		return false
 	}
@@ -431,88 +328,6 @@ func validGitPath(path string) bool {
 	return path != "" && !strings.ContainsAny(path, "\x00\r\n")
 }
 
-// installedFolderGit checks each path component before following any links from it.
-func installedFolderGit(checkout checkoutPaths) string {
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		if filepath.IsAbs(dir) {
-			canonical := trustedGitExecutable(relativeGitPath(dir, "git"), checkout)
-			if canonical == "" {
-				continue
-			}
-			return canonical
-		}
-	}
-	return ""
-}
-
-func trustedGitExecutable(entry string, checkout checkoutPaths) string {
-	path := "/"
-	if info, err := os.Lstat(path); err != nil || !trustedGitEntry(path, info) {
-		return ""
-	}
-	pending := strings.Split(entry, "/")
-	links := 0
-	var info fs.FileInfo
-	for len(pending) > 0 {
-		part := pending[0]
-		pending = pending[1:]
-		if part == "" || part == "." {
-			continue
-		}
-		if part == ".." {
-			path = filepath.Dir(path)
-			continue
-		}
-		next := relativeGitPath(path, part)
-		if folderWithin(checkout.root, next) || folderWithin(checkout.gitDir, next) || folderWithin(checkout.commonDir, next) {
-			return ""
-		}
-		var err error
-		info, err = os.Lstat(next)
-		if err != nil {
-			return ""
-		}
-		if info.Mode()&fs.ModeSymlink != 0 {
-			links++
-			target, err := os.Readlink(next)
-			if err != nil || links > 40 {
-				return ""
-			}
-			if filepath.IsAbs(target) {
-				path = "/"
-			}
-			pending = append(strings.Split(target, "/"), pending...)
-			continue
-		}
-		if !trustedGitEntry(next, info) || len(pending) > 0 && !info.IsDir() {
-			return ""
-		}
-		path = next
-	}
-	if info != nil && info.Mode().IsRegular() && unix.Faccessat(unix.AT_FDCWD, path, unix.X_OK, unix.AT_EACCESS) == nil {
-		return path
-	}
-	return ""
-}
-
-func trustedGitEntry(path string, info fs.FileInfo) bool {
-	if gitPathReadOnly(path) {
-		return true
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && stat.Uid == 0 && os.Geteuid() != 0 && info.Mode().Perm()&0o022 == 0 &&
-		unix.Faccessat(unix.AT_FDCWD, path, unix.W_OK, unix.AT_EACCESS) == syscall.EACCES
-}
-
-func gitPathReadOnly(path string) bool {
-	var info unix.Statfs_t
-	// Both supported kernels use the low flag bit for a read-only mount.
-	if err := unix.Statfs(path, &info); err != nil {
-		return false
-	}
-	return info.Flags&1 != 0
-}
-
 type folderGitOutput struct{ bytes.Buffer }
 
 func (out *folderGitOutput) Write(p []byte) (int, error) {
@@ -527,10 +342,10 @@ func runFolderGit(ctx context.Context, git, gitDir, workTree string, stdin io.Re
 	dir := gitDir
 	if gitDir == "" {
 		// The explicit null directory keeps a config parse outside repository discovery.
-		dir, gitDir = "/", os.DevNull
+		dir, gitDir = gitRoot(git), gitNull
 	}
 	prefix := []string{"--no-optional-locks", "--git-dir=" + gitDir,
-		"-c", "protocol.allow=never", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull,
+		"-c", "protocol.allow=never", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + gitNull,
 		"-c", "core.untrackedCache=false", "-c", "core.commitGraph=false"}
 	if workTree != "" {
 		prefix = append(prefix, "--work-tree="+workTree)
@@ -539,22 +354,14 @@ func runFolderGit(ctx context.Context, git, gitDir, workTree string, stdin io.Re
 	cmd.Dir = dir
 	cmd.Env = []string{
 		"PATH=" + filepath.Dir(git), "HOME=" + gitDir, "XDG_CONFIG_HOME=" + gitDir, "LC_ALL=C",
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM=" + os.DevNull, "GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM=" + gitNull, "GIT_CONFIG_GLOBAL=" + gitNull,
 		"GIT_ATTR_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0",
 	}
 	cmd.Stdin, cmd.Stdout = stdin, stdout
 	var diagnostic folderGitDiagnostic
 	cmd.Stderr = &diagnostic
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-			return os.ErrProcessDone
-		}
-		return nil
-	}
-	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	err := runGitCommand(cmd, false)
 	// Preserve only the one ordinary exit status for a lookup that has no result.
 	var exit *exec.ExitError
 	if ctx.Err() == nil && !diagnostic.reported && errors.As(err, &exit) && exit.ExitCode() == 1 {
@@ -576,46 +383,6 @@ func (d *folderGitDiagnostic) Write(p []byte) (int, error) {
 
 var errGitNoResult = errors.New("The folder cannot be read.")
 
-// openAnchoredDirectory opens a canonical absolute directory without following any link,
-// so that a folder found by discovery cannot be swapped for a link to another place.
-func openAnchoredDirectory(ctx context.Context, path string) (int, error) {
-	if !filepath.IsAbs(path) {
-		return -1, errFolderUnreadable
-	}
-	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return -1, errFolderUnreadable
-	}
-	for part := range strings.SplitSeq(path, "/") {
-		if part == "" {
-			continue
-		}
-		next, err := openContainedDirectory(ctx, fd, part)
-		_ = unix.Close(fd)
-		if err != nil {
-			return -1, err
-		}
-		fd = next
-	}
-	return fd, nil
-}
-
-// openContainedDirectory opens one directory entry below an open directory. A link, a
-// parent component and anything other than a directory are refused; absence stays absence.
-func openContainedDirectory(ctx context.Context, dirfd int, name string) (int, error) {
-	if name == "." || name == ".." || ctx.Err() != nil {
-		return -1, errFolderUnreadable
-	}
-	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if errors.Is(err, syscall.ENOENT) {
-		return -1, syscall.ENOENT
-	}
-	if err != nil {
-		return -1, errFolderUnreadable
-	}
-	return fd, nil
-}
-
 // openContainedParent opens the directory that holds path. The path must lie below one of
 // the roots, which are the checkout and its own Git folders as discovery found them. Every
 // component after the root is entered without following a link, and no parent component
@@ -630,7 +397,11 @@ func openContainedParent(ctx context.Context, roots []string, path string) (int,
 	if anchor == "" || !validGitPath(path) {
 		return -1, "", errFolderUnreadable
 	}
-	parts := strings.Split(strings.TrimPrefix(path[len(strings.TrimSuffix(anchor, "/")):], "/"), "/")
+	relative, ok := strings.CutPrefix(filepath.ToSlash(path), strings.TrimSuffix(filepath.ToSlash(anchor), "/")+"/")
+	if !ok {
+		return -1, "", errFolderUnreadable
+	}
+	parts := strings.Split(relative, "/")
 	name := parts[len(parts)-1]
 	if name == "" || name == "." || name == ".." {
 		return -1, "", errFolderUnreadable
@@ -644,7 +415,7 @@ func openContainedParent(ctx context.Context, roots []string, path string) (int,
 			continue
 		}
 		next, err := openContainedDirectory(ctx, fd, part)
-		_ = unix.Close(fd)
+		_ = closeHandle(fd)
 		if err != nil {
 			return -1, "", err
 		}
@@ -659,13 +430,13 @@ func openFolderFile(ctx context.Context, roots []string, path string) (*os.File,
 	if err != nil {
 		return nil, err
 	}
-	defer unix.Close(parent)
-	return openRegularAt(parent, name, unix.AT_SYMLINK_NOFOLLOW)
+	defer closeHandle(parent)
+	return openRegularAt(parent, name, noFollow)
 }
 
 // openServiceFile opens a file that the service's own environment selects, such as the
 // default excludes file. The checkout selects no part of this path, so links in it are the
-// service's own choice and are followed.
+// service's own choice. Windows refuses reparse points here as well.
 func openServiceFile(ctx context.Context, path string) (*os.File, error) {
 	dir, name := filepath.Split(path)
 	parent, _, err := openFolderDirectory(ctx, dir)
@@ -676,30 +447,8 @@ func openServiceFile(ctx context.Context, path string) (*os.File, error) {
 	return openRegularAt(int(parent.Fd()), name, 0)
 }
 
-func openRegularAt(dirfd int, name string, flags int) (*os.File, error) {
-	var stat unix.Stat_t
-	if err := unix.Fstatat(dirfd, name, &stat, flags); err != nil {
-		if errors.Is(err, syscall.ENOENT) {
-			return nil, syscall.ENOENT
-		}
-		return nil, errFolderUnreadable
-	}
-	if stat.Mode&unix.S_IFMT != unix.S_IFREG {
-		return nil, errFolderUnreadable
-	}
-	open := unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC | unix.O_NOCTTY
-	if flags&unix.AT_SYMLINK_NOFOLLOW != 0 {
-		open |= unix.O_NOFOLLOW
-	}
-	fd, err := unix.Openat(dirfd, name, open, 0)
-	if err != nil {
-		return nil, errFolderUnreadable
-	}
-	return os.NewFile(uintptr(fd), ""), nil
-}
-
 // readFolderFile reads a regular file below the roots without following any link.
-func readFolderFile(ctx context.Context, roots []string, path string, limit int) ([]byte, *unix.Stat_t, error) {
+func readFolderFile(ctx context.Context, roots []string, path string, limit int) ([]byte, *folderStat, error) {
 	file, err := openFolderFile(ctx, roots, path)
 	if err != nil {
 		return nil, nil, err
@@ -707,22 +456,22 @@ func readFolderFile(ctx context.Context, roots []string, path string, limit int)
 	return readOpenedFile(ctx, file, limit)
 }
 
-func readOpenedFile(ctx context.Context, file *os.File, limit int) ([]byte, *unix.Stat_t, error) {
+func readOpenedFile(ctx context.Context, file *os.File, limit int) ([]byte, *folderStat, error) {
 	defer file.Close()
-	var before, after unix.Stat_t
+	var before, after folderStat
 	fd := int(file.Fd())
-	if err := unix.Fstat(fd, &before); err != nil || before.Mode&unix.S_IFMT != unix.S_IFREG || before.Size > int64(limit) {
+	if err := statHandle(fd, &before); err != nil || before.Mode&modeMask != regularMode || before.Size > int64(limit) {
 		return nil, nil, errFolderUnreadable
 	}
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
-	if err != nil || len(data) > limit || unix.Fstat(fd, &after) != nil ||
+	if err != nil || len(data) > limit || statHandle(fd, &after) != nil ||
 		!sameFolderFile(&before, &after) || ctx.Err() != nil {
 		return nil, nil, errFolderUnreadable
 	}
 	return data, &before, nil
 }
 
-func sameFolderFile(a, b *unix.Stat_t) bool {
+func sameFolderFile(a, b *folderStat) bool {
 	return a.Dev == b.Dev && a.Ino == b.Ino && a.Size == b.Size && a.Mode == b.Mode &&
 		a.Mtim == b.Mtim && a.Ctim == b.Ctim
 }
@@ -772,7 +521,7 @@ func (v *checkoutView) makeSnapshot() error {
 			return errFolderUnreadable
 		}
 	}
-	dir, err := os.MkdirTemp(base, "lgtm-checkout-")
+	dir, err := privateSnapshot(base)
 	if err != nil {
 		return errFolderUnreadable
 	}
@@ -801,7 +550,7 @@ const (
 // folderSource is a source's identity, or nil for its absence.
 type folderSource struct {
 	kind folderSourceKind
-	info *unix.Stat_t
+	info *folderStat
 }
 
 func (v *checkoutView) roots() []string {
@@ -818,7 +567,7 @@ func (v *checkoutView) source(path string, limit int) ([]byte, error) {
 // serviceSource reads a file that the service's own environment selects.
 func (v *checkoutView) serviceSource(path string, limit int) ([]byte, error) {
 	var data []byte
-	var info *unix.Stat_t
+	var info *folderStat
 	file, err := openServiceFile(v.ctx, path)
 	if err == nil {
 		data, info, err = readOpenedFile(v.ctx, file, limit)
@@ -826,7 +575,7 @@ func (v *checkoutView) serviceSource(path string, limit int) ([]byte, error) {
 	return data, v.remember(path, sourceService, info, err)
 }
 
-func (v *checkoutView) remember(path string, kind folderSourceKind, info *unix.Stat_t, err error) error {
+func (v *checkoutView) remember(path string, kind folderSourceKind, info *folderStat, err error) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return errFolderUnreadable
 	}
@@ -837,7 +586,7 @@ func (v *checkoutView) remember(path string, kind folderSourceKind, info *unix.S
 	return nil
 }
 
-func sameFolderSource(a, b *unix.Stat_t) bool {
+func sameFolderSource(a, b *folderStat) bool {
 	return a == nil && b == nil || a != nil && b != nil && sameFolderFile(a, b)
 }
 
@@ -857,37 +606,10 @@ func (v *checkoutView) headSource() ([]byte, error) {
 
 var errFolderNotLink = errors.New("The folder cannot be read.")
 
-// readFolderLink reads the target of a symbolic link below the roots without following it.
-// An entry that is not a link gives errFolderNotLink.
-func readFolderLink(ctx context.Context, roots []string, path string) (string, *unix.Stat_t, error) {
-	parent, name, err := openContainedParent(ctx, roots, path)
-	if err != nil {
-		return "", nil, err
-	}
-	defer unix.Close(parent)
-	var before, after unix.Stat_t
-	if err := unix.Fstatat(parent, name, &before, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		if errors.Is(err, syscall.ENOENT) {
-			return "", nil, syscall.ENOENT
-		}
-		return "", nil, errFolderUnreadable
-	}
-	if before.Mode&unix.S_IFMT != unix.S_IFLNK {
-		return "", nil, errFolderNotLink
-	}
-	var target [maxResolvedFolderBytes + 1]byte
-	n, err := unix.Readlinkat(parent, name, target[:])
-	if err != nil || n >= len(target) || unix.Fstatat(parent, name, &after, unix.AT_SYMLINK_NOFOLLOW) != nil ||
-		!sameFolderFile(&before, &after) || !validGitPath(string(target[:n])) {
-		return "", nil, errFolderUnreadable
-	}
-	return string(target[:n]), &before, nil
-}
-
 // unchanged checks every source again, by the same reader that first read it.
 func (v *checkoutView) unchanged() bool {
 	for path, before := range v.sources {
-		var current *unix.Stat_t
+		var current *folderStat
 		var err error
 		switch before.kind {
 		case sourceLink:
@@ -900,8 +622,8 @@ func (v *checkoutView) unchanged() bool {
 				file, err = openFolderFile(v.ctx, v.roots(), path)
 			}
 			if err == nil {
-				current = new(unix.Stat_t)
-				err = unix.Fstat(int(file.Fd()), current)
+				current = new(folderStat)
+				err = statHandle(int(file.Fd()), current)
 				file.Close()
 			}
 		}
@@ -1055,7 +777,7 @@ func (v *checkoutView) prepare() error {
 	if err := os.MkdirAll(filepath.Join(v.snapshot.gitDir, v.common, "refs"), 0o700); err != nil {
 		return errFolderUnreadable
 	}
-	if err := v.write(filepath.Join(v.common, "objects/info/alternates"), []byte(objectPath+"\n")); err != nil {
+	if err := v.write(filepath.Join(v.common, "objects/info/alternates"), []byte(filepath.ToSlash(objectPath)+"\n")); err != nil {
 		return err
 	}
 	if err := v.writeConfig(false); err != nil {
@@ -1125,12 +847,12 @@ func (v *checkoutView) checkObjectFolder(objectPath string) error {
 		return errFolderUnreadable
 	}
 	fd, err := openContainedDirectory(v.ctx, parent, name)
-	_ = unix.Close(parent)
+	_ = closeHandle(parent)
 	if err != nil {
 		return errFolderUnreadable
 	}
-	defer unix.Close(fd)
-	walk, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 0)
+	defer closeHandle(fd)
+	walk, err := duplicateHandle(uintptr(fd))
 	if err != nil {
 		return errFolderUnreadable
 	}
@@ -1139,9 +861,9 @@ func (v *checkoutView) checkObjectFolder(objectPath string) error {
 		return err
 	}
 	// The scan above showed that info is a real directory, if it exists at all.
-	var alternates unix.Stat_t
-	err = unix.Fstatat(fd, "info/alternates", &alternates, unix.AT_SYMLINK_NOFOLLOW)
-	if !errors.Is(err, syscall.ENOENT) {
+	var alternates folderStat
+	err = statAt(fd, "info/alternates", &alternates, noFollow)
+	if !errors.Is(err, fs.ErrNotExist) {
 		return errFolderUnreadable
 	}
 	return nil
@@ -1165,13 +887,13 @@ func (v *checkoutView) checkObjectEntries(fd, depth int, entries *int) error {
 			if *entries > maxObjectFolderEntries {
 				return errFolderUnreadable
 			}
-			var info unix.Stat_t
-			if unix.Fstatat(int(dir.Fd()), name, &info, unix.AT_SYMLINK_NOFOLLOW) != nil {
+			var info folderStat
+			if statAt(int(dir.Fd()), name, &info, noFollow) != nil {
 				return errFolderUnreadable
 			}
-			switch info.Mode & unix.S_IFMT {
-			case unix.S_IFREG:
-			case unix.S_IFDIR:
+			switch info.Mode & modeMask {
+			case regularMode:
+			case directoryMode:
 				if depth >= maxObjectFolderDepth {
 					return errFolderUnreadable
 				}
@@ -1248,8 +970,8 @@ func (v *checkoutView) copyAllLooseRefs() error {
 		return errFolderUnreadable
 	}
 	fd, err := openContainedDirectory(v.ctx, parent, name)
-	_ = unix.Close(parent)
-	if errors.Is(err, syscall.ENOENT) {
+	_ = closeHandle(parent)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
@@ -1276,13 +998,13 @@ func (v *checkoutView) copyLooseRefFolder(fd int, rel string, depth int, count *
 		if *count > maxLooseRefs {
 			return errFolderUnreadable
 		}
-		var info unix.Stat_t
-		if unix.Fstatat(int(dir.Fd()), name, &info, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		var info folderStat
+		if statAt(int(dir.Fd()), name, &info, noFollow) != nil {
 			return errFolderUnreadable
 		}
 		child := rel + "/" + name
-		switch info.Mode & unix.S_IFMT {
-		case unix.S_IFDIR:
+		switch info.Mode & modeMask {
+		case directoryMode:
 			if depth >= maxLooseRefDepth {
 				return errFolderUnreadable
 			}
@@ -1293,7 +1015,7 @@ func (v *checkoutView) copyLooseRefFolder(fd int, rel string, depth int, count *
 			if err := v.copyLooseRefFolder(next, child, depth+1, count); err != nil {
 				return err
 			}
-		case unix.S_IFREG:
+		case regularMode:
 			data, err := v.source(relativeGitPath(v.paths.commonDir, child), maxConfigBytes)
 			if err != nil || data == nil {
 				return errFolderUnreadable
@@ -1443,7 +1165,7 @@ func (v *checkoutView) remoteDefaultBranch() string {
 	}
 	ctx, cancel := context.WithTimeout(v.ctx, remoteHeadLimit)
 	defer cancel()
-	out, code, err := runRepositoryGit(ctx, v.git, "/", true, nil,
+	out, code, err := runRepositoryGit(ctx, v.git, gitRoot(v.git), true, nil,
 		"-c", "protocol.ext.allow=never", "ls-remote", "--symref", link, "HEAD")
 	if err != nil || code != 0 {
 		return ""
@@ -1575,8 +1297,8 @@ func (v *checkoutView) captureIndex() error {
 	if err != nil {
 		return errFolderUnreadable
 	}
-	shared := strings.TrimSuffix(output, "\n")
-	if shared != "" && !strings.HasPrefix(shared, v.snapshot.gitDir+"/sharedindex.") {
+	shared := filepath.FromSlash(strings.TrimSuffix(output, "\n"))
+	if shared != "" && !strings.HasPrefix(shared, filepath.Join(v.snapshot.gitDir, "sharedindex.")) {
 		return errFolderUnreadable
 	}
 	found := shared == ""

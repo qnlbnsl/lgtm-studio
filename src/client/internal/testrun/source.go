@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -209,6 +208,11 @@ func unpack(archive, dir string) error {
 		return fmt.Errorf("%w: %w", ErrSourceUnavailable, err)
 	}
 	defer zipped.Close()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	reader := tar.NewReader(zipped)
 	links := make(map[string]bool)
 	var written int64
@@ -227,7 +231,8 @@ func unpack(archive, dir string) error {
 		if name == "." {
 			continue
 		}
-		if !fs.ValidPath(name) {
+		target, err := filepath.Localize(name)
+		if err != nil {
 			return fmt.Errorf("%w: %q", errUnsafeArchive, header.Name)
 		}
 		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
@@ -235,10 +240,9 @@ func unpack(archive, dir string) error {
 				return fmt.Errorf("%w: %q", errUnsafeArchive, header.Name)
 			}
 		}
-		target := filepath.Join(dir, filepath.FromSlash(name))
 		switch header.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o700); err != nil {
+			if err := root.MkdirAll(target, 0o700); err != nil {
 				return err
 			}
 		case tar.TypeReg:
@@ -246,14 +250,14 @@ func unpack(archive, dir string) error {
 			if written > unpackedLimit {
 				return fmt.Errorf("%w: the files of the source are too large", ErrSourceUnavailable)
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			if err := root.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 				return err
 			}
 			mode := os.FileMode(0o600)
 			if header.Mode&0o111 != 0 {
 				mode = 0o700
 			}
-			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+			out, err := root.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 			if err != nil {
 				return err
 			}
@@ -262,10 +266,10 @@ func unpack(archive, dir string) error {
 				return err
 			}
 		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			if err := root.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 				return err
 			}
-			if err := os.Symlink(header.Linkname, target); err != nil {
+			if err := root.Symlink(header.Linkname, target); err != nil {
 				return err
 			}
 			links[name] = true

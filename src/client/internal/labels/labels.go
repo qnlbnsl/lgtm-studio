@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -332,7 +333,9 @@ func execGit(ctx context.Context, program, dir string, args ...string) *exec.Cmd
 
 // gitEnvironment is the client's environment without the variables that point Git elsewhere.
 func gitEnvironment() []string {
-	return slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "GIT_") })
+	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, "GIT_") || runtime.GOOS == "windows" && len(entry) >= 4 && strings.EqualFold(entry[:4], "GIT_")
+	})
 }
 
 // validCommand checks a command's shape and returns its entries sorted by path: a folder, at most
@@ -371,7 +374,7 @@ func ValidPath(path string) error {
 		return outside()
 	}
 	for element := range strings.SplitSeq(path, "/") {
-		if element == "" || element == "." || element == ".." || strings.EqualFold(element, ".git") {
+		if !validComponent(element) || element == "" || element == "." || element == ".." || strings.EqualFold(element, ".git") {
 			return outside()
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -89,7 +90,7 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 	}
 	// The program is found on the search path of the process, not of the client.
 	program := argv[0]
-	if !strings.ContainsRune(program, '/') {
+	if !filepath.IsAbs(program) && !strings.ContainsRune(filepath.ToSlash(program), '/') {
 		program = lookPath(program, env)
 		if program == "" {
 			return processResult{exitCode: -1, err: fmt.Errorf("%w: %s is not on the search path", errNoProgram, argv[0])}
@@ -98,7 +99,6 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 	cmd := exec.Command(program, argv[1:]...)
 	cmd.Args[0] = argv[0]
 	cmd.Dir, cmd.Env = p.dir, env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	tail := &tailWriter{limit: cmp.Or(p.keep, outputLimit)}
 	cmd.Stdout, cmd.Stderr = tail, tail
 	cmd.WaitDelay = processWaitDelay
@@ -107,10 +107,10 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 		capEvents = l.cap.capEvents()
 	}
 	started := time.Now()
-	if err := cmd.Start(); err != nil {
+	stopProcess, err := startProcess(cmd, p.detach)
+	if err != nil {
 		return processResult{exitCode: -1, err: err, duration: time.Since(started)}
 	}
-	group := cmd.Process.Pid
 	var stopMu sync.Mutex
 	atLimit := false
 	done := make(chan struct{})
@@ -124,20 +124,20 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 		select {
 		case <-done:
 		case <-ctx.Done():
-			killGroup(group)
+			stopProcess()
 		case <-timer:
 			stopMu.Lock()
 			atLimit = true
 			stopMu.Unlock()
-			killGroup(group)
+			stopProcess()
 		}
 	}()
-	err := cmd.Wait()
+	err = cmd.Wait()
 	duration := time.Since(started)
 	close(done)
 	// A process may leave children behind. The part's processes end with the item.
 	if !p.detach {
-		killGroup(group)
+		stopProcess()
 	}
 	result := processResult{output: tail.String(), duration: duration}
 	stopMu.Lock()
@@ -167,12 +167,6 @@ func withoutVariable(env []string, name string) []string {
 		}
 	}
 	return out
-}
-
-func killGroup(group int) {
-	if group > 0 {
-		_ = syscall.Kill(-group, syscall.SIGKILL)
-	}
 }
 
 // tailWriter keeps the last bytes written to it.

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 // crashHook is called at each step of a write. A test sets it.
@@ -32,8 +34,8 @@ func CreateExclusive(dir, name string, data []byte) error {
 func writeAtomic(dir, name string, data []byte, exclusive bool) error {
 	// The lock and the store keep their own files: a rename over the lock would leave the running
 	// client holding a lock on a file without a name (issue 1644).
-	if name == "" || name == "." || name == ".." || name == LockFile || name == StoreFile ||
-		strings.ContainsRune(name, filepath.Separator) || strings.HasPrefix(name, TempPrefix) {
+	if !validStateName(name) || name == "" || name == "." || name == ".." || name == LockFile || name == StoreFile ||
+		filepath.Base(name) != name || !filepath.IsLocal(name) || strings.ContainsRune(name, filepath.Separator) || strings.HasPrefix(name, TempPrefix) {
 		return fmt.Errorf("%w: %q", ErrBadName, name)
 	}
 
@@ -58,7 +60,7 @@ func writeAtomic(dir, name string, data []byte, exclusive bool) error {
 	if exclusive {
 		err = os.Link(tempPath, target)
 	} else {
-		err = os.Rename(tempPath, target)
+		err = replaceFile(tempPath, target)
 	}
 	if err != nil {
 		return err
@@ -90,7 +92,7 @@ func createTemp(dir string) (*os.File, error) {
 		var random [8]byte
 		rand.Read(random[:])
 		path := filepath.Join(dir, TempPrefix+hex.EncodeToString(random[:]))
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		f, err := platform.Open(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if !errors.Is(err, os.ErrExist) {
 			return f, err
 		}
@@ -136,12 +138,4 @@ func RemoveTemps(dir string) error {
 // SyncDir syncs the directory entries of dir to disk.
 func SyncDir(dir string) error {
 	return syncFolder(dir)
-}
-
-func syncDirectory(dir string) error {
-	f, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	return errors.Join(f.Sync(), f.Close())
 }

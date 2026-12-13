@@ -88,6 +88,9 @@ func New(opts Options) (*Runner, error) {
 		opts.SandboxProgram = systemSandbox
 	}
 	reportedOS := opts.OS
+	if runtime.GOOS == "windows" && opts.OS != "" && opts.OS != hostOS() {
+		return nil, errors.New("testrun: Windows cannot run jobs for another operating system")
+	}
 	if opts.OS == "" {
 		opts.OS = hostOS()
 	}
@@ -122,7 +125,7 @@ func hostOS() string {
 	if runtime.GOOS == "darwin" {
 		return osMacOS
 	}
-	return osLinux
+	return runtime.GOOS
 }
 
 func (r *Runner) folder(parts ...string) string {

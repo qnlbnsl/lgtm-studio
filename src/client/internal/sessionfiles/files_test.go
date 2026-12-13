@@ -16,6 +16,9 @@ func TestSnapshotAndRestore(t *testing.T) {
 	} {
 		t.Run(tc.harness, func(t *testing.T) {
 			source, dest := t.TempDir(), t.TempDir()
+			if tc.harness == "claude" {
+				tc.dir = filepath.Join("projects", projectChar.ReplaceAllString(filepath.VolumeName(source)+"/old/checkout", "-"))
+			}
 			relative := filepath.Join("harness-homes", agent)
 			dir := filepath.Join(source, relative, tc.dir)
 			if err := os.MkdirAll(dir, 0700); err != nil {
@@ -33,12 +36,13 @@ func TestSnapshotAndRestore(t *testing.T) {
 			if err != nil || name != tc.name || !bytes.Equal(data, payload) {
 				t.Fatal("snapshot", err)
 			}
+			checkout := filepath.Join(dest, "checkout")
 			for range 2 {
-				if err := Restore(dest, agent, tc.harness, session, "/new/checkout", name, data); err != nil {
+				if err := Restore(dest, agent, tc.harness, session, checkout, name, data); err != nil {
 					t.Fatal("restore", err)
 				}
 			}
-			if err := Restore(dest, agent, tc.harness, session, "/new/checkout", name, []byte("different\n")); err == nil {
+			if err := Restore(dest, agent, tc.harness, session, checkout, name, []byte("different\n")); err == nil {
 				t.Fatal("overwrote an existing session")
 			}
 			_, again, err := Snapshot(dest, agent, tc.harness, session)
@@ -46,7 +50,7 @@ func TestSnapshotAndRestore(t *testing.T) {
 				t.Fatal("destination", err)
 			}
 			// The local file has more bytes even when its last record is incomplete.
-			if err := Restore(source, agent, tc.harness, session, "/old/checkout", name, data); err == nil {
+			if err := Restore(source, agent, tc.harness, session, filepath.VolumeName(source)+"/old/checkout", name, data); err == nil {
 				t.Fatal("accepted an incomplete local record as an identical restore")
 			}
 			if err := os.Link(path, filepath.Join(dir, "extra")); err != nil {
