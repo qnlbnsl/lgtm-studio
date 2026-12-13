@@ -175,3 +175,102 @@ func TestAskOwnerOfflineAnswerSurvivesRestart(t *testing.T) {
 		t.Fatal("The resumed worker did not settle the owner's answer.")
 	}
 }
+
+func TestAskOwnerReceiptSurvivesLateReports(t *testing.T) {
+	for _, kind := range []string{"repository", "work"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newFixture(t)
+			lead := f.agent(t, "", levelAsk)
+			storetest.Exec(t, f.observer, `
+UPDATE projects SET kind = $2, branch = CASE WHEN $2 = 'work' THEN 'feature' END,
+    merge_target = CASE WHEN $2 = 'work' THEN 'main' END WHERE id = $1`, f.project, kind)
+			storetest.Exec(t, f.observer, "UPDATE agents SET start_mode = 2, run_mode = 2 WHERE id = $1", lead.id)
+			service := agents.NewService(f.db, nil, f.registry, f.commands, nil, nil, t.Context())
+			f.service.SetAgentMessages(service.SendOwnerAnswer)
+			service.RegisterRequestHooks(agents.RequestHooks{TurnEnded: f.service.TurnEnded})
+			id, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{Question: "Which cache?"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				return service.ApplyTurnEnded(ctx, tx, f.machine, &linkv1.TurnEnded{AgentId: lead.id, StartId: lead.start, RunId: lead.run,
+					Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED})
+			})
+			msg := &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{
+				Answers: []*webv1.QuestionAnswer{{Text: proto.String("SQLite")}},
+			}}}
+			f.answer(t, "answer", id, msg)
+			if f.commands.count() != 1 || f.commands.commands[0].GetPrompt().GetAgentId() != lead.id {
+				t.Fatal("The idle conversation did not receive exactly one prompt.")
+			}
+			item := f.commands.commands[0].GetPrompt().Turn
+			receipt := func(outcome linkv1.MessageDeliveryOutcome) {
+				t.Helper()
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					return service.ApplyMessageDelivered(ctx, tx, f.machine, &linkv1.MessageDelivered{
+						AgentId: lead.id, StartId: lead.start, RunId: lead.run, Item: item, Outcome: outcome})
+				})
+			}
+			receipt(linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN)
+			revision := storetest.Scalar[int64](t, f.observer, "SELECT thread_revision FROM agents WHERE id = $1", lead.id)
+			f.answer(t, "answer", id, msg)
+			receipt(linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_WITHHELD)
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				return service.ApplyThreadOutput(ctx, tx, f.machine, &linkv1.ThreadOutput{
+					AgentId: lead.id, StartId: lead.start, RunId: lead.run, ItemId: newID(t), TerminalTurnId: proto.String(newID(t)),
+					Part: &linkv1.ThreadOutput_OwnerPrompt{OwnerPrompt: "A conflicting terminal prompt."}})
+			})
+			if f.commands.count() != 1 || !storetest.Scalar[bool](t, f.observer, `
+SELECT a.active_turn = $2 AND a.thread_revision = $3 AND t.delivery = 'began_turn' AND t.answered_request_id = $4
+    AND NOT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = a.id)
+FROM agents a JOIN thread_items t ON t.agent_id = a.id AND t.number = $2 WHERE a.id = $1`, lead.id, item, revision, id) {
+				t.Fatal("A replay displaced or retried an acknowledged answer.")
+			}
+		})
+	}
+}
+
+func TestAskOwnerFollowsResumedConversation(t *testing.T) {
+	for _, reason := range []string{"machine_restarted", "client_updated"} {
+		t.Run(reason, func(t *testing.T) {
+			f := newFixture(t)
+			lead := f.agent(t, "", levelAsk)
+			service := agents.NewService(f.db, nil, f.registry, f.commands, nil, nil, t.Context())
+			f.service.SetAgentMessages(service.SendOwnerAnswer)
+			ask := func(text string) string {
+				t.Helper()
+				id, err := f.askOwner(t, lead, &linkv1.AskOwnerRequest{Question: text, Recommendation: proto.String("Proceed.")})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			first, second := ask("Go on?"), ask("Run the tests?")
+			native := f.ask(t, lead, 1, &linkv1.RequestAsked_Question{Question: &linkv1.QuestionAsked{
+				Questions: []*linkv1.Question{{Text: "Which cache?"}},
+			}})
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.StartEnded(ctx, tx, lead.id, lead.start, reason)
+			})
+			f.requireClosed(t, native, webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED)
+			f.requireOpen(t, first)
+			f.requireOpen(t, second)
+			// The saved session resumed idle. The original card still names its
+			// asking turn, while the answer must reach only the new start.
+			lead.start, lead.run = newID(t), newID(t)
+			storetest.Exec(t, f.observer, "UPDATE agents SET start_id=$2, run_id=$3, active_turn=NULL, state='idle' WHERE id=$1",
+				lead.id, lead.start, lead.run)
+			accept := &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Accept{Accept: true}}
+			f.answer(t, "resume", first, accept)
+			f.answer(t, "resume", first, accept)
+			if f.commands.count() != 1 || f.commands.commands[0].GetPrompt().GetStartId() != lead.start {
+				t.Fatal("The answer did not reach the resumed start exactly once.")
+			}
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.StartEnded(ctx, tx, lead.id, lead.start, "")
+			})
+			f.requireClosed(t, second, webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED)
+			f.requireRefused(t, second, accept, errNotWaiting)
+		})
+	}
+}

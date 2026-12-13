@@ -465,13 +465,18 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	var opening string
 	var openingSteps *webv1.PhaseSteps
 	if resolution != nil {
-		if err := s.retireGovernedWaiting(ctx, tx, agentID); err != nil {
+		if err := s.retireGovernedWaiting(ctx, tx, agentID, (req.automatic || handoff) && !lead.resumeOpensNewSession()); err != nil {
 			return 0, err
 		}
 	}
 	start.Goal = message
 	switch {
 	case !handoff && lead.resumeOpensNewSession():
+		if req.automatic {
+			if err := s.closeRestartQuestions(ctx, tx, agentID); err != nil {
+				return 0, err
+			}
+		}
 		// A start that never began, or whose session is gone, opens a new session with the
 		// original goal, also when it resumes by itself. A project lead hears the steps of the
 		// phase that its project is in now after its goal, in the same input (issue 1894).
@@ -510,9 +515,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		// message while they fit, and then each as a message of its own.
 		start.ResumeSessionId = lead.sessionID
 		message = restartMessage
-		if resolution == nil {
-			carried, resent, err = readCarriedMessages(ctx, tx, agentID)
-		}
+		carried, resent, err = readCarriedMessages(ctx, tx, agentID)
 		if err != nil {
 			return 0, err
 		}
@@ -686,7 +689,7 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 	return turn, recordLeadReference(tx, false, "agents", "", agentID)
 }
 
-// readCarriedMessages reads the messages of an agent that never reported their delivery, in the
+// readCarriedMessages selects the messages of an agent that never reported their delivery, in the
 // order of their items. A message that waits for its account's reset is not carried: it stays
 // held, and the resume moves it to the new start (issue 134). A message whose Prompt or Steer was
 // queued may have reached the agent, so it starts with the line that says it may be a repeat. A
@@ -707,6 +710,19 @@ WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) AND w.sends < 
 	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[carriedMessage])
 	if err != nil {
 		return nil, nil, err
+	}
+	// An answer needs a receipt on its own thread item. Keep it and the
+	// messages behind it in order for rebindWaitingMessages. The next prompt
+	// retains the send count and warns about any possible earlier delivery.
+	if i := slices.IndexFunc(waiting, func(m carriedMessage) bool { return m.AnsweredRequestID != nil }); i >= 0 {
+		for _, m := range waiting[i:] {
+			if _, err := tx.Exec(ctx, `
+UPDATE agent_waiting_messages SET dispatched = false, sends = CASE WHEN $3 THEN greatest(sends, 1) ELSE sends END
+WHERE agent_id = $1 AND item = $2`, agentID, m.Item, m.Sent); err != nil {
+				return nil, nil, err
+			}
+		}
+		waiting = waiting[:i]
 	}
 	waiting = markedRepeats(waiting)
 	size := len(restartMessage)
@@ -769,7 +785,7 @@ func markedRepeats(waiting []carriedMessage) []carriedMessage {
 
 // settleCarriedMessages ends the wait of the messages that an automatic resume carried. They keep
 // their delivery, because the resumed start sends them again, which is one more send of each
-// message's budget (messageSendLimit); readCarriedMessages left out a message whose budget is spent. A message that did not fit into the
+// message's budget (messageSendLimit). A message that did not fit into the
 // opening message waits in the queue of notices with its origin, in the order of its item. The
 // server sends it as a message of its own once the resumed agent can receive it, which is first
 // when AgentStarted is applied.
@@ -897,6 +913,9 @@ RETURNING failure_reason, last_turn`, agentID, levelReason).Scan(&reason, &lastT
 		return err
 	}
 	if err := withholdWaitingMessages(ctx, tx, agentID); err != nil {
+		return err
+	}
+	if err := s.closeRestartQuestions(ctx, tx, agentID); err != nil {
 		return err
 	}
 	if err := recordLeadReference(tx, link.UseFeedRefresh(ctx), "agents", "", agentID); err != nil {

@@ -89,17 +89,21 @@ func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, agentID, startID 
 		`agent_id = $2 AND start_id = $3 AND turn = $4 AND NOT by_tool`, agentID, startID, turn)
 }
 
-// StartEnded closes every open request of an agent's start. A start that a restart of the client
-// ended closes them as "client restarted", and any other end as "agent ended". The Agents part
-// calls it in every write that makes an agent failed or stopped.
+// StartEnded closes a start's requests. A question of ask_owner can outlive a
+// restart because its answer goes to the conversation. A permanent end also
+// closes those questions from earlier starts of the same conversation.
 func (s *Service) StartEnded(ctx context.Context, tx *store.Tx, agentID, startID, reason string) error {
 	outcome := webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED
 	condition := `agent_id = $2 AND start_id = $3`
-	if reason == clientRestarted {
+	switch reason {
+	case clientRestarted:
 		outcome = webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED
-		// The answer to a question of ask_owner is a message, which reaches the agent after its
-		// resume. Stage 2, part 9, sprint I.
 		condition += ` AND NOT by_tool`
+	case "machine_restarted", "client_updated":
+		condition += ` AND NOT (by_tool AND kind = 'question')`
+	default:
+		condition = `agent_id = $2 AND (start_id = $3 OR (by_tool AND kind = 'question'
+    AND EXISTS (SELECT FROM agents WHERE id = $2 AND start_id = $3)))`
 	}
 	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), outcome, condition, agentID, startID)
 }

@@ -62,6 +62,19 @@ func (s *Service) requestStartEnded(ctx context.Context, tx *store.Tx, agentID, 
 	return s.requests.StartEnded(ctx, tx, agentID, startID, reason)
 }
 
+// closeRestartQuestions ends the wait for an owner answer if recovery could
+// not resume the saved conversation. The old start still identifies it.
+func (s *Service) closeRestartQuestions(ctx context.Context, tx *store.Tx, agentID string) error {
+	if s.requests.StartEnded == nil {
+		return nil
+	}
+	var startID string
+	if err := tx.QueryRow(ctx, "SELECT coalesce(start_id, '') FROM agents WHERE id = $1", agentID).Scan(&startID); err != nil {
+		return err
+	}
+	return s.requestStartEnded(ctx, tx, agentID, startID, "agent_ended")
+}
+
 // keepAdoptedRequests passes a kept start that the inventory adopted to the Requests part, with
 // the numbers of the requests that still wait in its keeper. reconcileAgentStarts calls it for
 // each adopted start.
