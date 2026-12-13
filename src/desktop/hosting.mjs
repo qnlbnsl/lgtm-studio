@@ -67,28 +67,50 @@ function endToEnd(headers) {
 // listener racing the exit event must never receive even the request headers.
 function verifiedConnection(port, verify, signal) {
   return (_options, done) => {
-    const socket = connect({ host: loopback, port, signal });
-    const failed = error => { socket.destroy(); done(error); };
-    socket.once('error', failed);
-    socket.once('connect', () => {
-      verify().then(() => {
-        if (socket.destroyed) return;
-        socket.removeListener('error', failed);
+    const socket = connect({ host: loopback, port });
+    // Bound only the handshake. An established watch may be silent indefinitely.
+    let pending = true;
+    const timer = setTimeout(fail, 10000);
+    function finish(ok) {
+      if (!pending) return;
+      pending = false;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', fail);
+      socket.off('end', fail);
+      socket.off('close', fail);
+      if (!ok || socket.destroyed || socket.readableEnded || signal.aborted) {
+        socket.destroy();
+        done(new Error('Server unavailable.'));
+      } else {
+        socket.off('error', fail);
         done(null, socket);
-      }, failed);
+      }
+    }
+    function fail() { finish(false); }
+    socket.once('error', fail);
+    socket.once('end', fail);
+    socket.once('close', fail);
+    signal.addEventListener('abort', fail, { once: true });
+    socket.once('connect', () => {
+      Promise.resolve().then(verify).then(() => finish(true), fail);
     });
   };
 }
 
-function upstream(backend, res, path, headers, body) {
-  backend.signal.throwIfAborted();
+function upstream(backend, res, path, headers, body, deadline) {
+  const cancelled = new AbortController();
+  const signal = AbortSignal.any([backend.signal, cancelled.signal, ...(deadline ? [deadline] : [])]);
+  signal.throwIfAborted();
+  if (res.destroyed) throw new Error('Website request cancelled.');
   return new Promise((resolve, reject) => {
     // Only a port comes from configuration. A browser URL or proxy setting cannot select a host.
+    const { port, verify } = backend;
     const call = request({
-      ...backend, path, headers, method: body?.method ?? 'GET',
+      hostname: loopback, port, signal, path, headers, method: body?.method ?? 'GET',
+      ...(verify ? { createConnection: verifiedConnection(port, verify, signal) } : { agent: false }),
     }, resolve);
     call.on('error', reject);
-    res.once('close', () => call.destroy());
+    res.once('close', () => cancelled.abort());
     if (body) return body.pipe(call);
     call.setTimeout(10000, () => call.destroy());
     call.end();
@@ -96,7 +118,7 @@ function upstream(backend, res, path, headers, body) {
 }
 
 async function website(root, backend, authorize, path, req, res) {
-  if (backend.signal.aborted) return res.writeHead(503, { 'cache-control': 'no-store' }).end();
+  if (backend.signal.aborted || !backend.ready()) return res.writeHead(503, { 'cache-control': 'no-store' }).end();
   const host = req.headers.host;
   const forwarded = { host, 'x-forwarded-host': host, 'x-forwarded-proto': 'http' };
   // The Add client screen probes the installer at its own origin before offering a command.
@@ -115,9 +137,9 @@ async function website(root, backend, authorize, path, req, res) {
     for (const key of Object.keys(headers)) {
       if (key === 'forwarded' || key.startsWith('x-forwarded-')) delete headers[key];
     }
-    const onSuccess = authorize?.(path, headers);
-    const reply = await upstream(backend, res, req.url, { ...headers, ...forwarded }, req);
-    if (onSuccess && reply.statusCode === 200) await onSuccess();
+    const forward = deadline => upstream(backend, res, req.url, { ...headers, ...forwarded }, req, deadline);
+    const reply = await (authorize ? authorize({ path, headers, method: req.method }, forward) : forward());
+    if (!reply) return res.writeHead(503, { 'cache-control': 'no-store' }).end();
     res.writeHead(reply.statusCode, endToEnd(reply.headers));
     res.flushHeaders();
     await pipeline(reply, res);
@@ -165,7 +187,7 @@ async function listen(port, serverPort, handle) {
 }
 
 // Go fetches editor assets through its frame handler. Only the website forwards browser calls.
-export async function startHosting({ resources, serverURL, webPort = 0, verify, authorize }) {
+export async function startHosting({ resources, serverURL, webPort = 0, ready = () => true, verify, authorize }) {
   const target = new URL(serverURL);
   if (target.protocol !== 'http:' || target.hostname !== loopback || target.port === '0' ||
       target.href !== target.origin + '/') throw new Error('Expected a loopback Studio server origin.');
@@ -175,8 +197,7 @@ export async function startHosting({ resources, serverURL, webPort = 0, verify, 
   const webRoot = await bundle(resources, 'web');
   const editorRoot = await bundle(resources, 'editor');
   const offline = new AbortController();
-  const backend = { hostname: loopback, port, signal: offline.signal,
-    ...(verify ? { createConnection: verifiedConnection(port, verify, offline.signal) } : { agent: false }) };
+  const backend = { port, signal: offline.signal, ready, verify };
   const web = await listen(webPort, port, website.bind(null, webRoot, backend, authorize));
   try {
     const editor = await listen(0, port, serve.bind(null, editorRoot));

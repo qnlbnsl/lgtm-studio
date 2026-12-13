@@ -235,3 +235,112 @@ test('disconnect aborts a pending admission and keeps the website bound offline'
   assert.equal((await read(url, login)).status, 503);
   assert.equal((await read(url, '/healthz')).status, 503);
 });
+
+test('early website requests wait for native readiness without contacting an occupied server port', async t => {
+  const { resources, serverURL, server } = await fixture(t);
+  let child;
+  let connections = 0;
+  server.on('connection', () => { connections++; });
+  const host = await startHosting({ resources, serverURL,
+    ready: () => child?.ready, verify: () => child.verify() });
+  t.after(host.close);
+  for (const path of ['/healthz', login]) {
+    assert.equal((await read(host.url, path)).status, 503);
+  }
+  assert.equal(connections, 0);
+  child = { ready: true, verify: async () => {} };
+  assert.equal((await read(host.url, '/')).status, 200);
+  assert.equal(connections, 1);
+});
+
+test('a synchronous verification failure refuses the request and the next connection can succeed', async t => {
+  const { resources, serverURL, checks } = await fixture(t);
+  let fail = true;
+  const host = await startHosting({ resources, serverURL, verify: () => {
+    if (fail) throw new Error('private_fixture');
+    return Promise.resolve();
+  } });
+  t.after(host.close);
+  assert.equal((await read(host.url, '/')).status, 502);
+  assert.equal(checks.length, 0);
+  fail = false;
+  assert.equal((await read(host.url, '/')).status, 200);
+});
+
+test('a clean close during verification settles a pending POST without waiting for the probe', { timeout: 5000 }, async t => {
+  const { resources, serverURL, server } = await fixture(t, () => assert.fail('an unverified request was forwarded'));
+  const probe = Promise.withResolvers();
+  let connections = 0;
+  server.on('connection', socket => {
+    if (++connections === 2) socket.end();
+  });
+  let probes = 0;
+  const host = await startHosting({ resources, serverURL, verify: async () => {
+    if (++probes === 2) await probe.promise;
+  } });
+  t.after(host.close);
+  const response = await read(host.url, login, { method: 'POST', body: 'private_fixture' });
+  assert.equal(response.status, 502);
+  assert.equal(probes, 2);
+  probe.resolve();
+  assert.equal((await read(host.url, '/')).status, 200);
+});
+
+test('a stalled pipe check ends on the connection deadline or Quit and never writes a POST', { timeout: 5000 }, async t => {
+  const { resources, serverURL, server } = await fixture(t, () => assert.fail('a stalled probe sent credentials'));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const quit of [false, true]) {
+    let opened = 0;
+    const closed = Promise.withResolvers();
+    const checking = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    const connected = socket => {
+      if (++opened !== 2) return;
+      socket.once('data', () => assert.fail('unverified socket received bytes'));
+      socket.once('close', closed.resolve);
+    };
+    server.on('connection', connected);
+    let checks = 0;
+    const host = await startHosting({ resources, serverURL, verify: async () => {
+      if (++checks === 2) {
+        checking.resolve();
+        await resume.promise;
+      }
+    } });
+    t.after(host.close);
+    const result = read(host.url, login, { method: 'POST', body: 'private_fixture' });
+    await checking.promise;
+    if (quit) {
+      const refused = assert.rejects(result, { code: 'ECONNRESET' });
+      await host.close();
+      await refused;
+    } else {
+      t.mock.timers.tick(10001);
+      assert.equal((await result).status, 502);
+    }
+    await closed.promise;
+    resume.resolve();
+    await host.close();
+    server.off('connection', connected);
+  }
+});
+
+test('a verified watch survives silence beyond the handshake deadline and stops on Quit', { timeout: 5000 }, async t => {
+  let stream;
+  const { resources, serverURL } = await fixture(t, (_req, res) => {
+    stream = res;
+    res.writeHead(200, { 'content-type': 'application/connect+proto' });
+    res.write('first');
+  });
+  const host = await startHosting({ resources, serverURL, verify: async () => {} });
+  t.after(host.close);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const reply = await open(host.url, '/lgtm.v1.ClientService/WatchClients', { method: 'POST', body: 'watch' });
+  assert.equal((await once(reply, 'data'))[0].toString(), 'first');
+  t.mock.timers.tick(60000);
+  stream.write('second');
+  assert.equal((await once(reply, 'data'))[0].toString(), 'second');
+  const closed = once(stream, 'close');
+  await host.close();
+  await closed;
+});
