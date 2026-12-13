@@ -128,10 +128,22 @@ func parseInterval(text string) (interval, bool) {
 type requirement struct {
 	choices     []interval
 	description string
+	program     string
 }
 
 func (r requirement) required() bool { return len(r.choices) > 0 }
 func (r requirement) String() string { return r.description }
+
+func (r requirement) exact() string {
+	if len(r.choices) != 1 {
+		return ""
+	}
+	a := r.choices[0]
+	if a.high != a.low.next(3) {
+		return ""
+	}
+	return fmt.Sprintf("%d.%d.%d", a.low[0], a.low[1], a.low[2])
+}
 
 func (r requirement) matches(version string) bool {
 	v, n, ok := parseRelease(version)

@@ -33,6 +33,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/toolsets"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -321,10 +322,11 @@ func linkExitStatus(outcome link.RunOutcome, err error, logger *slog.Logger) int
 func newActionRunner(opts Options, stateDir string, settings config.Settings, calls *link.Calls, isolation *runner.Isolation, logger *slog.Logger) (*actions.Runner, error) {
 	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
 	return actions.New(actions.Options{
-		SandboxProgram: isolation.JobSandboxProgram,
-		StateDir:       stateDir,
-		Workspace:      filepath.Clean(settings.RepositoriesFolder),
-		Env:            runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
+		SandboxProgram:     isolation.JobSandboxProgram,
+		DisableToolInstall: toolsets.Disabled(opts.Getenv(toolsets.DisableVariable)),
+		StateDir:           stateDir,
+		Workspace:          filepath.Clean(settings.RepositoriesFolder),
+		Env:                runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
 		Check: func(ctx context.Context, path string) (string, error) {
 			opened, err := locator.Open(ctx, path)
 			if err != nil {
@@ -592,7 +594,8 @@ func newIsolation(ctx context.Context, opts Options, stateDir, helper string) *r
 	if searchPath != "" {
 		searchPath = harness.AgentSearchPath(searchPath, home)
 	}
-	options := runner.IsolationOptions{StateFolder: stateDir, Home: home, ClientProgram: helper, SearchPath: searchPath}
+	options := runner.IsolationOptions{StateFolder: stateDir, Home: home, ClientProgram: helper, SearchPath: searchPath,
+		DisableToolInstall: toolsets.Disabled(opts.Getenv(toolsets.DisableVariable))}
 	if fixture := opts.Runner; fixture != nil {
 		options.Bubblewrap = fixture.Bubblewrap
 		options.Pasta = fixture.Pasta
@@ -789,7 +792,8 @@ func newTestRunner(opts Options, stateDir string, calls *link.Calls, isolation *
 	}
 	runnerOptions := testrun.Options{
 		StateDir: stateDir, Env: env, SystemEnv: system, Logger: logger,
-		SandboxProgram: isolation.JobSandboxProgram,
+		SandboxProgram:     isolation.JobSandboxProgram,
+		DisableToolInstall: toolsets.Disabled(opts.Getenv(toolsets.DisableVariable)),
 	}
 	if value := opts.Getenv(testStopMinimumVariable); value != "" {
 		minimum, err := time.ParseDuration(value)

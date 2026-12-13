@@ -932,7 +932,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		return nil, sessionChoices{}, err
 	}
 	if launch.Sandbox == nil || request.GetGlobalChat() && r.opts.keeperCheckout == nil {
-		if launch, err = r.opts.Isolation.startLaunch(launch, l.id, l.checkout.Path, "", request); err != nil {
+		if launch, err = r.opts.Isolation.startLaunch(launch, l.id, l.checkout.Path, "", request, ctx); err != nil {
 			return nil, sessionChoices{}, err
 		}
 	}

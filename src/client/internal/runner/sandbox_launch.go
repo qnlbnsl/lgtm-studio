@@ -101,6 +101,8 @@ type IsolationOptions struct {
 	ClientProgram string
 	// SearchPath is the agents' search path.
 	SearchPath string
+	// DisableToolInstall restricts tool selection to existing installations.
+	DisableToolInstall bool
 	// AdapterCacheDir is the client's adapter cache, which holds the pinned bubblewrap, pasta and Codex.
 	// Empty means that no pinned program exists.
 	AdapterCacheDir string
@@ -321,7 +323,7 @@ func (i *Isolation) runningStarts() int {
 // whose last probe is not "Works" (rule 37), and for a Codex start below "Full access" where Codex's
 // commands have no verified sandbox (rule 27). A nil isolation and the stand-in of a
 // test return the launch as it is.
-func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, toolSocket string, request *linkv1.StartAgent) (adapterLaunch, error) {
+func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, toolSocket string, request *linkv1.StartAgent, contexts ...context.Context) (adapterLaunch, error) {
 	if !nativeAgentExecution {
 		return adapterLaunch{}, errIsolationUnavailable
 	}
@@ -340,7 +342,12 @@ func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, tool
 		return adapterLaunch{}, err
 	}
 	if !request.GetGlobalChat() {
-		development, err := devenv.Resolve(context.Background(), agentFolder, []string{"HOME=" + i.opts.Home, "PATH=" + i.opts.SearchPath})
+		ctx := context.Background()
+		if len(contexts) > 0 {
+			ctx = contexts[0]
+		}
+		development, err := devenv.Resolve(ctx, agentFolder, []string{"HOME=" + i.opts.Home, "PATH=" + i.opts.SearchPath},
+			devenv.Options{StateDir: i.opts.StateFolder, DisableInstall: i.opts.DisableToolInstall})
 		if err != nil {
 			return adapterLaunch{}, acpDiagnostic{acpStartError: acpSetupFailed, message: err.Error()}
 		}

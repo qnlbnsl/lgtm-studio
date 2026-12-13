@@ -1,16 +1,13 @@
 package devenv
 
 import (
-	"bytes"
-	"context"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
-	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/toolsets"
 )
 
 // Version directory names are hints for ordering only. The executable must
@@ -39,36 +36,112 @@ func versions(root, prefix, suffix string) []string {
 
 func (s *scan) candidates(name string, selected []tool) []string {
 	var dirs []string
+	haveHome := filepath.IsAbs(s.home) && s.home != "/"
+	if name == "pnpm" && haveHome {
+		// Probe the installed package before a user PATH shim that may fetch it.
+		dirs = installationBins(filepath.Join(s.home, "Library", "pnpm", "global", "v*", "*", "node_modules", "pnpm"),
+			filepath.Join(s.home, ".local", "share", "pnpm", "global", "v*", "*", "node_modules", "pnpm"))
+	}
 	for _, t := range selected {
-		if t.name == "node" && name != "go" {
+		if t.name == "node" && nodeManager(name) && !inside(t.bin, s.tools) {
 			dirs = append(dirs, t.bin)
 		}
 	}
-	dirs = append(dirs, s.path...)
-	if !filepath.IsAbs(s.home) || s.home == "/" {
-		return dirs
+	for _, dir := range s.path {
+		if !inside(dir, s.tools) {
+			dirs = append(dirs, dir)
+		}
 	}
 	switch name {
 	case "go":
-		dirs = append(dirs, filepath.Join(s.home, ".goroot", "bin"), "/usr/local/go/bin", "/opt/homebrew/bin")
-		dirs = append(dirs, versions(filepath.Join(s.home, "sdk"), "go", "")...)
-		dirs = append(dirs, versions(filepath.Join(s.home, "go", "pkg", "mod", "golang.org"), "toolchain@v0.0.1-go", "."+runtime.GOOS+"-"+runtime.GOARCH)...)
-	case "node":
-		dirs = append(dirs, versions(filepath.Join(s.home, ".nvm", "versions", "node"), "v", "")...)
+		dirs = append(dirs, "/usr/local/go/bin", "/opt/homebrew/bin")
+	case "node", "pnpm":
 		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
-	case "pnpm":
-		// Use the installed package directly when the launcher is a shell
-		// shim. Its private store and unrelated global packages stay hidden.
-		for _, root := range []string{filepath.Join(s.home, ".local", "share", "pnpm"), filepath.Join(s.home, "Library", "pnpm")} {
-			packages, _ := filepath.Glob(filepath.Join(root, "global", "v*", "*", "node_modules", "pnpm"))
-			dirs = append(packages, dirs...)
-			dirs = append(dirs, filepath.Join(root, "bin"))
-		}
-		for _, bin := range versions(filepath.Join(s.home, ".nvm", "versions", "node"), "v", "") {
-			dirs = append(dirs, filepath.Join(filepath.Dir(bin), "lib", "node_modules", "pnpm"))
+	case "java":
+		dirs = append(dirs, installationBins("/usr/lib/jvm/*/bin", "/Library/Java/JavaVirtualMachines/*/Contents/Home/bin")...)
+	}
+	if haveHome {
+		dirs = append(dirs, s.homeCandidates(name)...)
+	}
+	// A package manager bundled with a managed Node is itself managed.
+	for _, t := range selected {
+		if t.name == "node" && nodeManager(name) && inside(t.bin, s.tools) {
+			dirs = append(dirs, t.bin)
 		}
 	}
+	if s.tools != "" {
+		dirs = append(dirs, versions(filepath.Join(s.tools, name), "", "")...)
+	}
 	return dirs
+}
+
+func installationBins(patterns ...string) []string {
+	var dirs []string
+	for _, pattern := range patterns {
+		matches, _ := filepath.Glob(pattern)
+		dirs = append(dirs, matches...)
+	}
+	return dirs
+}
+
+func (s *scan) homeCandidates(name string) []string {
+	home := s.home
+	node := filepath.Join(home, ".nvm", "versions", "node")
+	switch name {
+	case "go":
+		dirs := []string{filepath.Join(home, ".goroot", "bin")}
+		dirs = append(dirs, versions(filepath.Join(home, "sdk"), "go", "")...)
+		return append(dirs, versions(filepath.Join(home, "go", "pkg", "mod", "golang.org"), "toolchain@v0.0.1-go", "."+runtime.GOOS+"-"+runtime.GOARCH)...)
+	case "node":
+		return versions(node, "v", "")
+	case "pnpm":
+		dirs := []string{filepath.Join(home, ".local", "share", "pnpm", "bin"), filepath.Join(home, "Library", "pnpm", "bin")}
+		for _, bin := range versions(node, "v", "") {
+			dirs = append(dirs, filepath.Join(filepath.Dir(bin), "lib", "node_modules", "pnpm"))
+		}
+		return dirs
+	case "python":
+		return installationBins(filepath.Join(home, ".pyenv", "versions", "*", "bin"),
+			filepath.Join(home, ".local", "share", "uv", "python", "*", "bin"))
+	case "rust":
+		return installationBins(filepath.Join(home, ".rustup", "toolchains", "*", "bin"))
+	case "java":
+		return installationBins(filepath.Join(home, ".sdkman", "candidates", "java", "*", "bin"),
+			filepath.Join(home, "Library", "Java", "JavaVirtualMachines", "*", "Contents", "Home", "bin"))
+	case "deno", "bun":
+		return []string{filepath.Join(home, "."+name, "bin")}
+	}
+	return nil
+}
+
+func (s *scan) locations(name string) string {
+	// Diagnostics can travel to the server. Name the search locations without
+	// copying arbitrary entries from the client's private search path.
+	locations := []string{"the client's PATH"}
+	switch name {
+	case "node":
+		locations = append(locations, "~/.nvm/versions/node", "/opt/homebrew/bin", "/usr/local/bin")
+	case "go":
+		locations = append(locations, "~/.goroot/bin", "~/sdk", "the local Go toolchain cache", "/usr/local/go/bin", "/opt/homebrew/bin")
+	case "pnpm":
+		locations = append(locations, "~/.local/share/pnpm", "~/Library/pnpm", "~/.nvm/versions/node",
+			"the selected Node.js installation", "/opt/homebrew/bin", "/usr/local/bin")
+	case "npm", "yarn":
+		locations = append(locations, "the selected Node.js installation")
+	case "python":
+		locations = append(locations, "~/.pyenv/versions", "~/.local/share/uv/python")
+	case "rust":
+		locations = append(locations, "~/.rustup/toolchains")
+	case "java":
+		locations = append(locations, "/usr/lib/jvm", "/Library/Java/JavaVirtualMachines",
+			"~/Library/Java/JavaVirtualMachines", "~/.sdkman/candidates/java")
+	case "bun", "deno":
+		locations = append(locations, "~/."+name+"/bin")
+	}
+	if s.tools != "" {
+		locations = append(locations, "client tools/"+name)
+	}
+	return strings.Join(locations, ", ")
 }
 
 func executable(path string) bool {
@@ -84,21 +157,46 @@ func inside(path, root string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-func (s *scan) installation(dir, name string) (tool, bool) {
+func (s *scan) installation(dir, name, programName string) (tool, bool) {
 	if !filepath.IsAbs(dir) || dir != filepath.Clean(dir) || dir == "/" || filepath.Base(dir) == "shims" {
 		return tool{}, false
 	}
-	program := filepath.Join(dir, name)
-	if !executable(program) || !s.trusted(program) {
+	binary := programName
+	if binary == "" {
+		binary = toolsets.Binary(name)
+		if name == "python" && executable(filepath.Join(dir, "python3")) {
+			binary = "python3"
+		}
+	}
+	program := filepath.Join(dir, binary)
+	if binary == "" || !executable(program) {
 		return tool{}, false
 	}
 	bin, err := filepath.EvalSymlinks(dir)
-	if err != nil || strings.ContainsRune(bin, os.PathListSeparator) {
+	if err != nil || strings.ContainsRune(bin, os.PathListSeparator) || strings.ContainsRune(dir, os.PathListSeparator) {
 		return tool{}, false
 	}
 	target, err := filepath.EvalSymlinks(program)
 	if err != nil || inside(bin, s.checkout) || inside(target, s.checkout) || strings.Contains(filepath.ToSlash(target), "/node_modules/corepack/") {
 		return tool{}, false
+	}
+	version := filepath.Dir(dir)
+	if filepath.Base(dir) == "bin" && toolsets.ManagedVersion(s.tools, version) &&
+		(filepath.Base(filepath.Dir(version)) == name || filepath.Base(filepath.Dir(version)) == "node" && nodeManager(name)) {
+		resolved, err := filepath.EvalSymlinks(version)
+		if err == nil && resolved == version && inside(bin, version) && inside(target, version) {
+			return tool{name: name, binary: binary, bin: dir, roots: []string{version}}, true
+		}
+		return tool{}, false
+	}
+	if !s.trusted(program) || inside(bin, s.state) || inside(target, s.state) || inside(s.state, bin) {
+		return tool{}, false
+	}
+	if name == "rust" {
+		programInfo, _ := os.Stat(program)
+		if rustup, err := os.Stat(filepath.Join(dir, "rustup")); err == nil && programInfo != nil && os.SameFile(programInfo, rustup) {
+			return tool{}, false
+		}
 	}
 	// Only expose a whole installation for known layouts. In particular,
 	// selecting a binary in a user's bin directory cannot expose their home.
@@ -106,7 +204,10 @@ func (s *scan) installation(dir, name string) (tool, bool) {
 	parent := filepath.Dir(bin)
 	if filepath.Base(bin) == "bin" {
 		if name == "go" && regular(filepath.Join(parent, "src", "runtime", "runtime.go")) ||
-			filepath.Base(filepath.Dir(parent)) == "node" && executable(filepath.Join(bin, "node")) {
+			filepath.Base(filepath.Dir(parent)) == "node" && executable(filepath.Join(bin, "node")) ||
+			name == "java" && regular(filepath.Join(parent, "release")) ||
+			name == "rust" && executable(filepath.Join(bin, "cargo")) && regular(filepath.Join(parent, "lib", "rustlib", "components")) ||
+			name == "python" && len(installationBins(filepath.Join(parent, "lib", "python*"))) > 0 && !systemPath(bin) {
 			root = parent
 		}
 	}
@@ -118,7 +219,7 @@ func (s *scan) installation(dir, name string) (tool, bool) {
 	if root == "/" || inside(s.home, root) || inside(s.checkout, root) {
 		return tool{}, false
 	}
-	t := tool{name: name, bin: bin}
+	t := tool{name: name, binary: binary, bin: bin}
 	if !systemPath(root) {
 		t.roots = []string{root}
 	}
@@ -143,57 +244,4 @@ func regular(path string) bool {
 
 func systemPath(path string) bool {
 	return inside(path, "/usr") || inside(path, "/opt/homebrew") || inside(path, "/opt/local") || inside(path, "/nix/store")
-}
-
-// A probe gets neither the repository's working directory nor the user's
-// configuration, credentials, language startup hooks or version selectors.
-func (s *scan) probe(t tool, bins []string) string {
-	arg := "--version"
-	if t.name == "go" {
-		arg = "version"
-	}
-	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(t.bin, t.name), arg)
-	cmd.Dir = s.scratch
-	cmd.Env = []string{"PATH=" + joinPath(bins, []string{"/usr/bin", "/bin"}),
-		"GOTOOLCHAIN=local", "GOENV=off", "GOWORK=off", "COREPACK_ENABLE_NETWORK=0", "COREPACK_ENABLE_AUTO_PIN=0",
-		"npm_config_offline=true", "npm_config_manage_package_manager_versions=false", "YARN_IGNORE_PATH=1", "YARN_ENABLE_NETWORK=0"}
-	// Go needs no home for a local version check. With a temporary home
-	// its background telemetry process can recreate the folder after cleanup.
-	if t.name != "go" {
-		cmd.Env = append(cmd.Env, "HOME="+s.scratch)
-	}
-	cmd.WaitDelay = 100 * time.Millisecond
-	var out limitedOutput
-	cmd.Stdout = &out
-	if cmd.Run() != nil {
-		return ""
-	}
-	v := strings.TrimSpace(out.buf.String())
-	if t.name == "go" {
-		fields := strings.Fields(v)
-		if len(fields) < 3 || fields[0] != "go" || fields[1] != "version" || !strings.HasPrefix(fields[2], "go") {
-			return ""
-		}
-		v = strings.TrimPrefix(fields[2], "go")
-		if strings.Count(v, ".") == 1 {
-			v += ".0"
-		}
-	} else if t.name == "node" {
-		v = strings.TrimPrefix(v, "v")
-	}
-	if !validVersion(v) {
-		return ""
-	}
-	return v
-}
-
-type limitedOutput struct{ buf bytes.Buffer }
-
-func (w *limitedOutput) Write(p []byte) (int, error) {
-	if len(p)+w.buf.Len() > 4096 {
-		return 0, io.ErrShortWrite
-	}
-	return w.buf.Write(p)
 }

@@ -751,7 +751,7 @@ func (r *Runner) resolveLaunch(ctx context.Context, l *lead, request *linkv1.Sta
 	if checkout == nil {
 		return adapterLaunch{}, errGuardAdapter
 	}
-	return r.opts.Isolation.startLaunch(launch, l.id, checkout.Path, "", request)
+	return r.opts.Isolation.startLaunch(launch, l.id, checkout.Path, "", request, ctx)
 }
 
 // readKeeper reads the frames of one keeper until its connection closes.

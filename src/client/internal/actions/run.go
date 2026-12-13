@@ -85,6 +85,8 @@ type Emit func(context.Context, *linkv1.Event) (uint64, error)
 type Options struct {
 	// StateDir is the client's state folder. It holds the action cache, run logs and records.
 	StateDir string
+	// DisableToolInstall restricts tool selection to existing installations.
+	DisableToolInstall bool
 	// Workspace is the client's workspace. The temporary worktrees go into its folder actions.
 	Workspace string
 	// Env is the agents' environment. The runner adds the variables of a run.

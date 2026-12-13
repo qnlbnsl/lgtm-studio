@@ -9,6 +9,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/toolsets"
 )
 
 // Spec names everything that one start shows inside its sandbox. Every path is absolute and keeps
@@ -247,11 +248,11 @@ func NewPlan(spec Spec) (*Plan, error) {
 		// Fail closed, keeping these separate from optional project folders.
 		tools := spec
 		tools.ReadOnlyFolders = spec.ToolFolders
-		plan.addReadOnlyFolders(tools, realHome, realState, checkouts)
+		plan.addReadOnlyFolders(tools, realHome, realState, checkouts, true)
 		if len(plan.Refused)+len(plan.Skipped) > 0 {
 			return nil, errors.New("sandbox: required development tool folder is unavailable")
 		}
-		plan.addReadOnlyFolders(spec, realHome, realState, checkouts)
+		plan.addReadOnlyFolders(spec, realHome, realState, checkouts, false)
 		if exists(GitConfigFile(spec.StateFolder)) {
 			plan.bind(filepath.Join(spec.Home, ".gitconfig"), GitConfigFile(spec.StateFolder), false)
 		}
@@ -488,10 +489,12 @@ func (p *Plan) addHostPath(path string) {
 
 // addReadOnlyFolders mounts each read-only folder of the project at its own path, from a descriptor
 // opened after its links were resolved (rule 51c).
-func (p *Plan) addReadOnlyFolders(spec Spec, realHome, realState string, checkouts []string) {
+func (p *Plan) addReadOnlyFolders(spec Spec, realHome, realState string, checkouts []string, selectedTools bool) {
 	for _, given := range spec.ReadOnlyFolders {
 		path, ok := expandHome(given, spec.Home)
-		if !ok || !safeReadOnly(path, spec.Home, spec.StateFolder) || checkoutOverlap(checkouts, path, path) {
+		candidate := selectedTools && (toolsets.ManagedVersion(filepath.Join(spec.StateFolder, "tools"), path) ||
+			toolsets.ManagedVersion(filepath.Join(realState, "tools"), path))
+		if !ok || !candidate && !safeReadOnly(path, spec.Home, spec.StateFolder) || checkoutOverlap(checkouts, path, path) {
 			p.Refused = append(p.Refused, given)
 			continue
 		}
@@ -500,8 +503,9 @@ func (p *Plan) addReadOnlyFolders(spec Spec, realHome, realState string, checkou
 			p.Skipped = append(p.Skipped, given)
 			continue
 		}
-		if err != nil || !safeReadOnly(resolved, spec.Home, spec.StateFolder) ||
-			!safeReadOnly(resolved, realHome, realState) || checkoutOverlap(checkouts, path, resolved) {
+		managed := candidate && managedToolPath(path, resolved, spec.StateFolder, realState)
+		if err != nil || candidate && !managed || !candidate && (!safeReadOnly(resolved, spec.Home, spec.StateFolder) ||
+			!safeReadOnly(resolved, realHome, realState)) || checkoutOverlap(checkouts, path, resolved) {
 			p.Refused = append(p.Refused, given)
 			continue
 		}
@@ -513,6 +517,16 @@ func (p *Plan) addReadOnlyFolders(spec Spec, realHome, realState string, checkou
 		p.opened = append(p.opened, file)
 		p.Rows = append(p.Rows, Row{Kind: RowBindFD, Target: path, Source: resolved, File: file})
 	}
+}
+
+// managedToolPath allows a selected version below the real state directory.
+// A configured alias for the state directory must preserve the relative path.
+func managedToolPath(path, real, state, realState string) bool {
+	if !toolsets.ManagedVersion(filepath.Join(realState, "tools"), real) {
+		return false
+	}
+	rel, err := filepath.Rel(state, path)
+	return real == path || err == nil && filepath.IsLocal(rel) && filepath.Join(realState, rel) == real
 }
 
 // safeReadOnly refuses a folder that is the root, that holds the owner's home folder, or that

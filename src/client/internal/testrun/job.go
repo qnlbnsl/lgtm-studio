@@ -213,7 +213,8 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 
 	// Resolve on the machine running this part, before starting services or
 	// running repository code. A kept list passes its selection to its part.
-	selection, err := devenv.ResolveForTest(ctx, folders.source, r.opts.SystemEnv, suite.toolNeeds())
+	selection, err := devenv.ResolveForTest(ctx, folders.source, r.opts.SystemEnv, suite.toolNeeds(),
+		devenv.Options{StateDir: r.opts.StateDir, DisableInstall: r.opts.DisableToolInstall})
 	if err != nil {
 		return j.listFault(faultToolMissing, err.Error(), started)
 	}

@@ -17,7 +17,7 @@ func WrapJob(program, state string, writable, tools []string, socket string, loo
 	realState := resolvePath(state)
 	for _, path := range tools {
 		real, err := filepath.EvalSymlinks(path)
-		if err != nil || !cleanAbsolute(path) || overlaps(path, state) || overlaps(real, realState) {
+		if err != nil || !cleanAbsolute(path) || (overlaps(path, state) || overlaps(real, realState)) && !managedToolPath(path, real, state, realState) {
 			return Command{}, errors.New("sandbox: invalid job tool path")
 		}
 	}

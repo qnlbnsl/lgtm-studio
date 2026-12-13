@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,6 +31,8 @@ type Options struct {
 	SandboxProgram func(context.Context) (string, error)
 	// StateDir is the client's state folder. The runner keeps its folders under tests/ there.
 	StateDir string
+	// DisableToolInstall restricts tool selection to existing installations.
+	DisableToolInstall bool
 	// Env is the client's environment that a test process may get, from BaseEnvironment.
 	Env []string
 	// SystemEnv is the environment of the runner's own helpers: Docker, systemd and the PostgreSQL
@@ -202,16 +206,14 @@ func (r *Runner) ScanTools(ctx context.Context) *linkv1.TestToolsFound {
 	// The server matches minimum versions before it sends the checkout. Report
 	// additional installed versions after the defaults so it can match them.
 	// Each job still checks what its checkout will actually run.
-	available := devenv.Available(ctx, r.opts.SystemEnv)
+	available := devenv.Available(ctx, r.opts.SystemEnv, devenv.Options{StateDir: r.opts.StateDir})
 	for _, tool := range tools {
 		if compareVersions(available[tool.Name], tool.Version) <= 0 {
 			delete(available, tool.Name)
 		}
 	}
-	for _, probe := range toolProbes {
-		if version := available[probe.name]; version != "" {
-			tools = append(tools, Tool{Name: probe.name, Version: version})
-		}
+	for _, name := range slices.Sorted(maps.Keys(available)) {
+		tools = append(tools, Tool{Name: name, Version: available[name]})
 	}
 	return toolsFoundReport(tools, capOK)
 }
