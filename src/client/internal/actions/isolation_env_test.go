@@ -60,8 +60,7 @@ jobs:
 	search := "PATH=" + filepath.Join(versions, "v24.14.0", "bin") + ":/usr/bin:/bin"
 	r.opts.Env = []string{search, "HOME=" + home}
 	rec := newRecorder()
-	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: testRunID, CheckoutPath: repo,
-		Commit: gitCommand(t, repo, "rev-parse", "HEAD"), File: file}
+	req := approvedRun(t, testRunID, repo, gitCommand(t, repo, "rev-parse", "HEAD"), file)
 	if got := r.Run(req, rec.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %v", got)
 	}
@@ -96,8 +95,8 @@ func TestActionMissingToolBeforeToken(t *testing.T) {
 		return "", nil
 	}
 	rec := newRecorder()
-	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: testRunID, CheckoutPath: repo,
-		Commit: gitCommand(t, repo, "rev-parse", "HEAD"), File: ".github/workflows/check.yml", FolderId: testRunID}
+	req := approvedRun(t, testRunID, repo, gitCommand(t, repo, "rev-parse", "HEAD"), ".github/workflows/check.yml")
+	req.FolderId = testRunID
 	if got := r.Run(req, rec.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %v", got)
 	}
