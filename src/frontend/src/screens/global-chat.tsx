@@ -10,7 +10,7 @@ import { captureSession } from '../server/sync';
 import { runsAgents } from '../server/tests';
 import { t } from '../texts';
 import type { State } from '../types';
-import { ChatConversation, chatStatus, NewChat } from './scoped-chat';
+import { ChatConversation, chatStatus, NewChat, useNewChatFocus } from './scoped-chat';
 import '../css/global-chat.css';
 
 // The floating chat never takes a parent, machine or account from the page behind it.
@@ -158,6 +158,7 @@ export function GlobalChat({ s }: { s: State }) {
     if (open) panel.current?.focus();
     else if (view === 'closed') launcher.current?.focus();
   }, [open, view, selected?.id]);
+  const focusCreated = useNewChatFocus(panel);
 
   // The on-screen keyboard reduces the visual viewport without changing the layout viewport.
   useLayoutEffect(() => {
@@ -209,7 +210,8 @@ export function GlobalChat({ s }: { s: State }) {
       </header>
       {/* Keep the opening draft while browsing history or minimizing the widget. */}
       {!selected && <div class="studio-new" hidden={history || !!requested}>
-        <StudioSetup s={s} active={!requested && view === 'chat' || pending} pending={pending} onPending={setPending} onCreated={choose} close={close} />
+        <StudioSetup s={s} active={!requested && view === 'chat' || pending} pending={pending} onPending={setPending}
+          onCreated={(chat) => { focusCreated(chat); choose(chat); }} close={close} />
       </div>}
       {open && (history || selected || requested) && <StudioChats s={s} history={history} selected={selected} choose={choose}
         requested={requested} focusId={focusId} />}

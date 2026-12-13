@@ -3,7 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, ThreadItemKind, type AgentSchema, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
 import { ChatScope, ChatService, ChatState, type ChatSchema } from '@lgtm/api/chats';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { ProjectKind, ProjectService, type WatchProjectsResponseSchema } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService, type ProjectSchema, type WatchProjectsResponseSchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { RequestService, RequestState } from '@lgtm/api/requests';
 import { WorkService } from '@lgtm/api/work';
@@ -34,14 +34,18 @@ const wait = (signal: AbortSignal) => new Promise<void>((resolve) => {
 async function serveChats(pageOrigin: string) {
   const agents = controlledWatch<MessageInitShape<typeof WatchAgentsResponseSchema>>();
   const projects = controlledWatch<MessageInitShape<typeof WatchProjectsResponseSchema>>();
+  const projectRows: MessageInitShape<typeof ProjectSchema>[] = [main, project];
   const rows: Agent[] = [lead, canonical, worker, agent('one'), agent('sibling'), { ...agent('two'), state: AgentState.STOPPED, canResume: true },
     { ...agent('side', lead), role: AgentRole.UNSPECIFIED, state: AgentState.WORKING, activeTurn: 1n }];
   const chats: Chat[] = [repositoryChat, earlier, side, {
     ...repositoryChat, id: 'sibling', agentId: 'session-sibling', title: 'Other work',
   }].map((chat) => ({ ...chat }));
   const calls: unknown[] = [];
+  let holdAgents = false;
+  const sendAgents = () => agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: rows } } });
   let summary = '**Keep** fixtures isolated.';
   let fail = true;
+  let promotionGate: Promise<void> | undefined;
   const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({
       product: 'lgtm-studio', contract: 1, signedIn: true,
@@ -57,12 +61,12 @@ async function serveChats(pageOrigin: string) {
     });
     router.rpc(ProjectService.method.watchProjects, (_, { signal }) => {
       const stream = projects.read(signal);
-      projects.attempts.at(-1)!.send({ change: { case: 'all', value: { projects: [main, project] } } });
+      projects.attempts.at(-1)!.send({ change: { case: 'all', value: { projects: projectRows } } });
       return stream;
     });
     router.rpc(AgentService.method.watchAgents, (_, { signal }) => {
       const stream = agents.read(signal);
-      agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: rows } } });
+      if (!holdAgents) sendAgents();
       return stream;
     });
     router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
@@ -74,6 +78,10 @@ async function serveChats(pageOrigin: string) {
       await wait(signal);
     });
     router.rpc(WorkService.method.getWorkflow, () => ({}));
+    router.rpc(WorkService.method.watchReviews, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { series: [] } } };
+      await wait(signal);
+    });
     router.rpc(WorkService.method.watchProjectStages, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { stages: [] } } };
       await wait(signal);
@@ -114,7 +122,7 @@ async function serveChats(pageOrigin: string) {
     router.rpc(ChatService.method.createChat, ({ scope, repositoryId, projectId, text }) => {
       calls.push(['create', scope, repositoryId, projectId, text]);
       if (fail) { fail = false; throw new ConnectError('Try again', Code.FailedPrecondition); }
-      const record = agent('fresh', projectId ? lead : canonical);
+      const record = projectId ? { ...agent('fresh', lead), role: AgentRole.UNSPECIFIED } : agent('fresh');
       rows.push(record);
       agents.attempts.at(-1)!.send({ change: { case: 'saved', value: record } });
       const chat = { id: 'fresh', title: 'Fresh context', scope, repositoryId, projectId, agentId: record.id, state: ChatState.OPEN };
@@ -131,19 +139,42 @@ async function serveChats(pageOrigin: string) {
       chats.find((row) => row.id === chatId)!.promotion = promotion;
       return { promotion };
     });
-    router.rpc(ChatService.method.answerPromotion, ({ chatId, promotionId, accept, goal }) => {
+    router.rpc(ChatService.method.answerPromotion, async ({ chatId, promotionId, accept, goal }) => {
       calls.push(['answer', chatId, promotionId, accept, goal]);
       if (!accept) { delete chats.find((row) => row.id === chatId)!.promotion; return {}; }
-      if (fail) { fail = false; throw new ConnectError('Overlapping edits', Code.FailedPrecondition); }
-      chats.splice(chats.findIndex((row) => row.id === chatId), 1);
+      if (promotionGate) await promotionGate;
+      else if (fail) { fail = false; throw new ConnectError('Overlapping edits', Code.FailedPrecondition); }
+      const source = chats.find((row) => row.id === chatId);
+      const retired = source?.agentId;
+      const index = rows.findIndex((row) => row.id === retired);
+      if (!source || !retired || index < 0) throw new ConnectError('Unknown chat', Code.NotFound);
+      chats.splice(chats.indexOf(source), 1);
+      rows.splice(index, 1);
+      agents.attempts.at(-1)!.send({ change: { case: 'removedId', value: retired } });
       const record = { ...lead, id: 'promoted', projectId: 'new-project' };
       rows.push(record);
       agents.attempts.at(-1)!.send({ change: { case: 'saved', value: record } });
-      projects.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...project, id: record.projectId, name: 'Scoped tests', goal, leadAgentId: record.id } } });
+      const promoted = { ...project, id: record.projectId, name: 'Scoped tests', goal, leadAgentId: record.id };
+      projectRows.push(promoted);
+      projects.attempts.at(-1)!.send({ change: { case: 'saved', value: promoted } });
       return { projectId: record.projectId, agentId: record.id };
     });
   } });
-  return { ...server, calls, chats };
+  return {
+    ...server, calls, chats,
+    holdPromotion() {
+      let release!: () => void;
+      promotionGate = new Promise<void>((resolve) => { release = resolve; });
+      return release;
+    },
+    async interruptAgents() {
+      holdAgents = true;
+      const previous = agents.attempts.length;
+      agents.attempts.at(-1)!.send(Code.Aborted);
+      await expect.poll(() => agents.attempts.length).toBeGreaterThan(previous);
+    },
+    restoreAgents() { holdAgents = false; sendAgents(); },
+  };
 }
 
 type Rig = Awaited<ReturnType<typeof serveChats>> & { open(path: string): Promise<void> };
@@ -191,14 +222,22 @@ chatTest('Repository chat edits its read-up, retries creation, renames and resum
   await message(page).press('Enter');
   await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-fresh');
   expect(rig.calls).toContainEqual(['create', ChatScope.REPOSITORY, 'repo', '', 'Inspect folders.']);
+  await expect(message(page)).toBeFocused();
   await page.getByRole('button', { name: 'Chat actions' }).click();
-  await page.getByText('Rename chat', { exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rename chat', exact: true }).click();
   await dialog.getByRole('textbox').fill('Folder structure');
   await dialog.getByRole('button', { name: 'Rename' }).click();
-  await expect(page.getByRole('heading', { name: 'Folder structure' })).toBeVisible();
-  await message(page).fill('Explain that.');
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled({ timeout: 15_000 });
-  await message(page).press('Enter');
+  await expect(dialog).toBeHidden();
+  const renamed = page.getByRole('region', { name: 'Folder structure', exact: true });
+  await expect(renamed.getByRole('heading', { name: 'Folder structure' })).toBeVisible();
+  await expect(renamed.locator('[data-thread-layout]')).toContainText('Notes from session-fresh');
+  const draft = renamed.getByRole('textbox', { name: 'Message', exact: true });
+  const send = renamed.getByRole('button', { name: 'Send', exact: true });
+  await expect(page.getByRole('button', { name: 'Connection: Live' })).toBeVisible();
+  await draft.fill('Explain that.');
+  await expect(draft).toHaveValue('Explain that.');
+  await expect(send).toBeEnabled({ timeout: 15_000 });
+  await draft.press('Enter');
   await expect.poll(() => rig.calls).toContainEqual(['send', 'session-fresh', 'Explain that.']);
   const reopened = await list(page);
   await reopened.getByText(/Earlier chats/).click();
@@ -210,6 +249,32 @@ chatTest('Repository chat edits its read-up, retries creation, renames and resum
   await expect.poll(() => rig.calls).toContainEqual(['resume', 'session-two', 'Continue.']);
   await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
   await expect((await list(page)).getByRole('link', { name: /Folder structure/ })).toBeVisible();
+});
+
+chatTest('A renamed repository chat keeps its draft but cannot send on a stale agent', async ({ page, rig }) => {
+  await rig.open('/r/repo/chats/one');
+  await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-one');
+  const draft = message(page);
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await draft.fill('Which files?');
+  await expect(send).toBeEnabled();
+  await page.getByRole('button', { name: 'Chat actions' }).click();
+  await page.getByRole('menuitem', { name: 'Rename chat' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('Check index');
+  await rig.interruptAgents();
+  await dialog.getByRole('button', { name: 'Rename' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Check index' })).toBeVisible();
+  await expect(draft).toHaveValue('Which files?');
+  await expect(send).toBeDisabled();
+  await draft.press('Enter');
+  rig.restoreAgents();
+  await expect(send).toBeEnabled();
+  await expect(draft).toHaveValue('Which files?');
+  expect(rig.calls).toEqual([]);
+  await draft.press('Enter');
+  await expect.poll(() => rig.calls).toEqual([['send', 'session-one', 'Which files?']]);
 });
 
 chatTest('Project lead, side thread, questions and team stay separate', async ({ page, rig }) => {
@@ -239,9 +304,15 @@ chatTest('Project lead, side thread, questions and team stay separate', async ({
   await message(page).press('Enter');
   await expect.poll(() => rig.calls).toContainEqual(['create', ChatScope.PROJECT, '', 'work', 'Other question.']);
   await expect(page.getByRole('alert')).toContainText('retry');
+  // The create reply can arrive before the new agent is visible on the live stream.
+  await rig.interruptAgents();
   await message(page).press('Enter');
   await expect(page).toHaveURL(/#\/p\/work\/chats\/fresh$/);
+  await expect(page.getByRole('heading', { name: 'Fresh context' })).toBeVisible();
+  await expect(message(page)).toHaveCount(0);
+  rig.restoreAgents();
   await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-fresh');
+  await expect(message(page)).toBeFocused();
   await expect(page.locator('.sidebar')).not.toContainText('Fresh context');
 });
 
@@ -274,6 +345,26 @@ chatTest('A refused promotion preserves the chat until the edited goal succeeds'
     await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-sibling');
   }
   expect(rig.calls).toContainEqual(['answer', 'one', 'proposal', true, 'Test only changed files. Keep the complete report.']);
+  // A fresh project snapshot must also include the promoted thread.
+  await rig.open('/p/new-project/conversation/promoted');
+  await page.reload();
+  await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-one');
+});
+
+chatTest('A promotion completed after switching chats offers a link without navigating away', async ({ page, rig }) => {
+  rig.chats[0]!.promotion = { id: 'incoming', goal: 'Suggested goal' };
+  const release = rig.holdPromotion();
+  await rig.open('/r/repo/chats/one');
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect.poll(() => rig.calls).toContainEqual(['answer', 'one', 'incoming', true, 'Suggested goal']);
+  await (await list(page)).getByRole('link', { name: 'Other work' }).click();
+  await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-sibling');
+  release();
+  const link = page.getByRole('status').getByRole('link', { name: 'Open project' });
+  await expect(link).toHaveAttribute('href', '#/p/new-project/conversation/promoted');
+  await expect(page).toHaveURL(/#\/r\/repo\/chats\/sibling$/);
+  await link.click();
+  await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-one');
 });
 
 chatTest('Denying an incoming request leaves the original thread in place', async ({ page, rig }) => {

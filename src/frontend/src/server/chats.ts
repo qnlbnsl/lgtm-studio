@@ -1,9 +1,11 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
+import type { Agent } from '@lgtm/api/agents';
 import {
   ChatScope, ChatService, type AnswerPromotionResponse, type Chat, type ChatPromotion, type CreateChatRequestSchema,
 } from '@lgtm/api/chats';
-import { useLayoutEffect, useReducer } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useReducer } from 'preact/hooks';
 import { toast } from '../actions';
 import { store } from '../lib';
 import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
@@ -150,6 +152,11 @@ function useQuery<T>(queries: Map<string, Query<T>> | undefined, key: string, op
   return { value: query?.value, loading, error: query?.error ?? '', refresh: () => queries?.get(key)?.refresh() };
 }
 
+function sameChatState(a: Agent | undefined, b: Agent | undefined) {
+  return a === b || (!!a && !!b && a.chatId === b.chatId && a.projectId === b.projectId &&
+    a.state === b.state && a.failure?.reason === b.failure?.reason && a.failure?.beforeStart === b.failure?.beforeStart);
+}
+
 function openList(records: Records, parent: ChatParent) {
   const { session } = records;
   function snapshot(chats: Chat[]) {
@@ -174,7 +181,7 @@ function openList(records: Records, parent: ChatParent) {
     if (agents === store.state.agents) return;
     agents = store.state.agents;
     const next = snapshot(query.value ?? []);
-    if (seen.size !== next.size || [...next].some(([id, agent]) => agent !== seen.get(id))) {
+    if (seen.size !== next.size || [...next].some(([id, agent]) => !seen.has(id) || !sameChatState(agent, seen.get(id)))) {
       query.invalidate();
       if (parent.repositoryId) records.summaries.get(parent.repositoryId)?.invalidate();
     }
@@ -183,10 +190,30 @@ function openList(records: Records, parent: ChatParent) {
   return query;
 }
 
+// ListChats includes the latest stored item time. While a reply streams, the agent
+// watch also supplies output times. Keep history current between polls without
+// fetching either the list or the read-up for each thread revision.
+function recentChats(session: SessionScope, chats: Chat[]) {
+  const updated = (chat: Chat) => chat.updatedAt ? timestampMs(chat.updatedAt) : 0;
+  let changed = false;
+  const rows = chats.map((chat) => {
+    const agent = retainedAgent(session, chat.agentId)?.agent;
+    if (!agent || agent.chatId !== chat.id) return chat;
+    const latest = agent.startedAt && (!agent.lastOutputAt || timestampMs(agent.startedAt) > timestampMs(agent.lastOutputAt))
+      ? agent.startedAt : agent.lastOutputAt;
+    if (!latest || timestampMs(latest) <= updated(chat)) return chat;
+    changed = true;
+    return { ...chat, updatedAt: latest };
+  });
+  return changed ? rows.sort((a, b) => updated(b) - updated(a)) : chats;
+}
+
 export function useChats(parent: ChatParent) {
   const records = currentRecords();
   const { value, ...status } = useQuery(records?.lists, listKey(parent), () => openList(records!, target(parent)));
-  return { chats: value ?? [], ...status };
+  const chats = useMemo(() => records && value ? recentChats(records.session, value) : [],
+    [records, value, store.state.chatAgents]);
+  return { chats, ...status };
 }
 
 export function useReadUp(repositoryId: string) {

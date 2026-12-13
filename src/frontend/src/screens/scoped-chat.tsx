@@ -1,5 +1,5 @@
 import { ChatState, type Chat } from '@lgtm/api/chats';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { agentWaitWord, agentStatus, routeForAgent, teamName, teamsOf } from '../data';
 import { cx, href, Icon, swap, useMedia } from '../lib';
 import { projectWorkers, workerStateWord } from '../server/agent-records';
@@ -42,6 +42,22 @@ export function ChatConversation({ s, chat, compact = false, focusId }: { s: Sta
         {scope && <button type="button" class="btn" onClick={() => refreshAgents(scope)}>{t('action_runs.retry')}</button>}
       </div>}
   </section>;
+}
+
+// The creation reply and the agent snapshot can arrive in either order. Transfer focus
+// once, to the composer for that agent only, without following later history switches.
+export function useNewChatFocus(container: { current: HTMLElement | null }) {
+  const pending = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const root = container.current;
+    if (!pending.current || !root) return;
+    if (root.hidden) { pending.current = undefined; return; }
+    const input = document.getElementById('composer-' + pending.current);
+    if (!input || !root.contains(input)) return;
+    pending.current = undefined;
+    if (document.activeElement === document.body || document.activeElement === root) input.focus();
+  });
+  return (chat: Chat) => { pending.current = chat.agentId; };
 }
 
 interface NewChatProps {
@@ -138,6 +154,8 @@ export function ChatsPage({ s, parent, lead, project, route }: ChatsPageProps) {
     <small class={row.promotion ? 'warn-text' : ''}>{chatStatus(s, row)}</small>
   </a>;
   const toggle = useRef<HTMLButtonElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  const focusCreated = useNewChatFocus(pane);
   useEffect(() => { setList(false); }, [route.path]);
   return <div class="scoped-chats" onKeyDown={(event) => {
     if (event.key === 'Escape' && list) { setList(false); toggle.current?.focus(); }
@@ -167,12 +185,15 @@ export function ChatsPage({ s, parent, lead, project, route }: ChatsPageProps) {
       </details>}
       {project ? <ProjectTeams s={s} project={project} /> : <RepositoryReadUp repositoryId={parent.repositoryId!} />}
     </nav>}
-    <div class="chat-pane" hidden={narrow && list}>
+    <div ref={pane} class="chat-pane" hidden={narrow && list}>
       {!selected ? scope && <RealAgentThread key={lead.id} s={s} scope={scope} agent={lead} />
         : selected === 'new' ? <div class="chat-start">
           <h2>{t('chats.new')}</h2>
           <p>{project ? t('chats.project_hint') : t('chats.repo_hint')}</p>
-          <NewChat parent={parent} onCreated={(created) => swap(base + '/' + encodeURIComponent(created.id))} />
+          <NewChat parent={parent} onCreated={(created) => {
+            focusCreated(created);
+            swap(base + '/' + encodeURIComponent(created.id));
+          }} />
         </div>
         : chat ? <ChatConversation key={chat.id} s={s} chat={chat} />
         : <div class="empty" role="status">

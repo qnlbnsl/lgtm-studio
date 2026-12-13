@@ -33,6 +33,7 @@ const probe = {
   current() {
     return {
       first: first.chats.map((chat) => chat.title), second: second.chats.map((chat) => chat.title),
+      output: store.state.chatAgents?.get('agent')?.lastOutputAt,
       loading: second.loading, error: second.error, summary: summary.text,
       promotion: first.chats[0]?.promotion?.id, waiting: promotionAwaitingJoin('new-project'),
       toasts: store.state.toasts.map(({ text }) => text),
